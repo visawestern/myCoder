@@ -6,21 +6,17 @@ import ApplicationServices
 /// coordinates. If macOS has not trusted the app for Accessibility, the tree is
 /// empty and the error names the exact System Settings pane.
 enum AppAccessibilityBridge {
-    struct Entry {
-        let element: AXUIElement
-        let path: String
-        let index: Int
-        let role: String
-        let title: String
-        let description: String
-        let identifier: String
-        let value: String
-        let enabled: Bool
-        let children: Int
-    }
+    /// Дерево доступности как данные. Тип живёт в `AppAccessibilityMatcher`,
+    /// чтобы правила выбора элемента были чистыми и покрытыми без AX:
+    /// мост только наполняет и использует их.
+    typealias Entry = AppAccessibilityMatcher.Entry
 
     static func activate() {
-        NSApp.activate(ignoringOtherApps: true)
+        // Headless/CLI (SwiftPM-тесты): NSApp там nil — IUO ронял бы процесс
+        // (AX-suite крошила раннер, найдено тестом 2026-11-19).
+        if let app = NSApp {
+            app.activate(ignoringOtherApps: true)
+        }
         NSRunningApplication.current.activate(options: [.activateAllWindows])
     }
 
@@ -122,7 +118,9 @@ enum AppAccessibilityBridge {
 
     // MARK: - Tree
 
-    private static func keyWindow() -> AXUIElement? {
+    /// Первое окно приложения как AX-элемент. В headless (SwiftPM-процесс)
+    /// копировать окна неоткуда — честный nil, покрывается тестом.
+    static func keyWindow() -> AXUIElement? {
         let app = AXUIElementCreateApplication(getpid())
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
@@ -176,40 +174,8 @@ enum AppAccessibilityBridge {
         if let rawPath = params["path"] as? String, !rawPath.isEmpty {
             return resolve(path: rawPath, window: window)
         }
-        if let index = params["index"] as? Int, entries.indices.contains(index) {
-            return entries[index]
-        }
-        if let index = (params["index"] as? String).flatMap(Int.init), entries.indices.contains(index) {
-            return entries[index]
-        }
-        let identifier = (params["identifier"] as? String) ?? ""
-        let title = (params["title"] as? String) ?? ""
-        let role = params["role"] as? String
-
-        func roleMatches(_ entry: Entry) -> Bool {
-            guard let role, !role.isEmpty else { return true }
-            return entry.role == role
-        }
-        if !identifier.isEmpty {
-            if let hit = entries.first(where: { roleMatches($0) && $0.identifier == identifier }) {
-                return hit
-            }
-            if let hit = entries.first(where: { roleMatches($0) && $0.identifier.contains(identifier) }) {
-                return hit
-            }
-        }
-        if !title.isEmpty {
-            if let hit = entries.first(where: { roleMatches($0) && ($0.title == title || $0.description == title) }) {
-                return hit
-            }
-            if let hit = entries.first(where: {
-                roleMatches($0) && ($0.title.localizedCaseInsensitiveContains(title)
-                                    || $0.description.localizedCaseInsensitiveContains(title))
-            }) {
-                return hit
-            }
-        }
-        return nil
+        // Остальные ключи — чистый выбор над данными (покрыт без AX).
+        return AppAccessibilityMatcher.match(params: params, entries: entries)
     }
 
     private static func resolve(path: String, window: AXUIElement) -> Entry? {
@@ -239,7 +205,8 @@ enum AppAccessibilityBridge {
         )
     }
 
-    private static func childElements(_ element: AXUIElement) -> [AXUIElement] {
+    /// Дочерние элементы: пусто, если AX не отдал список.
+    static func childElements(_ element: AXUIElement) -> [AXUIElement] {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success else {
             return []
@@ -247,7 +214,7 @@ enum AppAccessibilityBridge {
         return (value as? [AXUIElement]) ?? []
     }
 
-    private static func stringAttribute(_ element: AXUIElement, _ attribute: String) -> String? {
+    static func stringAttribute(_ element: AXUIElement, _ attribute: String) -> String? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
         if let string = value as? String { return string }
@@ -255,7 +222,7 @@ enum AppAccessibilityBridge {
         return nil
     }
 
-    private static func boolAttribute(_ element: AXUIElement, _ attribute: String) -> Bool? {
+    static func boolAttribute(_ element: AXUIElement, _ attribute: String) -> Bool? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
         return value as? Bool
