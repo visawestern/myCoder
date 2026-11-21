@@ -162,7 +162,10 @@ extension DestructiveCommandGuard {
     private static func deletionReason(_ args: [String]) -> String? {
         let recursive = args.contains { token in
             token == "--recursive" || token == "-r" || token == "-R" || token == "-rf" || token == "-fr"
-                || (token.hasPrefix("-") && !token.hasPrefix("--") && token.dropFirst().contains("r"))
+                // Комбинированные флаги: `-Rf`, `-fr`, `-R` — регистр не важен,
+                // иначе `rm -Rf` утекал как safe (найдено тестом 2026-11-21).
+                || (token.hasPrefix("-") && !token.hasPrefix("--")
+                    && token.dropFirst().lowercased().contains("r"))
         }
         let wildcard = args.contains { $0.contains("*") || $0.contains("?") }
         return (recursive || wildcard) ? deletionReasonText : nil
