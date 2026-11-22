@@ -153,14 +153,16 @@ struct ProviderSelectorMenu: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(selectedName)
+                Text(ComposerSelectorLabelLogic.truncate(selectedName))
                     .interfaceFont(size: 11)
                     .lineLimit(1)
+                    .truncationMode(.middle)
             }
+            .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
             .foregroundColor(appState.selectedProviderID.isEmpty ? Color.mimo.textMuted : Color.mimo.textSecondary)
+            .help(selectedName)
         }
         .menuStyle(.borderlessButton)
-        .fixedSize()
     }
 }
 
@@ -315,7 +317,7 @@ struct VariantMenu: View {
             HStack(spacing: 4) {
                 Image(systemName: "slider.horizontal.3")
                     .interfaceFont(size: 11)
-                Text(appState.selectedVariant.isEmpty ? L.t(AppLocalizationKey.locVariantPlaceholder) : ProviderSettingsLogic.variantLabel(appState.selectedVariant))
+                Text(ComposerSelectorLabelLogic.truncate(appState.selectedVariant.isEmpty ? L.t(AppLocalizationKey.locVariantPlaceholder) : ProviderSettingsLogic.variantLabel(appState.selectedVariant)))
                     .interfaceFont(size: 11)
             }
             .foregroundColor(availableVariants.isEmpty ? Color.mimo.textMuted : Color.mimo.textSecondary)

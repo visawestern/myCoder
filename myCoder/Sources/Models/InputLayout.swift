@@ -2,6 +2,9 @@ import CoreGraphics
 
 enum InputLayout {
     static let cardMaxWidth: CGFloat = 520
+    /// Предел ширины метки селекта в композере: длинное gguf-id обрезается
+    /// посередине, а не раздувает окно шире экрана (живой прогон 2026-11-21).
+    static let composerSelectorMaxWidth: CGFloat = 140
     static let cardContentPadding: CGFloat = 14
     static let capsuleCornerRadius: CGFloat = 22
     static let textMinHeight: CGFloat = 24

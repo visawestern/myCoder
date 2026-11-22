@@ -53,16 +53,18 @@ struct ModelRoutingMenu: View {
                     .interfaceFont(size: 9, weight: .semibold)
                     .foregroundColor(appState.modelRoutingConfiguration.mode == .perRole
                                      ? Color.mimo.brand : Color.mimo.textMuted)
-                Text(appState.modelRoutingShortLabel())
+                Text(ComposerSelectorLabelLogic.truncate(appState.modelRoutingShortLabel()))
                     .interfaceFont(size: 11)
                     .lineLimit(1)
+                    .truncationMode(.middle)
                 Image(systemName: "chevron.down")
                     .interfaceFont(size: 8, weight: .semibold)
             }
+            .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
             .foregroundColor(Color.mimo.textSecondary)
+            .help(appState.modelRoutingShortLabel())
         }
         .buttonStyle(HandCursorButtonStyle())
-        .fixedSize()
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
             dropdownContent
         }

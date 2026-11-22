@@ -45,16 +45,18 @@ struct ModelPickerDropdown: View {
                         .foregroundColor(Color.mimo.brand)
                         .help(L.t(AppLocalizationKey.locInternalModelBadge))
                 }
-                Text(displayName ?? L.t(AppLocalizationKey.locModelPlaceholder))
+                Text(ComposerSelectorLabelLogic.truncate(displayName ?? L.t(AppLocalizationKey.locModelPlaceholder)))
                     .interfaceFont(size: 11)
                     .lineLimit(1)
+                    .truncationMode(.middle)
                 Image(systemName: "chevron.down")
                     .interfaceFont(size: 8, weight: .semibold)
             }
+            .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
             .foregroundColor(displayName == nil ? Color.mimo.textMuted : Color.mimo.textSecondary)
+            .help(displayName ?? "")
         }
         .buttonStyle(HandCursorButtonStyle())
-        .fixedSize()
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
             dropdownContent
         }
