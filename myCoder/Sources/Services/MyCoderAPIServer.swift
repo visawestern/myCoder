@@ -183,7 +183,7 @@ final class MyCoderAPIServer {
         return heavyReads.contains(path)
     }
 
-    private static func contentLength(in header: String) -> Int {
+    static func contentLength(in header: String) -> Int {
         for line in header.components(separatedBy: "\r\n") {
             let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             guard parts.count == 2,
