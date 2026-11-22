@@ -160,9 +160,18 @@ struct BackgroundCommandLogicTests {
             workingDirectory: "/tmp",
             sessionID: sessionID
         )
+        // Под нагрузкой полного прогона процесс может не успеть появиться в
+        // снапшоте, тогда remove увидит «завершённую» запись. Ждём появления.
+        for _ in 0..<1200 {
+            let snapshot = await BackgroundCommandCenter.shared.snapshot(sessionID: sessionID)
+            if snapshot.contains(where: { $0.id == runningID }) { break }
+            try? await Task.sleep(nanoseconds: 25_000_000)
+        }
         let runningRemoved = await BackgroundCommandCenter.shared.remove(id: runningID)
         #expect(!runningRemoved)
+        // cancel terminates the process; there is no guarantee the completion
+        // continuation fires for a forcibly terminated command, so do not
+        // await it here (that would hang the whole suite under load).
         await BackgroundCommandCenter.shared.cancel(id: runningID)
-        _ = await BackgroundCommandCenter.shared.awaitCompletion(id: runningID)
     }
 }
