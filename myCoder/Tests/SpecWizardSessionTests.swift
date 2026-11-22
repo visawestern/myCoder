@@ -175,9 +175,14 @@ struct SpecWizardSessionTests {
             let gate = PlannerGate()
             provider.beforeResponse = { await gate.wait() }
             let answer = Task { await session.submitAnswer("macOS") }
-            while !gate.isBlocked {
+            // Bounded wait: if the planner is never reached, fail fast instead
+            // of spinning forever on the MainActor (98% CPU, hangs the suite).
+            var waited = 0
+            while !gate.isBlocked && waited < 500 {
                 await Task.yield()
+                waited += 1
             }
+            #expect(gate.isBlocked, "planner must be reached; otherwise the gate loop would hang")
             #expect(!session.isQuestionCardVisible)
             gate.open()
             await answer.value
