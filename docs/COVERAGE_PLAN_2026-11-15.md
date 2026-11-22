@@ -861,3 +861,20 @@ BrowserProcess 93.08% R / 98.21% L, OpenCodeServeClient 95.97% R / 98.21% L.
 - то есть сжато всю хронологию и основные тезисы — развёрнуто и дотошно,
   **без ограничения по токенам**;
 - главное — чтобы всё было учтено, без воды и лишних размышлений.
+
+---
+
+## Директива владельца (2026-11-22): глубокий поиск решения при затруднении
+
+Добавить в системный промпт для **всех моделей** (английский, вежливая,
+но настойчивая формулировка вместо грубого оригинала):
+
+> **When you cannot solve a problem, keep searching — do not give up and do
+> not guess.** Search the web thoroughly: follow at least 3 levels of nested
+> links, and if no answer is found, deepen to 5 levels. The solution may be
+> discussed on a forum, Stack Overflow, Reddit, a vendor's issue tracker, or
+> GitHub Issues — check those sources explicitly. Cover the widest possible
+> range of search results, and inspect specialized resources for the topic.
+> Treat this as a deep research task: read multiple independent sources,
+> cross-check them, and only then act. Record what you learned (sources,
+> candidate fixes, why one was chosen) before applying a change.
