@@ -14,10 +14,11 @@ struct ProjectAutoBackupTests {
         defer { try? FileManager.default.removeItem(at: projectDir.deletingLastPathComponent()) }
 
         // A DB must exist before a backup can be taken.
-        let db = try TestDatabaseScratch.manager(forProjectPath: projectDir.path)
+        let home = try TestDatabaseScratch.directory("pauto-backup-home")
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectDir.path, home: home)
         try db.insertSession(id: "s1", title: "T", directory: projectDir.path)
 
-        let created = try ProjectAutoBackupLogic.createBackup(projectPath: projectDir.path)
+        let created = try ProjectAutoBackupLogic.createBackup(projectPath: projectDir.path, homeDirectory: home)
         #expect(created != nil)
         let backups = try ProjectAutoBackupLogic.listBackups(projectPath: projectDir.path)
         #expect(backups.count == 1)
@@ -29,11 +30,12 @@ struct ProjectAutoBackupTests {
         let projectDir = try makeProject()
         defer { try? FileManager.default.removeItem(at: projectDir.deletingLastPathComponent()) }
 
-        let db = try TestDatabaseScratch.manager(forProjectPath: projectDir.path)
+        let home = try TestDatabaseScratch.directory("pauto-data-home")
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectDir.path, home: home)
         try db.insertSession(id: "s1", title: "T", directory: projectDir.path)
         try db.insertMessage(id: "m1", sessionId: "s1", role: "user", content: "x", isFinished: true)
 
-        guard let url = try ProjectAutoBackupLogic.createBackup(projectPath: projectDir.path) else {
+        guard let url = try ProjectAutoBackupLogic.createBackup(projectPath: projectDir.path, homeDirectory: home) else {
             Issue.record("backup was not created")
             return
         }
@@ -86,10 +88,10 @@ struct ProjectAutoBackupTests {
         defer { try? FileManager.default.removeItem(at: home) }
         let projectDir = try makeProject()
 
-        let db = try TestDatabaseScratch.manager(forProjectPath: projectDir.path)
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectDir.path, home: home)
         try db.insertSession(id: "s1", title: "T", directory: projectDir.path)
         try db.insertMessage(id: "m1", sessionId: "s1", role: "user", content: "x", isFinished: true)
-        try ProjectAutoBackupLogic.createBackup(projectPath: projectDir.path)
+        try ProjectAutoBackupLogic.createBackup(projectPath: projectDir.path, homeDirectory: home)
 
         // Inject a temp home so the preserved copy never touches the real
         // ~/.mycoder (it used to, which is how real deleted-backups filled up).
@@ -157,9 +159,9 @@ struct ProjectAutoBackupTests {
             try ProjectAutoBackupLogic.writeDeletedBackupFile(
                 named: "Proj-2026-07-0\(i).db", homeDirectory: home, content: "\(i)")
         }
-        let db = try TestDatabaseScratch.manager(forProjectPath: projectDir.path)
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectDir.path, home: home)
         try db.insertSession(id: "s1", title: "T", directory: projectDir.path)
-        try ProjectAutoBackupLogic.createBackup(projectPath: projectDir.path)
+        try ProjectAutoBackupLogic.createBackup(projectPath: projectDir.path, homeDirectory: home)
 
         try ProjectAutoBackupLogic.preserveForDeletion(
             projectPath: projectDir.path,
