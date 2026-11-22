@@ -7,7 +7,7 @@ import Foundation
 struct ProjectHistoryIntegrityTests {
 
     private func makeTempProjectDir(_ name: String = UUID().uuidString) throws -> String {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mimo-history-tests-\(name)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mimo-history-tests-\(name)-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.path
     }
@@ -16,7 +16,7 @@ struct ProjectHistoryIntegrityTests {
     func fullDialogSurvivesAfterInMemoryDiscard() throws {
         let projectPath = try makeTempProjectDir()
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
-        let db = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectPath)
 
         try db.insertSession(id: "s1", title: "Old chat", directory: projectPath)
         for i in 0..<5 {
@@ -140,7 +140,7 @@ struct ProjectHistoryIntegrityTests {
         ProjectDatabaseManager.evictProject(projectPath: sourcePath)
         ProjectDatabaseManager.evictProject(projectPath: destPath)
 
-        let source = try ProjectDatabaseManager.manager(forProjectPath: sourcePath)
+        let source = try TestDatabaseScratch.manager(forProjectPath: sourcePath)
         try source.insertSession(id: "s1", title: "Chat to export", directory: sourcePath, branch: "main")
         try source.insertMessage(id: "m1", sessionId: "s1", role: "user", content: "hello")
         try source.insertMessagePart(id: "p1", messageId: "m1", type: "text", content: "hello", sequenceOrder: 0)
@@ -149,7 +149,7 @@ struct ProjectHistoryIntegrityTests {
 
         let exported = try ProjectHistoryExporter.export(from: source)
 
-        let dest = try ProjectDatabaseManager.manager(forProjectPath: destPath)
+        let dest = try TestDatabaseScratch.manager(forProjectPath: destPath)
         let summary = try ProjectHistoryExporter.importBundle(exported, into: dest)
 
         #expect(summary.importedSessions == 1)
@@ -178,12 +178,12 @@ struct ProjectHistoryIntegrityTests {
         ProjectDatabaseManager.evictProject(projectPath: sourcePath)
         ProjectDatabaseManager.evictProject(projectPath: destPath)
 
-        let source = try ProjectDatabaseManager.manager(forProjectPath: sourcePath)
+        let source = try TestDatabaseScratch.manager(forProjectPath: sourcePath)
         try source.insertSession(id: "s1", title: "Chat", directory: sourcePath)
         try source.insertMessage(id: "m1", sessionId: "s1", role: "user", content: "hi")
         let exported = try ProjectHistoryExporter.export(from: source)
 
-        let dest = try ProjectDatabaseManager.manager(forProjectPath: destPath)
+        let dest = try TestDatabaseScratch.manager(forProjectPath: destPath)
         _ = try ProjectHistoryExporter.importBundle(exported, into: dest)
         _ = try ProjectHistoryExporter.importBundle(exported, into: dest)
 
@@ -200,7 +200,8 @@ struct ProjectHistoryIntegrityTests {
 
         // Register the project and capture the stable id written into its own project.db.
         try registry.insertProject(id: ChatSession.normalizedPath(originalPath), name: "Original", path: originalPath)
-        let projectDB = try ProjectDatabaseManager.manager(forProjectPath: originalPath)
+        // Home == project folder so the .mycoder directory travels with the rename.
+        let projectDB = try TestDatabaseScratch.manager(forProjectPath: originalPath, home: URL(fileURLWithPath: originalPath, isDirectory: true))
         let stableId = try projectDB.stableProjectId()
 
         let registryEntry = try registry.getAllProjects().first { $0.path == ChatSession.normalizedPath(originalPath) }
@@ -216,7 +217,7 @@ struct ProjectHistoryIntegrityTests {
         )
         ProjectDatabaseManager.evictProject(projectPath: originalPath)
         ProjectDatabaseManager.evictProject(projectPath: renamedPath)
-        let movedDB = try ProjectDatabaseManager.manager(forProjectPath: renamedPath)
+        let movedDB = try TestDatabaseScratch.manager(forProjectPath: renamedPath, home: URL(fileURLWithPath: renamedPath, isDirectory: true))
         #expect(try movedDB.stableProjectId() == stableId, "moving the .mycoder folder must preserve the stable id")
 
         let newId = try registry.relinkProject(
@@ -238,7 +239,7 @@ struct ProjectHistoryIntegrityTests {
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
         ProjectDatabaseManager.evictProject(projectPath: projectPath)
 
-        let projectDB = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let projectDB = try TestDatabaseScratch.manager(forProjectPath: projectPath)
         let stableId = try projectDB.stableProjectId()
         try registry.insertProject(
             id: ChatSession.normalizedPath(projectPath),

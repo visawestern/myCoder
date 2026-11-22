@@ -25,21 +25,27 @@ struct ProjectDatabaseManagerTests {
     func rejectsMissingDirectory() {
         let bogus = "/tmp/mimo-does-not-exist-\(UUID().uuidString)"
         #expect(throws: ProjectDatabaseError.self) {
-            _ = try ProjectDatabaseManager.manager(forProjectPath: bogus)
+            _ = try TestDatabaseScratch.manager(forProjectPath: bogus)
         }
         #expect(!FileManager.default.fileExists(atPath: bogus))
     }
 
-    @Test("Creates <project>/.mycoder/project.db for a valid project directory")
-    func createsDatabaseFileInProject() throws {
+    @Test("Открытие проекта использует единую глобальную базу, а не per-project файл")
+    func createsDatabaseFileInSingleGlobalDB() throws {
         let projectPath = try makeTempProjectDir()
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
 
-        let manager = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
-        let expectedDBPath = (projectPath as NSString)
-            .appendingPathComponent(".mycoder/project.db")
+        let home = try TestDatabaseScratch.directory("global-db-home")
+        let manager = try TestDatabaseScratch.manager(forProjectPath: projectPath, home: home)
+        let expectedDBPath = ProjectDatabaseManager.currentDatabaseURL(
+            homeDirectory: home
+        ).path
         #expect(manager.databaseFileURL.path == expectedDBPath)
         #expect(FileManager.default.fileExists(atPath: expectedDBPath))
+        // Директива 2026-11-14: никакого <project>/.mycoder/project.db.
+        let inProject = (projectPath as NSString)
+            .appendingPathComponent(".mycoder/project.db")
+        #expect(!FileManager.default.fileExists(atPath: inProject))
     }
 
     @Test("Pool returns the same instance for the same normalized path")
@@ -52,8 +58,8 @@ struct ProjectDatabaseManagerTests {
         var matched = false
         for _ in 0..<5 where !matched {
             ProjectDatabaseManager.evictProject(projectPath: projectPath)
-            let first = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
-            let second = try ProjectDatabaseManager.manager(forProjectPath: projectPath + "/")
+            let first = try TestDatabaseScratch.manager(forProjectPath: projectPath)
+            let second = try TestDatabaseScratch.manager(forProjectPath: projectPath + "/")
             matched = first === second
         }
         #expect(matched, "Equivalent paths must resolve to the same pooled instance")
@@ -69,8 +75,8 @@ struct ProjectDatabaseManagerTests {
             try? FileManager.default.removeItem(atPath: projectB)
         }
 
-        let dbA = try ProjectDatabaseManager.manager(forProjectPath: projectA)
-        let dbB = try ProjectDatabaseManager.manager(forProjectPath: projectB)
+        let dbA = try TestDatabaseScratch.manager(forProjectPath: projectA)
+        let dbB = try TestDatabaseScratch.manager(forProjectPath: projectB)
         #expect(dbA !== dbB)
 
         try dbA.insertSession(id: "s1", title: "A session", directory: projectA)
@@ -82,7 +88,7 @@ struct ProjectDatabaseManagerTests {
     func sessionCRUD() throws {
         let projectPath = try makeTempProjectDir()
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
-        let db = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectPath)
 
         try db.insertSession(id: "s1", title: "First chat", directory: projectPath)
         let sessions = try db.getAllSessions()
@@ -101,7 +107,7 @@ struct ProjectDatabaseManagerTests {
     func renameAndDeleteSession() throws {
         let projectPath = try makeTempProjectDir()
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
-        let db = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectPath)
 
         try db.insertSession(id: "s1", title: "Old title", directory: projectPath)
         try db.insertMessage(id: "m1", sessionId: "s1", role: "user", content: "Hello")
@@ -120,7 +126,7 @@ struct ProjectDatabaseManagerTests {
     func messagesAndPartsRoundTrip() throws {
         let projectPath = try makeTempProjectDir()
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
-        let db = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectPath)
 
         try db.insertSession(id: "s1", title: "Chat", directory: projectPath)
         try db.insertMessage(id: "m1", sessionId: "s1", role: "user", content: "Hello")
@@ -138,7 +144,7 @@ struct ProjectDatabaseManagerTests {
     func requestHistoryTracksOperations() throws {
         let projectPath = try makeTempProjectDir()
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
-        let db = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectPath)
 
         try db.insertSession(id: "s1", title: "Chat", directory: projectPath)
         try db.recordRequestHistory(sessionId: "s1", type: "file_edit", payload: "{\"path\":\"a.swift\"}")
@@ -153,7 +159,7 @@ struct ProjectDatabaseManagerTests {
     func undoStackScopedPerProject() throws {
         let projectPath = try makeTempProjectDir()
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
-        let db = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectPath)
 
         try db.insertSession(id: "s1", title: "Chat", directory: projectPath)
         try db.insertUndoEntry(id: "u1", sessionId: "s1", actionType: "edit_file", targetPath: "a.swift", snapshotId: "snap1")
@@ -172,7 +178,7 @@ struct ProjectDatabaseManagerTests {
     func fullTextSearch() throws {
         let projectPath = try makeTempProjectDir()
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
-        let db = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectPath)
 
         try db.insertSession(id: "s1", title: "Chat", directory: projectPath)
         try db.insertMessage(id: "m1", sessionId: "s1", role: "user", content: "please refactor the DatabaseBridge module")
@@ -186,12 +192,13 @@ struct ProjectDatabaseManagerTests {
     func stableIdentityPersists() throws {
         let projectPath = try makeTempProjectDir()
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
-        let first = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let home = try TestDatabaseScratch.directory("reopen-home")
+        let first = try TestDatabaseScratch.manager(forProjectPath: projectPath, home: home)
         let stableId = try first.stableProjectId()
         #expect(!stableId.isEmpty)
 
         ProjectDatabaseManager.evictProject(projectPath: projectPath)
-        let reopened = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let reopened = try TestDatabaseScratch.manager(forProjectPath: projectPath, home: home)
         #expect(try reopened.stableProjectId() == stableId)
     }
 
@@ -201,7 +208,7 @@ struct ProjectDatabaseManagerTests {
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
         ProjectDatabaseManager.evictProject(projectPath: projectPath)
 
-        _ = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        _ = try TestDatabaseScratch.manager(forProjectPath: projectPath)
         let normalized = ChatSession.normalizedPath(projectPath)
 
         #expect(ProjectDatabaseManager.isPooled(projectPath: normalized),
@@ -220,11 +227,12 @@ struct ProjectDatabaseManagerTests {
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
         ProjectDatabaseManager.evictAll()
 
-        let first = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let home = try TestDatabaseScratch.directory("evict-home")
+        let first = try TestDatabaseScratch.manager(forProjectPath: projectPath, home: home)
         try first.insertSession(id: "s1", title: "Persisted chat", directory: projectPath)
         ProjectDatabaseManager.evictProject(projectPath: projectPath)
 
-        let reopened = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let reopened = try TestDatabaseScratch.manager(forProjectPath: projectPath, home: home)
         let sessions = try reopened.getAllSessions()
         #expect(sessions.map(\.id) == ["s1"])
     }
@@ -233,7 +241,7 @@ struct ProjectDatabaseManagerTests {
     func databaseFileSizeReflectsWrites() throws {
         let projectPath = try makeTempProjectDir()
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
-        let db = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectPath)
 
         let sizeBefore = db.databaseFileSizeBytes()
         try db.insertSession(id: "s1", title: "Chat", directory: projectPath)
@@ -248,7 +256,7 @@ struct ProjectDatabaseManagerTests {
     func integrityCheckHealthy() throws {
         let projectPath = try makeTempProjectDir()
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
-        let db = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectPath)
         try db.insertSession(id: "s1", title: "Chat", directory: projectPath)
         try db.insertMessage(id: "m1", sessionId: "s1", role: "user", content: "hello", isFinished: true)
         let result = try db.integrityCheck()
@@ -266,7 +274,7 @@ struct ProjectDatabaseManagerTests {
             group.enter()
             DispatchQueue.global().async {
                 defer { group.leave() }
-                if let manager = try? ProjectDatabaseManager.manager(forProjectPath: projectPath) {
+                if let manager = try? TestDatabaseScratch.manager(forProjectPath: projectPath) {
                     _ = try? manager.insertSession(id: "s\(i)", title: "s", directory: projectPath)
                 }
             }
@@ -274,7 +282,7 @@ struct ProjectDatabaseManagerTests {
         _ = group.wait(timeout: .now() + 10)
         // If the lock were absent this would be a data race flagged by TSan;
         // functionally we assert the pooled manager still answers correctly.
-        let manager = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let manager = try TestDatabaseScratch.manager(forProjectPath: projectPath)
         #expect(try manager.sessionCount() == 50)
     }
 

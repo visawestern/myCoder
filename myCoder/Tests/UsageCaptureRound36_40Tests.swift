@@ -67,7 +67,7 @@ struct UsageParityAndNullTests {
         defer { try? FileManager.default.removeItem(atPath: dir.path); ProjectDatabaseManager.evictProject(projectPath: dir.path) }
         ProjectDatabaseManager.evictProject(projectPath: dir.path)
 
-        let projectDB = try ProjectDatabaseManager.manager(forProjectPath: dir.path)
+        let projectDB = try TestDatabaseScratch.manager(forProjectPath: dir.path)
         try projectDB.insertSession(id: "s1", title: "t", directory: dir.path)
         try projectDB.insertMessage(id: "a", sessionId: "s1", role: "assistant", content: "x",
             usage: UsageCapture(promptTokens: 100, completionTokens: 50, costUSD: 0.01, modelID: "gpt-4o", providerID: "openai"))

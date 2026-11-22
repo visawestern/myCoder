@@ -34,7 +34,7 @@ struct ProjectBackupTests {
         try FileManager.default.createDirectory(at: projectDir, withIntermediateDirectories: true)
 
         // Seed a real per-project DB with content.
-        let db = try ProjectDatabaseManager.manager(forProjectPath: projectDir.path)
+        let db = try TestDatabaseScratch.manager(forProjectPath: projectDir.path)
         try db.insertSession(id: "s1", title: "Backup session", directory: projectDir.path)
         try db.insertMessage(id: "m1", sessionId: "s1", role: "user", content: "hello", isFinished: true)
 
@@ -59,7 +59,7 @@ struct ProjectBackupTests {
 
         // project.db and snapshots must be back.
         #expect(FileManager.default.fileExists(atPath: snapFile.path))
-        let restoredDB = try ProjectDatabaseManager.manager(forProjectPath: projectDir.path)
+        let restoredDB = try TestDatabaseScratch.manager(forProjectPath: projectDir.path)
         let count = try restoredDB.sessionCount()
         #expect(count >= 1)
     }

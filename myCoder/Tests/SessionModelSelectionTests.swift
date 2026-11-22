@@ -53,7 +53,7 @@ struct SessionModelSelectionTests {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let manager = try ProjectDatabaseManager.manager(forProjectPath: dir.path)
+        let manager = try TestDatabaseScratch.manager(forProjectPath: dir.path)
         defer { ProjectDatabaseManager.evictProject(projectPath: dir.path) }
 
         try manager.insertSession(

@@ -25,7 +25,7 @@ struct SessionRouteRecoveryTests {
 
         // Legacy per-project database with chats: must be ignored completely.
         let sessionID = "legacy-\(UUID().uuidString)"
-        let projectDB = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let projectDB = try TestDatabaseScratch.manager(forProjectPath: projectPath)
         try projectDB.insertSession(id: sessionID, title: "Legacy chat", directory: projectPath)
         try projectDB.insertMessage(id: "\(sessionID)-m1", sessionId: sessionID, role: "user", content: "stored in the project file")
 
@@ -43,7 +43,7 @@ struct SessionRouteRecoveryTests {
         ProjectDatabaseManager.evictProject(projectPath: projectPath)
 
         let sessionID = "legacy-\(UUID().uuidString)"
-        let projectDB = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let projectDB = try TestDatabaseScratch.manager(forProjectPath: projectPath)
         try projectDB.insertSession(id: sessionID, title: "Old", directory: projectPath)
 
         _ = DatabaseBridge.shared.loadSessions(projectId: projectPath)

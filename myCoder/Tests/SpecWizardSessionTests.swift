@@ -80,7 +80,7 @@ struct SpecWizardSessionTests {
             ProjectDatabaseManager.evictProject(projectPath: dir.path)
             try? FileManager.default.removeItem(at: dir)
         }
-        let manager = try ProjectDatabaseManager.manager(forProjectPath: dir.path)
+        let manager = try TestDatabaseScratch.manager(forProjectPath: dir.path)
         let provider = SessionFakeProvider(responses: responses)
         let session = SpecWizardSession(
             projectPath: dir.path,
@@ -150,7 +150,7 @@ struct SpecWizardSessionTests {
             let second = SpecWizardSession(
                 projectPath: session.projectPath,
                 projectName: "Notes",
-                database: try ProjectDatabaseManager.manager(forProjectPath: session.projectPath),
+                database: try TestDatabaseScratch.manager(forProjectPath: session.projectPath),
                 providerID: "test-provider",
                 planner: SpecPlannerService(provider: SessionFakeProvider(responses: [])),
                 routeProvider: { model, _ in .openAICompatible(baseURL: "http://127.0.0.1:9999/v1", apiKey: nil, model: model) }
@@ -364,7 +364,7 @@ struct SpecWizardSessionTests {
             let second = SpecWizardSession(
                 projectPath: session.projectPath,
                 projectName: "Notes",
-                database: try ProjectDatabaseManager.manager(forProjectPath: session.projectPath),
+                database: try TestDatabaseScratch.manager(forProjectPath: session.projectPath),
                 providerID: "test-provider",
                 planner: SpecPlannerService(provider: SessionFakeProvider(responses: [])),
                 routeProvider: { model, _ in .openAICompatible(baseURL: "http://127.0.0.1:9999/v1", apiKey: nil, model: model) }
@@ -628,6 +628,6 @@ struct SpecWizardSessionTests {
 
 private extension SpecWizardSession {
     func databaseValueForTesting(key: String) throws -> String? {
-        try ProjectDatabaseManager.manager(forProjectPath: projectPath).metadataValue(forKey: key)
+        try TestDatabaseScratch.manager(forProjectPath: projectPath).metadataValue(forKey: key)
     }
 }

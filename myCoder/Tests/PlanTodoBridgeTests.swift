@@ -3,7 +3,7 @@ import Foundation
 @testable import myCoder
 
 @MainActor
-@Suite("Plan ↔ todo bridge (alias of the current plan into todo_read)")
+@Suite("Plan ↔ todo bridge (alias of the current plan into todo_read)", .serialized)
 struct PlanTodoBridgeTests {
 
     private let now: Int64 = 1_700_000_000
@@ -16,7 +16,7 @@ struct PlanTodoBridgeTests {
     }
 
     private func seedPlan(root: URL) throws -> String {
-        let manager = try ProjectDatabaseManager.manager(forProjectPath: root.path)
+        let manager = try TestDatabaseScratch.manager(forProjectPath: root.path)
         let store = manager.makeSpecStore()
         let projectID = ProjectIdentityLogic.projectID(for: root.path)
         let revision = try store.appendRevision(
@@ -141,7 +141,7 @@ struct PlanTodoBridgeTests {
         #expect(result.contains("ok"), "got: \(result)")
         #expect(result.contains("T3"), "got: \(result)")
 
-        let store = try ProjectDatabaseManager.manager(forProjectPath: root.path).makeSpecStore()
+        let store = try TestDatabaseScratch.manager(forProjectPath: root.path).makeSpecStore()
         let revision = try store.latestRevision(projectID: projectID)
         #expect(revision != nil)
         if let revision {

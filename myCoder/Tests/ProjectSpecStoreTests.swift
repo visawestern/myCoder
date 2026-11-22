@@ -8,14 +8,12 @@ struct ProjectSpecStoreTests {
     private let now: Int64 = 1_700_000_000
 
     private func withStore(_ body: (ProjectSpecStore) throws -> Void) throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mycoder-spec-store-\(UUID().uuidString)", isDirectory: true)
+        // Isolated scratch DB under /tmp — not the real 1 GB ~/.mycoder DB.
+        let home = try TestDatabaseScratch.directory("mycoder-spec-store-home")
+        defer { TestDatabaseScratch.cleanup(home) }
+        let dir = home.appendingPathComponent("project", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer {
-            ProjectDatabaseManager.evictProject(projectPath: dir.path)
-            try? FileManager.default.removeItem(at: dir)
-        }
-        let manager = try ProjectDatabaseManager.manager(forProjectPath: dir.path)
+        let manager = try TestDatabaseScratch.manager(forProjectPath: dir.path)
         try body(manager.makeSpecStore())
     }
 

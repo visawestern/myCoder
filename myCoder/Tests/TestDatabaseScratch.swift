@@ -1,0 +1,40 @@
+import Foundation
+@testable import myCoder
+
+/// Test-only scratch space. Keeps every temporary project database out of the
+/// real `~/.mycoder/mycoder.db` (which is 1 GB+ and makes schema creation take
+/// tens of minutes) and out of `/var/folders/.../T` (test garbage requirement:
+/// everything under `/tmp`).
+///
+/// Production code is untouched: `ProjectDatabaseManager` already exposes
+/// `manager(forProjectPath:homeDirectory:)` for exactly this purpose.
+enum TestDatabaseScratch {
+    private static let root = URL(fileURLWithPath: "/tmp/mycoder-tests", isDirectory: true)
+
+    /// A fresh isolated directory under /tmp for one test.
+    static func directory(_ prefix: String) throws -> URL {
+        let dir = root.appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// A project database manager backed by an isolated scratch home, NOT the
+    /// user's real database. Drop-in replacement for
+    /// `ProjectDatabaseManager.manager(forProjectPath:)` in tests.
+    static func manager(forProjectPath path: String) throws -> ProjectDatabaseManager {
+        let home = try directory("db-home")
+        return try manager(forProjectPath: path, home: home)
+    }
+
+    /// Same scratch home across reopen calls — use when a test must see data
+    /// persisted by an earlier manager instance.
+    static func manager(forProjectPath path: String, home: URL) throws -> ProjectDatabaseManager {
+        try ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: home)
+    }
+
+    /// Remove a scratch directory and evict its pooled connection.
+    static func cleanup(_ dir: URL) {
+        ProjectDatabaseManager.evictProject(projectPath: dir.path)
+        try? FileManager.default.removeItem(at: dir)
+    }
+}

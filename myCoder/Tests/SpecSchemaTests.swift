@@ -22,28 +22,34 @@ final class SpecSchemaTests: XCTestCase {
     }
 
     func testProjectDatabaseCreatesSpecTables() throws {
-        let manager = try ProjectDatabaseManager.manager(forProjectPath: projectRoot.path)
+        let manager = try TestDatabaseScratch.manager(forProjectPath: projectRoot.path)
         defer { ProjectDatabaseManager.evictProject(projectPath: projectRoot.path) }
 
         let tables = try tableNames(in: manager.databaseFileURL)
         for table in Self.expectedTables {
-            XCTAssertTrue(tables.contains(table), "missing spec table: \(table)")
+            XCTAssertTrue(
+                tables.contains { $0.hasSuffix("_\(table)") },
+                "missing spec table: \(table)"
+            )
         }
     }
 
     func testReopeningProjectDatabaseKeepsSpecSchemaIdempotent() throws {
-        _ = try ProjectDatabaseManager.manager(forProjectPath: projectRoot.path)
+        _ = try TestDatabaseScratch.manager(forProjectPath: projectRoot.path)
         ProjectDatabaseManager.evictProject(projectPath: projectRoot.path)
 
-        let reopened = try ProjectDatabaseManager.manager(forProjectPath: projectRoot.path)
+        let reopened = try TestDatabaseScratch.manager(forProjectPath: projectRoot.path)
         let tables = try tableNames(in: reopened.databaseFileURL)
         for table in Self.expectedTables {
-            XCTAssertTrue(tables.contains(table), "missing spec table after reopen: \(table)")
+            XCTAssertTrue(
+                tables.contains { $0.hasSuffix("_\(table)") },
+                "missing spec table after reopen: \(table)"
+            )
         }
     }
 
     func testSpecTablesHaveProjectScopeIndexes() throws {
-        let manager = try ProjectDatabaseManager.manager(forProjectPath: projectRoot.path)
+        let manager = try TestDatabaseScratch.manager(forProjectPath: projectRoot.path)
         defer { ProjectDatabaseManager.evictProject(projectPath: projectRoot.path) }
 
         let indexes = try indexNames(in: manager.databaseFileURL)
@@ -57,7 +63,10 @@ final class SpecSchemaTests: XCTestCase {
             "idx_spec_history_project_created",
             "idx_spec_node_sessions_node"
         ] {
-            XCTAssertTrue(indexes.contains(index), "missing spec index: \(index)")
+            XCTAssertTrue(
+                indexes.contains { $0.hasSuffix("_\(index)") },
+                "missing spec index: \(index)"
+            )
         }
     }
 

@@ -161,12 +161,12 @@ struct TaskLedgerStoreTests {
         var ledger = sampleLedger()
         ledger.projectPath = root.path
 
-        let store = try ProjectDatabaseManager.manager(forProjectPath: root.path).makeLedgerStore()
+        let store = try TestDatabaseScratch.manager(forProjectPath: root.path).makeLedgerStore()
         try store.save(ledger)
 
         ProjectDatabaseManager.evictProject(projectPath: root.path)
 
-        let reopened = try ProjectDatabaseManager.manager(forProjectPath: root.path).makeLedgerStore()
+        let reopened = try TestDatabaseScratch.manager(forProjectPath: root.path).makeLedgerStore()
         #expect(try #require(try reopened.load(sessionID: "s1")) == ledger)
         #expect(try reopened.count() == 1)
     }

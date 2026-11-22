@@ -197,7 +197,7 @@ struct SpecWizardDraftTests {
             try? FileManager.default.removeItem(atPath: dir.path)
         }
 
-        let store = try ProjectDatabaseManager.manager(forProjectPath: dir.path)
+        let store = try TestDatabaseScratch.manager(forProjectPath: dir.path)
         var draft = SpecWizardDraft()
         draft.goal = "Goal"
         draft.stack = "Swift"

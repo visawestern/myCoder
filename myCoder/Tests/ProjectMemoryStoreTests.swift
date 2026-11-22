@@ -49,13 +49,13 @@ struct ProjectMemoryStoreTests {
         let root = try makeProjectDir()
         defer { cleanup(root) }
 
-        let manager = try ProjectDatabaseManager.manager(forProjectPath: root.path)
+        let manager = try TestDatabaseScratch.manager(forProjectPath: root.path)
         let store = try manager.makeMemoryStore()
         try store.upsert(chunk(text: "решение: хранить настройки в UserDefaults"))
 
         ProjectDatabaseManager.evictProject(projectPath: root.path)
 
-        let reopened = try ProjectDatabaseManager.manager(forProjectPath: root.path).makeMemoryStore()
+        let reopened = try TestDatabaseScratch.manager(forProjectPath: root.path).makeMemoryStore()
         #expect(try reopened.count() == 1)
         #expect(try reopened.all().first?.text == "решение: хранить настройки в UserDefaults")
     }
@@ -65,11 +65,11 @@ struct ProjectMemoryStoreTests {
         let root = try makeProjectDir()
         defer { cleanup(root) }
 
-        let first = try ProjectDatabaseManager.manager(forProjectPath: root.path).makeMemoryStore()
+        let first = try TestDatabaseScratch.manager(forProjectPath: root.path).makeMemoryStore()
         try first.upsert(chunk(text: "факт про проект"))
 
         ProjectDatabaseManager.evictProject(projectPath: root.path)
-        let second = try ProjectDatabaseManager.manager(forProjectPath: root.path).makeMemoryStore()
+        let second = try TestDatabaseScratch.manager(forProjectPath: root.path).makeMemoryStore()
         try second.upsert(chunk(text: "факт про проект"))
 
         #expect(try second.count() == 1)
@@ -206,7 +206,7 @@ struct ProjectMemoryStoreTests {
         #expect(fact.tags.contains("userstore"))
         #expect(fact.sourceMessageID == "msg_42")
 
-        let store = try ProjectDatabaseManager.manager(forProjectPath: root.path).makeMemoryStore()
+        let store = try TestDatabaseScratch.manager(forProjectPath: root.path).makeMemoryStore()
         try store.upsert(fact)
         #expect(try store.count() == 1)
     }
