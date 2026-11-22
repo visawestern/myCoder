@@ -204,10 +204,15 @@ extension AppState {
     /// Сжать per-project БД конкретного проекта (plan Раздел 8 п.28).
     /// Автобэкап перед VACUUM (plan Раздел 8 п.49) — на случай повреждения
     /// при сжатии остаётся рабочая копия.
-    func vacuumProject(path: String) -> Bool {
-        _ = try? ProjectAutoBackupLogic.createBackup(projectPath: path)
+    func vacuumProject(
+        path: String,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> Bool {
+        _ = try? ProjectAutoBackupLogic.createBackup(projectPath: path, homeDirectory: homeDirectory)
         _ = try? ProjectAutoBackupLogic.prune(projectPath: path)
-        guard let db = try? ProjectDatabaseManager.manager(forProjectPath: path) else { return false }
+        guard let db = try? ProjectDatabaseManager.manager(
+            forProjectPath: path, homeDirectory: homeDirectory
+        ) else { return false }
         do {
             try db.vacuum()
             return true
