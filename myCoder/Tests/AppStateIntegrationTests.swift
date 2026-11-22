@@ -3,7 +3,7 @@ import Foundation
 @testable import myCoder
 
 @MainActor
-@Suite("AppState MimoServe Integration")
+@Suite("AppState MimoServe Integration", .serialized)
 struct AppStateIntegrationTests {
 
     // MARK: - MimoSession to ChatSession Mapping

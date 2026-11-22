@@ -3,7 +3,7 @@ import Foundation
 @testable import myCoder
 
 @MainActor
-@Suite("AppState Server Integration")
+@Suite("AppState Server Integration", .serialized)
 struct AppStateServerTests {
 
     // MARK: - AppState Properties
@@ -106,5 +106,264 @@ struct AppStateServerTests {
         let state = AppState()
         state.settingsTab = .modelSettings
         #expect(state.settingsTab == .modelSettings)
+    }
+}
+
+import Foundation
+import Network
+import Testing
+@testable import myCoder
+
+/// Покрытие `AppState+Server` (подключение к локальному serve + каталоги):
+/// serverConnectionEnabled (opt-in defaults), migrateLegacyPreferences
+/// (legacy «Plan mode» → agentMode/.plan + перезапись ключей; «mimo-auto» →
+/// удаление; обычные значения — нетронуты), connectToServer (выключено →
+/// false без сети; healthy fake-server → true + syncAccessLevelFromServer
+/// применил permission с /global/config; unhealthy → false),
+/// loadSessionsFromServer (коннект есть → мердж серверных сессий со
+/// СТОЙКИМИ standalone; менеджера нет → только локальная БД),
+/// loadModelsFromServer (healthy → провайдеры в память и в defaults;
+/// сервер лежит → catch-ветка, список не тронут).
+///
+/// Фейковый MiMo-сервер на NWListener (путь из MimoServeConnectionManagerTests):
+/// /global/health, /global/config, /config/providers, /experimental/session.
+@MainActor
+@Suite("AppState+Server — подключение и каталоги", .serialized)
+struct AppStateServerConnectionTests {
+
+    private final class FakeServe {
+        private var listener: NWListener?
+        private let semaphore = DispatchSemaphore(value: 0)
+        private(set) var actualPort = 0
+        var healthy = true
+        var globalConfigJSON = #"{"permission":{"edit":"allow","bash":"ask","webfetch":"allow"}}"#
+        var providersJSON = #"{"providers":[{"id":"fake-p","name":"Fake","models":{}}]}"#
+        var sessionsJSON = """
+        [{"id":"serv-s1","slug":"s1","projectID":"","directory":"/tmp/proj",
+          "title":"Server session","version":"1","time":{"created":1,"updated":2}}]
+        """
+
+        func start() throws {
+            let listener = try NWListener(using: .tcp)
+            listener.newConnectionHandler = { [weak self] connection in self?.handle(connection) }
+            listener.stateUpdateHandler = { [weak self] state in
+                if case .ready = state, let port = listener.port {
+                    self?.actualPort = Int(port.rawValue)
+                    self?.semaphore.signal()
+                }
+                if case .failed = state { self?.semaphore.signal() }
+            }
+            listener.start(queue: .global())
+            self.listener = listener
+            guard semaphore.wait(timeout: .now() + 5) == .success, actualPort > 0 else {
+                throw CancellationError()
+            }
+        }
+
+        func stop() { listener?.cancel(); listener = nil }
+
+        private func handle(_ connection: NWConnection) {
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, _, _ in
+                guard let self, let data, !data.isEmpty else {
+                    connection.cancel(); return
+                }
+                let request = String(decoding: data, as: UTF8.self)
+                let firstLine = request.components(separatedBy: "\r\n").first ?? ""
+                let parts = firstLine.split(separator: " ")
+                let path = parts.count > 1 ? String(parts[1]) : "/"
+                let (status, contentType, body): (Int, String, String)
+                switch path {
+                case "/global/health":
+                    status = 200
+                    contentType = "application/json"
+                    body = healthy
+                        ? #"{"healthy":true,"version":"test"}"#
+                        : #"{"healthy":false,"version":"test"}"#
+                case "/global/config":
+                    status = 200; contentType = "application/json"; body = globalConfigJSON
+                case "/config/providers":
+                    status = 200; contentType = "application/json"; body = providersJSON
+                case "/experimental/session":
+                    status = 200; contentType = "application/json"; body = sessionsJSON
+                default:
+                    status = 404; contentType = "application/json"; body = #"{"error":"nope"}"#
+                }
+                let payload = Data(body.utf8)
+                let response = "HTTP/1.1 \(status) X\r\nContent-Type: \(contentType)\r\nContent-Length: \(payload.count)\r\nConnection: close\r\n\r\n"
+                    + body
+                let done = DispatchSemaphore(value: 0)
+                connection.send(content: response.data(using: .utf8), completion: .contentProcessed { _ in
+                    done.signal()
+                })
+                done.wait()
+                connection.cancel()
+            }
+        }
+    }
+
+    private func makeState() -> AppState {
+        AppState(defaults: UserDefaults(suiteName: "srv-\(UUID().uuidString)")!)
+    }
+
+    /// Направляет состояние на фейковый сервер (реальный MimoServeClient).
+    private func bind(_ state: AppState, to server: FakeServe) throws {
+        let client = MimoServeClient(host: "127.0.0.1", port: server.actualPort)
+        state.mimoClient = client
+        state.serverConnectionManager = MimoServeConnectionManager(client: client)
+    }
+
+    // MARK: - opt-in
+
+    @Test("serverConnectionEnabled: opt-in из изолированных defaults")
+    func connectionEnabledFlag() {
+        let on = UserDefaults(suiteName: "srv-on-\(UUID().uuidString)")!
+        on.set(true, forKey: "com.mycoder.serverConnectionEnabled")
+        #expect(AppState.serverConnectionEnabled(defaults: on))
+
+        let off = UserDefaults(suiteName: "srv-off-\(UUID().uuidString)")!
+        #expect(AppState.serverConnectionEnabled(defaults: off) == false)
+    }
+
+    // MARK: - migrateLegacyPreferences
+
+    @Test("migrateLegacyPreferences: Plan mode → .plan + перезапись ключей")
+    func migratePlanMode() {
+        let state = makeState()
+        state.defaults.set("Plan mode", forKey: "com.mycoder.accessLevel")
+        state.defaults.set("mimo-auto", forKey: "com.mycoder.selectedProviderID")
+        state.defaults.set("mimo-auto", forKey: "com.mycoder.preferredProviderID")
+
+        state.migrateLegacyPreferences()
+
+        #expect(state.agentMode == .plan)
+        #expect(state.defaults.string(forKey: "com.mycoder.agentMode") == AgentMode.plan.rawValue)
+        #expect(state.defaults.string(forKey: "com.mycoder.accessLevel")
+                == AccessLevel.askBeforeChanges.rawValue)
+        // Затёнённый анонимный провайдер удалён из обоих ключей.
+        #expect(state.defaults.string(forKey: "com.mycoder.selectedProviderID") == nil)
+        #expect(state.defaults.string(forKey: "com.mycoder.preferredProviderID") == nil)
+    }
+
+    @Test("migrateLegacyPreferences: обычные значения — нетронуты")
+    func migrateNoop() {
+        let state = makeState()
+        state.defaults.set(AccessLevel.askBeforeChanges.rawValue, forKey: "com.mycoder.accessLevel")
+        state.defaults.set("real-provider", forKey: "com.mycoder.selectedProviderID")
+
+        state.migrateLegacyPreferences()
+
+        #expect(state.agentMode != .plan, "режим не переключается")
+        #expect(state.defaults.string(forKey: "com.mycoder.selectedProviderID") == "real-provider",
+                "явный выбор провайдера переживает миграцию")
+    }
+
+    // MARK: - connectToServer
+
+    @Test("connectToServer: соединение выключено — offline без сети")
+    func connectDisabled() async {
+        let state = makeState()
+        state.serverConnectionManager = nil
+        await state.connectToServer()
+        #expect(state.serverConnected == false)
+    }
+
+    @Test("connectToServer: healthy fake → connected + syncAccessLevel")
+    func connectHealthy() async throws {
+        let server = try FakeServe()
+        try server.start()
+        defer { server.stop() }
+        let state = makeState()
+        try bind(state, to: server)
+        state.defaults.set(true, forKey: "com.mycoder.serverConnectionEnabled")
+
+        await state.connectToServer()
+
+        #expect(state.serverConnected == true)
+        // syncAccessLevelFromServer применил permission с /global/config:
+        // edit=allow, bash=ask → .editAutomatically (AccessLevelPermissionLogic).
+        #expect(state.accessLevel == .editAutomatically)
+    }
+
+    @Test("connectToServer: unhealthy fake → false")
+    func connectUnhealthy() async throws {
+        let server = try FakeServe()
+        server.healthy = false
+        try server.start()
+        defer { server.stop() }
+        let state = makeState()
+        try bind(state, to: server)
+        state.defaults.set(true, forKey: "com.mycoder.serverConnectionEnabled")
+
+        await state.connectToServer()
+
+        #expect(state.serverConnected == false)
+    }
+
+    // MARK: - loadSessionsFromServer
+
+    @Test("loadSessionsFromServer: серверные сессии + standalone сохранены")
+    func loadSessionsMerged() async throws {
+        let server = try FakeServe()
+        try server.start()
+        defer { server.stop() }
+        let state = makeState()
+        try bind(state, to: server)
+        // Возвращаем соединение подключённым (checkAvailability уже прошёл).
+        state.serverConnectionManager?.isConnected = true
+        // Выбранный workspace — синк идёт только при наличии выбранного.
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mycoder-srv-merge-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        state.addWorkspace(path: root.path)
+        // Standalone-чат, который синк не должен схлопнуть.
+        let standalone = state.createStandaloneSession(title: "Solo chat")
+        _ = standalone
+
+        await state.loadSessionsFromServer()
+
+        #expect(state.sessions.contains { $0.id == "serv-s1" }, "серверная сессия подмешана")
+        #expect(state.sessions.contains { $0.title == "Solo chat" },
+                "standalone пережил синк (аудит 2026-09-09)")
+    }
+
+    @Test("loadSessionsFromServer: менеджера нет — только локальная БД")
+    func loadSessionsNoManager() async throws {
+        let state = makeState()
+        state.serverConnectionManager = nil
+        await state.loadSessionsFromServer()
+        // Локальная загрузка отработала без сети — состояние живо.
+        #expect(state.sessions.isEmpty)
+    }
+
+    // MARK: - loadModelsFromServer
+
+    @Test("loadModelsFromServer: healthy → провайдеры в память и defaults")
+    func loadModelsHappy() async throws {
+        let server = try FakeServe()
+        try server.start()
+        defer { server.stop() }
+        let state = makeState()
+        try bind(state, to: server)
+
+        await state.loadModelsFromServer()
+
+        #expect(state.serverProviders.map(\.id) == ["fake-p"])
+        #expect(state.defaults.data(forKey: ServerProviderCatalogStore.storageKey) != nil,
+                "каталог провайдеров сохранён в defaults")
+    }
+
+    @Test("loadModelsFromServer: сервер лежит — catch-ветка, список цел")
+    func loadModelsServerDown() async throws {
+        let state = makeState()
+        // Порт без слушателя: connect бросает быстро (ECONNREFUSED).
+        let client = MimoServeClient(host: "127.0.0.1", port: 1)
+        state.mimoClient = client
+        state.serverProviders = []
+
+        await state.loadModelsFromServer()
+
+        #expect(state.serverProviders.isEmpty)
     }
 }

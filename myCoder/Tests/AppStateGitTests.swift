@@ -2,7 +2,7 @@ import Testing
 @testable import myCoder
 
 @MainActor
-@Suite("AppState git integration")
+@Suite("AppState git integration", .serialized)
 struct AppStateGitTests {
 
     @Test("Default commit message uses session title")
