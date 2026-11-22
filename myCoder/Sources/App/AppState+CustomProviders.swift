@@ -212,11 +212,12 @@ extension AppState {
         // MiMo Serve reads provider credentials from mimocode.json on disk; this
         // app does not push custom provider config to the server API.
         Task {
-            let trimmedBaseURL = provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            guard let url = URL(string: trimmedBaseURL.hasSuffix("/models")
-                                ? trimmedBaseURL
-                                : "\(trimmedBaseURL)/models") else {
+            // URL без схемы/хоста (например "not a url") URL(string:) всё равно
+            // объект как относительный — раньше код уходил в сеть с 10с
+            // таймаутом вместо мгновенного отказа. Единый валидатор отклоняет
+            // такие адреса сразу (plan: ProviderEndpointLogic).
+            guard let modelsURL = ProviderEndpointLogic.modelsURL(for: provider.baseURL),
+                  let url = URL(string: modelsURL) else {
                 await MainActor.run {
                     self.providerModelLoadMessages[provider.id] = "Invalid provider URL."
                 }
