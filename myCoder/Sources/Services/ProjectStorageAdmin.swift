@@ -5,11 +5,23 @@ import Foundation
 /// touching the global database.
 enum ProjectStorageAdmin {
 
-    /// Size in bytes of the project's `.mycoder/project.db` (0 when missing).
+    /// Estimated size in bytes of the project's data inside the single global
+    /// database (0 when the project has no data / DB missing). Директива
+    /// 2026-11-14: БАЗА ОДНА — per-project `project.db` файла больше нет,
+    /// размер считается по namespace проекта.
     static func projectDatabaseSize(projectPath: String) -> Int64 {
-        let url = ProjectDatabaseLocator.databaseURL(projectPath: projectPath)
-        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-        return (attrs?[.size] as? Int64) ?? 0
+        // Fast path: every project that ever wrote data gets a namespace
+        // marker at <project>/.mycoder/namespace.txt when its connection is
+        // opened. Without the marker there can be no namespace tables, so we
+        // return 0 without opening the (possibly multi-GB) global database.
+        // This keeps quota/status reads in settings O(1) per project.
+        let marker = ProjectDatabaseManager.namespaceMarkerURL(projectPath: projectPath)
+        guard FileManager.default.fileExists(atPath: marker.path) else { return 0 }
+        guard ProjectDatabaseManager.hasExistingDatabase(projectPath: projectPath),
+              let manager = try? ProjectDatabaseManager.manager(forProjectPath: projectPath) else {
+            return 0
+        }
+        return (try? ProjectNamespaceTransfer.estimatedSizeBytes(manager)) ?? 0
     }
 
     /// Archive every non-archived project not opened in the last N days
