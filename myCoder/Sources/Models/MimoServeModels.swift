@@ -260,7 +260,7 @@ struct MimoMessageModelRef: Decodable {
     let variant: String?
 }
 
-enum MimoMessagePart: Decodable {
+enum MimoMessagePart: Decodable, Equatable {
     case text(String)
     case reasoning(String)
     case stepStart
@@ -342,60 +342,6 @@ enum MimoMessagePart: Decodable {
     
     private enum CodingKeys: String, CodingKey {
         case type, text, toolName, name, tool, input, arguments, mediaType, mime, data, url, state, callID, id, result
-    }
-
-    private struct ToolPartState: Decodable {
-        let status: String?
-        let input: ToolPartInput?
-
-        enum CodingKeys: String, CodingKey {
-            case status, input
-        }
-    }
-
-    private struct ToolPartInput: Decodable {
-        let questions: [ToolPartQuestion]?
-    }
-
-    private struct ToolPartQuestion: Decodable {
-        let header: String?
-        let question: String?
-        let prompt: String?
-        let multiple: Bool?
-        let multiSelect: Bool?
-        let options: [ToolPartOption]?
-    }
-
-    private struct ToolPartOption: Decodable {
-        let label: String?
-        let title: String?
-        let description: String?
-    }
-
-    private static func encodeToolInput(_ input: ToolPartInput?) -> String? {
-        guard let input else { return nil }
-        guard let questions = input.questions else { return "{}" }
-        let rawQuestions: [[String: Any]] = questions.map { question in
-            var dict: [String: Any] = [:]
-            if let header = question.header { dict["header"] = header }
-            if let prompt = question.question ?? question.prompt { dict["question"] = prompt }
-            if let multiple = question.multiple ?? question.multiSelect { dict["multiple"] = multiple }
-            if let options = question.options {
-                dict["options"] = options.map { option in
-                    var optionDict: [String: Any] = [:]
-                    if let label = option.label ?? option.title { optionDict["label"] = label }
-                    if let description = option.description { optionDict["description"] = description }
-                    return optionDict
-                }
-            }
-            return dict
-        }
-        guard JSONSerialization.isValidJSONObject(["questions": rawQuestions]),
-              let data = try? JSONSerialization.data(withJSONObject: ["questions": rawQuestions]),
-              let json = String(data: data, encoding: .utf8) else {
-            return nil
-        }
-        return json
     }
 
     private static func inputJSON(from value: Any?) -> String? {
