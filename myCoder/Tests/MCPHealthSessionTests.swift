@@ -21,10 +21,11 @@ struct MCPHealthSessionTests {
         let s = MCPHealthSession.shared
         let prefix = "conc-\(UUID().uuidString.prefix(6))"
         var begun = 0
-        // Общий лимит: заполняем ровно до наших собственных слотов.
-        for _ in 0..<3 {
+        // Общий лимит (3 слота) в полном прогоне могут занимать соседние
+        // suites — ждём освобождения, как в beginCheckDeduplicatesInFlight.
+        for _ in 0..<1000 where begun < 3 {
             if s.beginCheck("\(prefix)-\(begun)") { begun += 1 }
-            else { break }
+            else { await Task.yield() }
         }
         #expect(begun <= 3)
         #expect(begun >= 1)
