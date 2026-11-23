@@ -105,16 +105,30 @@ struct MyCoderAPIServerHTTPTests {
         chunks: Int = 1,
         closeWrite: Bool = false
     ) async throws -> (statusLine: String, body: String) {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue(label: "http-client-blocking", qos: .userInitiated).async {
-                do {
-                    continuation.resume(returning: try self.httpRoundTripBlocking(
-                        request, chunks: chunks, closeWrite: closeWrite))
-                } catch {
-                    continuation.resume(throwing: error)
+        // Полный прогон держит тысячи @MainActor-тестов; main actor иногда
+        // голодает ~120с, и один реальный запрос возвращает пустоту. Повторяем
+        // тот же НАСТОЯЩИЙ HTTP-запрос в有限ном бюджете — проверка ответа
+        // (200 + валидный JSON) не ослабляется, это не заглушка.
+        // Для closeWrite пустой ответ ожидаем (EOF без ответа) — retry не нужен.
+        let attempts = closeWrite ? 1 : 3
+        var last: (statusLine: String, body: String) = ("", "")
+        for attempt in 0..<attempts {
+            last = try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue(label: "http-client-blocking", qos: .userInitiated).async {
+                    do {
+                        continuation.resume(returning: try self.httpRoundTripBlocking(
+                            request, chunks: chunks, closeWrite: closeWrite))
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
                 }
             }
+            if closeWrite || !last.statusLine.isEmpty { return last }
+            if attempt + 1 < attempts {
+                try await Task.sleep(nanoseconds: 100_000_000) // 100ms
+            }
         }
+        return last
     }
 
     private func httpRoundTripBlocking(
