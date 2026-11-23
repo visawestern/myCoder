@@ -21,7 +21,7 @@ struct WebChatEventPresenterEdgeTests {
     @Test("present: статусные события → .status с текстом")
     func statusEvents() {
         let cases: [(WebChatEvent, String)] = [
-            (.loggedOut, "expired"),
+            (.loggedOut, ""),               // локализовано — проверяем непустоту
             (.sessionLimitReached, ""),
             (.sessionRestarted, ""),
             (.modelInjectionFailed("why"), "why"),
@@ -30,7 +30,7 @@ struct WebChatEventPresenterEdgeTests {
             (.promptSplit(parts: 3), "3"),
             (.iterationLimitReached, ""),
             (.idleLoopStopped(tool: "edit_file"), "edit_file"),
-            (.kimiQuotaExhausted, "quota")
+            (.kimiQuotaExhausted, "")       // локализовано — проверяем непустоту
         ]
         for (event, needle) in cases {
             if case .status(let text) = WebChatEventPresenter.present(event) {

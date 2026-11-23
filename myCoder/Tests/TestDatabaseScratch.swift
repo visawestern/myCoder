@@ -18,12 +18,28 @@ enum TestDatabaseScratch {
         return dir
     }
 
+    /// Stable scratch home per project path. `evictProject` + reopen must see
+    /// the same database file, so the home is derived from the normalized path
+    /// rather than created anew on every call.
+    private static let homeLock = NSLock()
+    private static var homesByPath: [String: URL] = [:]
+
+    static func home(forProjectPath path: String) -> URL {
+        let normalized = (path as NSString).standardizingPath
+        homeLock.lock()
+        defer { homeLock.unlock() }
+        if let existing = homesByPath[normalized] { return existing }
+        let home = URL(fileURLWithPath: "/tmp/mycoder-tests/db-home-\(abs(normalized.hashValue))", isDirectory: true)
+        try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        homesByPath[normalized] = home
+        return home
+    }
+
     /// A project database manager backed by an isolated scratch home, NOT the
     /// user's real database. Drop-in replacement for
     /// `ProjectDatabaseManager.manager(forProjectPath:)` in tests.
     static func manager(forProjectPath path: String) throws -> ProjectDatabaseManager {
-        let home = try directory("db-home")
-        return try manager(forProjectPath: path, home: home)
+        try manager(forProjectPath: path, home: home(forProjectPath: path))
     }
 
     /// Same scratch home across reopen calls — use when a test must see data
