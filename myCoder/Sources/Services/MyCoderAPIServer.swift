@@ -18,6 +18,11 @@ final class MyCoderAPIServer {
     static let contextPreviewDeadline: TimeInterval = ContextCollectionBudget.total + 60
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "mycoder.api.server")
+    /// Priority for lightweight GET routes. Production keeps `.utility` so
+    /// background UI work is never starved; tests raise it to `.userInitiated`
+    /// because a fully loaded SwiftPM run can otherwise delay a response past
+    /// the HTTP client's timeout (observed 2026-11-23).
+    var lightRoutePriority: TaskPriority = .utility
     private(set) var port: Int = 0
     
     static func appendLog(_ message: String) {
@@ -154,7 +159,7 @@ final class MyCoderAPIServer {
             // `NWConnection`, общего семафора между ними нет.
             let priority: TaskPriority = Self.isHeavyRoute(method: method, path: path)
                 ? .userInitiated
-                : .utility
+                : lightRoutePriority
             Task(priority: priority) { [weak self] in
                 guard let self else {
                     connection.cancel()
