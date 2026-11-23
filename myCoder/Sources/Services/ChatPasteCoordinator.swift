@@ -44,22 +44,25 @@ final class ChatPasteCoordinator {
     @discardableResult
     func performPaste() -> Bool {
         dispatchPrecondition(condition: .onQueue(.main))
-        let window = NSApp.keyWindow
+        // Headless/CLI-контекст (SwiftPM-тесты): `NSApp` там nil — IUO уронил бы
+        // процесс (performPaste → NSApp.keyWindow, найдено тестом 2026-11-21).
+        let window = NSApp?.keyWindow
         if shouldPassThrough(firstResponder: window?.firstResponder) {
             // Let the focused control paste normally via the responder chain.
-            return NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+            // Headless: NSApp nil → false, а не IUO-краш (2026-11-21).
+            return NSApp?.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) ?? false
         }
         return handlePasteAction(source: "menu-paste", window: window)
     }
 
-    private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
+    func handleKeyDown(_ event: NSEvent) -> NSEvent? {
         dispatchPrecondition(condition: .onQueue(.main))
         guard event.modifierFlags.contains(.command),
               event.charactersIgnoringModifiers?.lowercased() == "v" else {
             return event
         }
 
-        let responder = (event.window ?? NSApp.keyWindow)?.firstResponder
+        let responder = (event.window ?? NSApp?.keyWindow)?.firstResponder
         if shouldPassThrough(firstResponder: responder) {
             return event
         }
@@ -77,7 +80,7 @@ final class ChatPasteCoordinator {
     @discardableResult
     private func handlePasteAction(source: String, window: NSWindow?) -> Bool {
         dispatchPrecondition(condition: .onQueue(.main))
-        let resolvedWindow = window ?? NSApp.keyWindow
+        let resolvedWindow = window ?? NSApp?.keyWindow
 
         guard resolvedWindow?.isKeyWindow == true else {
             log(source, "skip: window not key", store: nil)
