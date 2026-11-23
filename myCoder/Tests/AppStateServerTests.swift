@@ -323,9 +323,13 @@ struct AppStateServerConnectionTests {
     func loadSessionsMerged() async throws {
         let state = makeState()
         // TEST-ONLY fake вместо реального HTTP: детерминированная сессия без
-        // гонки слушателя под нагрузкой полного прогона.
+        // гонки слушателя под нагрузкой полного прогона. ID уникален: общий
+        // `serv-s1` из MimoServeConnectionManagerTests оседает в той же тестовой
+        // БД под другим проектом, а createSession при duplicate — намеренный
+        // no-op, поэтому «переселить» строку нельзя (чистим тестовые данные).
+        let serverID = "serv-s1-merge-\(UUID().uuidString.prefix(8))"
         let serverSession = MimoSessionResponse(
-            id: "serv-s1", slug: "s1", projectID: "", directory: "/tmp/proj",
+            id: serverID, slug: "s1", projectID: "", directory: "/tmp/proj",
             title: "Server session", version: "1", summary: nil,
             time: MimoTimeRange(created: 1, updated: 2), project: nil, parentID: nil)
         let client = FakeSessionsClient(sessions: [serverSession])
@@ -345,7 +349,7 @@ struct AppStateServerConnectionTests {
 
         await state.loadSessionsFromServer()
 
-        #expect(state.sessions.contains { $0.id == "serv-s1" }, "серверная сессия подмешана")
+        #expect(state.sessions.contains { $0.id == serverID }, "серверная сессия подмешана")
         #expect(state.sessions.contains { $0.title == "Solo chat" },
                 "standalone пережил синк (аудит 2026-09-09)")
     }
