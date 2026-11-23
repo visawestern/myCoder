@@ -57,21 +57,21 @@ final class MyCoderAPIServer {
         Self.appendLog("MyCoderAPIServer.stop() called")
     }
 
-    func start() {
+    func start(port endpointPort: UInt16 = MyCoderAPIServer.fixedPort) {
         Self.appendLog("MyCoderAPIServer.start() called")
         guard listener == nil else { return }
         do {
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
-            let port = NWEndpoint.Port(rawValue: Self.fixedPort)!
+            let port = NWEndpoint.Port(rawValue: endpointPort)!
             // This API can mutate app state, so never expose it on the LAN.
             params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
             listener = try NWListener(using: params)
             listener?.stateUpdateHandler = { [weak self] state in
                 switch state {
                 case .ready:
-                    self?.port = Int(Self.fixedPort)
-                    let msg = "myCoder API server ready on http://127.0.0.1:\(Self.fixedPort)"
+                    self?.port = Int(endpointPort)
+                    let msg = "myCoder API server ready on http://127.0.0.1:\(endpointPort)"
                     os_log("%{public}@", log: apiLog, type: .info, msg)
                     Self.appendLog(msg)
                 case .failed(let error):
