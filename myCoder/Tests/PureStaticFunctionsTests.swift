@@ -24,6 +24,18 @@ struct PureStaticFunctionsTests {
         #expect(DatabaseBridge.decodeSendInfo("not json") == nil)
     }
 
+    @Test("roleToString/stringToRole: round-trip и неизвестная роль → user")
+    func roleConversion() {
+        let bridge = DatabaseBridge.shared
+        for role in [MessageRole.user, .assistant, .system] {
+            let raw = bridge.roleToString(role)
+            #expect(!raw.isEmpty)
+            #expect(bridge.stringToRole(raw) == role)
+        }
+        #expect(bridge.stringToRole("unknown") == .user)
+        #expect(bridge.stringToRole("") == .user)
+    }
+
     @Test("proseTexts: код/не-код и пустой ввод")
     func proseTexts() {
         #expect(MarkdownCodeSegmentLogic.proseTexts(from: []).isEmpty)
