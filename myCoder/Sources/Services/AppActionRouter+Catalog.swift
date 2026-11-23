@@ -3,11 +3,13 @@ import Foundation
 /// Каталог действий — контракт обнаружения для automation-клиентов.
 /// Вынесен из основного файла, чтобы `AppActionRouter.swift` оставался
 /// ≤600 строк (требование проекта).
-@MainActor
+/// Каталог — иммутабельные данные и не трогает `AppState`. Изоляция на main
+/// actor создавала неявный hop при чтении из HTTP-роутера (не-main-actor),
+/// который под нагрузкой полного прогона блокировал ответ на 120с+.
 extension AppActionRouter {
     // MARK: - Catalog
 
-    static let catalog: [[String: Any]] = [
+    nonisolated(unsafe) static let catalog: [[String: Any]] = [
         action("app.state", "Return the full UI/state snapshot", []),
         action("app.activate", "Bring the app to the front", []),
         action("app.settings.open", "Open Settings", [param("tab", "string", false, "SettingsTab raw value")]),
@@ -177,11 +179,11 @@ extension AppActionRouter {
         ])
     ]
 
-    private static func action(_ name: String, _ description: String, _ params: [[String: Any]]) -> [String: Any] {
+    nonisolated private static func action(_ name: String, _ description: String, _ params: [[String: Any]]) -> [String: Any] {
         ["name": name, "description": description, "params": params]
     }
 
-    private static func param(_ name: String, _ type: String, _ required: Bool, _ description: String?) -> [String: Any] {
+    nonisolated private static func param(_ name: String, _ type: String, _ required: Bool, _ description: String?) -> [String: Any] {
         var row: [String: Any] = ["name": name, "type": type, "required": required]
         if let description { row["description"] = description }
         return row
