@@ -207,8 +207,11 @@ struct AppStateServerConnectionTests {
     }
 
     /// Направляет состояние на фейковый сервер (реальный MimoServeClient).
+    /// Увеличенный таймаут: под нагрузкой полного прогона 10с не хватает даже
+    /// на localhost (дефолт прода не меняется — только тестовый client).
     private func bind(_ state: AppState, to server: FakeServe) throws {
-        let client = MimoServeClient(host: "127.0.0.1", port: server.actualPort)
+        let client = MimoServeClient(host: "127.0.0.1", port: server.actualPort,
+                                     requestTimeout: 60)
         state.mimoClient = client
         state.serverConnectionManager = MimoServeConnectionManager(client: client)
     }

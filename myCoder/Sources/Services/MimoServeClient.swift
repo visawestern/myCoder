@@ -106,16 +106,17 @@ class MimoServeClient {
     private let session: URLSession
     private let decoder: JSONDecoder
 
-    init(host: String = "127.0.0.1", port: Int = 0) {
+    init(host: String = "127.0.0.1", port: Int = 0, requestTimeout: TimeInterval = 10) {
         self.host = host
         self.port = port
         let config = URLSessionConfiguration.default
         // Audit 2026-09-11: loading a chat used to hang up to 5 MINUTES on a
         // dead server (standalone chats looked permanently empty) before the
         // local-DB fallback kicked in. 10s is plenty for a local server and
-        // fails over fast when none is running.
-        config.timeoutIntervalForRequest = 10
-        config.timeoutIntervalForResource = 15
+        // fails over fast when none is running. Tests under a fully loaded
+        // runner inject a longer timeout; production default stays 10s.
+        config.timeoutIntervalForRequest = requestTimeout
+        config.timeoutIntervalForResource = requestTimeout + 5
         self.session = URLSession(configuration: config)
         self.decoder = JSONDecoder()
     }
