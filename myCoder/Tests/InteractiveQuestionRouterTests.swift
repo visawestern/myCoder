@@ -59,9 +59,9 @@ struct InteractiveQuestionRouterTests {
                 present: { request in presentedRequests.append(request) })
         }
         // Ждём регистрации: карточка показана.
-        // Окно ожидания 15с: в чанковых прогонах машина загружена (5с не
-        // хватило — проверено 2026-11-19 в чанке 5).
-        for _ in 0..<300 {
+        // Окно ожидания 60с: в полном прогоне MainActor перегружен GUI-рендером
+        // (15с не хватило — проверено 2026-11-23). Wait остаётся ограниченным.
+        for _ in 0..<1200 {
             if !presentedRequests.compactMap({ $0 }).isEmpty { break }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
