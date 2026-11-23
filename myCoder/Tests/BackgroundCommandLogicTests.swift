@@ -155,8 +155,10 @@ struct BackgroundCommandLogicTests {
         let snapshot = await BackgroundCommandCenter.shared.snapshot(sessionID: sessionID)
         #expect(!snapshot.contains { $0.id == id })
 
+        // Долго живущий процесс: под нагрузкой полного прогона 30с могло не
+        // хватить до проверки remove (процесс успевал завершиться сам).
         let runningID = await BackgroundCommandCenter.shared.start(
-            command: "sleep 30",
+            command: "sleep 120",
             workingDirectory: "/tmp",
             sessionID: sessionID
         )
