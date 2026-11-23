@@ -72,10 +72,12 @@ extension MyCoderAPIServer {
     }
     
     func chatsInfo() async -> [String: Any] {
-        guard let appState = await Self.mainRead({ __myCoderAppState }) else {
-            return ["error": "app not ready"]
-        }
+        // Один переход на main actor вместо двух: под нагрузкой полного
+        // прогона каждый await mainRead может ждать секунды.
         return await Self.mainRead {
+            guard let appState = __myCoderAppState else {
+                return ["error": "app not ready"]
+            }
             let sessions = appState.sessions.map { session in
                 [
                     "id": session.id,
