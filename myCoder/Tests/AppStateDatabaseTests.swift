@@ -227,7 +227,10 @@ struct AppStateDatabaseTests {
     @Test("loadUsageDataPoints: пустые сторы — пустой список")
     func usageEmpty() throws {
         let state = makeState()
-        #expect(state.loadUsageDataPoints().isEmpty)
+        // Изолированная in-memory БД вместо реальной DatabaseManager.shared,
+        // куда в полном прогоне пишут другие тесты.
+        let db = DatabaseManager.createInMemory()
+        #expect(state.loadUsageDataPoints(database: db).isEmpty)
     }
 
     // MARK: - initializeDatabase

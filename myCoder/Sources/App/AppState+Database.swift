@@ -227,8 +227,10 @@ extension AppState {
     /// Получить статистику хранилища
     @MainActor
     /// Real usage data points from the DB for statistics (plan Раздел 10).
-    func loadUsageDataPoints() -> [UsageDataPoint] {
-        let legacy = (try? DatabaseManager.shared.usageDataPoints()) ?? []
+    /// `database` инъецируем для тестов: стандартный singletong читает реальную
+    /// БД, куда в полном прогоне параллельно пишут другие suite'ы.
+    func loadUsageDataPoints(database: DatabaseManager = .shared) -> [UsageDataPoint] {
+        let legacy = (try? database.usageDataPoints()) ?? []
         let projectPoints = projectPathsForMaintenance.map { path in
             (try? ProjectDatabaseManager.manager(forProjectPath: path).usageDataPoints()) ?? []
         }
