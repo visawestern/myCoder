@@ -23,6 +23,10 @@ final class MyCoderAPIServer {
     /// because a fully loaded SwiftPM run can otherwise delay a response past
     /// the HTTP client's timeout (observed 2026-11-23).
     var lightRoutePriority: TaskPriority = .utility
+    /// Готовность движка для `engineBridge`: прод читает реальный
+    /// `EngineStatusCenter`, тесты инъецируют фиксированное значение — иначе
+    /// процессный синглтон переводят в .ready параллельные suite'ы.
+    var isEngineReadyForBridge: (() -> Bool)? = nil
     private(set) var port: Int = 0
     
     static func appendLog(_ message: String) {

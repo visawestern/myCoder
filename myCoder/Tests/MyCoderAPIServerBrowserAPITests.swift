@@ -70,6 +70,10 @@ struct MyCoderAPIServerBrowserAPITests {
 
     @Test("engineBridge: без движка — nil")
     func engineBridgeWithoutEngine() {
+        // Процессный EngineStatusCenter.shared переводят в .ready соседние
+        // suite'ы — инъецируем честный «движок не готов» вместо гонки.
+        server.isEngineReadyForBridge = { false }
+        defer { server.isEngineReadyForBridge = nil }
         #expect(server.engineBridge(forProviderID: "web:p1") == nil)
         #expect(server.engineBridge(forProviderID: nil, fallbackVendor: "kimi") == nil)
     }

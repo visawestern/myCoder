@@ -74,7 +74,9 @@ extension MyCoderAPIServer {
     /// если движок не готов.
     @MainActor
     func engineBridge(forProviderID id: String?, fallbackVendor: String? = nil) -> AntiBrowserAutomationBridge? {
-        guard (try? EngineStatusCenter.shared.requireEngine()) != nil else { return nil }
+        let engineReady = isEngineReadyForBridge
+            ?? { (try? EngineStatusCenter.shared.requireEngine()) != nil }
+        guard engineReady() else { return nil }
         var providerID = id ?? ""
         if providerID.hasPrefix("web:") {
             providerID = String(providerID.dropFirst(4))
