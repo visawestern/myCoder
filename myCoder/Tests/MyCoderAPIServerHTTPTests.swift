@@ -97,10 +97,30 @@ struct MyCoderAPIServerHTTPTests {
     /// Сырой HTTP-ответ одним соединением. `chunks` разбивает запись на
     /// несколько send'ов (проверка накопления буфера). `closeWrite`
     /// полу-закрывает запись (isComplete) после отправки.
+    /// Async-обёртка: семафоры helper'а блокируют поток. Под нагрузкой полного
+    /// прогона это лишает серверный `Task` cooperative-потока и ответ не приходит
+    /// за timeout. Блокирующий вызов переносится на отдельный DispatchQueue.
     private func httpRoundTrip(
         _ request: String,
         chunks: Int = 1,
         closeWrite: Bool = false
+    ) async throws -> (statusLine: String, body: String) {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue(label: "http-client-blocking", qos: .userInitiated).async {
+                do {
+                    continuation.resume(returning: try self.httpRoundTripBlocking(
+                        request, chunks: chunks, closeWrite: closeWrite))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private func httpRoundTripBlocking(
+        _ request: String,
+        chunks: Int,
+        closeWrite: Bool
     ) throws -> (statusLine: String, body: String) {
         let data = Data(request.utf8)
         let connection = NWConnection(
@@ -180,7 +200,7 @@ struct MyCoderAPIServerHTTPTests {
     // MARK: - HTTP end-to-end
 
     @Test("HTTP: GET маршруты — 200 + JSON (таблица роутов читается)")
-    func httpGetRoutes() throws {
+    func httpGetRoutes() async throws {
         defer { server.stop() }
         guard portFreeNow(timeout: 1) else {
             // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
@@ -204,7 +224,7 @@ struct MyCoderAPIServerHTTPTests {
             "/api/screenshot",
             "/api/markdown-perf"
         ] {
-            let response = try httpRoundTrip("GET \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            let response = try await httpRoundTrip("GET \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
             #expect(response.statusLine.contains("200"), "GET \(path) → \(response.statusLine)")
             // Тело — JSON (или ошибка app-not-ready, всё равно JSON).
             let parsed = try JSONSerialization.jsonObject(with: Data(response.body.utf8))
@@ -213,7 +233,7 @@ struct MyCoderAPIServerHTTPTests {
     }
 
     @Test("HTTP: неизвестный путь и метод — 404 через default")
-    func httpNotFound() throws {
+    func httpNotFound() async throws {
         defer { server.stop() }
         guard portFreeNow(timeout: 1) else {
             // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
@@ -223,17 +243,17 @@ struct MyCoderAPIServerHTTPTests {
         server.start(port: port)
         try waitUntilReady()
 
-        let unknown = try httpRoundTrip("GET /api/no-such-route HTTP/1.1\r\nHost: x\r\n\r\n")
+        let unknown = try await httpRoundTrip("GET /api/no-such-route HTTP/1.1\r\nHost: x\r\n\r\n")
         #expect(unknown.statusLine.contains("404"))
         #expect(!unknown.body.isEmpty)
 
         // Метод не из таблицы (PUT) — тоже default.
-        let badMethod = try httpRoundTrip("PUT /api/actions HTTP/1.1\r\nHost: x\r\n\r\n")
+        let badMethod = try await httpRoundTrip("PUT /api/actions HTTP/1.1\r\nHost: x\r\n\r\n")
         #expect(badMethod.statusLine.contains("404"))
     }
 
     @Test("HTTP: мусорная строка запроса — default-ветка без падения")
-    func httpGarbageRequestLine() throws {
+    func httpGarbageRequestLine() async throws {
         defer { server.stop() }
         guard portFreeNow(timeout: 1) else {
             // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
@@ -244,12 +264,12 @@ struct MyCoderAPIServerHTTPTests {
         try waitUntilReady()
         // Строка без пробелов: parts.count == 1 → метод = вся строка,
         // путь = "/" — маршрут не находится → 404.
-        let response = try httpRoundTrip("garbage-line\r\n\r\n")
+        let response = try await httpRoundTrip("garbage-line\r\n\r\n")
         #expect(response.statusLine.contains("404") || response.statusLine.contains("400"))
     }
 
     @Test("HTTP: Content-Length разобран (регистр имени + тело в GET)")
-    func httpContentLengthParsed() throws {
+    func httpContentLengthParsed() async throws {
         defer { server.stop() }
         guard portFreeNow(timeout: 1) else {
             // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
@@ -260,18 +280,18 @@ struct MyCoderAPIServerHTTPTests {
         try waitUntilReady()
         // Имя заголовка в нижнем регистре + непустое тело у GET:
         // ветка разбора contentLength + извлечение body.
-        let withBody = try httpRoundTrip(
+        let withBody = try await httpRoundTrip(
             "GET /api/actions HTTP/1.1\r\nHost: x\r\ncontent-length: 5\r\n\r\nhello")
         #expect(withBody.statusLine.contains("200"))
         #expect(withBody.body.contains("count") || withBody.body.contains("error"))
         // Значение-мусор → 0 (запрос без тела всё равно обрабатывается).
-        let garbageLength = try httpRoundTrip(
+        let garbageLength = try await httpRoundTrip(
             "GET /api/actions HTTP/1.1\r\nHost: x\r\nContent-Length: abc\r\n\r\n")
         #expect(garbageLength.statusLine.contains("200"))
     }
 
     @Test("HTTP: запрос частями (накопление буфера до полного заголовка+тела)")
-    func httpAccumulatesChunks() throws {
+    func httpAccumulatesChunks() async throws {
         defer { server.stop() }
         guard portFreeNow(timeout: 1) else {
             // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
@@ -282,14 +302,14 @@ struct MyCoderAPIServerHTTPTests {
         try waitUntilReady()
         // Заголовок и тело приходят разными записями: сервер копит буфер,
         // пока не наберёт content-length.
-        let response = try httpRoundTrip(
+        let response = try await httpRoundTrip(
             "GET /api/actions HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello",
             chunks: 4)
         #expect(response.statusLine.contains("200"))
     }
 
     @Test("HTTP: тело >4MB — 413")
-    func httpPayloadTooLarge() throws {
+    func httpPayloadTooLarge() async throws {
         defer { server.stop() }
         guard portFreeNow(timeout: 1) else {
             // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
@@ -299,14 +319,14 @@ struct MyCoderAPIServerHTTPTests {
         server.start(port: port)
         try waitUntilReady()
         let big = String(repeating: "x", count: 4 * 1024 * 1024 + 1024)
-        let response = try httpRoundTrip(
+        let response = try await httpRoundTrip(
             "GET /api/actions HTTP/1.1\r\nHost: x\r\nContent-Length: \(big.count)\r\n\r\n" + big)
         #expect(response.statusLine.contains("413"))
         #expect(response.body.contains("exceeds 4 MB"))
     }
 
     @Test("HTTP: POST — только read-only маршруты (scroll/markdown-perf/inspect)")
-    func httpSafePostRoutes() throws {
+    func httpSafePostRoutes() async throws {
         defer { server.stop() }
         guard portFreeNow(timeout: 1) else {
             // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
@@ -320,14 +340,14 @@ struct MyCoderAPIServerHTTPTests {
             ("/api/markdown-perf/reset", "{}"),               // сброс статистики
             ("/api/inspect", #"{"probe":"chat"}"#)            // диагностика чтения
         ] {
-            let response = try httpRoundTrip(
+            let response = try await httpRoundTrip(
                 "POST \(path) HTTP/1.1\r\nHost: x\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body)
             #expect(response.statusLine.contains("200"), "\(path) → \(response.statusLine)")
         }
     }
 
     @Test("HTTP: неполный запрос с закрытием соединения — cancel без ответа")
-    func httpIncompleteRequestClosed() throws {
+    func httpIncompleteRequestClosed() async throws {
         defer { server.stop() }
         guard portFreeNow(timeout: 1) else {
             // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
@@ -338,12 +358,12 @@ struct MyCoderAPIServerHTTPTests {
         try waitUntilReady()
         // Заголовок без разделителя и сразу полу-закрытие: isComplete →
         // cancel, клиент видит EOF без ответа.
-        let response = try httpRoundTrip("GET /api/actions HTTP/1.1\r\nHost: x", closeWrite: true)
+        let response = try await httpRoundTrip("GET /api/actions HTTP/1.1\r\nHost: x", closeWrite: true)
         #expect(response.statusLine.isEmpty, "ответа быть не должно, EOF: \(response.statusLine)")
     }
 
     @Test("HTTP: POST — все маршруты таблицы диспатчатся (state-guard → ошибка)")
-    func httpAllPostRoutes() throws {
+    func httpAllPostRoutes() async throws {
         defer { server.stop() }
         guard portFreeNow(timeout: 1) else {
             // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
@@ -373,7 +393,7 @@ struct MyCoderAPIServerHTTPTests {
             ("/api/set-web-model", #"{"providerId":"p1","model":"k2"}"#),
             ("/api/context-preview", #"{"message":"hi"}"#)
         ] {
-            let response = try httpRoundTrip(
+            let response = try await httpRoundTrip(
                 "POST \(path) HTTP/1.1\r\nHost: x\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body)
             #expect(response.statusLine.contains("200"), "\(path) → \(response.statusLine)")
             let parsed = try JSONSerialization.jsonObject(with: Data(response.body.utf8))
@@ -382,7 +402,7 @@ struct MyCoderAPIServerHTTPTests {
     }
 
     @Test("HTTP: start повторно — guard listener != nil (no-op)")
-    func httpStartIdempotent() throws {
+    func httpStartIdempotent() async throws {
         defer { server.stop() }
         guard portFreeNow(timeout: 1) else {
             // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
@@ -392,7 +412,7 @@ struct MyCoderAPIServerHTTPTests {
         server.start(port: port)
         try waitUntilReady()
         server.start(port: port) // второй вызов — ранний возврат по guard
-        let response = try httpRoundTrip("GET /api/actions HTTP/1.1\r\nHost: x\r\n\r\n")
+        let response = try await httpRoundTrip("GET /api/actions HTTP/1.1\r\nHost: x\r\n\r\n")
         #expect(response.statusLine.contains("200"))
     }
 }
