@@ -82,11 +82,14 @@ struct MimoServeConnectionManagerTests {
                 }
                 let payload = Data(body.utf8)
                 let response = "HTTP/1.1 \(status) X\r\nContent-Type: application/json\r\nContent-Length: \(payload.count)\r\nConnection: close\r\n\r\n" + body
-                let done = DispatchSemaphore(value: 0)
+                // Не блокируем global-поток семафором внутри receive-callback'а:
+                // под нагрузкой полного прогона это исчерпывает пул потоков,
+                // и HTTP-ответы (в т.ч. соседних suite'ов) не приходят вовремя.
+                // Аналогичный фикс уже применён в AppStateServerTests.
                 connection.send(content: response.data(using: .utf8),
-                                completion: .contentProcessed { _ in done.signal() })
-                _ = done.wait(timeout: .now() + 2)
-                connection.cancel()
+                                completion: .contentProcessed { _ in
+                    connection.cancel()
+                })
             }
         }
 
