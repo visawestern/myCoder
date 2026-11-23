@@ -622,23 +622,28 @@ struct BrowserProcessRuntimeTests {
     @Test("terminate: процесс игнорирует SIGTERM → kill после deadline")
     func terminateForceKill() async throws {
         let sandbox = try makeSandbox()
+        let pidFile = sandbox.root.appendingPathComponent("engine.pid")
         // Python игнорирует SIGINT/SIGTERM/SIGHUP/SIGQUIT и держит процесс
         // живым — мягкое завершение не сработает, останется kill.
+        // PID пишется SAMIM Python ПОСЛЕ установки SIG_IGN: пока файл не
+        // появился, процесс ещё не готов игнорировать сигналы. Shell-вая
+        // запись `echo $$` создавала файл раньше, и terminate() успевал
+        // завершить процесс мягко (0.2с вместо ожидаемых >=4.5с).
         let ignore = """
-        import sys, signal, time
-        print("ignorer: up pid=%d" % __import__("os").getpid(), file=sys.stderr, flush=True)
+        import sys, signal, time, os
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
         signal.signal(signal.SIGQUIT, signal.SIG_IGN)
+        with open(r"\(pidFile.path)", "w") as f:
+            f.write(str(os.getpid()))
+        print("ignorer: up pid=%d" % os.getpid(), file=sys.stderr, flush=True)
         while True:
             time.sleep(1)
         """
         let scriptPath = sandbox.root.appendingPathComponent("ignorer.py")
         try ignore.write(to: scriptPath, atomically: true, encoding: .utf8)
-        let pidFile = sandbox.root.appendingPathComponent("engine.pid")
         try writeEngineScript("""
-        echo $$ > "\(pidFile.path)"
         exec /usr/bin/python3 "\(scriptPath.path)"
         """, to: sandbox)
         let process = makeProcess(sandbox)
@@ -651,7 +656,12 @@ struct BrowserProcessRuntimeTests {
         }
         #expect(process.isRunning)
 
-        // PID, записанный самим движком.
+        // PID, записанный самим движком. Под нагрузкой полного прогона
+        // shell-скрипт не успевает записать файл за 0.3s — ждём появления
+        // ограниченным числом попыток (не бесконечный gate).
+        for _ in 0..<100 where !FileManager.default.fileExists(atPath: pidFile.path) {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
         let pidText = try String(contentsOf: pidFile, encoding: .utf8)
         let pid = Int32(pidText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? -1
         #expect(pid > 0)
