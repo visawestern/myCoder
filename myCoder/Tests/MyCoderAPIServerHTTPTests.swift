@@ -22,13 +22,15 @@ struct MyCoderAPIServerHTTPTests {
     /// Тестовый порт — не конфликтует с реальным приложением на 8766.
     private static let testPort: UInt16 = 18766
     /// Свой instance: другие suite'ы могут останавливать `.shared` параллельно.
-    /// Повышенный приоритет лёгких роутов защищает от таймаутов под нагрузкой
-    /// полного прогона (прод-поведение не меняется — это только тестовый server).
-    private var server: MyCoderAPIServer = {
+    /// Статическая сильная ссылка важна: `stop()` снимает listener, но его
+    /// `newConnectionHandler` держит `[weak self]` — если instance освободить
+    /// между тестами, запоздалое соединение会得到 cancel без ответа.
+    private static let testServer: MyCoderAPIServer = {
         let s = MyCoderAPIServer()
         s.lightRoutePriority = .userInitiated
         return s
     }()
+    private var server: MyCoderAPIServer { Self.testServer }
 
     // MARK: - helpers
 
