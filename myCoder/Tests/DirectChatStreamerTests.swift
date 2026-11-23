@@ -77,4 +77,63 @@ struct DirectChatStreamerTests {
 
         #expect(accumulator.isEmpty)
     }
+
+    // MARK: - Edge/failing branches (coverage 2026-11-24)
+
+    @Test("textValue: пустой/нестроковый/без text и content — nil")
+    func textValueNilVariants() {
+        #expect(DirectChatStreamAccumulator.textValue(nil) == nil)
+        #expect(DirectChatStreamAccumulator.textValue(42) == nil)
+        #expect(DirectChatStreamAccumulator.textValue([["type": "image"]]) == nil)
+        #expect(DirectChatStreamAccumulator.textValue([[String: Any]]()) == nil)
+    }
+
+    @Test("textValue: block с content вместо text —_value")
+    func textValueContentBlock() {
+        let raw: [[String: Any]] = [["type": "text", "content": "через content"]]
+        #expect(DirectChatStreamAccumulator.textValue(raw) == "через content")
+    }
+
+    @Test("ingest: комментарии и пустые строки игнорируются, счётчик data не трогают")
+    func ingestCommentsIgnored() {
+        var accumulator = DirectChatStreamAccumulator()
+        #expect(accumulator.ingest("") == nil)
+        #expect(accumulator.ingest("   ") == nil)
+        #expect(accumulator.ingest(": keep-alive") == nil)
+        #expect(accumulator.sawDataLine == false)
+        #expect(accumulator.rawEvents.isEmpty)
+    }
+
+    @Test("ingest: не-data строка копится в rawText, fallbackResult парсит её")
+    func ingestNonDataAccumulates() {
+        var accumulator = DirectChatStreamAccumulator()
+        #expect(accumulator.ingest("musrubbish") == nil)
+        #expect(accumulator.fallbackResult(contextBytes: 0) == nil) // мусор — не JSON
+        #expect(accumulator.sawDataLine == false)
+    }
+
+    @Test("ingest: Ollama-native message без choices — текст виден")
+    func ingestOllamaShape() {
+        var accumulator = DirectChatStreamAccumulator()
+        let update = accumulator.ingest(#"data: {"message":{"content":"Ollama отвечает"}}"#)
+        #expect(update?.content == "Ollama отвечает")
+        #expect(accumulator.content == "Ollama отвечает")
+    }
+
+    @Test("ingest: невалидный JSON data — тихо игнорируется")
+    func ingestInvalidJSON() {
+        var accumulator = DirectChatStreamAccumulator()
+        #expect(accumulator.ingest("data: {не json}") == nil)
+        #expect(accumulator.rawEvents == ["{не json}"])
+    }
+
+    @Test("result и snapshot: reasoning пустой → nil, usage/rawEvents проходят")
+    func resultAndSnapshot() {
+        var accumulator = DirectChatStreamAccumulator()
+        _ = accumulator.ingest(#"data: {"choices":[{"delta":{"content":"Ответ"}}]}"#)
+        let result = accumulator.result()
+        #expect(result.content == "Ответ")
+        #expect(result.reasoning == nil)
+        #expect(result.rawEvents.count == 1)
+    }
 }
