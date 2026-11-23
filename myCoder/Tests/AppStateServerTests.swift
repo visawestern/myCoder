@@ -217,6 +217,19 @@ struct AppStateServerConnectionTests {
         state.serverConnectionManager = MimoServeConnectionManager(client: client)
     }
 
+    /// TEST-ONLY fake: отдаёт фиксированные сессии напрямую, без реального HTTP.
+    /// В проде не используется. Убирает load-dependent гонку, когда `FakeServe`
+    /// не успевает ответить под нагрузкой полного прогона и `try?` в адаптере
+    /// молча теряет синк. Реальный HTTP-транспорт покрыт отдельными HTTP-тестами.
+    private final class FakeSessionsClient: MimoServeClient {
+        private let canned: [MimoSessionResponse]
+        init(sessions: [MimoSessionResponse]) {
+            self.canned = sessions
+            super.init(host: "127.0.0.1", port: 0, requestTimeout: 1)
+        }
+        override func sessions() async throws -> [MimoSessionResponse] { canned }
+    }
+
     // MARK: - opt-in
 
     @Test("serverConnectionEnabled: opt-in из изолированных defaults")
@@ -308,11 +321,16 @@ struct AppStateServerConnectionTests {
 
     @Test("loadSessionsFromServer: серверные сессии + standalone сохранены")
     func loadSessionsMerged() async throws {
-        let server = try FakeServe()
-        try server.start()
-        defer { server.stop() }
         let state = makeState()
-        try bind(state, to: server)
+        // TEST-ONLY fake вместо реального HTTP: детерминированная сессия без
+        // гонки слушателя под нагрузкой полного прогона.
+        let serverSession = MimoSessionResponse(
+            id: "serv-s1", slug: "s1", projectID: "", directory: "/tmp/proj",
+            title: "Server session", version: "1", summary: nil,
+            time: MimoTimeRange(created: 1, updated: 2), project: nil, parentID: nil)
+        let client = FakeSessionsClient(sessions: [serverSession])
+        state.mimoClient = client
+        state.serverConnectionManager = MimoServeConnectionManager(client: client)
         // Возвращаем соединение подключённым (checkAvailability уже прошёл).
         state.serverConnectionManager?.isConnected = true
         // Выбранный workspace — синк идёт только при наличии выбранного.
