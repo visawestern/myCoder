@@ -533,6 +533,10 @@ struct BrowserProcessRuntimeTests {
                                    later: serverCommand(port: sandbox.port,
                                                        root: sandbox.root))
         try writeEngineScript(script, to: sandbox)
+        // Seed счётчика самим тестом: гонка shell-записи между запусками
+        // делала тест недетерминированным (первый процесс мог не успеть
+        // записать файл до SIGTERM от watchdog).
+        try "0".write(to: sandbox.counter, atomically: true, encoding: .utf8)
         let process = makeProcess(sandbox)
         defer { cleanup(sandbox, process) }
 
