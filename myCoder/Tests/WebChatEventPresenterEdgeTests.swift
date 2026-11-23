@@ -65,4 +65,26 @@ struct WebChatEventPresenterEdgeTests {
         #expect(WebChatEventPresenter.blocksUntilUserAction(.approvalRequest(WebToolApprovalRequest(id: "a", tool: "t", message: "m"))))
         #expect(!WebChatEventPresenter.blocksUntilUserAction(.final("x")))
     }
+
+    @Test("mutation: answer/error/captcha/status/none")
+    func mutation() {
+        if case .replaceText(let text, let finished, let streaming) = WebChatTurnMutation.mutation(for: .answer("done")) {
+            #expect(text == "done"); #expect(finished); #expect(!streaming)
+        } else { Issue.record("expected replaceText") }
+
+        if case .replaceText(_, let finished, _) = WebChatTurnMutation.mutation(for: .answer("   ")) {
+            #expect(finished)
+        } else { Issue.record("blank answer should still replace") }
+
+        if case .replaceText(_, let finished, _) = WebChatTurnMutation.mutation(for: .error("boom")) {
+            #expect(finished)
+        } else { Issue.record("expected replaceText") }
+
+        if case .appendStatus(let s) = WebChatTurnMutation.mutation(for: .captcha(pngBase64: "AAA", note: "solve")) {
+            #expect(s.contains("AAA")); #expect(s.contains("solve"))
+        } else { Issue.record("expected appendStatus") }
+
+        #expect(WebChatTurnMutation.mutation(for: .status("hi")) == .appendStatus("hi"))
+        #expect(WebChatTurnMutation.mutation(for: .none) == .none)
+    }
 }
