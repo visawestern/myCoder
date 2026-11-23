@@ -26,6 +26,42 @@ struct UserMessageNavigatorLogicTests {
         #expect(UserMessageNavigatorLogic.userMessageCount(messages) == 2)
     }
 
+    @Test("currentUserMessageID: nil при пустом visible/frames")
+    func currentIDGuards() {
+        #expect(UserMessageNavigatorLogic.currentUserMessageID(visibleRect: nil, frames: [:], messages: []) == nil)
+        #expect(UserMessageNavigatorLogic.currentUserMessageID(
+            visibleRect: CGRect(x: 0, y: 0, width: 100, height: 0),
+            frames: ["a": CGRect(x: 0, y: 0, width: 10, height: 10)],
+            messages: [message("a", content: "x")]) == nil)
+        #expect(UserMessageNavigatorLogic.currentUserMessageID(
+            visibleRect: CGRect(x: 0, y: 0, width: 100, height: 100),
+            frames: [:], messages: []) == nil)
+    }
+
+    @Test("currentUserMessageID: полоса содержит midY / last above / fallback first")
+    func currentIDBranches() {
+        let a = message("a", content: "x")
+        let b = message("b", content: "y")
+        let frames = [
+            "a": CGRect(x: 0, y: 0, width: 100, height: 50),
+            "b": CGRect(x: 0, y: 50, width: 100, height: 50)
+        ]
+        // viewport midY=75 → полоса b
+        #expect(UserMessageNavigatorLogic.currentUserMessageID(
+            visibleRect: CGRect(x: 0, y: 50, width: 100, height: 50),
+            frames: frames, messages: [a, b]) == "b")
+        // viewport midY=200 → обе полосы выше → last above = b
+        #expect(UserMessageNavigatorLogic.currentUserMessageID(
+            visibleRect: CGRect(x: 0, y: 175, width: 100, height: 50),
+            frames: frames, messages: [a, b]) == "b")
+        // кадр с height=0 отфильтровывается → fallback first валидный
+        let badFrames = ["a": CGRect(x: 0, y: 0, width: 100, height: 0),
+                         "b": CGRect(x: 0, y: 50, width: 100, height: 50)]
+        #expect(UserMessageNavigatorLogic.currentUserMessageID(
+            visibleRect: CGRect(x: 0, y: 0, width: 100, height: 20),
+            frames: badFrames, messages: [a, b]) == "b")
+    }
+
     @Test("Превью обрезается и схлопывает пробелы")
     func previewNormalizesAndTruncates() {
         #expect(UserMessageNavigatorLogic.preview(for: message("1", content: "a  b\nc")) == "a b c")
