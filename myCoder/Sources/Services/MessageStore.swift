@@ -60,9 +60,11 @@ class MessageStore: ObservableObject {
     let maxVisible: Int
     let pruneBuffer: Int
 
-    // Database integration
-    var dbBridge: DatabaseBridge {
-        DatabaseBridge.shared
+    // Database integration. Production uses the shared bridge; tests inject
+    // a deterministic implementation of the narrow protocol above.
+    private let injectedBridge: MessageHistoryBridging?
+    var dbBridge: MessageHistoryBridging {
+        injectedBridge ?? DatabaseBridge.shared
     }
 
     /// Root used to resolve relative file paths while pre-rendering markdown
@@ -98,7 +100,9 @@ class MessageStore: ObservableObject {
 
     init(maxVisible: Int = 100,
          pruneBuffer: Int = 30,
-         streamingWriter: StreamingMessageWriter? = nil) {
+         streamingWriter: StreamingMessageWriter? = nil,
+         bridge: MessageHistoryBridging? = nil) {
+        self.injectedBridge = bridge
         self.maxVisible = maxVisible
         self.pruneBuffer = pruneBuffer
         self.streamingWriter = streamingWriter ?? StreamingMessageWriter { [weak self] message, sessionID in

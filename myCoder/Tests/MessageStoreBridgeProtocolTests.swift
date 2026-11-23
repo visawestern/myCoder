@@ -1,0 +1,99 @@
+import Foundation
+import Testing
+@testable import myCoder
+
+/// Покрытие history-ветвей `MessageStore` через protocol-шов `MessageHistoryBridging`.
+/// Дефолтная реализация в проде — `DatabaseBridge.shared`, здесь — детерминированный fake.
+@MainActor
+@Suite("MessageStore — history через protocol-bridge")
+struct MessageStoreBridgeProtocolTests {
+
+    private final class FakeBridge: MessageHistoryBridging {
+        var tail: [Message] = []
+        var totalCount = 0
+        var older: ([Message], Bool) = ([], false)
+        var newer: ([Message], Bool) = ([], false)
+        var window: MessageWindow?
+        var navigator: [UserMessageIndexEntry] = []
+        var userCountBefore = 0
+        private(set) var saved: [String] = []
+        private(set) var deleted: [String] = []
+
+        func loadMessageTail(sessionId: String, take: Int?) -> [Message] { tail }
+        func messageCount(sessionId: String) -> Int { totalCount }
+        func userMessageCountBefore(sessionId: String, index: Int) -> Int { userCountBefore }
+        func loadNavigatorIndex(sessionId: String) -> [UserMessageIndexEntry] { navigator }
+        func loadOlderPage(sessionId: String, beforeIndex: Int, pageSize: Int) -> (messages: [Message], hasMore: Bool) { older }
+        func loadNewerPage(sessionId: String, afterIndex: Int, pageSize: Int) -> (messages: [Message], hasMore: Bool) { newer }
+        func loadMessageWindow(sessionId: String, messageID: String, before: Int, after: Int) -> MessageWindow? { window }
+        func saveMessage(_ message: Message, sessionId: String) { saved.append(message.id) }
+        func deleteMessage(id: String) { deleted.append(id) }
+    }
+
+    private func msg(_ id: String, streaming: Bool = false) -> Message {
+        Message(id: id, role: .user, content: id, isStreaming: streaming, isFinished: true)
+    }
+
+    @Test("loadFromDatabase: пустой фид и refresh со стриминговой строкой")
+    func loadFromDatabase() {
+        let bridge = FakeBridge()
+        bridge.tail = [msg("a"), msg("b")]
+        bridge.totalCount = 2
+        let store = MessageStore(bridge: bridge)
+        store.loadFromDatabase(sessionId: "s1")
+        #expect(store.messages.map(\.id) == ["a", "b"])
+
+        // Refresh: стриминговая строка в памяти не перезаписывается из БД.
+        store.currentSessionID = "s1"
+        bridge.tail = [msg("a", streaming: true), msg("b")]
+        store.loadFromDatabase(sessionId: "s1")
+        #expect(store.messages.first?.isStreaming == true)
+    }
+
+    @Test("loadOlderFromDatabase: новая страница и пустая → false")
+    func loadOlder() {
+        let bridge = FakeBridge()
+        bridge.tail = [msg("b")]
+        bridge.totalCount = 1
+        let store = MessageStore(bridge: bridge)
+        store.loadFromDatabase(sessionId: "s1")
+
+        bridge.older = ([msg("a")], true)
+        #expect(store.loadOlderFromDatabase(sessionId: "s1"))
+        #expect(store.messages.first?.id == "a")
+
+        bridge.older = ([], false)
+        #expect(!store.loadOlderFromDatabase(sessionId: "s1"))
+    }
+
+    @Test("loadNewerFromDatabase: guard hasNewerMessages и новая страница")
+    func loadNewer() {
+        let bridge = FakeBridge()
+        bridge.tail = [msg("a")]
+        bridge.totalCount = 1
+        let store = MessageStore(bridge: bridge)
+        store.loadFromDatabase(sessionId: "s1")
+        #expect(!store.loadNewerFromDatabase(sessionId: "s1"))
+
+        store.feeds["s1"]?.hasNewerMessages = true
+        bridge.newer = ([msg("z")], false)
+        #expect(store.loadNewerFromDatabase(sessionId: "s1"))
+        #expect(store.messages.last?.id == "z")
+    }
+
+    @Test("jumpToMessage: guard/уже в фиде/нет окна/валидное окно")
+    func jump() {
+        let bridge = FakeBridge()
+        bridge.tail = [msg("a")]
+        bridge.totalCount = 1
+        let store = MessageStore(bridge: bridge)
+        store.loadFromDatabase(sessionId: "s1")
+
+        #expect(!store.jumpToMessage(sessionId: "other", messageID: "x"))
+        #expect(store.jumpToMessage(sessionId: "s1", messageID: "a"))
+        #expect(!store.jumpToMessage(sessionId: "s1", messageID: "missing"))
+
+        bridge.window = MessageWindow(messages: [msg("m")], startIndex: 0, totalCount: 2)
+        #expect(store.jumpToMessage(sessionId: "s1", messageID: "m"))
+    }
+}
