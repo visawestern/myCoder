@@ -73,4 +73,33 @@ struct ProjectWebToolExecutorErrorBranchesTests {
         let result = await ex.execute(call("ask_user", ["question": "Q?"]))
         #expect(result.contains("interactively"))
     }
+
+    @Test("todo_write: пустой id/content → error")
+    func todoWriteEmptyFields() async throws {
+        let (ex, _) = try makeExecutor()
+        let badJSON = #"[{"id":"","content":"ok"}]"#
+        let result = await ex.execute(call("todo_write", ["todos": badJSON]))
+        #expect(result.contains("non-empty"))
+    }
+
+    @Test("glob: невалидный паттерн → error")
+    func globInvalidPattern() async throws {
+        let (ex, _) = try makeExecutor()
+        let result = await ex.execute(call("glob", ["pattern": "["]))
+        #expect(result.contains("invalid glob"))
+    }
+
+    @Test("read_symbol: отсутствующий файл → cannot read")
+    func readSymbolMissing() async throws {
+        let (ex, _) = try makeExecutor()
+        let result = await ex.execute(call("read_symbol", ["path": "/no/such.swift", "name": "X"]))
+        #expect(result.contains("error:") || result.contains("No indexed symbol"))
+    }
+
+    @Test("browser_fetch без bridge → error")
+    func browserFetchNoBridge() async throws {
+        let (ex, _) = try makeExecutor()
+        let result = await ex.execute(call("browser_fetch", ["url": "https://example.com"]))
+        #expect(result.contains("bridge not available"))
+    }
 }
