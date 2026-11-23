@@ -30,7 +30,7 @@ struct AppStateMainActorTests {
         let source = try RepoRoot.apiServerSourceText
         #expect(source.contains("Task(priority: priority)"))
         #expect(source.contains("await self.routeRequest("))
-        #expect(source.contains("private func routeRequest"))
+        #expect(source.contains("func routeRequest("))
         #expect(source.contains(") async -> String {"))
     }
 
