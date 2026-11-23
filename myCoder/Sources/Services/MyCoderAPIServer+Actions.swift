@@ -2,7 +2,9 @@ import Foundation
 
 extension MyCoderAPIServer {
     func handleActions() async -> String {
-        let actions = await Self.mainRead { AppActionRouter.catalog }
+        // Каталог — immutable `static let`, не трогает AppState. Лишний hop
+        // на main actor под нагрузкой полного прогона блокировал ответ на 120с+.
+        let actions = AppActionRouter.catalog
         return jsonResponse(["count": actions.count, "actions": actions])
     }
 
