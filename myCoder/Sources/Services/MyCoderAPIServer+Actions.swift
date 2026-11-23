@@ -50,6 +50,8 @@ extension MyCoderAPIServer {
     }
 
     func providersInfo() async -> [String: Any] {
+        // Один mainRead вместо отдельной проверки: под нагрузкой полного
+        // прогона каждый лишний переход на main actor добавляет секунды.
         guard await Self.mainRead({ __myCoderAppState != nil }) else {
             return ["error": "app not ready"]
         }
@@ -213,12 +215,14 @@ extension MyCoderAPIServer {
     }
     
     func messagesInfo() async -> [String: Any] {
-        guard let appState = await Self.mainRead({ __myCoderAppState }) else {
-            return ["error": "app not ready"]
-        }
-        guard let sessionID = await Self.mainRead({ appState.selectedSession?.id }) else {
-            return ["messages": []]
-        }
+        // Один mainRead: под нагрузкой полного прогона второй переход на
+        // перегруженный main actor добавлял секунды к ответу HTTP.
+        let state = await Self.mainRead { (
+            ready: __myCoderAppState != nil,
+            sessionID: __myCoderAppState?.selectedSession?.id
+        ) }
+        guard state.ready else { return ["error": "app not ready"] }
+        guard let sessionID = state.sessionID else { return ["messages": []] }
 
         let messages = DatabaseBridge.shared.loadMessages(sessionId: sessionID)
         let result = messages.map { msg -> [String: Any] in
