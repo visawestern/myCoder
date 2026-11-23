@@ -205,7 +205,7 @@ final class MyCoderAPIServer {
         return "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json\r\n\r\n{\"error\":\"request body exceeds 4 MB\"}"
     }
 
-    private func routeRequest(method: String, path: String, body: String, query: String = "") async -> String {
+    func routeRequest(method: String, path: String, body: String, query: String = "") async -> String {
         switch (method, path) {
         case ("GET", "/api/actions"):
             return await handleActions()
