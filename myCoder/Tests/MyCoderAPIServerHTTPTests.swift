@@ -21,7 +21,9 @@ struct MyCoderAPIServerHTTPTests {
 
     /// Тестовый порт — не конфликтует с реальным приложением на 8766.
     private static let testPort: UInt16 = 18766
-    private let server = MyCoderAPIServer.shared
+    /// Свой instance: другие suite'ы могут останавливать `.shared` параллельно,
+    /// что в полном прогоне рвало listener посередине HTTP-теста.
+    private let server = MyCoderAPIServer()
 
     // MARK: - helpers
 
