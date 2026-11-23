@@ -137,6 +137,104 @@ struct MessagePartsBuilderTests {
         #expect(parts.count == 1)
         #expect(parts[0]["text"] as? String == "")
     }
+
+    // MARK: - Добор краёв (2026-11-21)
+
+    @Test("build: вложение без пути/null-base64 не собирается в часть")
+    func buildSkipsInvalidParts() {
+        let parts = MessagePartsBuilder.build(
+            text: "t",
+            files: [FileInfo(name: "x", type: .swift, path: nil),
+                    FileInfo(name: "y", type: .swift, path: "")],
+            images: [ClipboardImage(base64: "", mimeType: "image/png")]
+        )
+        #expect(parts.count == 1, "невалидные части отфильтрованы — остался текст")
+    }
+
+    @Test("imagePart: пустой base64 → nil")
+    func imagePartEmptyBase64() {
+        #expect(MessagePartsBuilder.imagePart(
+            for: ClipboardImage(base64: "", mimeType: "image/png")) == nil)
+    }
+
+    @Test("filePart: nil/пустой путь → nil")
+    func filePartPathless() {
+        #expect(MessagePartsBuilder.filePart(
+            for: FileInfo(name: "d", type: .json, path: nil)) == nil)
+        #expect(MessagePartsBuilder.filePart(
+            for: FileInfo(name: "d", type: .json, path: "")) == nil)
+    }
+
+    @Test("base64FromDataURL: не-data:, нет запятой, нет ;base64, пустой payload")
+    func dataURLEdges() throws {
+        #expect(MessagePartsBuilder.base64FromDataURL("https://x") == nil)
+        #expect(MessagePartsBuilder.base64FromDataURL("data:image/png;base64") == nil)
+        #expect(MessagePartsBuilder.base64FromDataURL("data:image/png,QQ==") == nil)
+        #expect(MessagePartsBuilder.base64FromDataURL("data:image/png;base64,") == nil)
+        // Пустой mime: header ";base64" → String.split отбрасывает пустые
+        // подпоследовательности → mime выходит "base64", а фолбэк
+        // application/octet-stream в split-first недостижим для этой формы
+        // (до него доходит только полностью пустой header, а он не проходит
+        // hasSuffix(";base64")) — фактическое поведение зафиксировано.
+        let octet = try #require(MessagePartsBuilder.base64FromDataURL("data:;base64,QQ=="))
+        #expect(octet.mimeType == "base64")
+        #expect(octet.base64 == "QQ==")
+    }
+
+    @Test("isImageMimeType: префикс image/ в любом регистре")
+    func isImageMimeType() {
+        #expect(MessagePartsBuilder.isImageMimeType("image/png"))
+        #expect(MessagePartsBuilder.isImageMimeType("IMAGE/PNG"))
+        #expect(!MessagePartsBuilder.isImageMimeType("text/plain"))
+        #expect(!MessagePartsBuilder.isImageMimeType("application/octet-stream"))
+    }
+
+    @Test("mimeType(for:): все типы файлов")
+    func mimeTypeForKnownTypes() {
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "a", type: .swift, path: nil)) == "text/x-swift")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "a", type: .python, path: nil)) == "text/x-python")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "a", type: .javascript, path: nil)) == "text/javascript")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "a", type: .typescript, path: nil)) == "text/typescript")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "a", type: .css, path: nil)) == "text/css")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "a", type: .html, path: nil)) == "text/html")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "a", type: .json, path: nil)) == "application/json")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "a", type: .yaml, path: nil)) == "application/yaml")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "a", type: .markdown, path: nil)) == "text/markdown")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "a", type: .dart, path: nil)) == "application/dart")
+    }
+
+    @Test("mimeType(for:): unknown — mime по расширению имени")
+    func mimeTypeForUnknownExtension() {
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "p.png", type: .unknown, path: nil)) == "image/png")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "p.jpg", type: .unknown, path: nil)) == "image/jpeg")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "p.JPEG", type: .unknown, path: nil)) == "image/jpeg")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "p.gif", type: .unknown, path: nil)) == "image/gif")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "p.webp", type: .unknown, path: nil)) == "image/webp")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "doc.pdf", type: .unknown, path: nil)) == "application/pdf")
+        #expect(MessagePartsBuilder.mimeType(for: FileInfo(name: "README", type: .unknown, path: nil)) == "application/octet-stream")
+    }
+
+    @Test("displayParts: текст + картинка; пустой base64 отфильтрован")
+    func displayPartsFiltering() {
+        let image = ClipboardImage(base64: "QUJD", mimeType: "image/png")
+        let parts = MessagePartsBuilder.displayParts(text: "ответ", images: [image])
+        #expect(parts.count == 2)
+        guard case .text(let text) = parts[0] else {
+            Issue.record("expected text first"); return
+        }
+        #expect(text == "ответ")
+        guard case .image(let base64, let mime) = parts[1] else {
+            Issue.record("expected image second"); return
+        }
+        #expect(base64 == "QUJD")
+        #expect(mime == "image/png")
+
+        // Пустой base64 не собирается в часть.
+        let filtered = MessagePartsBuilder.displayParts(text: "", images: [
+            ClipboardImage(base64: "", mimeType: "image/png")
+        ])
+        #expect(filtered.isEmpty, "пустой base64 не даёт image-part")
+    }
 }
 
 @MainActor

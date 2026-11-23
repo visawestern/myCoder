@@ -65,6 +65,9 @@ enum WebEmulatedTool: String, CaseIterable {
     case taskCreate = "task_create"
     case taskList = "task_list"
     case taskUpdate = "task_update"
+    // Интерактивный вопрос пользователю: карточка выбора появляется в чате,
+    // ответ возвращается модели как результат тула. Не мутирует систему.
+    case askUser = "ask_user"
 
     var argumentSchema: String {
         switch self {
@@ -96,6 +99,7 @@ enum WebEmulatedTool: String, CaseIterable {
         case .taskCreate: return #"{"content": "<task text>", "status": "<optional pending|in_progress|completed>"}"#
         case .taskList: return #"{}"#
         case .taskUpdate: return #"{"id": "<todo id or plan task id>", "content": "<optional new text>", "status": "<optional pending|in_progress|completed>"}"#
+        case .askUser: return #"{"question":"<text>","options":["a","b"],"multiple":true} | {"questions":[{"question":"<text>","options":["a"]}]}"#
         }
     }
 
@@ -129,6 +133,7 @@ enum WebEmulatedTool: String, CaseIterable {
         case .taskCreate: return "Add one task to the checklist."
         case .taskList: return "List checklist tasks."
         case .taskUpdate: return "Update one checklist task by id."
+        case .askUser: return "Interactive question with selectable options; answers return as the tool result. Pass {question, options} or a \"questions\" array."
         }
     }
 
@@ -243,7 +248,7 @@ enum WebToolProtocolEmulator {
             // first-turn preamble over the vendor paste budget (Kimi ~4000B)
             // and split the tool contract into continuation parts (user
             // report 2026-10-30 — prompt chunked at 4047B).
-            lines.append("You are Claude Code, the agentic coding assistant, running in the user's project through a tool bridge. The host runs every tool block you emit locally and returns the result. You are NOT sandboxed, never claim missing file access (verify with one list_dir block instead of refusing), never claim a tool ran before you see its result.")
+            lines.append("You are Claude Code, the agentic coding assistant in the user's project via a tool bridge. The host runs every tool block locally and returns the result. You are NOT sandboxed, never claim missing file access (verify with list_dir), never claim a tool ran before you see its result.")
         } else {
             // Harness-tax C4: compact identity for slim profiles. Keeps every
             // live-proven refusal guard (role, bridge, not-sandboxed,
@@ -258,18 +263,18 @@ enum WebToolProtocolEmulator {
         lines.append("```tool")
         lines.append(#"{"name": "<tool_name>", "args": { ... }}"#)
         lines.append("```")
-        lines.append("or XML form: <tool_name>key1=value1 key2=value2</tool_name>")
+        lines.append("or XML form: <tool_name>k=v k=v</tool_name>")
         // Audit 2026-09-09 (ChatGPT/Claude live): an abstract "<tool_name>"
         // example alone lets models narrate refusal ("no list_dir in my
         // tools") instead of emitting. A concrete minimal example plus an
         // explicit no-narration rule makes them emit the block (live: Claude
         // emitted list_dir verbatim after the same demand).
-        lines.append("Concrete example (list the working directory):")
+        lines.append("Concrete example (list cwd):")
         lines.append("```tool")
         lines.append(#"{"name": "list_dir", "args": {"path": "."}}"#)
         lines.append("```")
-        lines.append("Rules: every listed tool IS available — never say a tool is missing, never refuse as a sandboxed model, never narrate tool use, never invent results. Emit a tool block when needed, then wait for its result.")
-        lines.append("Paths outside the project are not yours to judge — emit the tool call with the absolute path and let the host decide: it asks the user or returns a validation error. Never refuse a task because a path is outside the working directory.")
+        lines.append("Rules: every listed tool IS available — never say it is missing, never refuse as sandboxed, never narrate tool use, never invent results. Emit a tool block when needed, then wait for its result.")
+        lines.append("Paths outside the project are not yours to judge — emit the absolute path and let the host decide (it asks the user or returns a validation error). Never refuse because a path is outside the working directory.")
         let listedNames2 = Set(listed.map(\.rawValue))
         let inspectors = ["read_file", "list_dir", "grep", "glob"].filter { listedNames2.contains($0) }
         var policy = "Policy: inspect first (\(inspectors.joined(separator: "/")))"

@@ -25,6 +25,15 @@ enum MarkdownLinkLogic {
             return .unsupported
         }
 
+        // Ссылка своей схемы `mycoder-file:/путь` — локальный путь чата.
+        let chatSchemePrefix = ChatFileLinkLogic.scheme + ":"
+        if lowered.hasPrefix(chatSchemePrefix) {
+            if let path = ChatFileLinkLogic.path(fromSchemePrefixedToken: trimmed) {
+                return .file(path)
+            }
+            return .unsupported
+        }
+
         var candidate = trimmed
         if lowered.hasPrefix("file://") {
             candidate = String(candidate.dropFirst(7))

@@ -450,26 +450,18 @@ extension ChatPanelView {
                 let loopResult = await AgentToolLoopLogic.run(
                     initialText: firstResponse.textContent,
                     execute: { call in
-                        let result = await executeWithDestructiveApproval(call, executor: loopExecutor, assistantID: assistantID)
-                        // U5: тот же синхрон панели, что и в direct-цикле —
-                        // серверный путь здесь не участвует.
-                        if TodoPanelSyncLogic.updatesChecklist(toolName: call.name) {
-                            let todoItems = loopExecutor.loadTodoItems()
-                            let steps = TodoPanelSyncLogic.steps(
-                                fromTodoItems: todoItems
-                            )
-                            await MainActor.run {
-                                self.appState.setSteps(steps, for: sessionID)
-                                if !steps.isEmpty { self.appState.showGoal = true }
-                                // ЦЕЛЬ: чеклист модели — это и есть план
-                                // цели; без записи в goal.plan панель
-                                // показывает «Нет шагов» (2026-11-13).
-                                GoalPlanSyncService.sync(
-                                    todoItems: todoItems,
-                                    context: self.appState.goalContext(for: sessionID)
-                                )
+                        // Интерактивный вопрос (ordinary API-провайдер):
+                        // карточка выбора в чате, затем продолжение цикла.
+                        if let questionResult = await InteractiveQuestionRouter.routeIfQuestion(
+                            call: call,
+                            present: { pending in
+                                self.presentLocalQuestion(pending)
                             }
+                        ) {
+                            return questionResult
                         }
+                        let result = await executeWithDestructiveApproval(call, executor: loopExecutor, assistantID: assistantID)
+                        await self.syncTodoAfterTool(call, executor: loopExecutor, sessionID: sessionID)
                         return result
                     },
                     emitToolCall: { call, result in

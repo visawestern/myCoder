@@ -1,0 +1,69 @@
+import CoreGraphics
+
+/// Приведение восстановленного frame окна к видимой области экрана.
+///
+/// Зачем: SwiftUI/AppKit восстанавливает сохранённый frame как есть. Если окно
+/// сохранилось шире экрана (например, из-за intrinsic-ширины длинной метки в
+/// композере), macOS центрирует его, и оба сайдбара уходят за края дисплея
+/// (живой прогон 2026-11-21: обрезаны левый сайдбар, правый сайдбар и блок
+/// «Цель»). Логика чистая и не знает про AppKit — её проверяют тесты, а
+/// `MyCoderAppDelegate` применяет результат к настоящему `NSWindow`.
+///
+/// Правила:
+/// - frame уже влезает — возвращается байт-в-байт как есть (позиция
+///   пользователя не трогается);
+/// - frame больше экрана — ужимается до размера видимой области;
+/// - frame влезает по размеру, но свисает за край — сдвигается внутрь;
+/// - окно никогда не увеличивается;
+/// - при неизвестной/пустой видимой области frame не меняется.
+enum WindowFrameFitLogic {
+
+    /// Влезает ли frame целиком в видимую область.
+    ///
+    /// Вход: frame окна и видимая область экрана (`NSScreen.visibleFrame`).
+    /// Выход: `true`, если frame полностью внутри и не больше области.
+    /// Зависимости: только `CoreGraphics`.
+    static func fits(_ frame: CGRect, visible: CGRect) -> Bool {
+        guard isUsable(visible) else { return false }
+        return frame.minX >= visible.minX
+            && frame.minY >= visible.minY
+            && frame.maxX <= visible.maxX
+            && frame.maxY <= visible.maxY
+    }
+
+    /// Нужно ли править frame (обратное к `fits`, но `false` при неизвестном
+    /// экране — тогда трогать окно нельзя).
+    ///
+    /// Вход: frame окна и видимая область экрана.
+    /// Выход: `true`, если frame надо привести к области.
+    /// Зависимости: `fits`.
+    static func needsFit(_ frame: CGRect, visible: CGRect) -> Bool {
+        guard isUsable(visible) else { return false }
+        return !fits(frame, visible: visible)
+    }
+
+    /// Ужимает и/или сдвигает frame так, чтобы он целиком лежал в `visible`.
+    ///
+    /// Вход: frame окна и видимая область экрана.
+    /// Выход: frame, который помещается в область; исходный frame, если
+    /// область неизвестна (нулевая/отрицательная).
+    /// Зависимости: только `CoreGraphics`.
+    static func fit(_ frame: CGRect, visible: CGRect) -> CGRect {
+        guard isUsable(visible) else { return frame }
+
+        let width = min(frame.width, visible.width)
+        let height = min(frame.height, visible.height)
+
+        let maxX = visible.maxX - width
+        let maxY = visible.maxY - height
+        let x = min(max(frame.minX, visible.minX), maxX)
+        let y = min(max(frame.minY, visible.minY), maxY)
+
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    /// Экран известен и имеет положительные размеры.
+    private static func isUsable(_ visible: CGRect) -> Bool {
+        visible.width > 0 && visible.height > 0
+    }
+}

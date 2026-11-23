@@ -316,6 +316,32 @@ extension ChatPanelView {
                             continue
                         }
                     }
+                    // Интерактивный вопрос (ordinary API-провайдер): карточка
+                    // выбора в чате, драйвер ждёт ответа пользователя.
+                    // Веб-провайдеры не затрагиваются.
+                    if let questionResult = await InteractiveQuestionRouter.routeIfQuestion(
+                        call: item.call,
+                        present: { pending in
+                            self.presentLocalQuestion(pending)
+                        }
+                    ) {
+                        resultsBlock += WebToolProtocolEmulator.formatToolResult(
+                            name: item.call.name, result: questionResult
+                        ) + "\n"
+                        timelineParts = localToolParts(
+                            timelineParts,
+                            settingResult: questionResult,
+                            callID: item.callID
+                        )
+                        publishToolParts(
+                            AssistantTurnPartsLogic.directTimelineParts(
+                                timeline: timelineParts,
+                                answer: ""
+                            ),
+                            assistantID: assistantID
+                        )
+                        continue
+                    }
                     let toolResult = await executor.execute(item.call, userApproved: true)
                     guard !Task.isCancelled else { break }
                     // U5: локальный todo_write/task_* пишет todos.json,

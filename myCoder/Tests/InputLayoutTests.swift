@@ -17,6 +17,13 @@ struct InputLayoutTests {
         #expect(InputLayout.cardMaxWidth == 520)
     }
 
+    @Test("Composer selectors have a bounded width so long model names truncate")
+    func composerSelectorWidthBounded() {
+        #expect(InputLayout.composerSelectorMaxWidth <= 230)
+        #expect(InputLayout.composerSelectorMaxWidth >= 120)
+        #expect(InputLayout.composerSelectorMaxWidth <= InputLayout.cardMaxWidth / 2)
+    }
+
     @Test("Compact single-line prompt uses tight height")
     func compactSingleLineHeight() {
         #expect(InputLayout.compactTextHeight == 36)

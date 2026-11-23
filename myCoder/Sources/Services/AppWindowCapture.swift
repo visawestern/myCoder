@@ -27,9 +27,13 @@ enum AppWindowCapture {
     }
 
     static func frontWindow() -> NSWindow? {
-        NSApp.keyWindow
-            ?? NSApp.mainWindow
-            ?? NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })
+        // Headless/CLI-контекст (SwiftPM-тесты, утилиты без NSApplication):
+        // `NSApp` там nil, и обращение к IUO роняло бы процесс фатально —
+        // API `/api/screenshot` обязан вернуть ошибку, а не упасть.
+        guard let app = NSApp else { return nil }
+        return app.keyWindow
+            ?? app.mainWindow
+            ?? app.windows.first(where: { $0.isVisible && $0.contentView != nil })
     }
 
     static func capture(window: NSWindow? = nil) -> Shot? {

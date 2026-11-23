@@ -65,6 +65,10 @@ enum WebToolSchemaValidator {
         case .readSymbol:
             // Handled by `readSymbolViolation`: id OR path+name.
             return []
+        case .askUser:
+            // Two shapes: {question, options} or {"questions": [...]}. Validated
+            // by `askUserViolation`.
+            return []
         }
     }
 
@@ -86,9 +90,24 @@ enum WebToolSchemaValidator {
             return readSymbolViolation(arguments)
         case .lsp:
             return lspViolation(arguments)
+        case .askUser:
+            return askUserViolation(arguments)
         default:
             return nil
         }
+    }
+
+    /// `ask_user` должен нести либо одиночный `{question, options}` с
+    /// непустым массивом опций, либо массив `questions` (формат
+    /// `PlanQuestion`). Пустая форма — ошибка.
+    static func askUserViolation(_ arguments: [String: String]) -> String? {
+        if let rawQuestions = arguments["questions"], !isMissing(rawQuestions) {
+            return nil
+        }
+        if !isMissing(arguments["question"]), !isMissing(arguments["options"]) {
+            return nil
+        }
+        return "ask_user needs either 'question'+'options' or a non-empty 'questions' array"
     }
 
     /// `read_symbol` accepts an indexed id OR a (path, name) pair; neither

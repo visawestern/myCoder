@@ -1,16 +1,16 @@
 import Foundation
 import SQLite
-import CryptoKit
 #if canImport(SQLite3)
 import SQLite3
 #endif
 
 
-/// Manages a single SQLite database scoped to exactly one project directory,
-/// stored at `<project>/.mycoder/project.db`. Unlike the legacy global
-/// `DatabaseManager` (one shared file for every project on the machine),
-/// every project gets its own isolated file containing its full dialog
-/// history, request history, and undo stack.
+/// Manages one project's tables inside the SINGLE global SQLite database
+/// (`~/.mycoder/mycoder.db`). User directive 2026-11-14: «БАЗА ОДНА» —
+/// there is no per-project `<project>/.mycoder/project.db` file anymore; every
+/// project's tables live in the one shared file under a namespace prefix
+/// (`ProjectTableNamespace`), keeping the history, request history, undo
+/// stack, spec wizard and memory of all projects in one database.
 ///
 /// Instances are only ever created through the `manager(forProjectPath:)`
 /// pool so that concurrent callers reuse the same open SQLite connection
@@ -20,7 +20,10 @@ final class ProjectDatabaseManager {
 
     /// Normalized absolute path to the project root this database belongs to.
     let projectPath: String
+    /// The single global database file (the same for every project).
     let databaseFileURL: URL
+    /// Table-name prefix for this project inside the global database.
+    let tablePrefix: String
 
     let db: Connection
     /// Serializes `lastAccessedAt` mutation/reads: `touch()` runs on the
@@ -44,11 +47,10 @@ final class ProjectDatabaseManager {
         return mode
     }
 
-    // MARK: - Table Definitions (mirrors the shape of the legacy global schema,
-    // minus the now-redundant `project_id` column since the file itself is
-    // already scoped to one project).
+    // MARK: - Table Definitions (all names are prefixed with the project's
+    // namespace so one global file can host many projects side by side).
 
-    let sessions = Table("sessions")
+    let sessions: Table
     let sessionId = Expression<String>("id")
     let sessionTitle = Expression<String>("title")
     let sessionCreatedAt = Expression<Int64>("created_at")
@@ -67,7 +69,7 @@ final class ProjectDatabaseManager {
     let sessionMetadata = Expression<String?>("metadata")
     let sessionGoal = Expression<String?>("session_goal")
 
-    let messages = Table("messages")
+    let messages: Table
     let messageId = Expression<String>("id")
     let messageSessionId = Expression<String>("session_id")
     let messageRole = Expression<String>("role")
@@ -85,7 +87,7 @@ final class ProjectDatabaseManager {
     let messageEditOfMessageId = Expression<String?>("edit_of_message_id")
     let messageMetadata = Expression<String?>("metadata")
 
-    let messageParts = Table("message_parts")
+    let messageParts: Table
     let partId = Expression<String>("id")
     let partMessageId = Expression<String>("message_id")
     let partType = Expression<String>("type")
@@ -96,7 +98,7 @@ final class ProjectDatabaseManager {
     let partToolCallId = Expression<String?>("tool_call_id")
     let partSequenceOrder = Expression<Int64>("sequence_order")
 
-    let toolCalls = Table("tool_calls")
+    let toolCalls: Table
     let toolCallId = Expression<String>("id")
     let toolCallMessageId = Expression<String>("message_id")
     let toolCallName = Expression<String>("tool_name")
@@ -108,7 +110,7 @@ final class ProjectDatabaseManager {
     let toolCallErrorMessage = Expression<String?>("error_message")
     let toolCallExecutionTimeMs = Expression<Int64?>("execution_time_ms")
 
-    let fileChanges = Table("file_changes")
+    let fileChanges: Table
     let fileChangeId = Expression<String>("id")
     let fileChangeToolCallId = Expression<String>("tool_call_id")
     let fileChangePath = Expression<String>("file_path")
@@ -118,7 +120,7 @@ final class ProjectDatabaseManager {
     let fileChangeDiff = Expression<String?>("diff")
     let fileChangeTimestamp = Expression<Int64>("timestamp")
 
-    let undoStack = Table("undo_stack")
+    let undoStack: Table
     let undoId = Expression<String>("id")
     let undoSessionId = Expression<String>("session_id")
     let undoActionType = Expression<String>("action_type")
@@ -128,24 +130,42 @@ final class ProjectDatabaseManager {
     let undoCreatedAt = Expression<Int64>("created_at")
     let undoCanUndo = Expression<Bool>("can_undo")
 
-    let requestHistory = Table("request_history")
+    let requestHistory: Table
     let requestHistoryId = Expression<String>("id")
     let requestHistorySessionId = Expression<String?>("session_id")
     let requestHistoryType = Expression<String>("type")
     let requestHistoryPayload = Expression<String>("payload")
     let requestHistoryCreatedAt = Expression<Int64>("created_at")
 
-    let projectMetadata = Table("project_metadata")
+    let projectMetadata: Table
     let projectMetadataKey = Expression<String>("key")
     let projectMetadataValue = Expression<String>("value")
 
     // MARK: - Initialization
 
-    private init(projectPath: String, databaseFileURL: URL, db: Connection) {
+    private init(projectPath: String, databaseFileURL: URL, db: Connection, tablePrefix: String) {
         self.projectPath = projectPath
         self.databaseFileURL = databaseFileURL
         self.db = db
+        self.tablePrefix = tablePrefix
+        self.sessions = Table("\(tablePrefix)_sessions")
+        self.messages = Table("\(tablePrefix)_messages")
+        self.messageParts = Table("\(tablePrefix)_message_parts")
+        self.toolCalls = Table("\(tablePrefix)_tool_calls")
+        self.fileChanges = Table("\(tablePrefix)_file_changes")
+        self.undoStack = Table("\(tablePrefix)_undo_stack")
+        self.requestHistory = Table("\(tablePrefix)_request_history")
+        self.projectMetadata = Table("\(tablePrefix)_project_metadata")
         self._lastAccessedAt = Date()
+    }
+
+    /// Borrowed name of a table for this project inside the global database.
+    ///
+    /// Вход: базовое имя таблицы (например "sessions").
+    /// Выход: полное имя таблицы в единой БД.
+    /// Зависимости: нет (использует `tablePrefix`).
+    func tableName(base: String) -> String {
+        "\(tablePrefix)_\(base)"
     }
 
     /// Opens (creating if needed) the database for the given project path.
@@ -157,61 +177,105 @@ final class ProjectDatabaseManager {
                  homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
     }
 
-    /// Where the per-project DB file lives (E13, plan Раздел 8 п.51).
-    /// Default: `<project>/.mycoder/project.db`. When that directory cannot be
-    /// created (read-only / system-protected path), the DB falls back to
-    /// `<home>/.mycoder/projects/<stable-hash>/project.db` so history and undo
-    /// still work instead of the open failing. `attemptCreate` is injectable
-    /// for deterministic tests; the default performs the real creation.
-    /// Legacy `<project>/.mycoder` / `<home>/.mycoder` dirs migrate via MyCoderPaths.
+    /// Path of the SINGLE global database file. Under a test runner with the
+    /// real user home, the path points to an isolated temporary file so unit
+    /// tests never pollute the real `~/.mycoder/mycoder.db` (same audit
+    /// pattern as `DatabaseManager`, audit 2026-09-13). When a caller passes
+    /// a custom home (tests, previews), that home is honoured — destructive
+    /// integrity tests can then point at their own scratch database.
+    static func currentDatabaseURL(homeDirectory: URL) -> URL {
+        let realHome = FileManager.default.homeDirectoryForCurrentUser
+        if TestRunDetector.isRunningTests, homeDirectory == realHome {
+            return FileManager.default.temporaryDirectory
+                .appendingPathComponent("mycoder-test-global.db")
+        }
+        return MyCoderPaths.globalDatabaseURL(homeDirectory: homeDirectory)
+    }
+
+    /// Where the project's data lives. Директива 2026-11-14: БАЗА ОДНА —
+    /// every project shares `~/.mycoder/mycoder.db`; the per-project
+    /// `<project>/.mycoder/project.db` file is gone. `attemptCreate` is
+    /// kept for signature compatibility (legacy callers/tests).
     static func resolveDatabaseURL(
         projectPath: String,
         homeDirectory: URL,
-        attemptCreate: (URL) -> Bool = { url in
-            (try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)) != nil
-        }
+        attemptCreate: (URL) -> Bool = { _ in true }
     ) -> URL {
-        let inProject = MyCoderPaths.projectDataDir(projectPath: projectPath)
-        if attemptCreate(inProject) {
-            return inProject.appendingPathComponent("project.db")
-        }
-        let hash = stableHash(projectPath)
-        let fallbackDir = MyCoderPaths.appDir(homeDirectory: homeDirectory)
-            .appendingPathComponent("projects", isDirectory: true)
-            .appendingPathComponent(hash, isDirectory: true)
-        _ = (try? FileManager.default.createDirectory(at: fallbackDir, withIntermediateDirectories: true))
-        return fallbackDir.appendingPathComponent("project.db")
+        MyCoderPaths.globalDatabaseURL(homeDirectory: homeDirectory)
     }
 
-    /// Stable, path-derived identifier for the fallback DB directory
-    /// (Foundation `hashValue` is randomized per process — not usable).
-    static func stableHash(_ path: String) -> String {
-        let digest = SHA256.hash(data: Data(path.utf8))
-        return String(digest.map { String(format: "%02x", $0) }.joined().prefix(16))
-    }
-
-    /// True when a per-project database file already exists for `projectPath`.
-    /// Discovery uses it to avoid opening (and thereby creating) databases for
-    /// registered projects the user never actually used.
+    /// True when the project already has data in the single global database
+    /// (its namespace tables exist). Discovery uses it to avoid opening (and
+    /// thereby creating) namespaces for registered projects the user never
+    /// actually used. The legacy per-project `project.db` file is no longer
+    /// a storage location (директива 2026-11-14).
     static func hasExistingDatabase(
         projectPath: String,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> Bool {
         let normalized = ChatSession.normalizedPath(projectPath)
-        let inProject = MyCoderPaths.projectDataDir(projectPath: normalized)
-            .appendingPathComponent("project.db")
-        if FileManager.default.fileExists(atPath: inProject.path) { return true }
-        let fallback = MyCoderPaths.appDir(homeDirectory: homeDirectory)
-            .appendingPathComponent("projects", isDirectory: true)
-            .appendingPathComponent(stableHash(normalized), isDirectory: true)
-            .appendingPathComponent("project.db")
-        return FileManager.default.fileExists(atPath: fallback.path)
+        let globalURL = currentDatabaseURL(homeDirectory: homeDirectory)
+        guard FileManager.default.fileExists(atPath: globalURL.path),
+              let connection = try? Connection(globalURL.path, readonly: true) else {
+            return false
+        }
+        let prefix = resolveNamespacePrefix(projectPath: normalized)
+        let probe = "\(prefix)_project_metadata"
+        guard let rows = try? connection.prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+            probe
+        ) else { return false }
+        return rows.makeIterator().next() != nil
+    }
+
+    /// URL маркер-файла namespace в служебном каталоге проекта
+    /// (`.mycoder/namespace.txt`). Маркер переносится вместе с папкой
+    /// проекта при переименовании, поэтому namespace (и stable_id) переживает
+    /// перемещение (директива 2026-11-14, «БАЗА ОДНА»).
+    static func namespaceMarkerURL(projectPath: String) -> URL {
+        MyCoderPaths.projectDataDir(projectPath: projectPath)
+            .appendingPathComponent("namespace.txt")
+    }
+
+    /// Префикс namespace проекта. Если существует маркер
+    /// (`.mycoder/namespace.txt`), используется его значение — папка была
+    /// переименована, и identity проекта сохраняется. Иначе префикс —
+    /// хэш канонического пути.
+    ///
+    /// Вход: путь проекта.
+    /// Выход: префикс таблиц (`p_<hex>`).
+    /// Зависимости: `ProjectTableNamespace`, `IdentifierNormalization`.
+    static func resolveNamespacePrefix(projectPath: String) -> String {
+        let markerURL = namespaceMarkerURL(projectPath: projectPath)
+        if let marker = try? String(contentsOf: markerURL, encoding: .utf8) {
+            let trimmed = marker.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return ProjectTableNamespace.tablePrefix(
+            projectID: IdentifierNormalization.projectID(for: projectPath)
+        )
+    }
+
+    /// Определить префикс namespace и, при возможности, записать маркер
+    /// (если его ещё нет). Возвращает префикс.
+    ///
+    /// Вход: путь проекта.
+    /// Выход: префикс таблиц.
+    /// Зависимости: `resolveNamespacePrefix`.
+    static func persistNamespaceMarkerIfNeeded(projectPath: String) -> String {
+        let prefix = resolveNamespacePrefix(projectPath: projectPath)
+        let dataDir = MyCoderPaths.projectDataDir(projectPath: projectPath)
+        let markerURL = namespaceMarkerURL(projectPath: projectPath)
+        if !FileManager.default.fileExists(atPath: markerURL.path),
+           (try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)) != nil {
+            try? prefix.write(to: markerURL, atomically: true, encoding: .utf8)
+        }
+        return prefix
     }
 
     /// `open(projectPath:)` with an injectable home directory. The home
-    /// parameter keeps E13's read-only fallback testable without touching the
-    /// real user home: a project on a read-only/system-protected path must
-    /// still open, with its DB stored under `<home>/.mycoder/projects/<hash>/`.
+    /// parameter keeps E13's testable home: the single global database lives
+    /// at `<home>/.mycoder/mycoder.db` for every project.
     static func open(projectPath: String, homeDirectory: URL) throws -> ProjectDatabaseManager {
         let normalized = ChatSession.normalizedPath(projectPath)
         guard normalized.hasPrefix("/") else {
@@ -224,23 +288,37 @@ final class ProjectDatabaseManager {
             throw ProjectDatabaseError.projectDirectoryNotFound(normalized)
         }
 
-        // E13 (plan Раздел 8 п.51): the in-project `<project>/.mycoder/` dir is
-        // used when writable; otherwise the DB falls back to
-        // `<home>/.mycoder/projects/<stable-hash>/project.db` so read-only and
-        // system-protected projects still open instead of failing.
-        let dbURL = resolveDatabaseURL(projectPath: normalized, homeDirectory: homeDirectory)
-        return try openConnection(atFileURL: dbURL, projectPath: normalized)
+        // Директива 2026-11-14: БАЗА ОДНА — все проекты живут в
+        // `~/.mycoder/mycoder.db` (в тестах — изолированный временный файл),
+        // таблицы разнесены префиксными именами.
+        let dbURL = currentDatabaseURL(homeDirectory: homeDirectory)
+        let prefix = persistNamespaceMarkerIfNeeded(projectPath: normalized)
+        return try openConnection(atFileURL: dbURL, projectPath: normalized, tablePrefix: prefix)
     }
 
-    static func openConnection(atFileURL dbURL: URL, projectPath: String) throws -> ProjectDatabaseManager {
+    static func openConnection(atFileURL dbURL: URL, projectPath: String, tablePrefix: String) throws -> ProjectDatabaseManager {
+        // Убедиться, что родительская директория единой БД существует
+        // (для изолированных home в тестах `~/.mycoder` ещё не создан).
+        try FileManager.default.createDirectory(
+            at: dbURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
         let connection = try Connection(dbURL.path)
         connection.busyTimeout = 5.0
         // E21 (plan Раздел 7 п.46): WAL journaling — concurrent readers don't
         // block the writer and the -wal file makes crash recovery trivial.
         try connection.execute("PRAGMA journal_mode=WAL")
 
-        let manager = ProjectDatabaseManager(projectPath: projectPath, databaseFileURL: dbURL, db: connection)
+        let manager = ProjectDatabaseManager(
+            projectPath: projectPath,
+            databaseFileURL: dbURL,
+            db: connection,
+            tablePrefix: tablePrefix
+        )
         try manager.createSchema()
+        // Директива владельца 2026-11-14: код legacy-миграции удалён
+        // полностью. Старые `<project>/.mycoder/project.db` никогда не
+        // переносятся и не трогаются; единая база начинается чистой.
         try manager.ensureStableProjectId()
         return manager
     }
@@ -253,7 +331,10 @@ final class ProjectDatabaseManager {
         let manager = ProjectDatabaseManager(
             projectPath: normalized,
             databaseFileURL: URL(fileURLWithPath: "/dev/null"),
-            db: connection
+            db: connection,
+            tablePrefix: ProjectTableNamespace.tablePrefix(
+                projectID: IdentifierNormalization.projectID(for: normalized)
+            )
         )
         try manager.createSchema()
         try manager.ensureStableProjectId()
@@ -276,13 +357,20 @@ final class ProjectDatabaseManager {
     /// (trailing slashes, `..` components, etc.) — the pool key is always
     /// the standardized absolute path.
     static func manager(forProjectPath path: String) throws -> ProjectDatabaseManager {
+        try manager(forProjectPath: path,
+                    homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
+    }
+
+    /// `manager(forProjectPath:)` with an injectable home directory (used by
+    /// tests to isolate their scratch database).
+    static func manager(forProjectPath path: String, homeDirectory: URL) throws -> ProjectDatabaseManager {
         let normalized = ChatSession.normalizedPath(path)
         return try poolQueue.sync {
             if let existing = pool[normalized] {
                 existing.touch()
                 return existing
             }
-            let created = try open(projectPath: normalized)
+            let created = try open(projectPath: normalized, homeDirectory: homeDirectory)
             pool[normalized] = created
             return created
         }

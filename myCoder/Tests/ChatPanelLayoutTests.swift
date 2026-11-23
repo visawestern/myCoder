@@ -1,5 +1,6 @@
 import Testing
 import AppKit
+import SwiftUI
 @testable import myCoder
 
 @MainActor
@@ -37,6 +38,9 @@ struct ChatPanelLayoutTests {
     func logoMarkText() {
         #expect(MyCoderLogoSpec.markText == "myCoder code mark")
         #expect(MyCoderLogoSpec.accentHex == "6EE7F2")
+        // Вычисляемый акцент — компоненты из spec'ового голубого.
+        let accent = MyCoderLogoSpec.accentColor
+        #expect(accent != Color.clear, "акцент определен")
     }
 
     @Test("Bundled Mi logo asset is available")

@@ -4,9 +4,15 @@ enum AppConfigurationBackupStore {
     static func export(
         defaults: UserDefaults,
         to destination: URL,
-        now: Date = Date()
+        now: Date = Date(),
+        // Registry source injectable for tests: `ProjectRegistryStore.load()`
+        // reads the process-wide registry, and a parallel suite mutating it
+        // between the store's read and the test's own load() made the
+        // round-trip comparison racy (чunk 5 flake 2026-11-21
+        // AppConfigurationBackupStoreTests).
+        registry: [ProjectRegistryEntry]? = nil
     ) -> Bool {
-        let registry = ProjectRegistryStore.load()
+        let registry = registry ?? ProjectRegistryStore.load()
         let settings = AppSettings.load(from: defaults)
         guard let registryJSON = try? encodeRegistry(registry),
               let settingsJSON = try? JSONEncoder().encode(settings),

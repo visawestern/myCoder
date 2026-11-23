@@ -40,7 +40,7 @@ struct TerminalSection: View {
                 terminalBody
             }
         }
-        .padding(16)
+        .padding(RightPanelLayout.sectionInset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: .backgroundCommandChanged)) { _ in

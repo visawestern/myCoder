@@ -1,0 +1,263 @@
+import Foundation
+import Testing
+@testable import myCoder
+
+/// Покрытие `AppState+Database` (DatabaseManager-интеграция AppState):
+/// createOrUpdateProject + loadProjectsFromDatabase (маппинг в workspaces),
+/// loadSessionsFromDatabase (standalone-ключ → standalone-список; неизвестный
+/// id → fallback; реальный проект → мердж с сохранением standalone + tasks;
+/// устаревшая селекция → guard не применяет), createSessionInDatabase
+/// (проект резолвится / не резолвится), archiveSessionInDatabase,
+/// toggleProjectPin, ключи провайдеров (save/get/delete через Keychain,
+/// по паттерну SendRoutingTests с cleanup), searchMessagesInDatabase,
+/// loadUsageDataPoints (пустые сторы), initializeDatabase (полный цикл),
+/// StorageStats-форматтеры, CustomProvider.getSecureAPIKey (keychain-ветка
+/// и plain-фолбэк).
+@MainActor
+@Suite("AppState — Database-интеграция", .serialized)
+struct AppStateDatabaseTests {
+
+    private func makeState() -> AppState {
+        AppState(defaults: UserDefaults(suiteName: "db-\(UUID().uuidString)")!)
+    }
+
+    private func tempProjectRoot() throws -> URL {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mycoder-db-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        ProjectDatabaseManager.evictProject(projectPath: root.path)
+        return root
+    }
+
+    // MARK: - projects
+
+    @Test("createOrUpdateProject + loadProjectsFromDatabase: БД → workspaces")
+    func projectsRoundTrip() async throws {
+        let state = makeState()
+        let root = try tempProjectRoot()
+        defer { try? FileManager.default.removeItem(atPath: root.path) }
+
+        state.createOrUpdateProject(id: "proj-1", name: "One", path: root.path,
+                                    gitRemote: "git@example.com:o/r.git",
+                                    gitBranch: "develop")
+
+        await state.loadProjectsFromDatabase()
+
+        let workspace = try #require(state.workspaces.first { $0.id == "proj-1" })
+        #expect(workspace.name == "One")
+        #expect(workspace.path == root.path)
+        #expect(workspace.branch == "develop", "gitBranch приехал в workspace")
+    }
+
+    @Test("toggleProjectPin: повторный вызов не роняет состояние")
+    func togglePin() async throws {
+        let state = makeState()
+        let root = try tempProjectRoot()
+        defer { try? FileManager.default.removeItem(atPath: root.path) }
+        state.createOrUpdateProject(id: "proj-pin", name: "P", path: root.path)
+
+        state.toggleProjectPin(projectId: "proj-pin")
+        state.toggleProjectPin(projectId: "proj-pin")
+
+        // Проект по-прежнему на месте после двойного toggle.
+        await state.loadProjectsFromDatabase()
+        #expect(state.workspaces.contains { $0.id == "proj-pin" })
+    }
+
+    // MARK: - sessions
+
+    @Test("loadSessionsFromDatabase: standalone-ключ — только standalone")
+    func loadSessionsStandaloneKey() async {
+        let state = makeState()
+        let session = state.createStandaloneSession(title: "Solo")
+        _ = session
+
+        await state.loadSessionsFromDatabase(projectId: ChatSession.standaloneProjectKey)
+
+        #expect(state.sessions.contains { $0.title == "Solo" })
+    }
+
+    @Test("loadSessionsFromDatabase: неизвестный проект — fallback standalone")
+    func loadSessionsUnknownProject() async {
+        let state = makeState()
+        let session = state.createStandaloneSession(title: "Kept")
+        _ = session
+
+        await state.loadSessionsFromDatabase(projectId: "no-such-project")
+
+        #expect(state.sessions.contains { $0.title == "Kept" },
+                "незнакомый id не стирает список — идут standalone-строки")
+    }
+
+    @Test("loadSessionsFromDatabase: проект + standalone — мердж, standalone целы")
+    func loadSessionsMergesStandalone() async throws {
+        let state = makeState()
+        let root = try tempProjectRoot()
+        defer { try? FileManager.default.removeItem(atPath: root.path) }
+        let workspace = state.addWorkspace(path: root.path)
+        // Standalone-чат, созданный ДО загрузки проектных сессий.
+        state.createStandaloneSession(title: "Kept solo")
+        // Проектная сессия в БД.
+        DatabaseBridge.shared.createSession(
+            id: "db-s1", projectId: workspace.path, title: "Project chat",
+            directory: root.path, branch: nil)
+
+        await state.loadSessionsFromDatabase(projectId: workspace.id)
+
+        #expect(state.sessions.contains { $0.title == "Project chat" })
+        #expect(state.sessions.contains { $0.title == "Kept solo" },
+                "standalone пережил загрузку проектных строк (аудит 2026-09-09)")
+        // Сессии проекта стали задачами workspace.
+        #expect(state.workspaces.first { $0.id == workspace.id }?.tasks.count == 1)
+    }
+
+    @Test("loadSessionsFromDatabase: устаревшая селекция — guard не применяет")
+    func loadSessionsStaleSelection() async throws {
+        let state = makeState()
+        let rootA = try tempProjectRoot()
+        let rootB = try tempProjectRoot()
+        defer {
+            try? FileManager.default.removeItem(atPath: rootA.path)
+            try? FileManager.default.removeItem(atPath: rootB.path)
+        }
+        let wsA = state.addWorkspace(path: rootA.path)
+        state.addWorkspace(path: rootB.path)
+        // Выбран проект B; грузим сессии A — переключатель не должен применить.
+        DatabaseBridge.shared.createSession(
+            id: "db-a1", projectId: rootA.path, title: "A chat",
+            directory: rootA.path, branch: nil)
+
+        await state.loadSessionsFromDatabase(projectId: wsA.id)
+
+        #expect(!state.sessions.contains { $0.title == "A chat" },
+                "список чужого проекта не затирает текущий выбор")
+    }
+
+    @Test("createSessionInDatabase: проект резолвится — сессия в БД")
+    func createSessionResolved() async throws {
+        let state = makeState()
+        let root = try tempProjectRoot()
+        defer { try? FileManager.default.removeItem(atPath: root.path) }
+        let workspace = state.addWorkspace(path: root.path)
+
+        state.createSessionInDatabase(id: "made-1", projectId: workspace.path,
+                                      title: "Made", directory: root.path)
+        // Task на перезагрузку сессий — ждём применения.
+        for _ in 0..<50 {
+            if state.sessions.contains(where: { $0.id == "made-1" }) { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(state.sessions.contains { $0.id == "made-1" })
+    }
+
+    @Test("createSessionInDatabase: путь не резолвится — отказ без краша")
+    func createSessionUnresolved() {
+        let state = makeState()
+        // Ни одного workspace: routing-path не резолвится → ранний return.
+        state.createSessionInDatabase(id: "ghost", projectId: "unknown-project",
+                                      title: "Ghost", directory: "/tmp")
+        #expect(!state.sessions.contains { $0.id == "ghost" })
+    }
+
+    @Test("archiveSessionInDatabase: архив + вычистка из памяти")
+    func archiveSession() throws {
+        let state = makeState()
+        let session = state.createStandaloneSession(title: "To archive")
+        _ = session
+
+        state.archiveSessionInDatabase(id: session.id)
+
+        #expect(!state.sessions.contains { $0.id == session.id })
+    }
+
+    // MARK: - provider keys
+
+    @Test("ключи провайдера: save → get → delete (Keychain, с cleanup)")
+    func providerKeys() {
+        let state = makeState()
+        let providerID = "db-keys-\(UUID().uuidString.prefix(8))"
+
+        state.saveProviderAPIKey(providerId: providerID, apiKey: "secret-123")
+        #expect(state.getProviderAPIKey(providerId: providerID) == "secret-123")
+
+        state.deleteProviderAPIKey(providerId: providerID)
+        #expect(state.getProviderAPIKey(providerId: providerID) == nil)
+
+        // CustomProvider.getSecureAPIKey: keychain-ветка и plain-фолбэк.
+        state.saveProviderAPIKey(providerId: providerID, apiKey: "keychain-one")
+        defer { state.deleteProviderAPIKey(providerId: providerID) }
+        let withKeychain = CustomProvider(id: providerID, name: "K", type: .openAI,
+                                          baseURL: "https://x/v1", apiKey: "", models: [])
+        #expect(withKeychain.getSecureAPIKey() == "keychain-one")
+
+        let plainOnly = CustomProvider(id: "plain-\(UUID().uuidString.prefix(8))",
+                                       name: "P", type: .openAI,
+                                       baseURL: "https://x/v1", apiKey: "plain-key",
+                                       models: [])
+        #expect(plainOnly.getSecureAPIKey() == "plain-key", "фолбэк на plain")
+
+        let empty = CustomProvider(id: "empty-\(UUID().uuidString.prefix(8))",
+                                   name: "E", type: .openAI,
+                                   baseURL: "https://x/v1", apiKey: "", models: [])
+        #expect(empty.getSecureAPIKey() == nil)
+    }
+
+    // MARK: - search
+
+    @Test("searchMessagesInDatabase: FTS-хит по сиду сессии")
+    func searchMessages() {
+        let state = makeState()
+        let marker = "ftsdb\(UUID().uuidString.prefix(8))"
+        let chatId = "search-\(UUID().uuidString.prefix(8))"
+        DatabaseBridge.shared.createSession(
+            id: chatId, projectId: ChatSession.standaloneProjectKey,
+            title: "Search chat", directory: ChatSession.standaloneProjectKey)
+        var message = Message(id: "m-\(chatId)", role: .user, content: marker)
+        message.isFinished = true
+        DatabaseBridge.shared.saveMessage(message, sessionId: chatId)
+
+        // db.searchMessages отдаёт id СООБЩЕНИЙ (не сессий) — хит по нашему сиду.
+        #expect(state.searchMessagesInDatabase(query: marker) == ["m-\(chatId)"])
+        #expect(state.searchMessagesInDatabase(query: "  ").isEmpty,
+                "пустой запрос — пусто")
+    }
+
+    // MARK: - usage
+
+    @Test("loadUsageDataPoints: пустые сторы — пустой список")
+    func usageEmpty() throws {
+        let state = makeState()
+        #expect(state.loadUsageDataPoints().isEmpty)
+    }
+
+    // MARK: - initializeDatabase
+
+    @Test("initializeDatabase: полный цикл без падения")
+    func initializeFullCycle() async throws {
+        let state = makeState()
+        let root = try tempProjectRoot()
+        defer { try? FileManager.default.removeItem(atPath: root.path) }
+        state.createOrUpdateProject(id: "init-proj", name: "Init", path: root.path)
+
+        await state.initializeDatabase()
+
+        #expect(state.workspaces.contains { $0.id == "init-proj" },
+                "проект пережил инициализацию БД")
+    }
+
+    // MARK: - StorageStats
+
+    @Test("StorageStats: форматтеры размеров и счётчики")
+    func storageStatsFormatters() {
+        let stats = StorageStats(
+            databaseSize: 1024 * 1024,
+            snapshotSize: 512,
+            messageCount: 10,
+            sessionCountsByProject: [("p1", active: 3, archived: 2), ("p2", active: 1, archived: 0)]
+        )
+        #expect(stats.databaseSizeFormatted.contains("MB") || stats.databaseSizeFormatted.contains("1"))
+        #expect(!stats.totalSizeFormatted.isEmpty)
+        #expect(stats.totalActiveSessions == 4)
+        #expect(stats.totalArchivedSessions == 2)
+    }
+}

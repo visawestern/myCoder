@@ -18,14 +18,15 @@ struct StorageResetLogicPlanTests {
         #expect(plan.deletesPaths.count == 1)
     }
 
-    @Test("fullDatabase добавляет реестр, проектные БД и папку projects")
-    func fullDatabaseDeletesEverything() {
+    @Test("fullDatabase удаляет только единую базу, реестр и папку projects")
+    func fullDatabaseDeletesGlobalOnly() {
         let projectPaths = ["/tmp/proj-a", "/tmp/proj-b"]
         let plan = StorageResetLogic.plan(for: .fullDatabase, homeDirectory: home, projectPaths: projectPaths)
         #expect(plan.deletesPaths.contains(MyCoderPaths.globalDatabaseURL(homeDirectory: home).path))
         #expect(plan.deletesPaths.contains(MyCoderPaths.registryURL(homeDirectory: home).path))
+        // Per-project БД не входят в сценарий (единая база).
         for project in projectPaths {
-            #expect(plan.deletesPaths.contains(
+            #expect(!plan.deletesPaths.contains(
                 MyCoderPaths.projectDataDir(projectPath: project)
                     .appendingPathComponent("project.db").path
             ))

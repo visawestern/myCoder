@@ -111,6 +111,15 @@ struct RightPanelVisibilityTests {
         #expect(RightPanelLayout.completedHeaderIcon == "chevron.up")
         #expect(RightPanelLayout.waitingHeaderIcon == "chevron.down")
     }
+
+    @Test("RightPanelLayout: все секции панели делят один отступ 16pt")
+    func rightPanelSectionInsetIsShared() {
+        // Все секции правой панели (гит, хромкаст, субагенты, терминал,
+        // план, цель) применяют эту константу — секция «Цель» была
+        // единственной без отступа и её контент лип к краю панели
+        // (найдено пользователем 2026-11-21).
+        #expect(RightPanelLayout.sectionInset == 16)
+    }
 }
 
 // MARK: - RTP-02: TaskStep Model

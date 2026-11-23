@@ -13,7 +13,12 @@ extension DatabaseManager {
         providerId: String? = nil,
         reasoning: String? = nil,
         usage: UsageCapture? = nil,
-        metadata: String? = nil
+        metadata: String? = nil,
+        // Round 40 audit: streaming messages re-save on every chunk and
+        // must persist their real completion state. Hardcoding `true`
+        // (found by MyCoderAPIServerSendAndWaitAPITests 2026-11-18) made
+        // a mid-stream reload show an unfinished answer as finished.
+        isFinished: Bool = true
     ) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
 
@@ -37,7 +42,7 @@ extension DatabaseManager {
             messageCostUsd <- usage?.costUSD,
             messageReasoning <- reasoning,
             messageMetadata <- metadata,
-            messageIsFinished <- true
+            messageIsFinished <- isFinished
         ))
 
         if usage != nil {

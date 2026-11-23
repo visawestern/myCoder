@@ -26,8 +26,8 @@ extension ProjectDatabaseManager {
         // Existing per-project databases predate session-goal persistence.
         // CREATE TABLE IF NOT EXISTS does not upgrade them, so add the column
         // explicitly while preserving all existing session rows.
-        try addColumnIfMissing(table: "sessions", column: "session_goal", definition: "TEXT")
-        try addColumnIfMissing(table: "sessions", column: "subagent_status", definition: "TEXT")
+        try addColumnIfMissing(table: tableName(base: "sessions"), column: "session_goal", definition: "TEXT")
+        try addColumnIfMissing(table: tableName(base: "sessions"), column: "subagent_status", definition: "TEXT")
 
         try db.run(messages.create(ifNotExists: true) { t in
             t.column(messageId, primaryKey: true)
@@ -51,7 +51,7 @@ extension ProjectDatabaseManager {
         // Existing project databases predate usage columns. `CREATE TABLE IF
         // NOT EXISTS` does not upgrade those tables, so make the column
         // contract explicit for databases opened after a schema change.
-        try addColumnIfMissing(table: "messages", column: "cost_usd", definition: "REAL")
+        try addColumnIfMissing(table: tableName(base: "messages"), column: "cost_usd", definition: "REAL")
 
         try db.run(messageParts.create(ifNotExists: true) { t in
             t.column(partId, primaryKey: true)
@@ -132,16 +132,17 @@ extension ProjectDatabaseManager {
         try createFTS5Index()
     }
 
-    /// Specification wizard storage. Every table is scoped by `project_id`
-    /// even though the database file already belongs to one project: the
-    /// wizard keeps immutable TZ revisions and node history forever, and an
-    /// explicit scope keeps future exports/merges unambiguous.
+    /// Specification wizard storage. Every table lives in the project's
+    /// namespace inside the single global database (`tableName(base:)`) and is
+    /// additionally scoped by `project_id`: the wizard keeps immutable TZ
+    /// revisions and node history forever, and an explicit scope keeps future
+    /// exports/merges unambiguous.
     ///
     /// No foreign keys here on purpose. Revisions, history and node sessions
     /// are an append-only audit trail; cascading deletes would silently erase
     /// exactly the data the wizard promises to preserve.
     func createSpecSchema() throws {
-        let settings = Table("project_spec_settings")
+        let settings = Table(tableName(base: "project_spec_settings"))
         try db.run(settings.create(ifNotExists: true) { t in
             t.column(Expression<String>("project_id"), primaryKey: true)
             t.column(Expression<String?>("planner_provider_id"))
@@ -158,7 +159,7 @@ extension ProjectDatabaseManager {
             t.column(Expression<Int64?>("completed_at"))
         })
 
-        let checklist = Table("spec_checklist_items")
+        let checklist = Table(tableName(base: "spec_checklist_items"))
         try db.run(checklist.create(ifNotExists: true) { t in
             t.column(Expression<String>("id"), primaryKey: true)
             t.column(Expression<String>("project_id"))
@@ -171,7 +172,7 @@ extension ProjectDatabaseManager {
             t.unique(Expression<String>("project_id"), Expression<String>("item_key"))
         })
 
-        let turns = Table("spec_wizard_turns")
+        let turns = Table(tableName(base: "spec_wizard_turns"))
         try db.run(turns.create(ifNotExists: true) { t in
             t.column(Expression<String>("id"), primaryKey: true)
             t.column(Expression<String>("project_id"))
@@ -182,7 +183,7 @@ extension ProjectDatabaseManager {
             t.column(Expression<Int64>("created_at"))
         })
 
-        let revisions = Table("spec_tz_revisions")
+        let revisions = Table(tableName(base: "spec_tz_revisions"))
         try db.run(revisions.create(ifNotExists: true) { t in
             t.column(Expression<String>("id"), primaryKey: true)
             t.column(Expression<String>("project_id"))
@@ -195,7 +196,7 @@ extension ProjectDatabaseManager {
             t.unique(Expression<String>("project_id"), Expression<Int64>("version"))
         })
 
-        let requirements = Table("spec_requirements")
+        let requirements = Table(tableName(base: "spec_requirements"))
         try db.run(requirements.create(ifNotExists: true) { t in
             t.column(Expression<String>("id"), primaryKey: true)
             t.column(Expression<String>("project_id"))
@@ -211,7 +212,7 @@ extension ProjectDatabaseManager {
             t.unique(Expression<String>("revision_id"), Expression<String>("external_key"))
         })
 
-        let nodes = Table("spec_nodes")
+        let nodes = Table(tableName(base: "spec_nodes"))
         try db.run(nodes.create(ifNotExists: true) { t in
             t.column(Expression<String>("id"), primaryKey: true)
             t.column(Expression<String>("project_id"))
@@ -228,7 +229,7 @@ extension ProjectDatabaseManager {
             t.unique(Expression<String>("revision_id"), Expression<String>("external_key"))
         })
 
-        let edges = Table("spec_edges")
+        let edges = Table(tableName(base: "spec_edges"))
         try db.run(edges.create(ifNotExists: true) { t in
             t.column(Expression<String>("id"), primaryKey: true)
             t.column(Expression<String>("project_id"))
@@ -244,7 +245,7 @@ extension ProjectDatabaseManager {
             )
         })
 
-        let history = Table("spec_history")
+        let history = Table(tableName(base: "spec_history"))
         try db.run(history.create(ifNotExists: true) { t in
             t.column(Expression<String>("id"), primaryKey: true)
             t.column(Expression<String>("project_id"))
@@ -256,7 +257,7 @@ extension ProjectDatabaseManager {
             t.column(Expression<Int64>("created_at"))
         })
 
-        let nodeSessions = Table("spec_node_sessions")
+        let nodeSessions = Table(tableName(base: "spec_node_sessions"))
         try db.run(nodeSessions.create(ifNotExists: true) { t in
             t.column(Expression<String>("id"), primaryKey: true)
             t.column(Expression<String>("project_id"))
@@ -269,14 +270,14 @@ extension ProjectDatabaseManager {
         })
 
         for sql in [
-            "CREATE INDEX IF NOT EXISTS idx_spec_checklist_project_order ON spec_checklist_items(project_id, sort_order)",
-            "CREATE INDEX IF NOT EXISTS idx_spec_turns_project_sequence ON spec_wizard_turns(project_id, sequence)",
-            "CREATE INDEX IF NOT EXISTS idx_spec_tz_project_version ON spec_tz_revisions(project_id, version)",
-            "CREATE INDEX IF NOT EXISTS idx_spec_requirements_revision ON spec_requirements(revision_id)",
-            "CREATE INDEX IF NOT EXISTS idx_spec_nodes_revision_order ON spec_nodes(revision_id, sort_order)",
-            "CREATE INDEX IF NOT EXISTS idx_spec_edges_project ON spec_edges(project_id)",
-            "CREATE INDEX IF NOT EXISTS idx_spec_history_project_created ON spec_history(project_id, created_at)",
-            "CREATE INDEX IF NOT EXISTS idx_spec_node_sessions_node ON spec_node_sessions(node_id)"
+            "CREATE INDEX IF NOT EXISTS \(tableName(base: "idx_spec_checklist_project_order")) ON \(tableName(base: "spec_checklist_items"))(project_id, sort_order)",
+            "CREATE INDEX IF NOT EXISTS \(tableName(base: "idx_spec_turns_project_sequence")) ON \(tableName(base: "spec_wizard_turns"))(project_id, sequence)",
+            "CREATE INDEX IF NOT EXISTS \(tableName(base: "idx_spec_tz_project_version")) ON \(tableName(base: "spec_tz_revisions"))(project_id, version)",
+            "CREATE INDEX IF NOT EXISTS \(tableName(base: "idx_spec_requirements_revision")) ON \(tableName(base: "spec_requirements"))(revision_id)",
+            "CREATE INDEX IF NOT EXISTS \(tableName(base: "idx_spec_nodes_revision_order")) ON \(tableName(base: "spec_nodes"))(revision_id, sort_order)",
+            "CREATE INDEX IF NOT EXISTS \(tableName(base: "idx_spec_edges_project")) ON \(tableName(base: "spec_edges"))(project_id)",
+            "CREATE INDEX IF NOT EXISTS \(tableName(base: "idx_spec_history_project_created")) ON \(tableName(base: "spec_history"))(project_id, created_at)",
+            "CREATE INDEX IF NOT EXISTS \(tableName(base: "idx_spec_node_sessions_node")) ON \(tableName(base: "spec_node_sessions"))(node_id)"
         ] {
             try db.execute(sql)
         }
@@ -286,7 +287,9 @@ extension ProjectDatabaseManager {
     /// never be parameterized, so instead of interpolating arbitrary caller
     /// strings (injection surface, audit ARCH-05) we validate against the
     /// actual table/column expressions this manager owns and build the
-    /// statement only from the validated literals.
+    /// statement only from the validated literals. Table names arrive
+    /// prefixed with the project namespace (`p_<hex>_<base>`); the prefix is
+    /// stripped before validating against the known base names.
     private enum SchemaIdentifier {
         static let tables: Set<String> = [
             "sessions", "messages", "message_parts", "tool_calls",
@@ -309,7 +312,17 @@ extension ProjectDatabaseManager {
         ]
 
         static func validate(table: String, column: String) -> Bool {
-            tables.contains(table) && columns.contains(column)
+            tables.contains(stripPrefix(table)) && columns.contains(column)
+        }
+
+        /// Снять префикс namespace `p_<hex16>_` с имени таблицы.
+        private static func stripPrefix(_ name: String) -> String {
+            guard name.hasPrefix("p_") else { return name }
+            let parts = name.split(separator: "_")
+            guard parts.count >= 3,
+                  parts[0] == "p",
+                  parts[1].count == 16 else { return name }
+            return parts.dropFirst(2).joined(separator: "_")
         }
     }
 
@@ -337,8 +350,10 @@ extension ProjectDatabaseManager {
     }
 
     func createFTS5Index() throws {
+        let messagesTable = tableName(base: "messages")
+        let ftsTable = tableName(base: "messages_fts")
         try db.execute("""
-            CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+            CREATE VIRTUAL TABLE IF NOT EXISTS \(ftsTable) USING fts5(
                 content,
                 session_title,
                 file_paths,
@@ -346,20 +361,20 @@ extension ProjectDatabaseManager {
             );
         """)
         try db.execute("""
-            CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
-                INSERT INTO messages_fts(rowid, content, session_title, file_paths, tool_names)
+            CREATE TRIGGER IF NOT EXISTS \(tableName(base: "messages_ai")) AFTER INSERT ON \(messagesTable) BEGIN
+                INSERT INTO \(ftsTable)(rowid, content, session_title, file_paths, tool_names)
                 VALUES (new.rowid, new.content, '', '', '');
             END;
         """)
         try db.execute("""
-            CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
-                DELETE FROM messages_fts WHERE rowid = old.rowid;
+            CREATE TRIGGER IF NOT EXISTS \(tableName(base: "messages_ad")) AFTER DELETE ON \(messagesTable) BEGIN
+                DELETE FROM \(ftsTable) WHERE rowid = old.rowid;
             END;
         """)
         try db.execute("""
-            CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
-                DELETE FROM messages_fts WHERE rowid = old.rowid;
-                INSERT INTO messages_fts(rowid, content, session_title, file_paths, tool_names)
+            CREATE TRIGGER IF NOT EXISTS \(tableName(base: "messages_au")) AFTER UPDATE ON \(messagesTable) BEGIN
+                DELETE FROM \(ftsTable) WHERE rowid = old.rowid;
+                INSERT INTO \(ftsTable)(rowid, content, session_title, file_paths, tool_names)
                 VALUES (new.rowid, new.content, '', '', '');
             END;
         """)

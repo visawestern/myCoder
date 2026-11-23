@@ -33,13 +33,13 @@ struct MyCoderPathsTests {
 
     @Test func databaseURLUsesMycoder() {
         let home = URL(fileURLWithPath: "/tmp/fake-home")
-        let inProject = ProjectDatabaseManager.resolveDatabaseURL(
+        let url = ProjectDatabaseManager.resolveDatabaseURL(
             projectPath: "/p/x", homeDirectory: home, attemptCreate: { _ in true })
-        #expect(inProject.path == "/p/x/.mycoder/project.db")
-        let fallback = ProjectDatabaseManager.resolveDatabaseURL(
+        // Директива 2026-11-14: БАЗА ОДНА — никакого per-project project.db.
+        #expect(url.path == "/tmp/fake-home/.mycoder/mycoder.db")
+        let readOnly = ProjectDatabaseManager.resolveDatabaseURL(
             projectPath: "/p/x", homeDirectory: home, attemptCreate: { _ in false })
-        #expect(fallback.path.hasPrefix("/tmp/fake-home/.mycoder/projects/"))
-        #expect(fallback.lastPathComponent == "project.db")
+        #expect(readOnly.path == "/tmp/fake-home/.mycoder/mycoder.db")
     }
 
     @Test func projectDataSubdirsUseMycoder() {

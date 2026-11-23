@@ -19,8 +19,13 @@ struct Project: Identifiable, Codable {
         self.agent = agent
         self.tasks = nil
         self.goal = nil
-        self.createdAt = Date()
-        self.lastOpenedAt = Date()
+        // Один захват времени: `lastOpenedAt == createdAt` для нового
+        // проекта — инвариант, на который опирается UI («Открыт только
+        // что») и тесты. Два отдельных Date() давали разброс в тик
+        // (flake ProjectModelTests 2026-11-21).
+        let now = Date()
+        self.createdAt = now
+        self.lastOpenedAt = now
     }
     
     var initials: String {

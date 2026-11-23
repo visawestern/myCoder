@@ -1,11 +1,21 @@
 import Foundation
 
 enum ProviderDuplicationLogic {
+    /// Свернуть строки провайдеров с ОДНИМ id (id — первичный ключ,
+    /// `deduplicatedOptions` опирается на это же правило): survives the
+    /// FIRST row, later duplicates are dropped. Round 6 («Remove Auto
+    /// Free») оставила здесь no-op `return providers` — молчаливый стаб,
+    /// из-за которого ветка дедупликации в `loadCustomProviders` была
+    /// мертва (найдено тестом AppStateServeTests 2026-11-19).
     static func removingDuplicates(
-        _ providers: [CustomProvider],
-        apiKey: (CustomProvider) -> String = { $0.apiKey }
+        _ providers: [CustomProvider]
     ) -> [CustomProvider] {
-        providers
+        var seenIDs = Set<String>()
+        var result: [CustomProvider] = []
+        for provider in providers where seenIDs.insert(provider.id).inserted {
+            result.append(provider)
+        }
+        return result
     }
 
     /// Collapse duplicate provider rows. IDs are the primary key, but a

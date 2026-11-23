@@ -34,59 +34,58 @@ extension MyCoderAPIServer {
         let receivedAt = Date()
         let result = await Self.mainRead { () -> [String: Any] in
             let taskStartedAt = Date()
-            var result: [String: Any] = [:]
-            result["diag"] = [
-                "waitMs": (taskStartedAt.timeIntervalSince(receivedAt) * 1000).rounded(),
-                "workMs": 0
-            ]
-            guard !action.isEmpty else {
-                return ["ok": false, "error": "action is required (scrollBy|toTop|toBottom|toAnchor|wheel)"]
-            }
-            defer {
-                var diag = result["diag"] as? [String: Any] ?? [:]
+            // diag дописывается к КАЖДОМУ ответу явно: прежний defer мутировал
+            // локальную копию после вычисления `return result`, поэтому diag
+            // никогда не попадал в тело ответа (баг, найденный тестом
+            // 2026-11-18 — workMs/waitMs были мёртвыми полями).
+            func finish(_ body: [String: Any]) -> [String: Any] {
+                var body = body
+                var diag = body["diag"] as? [String: Any] ?? [:]
+                diag["waitMs"] = (taskStartedAt.timeIntervalSince(receivedAt) * 1000).rounded()
                 diag["workMs"] = ((Date().timeIntervalSince(taskStartedAt)) * 1000).rounded()
-                result["diag"] = diag
+                body["diag"] = diag
+                return body
+            }
+            guard !action.isEmpty else {
+                return finish(["ok": false,
+                               "error": "action is required (scrollBy|toTop|toBottom|toAnchor|wheel)"])
             }
             switch action {
             case "scrollBy":
                 guard let pixels = json?["pixels"] as? Double else {
-                    result = ["ok": false, "error": "pixels required (Double)"]
-                    return result
+                    return finish(["ok": false, "error": "pixels required (Double)"])
                 }
-                result = ChatScrollBridge.shared.scrollBy(
+                return finish(ChatScrollBridge.shared.scrollBy(
                     pixels: CGFloat(pixels),
                     source: "api"
-                )
+                ))
             case "toTop":
-                result = ChatScrollBridge.shared.scrollToTop(source: "api")
+                return finish(ChatScrollBridge.shared.scrollToTop(source: "api"))
             case "toBottom":
-                result = ChatScrollBridge.shared.scrollToBottom(source: "api")
+                return finish(ChatScrollBridge.shared.scrollToBottom(source: "api"))
             case "toAnchor":
                 guard let anchor = json?["anchor"] as? String, !anchor.isEmpty else {
-                    result = ["ok": false, "error": "anchor required (messageId)"]
-                    return result
+                    return finish(["ok": false, "error": "anchor required (messageId)"])
                 }
-                result = ChatScrollBridge.shared.scroll(toAnchor: anchor)
+                return finish(ChatScrollBridge.shared.scroll(toAnchor: anchor))
             case "wheel":
                 guard let pixels = json?["pixels"] as? NSNumber else {
-                    result = ["ok": false, "error": "pixels required (Int)"]
-                    return result
+                    return finish(["ok": false, "error": "pixels required (Int)"])
                 }
                 let direction = json?["direction"] as? String ?? "down"
                 let times = (json?["times"] as? Int) ?? 20
                 let intervalMs = (json?["intervalMs"] as? Int) ?? 16
-                result = ChatScrollBridge.shared.postWheel(
+                return finish(ChatScrollBridge.shared.postWheel(
                     pixels: pixels.int32Value,
                     times: times,
                     intervalMilliseconds: intervalMs,
                     direction: direction
-                )
+                ))
             case "debugHit":
-                result = ChatScrollBridge.shared.hitChain()
+                return finish(ChatScrollBridge.shared.hitChain())
             default:
-                result = ["ok": false, "error": "unknown action \(action)"]
+                return finish(["ok": false, "error": "unknown action \(action)"])
             }
-            return result
         }
         return jsonResponse(result)
     }

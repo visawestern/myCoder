@@ -106,9 +106,12 @@ final class ChatScrollBridge {
     /// point)? Used to find who intercepts scroll-wheel events.
     func hitChain(atScreenPoint screenPoint: NSPoint? = nil) -> [String: Any] {
         let point = screenPoint ?? NSEvent.mouseLocation
-        guard let window = NSApp.keyWindow
-                ?? NSApp.mainWindow
-                ?? NSApp.windows.first(where: { $0.isVisible }),
+        // Headless/CLI-контекст (SwiftPM-тесты): `NSApp` там nil, и обращение
+        // к IUO роняло бы процесс фатально — API отвечает ошибкой вместо краша.
+        guard let app = NSApp,
+              let window = app.keyWindow
+                ?? app.mainWindow
+                ?? app.windows.first(where: { $0.isVisible }),
               let content = window.contentView else {
             return ["error": "no window"]
         }
@@ -314,9 +317,12 @@ final class ChatScrollBridge {
     /// largest visible vertical scroll container. This keeps the API usable
     /// in every scroll position — the probe remains the preferred source.
     func windowScrollViews() -> [(view: NSScrollView, area: CGFloat, documentHeight: CGFloat, frame: CGRect)] {
-        guard let window = NSApp.keyWindow
-                ?? NSApp.mainWindow
-                ?? NSApp.windows.first(where: { $0.isVisible }) else {
+        // Headless/CLI-контекст (SwiftPM-тесты): `NSApp` там nil, и обращение
+        // к IUO роняло бы процесс фатально — API отвечает ошибкой вместо краша.
+        guard let app = NSApp,
+              let window = app.keyWindow
+                ?? app.mainWindow
+                ?? app.windows.first(where: { $0.isVisible }) else {
             return []
         }
         var found: [NSScrollView] = []

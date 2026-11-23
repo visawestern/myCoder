@@ -34,7 +34,7 @@ struct ChromecastSection: View {
                     }
                 }
             }
-            .padding(16)
+            .padding(RightPanelLayout.sectionInset)
             .task(id: config) {
                 // Safety net: the store normally starts the cast when the web
                 // turn begins, but the section must never show a dead image.

@@ -184,6 +184,7 @@ enum AppLocalizationKey: String, CaseIterable {
     case locChromecast, locChromecastHint
     case locPanelCollapseSection, locPanelExpandSection
     case locConnectionFailed, locRequiresAPIKey, locEnableToolCalling, locEnableACP
+    case locToolAndQuotas, locInteractiveQuestion
     case locAPIKeyPool, locAPIKeyAdd, locAPIKeyRemove, locAPIKeyPlaceholder
     case locAlertRemoveSkill, locAlertRemoveMCPServer, locUpdate, locUpdateAvailable
     case locInstall, locUninstall, locRequires, locDependenciesSatisfied

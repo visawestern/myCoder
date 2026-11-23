@@ -75,6 +75,16 @@ enum ProjectDeletionExecutor {
         guard root.path.hasPrefix(projectRoot + "/") else {
             return .failed("The project data path is outside the selected project.")
         }
+        // Директива 2026-11-14: БАЗА ОДНА — данные проекта живут в единой
+        // глобальной базе; перед удалением служебного каталога очищаем
+        // namespace проекта.
+        if ProjectDatabaseManager.hasExistingDatabase(projectPath: projectPath) {
+            ProjectDatabaseManager.evictProject(projectPath: projectPath)
+            guard let manager = try? ProjectDatabaseManager.manager(forProjectPath: projectPath),
+                  (try? ProjectNamespaceTransfer.dropNamespace(manager)) != nil else {
+                return .failed("The project namespace could not be removed from the global database.")
+            }
+        }
         return removeContents(
             of: root,
             fileManager: fileManager,

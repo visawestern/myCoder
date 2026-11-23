@@ -104,38 +104,53 @@ final class ACPClient {
         }
         
         var currentEvent = ""
+        /// SSE-кадр закрывается пустой строкой. НО `AsyncBytes.lines`
+        /// (проверено 2026-11-19: и \n, и \r\n) Пустые строки НЕ отдаёт —
+        /// ожидание blank line делало content/reasoning/finish события
+        /// мёртвыми (в потоке возможно было только .done). Поэтому кадр
+        /// флашится и на пустой строке, и на следующей `data:`-строке,
+        /// и на конце потока.
+        func flushEvent() {
+            if let jsonData = currentEvent.data(using: .utf8),
+               let chunk = try? decoder.decode(ACPChatStreamChunk.self, from: jsonData) {
+                if let choice = chunk.choices?.first {
+                    if let delta = choice.delta {
+                        if let content = delta.content {
+                            onEvent(.content(content))
+                        }
+                        if let reasoning = delta.reasoning {
+                            onEvent(.reasoning(reasoning))
+                        }
+                        if let toolCalls = delta.toolCalls {
+                            onEvent(.toolCalls(toolCalls))
+                        }
+                    }
+                    if choice.finishReason != nil {
+                        onEvent(.finish(choice.finishReason ?? ""))
+                    }
+                }
+            }
+            currentEvent = ""
+        }
         for try await line in bytes.lines {
             if line.hasPrefix("data: ") {
                 let data = String(line.dropFirst(6))
                 if data == "[DONE]" {
+                    // Хвостовой кадр (поток без финального blank line)
+                    // не теряется: флашим перед завершением.
+                    if !currentEvent.isEmpty { flushEvent() }
                     onEvent(.done)
                     return
                 }
+                // Предыдущий кадр закрылся новой data-строкой.
+                if !currentEvent.isEmpty { flushEvent() }
                 currentEvent = data
             } else if line.isEmpty && !currentEvent.isEmpty {
-                // End of SSE event block — parse it
-                if let jsonData = currentEvent.data(using: .utf8),
-                   let chunk = try? decoder.decode(ACPChatStreamChunk.self, from: jsonData) {
-                    if let choice = chunk.choices?.first {
-                        if let delta = choice.delta {
-                            if let content = delta.content {
-                                onEvent(.content(content))
-                            }
-                            if let reasoning = delta.reasoning {
-                                onEvent(.reasoning(reasoning))
-                            }
-                            if let toolCalls = delta.toolCalls {
-                                onEvent(.toolCalls(toolCalls))
-                            }
-                        }
-                        if choice.finishReason != nil {
-                            onEvent(.finish(choice.finishReason ?? ""))
-                        }
-                    }
-                }
-                currentEvent = ""
+                flushEvent()
             }
         }
+        // Поток без [DONE]: хвостовой кадр не теряется.
+        if !currentEvent.isEmpty { flushEvent() }
     }
     
     // MARK: - Health Check

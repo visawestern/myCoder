@@ -32,6 +32,32 @@ struct ProviderManagementTests {
         return (UserDefaults(suiteName: suite)!, suite)
     }
 
+    @Test("removingDuplicates: строки с одинаковым id сворачиваются в первую")
+    func removingDuplicatesCollapsesSameID() {
+        let providers = [
+            customProvider(id: "dup", name: "First", baseURL: "https://a.example.com/v1"),
+            customProvider(id: "dup", name: "Second", baseURL: "https://b.example.com/v1")
+        ]
+        let result = ProviderDuplicationLogic.removingDuplicates(providers)
+        #expect(result.count == 1)
+        #expect(result.first?.name == "First", "первая строка выживает")
+    }
+
+    @Test("removingDuplicates: разные id остаются двумя")
+    func removingDuplicatesKeepsDistinct() {
+        let providers = [
+            customProvider(id: "a", name: "A"),
+            customProvider(id: "b", name: "B"),
+            customProvider(id: "c", name: "C")
+        ]
+        #expect(ProviderDuplicationLogic.removingDuplicates(providers).count == 3)
+    }
+
+    @Test("removingDuplicates: пустой список — пустой результат")
+    func removingDuplicatesEmpty() {
+        #expect(ProviderDuplicationLogic.removingDuplicates([]).isEmpty)
+    }
+
     @Test("Zen entry that exposes paid models is kept")
     func zenWithPaidModelsIsKept() {
         let provider = customProvider(models: ["deepseek-v4-pro"])

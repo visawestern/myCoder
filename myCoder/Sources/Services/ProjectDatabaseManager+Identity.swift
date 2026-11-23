@@ -45,11 +45,12 @@ extension ProjectDatabaseManager {
     }
 
     /// Spec wizard storage shares this project's connection but owns its own
-    /// table boundary. Keeping `db` private means callers cannot bypass the
-    /// append-only rules implemented by the store.
+    /// table boundary (inside the project's namespace). Keeping `db` private
+    /// means callers cannot bypass the append-only rules implemented by the
+    /// store.
     func makeSpecStore() -> ProjectSpecStore {
         touch()
-        return ProjectSpecStore(db: db)
+        return ProjectSpecStore(db: db, prefix: tablePrefix)
     }
 
     /// Project memory lives in the same database as sessions and the spec
@@ -57,14 +58,14 @@ extension ProjectDatabaseManager {
     /// database gains it without a migration step.
     func makeMemoryStore() throws -> ProjectMemoryStore {
         touch()
-        try ProjectMemoryStore.createSchema(db)
-        return ProjectMemoryStore(db: db)
+        try ProjectMemoryStore.createSchema(db, prefix: tablePrefix)
+        return ProjectMemoryStore(db: db, prefix: tablePrefix)
     }
 
     /// The task ledger is one row per session in the same project database.
     func makeLedgerStore() throws -> TaskLedgerStore {
         touch()
-        try TaskLedgerStore.createSchema(db)
-        return TaskLedgerStore(db: db)
+        try TaskLedgerStore.createSchema(db, prefix: tablePrefix)
+        return TaskLedgerStore(db: db, prefix: tablePrefix)
     }
 }

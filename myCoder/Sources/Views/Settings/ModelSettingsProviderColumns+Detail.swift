@@ -116,36 +116,54 @@ extension ModelSettingsProviderColumns {
                 commitCustomProviderDraft(custom.id)
             }
 
-            // Основной ключ — первая строка пула (единый источник истины).
-            // Отдельного поля «API-ключ» нет: ключи редактируются ТОЛЬКО
-            // списком `APIKeyListEditorView` ниже (директива 2026-11-14).
-            Toggle(L.t(AppLocalizationKey.locEnableToolCalling), isOn: Binding(
-                get: { custom.supportsTools },
-                set: { newValue in
-                    guard let index = appState.customProviders.firstIndex(where: { $0.id == custom.id }) else { return }
-                    var updated = appState.customProviders[index]
-                    updated.supportsTools = newValue
-                    appState.updateCustomProvider(updated)
-                }
-            ))
-            .toggleStyle(VuexySwitchStyle())
-            .interfaceFont(size: 11)
-
-            if custom.type == .acp {
-                Toggle(L.t(AppLocalizationKey.locEnableACP), isOn: Binding(
-                    get: { custom.acpEnabled },
-                    set: { newValue in
-                        guard let index = appState.customProviders.firstIndex(where: { $0.id == custom.id }) else { return }
-                        var updated = appState.customProviders[index]
-                        updated.acpEnabled = newValue
-                        appState.updateCustomProvider(updated)
-                    }
-                ))
-                .toggleStyle(VuexySwitchStyle())
-                .interfaceFont(size: 11)
+            // Список API-ключей — ПЕРЕД спойлером параметров (директива
+            // 2026-11-14): ключи всегда на виду, а переключатели и квоты
+            // свёрнуты. Первая строка пула — основной ключ (единый источник).
+            Text(L.t(AppLocalizationKey.locAPIKeyPool))
+                .interfaceFont(size: 11, weight: .medium)
+                .foregroundColor(Color.mimo.textSecondary)
+            APIKeyListEditorView(keys: $apiKeysPoolRows) {
+                commitCustomProviderDraft(custom.id)
             }
 
-            quotaFields(custom)
+            // Спойлер: вызов инструментов + ACP + квоты (директива
+            // 2026-11-14: квоты — под спойлер вместе с переключателем
+            // вызова инструментов).
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle(L.t(AppLocalizationKey.locEnableToolCalling), isOn: Binding(
+                        get: { custom.supportsTools },
+                        set: { newValue in
+                            guard let index = appState.customProviders.firstIndex(where: { $0.id == custom.id }) else { return }
+                            var updated = appState.customProviders[index]
+                            updated.supportsTools = newValue
+                            appState.updateCustomProvider(updated)
+                        }
+                    ))
+                    .toggleStyle(VuexySwitchStyle())
+                    .interfaceFont(size: 11)
+
+                    if custom.type == .acp {
+                        Toggle(L.t(AppLocalizationKey.locEnableACP), isOn: Binding(
+                            get: { custom.acpEnabled },
+                            set: { newValue in
+                                guard let index = appState.customProviders.firstIndex(where: { $0.id == custom.id }) else { return }
+                                var updated = appState.customProviders[index]
+                                updated.acpEnabled = newValue
+                                appState.updateCustomProvider(updated)
+                            }
+                        ))
+                        .toggleStyle(VuexySwitchStyle())
+                        .interfaceFont(size: 11)
+                    }
+
+                    quotaFields(custom)
+                }
+            } label: {
+                Label(L.t(AppLocalizationKey.locToolAndQuotas), systemImage: "slider.horizontal.3")
+                    .interfaceFont(size: 12, weight: .semibold)
+                    .foregroundColor(Color.mimo.textPrimary)
+            }
         }
     }
 
@@ -183,13 +201,6 @@ extension ModelSettingsProviderColumns {
                 placeholder: "0"
             ) { value in
                 customPerKeyLimitDraft = value
-                commitCustomProviderDraft(custom.id)
-            }
-
-            Text(L.t(AppLocalizationKey.locAPIKeyPool))
-                .interfaceFont(size: 11, weight: .medium)
-                .foregroundColor(Color.mimo.textSecondary)
-            APIKeyListEditorView(keys: $apiKeysPoolRows) {
                 commitCustomProviderDraft(custom.id)
             }
 

@@ -121,10 +121,12 @@ extension ProjectDatabaseManager {
 
     func searchMessages(query: String, limit: Int = 50) throws -> [String] {
         touch()
+        let ftsTable = tableName(base: "messages_fts")
+        let messagesTable = tableName(base: "messages")
         let sql = """
-            SELECT messages.id FROM messages_fts
-            JOIN messages ON messages.rowid = messages_fts.rowid
-            WHERE messages_fts MATCH ?
+            SELECT \(messagesTable).id FROM \(ftsTable)
+            JOIN \(messagesTable) ON \(messagesTable).rowid = \(ftsTable).rowid
+            WHERE \(ftsTable) MATCH ?
             ORDER BY rank
             LIMIT ?
         """

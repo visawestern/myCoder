@@ -250,4 +250,34 @@ struct TurnContextCompilerTests {
         #expect(pack.text.contains("точная ссылка не сработала"))
         #expect(pack.text.contains("UserStore.swift:"))
     }
+
+    // MARK: - Дисректива 2026-11-14: история перед «Запрос»
+
+    @Test("История чата идёт сразу перед Запросом")
+    func historySitsImmediatelyBeforeRequest() {
+        let turns = [
+            ChatHistoryBuilder.Turn(role: "user", content: "как сделать аквариум?", isFinished: true),
+            ChatHistoryBuilder.Turn(role: "assistant", content: "Предлагаю стиль 1.", isFinished: true)
+        ]
+        let pack = TurnContextCompiler.compileChatHistory(
+            message: "делай вариант 2",
+            turns: turns
+        )
+        guard let pack else {
+            Issue.record("пакет не собран")
+            return
+        }
+        #expect(pack.text.contains("## История чата"))
+        #expect(pack.text.contains("## Запрос"))
+        // Между историей и запросом не должно быть других секций.
+        let historyRange = pack.text.range(of: "## История чата")!
+        let requestRange = pack.text.range(of: "## Запрос")!
+        #expect(historyRange.lowerBound < requestRange.lowerBound)
+        let between = pack.text[historyRange.upperBound..<requestRange.lowerBound]
+        #expect(!between.contains("## "), "между историей и запросом не должно быть секций: \(between)")
+        // Дословные последние вопросы и ответы сохранены.
+        #expect(pack.text.contains("Последние вопросы и ответы"))
+        #expect(pack.text.contains("как сделать аквариум?"))
+        #expect(pack.text.contains("Предлагаю стиль 1."))
+    }
 }

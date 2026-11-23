@@ -2,6 +2,18 @@ import Foundation
 import SwiftUI
 import AppKit
 
+/// Инъекция зависимостей обновления усилий: в приложении — реальный движок и
+/// менеджер вкладок, в тестах — фейки. Поведение продакшена не меняется.
+struct WebEffortRefreshEnvironment {
+    var requireEngine: @MainActor () throws -> Void
+    var makeBridge: @MainActor (String) -> BrowserAutomationBridge
+
+    static let live = WebEffortRefreshEnvironment(
+        requireEngine: { try EngineStatusCenter.shared.requireEngine() },
+        makeBridge: { AntiBrowserTabManager.shared.bridge(tabKey: $0) }
+    )
+}
+
 /// Веб-провайдеры: усилие и сессии чата.
 extension AppState {
     var selectedWebProviderConfig: WebProviderConfig? {
@@ -60,33 +72,66 @@ extension AppState {
         objectWillChange.send()
     }
 
+    /// Применяет найденные уровни к конфигу. Вход: уровни и конфиг. Выход:
+    /// копия конфига с выбранным первым уровнем (или `.medium`, если список
+    /// пуст — защитный путь). Зависимостей нет.
+    nonisolated static func webConfigApplyingEfforts(_ efforts: [WebEffort],
+                                                     to config: WebProviderConfig) -> WebProviderConfig {
+        var updated = config
+        updated.effort = efforts.first ?? .medium
+        updated.discoveredEffortLevels = efforts
+        return updated
+    }
+
+    /// Сводка обновления усилий по уже профилированным моделям. Вход: конфиг.
+    /// Выход: текст для панели. Зависимостей нет.
+    nonisolated static func webEffortRefreshSummary(for config: WebProviderConfig) -> String {
+        let profiledCount = config.discoveredModels.filter { !$0.availableEfforts.isEmpty }.count
+        return profiledCount == 0
+            ? "No per-model effort controls were confirmed."
+            : "Per-model effort detected for \(profiledCount) model(s)."
+    }
+
     /// Refresh available effort/thinking levels for a web provider by reading
     /// the effort dropdown on the provider's web page.
     /// Returns a status message describing the result.
     @MainActor
     func refreshWebEffort(for config: WebProviderConfig,
                           projectID: String? = nil,
-                          chatID: String? = nil) async -> String {
+                          chatID: String? = nil,
+                          environment: WebEffortRefreshEnvironment = .live) async -> String {
         guard let effortSelector = try? WebProviderCatalog.loadBundled().selectors(for: config.vendor.id)?.effortDropdown else {
             return L.t(AppLocalizationKey.locWebEffortNoSelector)
         }
+        let bridge: BrowserAutomationBridge
+        do {
+            try environment.requireEngine()
+            let tabKey = AntiBrowserTabManager.makeKey(providerID: config.id,
+                                                      projectID: projectID ?? "global",
+                                                      chatID: chatID ?? "provider-default")
+            bridge = environment.makeBridge(tabKey)
+        } catch {
+            return error.localizedDescription
+        }
+        return await refreshWebEffort(using: bridge,
+                                      effortSelector: effortSelector,
+                                      for: config)
+    }
 
+    /// Ядро обновления усилий с инъекцией моста: навигация, ожидание ввода,
+    /// чтение уровней и сохранение конфига. Вход: мост, селектор усилий,
+    /// конфиг. Выход: сообщение об успехе/ошибке. Зависимости: `WebModelDiscovery`
+    /// и хранилище конфигов в `defaults` этого состояния.
+    @MainActor
+    func refreshWebEffort(using bridge: BrowserAutomationBridge,
+                          effortSelector: String,
+                          for config: WebProviderConfig) async -> String {
         let selectors = WebVendorSelectors(
             input: "textarea, div[contenteditable='true']",
             sendButton: "button[type='submit'], button[aria-label*='send'], button[data-testid='send-button']",
             responseContainer: "div[data-message-author-role='assistant'], div[class*='markdown'], div[class*='message']",
             stopButton: "button[aria-label*='stop'], button[data-testid='stop-button'], button[class*='stop']"
         )
-        let bridge: BrowserAutomationBridge
-        do {
-            try EngineStatusCenter.shared.requireEngine()
-            let tabKey = AntiBrowserTabManager.makeKey(providerID: config.id,
-                                                      projectID: projectID ?? "global",
-                                                      chatID: chatID ?? "provider-default")
-            bridge = AntiBrowserTabManager.shared.bridge(tabKey: tabKey)
-        } catch {
-            return error.localizedDescription
-        }
         do {
             try await bridge.navigate(to: config.chatURL)
             var inputFound = false
@@ -105,10 +150,11 @@ extension AppState {
                                                                        vendor: config.vendor) else {
                 return String(format: L.t(AppLocalizationKey.locWebEffortReadFailed), config.displayName)
             }
-            var updated = config
-            updated.effort = efforts.first ?? .medium
-            updated.discoveredEffortLevels = efforts
-            WebProviderStore.save(WebProviderStore.upsert(updated, in: WebProviderStore.load()))
+            let updated = Self.webConfigApplyingEfforts(efforts, to: config)
+            WebProviderStore.save(
+                WebProviderStore.upsert(updated,
+                                        in: WebProviderStore.load(defaults: defaults)),
+                defaults: defaults)
             if selectedProviderID == "web:\(config.id)" {
                 selectProvider(selectedProviderID, persistPreference: false)
             }
@@ -128,14 +174,12 @@ extension AppState {
     @MainActor
     func refreshWebModelsAndEffort(for config: WebProviderConfig,
                                    projectID: String? = nil,
-                                   chatID: String? = nil) async -> (modelsMsg: String, effortMsg: String) {
-        let modelsMsg = await refreshWebModels(for: config, projectID: projectID, chatID: chatID)
-        let refreshedConfig = WebProviderStore.load().first(where: { $0.id == config.id }) ?? config
-        let profiledCount = refreshedConfig.discoveredModels.filter { !$0.availableEfforts.isEmpty }.count
-        let effortMsg = profiledCount == 0
-            ? "No per-model effort controls were confirmed."
-            : "Per-model effort detected for \(profiledCount) model(s)."
-        return (modelsMsg, effortMsg)
+                                   chatID: String? = nil,
+                                   environment: WebEffortRefreshEnvironment = .live) async -> (modelsMsg: String, effortMsg: String) {
+        let modelsMsg = await refreshWebModels(for: config, projectID: projectID, chatID: chatID, environment: environment)
+        let refreshedConfig = WebProviderStore.load(defaults: defaults)
+            .first(where: { $0.id == config.id }) ?? config
+        return (modelsMsg, Self.webEffortRefreshSummary(for: refreshedConfig))
     }
 
     func webSessionIsFirstTurn(_ providerID: String) -> Bool { !webSessionStarted.contains(providerID) }

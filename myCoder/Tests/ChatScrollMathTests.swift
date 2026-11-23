@@ -2,81 +2,121 @@ import Foundation
 import Testing
 @testable import myCoder
 
+/// Покрытие чистой математики скролла (ChatScrollMath) и Snapshot.
 @MainActor
-@Suite("ChatScrollMath — чистая математика прокрутки")
+@Suite("ChatScrollMath — offset-математика и снапшоты")
 struct ChatScrollMathTests {
 
-    @Test("maxOffset не бывает отрицательным")
-    func maxOffsetNeverNegative() {
-        #expect(ChatScrollMath.maxOffset(contentHeight: 100, viewportHeight: 200) == 0)
-        #expect(ChatScrollMath.maxOffset(contentHeight: 200, viewportHeight: 200) == 0)
-        #expect(ChatScrollMath.maxOffset(contentHeight: 300, viewportHeight: 200) == 100)
+    // MARK: - targetOffset
+
+    @Test("targetOffset: обычный скролл")
+    func targetNormal() {
+        #expect(ChatScrollMath.targetOffset(current: 100, delta: 20, maxOffset: 500) == 120)
     }
 
-    @Test("Следящая прокрутка держит последний текст в центре, если это возможно")
-    func followedOffsetCentersLatestContent() {
-        // Низ текста на 900, вьюпорт 600: центрируем конец, а не уходим
-        // к старому нижнему краю всего документа на 1400.
-        #expect(ChatScrollMath.followedOffset(
-            latestContentBottom: 900,
-            viewportHeight: 600,
-            maxOffset: 1400
-        ) == 600)
-        // При непрерывном стриминге низ текста остаётся в центре; свободное
-        // место ниже появляется из отдельного управляемого spacer-а.
-        #expect(ChatScrollMath.followedOffset(
-            latestContentBottom: 1800,
-            viewportHeight: 600,
-            maxOffset: 2000
-        ) == 1500)
-        // Пустое место после замены текста тулзой не должно оставаться внизу.
-        #expect(ChatScrollMath.followedOffset(
-            latestContentBottom: 500,
-            viewportHeight: 600,
-            maxOffset: 1400
-        ) == 200)
-        #expect(ChatScrollMath.followedOffset(
-            latestContentBottom: 500,
-            viewportHeight: 600,
-            maxOffset: 0
-        ) == 0)
+    @Test("targetOffset: не даёт уйти в минус")
+    func targetClampsBelowZero() {
+        #expect(ChatScrollMath.targetOffset(current: 5, delta: -20, maxOffset: 500) == 0)
     }
 
-    @Test("Уменьшение высоты — повод пересчитать следящий offset")
-    func contentShrinkRequiresReanchor() {
-        #expect(ChatScrollMath.shouldReanchorFollowedContent(
-            wasPinned: true, oldMaxOffset: 1400, newMaxOffset: 700
-        ))
-        #expect(ChatScrollMath.shouldReanchorFollowedContent(
-            wasPinned: true, oldMaxOffset: 700, newMaxOffset: 1400
-        ))
-        #expect(!ChatScrollMath.shouldReanchorFollowedContent(
-            wasPinned: false, oldMaxOffset: 1400, newMaxOffset: 700
-        ))
-        #expect(!ChatScrollMath.shouldReanchorFollowedContent(
-            wasPinned: true, oldMaxOffset: 700, newMaxOffset: 700.5
-        ))
+    @Test("targetOffset: не даёт уйти за maxOffset")
+    func targetClampsAboveMax() {
+        #expect(ChatScrollMath.targetOffset(current: 490, delta: 100, maxOffset: 500) == 500)
     }
 
-    @Test("targetOffset зажимается в диапазон 0…maxOffset")
-    func targetOffsetClamps() {
-        // Вниз от верха.
-        #expect(ChatScrollMath.targetOffset(current: 0, delta: 50, maxOffset: 200) == 50)
-        // Вверх от низа — не уходит за 0.
-        #expect(ChatScrollMath.targetOffset(current: 50, delta: -500, maxOffset: 200) == 0)
-        // Вниз за предел — зажимается к maxOffset.
-        #expect(ChatScrollMath.targetOffset(current: 180, delta: 500, maxOffset: 200) == 200)
-        // maxOffset = 0 — всегда 0.
-        #expect(ChatScrollMath.targetOffset(current: 10, delta: -10, maxOffset: 0) == 0)
-        #expect(ChatScrollMath.targetOffset(current: 10, delta: 10, maxOffset: 0) == 0)
+    @Test("targetOffset: отрицательный maxOffset трактуется как 0")
+    func targetNegativeMaxOffset() {
+        #expect(ChatScrollMath.targetOffset(current: 10, delta: 5, maxOffset: -3) == 0)
     }
 
-    @Test("isAtBottom / isAtTop с допуском")
-    func edgeFlags() {
-        #expect(ChatScrollMath.isAtBottom(offset: 199, maxOffset: 200))
-        #expect(!ChatScrollMath.isAtBottom(offset: 180, maxOffset: 200))
+    // MARK: - maxOffset
+
+    @Test("maxOffset: высота контента минус вьюпорт")
+    func maxOffsetBasic() {
+        #expect(ChatScrollMath.maxOffset(contentHeight: 1000, viewportHeight: 300) == 700)
+    }
+
+    @Test("maxOffset: контент меньше вьюпорта → 0")
+    func maxOffsetZeroWhenContentSmall() {
+        #expect(ChatScrollMath.maxOffset(contentHeight: 200, viewportHeight: 300) == 0)
+    }
+
+    // MARK: - isAtBottom / isAtTop
+
+    @Test("isAtBottom: у самого низа и в пределах slack")
+    func atBottomVariants() {
+        #expect(ChatScrollMath.isAtBottom(offset: 499, maxOffset: 500))
+        #expect(ChatScrollMath.isAtBottom(offset: 500, maxOffset: 500))
+        #expect(ChatScrollMath.isAtBottom(offset: 498, maxOffset: 500, slack: 3))
+        #expect(!ChatScrollMath.isAtBottom(offset: 100, maxOffset: 500))
+        #expect(ChatScrollMath.isAtBottom(offset: 0, maxOffset: 0))
+    }
+
+    @Test("isAtTop: у верха и с slack")
+    func atTopVariants() {
         #expect(ChatScrollMath.isAtTop(offset: 0))
-        #expect(ChatScrollMath.isAtTop(offset: 0.5))
+        #expect(ChatScrollMath.isAtTop(offset: 1))
+        #expect(ChatScrollMath.isAtTop(offset: 2, slack: 2))
         #expect(!ChatScrollMath.isAtTop(offset: 5))
+    }
+
+    // MARK: - followedOffset
+
+    @Test("followedOffset: центрирует низ последнего сообщения")
+    func followedCenters() {
+        // низ = 400, вьюпорт 200 → центр = 400 - 100 = 300
+        #expect(ChatScrollMath.followedOffset(latestContentBottom: 400, viewportHeight: 200, maxOffset: 1000) == 300)
+    }
+
+    @Test("followedOffset: не уходит в минус и не за maxOffset")
+    func followedClamps() {
+        #expect(ChatScrollMath.followedOffset(latestContentBottom: 50, viewportHeight: 300, maxOffset: 1000) == 0)
+        #expect(ChatScrollMath.followedOffset(latestContentBottom: 5000, viewportHeight: 300, maxOffset: 1000) == 1000)
+        #expect(ChatScrollMath.followedOffset(latestContentBottom: 400, viewportHeight: 200, maxOffset: -5) == 0)
+    }
+
+    // MARK: - shouldReanchorFollowedContent
+
+    @Test("shouldReanchorFollowedContent: закреплено + рост высоты → true")
+    func reanchorWhenPinnedAndGrowth() {
+        #expect(ChatScrollMath.shouldReanchorFollowedContent(wasPinned: true, oldMaxOffset: 100, newMaxOffset: 120))
+    }
+
+    @Test("shouldReanchorFollowedContent: не закреплено → false")
+    func noReanchorWhenNotPinned() {
+        #expect(!ChatScrollMath.shouldReanchorFollowedContent(wasPinned: false, oldMaxOffset: 100, newMaxOffset: 120))
+    }
+
+    @Test("shouldReanchorFollowedContent: изменение ≤1 → false")
+    func noReanchorWhenStable() {
+        #expect(!ChatScrollMath.shouldReanchorFollowedContent(wasPinned: true, oldMaxOffset: 100, newMaxOffset: 101))
+        #expect(!ChatScrollMath.shouldReanchorFollowedContent(wasPinned: true, oldMaxOffset: 100, newMaxOffset: 99))
+    }
+
+    // MARK: - Snapshot
+
+    @Test("Snapshot.empty — нули и atBottom/atTop")
+    func emptySnapshot() {
+        let e = ChatScrollBridge.Snapshot.empty
+        #expect(e.offsetY == 0)
+        #expect(e.maxOffsetY == 0)
+        #expect(e.viewportHeight == 0)
+        #expect(e.documentHeight == 0)
+        #expect(e.isAtBottom)
+        #expect(e.isAtTop)
+    }
+
+    @Test("Snapshot.json — полный словарь")
+    func snapshotJSON() {
+        let s = ChatScrollBridge.Snapshot(
+            offsetY: 10, maxOffsetY: 500, viewportHeight: 300,
+            documentHeight: 800, isAtBottom: false, isAtTop: true)
+        let json = s.json
+        #expect(json["offsetY"] as? Double == 10)
+        #expect(json["maxOffsetY"] as? Double == 500)
+        #expect(json["viewportHeight"] as? Double == 300)
+        #expect(json["documentHeight"] as? Double == 800)
+        #expect(json["isAtBottom"] as? Bool == false)
+        #expect(json["isAtTop"] as? Bool == true)
     }
 }

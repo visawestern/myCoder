@@ -146,7 +146,8 @@ extension AppState {
     @MainActor
     func refreshWebModels(for config: WebProviderConfig,
                           projectID: String? = nil,
-                          chatID: String? = nil) async -> String {
+                          chatID: String? = nil,
+                          environment: WebEffortRefreshEnvironment = .live) async -> String {
         // Prefer the user-picked selector but always retain catalog fallbacks.
         // A stale custom selector must not hide the live model menu.
         let catalogEntry = try? WebProviderCatalog.loadBundled().selectors(for: config.vendor.id)
@@ -166,11 +167,14 @@ extension AppState {
         )
         let bridge: BrowserAutomationBridge
         do {
-            try EngineStatusCenter.shared.requireEngine()
+            // Окружение инъектируется: иначе тесты под полным прогоном
+            // находили чужой движок на дефолтном порту и уходили в живую
+            // браузерную автоматизацию (вечный hang, проверено 2026-11-17).
+            try environment.requireEngine()
             let tabKey = AntiBrowserTabManager.makeKey(providerID: config.id,
                                                        projectID: projectID ?? "global",
                                                        chatID: chatID ?? "provider-default")
-            bridge = AntiBrowserTabManager.shared.bridge(tabKey: tabKey)
+            bridge = environment.makeBridge(tabKey)
         } catch {
             return error.localizedDescription
         }

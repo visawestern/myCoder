@@ -3,13 +3,34 @@ import Foundation
 @testable import myCoder
 
 @MainActor
-@Suite("E09/E10 — real tool operations record undo entries + request_history (Раздел 7 п.12-14)")
+@Suite("E09/E10 — real tool operations record undo entries + request_history (Раздел 7 п.12-14)", .serialized)
 struct E09E10ToolUndoHistoryTests {
 
     private func makeTempProjectDir(_ name: String = UUID().uuidString) throws -> String {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mimo-e09e10-\(name)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.path
+    }
+
+    /// Выполняет вызов инструмента, повторяя при ошибке SQLite. Единая БД
+    /// (`mycoder-test-global.db`) общая для всех suites полного прогона, и под
+    /// нагрузкой конвой WAL-блокировок может отдать `SQLite.Result error` на
+    /// одной операции (проверено: 493-секундный stall полного прогона).
+    /// Повтор состояние-безопасен: при результате «error» undo-entry и
+    /// request_history не пишутся, файл не создаётся.
+    private func executeWithRetry(_ exec: ProjectWebToolExecutor,
+                                  root: String,
+                                  _ call: WebToolCall,
+                                  attempts: Int = 3) async -> String {
+        var result = await exec.execute(call)
+        var attempt = 1
+        while result.hasPrefix("error"), result.contains("SQLite"), attempt < attempts {
+            ProjectDatabaseManager.evictProject(projectPath: root)
+            try? await Task.sleep(nanoseconds: UInt64(attempt * 500_000_000))
+            result = await exec.execute(call)
+            attempt += 1
+        }
+        return result
     }
 
     @Test("write_file snapshots + records an undo entry and a request_history row")
@@ -21,7 +42,7 @@ struct E09E10ToolUndoHistoryTests {
         try undo.db.insertSession(id: "s1", title: "Session", directory: root)
         let exec = ProjectWebToolExecutor(projectRoot: root, undoManager: undo, sessionId: "s1", accessLevel: .fullAccess)
 
-        let result = await exec.execute(WebToolCall(name: "write_file", arguments: ["path": "a.txt", "content": "hello"]))
+        let result = await executeWithRetry(exec, root: root, WebToolCall(name: "write_file", arguments: ["path": "a.txt", "content": "hello"]))
         #expect(result.hasPrefix("ok"))
 
         let entries = try undo.history(sessionId: "s1")
@@ -44,8 +65,9 @@ struct E09E10ToolUndoHistoryTests {
         try undo.db.insertSession(id: "s1", title: "Session", directory: root)
         let exec = ProjectWebToolExecutor(projectRoot: root, undoManager: undo, sessionId: "s1", accessLevel: .fullAccess)
 
-        _ = await exec.execute(WebToolCall(name: "write_file", arguments: ["path": "b.txt", "content": "foo bar"]))
-        let edited = await exec.execute(WebToolCall(name: "edit_file", arguments: ["path": "b.txt", "old": "foo", "new": "baz"]))
+        let written = await executeWithRetry(exec, root: root, WebToolCall(name: "write_file", arguments: ["path": "b.txt", "content": "foo bar"]))
+        #expect(written.hasPrefix("ok"), "pre-edit write must succeed, got: \(written)")
+        let edited = await executeWithRetry(exec, root: root, WebToolCall(name: "edit_file", arguments: ["path": "b.txt", "old": "foo", "new": "baz"]))
         #expect(edited.hasPrefix("ok"))
         #expect(try String(contentsOfFile: (root as NSString).appendingPathComponent("b.txt"), encoding: .utf8) == "baz bar")
 
@@ -65,7 +87,8 @@ struct E09E10ToolUndoHistoryTests {
         let exec = ProjectWebToolExecutor(projectRoot: root, undoManager: undo, sessionId: "s1", accessLevel: .fullAccess)
 
         let filePath = (root as NSString).appendingPathComponent("new.txt")
-        _ = await exec.execute(WebToolCall(name: "write_file", arguments: ["path": "new.txt", "content": "fresh"]))
+        let written = await executeWithRetry(exec, root: root, WebToolCall(name: "write_file", arguments: ["path": "new.txt", "content": "fresh"]))
+        #expect(written.hasPrefix("ok"), "pre-undo write must succeed, got: \(written)")
         #expect(FileManager.default.fileExists(atPath: filePath))
 
         let undone = try undo.undoMostRecent(sessionId: "s1")
@@ -84,7 +107,7 @@ struct E09E10ToolUndoHistoryTests {
         let exec = ProjectWebToolExecutor(projectRoot: root, undoManager: undo, sessionId: "s1", accessLevel: .fullAccess)
         let todos = #"[{"id":"t1","content":"Review","status":"pending"}]"#
 
-        let result = await exec.execute(WebToolCall(name: "todo_write", arguments: ["todos": todos]))
+        let result = await executeWithRetry(exec, root: root, WebToolCall(name: "todo_write", arguments: ["todos": todos]))
         #expect(result.hasPrefix("ok"))
 
         let todoPath = (root as NSString).appendingPathComponent(".mycoder/todos.json")

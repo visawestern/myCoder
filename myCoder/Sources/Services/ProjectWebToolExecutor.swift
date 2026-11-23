@@ -388,6 +388,12 @@ struct ProjectWebToolExecutor: WebToolExecutor {
                 return "error: missing id"
             }
             return taskUpdate(id: id, content: call.arguments["content"], status: call.arguments["status"])
+        case .askUser:
+            // Интерактивный вопрос обрабатывается драйверами чата
+            // (WebChatDriver / DirectOpenAI) через WebQuestionCenter. Если
+            // вызов всё же дошёл до исполнителя (subagent и т.п.), честно
+            // сообщаем об этом вместо заглушки.
+            return "error: ask_user is handled interactively by the chat host; it cannot run inside this executor."
         }
     }
 

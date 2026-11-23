@@ -115,4 +115,56 @@ enum ChatFileLinkLogic {
         NSPoint(x: windowOrigin.x + inWindow.x,
                 y: windowOrigin.y + inWindow.y)
     }
+
+    /// Распознать токен вида `mycoder-file:/абс/путь` (бесхозный, без host).
+    /// Модель иногда возвращает файл как сырую ссылку своей схемы, например
+    /// `mycoder-file:/Users/apple/aquarium_3d.html` (в т.ч. в кавычках).
+    /// Такие токены должны показываться как обычный путь и быть кликабельными.
+    ///
+    /// Обрамляющие кавычки/скобки («», «"», «'», «(»…) допускаются и
+    /// отрезаются: их отделяет `schemeTokenPartition`.
+    ///
+    /// - Parameter token: нетокен текста (непустая строка без пробелов).
+    /// - Returns: абсолютный путь или `nil`.
+    static func path(fromSchemePrefixedToken token: String) -> String? {
+        var candidate = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Срезаем одну обрамляющую пару (кавычки/скобки) до проверки схемы.
+        let wrappers: Set<Character> = ["«", "»", "\"", "'", "(", ")", "[", "]"]
+        if let first = candidate.first, let last = candidate.last,
+           wrappers.contains(first), wrappers.contains(last) {
+            candidate.removeFirst()
+            candidate.removeLast()
+        }
+        let lowered = candidate.lowercased()
+        guard lowered.hasPrefix(scheme + ":") else { return nil }
+        let path = String(candidate.dropFirst(scheme.count + 1))
+        // Путь чата всегда бесхозный и с одиночным слэшем: `//host/…`
+        // (синтаксис с host) и голый `mycoder-file:/` не принимаются.
+        guard path.hasPrefix("/"), !path.hasPrefix("//"), path.count > 1 else { return nil }
+        guard !path.lowercased().hasPrefix(scheme + ":") else { return nil }
+        return path
+    }
+
+    /// Разделить токен `mycoder-file:/путь` на префикс (обёртки: кавычки/
+    /// скобки до схемы) и суффикс (после пути), чтобы билдер отрисовал
+    /// только путь кликабельным, а обёртки остались обычным текстом, и
+    /// метка схемы не показывалась. Если метки схемы в токене нет, префикс
+    /// — пустая строка.
+    ///
+    /// - Parameters:
+    ///   - token: исходный токен.
+    ///   - path: путь, распознанный `path(fromSchemePrefixedToken:)`.
+    /// - Returns: пара (prefix, suffix) или `nil`, если путь в токене не
+    ///   найден.
+    static func schemeTokenPartition(_ token: String, path: String) -> (prefix: String, suffix: String)? {
+        guard let pathRange = token.range(of: path) else { return nil }
+        let prefix: String
+        if let schemeRange = token.range(of: scheme + ":", options: .caseInsensitive) {
+            prefix = String(token[..<schemeRange.lowerBound])
+        } else {
+            prefix = String(token[..<pathRange.lowerBound])
+        }
+        let suffix = String(token[pathRange.upperBound...])
+        return (prefix, suffix)
+    }
 }

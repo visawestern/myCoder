@@ -5,7 +5,7 @@ import Testing
 /// TDD for quota limits (directive 2026-11-13): per-model request limits,
 /// provider-wide cross-chat request limits, per-API-key limits, token quotas
 /// (e.g. Google ~250k tokens/min), and API-key pools with automatic failover.
-@Suite("Quota gate — per-model/provider/key limits, token quotas, key pools")
+@Suite("Quota gate — per-model/provider/key limits, token quotas, key pools", .serialized)
 struct QuotaGateTests {
 
     // MARK: - Pure window math
@@ -76,6 +76,10 @@ struct QuotaGateTests {
     }
 
     @Test func providerLimitCrossesChatsAndKeys() async {
+        // Язык рантайма — глобальный: фиксируем его на время теста, чтобы
+        // сообщение квоты было предсказуемым («ждем»).
+        LocalizationRuntime.currentLanguage = .russian
+        defer { LocalizationRuntime.currentLanguage = .english }
         let gate = QuotaGate()
         var limits = QuotaGate.Limits()
         limits.provider = QuotaGateLogic.Policy(requestLimit: 2, tokenQuota: 0)
@@ -123,6 +127,10 @@ struct QuotaGateTests {
     }
 
     @Test func tokenQuotaMessageNamesQuota() async {
+        // Язык рантайма — глобальный: фиксируем его на время теста, чтобы
+        // сообщение квоты было предсказуемым («ждем»).
+        LocalizationRuntime.currentLanguage = .russian
+        defer { LocalizationRuntime.currentLanguage = .english }
         let gate = QuotaGate()
         var limits = QuotaGate.Limits()
         limits.provider = QuotaGateLogic.Policy(requestLimit: 0, tokenQuota: 250_000)
@@ -214,6 +222,10 @@ struct QuotaGateTests {
     // MARK: - DirectChatClient enforcement
 
     @Test func preflightWaitsAndReportsWhenProviderLimitReached() async {
+        // Язык рантайма — глобальный: фиксируем его на время теста, чтобы
+        // сообщение квоты было предсказуемым («ждем»).
+        LocalizationRuntime.currentLanguage = .russian
+        defer { LocalizationRuntime.currentLanguage = .english }
         let gate = QuotaGate()
         var limits = QuotaGate.Limits()
         limits.provider = QuotaGateLogic.Policy(requestLimit: 1, tokenQuota: 0)
@@ -228,6 +240,9 @@ struct QuotaGateTests {
         #expect(first.waitSeconds == 0)
         #expect(first.apiKey == "k")
 
+let originalLanguage = LocalizationRuntime.currentLanguage
+        LocalizationRuntime.currentLanguage = .russian
+        defer { LocalizationRuntime.currentLanguage = originalLanguage }
         // Second attempt in the same minute must report the wait + message.
         let second = await QuotaPreflight.attempt(
             gate: gate, providerID: "p1", model: "m1",
@@ -256,6 +271,9 @@ struct QuotaGateTests {
             onQuotaWait: { waited.append($0) },
             maxWaitSeconds: 0
         )
+let originalLanguage = LocalizationRuntime.currentLanguage
+        LocalizationRuntime.currentLanguage = .russian
+        defer { LocalizationRuntime.currentLanguage = originalLanguage }
         // Second call: maxWaitSeconds 0 → immediate honest block, no sleep.
         do {
             _ = try await DirectChatClient.send(

@@ -16,6 +16,14 @@ extension ChatPanelView {
               !pending.requestID.isEmpty else { return }
         let requestID = pending.requestID
 
+        // Веб-драйверный интерактивный вопрос (WebQuestionCenter): ответ
+        // отпускает ожидание драйвера, серверный SSE-путь не затрагивается.
+        if WebQuestionCenter.shared.current?.requestID == requestID {
+            WebQuestionCenter.shared.resolve(requestID: requestID, answers: answers)
+            appState.pendingQuestionRequest = nil
+            return
+        }
+
         Task {
             do {
                 try await appState.mimoClient.replyToQuestion(requestID: requestID, answers: answers)

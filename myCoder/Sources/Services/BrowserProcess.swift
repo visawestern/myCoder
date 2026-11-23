@@ -22,8 +22,18 @@ final class BrowserProcess {
     }
 
     private(set) var config: Config
+    /// PID запущенного движка или -1. Нужен, чтобы завершение можно было
+    /// проверять на уровне ОС (`kill(pid, 0)`), не полагаясь на доставку
+    /// уведомлений `Process` через run loop (они могут не прийти под
+    /// нагрузкой — тогда метод завершения завис бы навсегда).
+    var processIdentifier: pid_t { process?.processIdentifier ?? -1 }
     private var process: Process?
-    private var lockFileURL: URL?
+    /// Путь lock-файла «наш/чужой» процесса: вычисляется от профиля, чтобы
+    /// владение портом проверялось даже до первого запуска (когда лог ещё
+    /// не писался). Раньше хранился nil до `launchSilently()`.
+    private var lockFileURL: URL {
+        config.profileDir.appendingPathComponent("mycoder.lock")
+    }
     private var engineLogHandle: FileHandle?
     /// Проба живости не должна убивать браузер на одиночном таймауте:
     /// под нагрузкой (несколько тяжёлых сайтов) UI-поток отвечает медленнее
@@ -85,8 +95,7 @@ final class BrowserProcess {
         // Профиль и lock-файл.
         let fm = FileManager.default
         try fm.createDirectory(at: config.profileDir, withIntermediateDirectories: true)
-        lockFileURL = config.profileDir.appendingPathComponent("mycoder.lock")
-        try? fm.removeItem(at: lockFileURL!)
+        try? fm.removeItem(at: lockFileURL)
 
         let process = Process()
         process.executableURL = config.engine.binaryURL
@@ -225,7 +234,13 @@ final class BrowserProcess {
         task.standardError = Pipe()
         do {
             try task.run()
-            task.waitUntilExit()
+            // Ждём выхода на уровне ОС: `waitUntilExit()` на главном потоке
+            // требует прокачки run loop и может не разблокироваться под
+            // нагрузкой (lsof при этом уже записал вывод в pipe).
+            let lsofDeadline = Date().addingTimeInterval(2)
+            while task.isRunning && Date() < lsofDeadline {
+                Thread.sleep(forTimeInterval: 0.02)
+            }
             let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
             for line in out.split(separator: "\n") {
                 if let pid = Int(line.trimmingCharacters(in: .whitespaces)) {
@@ -244,25 +259,42 @@ final class BrowserProcess {
         }
     }
 
+    /// Завершает процесс движка: мягкий SIGTERM, затем SIGKILL на уровне ОС.
+    /// Всё ожидание — через `kill(pid, 0)` + `Thread.sleep`, без опроса
+    /// `Process.isRunning` и без чтения `terminationStatus`: под нагрузкой
+    /// уведомления Foundation могут не быть доставлены (метод завис бы),
+    /// а статус у живого процесса бросает NSException (проверено 2026-11-16).
     func terminate() {
         guard let process else { return }
+        let pid = process.processIdentifier
         if process.isRunning {
-            log("terminate: отправляю SIGTERM pid=\(process.processIdentifier)")
+            log("terminate: отправляю SIGTERM pid=\(pid)")
             process.interrupt() // SIGTERM: мягкое завершение.
         }
-        // Даём шанс корректно закрыться.
-        let deadline = Date().addingTimeInterval(5)
-        while process.isRunning && Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        // Даём шанс корректно закрыться. Опрос ТОЛЬКО на уровне ОС:
+        // `Process.isRunning` требует прокачки run loop, а под нагрузкой
+        // (полный прогон тысяч параллельных тестов) доставка уведомления
+        // может не произойти — цикл завис бы навсегда.
+        var deadline = Date().addingTimeInterval(5)
+        while Darwin.kill(pid, 0) == 0 && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.2)
         }
-        if process.isRunning {
-            log("terminate: SIGTERM не сработал, kill pid=\(process.processIdentifier)")
-            process.terminate() // kill.
+        if Darwin.kill(pid, 0) == 0 {
+            log("terminate: SIGTERM не сработал, kill pid=\(pid)")
+            // Некоторые процессы игнорируют SIGTERM (напр. python с SIG_IGN):
+            // добиваем SIGKILL напрямую на уровне ОС.
+            _ = Darwin.kill(pid, SIGKILL)
+            deadline = Date().addingTimeInterval(3)
+            while Darwin.kill(pid, 0) == 0 && Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
         }
-        log("terminate: выход pid=\(process.processIdentifier) status=\(process.terminationStatus) reason=\(process.terminationReason.rawValue)")
-        if let lockFileURL {
-            try? FileManager.default.removeItem(at: lockFileURL)
-        }
+        // Статус НЕ читаем: у ещё живого (или не переведённого) процесса
+        // `terminationStatus` бросает NSException «task still running».
+        let aliveAfterKill = Darwin.kill(pid, 0) == 0
+        let suffix = aliveAfterKill ? " (не завершился после kill)" : ""
+        log("terminate: выход pid=\(pid)\(suffix)")
+        try? FileManager.default.removeItem(at: lockFileURL)
         engineLogHandle?.closeFile()
         engineLogHandle = nil
         self.process = nil
@@ -306,8 +338,7 @@ final class BrowserProcess {
         if let process, process.isRunning {
             return true
         }
-        guard let lockFileURL,
-              let pidText = try? String(contentsOf: lockFileURL, encoding: .utf8),
+        guard let pidText = try? String(contentsOf: lockFileURL, encoding: .utf8),
               let pid = Int32(pidText.trimmingCharacters(in: .whitespacesAndNewlines)),
               pid > 0,
               kill(pid, 0) == 0 else {
@@ -317,7 +348,6 @@ final class BrowserProcess {
     }
 
     private func writeLockFile(pid: Int32) {
-        guard let lockFileURL else { return }
         let text = "\(pid)\n"
         _ = try? text.write(to: lockFileURL, atomically: true, encoding: .utf8)
     }

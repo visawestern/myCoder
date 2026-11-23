@@ -56,7 +56,7 @@ struct ScreenshotsStore {
         let url = dir.appendingPathComponent("shot-\(stamp).png")
         try AppWindowCapture.write(shot, to: url)
         return ShotInfo(
-            path: url.path,
+            path: canonicalPath(of: url),
             width: shot.width,
             height: shot.height,
             method: shot.method,
@@ -99,5 +99,21 @@ struct ScreenshotsStore {
 
     private static func isoStamp(from date: Date = Date()) -> String {
         ISO8601DateFormatter().string(from: date).replacingOccurrences(of: ":", with: "-")
+    }
+
+    /// Канонический путь файла в ТОМ ЖЕ виде, что отдаёт `list`:
+    /// `contentsOfDirectory` резолвит симлинки (/var → /private/var на
+    /// macOS), а `URL.resolvingSymlinksInPath()` — нет (квинк Foundation,
+    /// проверено 2026-11-19). Без этого captureAndSave возвращал строку,
+    /// не совпадающую с путём того же файла из `list`.
+    private static func canonicalPath(of url: URL) -> String {
+        let parent = url.deletingLastPathComponent()
+        let name = url.lastPathComponent
+        if let match = try? FileManager.default.contentsOfDirectory(
+            at: parent, includingPropertiesForKeys: nil
+        ).first(where: { $0.lastPathComponent == name }) {
+            return match.path
+        }
+        return url.path
     }
 }

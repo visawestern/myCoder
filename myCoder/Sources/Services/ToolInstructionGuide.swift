@@ -65,6 +65,8 @@ enum ToolInstructionGuide {
             return "No arguments. Returns checklist tasks and IDs for task_update."
         case .taskUpdate:
             return "id identifies an existing task; content and status are optional updates. Read task_list first if the ID or current state is unknown."
+        case .askUser:
+            return "Ask the user an interactive question: a choice card appears in the chat and the answers return as this tool's result. Pass either {question, options} or a \"questions\" array. Use it instead of plain-text questions when you need a decision."
         }
     }
 }

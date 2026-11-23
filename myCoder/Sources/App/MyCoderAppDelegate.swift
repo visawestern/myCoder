@@ -11,12 +11,17 @@ import Darwin
 final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
     private var didShutdown = false
     private let lock = NSLock()
+    private let windowFitter = WindowFrameFitter()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // SwiftUI App не вызывает applicationWillTerminate при SIGTERM/SIGINT.
         // Без хендлеров движок остаётся жить в фоне после kill (живой прогон
         // 2026-11-04). Хендлеры ставим один раз на старте.
         installSignalHandlers()
+        // Восстановленный frame окна мог остаться шире экрана (прогон
+        // 2026-11-21: композер раздувал ширину, обрезались оба сайдбара).
+        // Как только основное окно станет key — вжимаем его в видимую область.
+        windowFitter.start()
     }
 
     /// Вызывается при обычном выходе (Cmd+Q, меню док-станции, osascript quit).
@@ -59,6 +64,9 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
         didShutdown = true
         lock.unlock()
         guard !already else { return }
+
+        // Наблюдатель за окном больше не нужен.
+        windowFitter.stop()
 
         // API-сервер должен перестать отвечать раньше, чем мы убьём движок:
         // иначе последний запрос может уйти в мост, который сейчас умрёт.

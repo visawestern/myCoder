@@ -372,9 +372,9 @@ extension StorageSettingsView {
         progress: ProjectDeletionProgress
     ) -> ProjectDeletionOutcomeLogic.Outcome {
         defer { progress.finish() }
-        let databaseExists = FileManager.default.fileExists(
-            atPath: ProjectDatabaseLocator.databaseURL(projectPath: projectPath).path
-        )
+        // Директива 2026-11-14: данные проекта — в единой глобальной базе,
+        // а не в per-project файле.
+        let databaseExists = ProjectDatabaseManager.hasExistingDatabase(projectPath: projectPath)
         do {
             let backupURL = try ProjectAutoBackupLogic.createBackup(projectPath: projectPath)
             let preservedURL: URL? = backupURL == nil

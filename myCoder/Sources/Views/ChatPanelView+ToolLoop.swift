@@ -260,7 +260,7 @@ extension ChatPanelView {
                 id: approval.id,
                 title: "Tool approval needed",
                 message: "\(approval.tool) is waiting in \(sessionTitle). Allow or deny it in the chat.",
-                type: .warning,
+                type: .info,
                 action: sessionID.isEmpty
                     ? nil
                     : .openMessage(sessionID: sessionID, messageID: assistantID)
@@ -300,6 +300,33 @@ extension ChatPanelView {
         let approved = await awaitLocalToolApproval(approval, assistantID: assistantID)
         guard approved else { return DestructiveCommandApprovalLogic.denialMessage }
         return await executor.execute(call, userApproved: true)
+    }
+
+    /// Показывает интерактивный вопрос: карточка над композером, простое
+    /// (не warning/error) уведомление и короткий звук «вопрошания».
+    ///
+    /// Вход: ожидающий вопрос или nil (скрыть).
+    /// Выход: нет.
+    /// Зависимости: `appState`, `QuestionSoundPlayer`, `AppNotification`.
+    @MainActor
+    func presentLocalQuestion(_ pending: PendingQuestionRequest?) {
+        if let pending {
+            appState.pendingQuestionRequest = pending
+            QuestionSoundPlayer.play()
+            let sessionID = messageStore.currentSessionID
+                ?? appState.selectedSession?.id
+                ?? ""
+            let prompt = pending.questions.first?.prompt ?? ""
+            appState.notificationService.add(AppNotification(
+                id: pending.requestID,
+                title: L.t(AppLocalizationKey.locInteractiveQuestion),
+                message: prompt,
+                type: .info,
+                action: sessionID.isEmpty ? nil : .openSession(sessionID)
+            ))
+        } else {
+            appState.pendingQuestionRequest = nil
+        }
     }
 
     /// Ждёт вердикт пользователя по одному approval.

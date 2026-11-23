@@ -1,6 +1,12 @@
 import Foundation
 
 enum RightPanelLayout {
+    /// Horizontal+vertical inset every right-panel section applies at its
+    /// root. One shared value so headers, cards and empty states line up
+    /// across sections; the «Цель» section used to miss it entirely and its
+    /// content touched the panel edge (found by the user 2026-11-21).
+    static let sectionInset: CGFloat = 16
+
     static let changesIcon = "doc.text"
     static let branchIcon = "arrow.triangle.branch"
     static let commitIcon = "arrow.up.to.line.circle"

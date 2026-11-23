@@ -90,6 +90,11 @@ extension WebToolProtocolEmulator {
             return WebEmulatedTool.taskList.rawValue
         case "task_update", "taskupdate", "update_task", "edit_task", "complete_task":
             return WebEmulatedTool.taskUpdate.rawValue
+        // Интерактивный вопрос пользователю (карточка выбора в чате)
+        case "ask_user", "askuserquestion", "ask_question", "question", "questions",
+             "ask_user_question", "ask_user_questions", "interactive_question",
+             "askuser":
+            return WebEmulatedTool.askUser.rawValue
         default:
             return nil
         }
@@ -156,6 +161,12 @@ extension WebToolProtocolEmulator {
             table = ["id": ["id", "task_id", "todo_id"],
                      "content": ["content", "text", "task", "title", "description", "name", "todo"],
                      "status": ["status", "state"]]
+        case .askUser:
+            table = ["question": ["question", "prompt", "text"],
+                     "options": ["options", "choices", "answers", "choice_list"],
+                     "header": ["header", "title"],
+                     "multiple": ["multiple", "multiSelect", "multiselect"],
+                     "questions": ["questions", "question_list"]]
         case .webFetch:
             table = ["url": ["url", "link", "uri", "href", "address", "website", "page"],
                      "limit": ["limit", "max_chars", "maxchars", "max_length", "chars"]]

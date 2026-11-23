@@ -1,6 +1,8 @@
 import Foundation
 
-struct AppSettings: Codable {
+/// Equatable нужен тестам backup-store: байт-сравнение JSON ненадёжно
+/// (NSDictionary не гарантирует порядок ключей — проверено 2026-11-19).
+struct AppSettings: Codable, Equatable {
     enum Theme: String, Codable {
         case dark, light
     }

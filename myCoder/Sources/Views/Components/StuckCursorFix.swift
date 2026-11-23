@@ -35,7 +35,14 @@ enum StuckCursorFix {
         // enabled NSTextField) own the I-beam natively (zeroInsetTextView
         // cursor rects + cursorUpdate). Never fight them: just make sure the
         // I-beam is current and stop.
-        if textEditingViewUnderPointer(at: location) != nil {
+        // Exception: a PathClickTextView with a clickable path/link under the
+        // pointer must keep its pointing-hand cursor rect — forcing the I-beam
+        // here would flicker between hand and text cursor on every mouse move.
+        if let editingView = textEditingViewUnderPointer(at: location) {
+            if let pathView = editingView as? PathClickTextView,
+               let location, pathView.canShowPointingHand(at: location) {
+                return
+            }
             if NSCursor.current != NSCursor.iBeam {
                 NSCursor.iBeam.set()
             }
@@ -108,7 +115,10 @@ enum StuckCursorFix {
     }
 
     private static func topWindowUnderPointer() -> NSWindow? {
-        NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible })
+        // Headless/CLI (SwiftPM-тесты): NSApp там nil — IUO уронил бы процесс
+        // (GET /api/debug/cursor крашил раннер, найдено тестом 2026-11-19).
+        guard let app = NSApp else { return nil }
+        return app.keyWindow ?? app.mainWindow ?? app.windows.first(where: { $0.isVisible })
     }
 }
 
@@ -132,7 +142,8 @@ enum CursorDiagnostics {
 
         var windows: [[String: Any]] = []
         var targetWindow: [String: Any] = [:]
-        for window in NSApp.windows where window.isVisible {
+        // Headless/CLI (SwiftPM-тесты): NSApp там nil — пустой снапшот вместо краша.
+        for window in (NSApp?.windows ?? []) where window.isVisible {
             let local = window.convertPoint(fromScreen: mouse)
             var entry: [String: Any] = [
                 "title": window.title,

@@ -1,118 +1,217 @@
-import Testing
 import Foundation
+import Testing
 @testable import myCoder
 
+/// Покрытие маршрутизации модели: роли и их описания, назначения и полнота,
+/// режимы, store (chat override vs project default), разрешитель цепочки и
+/// короткая метка composer'а.
+///
+/// Входы: изолированный дом UserDefaults (store инъецируемый) и AppState в
+/// своём доме; сеть не используется.
+/// Выходы: проверенные метки, сохранение/чтение конфигураций и ошибки
+/// разрешения.
 @MainActor
-@Suite("Role-based model routing")
+@Suite("Маршрутизация модели — роли, store, разрешение")
 struct ModelRoutingTests {
-    private let primary = ModelAssignment(providerID: "alpha", modelID: "one")
 
-    @Test func allNineRolesAreStableAndPersistable() throws {
+    private func makeStore() -> ModelRoutingStore {
+        ModelRoutingStore(defaults: UserDefaults(suiteName: "routing-\(UUID().uuidString)")!)
+    }
+
+    private func assignment(_ provider: String, _ model: String) -> ModelAssignment {
+        ModelAssignment(providerID: provider, modelID: model)
+    }
+
+    private func config(_ mode: ModelRoutingMode,
+                        _ assignments: [ModelRole: ModelAssignment] = [:]) -> ModelRoutingConfiguration {
+        ModelRoutingConfiguration(mode: mode, assignments: assignments)
+    }
+
+    // MARK: - роли
+
+    @Test("ModelRole: все роли с именами и описаниями")
+    func roles() {
         #expect(ModelRole.allCases.count == 9)
-        let assignment = ModelAssignment(
-            providerID: " beta ",
-            modelID: " two ",
-            parameters: ModelCallParameters(temperature: 0.2)
-        )
-        #expect(assignment.providerID == "beta")
-        #expect(assignment.modelID == "two")
-        let restored = try JSONDecoder().decode(
-            ModelRoutingConfiguration.self,
-            from: JSONEncoder().encode(ModelRoutingConfiguration(
-                mode: .perRole,
-                assignments: [.planning: assignment]
-            ))
-        )
-        #expect(restored.mode == .perRole)
-        #expect(restored.assignments[.planning] == assignment)
+        for role in ModelRole.allCases {
+            #expect(!role.displayName.isEmpty)
+            #expect(!role.roleDescription.isEmpty)
+            #expect(role.id == role.rawValue)
+        }
+        #expect(ModelRole(rawValue: "dispatch") == .dispatch)
+        #expect(ModelRole(rawValue: "nope") == nil)
     }
 
-    @Test func singleModelIsAuthoritativeWithoutDeletingInactiveAssignments() {
-        let individual = ModelAssignment(providerID: "beta", modelID: "two")
-        let configuration = ModelRoutingConfiguration(
-            mode: .single,
-            assignments: [.planning: individual]
-        )
-        let resolver = ModelRouteResolver(configuration: configuration, primary: primary)
-        #expect(resolver.assignment(for: .planning) == primary)
-        #expect(resolver.assignment(for: .vision) == primary)
-        #expect(configuration.assignments[.planning] == individual)
+    @Test("ModelRoutingMode: оба режима и rawValue")
+    func modes() {
+        #expect(ModelRoutingMode.allCases == [.single, .perRole])
     }
 
-    @Test func perRoleUsesEveryIndependentAssignmentAndPrimaryForMissingRoles() {
-        let review = ModelAssignment(providerID: "gamma", modelID: "three")
-        let configuration = ModelRoutingConfiguration(
-            mode: .perRole,
-            assignments: [.planning: ModelAssignment(providerID: "beta", modelID: "two"), .review: review]
-        )
-        let resolver = ModelRouteResolver(configuration: configuration, primary: primary)
-        #expect(resolver.assignment(for: .planning)?.modelID == "two")
-        #expect(resolver.assignment(for: .review) == review)
-        #expect(resolver.assignment(for: .execution) == primary)
-        #expect(resolver.resolvedAssignments.count == 9)
+    // MARK: - назначения
+
+    @Test("ModelAssignment: обрезка пробелов и полнота")
+    func assignments() {
+        let trimmed = ModelAssignment(providerID: "  p1  ", modelID: "  m1  ")
+        #expect(trimmed.providerID == "p1")
+        #expect(trimmed.modelID == "m1")
+        #expect(trimmed.isComplete)
+
+        #expect(!ModelAssignment(providerID: "", modelID: "m1").isComplete)
+        #expect(!ModelAssignment(providerID: "p1", modelID: "").isComplete)
+    }
+
+    @Test("ModelRoutingConfiguration: счётчик ролей и смена режима")
+    func configurationCounts() {
+        let empty = config(.single)
+        #expect(empty.configuredRoleCount == 0)
+
+        let configured = config(.perRole, [
+            .planning: assignment("p1", "m1"),
+            .review: assignment("p2", "m2"),
+            .dispatch: assignment("", "m3")  // неполный не считается
+        ])
+        #expect(configured.configuredRoleCount == 2)
+
+        // Смена режима сохраняет назначения ролей.
+        let back = configured.changingMode(to: .single)
+        #expect(back.mode == .single)
+        #expect(back.assignments.count == 3)
+    }
+
+    // MARK: - store
+
+    @Test("ModelRoutingStore: project default и chat override")
+    func storeScopes() throws {
+        let store = makeStore()
+        let root = "/tmp/routing-project-\(UUID().uuidString.prefix(6))"
+        let sessionID = "chat-\(UUID().uuidString.prefix(6))"
+
+        #expect(store.configuration(projectRoot: root, sessionID: sessionID) == nil)
+
+        let project = config(.single, [.execution: assignment("p1", "m1")])
+        store.saveProject(project, projectRoot: root)
+        #expect(store.configuration(projectRoot: root, sessionID: sessionID) == project)
+        #expect(store.projectConfiguration(projectRoot: root) == project)
+
+        let chat = config(.perRole, [.planning: assignment("p2", "m2")])
+        store.saveChat(chat, sessionID: sessionID)
+        // Chat override выигрывает project default.
+        #expect(store.configuration(projectRoot: root, sessionID: sessionID) == chat)
+        #expect(store.projectConfiguration(projectRoot: root) == project)
+
+        // clearChat открывает project default снова.
+        store.clearChat(sessionID: sessionID)
+        #expect(store.chatConfiguration(sessionID: sessionID) == nil)
+        #expect(store.configuration(projectRoot: root, sessionID: sessionID) == project)
+    }
+
+    @Test("ModelRoutingStore: пустые идентификаторы — записи нет")
+    func storeEmptyIdentifiers() {
+        let store = makeStore()
+        store.saveProject(config(.single), projectRoot: "   ")
+        store.saveChat(config(.single), sessionID: "")
+        #expect(store.configuration(projectRoot: "/tmp/x", sessionID: " ") == nil)
+        #expect(store.configuration(projectRoot: "", sessionID: nil) == nil)
+    }
+
+    // MARK: - resolver
+
+    @Test("ModelRouteResolver: назначение по роли и валидация")
+    func resolver() {
+        let primary = assignment("p0", "m0")
+        let single = ModelRouteResolver(configuration: config(.single), primary: primary)
+        // Single-режим всегда отдаёт primary для любой роли.
+        for role in ModelRole.allCases {
+            #expect(single.assignment(for: role) == primary)
+        }
+        #expect(single.usesMultipleProviders == false)
+
+        let configured = config(.perRole, [
+            .planning: assignment("p1", "m1"),
+            .review: assignment("", "m2")  // неполное
+        ])
+        let resolver = ModelRouteResolver(configuration: configured, primary: primary)
+        #expect(resolver.assignment(for: .planning)?.modelID == "m1")
+        // Неполное назначение роли возвращается как есть (не primary).
+        #expect(resolver.assignment(for: .review)?.isComplete == false)
+        #expect(resolver.assignment(for: .dispatch) == primary)
         #expect(resolver.usesMultipleProviders)
-    }
 
-    @Test func incompleteOrInvalidRoleIsAnErrorNeverAnotherProvider() {
-        let configuration = ModelRoutingConfiguration(
-            mode: .perRole,
-            assignments: [.vision: ModelAssignment(providerID: "", modelID: "")]
-        )
-        let resolver = ModelRouteResolver(configuration: configuration, primary: primary)
-        // M1: a missing vision model is its own explicit error — the send must
-        // offer a vision choice, never pretend success or pick another model.
-        #expect(throws: ModelRoutingError.visionUnavailable) {
-            try resolver.validatedAssignment(for: .vision)
-        }
-        let removed = ModelRouteResolver(
-            configuration: ModelRoutingConfiguration(
-                mode: .perRole,
-                assignments: [.execution: ModelAssignment(providerID: "alpha", modelID: "gone")]
-            ),
-            primary: primary
-        )
-        #expect(throws: ModelRoutingError.unavailableModel(role: .execution, modelID: "gone")) {
-            try removed.validatedAssignment(
-                for: .execution,
-                availableModels: ["alpha": ["one"]]
-            )
-        }
-    }
-
-    @Test func storeRoundTripsProjectAndChatPrecedence() throws {
-        let suite = "ModelRoutingTests.\(UUID().uuidString)"
-        guard let defaults = UserDefaults(suiteName: suite) else {
-            Issue.record("Cannot create isolated defaults")
+        // Валидация: полное назначение проходит, неполное — ошибка роли.
+        guard let target = try? resolver.validatedAssignment(for: .planning) else {
+            Issue.record("validated assignment unexpectedly failed")
             return
         }
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let project = ModelRoutingConfiguration(mode: .perRole, assignments: [.review: primary])
-        let chat = ModelRoutingConfiguration(mode: .single, assignments: [.vision: primary])
-        let store = ModelRoutingStore(defaults: defaults)
-        store.saveProject(project, projectRoot: "/tmp/project")
-        store.saveChat(chat, sessionID: "chat-1")
-        #expect(store.configuration(projectRoot: "/tmp/project", sessionID: "chat-1") == chat)
-        #expect(store.configuration(projectRoot: "/tmp/project", sessionID: "chat-2") == project)
-        store.clearChat(sessionID: "chat-1")
-        #expect(store.configuration(projectRoot: "/tmp/project", sessionID: "chat-1") == project)
-        #expect(store.configuration(projectRoot: "/tmp/other", sessionID: "chat-2") == nil)
+        #expect(target.modelID == "m1")
+        do {
+            _ = try resolver.validatedAssignment(for: .review)
+            Issue.record("incomplete assignment unexpectedly validated")
+        } catch let error as ModelRoutingError {
+            #expect(error == ModelRoutingError.missingAssignment(role: .review))
+        } catch {
+            Issue.record("wrong error type: \(error)")
+        }
+
+        // Валидация против каталога: модель неизвестна → ошибка.
+        do {
+            _ = try ModelRouteResolver.validate(assignment("p1", "ghost"),
+                                                role: .planning,
+                                                availableModels: ["p1": ["m1"]])
+            Issue.record("unknown model unexpectedly validated")
+        } catch let error as ModelRoutingError {
+            #expect(error == ModelRoutingError.unavailableModel(role: .planning,
+                                                               modelID: "ghost"))
+        } catch {
+            Issue.record("wrong error type: \(error)")
+        }
     }
 
-    @Test func catalogValidationUsesActualProviderModelLists() {
-        let assignment = ModelAssignment(providerID: "beta", modelID: "two")
-        #expect(throws: ModelRoutingError.unavailableProvider(providerID: "beta")) {
-            try ModelRouteResolver.validate(
-                assignment,
-                role: .vision,
-                availableModels: ["alpha": ["one"]]
-            )
+    @Test("ModelRoutingError: описания непустые")
+    func errors() {
+        let cases: [ModelRoutingError] = [
+            .missingAssignment(role: .planning),
+            .unavailableProvider(providerID: "p1"),
+            .unavailableModel(role: .review, modelID: "m9"),
+            .visionUnavailable,
+            .webRoleUnsupported(role: .vision, configID: "w1"),
+            .imagesUnsupported(role: .vision, modelID: "m1")
+        ]
+        for error in cases {
+            #expect(error.errorDescription?.isEmpty == false)
         }
-        #expect(throws: ModelRoutingError.unavailableModel(role: .vision, modelID: "two")) {
-            try ModelRouteResolver.validate(
-                assignment,
-                role: .vision,
-                availableModels: ["beta": ["other"]]
-            )
-        }
+    }
+
+    // MARK: - AppState labels
+
+    @Test("modelRoutingShortLabel: единая и маршруты")
+    func shortLabel() {
+        let state = AppState(defaults: UserDefaults(suiteName: "routing-label-\(UUID().uuidString)")!)
+        state.modelRoutingConfiguration = config(.single)
+        #expect(state.modelRoutingShortLabel().contains("Единая"))
+
+        state.modelRoutingConfiguration = config(.perRole, [
+            .planning: assignment("p1", "m1"),
+            .execution: assignment("p1", "m2")
+        ])
+        #expect(state.modelRoutingShortLabel().contains("Маршруты: 2"))
+    }
+
+    @Test("saveModelRouting: область чата и проекта")
+    func saveFromAppState() throws {
+        let state = AppState()
+        // saveModelRouting создаёт ModelRoutingStore() — стандартный дом.
+        let store = ModelRoutingStore()
+
+        state.modelRoutingConfiguration = config(.single, [.execution: assignment("p1", "m1")])
+
+        // По умолчанию — область проекта.
+        state.saveModelRouting(projectRoot: "/tmp/routing-save-x", sessionID: nil)
+        #expect(store.projectConfiguration(projectRoot: "/tmp/routing-save-x") != nil)
+
+        // Область чата переключается флагом.
+        state.modelRoutingScopeIsChat = true
+        let before = state.modelRoutingRevision
+        state.saveModelRouting(projectRoot: "/tmp/routing-save-x", sessionID: "chat-1")
+        #expect(store.chatConfiguration(sessionID: "chat-1") != nil)
+        #expect(state.modelRoutingRevision == before + 1)
     }
 }

@@ -173,4 +173,37 @@ struct ChatFileLinkLogicTests {
         #expect(ChatFileLinkLogic.screenPoint(windowOrigin: windowOrigin, inWindow: inWindow)
                 == NSPoint(x: 112, y: 47))
     }
+
+    // MARK: - Токены с префиксом схемы (mycoder-file:/путь)
+
+    @Test("Токен mycoder-file:/путь распознаётся без host")
+    func schemePrefixedTokenIsRecognized() {
+        #expect(ChatFileLinkLogic.path(fromSchemePrefixedToken: "mycoder-file:/Users/apple/aquarium_3d.html")
+                == "/Users/apple/aquarium_3d.html")
+        #expect(ChatFileLinkLogic.path(fromSchemePrefixedToken: "MYCODER-FILE:/tmp/x.txt")
+                == "/tmp/x.txt")
+        // host не допускается (путь чата всегда бесхозный)
+        #expect(ChatFileLinkLogic.path(fromSchemePrefixedToken: "mycoder-file://host/tmp/x") == nil)
+        // мусор и чужие схемы
+        #expect(ChatFileLinkLogic.path(fromSchemePrefixedToken: "https://example.com") == nil)
+        #expect(ChatFileLinkLogic.path(fromSchemePrefixedToken: "file:///tmp/x") == nil)
+        #expect(ChatFileLinkLogic.path(fromSchemePrefixedToken: "/Users/apple/x") == nil)
+        #expect(ChatFileLinkLogic.path(fromSchemePrefixedToken: "mycoder-file:") == nil)
+        #expect(ChatFileLinkLogic.path(fromSchemePrefixedToken: "mycoder-file:/") == nil)
+    }
+
+    @Test("Обрамляющие кавычки отделяются от пути")
+    func schemeTokenPartitionSplitsWrappers() {
+        let token = "«mycoder-file:/Users/apple/aquarium_3d.html»"
+        guard let path = ChatFileLinkLogic.path(fromSchemePrefixedToken: token) else {
+            Issue.record("токен с кавычками должен распознаваться")
+            return
+        }
+        #expect(path == "/Users/apple/aquarium_3d.html")
+        let partition = ChatFileLinkLogic.schemeTokenPartition(token, path: path)
+        #expect(partition?.prefix == "«")
+        #expect(partition?.suffix == "»")
+        #expect(ChatFileLinkLogic.schemeTokenPartition("/plain", path: "/plain")?.prefix == "")
+        #expect(ChatFileLinkLogic.schemeTokenPartition("/plain", path: "/plain")?.suffix == "")
+    }
 }

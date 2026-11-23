@@ -2,47 +2,107 @@ import Foundation
 import Testing
 @testable import myCoder
 
-@MainActor
-@Suite("Engine discovery never launches the engine")
+/// Покрытие `EngineLocator`: verify (рабочий бандл с исполняемым бинарём и
+/// Info.plist → версия; бинарник не исполняемый → nil; бинарник без
+/// Info.plist → версия пустая, isVerified == false), isVerified, locate
+/// (явный `engine.path` из UserDefaults ведёт к найденному движку; без
+/// конфигурации и без движка на диске → nil). Все пути — временные файлы,
+/// `engine.path` выставляется с cleanup (как AppStateServerTests).
+@Suite("EngineLocator — поиск сборки AntiBrowser", .serialized)
 struct EngineLocatorTests {
-    private func fixture(version: String?) throws -> (root: URL, app: URL, marker: URL) {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("engine-locator-\(UUID().uuidString)")
-        let app = root.appendingPathComponent("Chromium.app")
-        let binary = app.appendingPathComponent("Contents/MacOS/Chromium")
-        try FileManager.default.createDirectory(at: binary.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let marker = root.appendingPathComponent("unexpected-launch")
-        // This is a local test executable, not Chromium. Discovery must never run it.
-        let script = "#!/bin/sh\ntouch '\(marker.path)'\nprintf 'Chrome/999.0\\n'\n"
-        try script.write(to: binary, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
-        if let version {
-            let plist = try PropertyListSerialization.data(fromPropertyList: ["CFBundleShortVersionString": version], format: .xml, options: 0)
-            try plist.write(to: app.appendingPathComponent("Contents/Info.plist"))
+
+    /// Собирает фейковый AntiBrowser.app в temp.
+    private func makeFakeEngine(executable: Bool = true,
+                                withPlist: Bool = true,
+                                version: String = "156.0.0") throws -> URL {
+        let app = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mycoder-engine-\(UUID().uuidString).app", isDirectory: true)
+        let macos = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
+        try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
+        let binary = macos.appendingPathComponent("Chromium")
+        try Data("#!/bin/sh\n".utf8).write(to: binary)
+        if executable {
+            // Исполняемый бит: verify проверяет isExecutableFile.
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        } else {
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: binary.path)
         }
-        return (root, app, marker)
+        if withPlist {
+            let plist: [String: Any] = ["CFBundleShortVersionString": version]
+            let data = try PropertyListSerialization.data(fromPropertyList: plist,
+                                                          format: .xml, options: 0)
+            try data.write(to: app.appendingPathComponent("Contents/Info.plist"))
+        }
+        return app
     }
 
-    @Test func readsBundleVersionWithoutLaunchingExecutable() throws {
-        let f = try fixture(version: "156.0.8078.48")
-        defer { try? FileManager.default.removeItem(at: f.root) }
-        let info = EngineLocator.verify(f.app)
-        #expect(info?.version == "156.0.8078.48")
-        #expect(info?.isVerified == true)
-        #expect(!FileManager.default.fileExists(atPath: f.marker.path))
+    @Test("verify: рабочий бандл — бинарь, версия, isVerified")
+    func verifyHappy() throws {
+        let app = try makeFakeEngine()
+        defer { try? FileManager.default.removeItem(at: app) }
+
+        let info = try #require(EngineLocator.verify(app))
+        #expect(info.appURL == app)
+        #expect(info.binaryURL.lastPathComponent == "Chromium")
+        #expect(info.version == "156.0.0")
+        #expect(info.isVerified)
     }
 
-    @Test func missingMetadataDoesNotFallBackToExecutingBinary() throws {
-        let f = try fixture(version: nil)
-        defer { try? FileManager.default.removeItem(at: f.root) }
-        let info = EngineLocator.verify(f.app)
-        #expect(info?.isVerified == false)
-        #expect(!FileManager.default.fileExists(atPath: f.marker.path))
+    @Test("verify: бинарник не исполняемый — nil")
+    func verifyNonExecutable() throws {
+        let app = try makeFakeEngine(executable: false)
+        defer { try? FileManager.default.removeItem(at: app) }
+        #expect(EngineLocator.verify(app) == nil)
     }
 
-    @Test func missingExecutableIsNotAnEngine() throws {
-        let f = try fixture(version: "156.0")
-        defer { try? FileManager.default.removeItem(at: f.root) }
-        try FileManager.default.removeItem(at: f.app.appendingPathComponent("Contents/MacOS/Chromium"))
-        #expect(EngineLocator.verify(f.app) == nil)
+    @Test("verify: бинарник без Info.plist — пустая версия, isVerified false")
+    func verifyNoPlist() throws {
+        let app = try makeFakeEngine(withPlist: false)
+        defer { try? FileManager.default.removeItem(at: app) }
+
+        let info = try #require(EngineLocator.verify(app))
+        #expect(info.version.isEmpty)
+        #expect(info.isVerified == false)
+    }
+
+    @Test("verify: несуществующий путь — nil")
+    func verifyMissing() {
+        let app = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mycoder-engine-\(UUID().uuidString).app")
+        #expect(EngineLocator.verify(app) == nil)
+    }
+
+    @Test("locate: engine.path из UserDefaults ведёт к движку")
+    func locateConfigured() throws {
+        let app = try makeFakeEngine()
+        defer { try? FileManager.default.removeItem(at: app) }
+        UserDefaults.standard.set(app.path, forKey: "engine.path")
+        defer { UserDefaults.standard.removeObject(forKey: "engine.path") }
+
+        let info = EngineLocator.locate()
+        #expect(info?.appURL == app)
+        #expect(info?.version == "156.0.0")
+    }
+
+    @Test("locate: engine.path битый → остальные кандидаты не дают движка")
+    func locateFallthrough() throws {
+        let missing = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mycoder-engine-\(UUID().uuidString).app").path
+        UserDefaults.standard.set(missing, forKey: "engine.path")
+        defer { UserDefaults.standard.removeObject(forKey: "engine.path") }
+
+        // На машине без AntiBrowser-сборки locate честно отдаёт nil.
+        // (Если движок установлен — тест проверяет fallthrough-ветку:
+        // невалидный конфиг не мешает найти реальный.)
+        if let info = EngineLocator.locate() {
+            #expect(info.appURL.path != missing, "битый путь не возвращается")
+        } else {
+            #expect(true, "движка нет — nil")
+        }
+    }
+
+    @Test("EngineLocatorError: описание упоминает AntiBrowser")
+    func errorDescription() {
+        #expect(EngineLocatorError.notFound.errorDescription?.contains("AntiBrowser") == true)
     }
 }

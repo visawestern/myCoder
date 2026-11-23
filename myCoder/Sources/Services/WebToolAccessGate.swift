@@ -52,6 +52,10 @@ enum WebToolAccessGate {
         case .readFile, .listDir, .grep, .gitStatus, .gitDiff, .gitLog, .glob, .todoRead,
              .webFetch, .browserFetch, .webSearch, .skill, .taskList, .codeSearch, .readSymbol, .lsp:
             return .allow
+        // Interactive question — never mutates the machine; the host shows the
+        // choice card and blocks the loop until the user answers.
+        case .askUser:
+            return .allow
         // File-modifying tools — ask before mutating; higher edit levels allow
         // execution after the user has chosen the corresponding global policy.
         case .writeFile, .editFile:

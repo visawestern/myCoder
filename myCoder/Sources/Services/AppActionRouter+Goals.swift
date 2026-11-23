@@ -6,7 +6,17 @@ import Foundation
 extension AppActionRouter {
     // MARK: - ЦЕЛЬ + screenshots helpers
 
-    static var homeDirectory: URL { FileManager.default.homeDirectoryForCurrentUser }
+    /// Где лежит goals.json. Под тестовым раннером — изолированный temp-домен
+    /// (паттерн `AppState.registryHomeDirectory`, аудит 2026-09-13): иначе
+    /// `goal.*` API-действия писали бы в реальный `~/.mycoder/goals.json`
+    /// пользователя (и тесты зависели бы от его реальных целей).
+    static var homeDirectory: URL {
+        if TestRunDetector.isRunningTests {
+            return FileManager.default.temporaryDirectory
+                .appendingPathComponent("mycoder-test-home", isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+    }
 
     /// Apply a ЦЕЛЬ goal command through the SAME service the sidebar buttons
     /// and `/goal` use — the API never bypasses a user-doable path.

@@ -71,6 +71,10 @@ struct GoalsSection: View {
         // The section must not absorb the panel's leftover height: the goal
         // cards keep their natural size and the panel's Spacer takes the rest.
         .fixedSize(horizontal: false, vertical: true)
+        // Тот же отступ, что у остальных секций панели (гит/хромкаст/
+        // субагенты/терминал/план): без него заголовок и пустое состояние
+        // липли к краю панели — секция «Цель» была единственной без отступа.
+        .padding(RightPanelLayout.sectionInset)
     }
 
     // MARK: - Header

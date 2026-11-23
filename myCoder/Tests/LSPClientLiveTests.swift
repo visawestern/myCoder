@@ -44,7 +44,22 @@ struct LSPClientLiveTests {
             requestTimeout: 30,
             diagnosticsTimeout: 90
         ))
-        try await client.start()
+        // Под нагрузкой полного прогона sourcekit-lsp иногда гибнет сразу
+        // после spawn («language server exited» без stderr, проверено
+        // 2026-11-17). Каждая попытка — свежий Process, пауза растёт.
+        var lastStartError: Error?
+        var started = false
+        for attempt in 0..<3 {
+            do {
+                try await client.start()
+                started = true
+                break
+            } catch {
+                lastStartError = error
+                try await Task.sleep(nanoseconds: UInt64((attempt + 1) * 2_000_000_000))
+            }
+        }
+        if !started { throw lastStartError ?? LSPClientError.notRunning }
 
         do {
             let report = await client.diagnostics(forPath: broken.path, timeout: 90)

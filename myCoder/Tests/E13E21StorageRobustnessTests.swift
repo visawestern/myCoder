@@ -2,12 +2,13 @@ import Testing
 import Foundation
 @testable import myCoder
 
-/// E13 (Раздел 8 п.51): a project on a read-only/system-protected path (where
-/// `<project>/.mycoder/` cannot be created) must still open — the DB falls
-/// back to `<home>/.mycoder/projects/<stable-hash>/project.db` instead of the
-/// whole open failing. E21 (Раздел 7 п.46): per-project DBs run in WAL mode.
+/// E13 (Раздел 8 п.51) в редакции 2026-11-14: БАЗА ОДНА — данные каждого
+/// проекта живут в единой глобальной базе `~/.mycoder/mycoder.db`
+/// (проект на read-only/system-protected пути всё равно открывается — его
+/// namespace создаётся в этой же базе, никакого per-project `project.db`).
+/// E21 (Раздел 7 п.46): БД работает в WAL-режиме.
 @MainActor
-@Suite("E13/E21 — read-only fallback + WAL journaling (Round 24)")
+@Suite("E13/E21 — единая база + WAL journaling (Round 24)")
 struct E13E21StorageRobustnessTests {
 
     private func makeTempBase() throws -> URL {
@@ -17,46 +18,43 @@ struct E13E21StorageRobustnessTests {
         return base
     }
 
-    // MARK: - E13: fallback location decision (pure, deterministic)
+    // MARK: - E13: единая база (pure, deterministic)
 
-    @Test("writable project keeps the DB inside the project .mycoder dir")
-    func writableProjectStaysInProject() {
+    @Test("resolveDatabaseURL всегда указывает на единую глобальную базу")
+    func resolveAlwaysPointsToSingleGlobalDatabase() {
         let home = URL(fileURLWithPath: "/tmp/home")
-        let url = ProjectDatabaseManager.resolveDatabaseURL(
+        let writable = ProjectDatabaseManager.resolveDatabaseURL(
             projectPath: "/Users/me/Work/MyApp", homeDirectory: home,
             attemptCreate: { _ in true })
-        #expect(url.path == "/Users/me/Work/MyApp/.mycoder/project.db")
+        let readOnly = ProjectDatabaseManager.resolveDatabaseURL(
+            projectPath: "/System/Protected/Path", homeDirectory: home,
+            attemptCreate: { _ in false })
+        #expect(writable.path == "/tmp/home/.mycoder/mycoder.db")
+        #expect(readOnly.path == "/tmp/home/.mycoder/mycoder.db")
+        #expect(writable == readOnly,
+                "директива 2026-11-14: одна база для всех проектов")
     }
 
-    @Test("read-only project falls back to the hashed home location")
-    func readOnlyFallsBackToHashedHome() {
+    @Test("currentDatabaseURL стабилен и уважает home")
+    func currentDatabaseURLIsStable() {
         let home = URL(fileURLWithPath: "/tmp/home")
-        let url = ProjectDatabaseManager.resolveDatabaseURL(
-            projectPath: "/System/Protected/Path", homeDirectory: home,
-            attemptCreate: { _ in false })
-        #expect(url.lastPathComponent == "project.db")
-        #expect(url.path.hasPrefix("/tmp/home/.mycoder/projects/"),
-                "fallback DB must live under <home>/.mycoder/projects/<hash>/project.db, got \(url.path)")
-        #expect(!url.path.contains("/System/Protected/Path"),
-                "fallback must not reference the un-writable in-project location")
-    }
-
-    @Test("fallback hash is stable per project path")
-    func fallbackHashIsStable() {
-        let home = URL(fileURLWithPath: "/tmp/home")
-        let a = ProjectDatabaseManager.resolveDatabaseURL(
-            projectPath: "/System/Protected/Path", homeDirectory: home,
-            attemptCreate: { _ in false })
-        let b = ProjectDatabaseManager.resolveDatabaseURL(
-            projectPath: "/System/Protected/Path", homeDirectory: home,
-            attemptCreate: { _ in false })
+        let a = ProjectDatabaseManager.currentDatabaseURL(homeDirectory: home)
+        let b = ProjectDatabaseManager.currentDatabaseURL(homeDirectory: home)
         #expect(a == b)
+        // Кастомный home всегда уважается: `<home>/.mycoder/mycoder.db`.
+        #expect(a.path == "/tmp/home/.mycoder/mycoder.db")
+        // Реальный home под тестовым раннером изолируется во временный файл.
+        if TestRunDetector.isRunningTests {
+            let realHome = FileManager.default.homeDirectoryForCurrentUser
+            let url = ProjectDatabaseManager.currentDatabaseURL(homeDirectory: realHome)
+            #expect(url.path.contains("mycoder-test-global.db"))
+        }
     }
 
-    // MARK: - E13: end-to-end on a real read-only directory
+    // MARK: - E13: end-to-end на реальном read-only каталоге
 
-    @Test("a real read-only project opens via fallback without creating .mycoder in-project")
-    func readOnlyProjectOpensViaFallback() throws {
+    @Test("read-only проект открывается в единой базе без создания .mycoder в проекте")
+    func readOnlyProjectOpensInSingleDatabase() throws {
         let base = try makeTempBase()
         let projectDir = base.appendingPathComponent("ro-project")
         let home = base.appendingPathComponent("home")
@@ -73,15 +71,17 @@ struct E13E21StorageRobustnessTests {
         let manager = try ProjectDatabaseManager.open(projectPath: projectDir.path, homeDirectory: home)
         #expect(!FileManager.default.fileExists(
             atPath: projectDir.appendingPathComponent(".mycoder").path),
-            "E13: open() must not create .mycoder inside a read-only project")
-        #expect(manager.databaseFileURL.path.hasPrefix(home.path + "/.mycoder/projects/"))
+            "E13: open() не должен создавать .mycoder внутри read-only проекта")
+        #expect(manager.databaseFileURL.path == ProjectDatabaseManager.currentDatabaseURL(
+            homeDirectory: home).path,
+            "БД проекта — единая глобальная база")
         #expect(FileManager.default.fileExists(atPath: manager.databaseFileURL.path),
-                "the fallback DB file must actually exist and be usable")
+                "файл единой базы должен существовать")
     }
 
     // MARK: - E21: WAL journal mode
 
-    @Test("per-project DB opens in WAL journal mode")
+    @Test("единая база открывается в WAL журнальном режиме")
     func projectDBUsesWAL() throws {
         let base = try makeTempBase()
         let projectDir = base.appendingPathComponent("wal-project")
@@ -92,6 +92,6 @@ struct E13E21StorageRobustnessTests {
 
         let manager = try ProjectDatabaseManager.open(projectPath: projectDir.path, homeDirectory: home)
         #expect(manager.journalMode == "wal",
-                "project.db must run in WAL mode, got \(manager.journalMode ?? "nil")")
+                "единая база должна работать в WAL-режиме, got \(manager.journalMode ?? "nil")")
     }
 }

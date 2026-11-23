@@ -12,17 +12,26 @@ enum ProjectAutoBackupLogic {
             .appendingPathComponent("backups", isDirectory: true)
     }
 
-    /// Copy the project's `project.db` into backups/ with a timestamped name.
-    /// Returns the new backup URL, or nil when the DB is missing.
+    /// Export the project's namespace (data in the single global database)
+    /// into backups/ with a timestamped name. Returns the new backup URL, or
+    /// nil when the project has no data yet.
+    /// `homeDirectory` выбирает единую базу (для тестов с изолированным
+    /// home).
     @discardableResult
-    static func createBackup(projectPath: String) throws -> URL? {
-        let dbURL = ProjectDatabaseLocator.databaseURL(projectPath: projectPath)
-        guard FileManager.default.fileExists(atPath: dbURL.path) else { return nil }
+    static func createBackup(
+        projectPath: String,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) throws -> URL? {
+        guard ProjectDatabaseManager.hasExistingDatabase(projectPath: projectPath, homeDirectory: homeDirectory),
+              let manager = try? ProjectDatabaseManager.manager(forProjectPath: projectPath, homeDirectory: homeDirectory),
+              ((try? ProjectNamespaceTransfer.estimatedSizeBytes(manager)) ?? 0) > 0 else {
+            return nil
+        }
         let dir = backupDirectory(projectPath: projectPath)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let name = "backup-\(ISO8601DateFormatter().string(from: Date())).db"
         let dest = dir.appendingPathComponent(name)
-        try FileManager.default.copyItem(at: dbURL, to: dest)
+        try ProjectNamespaceTransfer.export(manager: manager, to: dest)
         return dest
     }
 

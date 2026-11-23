@@ -439,7 +439,8 @@ class DatabaseBridge: ObservableObject {
                 metadata: MessageMetadataCodec.encode(
                     sendInfo: message.sendInfo,
                     contextSummary: message.contextSummary
-                )
+                ),
+                isFinished: message.isFinished
             )
             // Persist every part (text, reasoning, tool_call, steps, images).
             // Stale rows are cleared first: a message is re-saved on every

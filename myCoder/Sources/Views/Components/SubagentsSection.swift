@@ -27,7 +27,7 @@ struct SubagentsSection: View {
                 subagentBody
             }
         }
-        .padding(16)
+        .padding(RightPanelLayout.sectionInset)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

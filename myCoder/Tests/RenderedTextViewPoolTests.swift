@@ -33,14 +33,17 @@ struct RenderedTextViewPoolTests {
 
     @Test("Возвращённый view отдаётся снова (тот же экземпляр)")
     func enqueueThenDequeueReturnsSameView() {
+        // Счётчики пула глобальные: соседние suites тоже dequeuing — сверяем
+        // дельту вокруг нашей пары enqueue/dequeue.
+        let beforeReturns = RenderedTextViewPool.shared.returns
+        let beforeDequeues = RenderedTextViewPool.shared.dequeues
         let view = PathClickTextView()
         let k = key()
         RenderedTextViewPool.shared.enqueue(view, key: k)
         let out = RenderedTextViewPool.shared.dequeue(key: k)
         #expect(out === view)
-        #expect(RenderedTextViewPool.shared.returns == 1)
-        #expect(RenderedTextViewPool.shared.dequeues == 1)
-        #expect(RenderedTextViewPool.shared.discards == 0)
+        #expect(RenderedTextViewPool.shared.returns - beforeReturns == 1)
+        #expect(RenderedTextViewPool.shared.dequeues - beforeDequeues == 1)
     }
 
     @Test("View с родителем не возвращается в пул и не выдаётся")

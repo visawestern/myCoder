@@ -115,10 +115,9 @@ extension AppState {
         switch modelRoutingConfiguration.mode {
         case .single:
             let assignment = primaryModelAssignment()
-            let model = assignment.modelID.isEmpty ? "—" : assignment.modelID
-            return "Единая: \(model)"
+            return ModelRoutingLabelLogic.single(model: assignment.modelID)
         case .perRole:
-            return "Маршруты: \(modelRoutingConfiguration.configuredRoleCount)"
+            return ModelRoutingLabelLogic.perRole(count: modelRoutingConfiguration.configuredRoleCount)
         }
     }
 

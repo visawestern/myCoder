@@ -1,0 +1,45 @@
+import Foundation
+
+/// Компактный ярлык селектора маршрутизации в композере.
+///
+/// Зачем: ярлык «Единая: <полный gguf-id>» показывал то же имя модели, что и
+/// соседний селектор модели, а с `.fixedSize()` пара длинных строк раздувала
+/// окно шире экрана (живой прогон 2026-11-21). Логика чистая: имя модели
+/// обрезается посередине, полное значение остаётся в `help`/поповере.
+///
+/// Вход: режим маршрутизации, id модели и число настроенных ролей.
+/// Выход: строка ярлыка.
+/// Зависимости: только Foundation.
+enum ModelRoutingLabelLogic {
+    /// Максимальная длина имени модели в ярлыке.
+    static let maxModelLabelLength = 20
+    /// Префикс одиночного режима (контракт `modelRoutingShortLabel`).
+    static let singlePrefix = "Единая: "
+    /// Префикс посолевого режима с номером по номеру ролей.
+    static let perRolePrefix = "Маршруты: "
+
+    /// «Единая: <модель, обрезанная посередине>».
+    ///
+    /// Пустое/пробельное имя — прочерк, как и в прежнем контракте.
+    static func single(model: String) -> String {
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return singlePrefix + "—" }
+        return singlePrefix + truncated(trimmed, limit: maxModelLabelLength)
+    }
+
+    /// «Маршруты: N».
+    static func perRole(count: Int) -> String {
+        perRolePrefix + "\(count)"
+    }
+
+    /// Обрезка строки посередине с многоточием; не удлиняет исходную строку.
+    ///
+    /// Вход: строка и предел длины.
+    /// Выход: строка не длиннее предела, либо исходная если она короче.
+    /// Зависимости: только Foundation.
+    static func truncated(_ text: String, limit: Int = maxModelLabelLength) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard limit >= 1, trimmed.count > limit else { return trimmed }
+        return "\(trimmed.prefix(limit - 1))…"
+    }
+}

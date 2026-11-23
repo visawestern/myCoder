@@ -8,9 +8,10 @@ import Foundation
 enum StorageResetScope: Equatable {
     /// Clear the app database (`~/.mycoder/mycoder.db`).
     case appCacheOnly
-    /// Wipe the app database, the project registry and every known
-    /// per-project database (`<project>/.mycoder/project.db`) plus the
-    /// fallback project database directory.
+    /// Wipe the app database, the project registry and the fallback project
+    /// data folder. Per-project `<project>/.mycoder/project.db` files are NOT
+    /// part of the scenario — for all projects there is ONE database
+    /// (`~/.mycoder/mycoder.db`), user directive 2026-11-14.
     case fullDatabase
 }
 
@@ -37,12 +38,12 @@ enum StorageResetLogic {
                 // this file is only cleaned up if an older build left it behind.
                 MyCoderPaths.registryURL(homeDirectory: homeDirectory).path
             ]
-            for projectPath in projectPaths {
-                paths.append(
-                    MyCoderPaths.projectDataDir(projectPath: projectPath)
-                        .appendingPathComponent("project.db").path
-                )
-            }
+            // Директива 2026-11-14: БАЗА ОДНА для всех проектов
+            // (`~/.mycoder/mycoder.db`). Per-project файлы
+            // (`<project>/.mycoder/project.db`) не являются самостоятельными
+            // базами и не включаются в сценарий очистки: перечисление их в
+            // предупреждении «Будут удалены» пугало и противоречило модели
+            // единой базы.
             paths.append(
                 MyCoderPaths.appDir(homeDirectory: homeDirectory)
                     .appendingPathComponent("projects", isDirectory: true).path

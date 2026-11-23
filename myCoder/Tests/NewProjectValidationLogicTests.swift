@@ -42,4 +42,12 @@ struct NewProjectValidationLogicTests {
         #expect(NewProjectValidationLogic.validate(name: "  ", path: "/tmp", fileExists: { _ in true }, isDirectory: { _ in true }) == .invalid(.emptyName))
         #expect(NewProjectValidationLogic.validate(name: "Project", path: "  ", fileExists: { _ in true }, isDirectory: { _ in true }) == .invalid(.emptyPath))
     }
+
+    @Test("rejects a relative path before any filesystem check")
+    func rejectsRelativePath() {
+        #expect(NewProjectValidationLogic.validate(
+            name: "Project", path: "projects/myCoder",
+            fileExists: { _ in true }, isDirectory: { _ in true }
+        ) == .invalid(.invalidPath))
+    }
 }

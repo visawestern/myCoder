@@ -38,6 +38,9 @@ enum TurnDelivery {
                 // Media creation rule (2D/3D objects and games) — compact form
                 // for web, matching the native block.
                 + "\n\n" + HarnessPromptQuality.compactMediaReferenceGuardrail
+                // Interactive questions, legacy-migration consent and product
+                // planning — compact form for web, matching the native block.
+                + "\n\n" + HarnessPromptQuality.compactInteractiveQuestionsGuardrail
         default:
             // Blended: OpenCode-style collaboration core + Claude Code evidence
             // discipline, on top of the native tool contract.
@@ -47,6 +50,8 @@ enum TurnDelivery {
             \(HarnessPromptQuality.humanProblemSolvingGuidance)
 
             \(HarnessPromptQuality.mediaReferenceGuardrail)
+
+            \(HarnessPromptQuality.interactiveQuestionsGuardrail)
 
             The runtime provides native tools and their argument schemas. Use the
             native tool interface; textual tool fences are not executed by this transport.

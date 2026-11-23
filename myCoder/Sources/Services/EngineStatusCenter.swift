@@ -61,23 +61,34 @@ final class EngineStatusCenter: ObservableObject {
         }
     }
 
-    /// Поднимает движок: поиск → запуск → готовность → конфигурация вкладок.
+    /// Требование `EngineBootstrapping` (мост сам поднимает движок при первом
+/// REST-запросе): поиск + настройки по умолчанию.
     func start() async {
+        await start(config: nil)
+    }
+
+    /// Поднимает движок: поиск → запуск → готовность → конфигурация вкладок.
+    /// `config` инъецируется для тестов: иначе `start()` запускал бы движок
+    /// с профилем по умолчанию и писал бы в реальный профиль пользователя.
+    func start(config: BrowserProcess.Config? = nil) async {
         guard !isReady else { return }
 
         phase = .locating
-        guard let engine = EngineLocator.locate() else {
-            phase = .error(EngineLocatorError.notFound.localizedDescription)
-            return
+        var effectiveConfig: BrowserProcess.Config
+        if let config {
+            effectiveConfig = config
+        } else {
+            guard let engine = EngineLocator.locate() else {
+                phase = .error(EngineLocatorError.notFound.localizedDescription)
+                return
+            }
+            effectiveConfig = BrowserProcess.Config(engine: engine)
+            if let apiPort = UserDefaults.standard.object(forKey: "engine.apiPort") as? Int {
+                effectiveConfig.apiPort = apiPort
+            }
         }
 
-        phase = .launching
-        var config = BrowserProcess.Config(engine: engine)
-        if let apiPort = UserDefaults.standard.object(forKey: "engine.apiPort") as? Int {
-            config.apiPort = apiPort
-        }
-
-        let process = BrowserProcess(config: config)
+        let process = BrowserProcess(config: effectiveConfig)
         browserProcess = process
         do {
             try await process.ensureRunning()
@@ -87,11 +98,11 @@ final class EngineStatusCenter: ObservableObject {
         }
 
         if !didConfigureTabs {
-            AntiBrowserTabManager.shared.configure(apiPort: config.apiPort,
-                                                  profileDir: config.profileDir)
+            AntiBrowserTabManager.shared.configure(apiPort: effectiveConfig.apiPort,
+                                                  profileDir: effectiveConfig.profileDir)
             didConfigureTabs = true
         }
-        phase = .ready(engine)
+        phase = .ready(effectiveConfig.engine)
         startWatchdog()
     }
 
@@ -101,6 +112,13 @@ final class EngineStatusCenter: ObservableObject {
         browserProcess?.terminate()
         browserProcess = nil
         phase = .idle
+    }
+
+    /// Тестовый хук: разрешает `start(config:)` переконфигурировать менеджер
+    /// вкладок под новый движок (синглоны переживают suites'ы процесса).
+    func resetTabConfigurationForTesting() {
+        didConfigureTabs = false
+        AntiBrowserTabManager.shared.resetConfiguration()
     }
 
     private func startWatchdog() {

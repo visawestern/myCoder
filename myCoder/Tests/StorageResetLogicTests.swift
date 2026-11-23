@@ -20,7 +20,7 @@ struct StorageResetLogicTests {
         #expect(s.contains("mycoder.db"))
     }
 
-    @Test func fullDatabasePlanCoversGlobalRegistryAndProjectDatabases() {
+    @Test func fullDatabasePlanCoversGlobalRegistryOnly() {
         let plan = StorageResetLogic.plan(
             for: .fullDatabase,
             homeDirectory: home,
@@ -29,9 +29,11 @@ struct StorageResetLogicTests {
         #expect(plan.scope == .fullDatabase)
         #expect(plan.deletesPaths.contains("/home/user/.mycoder/mycoder.db"))
         #expect(plan.deletesPaths.contains("/home/user/.mycoder/projects.json"))
-        #expect(plan.deletesPaths.contains("/work/alpha/.mycoder/project.db"))
-        #expect(plan.deletesPaths.contains("/work/beta/.mycoder/project.db"))
         #expect(plan.deletesPaths.contains("/home/user/.mycoder/projects"))
+        // Директива 2026-11-14: БАЗА ОДНА. Per-project БД не перечисляются
+        // и не очищаются отдельными файлами.
+        #expect(!plan.deletesPaths.contains("/work/alpha/.mycoder/project.db"))
+        #expect(!plan.deletesPaths.contains("/work/beta/.mycoder/project.db"))
         #expect(plan.deletesPaths.count == Set(plan.deletesPaths).count)
     }
 

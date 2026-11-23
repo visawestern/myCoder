@@ -94,6 +94,10 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
            selectedRange.location + selectedRange.length <= attributed.length {
             pathView.setSelectedRange(selectedRange)
         }
+        // Пересчитать курсорные прямоугольники сразу после смены текста:
+        // иначе до следующего прохода AppKit держит старые rect'ы и курсор
+        // над ссылкой мерцает между «пальцем» и текстовым.
+        pathView.window?.invalidateCursorRects(for: pathView)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView textView: NSTextView, context: Context) -> CGSize? {
@@ -195,41 +199,63 @@ final class PathClickTextView: NSTextView {
         return ChatFileLinkLogic.path(fromLink: link)
     }
 
-    /// Курсор-палец над кликабельными путями, как над ссылками. Стандартный
-    /// `NSTextView` уже показывает его при наличии `.link`, но явный курсор
-    /// защищает от тем, где AppKit не успел обновить cursor rect (например,
-    /// сразу после обновления текста из кэша). Учитываются и `.chatFilePath`,
-    /// и `.link` своей схемы `mycoder-file` (если chatFilePath отсутствует).
+    /// Курсор: текстовый (I-beam) на всём тексте, палец поверх кликабельных
+    /// токенов (пути `.chatFilePath` и любые ссылки `.link`). Стандартный
+    /// вызов `super` не используется: порядок его внутренних rect'ов не
+    /// гарантирован, и он может перебивать «палец» текстовым курсором —
+    /// отсюда мерцание. Здесь явно: сначала I-beam на весь `bounds`, затем
+    /// поверх — рука на ссылках. Rect'ы руки расширяются на 1.5 pt, чтобы не
+    /// было зазоров между глифами.
     override func resetCursorRects() {
-        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .iBeam)
         guard let storage = textStorage, storage.length > 0 else { return }
         storage.enumerateAttribute(.chatFilePath, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
             guard value as? String != nil else { return }
-            addPointingHandRects(for: range)
+            self.addPointingHandRects(for: range)
         }
         storage.enumerateAttribute(.link, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-            guard ChatFileLinkLogic.path(fromLink: value) != nil else { return }
-            addPointingHandRects(for: range)
+            guard value != nil else { return }
+            self.addPointingHandRects(for: range)
         }
+    }
+
+    /// True, когда точка (в координатах окна) находится над кликабельным
+    /// токеном — путём или ссылкой. Используется `StuckCursorFix`, чтобы НЕ
+    /// перебивать «палец» текстовым курсором: cursor rect уже поставил руку.
+    ///
+    /// Вход: точка в координатах окна.
+    /// Выход: true над путём/ссылкой.
+    /// Зависимости: `filePath(at:)`, TextKit.
+    func canShowPointingHand(at pointInWindow: NSPoint) -> Bool {
+        let local = convert(pointInWindow, from: nil)
+        if filePath(at: local) != nil { return true }
+        guard let layoutManager, let container = textContainer else { return false }
+        let index = layoutManager.characterIndex(
+            for: local,
+            in: container,
+            fractionOfDistanceBetweenInsertionPoints: nil
+        )
+        guard let storage = textStorage, storage.length > 0 else { return false }
+        let clamped = min(index, storage.length - 1)
+        return storage.attribute(.link, at: clamped, effectiveRange: nil) != nil
     }
 
     /// Добавить cursor-прямоугольники «пальца» для диапазона символов.
     ///
     /// Вход: `range` — диапазон кликабельного пути.
     /// Выход: нет (side effect: `addCursorRect`).
-    /// Зависимости: `layoutManager`, `textContainer`.
+    /// Зависимости: `layoutManager`, `textContainer`, `CursorRectGeometry`.
     private func addPointingHandRects(for range: NSRange) {
         guard let layoutManager, let container = textContainer else { return }
-        var rects: [NSRect] = []
         layoutManager.enumerateEnclosingRects(
             forGlyphRange: range,
             withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
             in: container
         ) { rect, _ in
-            rects.append(rect)
-        }
-        for rect in rects {
-            addCursorRect(rect, cursor: .pointingHand)
+            self.addCursorRect(
+                CursorRectGeometry.expanded(rect, by: 1.5, within: self.bounds),
+                cursor: .pointingHand
+            )
         }
     }
 }

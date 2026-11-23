@@ -115,6 +115,63 @@ enum PlanQuestionLogic {
         return []
     }
 
+    /// Разобрать вопросы из словаря аргументов вызова `ask_user`:
+    /// либо `{"questions": [...]}`, либо одиночный `{question, options}`.
+    ///
+    /// Вход: словарь аргументов вызова (значения — строки; `options` и
+    /// `questions` — JSON-строки).
+    /// Выход: массив вопросов (пустой, если форма не распознана).
+    /// Зависимости: `parseQuestions`, `parseQuestionsArray`.
+    static func questions(fromArguments arguments: [String: String]) -> [PlanQuestion] {
+        if let raw = arguments["questions"],
+           !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return parseQuestions(from: raw)
+        }
+        guard let prompt = arguments["question"],
+              !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let rawOptions = arguments["options"],
+              !rawOptions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return []
+        }
+        let options = parseOptions(rawOptions)
+        guard !options.isEmpty else { return [] }
+        let allowsMultiple = arguments["multiple"] == "true" || arguments["multiSelect"] == "true"
+        return [
+            PlanQuestion(
+                id: "q-0",
+                header: arguments["header"] ?? "Question 1",
+                prompt: prompt,
+                options: options,
+                allowsMultiple: allowsMultiple
+            )
+        ]
+    }
+
+    /// Разобрать options из JSON-строки массива (`["a","b"]`) или из
+    /// строки, разделённой запятыми.
+    ///
+    /// Вход: JSON-строка или CSV-строка. Выход: опции.
+    /// Зависимости: нет.
+    static func parseOptions(_ raw: String) -> [PlanQuestionOption] {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let data = trimmed.data(using: .utf8),
+           let list = try? JSONSerialization.jsonObject(with: data) as? [String] {
+            return list.enumerated().map { index, label in
+                PlanQuestionOption(id: "o-\(index)", label: label, description: "")
+            }
+        }
+        return trimmed.split(separator: ",").map(String.init)
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .enumerated()
+            .map { index, label in
+                PlanQuestionOption(
+                    id: "o-\(index)",
+                    label: label.trimmingCharacters(in: .whitespacesAndNewlines),
+                    description: ""
+                )
+            }
+    }
+
     static func parseQuestionsArray(_ rawQuestions: [[String: Any]]) -> [PlanQuestion] {
         rawQuestions.enumerated().compactMap { index, item in
             let prompt = (item["question"] as? String) ?? (item["prompt"] as? String) ?? ""
@@ -208,14 +265,27 @@ enum PlanQuestionLogic {
         }
     }
 
+    /// Разобрать опции из любого JSON-значения: либо массив объектов
+    /// `[{"label": ...}]`, либо простой массив строк `["A", "B"]`.
+    ///
+    /// Вход: JSON-значение `options` (массив словарей или массив строк).
+    /// Выход: опции (пусто, если форма не распознана).
+    /// Зависимости: нет.
     private static func parseOptions(_ raw: Any?) -> [PlanQuestionOption] {
-        guard let options = raw as? [[String: Any]] else { return [] }
-        return options.enumerated().compactMap { index, option in
-            let label = (option["label"] as? String) ?? (option["title"] as? String) ?? ""
-            guard !label.isEmpty else { return nil }
-            let description = (option["description"] as? String) ?? ""
-            return PlanQuestionOption(id: "opt-\(index)", label: label, description: description)
+        if let options = raw as? [[String: Any]] {
+            return options.enumerated().compactMap { index, option in
+                let label = (option["label"] as? String) ?? (option["title"] as? String) ?? ""
+                guard !label.isEmpty else { return nil }
+                let description = (option["description"] as? String) ?? ""
+                return PlanQuestionOption(id: "opt-\(index)", label: label, description: description)
+            }
         }
+        if let labels = raw as? [String] {
+            return labels.enumerated().map { index, label in
+                PlanQuestionOption(id: "opt-\(index)", label: label, description: "")
+            }
+        }
+        return []
     }
 
     private static func stringInput(from value: Any?) -> String? {

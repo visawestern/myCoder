@@ -17,17 +17,28 @@ struct ProjectIntegrityAlert: Identifiable, Equatable {
 }
 
 /// Open-time integrity checking + restore-from-backup (E04, plan Раздел 8 п.48).
-/// Runs on every project open: a corrupted `project.db` must be detected at
-/// open time (not silently crash or serve stale data), and the newest auto
-/// backup must be offered for restore. Foundation-only + real SQLite so it is
-/// fully testable against temp project directories.
+/// Runs on every project open: a corrupted database must be detected at open
+/// time (not silently crash or serve stale data), and the newest auto backup
+/// must be offered for restore. Директива 2026-11-14: БАЗА ОДНА — данные
+/// всех проектов живут в единой глобальной базе, поэтому проверка
+/// целостности относится к этому файлу, а восстановление заменяет namespace
+/// проекта из бэкапа. Foundation-only + реальный SQLite, полностью
+/// тестируемо на временных каталогах.
 enum ProjectOpenIntegrity {
 
-    /// Verifies the project's database at open time. A missing database file
-    /// is NOT corruption (first open creates it). When the file exists but
-    /// cannot be opened/validated, `.corrupt` carries the underlying reason.
-    static func checkOnOpen(projectPath: String) -> ProjectOpenIntegrityResult {
-        let dbURL = ProjectDatabaseLocator.databaseURL(projectPath: projectPath)
+    /// Verifies the single global database at open time. A missing database
+    /// file is NOT corruption (first open creates it). When the file exists
+    /// but cannot be opened/validated, `.corrupt` carries the underlying reason.
+    ///
+    /// Вход: путь проекта, homeDirectory.
+    /// Выход: `.ok` или `.corrupt(...)`.
+    /// Зависимости: `ProjectDatabaseManager.currentDatabaseURL`,
+    /// `ProjectDatabaseManager.integrityQuickCheck`.
+    static func checkOnOpen(
+        projectPath: String,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> ProjectOpenIntegrityResult {
+        let dbURL = ProjectDatabaseManager.currentDatabaseURL(homeDirectory: homeDirectory)
         guard FileManager.default.fileExists(atPath: dbURL.path) else { return .ok }
         // A 0-byte file is "not yet created", not corruption.
         guard let size = fileSize(dbURL), size > 0 else { return .ok }
@@ -67,23 +78,29 @@ enum ProjectOpenIntegrity {
         return Array(header) == magic
     }
 
-    /// Restores the newest auto-backup over the (corrupt) `project.db`.
-    /// Drops the pooled connection first so the restored file is read fresh,
-    /// and removes stale `-journal`/`-wal` sidecars that could replay old
-    /// garbage. Returns the backup URL, or nil when no backup exists.
+    /// Restores the newest auto-backup over the (corrupt) data of the project:
+    /// the project's namespace in the single global database is replaced from
+    /// the backup file. Drops the pooled connection first so the restored
+    /// state is read fresh. Returns the backup URL, or nil when no backup exists.
+    ///
+    /// Вход: путь проекта, homeDirectory.
+    /// Выход: URL бэкапа или nil.
+    /// Зависимости: `ProjectDatabaseManager.manager(forProjectPath:homeDirectory:)`,
+    /// `ProjectNamespaceTransfer.replace`.
     @discardableResult
-    static func restoreLatestBackup(projectPath: String) throws -> URL? {
+    static func restoreLatestBackup(
+        projectPath: String,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) throws -> URL? {
         ProjectDatabaseManager.evictProject(projectPath: projectPath)
         guard let newest = try ProjectAutoBackupLogic.listBackups(projectPath: projectPath).first else {
             return nil
         }
-        let dbURL = ProjectDatabaseLocator.databaseURL(projectPath: projectPath)
-        // Remove the corrupt file and its sidecars so SQLite starts clean.
-        for sidecar in [dbURL, dbURL.appendingPathExtension("journal"), dbURL.appendingPathExtension("wal")] {
-            try? FileManager.default.removeItem(at: sidecar)
-        }
-        try FileManager.default.createDirectory(at: dbURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: newest, to: dbURL)
+        let manager = try ProjectDatabaseManager.manager(
+            forProjectPath: projectPath,
+            homeDirectory: homeDirectory
+        )
+        try ProjectNamespaceTransfer.replace(from: newest, into: manager)
         return newest
     }
 }

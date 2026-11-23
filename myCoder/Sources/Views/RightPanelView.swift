@@ -109,7 +109,7 @@ struct GitToolsSection: View {
                 gitBody
             }
         }
-        .padding(16)
+        .padding(RightPanelLayout.sectionInset)
         .onAppear {
             refreshGit()
             checkRepositoryState()
@@ -450,7 +450,7 @@ struct ProgressSection: View {
                 }
             }
         }
-        .padding(16)
+        .padding(RightPanelLayout.sectionInset)
     }
     
     /// Fixed-height list: at most ten rows are visible and longer plans scroll

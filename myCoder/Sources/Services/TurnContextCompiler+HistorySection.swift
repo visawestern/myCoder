@@ -1,0 +1,70 @@
+import Foundation
+
+extension TurnContextCompiler {
+
+    // MARK: - Chat history
+
+    /// Compact transcript of the prior chat turns. The chat itself is context
+    /// (user directive 2026-10-30): later prompts use the studied data AND
+    /// the history; project-less chats use the history as their only context.
+    ///
+    /// Директива 2026-11-14: последние вопросы и ответы дополнительно
+    /// сохраняются дословно, чтобы модель их не забывала.
+    ///
+    /// Вход: ходы чата, лимиты ходов/символов.
+    /// Выход: секция «История чата».
+    /// Зависимости: `HistoryCompactifier`.
+    static func historySection(_ turns: [ChatHistoryBuilder.Turn],
+                               maxTurns: Int = 40,
+                               maxCharsPerTurn: Int = 800) -> ContextSection {
+        let cleaned = turns.filter { $0.role == "user" || $0.role == "assistant" }
+        let recent = cleaned.count > maxTurns ? Array(cleaned.suffix(maxTurns)) : cleaned
+        // User directive 2026-11-08: history enters the pack as a compact
+        // thesis chain (done / not-done per the chat's version), not as a raw
+        // dump of full messages. Each extracted thesis is short, so we keep
+        // many more turns than the old raw 12.
+        var body = HistoryCompactifier.compact(recent)
+        // Директива 2026-11-14: последние вопросы и ответы сохраняются
+        // дословно, чтобы модель их не забывала.
+        let recentText = HistoryCompactifier.recentExchanges(recent)
+        if !recentText.isEmpty {
+            body += "\n\nПоследние вопросы и ответы (дословно):\n" + recentText
+        }
+        return ContextSection(title: "История чата", body: body)
+    }
+
+    /// Context pack built ONLY from the chat history — for chats without a
+    /// project, where previous messages are the only context that exists.
+    /// Like `compile`, the user's current message is always included first
+    /// (the request is never shortened or hidden).
+    ///
+    /// Вход: сообщение пользователя, ходы чата, бюджет, лимиты, система.
+    /// Выход: собранный пакет или nil.
+    /// Зависимости: `historySection`, `render`.
+    static func compileChatHistory(message: String,
+                                   turns: [ChatHistoryBuilder.Turn],
+                                   budgetTokens: Int = defaultBudgetTokens,
+                                   maxTurns: Int = 40,
+                                   systemPrompt: String? = nil) -> CompiledContextPack? {
+        let request = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let history = historySection(turns, maxTurns: maxTurns)
+        guard !request.isEmpty || !history.body.isEmpty else { return nil }
+        var sections = [ContextSection(title: "Запрос", body: request)]
+        if !history.body.isEmpty {
+            sections.append(history)
+        }
+        let text = render(sections: sections, unknowns: [], dropped: [])
+        return CompiledContextPack(
+            sections: sections,
+            citations: [],
+            unknowns: [],
+            manifest: ContextManifest(included: [], dropped: [], considered: 0),
+            estimatedTokens: (text.utf8.count + bytesPerToken - 1) / bytesPerToken,
+            text: text,
+            memoryIDs: [],
+            ledgerSummary: nil,
+            planStatus: nil,
+            systemPrompt: systemPrompt
+        )
+    }
+}

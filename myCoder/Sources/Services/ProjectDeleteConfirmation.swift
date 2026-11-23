@@ -15,16 +15,19 @@ enum ProjectDeleteConfirmation {
 
     /// Human-readable list of what will be physically deleted for the confirm
     /// dialog (plan п.24: "с указанием, что будет удалено физически").
+    /// Директива 2026-11-14: БАЗА ОДНА — per-project `project.db` не
+    /// называется отдельной базой: это служебный индекс/кэш внутри каталога
+    /// данных проекта и удаляется вместе с ним; глобальная единая база
+    /// приложения не затрагивается.
     static func deletionDescription(projectPath: String) -> String {
         let dataDir = ProjectDatabaseLocator.projectMimoDir(projectPath: projectPath)
-        let db = ProjectDatabaseLocator.databaseURL(projectPath: projectPath)
         let snapshots = ProjectDatabaseLocator.snapshotsDir(projectPath: projectPath)
         return """
-        • \(dataDir.path)/
-        • \(db.path)
+        • \(dataDir.path)/  (служебные данные проекта: индекс и кэши)
         • \(snapshots.path)/
 
-        Your project files on disk are NOT deleted.
+        Ваши файлы проекта на диске НЕ удаляются. Единая глобальная база
+        приложения (~/.mycoder/mycoder.db) не затрагивается.
         """
     }
 }

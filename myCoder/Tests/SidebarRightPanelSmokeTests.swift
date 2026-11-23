@@ -1,0 +1,271 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import myCoder
+
+/// Рендер-покрытие сайдбара (проекты, чаты, строки сессий), секций правой
+/// панели и премиальных git-диалогов. Вью настоящие; биндинги — константы,
+/// колбэки — пустые замыкания как тестовые двойники действий пользователя.
+@MainActor
+@Suite("View smoke: сайдбар, панель, git")
+struct SidebarRightPanelSmokeTests {
+
+    // MARK: - Фикстуры
+
+    private func workspace(_ name: String = "Alpha") -> Workspace {
+        Workspace(name: name, path: "/tmp/\(name.lowercased())", branch: "main")
+    }
+
+    private func session(_ title: String, id: String = "s1",
+                         directory: String = "/tmp/alpha") -> ChatSession {
+        ChatSession(id: id, title: title, directory: directory,
+                    branch: "main", modelID: "m1", providerID: "p1")
+    }
+
+    private func spoiler(collapsed: Set<RightPanelSection> = []) -> RightPanelSpoilerBinding {
+        RightPanelSpoilerBinding(collapsed: collapsed, onToggle: { _ in })
+    }
+
+    private func stateWithSession() -> AppState {
+        let state = ViewSmokeHarness.makeState("sidebar-panel")
+        let ws = workspace()
+        let chat = session("Обсуждение")
+        state.workspaces = [ws]
+        state.sessions = [chat]
+        state.selectedWorkspace = ws
+        state.selectSession(chat)
+        return state
+    }
+
+    // MARK: - Сайдбар
+
+    @Test("WorkspacesSectionHeader и WorkspaceGridView")
+    func workspacesHeaderAndGrid() {
+        let state = ViewSmokeHarness.makeState("ws-header")
+        state.workspaces = [workspace("Alpha"), workspace("Beta"), workspace("Gamma")]
+        ViewSmokeHarness.render(WorkspacesSectionHeader(), state: state,
+                                sizes: [CGSize(width: 280, height: 60)])
+        ViewSmokeHarness.render(WorkspaceGridView(workspaces: state.workspaces), state: state,
+                                sizes: [CGSize(width: 900, height: 400)])
+        ViewSmokeHarness.render(WorkspaceGridView(workspaces: state.workspaces), state: state,
+                                sizes: [CGSize(width: 400, height: 300)])
+    }
+
+    @Test("SidebarActionRow: с шорткатом и без")
+    func sidebarActionRow() {
+        let state = ViewSmokeHarness.makeState("sidebar-action")
+        ViewSmokeHarness.render(
+            SidebarActionRow(icon: "plus", label: "Новый проект",
+                             shortcut: "⌘N", action: {}),
+            state: state, sizes: [CGSize(width: 280, height: 40)])
+        ViewSmokeHarness.render(
+            SidebarActionRow(icon: "folder", label: "Открыть", shortcut: nil,
+                             action: {}),
+            state: state, sizes: [CGSize(width: 280, height: 40)])
+    }
+
+    @Test("WorkspaceSidebarSection: развёрнут, свёрнут, закреплён")
+    func workspaceSidebarSection() {
+        let state = stateWithSession()
+        let ws = workspace()
+        let sessions = [session("Чат 1", id: "s1"), session("Чат 2", id: "s2")]
+        ViewSmokeHarness.render(
+            WorkspaceSidebarSection(workspace: ws, sessions: sessions,
+                                    isPinned: true, startsExpanded: true),
+            state: state, sizes: [CGSize(width: 280, height: 500)])
+        ViewSmokeHarness.render(
+            WorkspaceSidebarSection(workspace: ws, sessions: [],
+                                    isPinned: false, startsExpanded: false),
+            state: state, sizes: [CGSize(width: 280, height: 200)])
+    }
+
+    @Test("NoProjectRow и BackgroundActivityIndicator")
+    func noProjectAndActivity() {
+        let state = ViewSmokeHarness.makeState("no-project-row")
+        ViewSmokeHarness.render(NoProjectRow(), state: state,
+                                sizes: [CGSize(width: 280, height: 40)])
+        ViewSmokeHarness.render(NoProjectRow(), state: state,
+                                sizes: [CGSize(width: 280, height: 40)])
+        ViewSmokeHarness.render(BackgroundActivityIndicator(), state: state,
+                                sizes: [CGSize(width: 40, height: 40)])
+    }
+
+    @Test("ProjectlessChatRow: выбранный, закреплённый, со стримингом")
+    func projectlessChatRow() {
+        let state = stateWithSession()
+        let chat = session("Отдельный чат", id: "s1", directory: "")
+        let node = SidebarProjectlessChatNode(id: chat.id, title: chat.title,
+                                              session: chat, isPinned: true)
+        state.streamingSessionIDs = ["s1"]
+        ViewSmokeHarness.render(
+            ProjectlessChatRow(node: node),
+            state: state, sizes: [CGSize(width: 280, height: 40)])
+        let other = SidebarProjectlessChatNode(id: "s9", title: "Другой",
+                                               session: session("Другой", id: "s9"),
+                                               isPinned: false)
+        ViewSmokeHarness.render(
+            ProjectlessChatRow(node: other),
+            state: state, sizes: [CGSize(width: 280, height: 40)])
+    }
+
+    @Test("SessionTaskRow: выбранная, наведённая, переименование")
+    func sessionTaskRow() {
+        let state = stateWithSession()
+        let ws = workspace()
+        let chat = session("Задача")
+        ViewSmokeHarness.render(
+            SessionTaskRow(session: chat, workspace: ws, groupColor: .blue,
+                           isHovered: true),
+            state: state, sizes: [CGSize(width: 280, height: 40)])
+        ViewSmokeHarness.render(
+            SessionTaskRow(session: chat, workspace: ws, groupColor: .green,
+                           isHovered: false),
+            state: state, sizes: [CGSize(width: 280, height: 40)])
+    }
+
+    // MARK: - Правая панель
+
+    @Test("RightPanelView: с открытым чатом, все секции развёрнуты")
+    func rightPanelWithChat() {
+        let state = stateWithSession()
+        ViewSmokeHarness.render(
+            RightPanelView(),
+            state: state, sizes: [CGSize(width: 340, height: 900)])
+    }
+
+    @Test("RightPanelView: все секции свёрнуты, чата нет")
+    func rightPanelCollapsed() {
+        let state = ViewSmokeHarness.makeState("right-panel-collapsed")
+        ViewSmokeHarness.render(
+            RightPanelView(),
+            state: state, sizes: [CGSize(width: 340, height: 700)])
+    }
+
+    @Test("GitToolsSection: с изменениями и без")
+    func gitToolsSection() {
+        let state = stateWithSession()
+        ViewSmokeHarness.render(
+            GitToolsSection(spoiler: spoiler()),
+            state: state, sizes: [CGSize(width: 340, height: 500)])
+        ViewSmokeHarness.render(
+            GitToolsSection(spoiler: spoiler(collapsed: [.git])),
+            state: state, sizes: [CGSize(width: 340, height: 400)])
+    }
+
+    @Test("ProgressSection: шаги выполнены/в работе/ожидают")
+    func progressSection() {
+        let state = stateWithSession()
+        let steps = [
+            TaskStep(title: "Собрать", status: .completed),
+            TaskStep(title: "Проверить", status: .inProgress),
+            TaskStep(title: "Отправить", status: .waiting),
+        ]
+        ViewSmokeHarness.render(
+            ProgressSection(spoiler: spoiler()),
+            state: state, sizes: [CGSize(width: 340, height: 400)])
+        ViewSmokeHarness.render(
+            ProgressSection(spoiler: spoiler(collapsed: [.plan])),
+            state: state, sizes: [CGSize(width: 340, height: 200)])
+    }
+
+    @Test("SubagentsSection: пустая и с субагентом")
+    func subagentsSection() {
+        let state = stateWithSession()
+        ViewSmokeHarness.render(
+            SubagentsSection(spoiler: spoiler()),
+            state: state, sizes: [CGSize(width: 340, height: 200)])
+        let child = ChatSession(id: "child1", title: "Субагент",
+                                parentSessionID: "s1", subagentStatus: "running")
+        state.subagentSessions = [child]
+        ViewSmokeHarness.render(
+            SubagentsSection(spoiler: spoiler()),
+            state: state, sizes: [CGSize(width: 340, height: 300)])
+        ViewSmokeHarness.render(
+            SubagentRow(session: child, isSelected: true, onOpen: {}),
+            state: state, sizes: [CGSize(width: 320, height: 40)])
+    }
+
+    @Test("TerminalSection: пустая и свёрнутая")
+    func terminalSection() {
+        let state = stateWithSession()
+        ViewSmokeHarness.render(
+            TerminalSection(spoiler: spoiler()),
+            state: state, sizes: [CGSize(width: 340, height: 300)])
+        ViewSmokeHarness.render(
+            TerminalSection(spoiler: spoiler(collapsed: [.terminal])),
+            state: state, sizes: [CGSize(width: 340, height: 120)])
+    }
+
+    // MARK: - Git-диалоги
+
+    @Test("Премиальные кнопки")
+    func premiumButtons() {
+        ViewSmokeHarness.renderStandalone(
+            VStack {
+                PremiumPrimaryButton(title: "Опубликовать", systemImage: "arrow.up",
+                                     action: {})
+                PremiumSecondaryButton(title: "Отмена", action: {})
+                PremiumPrimaryButton(title: "Без иконки", systemImage: nil, action: {})
+            },
+            sizes: [CGSize(width: 300, height: 160)])
+    }
+
+    @Test("GitInitDialogView: открыт и закрыт")
+    func gitInitDialog() {
+        ViewSmokeHarness.renderStandalone(
+            GitInitDialogView(language: .russian, isPresented: .constant(true), onInitialize: {}),
+            sizes: [CGSize(width: 480, height: 300)])
+        ViewSmokeHarness.renderStandalone(
+            GitInitDialogView(language: .english, isPresented: .constant(false), onInitialize: {}),
+            sizes: [CGSize(width: 480, height: 300)])
+    }
+
+    @Test("GitHubPublishWizardView: все шаги и ошибки")
+    func publishWizard() {
+        ViewSmokeHarness.renderStandalone(
+            GitHubPublishWizardView(language: .russian, workspaceName: "Alpha",
+                                    isPresented: .constant(true),
+                                    onPublish: { _, _, _ in }),
+            sizes: [CGSize(width: 520, height: 420)])
+        ViewSmokeHarness.renderStandalone(
+            GitHubPublishWizardView(language: .russian, workspaceName: "Alpha",
+                                    isPresented: .constant(false),
+                                    onPublish: { _, _, _ in }),
+            sizes: [CGSize(width: 520, height: 420)])
+        ViewSmokeHarness.renderStandalone(
+            GitHubPublishWizardView(language: .english, workspaceName: "Beta",
+                                    isPresented: .constant(true),
+                                    onPublish: { _, _, _ in }),
+            sizes: [CGSize(width: 520, height: 420)])
+    }
+
+    @Test("ReviewPushDialogView и CommitDialogView")
+    func reviewAndCommitDialogs() {
+        ViewSmokeHarness.renderStandalone(
+            ReviewPushDialogView(language: .russian, autoSummary: "изменения",
+                                 isPresented: .constant(true), onCommitAndPush: { _ in }),
+            sizes: [CGSize(width: 520, height: 360)])
+        ViewSmokeHarness.renderStandalone(
+            CommitDialogView(language: .russian, autoSummary: "сводка",
+                             isPresented: .constant(true), onCommit: { _ in }),
+            sizes: [CGSize(width: 520, height: 360)])
+        ViewSmokeHarness.renderStandalone(
+            CommitDialogView(language: .english, autoSummary: "",
+                             isPresented: .constant(false), onCommit: { _ in }),
+            sizes: [CGSize(width: 520, height: 360)])
+    }
+
+    @Test("PullRequestDialogView: с gh, без gh, с ошибкой")
+    func pullRequestDialog() {
+        ViewSmokeHarness.renderStandalone(
+            PullRequestDialogView(language: .russian, workspacePath: "/tmp/alpha",
+                                  isPresented: .constant(true),
+                                  onCreate: { _, _ in }),
+            sizes: [CGSize(width: 520, height: 380)])
+        ViewSmokeHarness.renderStandalone(
+            PullRequestDialogView(language: .russian, workspacePath: "/tmp/alpha",
+                                  isPresented: .constant(false),
+                                  onCreate: { _, _ in }),
+            sizes: [CGSize(width: 520, height: 380)])
+    }
+}

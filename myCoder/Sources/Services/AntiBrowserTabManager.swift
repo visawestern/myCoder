@@ -64,6 +64,15 @@ final class AntiBrowserTabManager {
         bridges.removeAll()
     }
 
+    /// Тестовый хук: сбрасывает конфигурацию менеджера. Синглтон переживает
+    /// suites'ы одного процесса — без сброса мосты следующего движка
+    /// указывали бы на порт предыдущего (уже остановленного).
+    func resetConfiguration() {
+        bridges.removeAll()
+        apiPort = 5390
+        profileDir = nil
+    }
+
     /// Все активные мосты (ключ → мост) для диагностики/API.
     func allBridges() -> [(key: String, bridge: AntiBrowserAutomationBridge)] {
         bridges.map { ($0.key, $0.value) }.sorted { $0.0 < $1.0 }

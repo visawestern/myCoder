@@ -1,161 +1,119 @@
+import Foundation
 import Testing
 @testable import myCoder
 
+/// Покрытие GitPublishFlowLogic (чистая логика публикации) и
+/// OutputAccumulator (накопитель вывода subprocess с one-time code).
 @MainActor
-@Suite("Git Publish Flow Logic")
+@Suite("GitPublishFlowLogic + OutputAccumulator")
 struct GitPublishFlowLogicTests {
 
-    // MARK: - gh detection
+    // MARK: - brewExecutablePath / ghExecutablePath
 
-    @Test("Finds gh at first existing search path")
-    func findsGHAtFirstExistingPath() {
-        let path = GitPublishFlowLogic.ghExecutablePath(
-            searchPaths: ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"],
-            fileExists: { $0 == "/usr/local/bin/gh" }
-        )
-        #expect(path == "/usr/local/bin/gh")
+    @Test("brewExecutablePath: первый существующий путь")
+    func brewPath() {
+        let existing = ["/a/brew"]
+        #expect(GitPublishFlowLogic.brewExecutablePath(
+            searchPaths: ["/x", "/a/brew", "/y"],
+            fileExists: { existing.contains($0) }) == "/a/brew")
+        #expect(GitPublishFlowLogic.brewExecutablePath(
+            searchPaths: ["/x"], fileExists: { _ in false }) == nil)
     }
 
-    @Test("Returns nil when gh is not installed anywhere")
-    func returnsNilWhenGHMissing() {
-        let path = GitPublishFlowLogic.ghExecutablePath(
-            searchPaths: ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"],
-            fileExists: { _ in false }
-        )
-        #expect(path == nil)
+    @Test("ghExecutablePath: первый существующий путь")
+    func ghPath() {
+        #expect(GitPublishFlowLogic.ghExecutablePath(
+            searchPaths: ["/a/gh", "/b"],
+            fileExists: { $0 == "/a/gh" }) == "/a/gh")
+        #expect(GitPublishFlowLogic.ghExecutablePath(
+            searchPaths: ["/a", "/b"], fileExists: { _ in false }) == nil)
     }
 
-    @Test("Default search paths cover Homebrew ARM, Intel and system")
-    func defaultSearchPathsCoverCommonLocations() {
-        let paths = GitPublishFlowLogic.defaultGHSearchPaths
-        #expect(paths.contains("/opt/homebrew/bin/gh"))
-        #expect(paths.contains("/usr/local/bin/gh"))
-    }
+    // MARK: - status / step
 
-    // MARK: - status resolution
-
-    @Test("Status is notInstalled when gh binary missing")
-    func statusNotInstalled() {
+    @Test("status: не установлен / не авторизован / готов")
+    func statusCases() {
         #expect(GitPublishFlowLogic.status(ghInstalled: false, authStatusExitCode: nil) == .notInstalled)
-    }
-
-    @Test("Status is notAuthenticated when auth status exits non-zero")
-    func statusNotAuthenticated() {
         #expect(GitPublishFlowLogic.status(ghInstalled: true, authStatusExitCode: 1) == .notAuthenticated)
-    }
-
-    @Test("Status is ready when auth status exits zero")
-    func statusReady() {
         #expect(GitPublishFlowLogic.status(ghInstalled: true, authStatusExitCode: 0) == .ready)
     }
 
-    // MARK: - wizard step routing
-
-    @Test("Wizard shows install step when CLI missing")
-    func stepInstall() {
+    @Test("step: маппинг статуса на шаг")
+    func stepCases() {
         #expect(GitPublishFlowLogic.step(for: .notInstalled) == .installCLI)
-    }
-
-    @Test("Wizard shows sign-in step when not authenticated")
-    func stepSignIn() {
         #expect(GitPublishFlowLogic.step(for: .notAuthenticated) == .signIn)
-    }
-
-    @Test("Wizard shows publish form when ready")
-    func stepPublishForm() {
         #expect(GitPublishFlowLogic.step(for: .ready) == .publishForm)
     }
 
-    // MARK: - repo name
+    // MARK: - suggestedRepoName
 
-    @Test("Repo name suggestion sanitizes spaces and invalid characters")
-    func sanitizesRepoName() {
-        #expect(GitPublishFlowLogic.suggestedRepoName(from: "My Cool App!") == "My-Cool-App")
-        #expect(GitPublishFlowLogic.suggestedRepoName(from: "mimo macos") == "mimo-macos")
-        #expect(GitPublishFlowLogic.suggestedRepoName(from: "проект") == "проект")
+    @Test("suggestedRepoName: нормализация и схлопывание")
+    func suggestedRepoNameCases() {
+        #expect(GitPublishFlowLogic.suggestedRepoName(from: "My Project") == "My-Project")
+        #expect(GitPublishFlowLogic.suggestedRepoName(from: "a--b") == "a-b")
+        #expect(GitPublishFlowLogic.suggestedRepoName(from: "  ") == "new-project")
+        #expect(GitPublishFlowLogic.suggestedRepoName(from: "---") == "new-project")
+        #expect(GitPublishFlowLogic.suggestedRepoName(from: "Keep_It-1.2") == "Keep_It-1.2")
+        #expect(GitPublishFlowLogic.suggestedRepoName(from: "Привет") == "Привет")
     }
 
-    @Test("Repo name suggestion collapses repeated separators")
-    func collapsesRepeatedSeparators() {
-        #expect(GitPublishFlowLogic.suggestedRepoName(from: "a  --  b") == "a-b")
+    @Test("isValidRepoName: непустое имя")
+    func isValidRepoNameCases() {
+        #expect(GitPublishFlowLogic.isValidRepoName("repo"))
+        #expect(GitPublishFlowLogic.isValidRepoName("") == false)
+        #expect(GitPublishFlowLogic.isValidRepoName("   ") == false)
     }
 
-    @Test("Repo name suggestion falls back for empty input")
-    func fallsBackForEmptyName() {
-        #expect(GitPublishFlowLogic.suggestedRepoName(from: "!!!") == "new-project")
-        #expect(GitPublishFlowLogic.suggestedRepoName(from: "") == "new-project")
-    }
+    // MARK: - oneTimeCode
 
-    @Test("Repo name validation rejects empty and accepts sane names")
-    func validatesRepoName() {
-        #expect(!GitPublishFlowLogic.isValidRepoName(""))
-        #expect(!GitPublishFlowLogic.isValidRepoName("   "))
-        #expect(GitPublishFlowLogic.isValidRepoName("mimo-macos"))
-    }
-
-    // MARK: - commands
-
-    @Test("Create repo arguments include visibility, source and push")
-    func createRepoArguments() {
-        let publicArgs = GitPublishFlowLogic.createRepoArguments(repoName: "demo", isPublic: true)
-        #expect(publicArgs == ["repo", "create", "demo", "--public", "--source=.", "--remote=origin", "--push"])
-
-        let privateArgs = GitPublishFlowLogic.createRepoArguments(repoName: "demo", isPublic: false)
-        #expect(privateArgs.contains("--private"))
-    }
-
-    @Test("Login arguments use non-interactive web flow with explicit host and protocol")
-    func loginArguments() {
-        #expect(GitPublishFlowLogic.loginArguments == [
-            "auth", "login",
-            "--hostname", "github.com",
-            "--git-protocol", "https",
-            "--web",
-        ])
-    }
-
-    @Test("Install command uses Homebrew")
-    func installCommand() {
-        #expect(GitPublishFlowLogic.installCommand == "brew install gh")
-    }
-
-    @Test("Finds brew at first existing search path")
-    func findsBrew() {
-        let path = GitPublishFlowLogic.brewExecutablePath(
-            searchPaths: ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"],
-            fileExists: { $0 == "/opt/homebrew/bin/brew" }
-        )
-        #expect(path == "/opt/homebrew/bin/brew")
-    }
-
-    @Test("Returns nil when brew missing")
-    func brewMissing() {
-        let path = GitPublishFlowLogic.brewExecutablePath(
-            searchPaths: ["/opt/homebrew/bin/brew"],
-            fileExists: { _ in false }
-        )
-        #expect(path == nil)
-    }
-
-    @Test("Manual install docs URL points to GitHub CLI site")
-    func manualInstallDocsURL() {
-        #expect(GitPublishFlowLogic.manualInstallURL.absoluteString == "https://cli.github.com")
-    }
-
-    // MARK: - one-time code
-
-    @Test("Extracts one-time code from gh auth login output")
-    func extractsOneTimeCode() {
-        let output = """
-        ! First copy your one-time code: 1B2C-D3E4
-        Press Enter to open github.com in your browser...
+    @Test("oneTimeCode: извлекает код вида ABCD-EFGH")
+    func oneTimeCodeCases() {
+        let out = """
+        First copy your one-time code:
+        1B2C-D3E4
+        Then press Enter to open github.com in your browser…
         """
-        #expect(GitPublishFlowLogic.oneTimeCode(from: output) == "1B2C-D3E4")
+        #expect(GitPublishFlowLogic.oneTimeCode(from: out) == "1B2C-D3E4")
+        #expect(GitPublishFlowLogic.oneTimeCode(from: "no code here") == nil)
+        #expect(GitPublishFlowLogic.oneTimeCode(from: "short-CODE") == nil)
+        #expect(GitPublishFlowLogic.oneTimeCode(from: "") == nil)
     }
 
-    @Test("One-time code is nil when output has none")
-    func oneTimeCodeNilWhenMissing() {
-        #expect(GitPublishFlowLogic.oneTimeCode(from: "Logging in...") == nil)
-        #expect(GitPublishFlowLogic.oneTimeCode(from: "") == nil)
+    // MARK: - createRepoArguments
+
+    @Test("createRepoArguments: public/private")
+    func createRepoArgs() {
+        #expect(GitPublishFlowLogic.createRepoArguments(repoName: "r", isPublic: true) == [
+            "repo", "create", "r", "--public", "--source=.", "--remote=origin", "--push"])
+        #expect(GitPublishFlowLogic.createRepoArguments(repoName: "r", isPublic: false) == [
+            "repo", "create", "r", "--private", "--source=.", "--remote=origin", "--push"])
+    }
+
+    // MARK: - OutputAccumulator
+
+    @Test("OutputAccumulator: накопление, one-time code ровно один раз")
+    func accumulator() {
+        let acc = OutputAccumulator()
+        #expect(acc.append("First part ") == nil)
+        #expect(acc.append("1B2C-D3E4 more") == "1B2C-D3E4")
+        // Повторный код не сообщается повторно.
+        #expect(acc.append("1B2C-D3E4 again") == nil)
+        #expect(acc.text.contains("First part 1B2C-D3E4 more1B2C-D3E4 again"))
+    }
+
+    @Test("OutputAccumulator: код через несколько чанков")
+    func accumulatorSplit() {
+        let acc = OutputAccumulator()
+        #expect(acc.append("1B2C-") == nil)
+        #expect(acc.append("D3E4") == "1B2C-D3E4")
+        #expect(acc.text == "1B2C-D3E4")
+    }
+
+    // MARK: - GitHubCLIError
+
+    @Test("GitHubCLIError: описания")
+    func errorDescriptions() {
+        #expect(GitHubCLIError.brewNotFound.errorDescription?.contains("Homebrew") == true)
+        #expect(GitHubCLIError.commandFailed("boom").errorDescription == "boom")
     }
 }

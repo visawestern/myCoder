@@ -1,12 +1,15 @@
 import Foundation
 import SQLite
 
-/// Per-project memory table. One row per fact, scoped to the project database
-/// that already holds sessions and the spec wizard.
+/// Per-project memory table. One row per fact, scoped to the project's
+/// namespace inside the single global database (директива 2026-11-14) —
+/// the same database that holds sessions and the spec wizard.
 struct ProjectMemoryStore {
     let db: Connection
+    /// Префикс пространства имён проекта (`ProjectTableNamespace.tablePrefix`).
+    let prefix: String
 
-    private static let chunks = Table("memory_chunks")
+    private var chunks: Table { Table("\(prefix)_memory_chunks") }
     private static let id = Expression<String>("id")
     private static let projectId = Expression<String>("project_id")
     private static let kind = Expression<String>("kind")
@@ -19,7 +22,8 @@ struct ProjectMemoryStore {
 
     /// Idempotent: called every time a project database is opened for memory,
     /// so old databases gain the table without a migration step.
-    static func createSchema(_ db: Connection) throws {
+    static func createSchema(_ db: Connection, prefix: String) throws {
+        let chunks = Table("\(prefix)_memory_chunks")
         try db.run(chunks.create(ifNotExists: true) { table in
             table.column(id, primaryKey: true)
             table.column(projectId)
@@ -37,23 +41,23 @@ struct ProjectMemoryStore {
     /// Insert or update by id. The creation time of an existing entry is kept,
     /// so re-remembering a fact does not rewrite its history.
     func upsert(_ chunk: ProjectMemoryChunk) throws {
-        let existingCreated = try db.pluck(Self.chunks.filter(Self.id == chunk.id))?[Self.createdAt]
-        try db.run(Self.chunks.insert(or: .replace,
-                                      Self.id <- chunk.id,
-                                      Self.projectId <- chunk.projectID,
-                                      Self.kind <- chunk.kind,
-                                      Self.text <- chunk.text,
-                                      Self.files <- Self.encode(chunk.files),
-                                      Self.tags <- Self.encode(chunk.tags),
-                                      Self.sourceMessageId <- chunk.sourceMessageID,
-                                      Self.createdAt <- existingCreated ?? chunk.createdAt,
-                                      Self.updatedAt <- chunk.updatedAt))
+        let existingCreated = try db.pluck(chunks.filter(Self.id == chunk.id))?[Self.createdAt]
+        try db.run(chunks.insert(or: .replace,
+                                 Self.id <- chunk.id,
+                                 Self.projectId <- chunk.projectID,
+                                 Self.kind <- chunk.kind,
+                                 Self.text <- chunk.text,
+                                 Self.files <- Self.encode(chunk.files),
+                                 Self.tags <- Self.encode(chunk.tags),
+                                 Self.sourceMessageId <- chunk.sourceMessageID,
+                                 Self.createdAt <- existingCreated ?? chunk.createdAt,
+                                 Self.updatedAt <- chunk.updatedAt))
     }
 
     func all(limit: Int = 500) throws -> [ProjectMemoryChunk] {
         guard limit > 0 else { return [] }
         let rows = try db.prepare(
-            Self.chunks.order(Self.updatedAt.desc, Self.id.asc).limit(limit)
+            chunks.order(Self.updatedAt.desc, Self.id.asc).limit(limit)
         )
         return rows.compactMap { row in
             ProjectMemoryChunk(
@@ -78,11 +82,11 @@ struct ProjectMemoryStore {
 
     @discardableResult
     func delete(id chunkID: String) throws -> Bool {
-        try db.run(Self.chunks.filter(Self.id == chunkID).delete()) > 0
+        try db.run(chunks.filter(Self.id == chunkID).delete()) > 0
     }
 
     func count() throws -> Int {
-        try db.scalar(Self.chunks.count)
+        try db.scalar(chunks.count)
     }
 
     // MARK: - Loading for a send

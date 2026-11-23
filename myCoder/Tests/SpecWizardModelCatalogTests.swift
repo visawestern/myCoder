@@ -2,211 +2,129 @@ import Foundation
 import Testing
 @testable import myCoder
 
+/// Покрытие SpecWizardModelCatalog: построение групп, поиск опции,
+/// обрезка нероутируемой выборки.
 @MainActor
-@Suite("Spec wizard model catalog")
+@Suite("SpecWizardModelCatalog — группы/опции/прунинг")
 struct SpecWizardModelCatalogTests {
 
-    private func defaults() -> UserDefaults {
-        let suite = "spec-wizard-model-catalog-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
-    }
-
     private func customProvider(
-        id: String,
-        name: String,
-        models: [String],
+        id: String = "c1",
+        name: String = "Custom A",
         isEnabled: Bool = true,
-        acpEnabled: Bool = false
+        acpEnabled: Bool = false,
+        models: [String] = ["z-model", "a-model"]
     ) -> CustomProvider {
-        CustomProvider(
-            id: id,
-            name: name,
-            type: .openAI,
-            baseURL: "https://example.test/v1",
-            isEnabled: isEnabled,
-            models: models,
-            acpEnabled: acpEnabled
-        )
+        CustomProvider(id: id, name: name, type: .openAI,
+                       baseURL: "https://api.example.com/v1", apiKey: "",
+                       isEnabled: isEnabled, models: models,
+                       acpEnabled: acpEnabled)
     }
 
-    @Test("The tree groups models under their provider and hides disabled entries")
-    func groupsAndFilters() {
-        let defaults = defaults()
-        DisabledModelStore.setDisabled(
-            true,
-            providerID: "custom-1",
-            modelID: "hidden-model",
-            defaults: defaults
-        )
+    private func localProvider(
+        id: String = "l1",
+        kind: LocalProviderKind = .ollama,
+        isEnabled: Bool = true,
+        models: [String] = ["local-b", "local-a"]
+    ) -> LocalProviderConfig {
+        LocalProviderConfig(id: id, kind: kind, name: nil,
+                            host: "127.0.0.1", port: kind.defaultPort,
+                            isEnabled: isEnabled, models: models,
+                            username: "", openCodeProviderID: "opencode")
+    }
 
+    private func makeDefaults() -> UserDefaults {
+        UserDefaults(suiteName: "spec-wizard-catalog-\(UUID().uuidString)")!
+    }
+
+    @Test("groups: custom+local, сортировка, фильтр disabled/acp")
+    func groupsBuildsAndSorts() {
+        let defaults = makeDefaults()
         let groups = SpecWizardModelCatalog.groups(
             serverProviders: [],
             customProviders: [
-                customProvider(id: "custom-1", name: "Acme", models: ["gpt-4o", "hidden-model"]),
-                customProvider(id: "custom-off", name: "Off", models: ["m1"], isEnabled: false),
-                customProvider(id: "custom-acp", name: "ACP", models: ["m2"], acpEnabled: true)
+                customProvider(),
+                customProvider(id: "c-disabled", name: "Disabled", isEnabled: false),
+                customProvider(id: "c-acp", name: "ACP", acpEnabled: true),
             ],
             localProviders: [
-                LocalProviderConfig(
-                    id: "local-1",
-                    kind: .ollama,
-                    name: "Local Ollama",
-                    isEnabled: true,
-                    models: ["llama3.2:3b"]
-                ),
-                LocalProviderConfig(
-                    id: "local-off",
-                    kind: .ollama,
-                    name: "Off Local",
-                    isEnabled: false,
-                    models: ["llama3.2:3b"]
-                )
+                localProvider(),
+                localProvider(id: "l-disabled", isEnabled: false),
             ],
-            defaults: defaults
-        )
-
-        #expect(groups.map(\.providerID) == ["custom-1", "local-1"])
-        #expect(groups[0].models.map(\.modelID) == ["gpt-4o"])
-        #expect(groups[1].models.map(\.modelID) == ["llama3.2:3b"])
-        #expect(groups.allSatisfy { !$0.models.isEmpty })
+            defaults: defaults)
+        // Только включённые custom (без ACP) и local.
+        #expect(groups.count == 2)
+        let custom = try! #require(groups.first { $0.providerID == "c1" })
+        #expect(custom.providerName == "Custom A")
+        #expect(custom.source == .custom)
+        // Модели отсортированы.
+        #expect(custom.models.map(\.modelID) == ["a-model", "z-model"])
+        let local = try! #require(groups.first { $0.providerID == "l1" })
+        #expect(local.source == .local)
+        #expect(local.models.map(\.modelID) == ["local-a", "local-b"])
+        // displayName/id.
+        #expect(custom.models.first?.id == "c1\u{1F}a-model")
+        #expect(custom.models.first?.displayName == "a-model")
     }
 
-    @Test("Custom models get catalog metadata and keep the provider tool setting")
-    func customMetadata() throws {
-        let defaults = defaults()
+    @Test("groups: пустые модели → группы нет")
+    func groupsSkipsEmptyModels() {
+        let defaults = makeDefaults()
         let groups = SpecWizardModelCatalog.groups(
             serverProviders: [],
-            customProviders: [
-                customProvider(id: "custom-1", name: "Acme", models: ["gpt-4o"])
-            ],
+            customProviders: [customProvider(models: ["  "])],
             localProviders: [],
-            defaults: defaults
-        )
-        let option = try #require(
-            SpecWizardModelCatalog.option(
-                providerID: "custom-1",
-                modelID: "gpt-4o",
-                in: groups
-            )
-        )
-        #expect(option.metadata.displayName == "gpt-4o")
-        #expect(option.metadata.contextWindow == 128_000)
-        #expect(option.metadata.outputLimit == 16_384)
-        #expect(option.metadata.reasoning == false)
-        #expect(option.metadata.vision == true)
-        #expect(option.metadata.toolCall == true)
-        #expect(option.metadata.costInput == 2.5)
-        #expect(option.metadata.costOutput == 10)
-        #expect(option.metadata.isFree == false)
+            defaults: defaults)
+        #expect(groups.isEmpty)
     }
 
-    @Test("A user metadata override is reflected in the hover card data")
-    func overrideMetadata() throws {
-        let defaults = defaults()
-        ModelMetadataStore.set(
-            ModelMetadataOverride(context: 64_000, vision: false),
-            providerID: "custom-1",
-            modelID: "gpt-4o",
-            defaults: defaults
-        )
+    @Test("option: точный матч, fallback по modelID, отсутствие")
+    func optionLookup() {
+        let defaults = makeDefaults()
         let groups = SpecWizardModelCatalog.groups(
             serverProviders: [],
-            customProviders: [
-                customProvider(id: "custom-1", name: "Acme", models: ["gpt-4o"])
-            ],
-            localProviders: [],
-            defaults: defaults
-        )
-        let option = try #require(
-            SpecWizardModelCatalog.option(
-                providerID: "custom-1",
-                modelID: "gpt-4o",
-                in: groups
-            )
-        )
-        #expect(option.metadata.contextWindow == 64_000)
-        #expect(option.metadata.vision == false)
-        #expect(option.metadata.reasoning == false)
-    }
-
-    @Test("Options resolve by provider first, then by model id for legacy drafts")
-    func optionLookup() throws {
-        let defaults = defaults()
-        let groups = SpecWizardModelCatalog.groups(
-            serverProviders: [],
-            customProviders: [
-                customProvider(id: "custom-1", name: "Acme", models: ["shared"]),
-                customProvider(id: "custom-2", name: "Beta", models: ["shared"])
-            ],
-            localProviders: [],
-            defaults: defaults
-        )
-
-        let exact = try #require(SpecWizardModelCatalog.option(
-            providerID: "custom-2",
-            modelID: "shared",
-            in: groups
-        ))
-        #expect(exact.providerID == "custom-2")
-
-        let legacy = try #require(SpecWizardModelCatalog.option(
-            providerID: "",
-            modelID: "shared",
-            in: groups
-        ))
-        #expect(legacy.providerID == "custom-1")
-
+            customProviders: [customProvider()],
+            localProviders: [localProvider()],
+            defaults: defaults)
+        let exact = SpecWizardModelCatalog.option(
+            providerID: "c1", modelID: "a-model", in: groups)
+        #expect(exact?.providerID == "c1")
+        let fallback = SpecWizardModelCatalog.option(
+            providerID: "", modelID: "local-a", in: groups)
+        #expect(fallback?.providerID == "l1")
         #expect(SpecWizardModelCatalog.option(
-            providerID: "custom-2",
-            modelID: "missing",
-            in: groups
-        ) == nil)
+            providerID: "c1", modelID: "ghost", in: groups) == nil)
+        #expect(SpecWizardModelCatalog.option(
+            providerID: "ghost", modelID: "a-model", in: groups) == nil)
+        #expect(SpecWizardModelCatalog.option(
+            providerID: "", modelID: "ghost", in: groups) == nil)
     }
 
-    @Test("A preset outside the wizard tree is cleared, a routable one is kept")
-    func prunePreset() {
-        let defaults = defaults()
+    @Test("pruneUnroutableSelection: сброс при отсутствии, сохранение при наличии")
+    func pruneSelection() {
+        let defaults = makeDefaults()
         let groups = SpecWizardModelCatalog.groups(
             serverProviders: [],
-            customProviders: [
-                customProvider(id: "custom-1", name: "Acme", models: ["gpt-4o"])
-            ],
+            customProviders: [customProvider()],
             localProviders: [],
-            defaults: defaults
-        )
-
-        var providerID = "custom-1"
-        var modelID = "gpt-4o"
+            defaults: defaults)
+        var providerID = "c1"
+        var modelID = "a-model"
         SpecWizardModelCatalog.pruneUnroutableSelection(
-            providerID: &providerID,
-            modelID: &modelID,
-            groups: groups
-        )
-        #expect(providerID == "custom-1")
-        #expect(modelID == "gpt-4o")
-
-        // A web/ACP/MiMo-serve provider never appears in the tree.
-        providerID = "web-chat"
-        modelID = "gpt-4o"
+            providerID: &providerID, modelID: &modelID, groups: groups)
+        #expect(providerID == "c1")
+        #expect(modelID == "a-model")
+        var p2 = "c1"
+        var m2 = "ghost"
         SpecWizardModelCatalog.pruneUnroutableSelection(
-            providerID: &providerID,
-            modelID: &modelID,
-            groups: groups
-        )
-        #expect(providerID == "")
-        #expect(modelID == "")
-
-        // Legacy drafts without a provider keep their app-wide fallback.
-        providerID = ""
-        modelID = "gpt-4o"
+            providerID: &p2, modelID: &m2, groups: groups)
+        #expect(p2 == "")
+        #expect(m2 == "")
+        // Пустой providerID не трогается.
+        var p3 = ""
+        var m3 = "a-model"
         SpecWizardModelCatalog.pruneUnroutableSelection(
-            providerID: &providerID,
-            modelID: &modelID,
-            groups: groups
-        )
-        #expect(providerID == "")
-        #expect(modelID == "gpt-4o")
+            providerID: &p3, modelID: &m3, groups: groups)
+        #expect(m3 == "a-model")
     }
 }

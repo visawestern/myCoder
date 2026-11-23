@@ -109,6 +109,28 @@ enum HarnessPromptQuality {
     /// the explicit option.
     static let compactMediaReferenceGuardrail = "When creating a 2D/3D object or game (e.g. \"make an aquarium\"): first find reference images online and let the user choose one before creating. You may offer ready-made assets, but always ask whether the user wants to skip ready-made 3D objects — if yes, build from the chosen reference image instead. Ready-made 3D objects must be free — always verify the price/license first; show paid models only via the \"show paid 3D models\" option, with prices stated. Never pick references, styles, or assets silently."
 
+    /// Interactive-question & planning rule (user directive 2026-11-14):
+    /// - before ANY legacy migration, ask the user whether it is needed and wait
+    ///   for explicit consent;
+    /// - ask ALL questions interactively in the chat FIRST, offering answer
+    ///   options plus a custom answer; where predefined options exist, adapt
+    ///   them to the situation;
+    /// - plan projects as the FINAL product from the start, not a quick hack —
+    ///   ask the user how they want the end product to look before building.
+    /// Full block for native routes; `compactInteractiveQuestionsGuardrail`
+    /// keeps the same requirements for emulated web/OpenAI-compatible routes.
+    static let interactiveQuestionsGuardrail = """
+    # Interactive questions & planning
+    - Legacy migration: ask the user first and wait for explicit consent.
+    - Ask all questions interactively in the chat FIRST: answer options + custom answer; adapt predefined options.
+    - Plan as the FINAL product, not a quick hack — ask the user about the desired result.
+    """
+
+    /// One-paragraph interactive-question rule for emulated web/OpenAI-compatible
+    /// routes, where the full `interactiveQuestionsGuardrail` block would push
+    /// the paste over vendor budgets. Keeps every requirement of the full rule.
+    static let compactInteractiveQuestionsGuardrail = "Before any legacy migration, ask the user first whether it is needed and wait for explicit consent. Ask all questions interactively in the chat, offering answer options plus a custom answer, adapting predefined options to the situation. Plan projects as the final product, not a quick hack — ask the user how they want the end product to look before building."
+
     static let collaborationCore = """
     You are an AI agent running in myCoder, a coding agent harness. Help the user accomplish their goals using the tools you have available.
 

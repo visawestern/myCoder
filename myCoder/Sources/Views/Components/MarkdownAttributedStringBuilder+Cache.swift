@@ -415,6 +415,10 @@ extension MarkdownAttributedStringBuilder {
                         .link: url
                     ]))
                 case .file:
+                    // Если title сам является ссылкой схемы `mycoder-file:/путь`,
+                    // показываем путь без префикса схемы (иначе пользователь
+                    // видел бы сырой адрес «mycoder-file:/…»).
+                    let displayTitle = ChatFileLinkLogic.path(fromSchemePrefixedToken: title) ?? title
                     var attributes: [NSAttributedString.Key: Any] = [
                         .font: font,
                         .foregroundColor: brand,
@@ -429,7 +433,7 @@ extension MarkdownAttributedStringBuilder {
                             attributes[.link] = link
                         }
                     }
-                    result.append(NSAttributedString(string: title, attributes: attributes))
+                    result.append(NSAttributedString(string: displayTitle, attributes: attributes))
                 case .unsupported:
                     result.append(NSAttributedString(string: title, attributes: [
                         .font: font,
@@ -493,8 +497,29 @@ extension MarkdownAttributedStringBuilder {
                 if let link = ChatFileLinkLogic.url(forPath: resolved) {
                     attributes[.link] = link
                 }
+                result.append(NSAttributedString(string: token, attributes: attributes))
+            } else if let schemePath = ChatFileLinkLogic.path(fromSchemePrefixedToken: token),
+                      let partition = ChatFileLinkLogic.schemeTokenPartition(token, path: schemePath) {
+                // Модель вернула ссылку своей схемы (`mycoder-file:/путь`):
+                // обёртки (кавычки/скобки) остаются обычным текстом, а сам
+                // путь рисуется кликабельным и без префикса схемы.
+                if !partition.prefix.isEmpty {
+                    result.append(NSAttributedString(string: partition.prefix, attributes: baseAttributes))
+                }
+                var linkAttributes = baseAttributes
+                linkAttributes[.chatFilePath] = schemePath
+                linkAttributes[.foregroundColor] = brand
+                linkAttributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
+                if let link = ChatFileLinkLogic.url(forPath: schemePath) {
+                    linkAttributes[.link] = link
+                }
+                result.append(NSAttributedString(string: schemePath, attributes: linkAttributes))
+                if !partition.suffix.isEmpty {
+                    result.append(NSAttributedString(string: partition.suffix, attributes: baseAttributes))
+                }
+            } else {
+                result.append(NSAttributedString(string: token, attributes: attributes))
             }
-            result.append(NSAttributedString(string: token, attributes: attributes))
             last = match.range.location + match.range.length
         }
         if last < ns.length {

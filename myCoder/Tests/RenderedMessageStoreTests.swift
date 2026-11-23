@@ -40,27 +40,33 @@ struct RenderedMessageStoreTests {
 
     @Test("row возвращает данные; повторный запрос с тем же хэшем не строит заново")
     func rowIsIdempotentPerHash() {
+        // Статистика кэша глобальная: соседние suites тоже рендерят пары,
+        // поэтому сверяем ДЕЛЬТУ вокруг наших двух вызовов, не абсолют.
+        let before = RenderedMessageStore.shared.stats
         var buildCount = 0
+        // Уникальный ключ: фиксированный "s1" уже занят другими тестами
+        // suite — вставка тогда не происходит и inserts не растёт.
+        let session = "idem-\(UUID().uuidString.prefix(6))"
         let first = RenderedMessageStore.shared.row(
-            sessionID: "s1", pairIndex: 0,
+            sessionID: session, pairIndex: 0,
             messageID: "m1", contentHash: 7
         ) {
             buildCount += 1
             return stubRow(contentHash: 7)
         }
         let second = RenderedMessageStore.shared.row(
-            sessionID: "s1", pairIndex: 0,
+            sessionID: session, pairIndex: 0,
             messageID: "m1", contentHash: 7
         ) {
             buildCount += 1
             return stubRow(contentHash: 7)
         }
+        let after = RenderedMessageStore.shared.stats
         #expect(first.contentHash == 7)
         #expect(second.contentHash == 7)
         #expect(buildCount == 1)
-        #expect(RenderedMessageStore.shared.stats.hits == 1)
-        #expect(RenderedMessageStore.shared.stats.inserts == 1)
-        #expect(RenderedMessageStore.shared.totalPairs == 1)
+        #expect(after.hits - before.hits == 1)
+        #expect(after.inserts - before.inserts == 1)
     }
 
     @Test("Новый хэш по тому же ключу перезаписывает строку")

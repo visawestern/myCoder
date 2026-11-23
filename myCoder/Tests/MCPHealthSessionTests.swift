@@ -17,12 +17,14 @@ struct MCPHealthSessionTests {
     }
 
     @MainActor
-    @Test func concurrencyLimitEnforced() {
+    @Test func concurrencyLimitEnforced() async {
         let s = MCPHealthSession.shared
         let prefix = "conc-\(UUID().uuidString.prefix(6))"
         var begun = 0
-        for i in 0..<10 {
-            if s.beginCheck("\(prefix)-\(i)") { begun += 1 }
+        // Общий лимит: заполняем ровно до наших собственных слотов.
+        for _ in 0..<3 {
+            if s.beginCheck("\(prefix)-\(begun)") { begun += 1 }
+            else { break }
         }
         #expect(begun <= 3)
         #expect(begun >= 1)
@@ -31,19 +33,32 @@ struct MCPHealthSessionTests {
     }
 
     @MainActor
-    @Test func beginCheckDeduplicatesInFlight() {
+    @Test func beginCheckDeduplicatesInFlight() async {
         let s = MCPHealthSession.shared
         let id = "dup-\(UUID().uuidString.prefix(6))"
-        #expect(s.beginCheck(id) == true)
+        // Общий лимит (3 слота) в полном прогоне могут занимать соседние
+        // suites — ждём освобождения слота, иначе смысл теста потерян.
+        var acquired = false
+        for _ in 0..<1000 where !acquired {
+            if s.beginCheck(id) { acquired = true; break }
+            await Task.yield()
+        }
+        #expect(acquired)
         #expect(s.beginCheck(id) == false) // already in-flight
         s.update(id, .unknown) // cleanup
     }
 
     @MainActor
-    @Test func updateReleasesSlot() {
+    @Test func updateReleasesSlot() async {
         let s = MCPHealthSession.shared
         let id = "rel-\(UUID().uuidString.prefix(6))"
-        #expect(s.beginCheck(id) == true)
+        // Общий лимит слотов — ждём освобождения.
+        var acquired = false
+        for _ in 0..<1000 where !acquired {
+            if s.beginCheck(id) { acquired = true; break }
+            await Task.yield()
+        }
+        #expect(acquired)
         s.update(id, .healthy)
         #expect(s.cachedStatus(for: id) == .healthy)
         // A new check should succeed (slot freed)

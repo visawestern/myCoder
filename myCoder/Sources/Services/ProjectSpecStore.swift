@@ -6,7 +6,6 @@ import SQLite
 
 // MARK: - Store
 
-private let specSettings = Table("project_spec_settings")
 private let ssProjectID = Expression<String>("project_id")
 private let ssPlannerProviderID = Expression<String?>("planner_provider_id")
 private let ssPlannerModelID = Expression<String?>("planner_model_id")
@@ -21,7 +20,6 @@ private let ssCreatedAt = Expression<Int64>("created_at")
 private let ssUpdatedAt = Expression<Int64>("updated_at")
 private let ssCompletedAt = Expression<Int64?>("completed_at")
 
-private let specChecklist = Table("spec_checklist_items")
 private let ciID = Expression<String>("id")
 private let ciProjectID = Expression<String>("project_id")
 private let ciItemKey = Expression<String>("item_key")
@@ -31,7 +29,6 @@ private let ciDetail = Expression<String?>("detail")
 private let ciSortOrder = Expression<Int64>("sort_order")
 private let ciUpdatedAt = Expression<Int64>("updated_at")
 
-private let specTurns = Table("spec_wizard_turns")
 private let stID = Expression<String>("id")
 private let stProjectID = Expression<String>("project_id")
 private let stRole = Expression<String>("role")
@@ -40,7 +37,6 @@ private let stSuggestedAnswers = Expression<String?>("suggested_answers")
 private let stSequence = Expression<Int64>("sequence")
 private let stCreatedAt = Expression<Int64>("created_at")
 
-private let specRevisions = Table("spec_tz_revisions")
 private let srID = Expression<String>("id")
 private let srProjectID = Expression<String>("project_id")
 private let srVersion = Expression<Int64>("version")
@@ -50,7 +46,6 @@ private let srSource = Expression<String>("source")
 private let srParentRevisionID = Expression<String?>("parent_revision_id")
 private let srCreatedAt = Expression<Int64>("created_at")
 
-private let specRequirements = Table("spec_requirements")
 private let sreqID = Expression<String>("id")
 private let sreqProjectID = Expression<String>("project_id")
 private let sreqRevisionID = Expression<String>("revision_id")
@@ -63,7 +58,6 @@ private let sreqAcceptance = Expression<String?>("acceptance_criteria")
 private let sreqCreatedAt = Expression<Int64>("created_at")
 private let sreqUpdatedAt = Expression<Int64>("updated_at")
 
-private let specNodes = Table("spec_nodes")
 private let snID = Expression<String>("id")
 private let snProjectID = Expression<String>("project_id")
 private let snRevisionID = Expression<String>("revision_id")
@@ -77,7 +71,6 @@ private let snAcceptance = Expression<String?>("acceptance_criteria")
 private let snCreatedAt = Expression<Int64>("created_at")
 private let snUpdatedAt = Expression<Int64>("updated_at")
 
-private let specEdges = Table("spec_edges")
 private let seID = Expression<String>("id")
 private let seProjectID = Expression<String>("project_id")
 private let seFromNodeID = Expression<String>("from_node_id")
@@ -85,7 +78,6 @@ private let seToNodeID = Expression<String>("to_node_id")
 private let seKind = Expression<String>("kind")
 private let seCreatedAt = Expression<Int64>("created_at")
 
-private let specHistory = Table("spec_history")
 private let shID = Expression<String>("id")
 private let shProjectID = Expression<String>("project_id")
 private let shEntityType = Expression<String>("entity_type")
@@ -95,7 +87,6 @@ private let shPayload = Expression<String?>("payload")
 private let shActor = Expression<String>("actor")
 private let shCreatedAt = Expression<Int64>("created_at")
 
-private let specNodeSessions = Table("spec_node_sessions")
 private let snsID = Expression<String>("id")
 private let snsProjectID = Expression<String>("project_id")
 private let snsNodeID = Expression<String>("node_id")
@@ -107,12 +98,27 @@ private let snsUpdatedAt = Expression<Int64>("updated_at")
 /// CRUD boundary for the spec wizard tables. The store never updates a TZ
 /// revision or deletes history: those are append-only by contract. The only
 /// mutable rows are node status, checklist snapshots and session links.
+/// All tables live in the project's namespace inside the single global
+/// database (директива 2026-11-14).
 final class ProjectSpecStore {
     private let db: Connection
+    /// Префикс пространства имён проекта (`ProjectTableNamespace.tablePrefix`).
+    private let prefix: String
 
-    init(db: Connection) {
+    init(db: Connection, prefix: String) {
         self.db = db
+        self.prefix = prefix
     }
+
+    private var specSettings: Table { Table("\(prefix)_project_spec_settings") }
+    private var specChecklist: Table { Table("\(prefix)_spec_checklist_items") }
+    private var specTurns: Table { Table("\(prefix)_spec_wizard_turns") }
+    private var specRevisions: Table { Table("\(prefix)_spec_tz_revisions") }
+    private var specRequirements: Table { Table("\(prefix)_spec_requirements") }
+    private var specNodes: Table { Table("\(prefix)_spec_nodes") }
+    private var specEdges: Table { Table("\(prefix)_spec_edges") }
+    private var specHistory: Table { Table("\(prefix)_spec_history") }
+    private var specNodeSessions: Table { Table("\(prefix)_spec_node_sessions") }
 
     // MARK: Settings
 

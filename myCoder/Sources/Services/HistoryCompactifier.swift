@@ -38,6 +38,58 @@ enum HistoryCompactifier {
         return lines.joined(separator: "\n")
     }
 
+    /// Дословные последние обмены «вопрос → ответ» для принудительного
+    /// сохранения в контексте (директива 2026-11-14): модель не должна
+    /// забывать, о чём спрашивал пользователь и что было решено.
+    ///
+    /// Выбираются последние вопросительные user-ходы вместе с ответом
+    /// ассистента; если вопросительных меньше `count`, хвост дополняется
+    /// последними обменами без '?'.
+    ///
+    /// Вход: ходы чата, желаемое число пар, лимит символов на сообщение.
+    /// Выход: текст блоков «Вопрос: … / Ответ: …».
+    /// Зависимости: `ChatHistoryBuilder.Turn`.
+    static func recentExchanges(
+        _ turns: [ChatHistoryBuilder.Turn],
+        count: Int = 2,
+        maxChars: Int = 600
+    ) -> String {
+        let cleaned = turns.filter { $0.role == "user" || $0.role == "assistant" }
+        guard !cleaned.isEmpty else { return "" }
+
+        func trimmed(_ text: String) -> String {
+            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.count > maxChars ? String(t.prefix(maxChars)) + "…" : t
+        }
+
+        var pairs: [(q: String, a: String)] = []
+        for i in stride(from: cleaned.count - 1, through: 0, by: -1) {
+            guard cleaned[i].role == "user",
+                  cleaned[i].content.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"),
+                  i + 1 < cleaned.count, cleaned[i + 1].role == "assistant" else { continue }
+            pairs.append((trimmed(cleaned[i].content), trimmed(cleaned[i + 1].content)))
+            if pairs.count >= count { break }
+        }
+        var cursor = cleaned.count - 1
+        while pairs.count < count && cursor > 0 {
+            if cleaned[cursor].role == "assistant", cursor - 1 >= 0,
+               cleaned[cursor - 1].role == "user" {
+                let q = trimmed(cleaned[cursor - 1].content)
+                let a = trimmed(cleaned[cursor].content)
+                if !pairs.contains(where: { $0.q == q }) {
+                    pairs.append((q, a))
+                }
+                cursor -= 2
+            } else {
+                cursor -= 1
+            }
+        }
+        guard !pairs.isEmpty else { return "" }
+        return pairs.reversed()
+            .map { "Вопрос: «\($0.q)»\nОтвет: \($0.a)" }
+            .joined(separator: "\n\n")
+    }
+
     /// A single thesis line: `[статус][ключевость] текст`.
     /// Status is always present; keyness is tagged only when the thesis is key.
     struct Thesis {

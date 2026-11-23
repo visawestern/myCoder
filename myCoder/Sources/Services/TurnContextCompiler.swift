@@ -522,63 +522,18 @@ enum TurnContextCompiler {
         }
     }
 
-    // MARK: - Chat history
-
-    /// Compact transcript of the prior chat turns. The chat itself is context
-    /// (user directive 2026-10-30): later prompts use the studied data AND
-    /// the history; project-less chats use the history as their only context.
-    static func historySection(_ turns: [ChatHistoryBuilder.Turn],
-                               maxTurns: Int = 40,
-                               maxCharsPerTurn: Int = 800) -> ContextSection {
-        let cleaned = turns.filter { $0.role == "user" || $0.role == "assistant" }
-        let recent = cleaned.count > maxTurns ? Array(cleaned.suffix(maxTurns)) : cleaned
-        // User directive 2026-11-08: history enters the pack as a compact
-        // thesis chain (done / not-done per the chat's version), not as a raw
-        // dump of full messages. Each extracted thesis is short, so we keep
-        // many more turns than the old raw 12.
-        let body = HistoryCompactifier.compact(recent)
-        return ContextSection(title: "История чата", body: body)
-    }
-
-    /// Context pack built ONLY from the chat history — for chats without a
-    /// project, where previous messages are the only context that exists.
-    /// Like `compile`, the user's current message is always included first
-    /// (the request is never shortened or hidden).
-    static func compileChatHistory(message: String,
-                                   turns: [ChatHistoryBuilder.Turn],
-                                   budgetTokens: Int = defaultBudgetTokens,
-                                   maxTurns: Int = 40,
-                                   systemPrompt: String? = nil) -> CompiledContextPack? {
-        let request = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        let history = historySection(turns, maxTurns: maxTurns)
-        guard !request.isEmpty || !history.body.isEmpty else { return nil }
-        var sections = [ContextSection(title: "Запрос", body: request)]
-        if !history.body.isEmpty {
-            sections.append(history)
-        }
-        let text = render(sections: sections, unknowns: [], dropped: [])
-        return CompiledContextPack(
-            sections: sections,
-            citations: [],
-            unknowns: [],
-            manifest: ContextManifest(included: [], dropped: [], considered: 0),
-            estimatedTokens: (text.utf8.count + bytesPerToken - 1) / bytesPerToken,
-            text: text,
-            memoryIDs: [],
-            ledgerSummary: nil,
-            planStatus: nil,
-            systemPrompt: systemPrompt
-        )
-    }
-
     // MARK: - Render
 
-    private static func render(sections: [ContextSection],
-                               unknowns: [String],
-                               dropped: [DroppedSource],
-                               detailedDrop: Bool = true) -> String {
+    static func render(sections: [ContextSection],
+                       unknowns: [String],
+                       dropped: [DroppedSource],
+                       detailedDrop: Bool = true) -> String {
         var parts: [String] = []
-        for section in sections where section.title != "Запрос" {
+        var historyBody: String?
+        // Все секции, кроме «История чата» и «Запрос», идут в исходном
+        // порядке; история переносится ближе к концу — сразу перед
+        // «Запрос» (директива 2026-11-14).
+        for section in sections where section.title != "Запрос" && section.title != "История чата" {
             parts.append("## \(section.title)\n\(section.body)")
         }
         if !unknowns.isEmpty {
@@ -591,6 +546,13 @@ enum TurnContextCompiler {
             } else {
                 parts.append("## Не вошло\n- \(dropped.count) источников (полный список в манифесте)")
             }
+        }
+        if let history = sections.first(where: { $0.title == "История чата" }),
+           !history.body.isEmpty {
+            historyBody = history.body
+        }
+        if let historyBody {
+            parts.append("## История чата\n\(historyBody)")
         }
         for section in sections where section.title == "Запрос" {
             parts.append("## \(section.title)\n\(section.body)")

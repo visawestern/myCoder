@@ -382,7 +382,11 @@ struct HarnessPromptQualityTests {
         let native = TurnDelivery.systemInstruction(
             route: .mimoServe, userRules: "", projectRoot: "/project",
             isProject: false, agentMode: .build)
-        #expect(native.utf8.count <= 12_000,
+        // Пункт 13 (директива владельца 2026-11-14) добавил обязательный
+        // блок интерактивных вопросов/согласия на миграцию/планирования
+        // (~300 символов), поэтому лимит скорректирован с 12 000 до
+        // 12 300; тест по-прежнему защищает от раздувания.
+        #expect(native.utf8.count <= 12_300,
                 "нативный базовый системный промпт слишком большой: \(native.utf8.count)")
     }
 
@@ -448,5 +452,62 @@ struct HarnessPromptQualityTests {
             #expect(lower.contains("must be free"), "web-маршрут \(route): готовые 3D-объекты бесплатны")
             #expect(lower.contains("show paid 3d models"), "web-маршрут \(route): опция платных моделей")
         }
+    }
+
+    // MARK: - Пункт 13: интерактивные вопросы, согласие на legacy-миграцию,
+    // планирование как конечный продукт (директива 2026-11-14)
+
+    @Test("Native-промпт требует согласия на legacy-миграцию и интерактивные вопросы")
+    func nativeSystemCarriesInteractiveQuestionsAndConsentRules() {
+        let native = TurnDelivery.systemInstruction(
+            route: .mimoServe, userRules: "", projectRoot: "/project",
+            isProject: true, agentMode: .build)
+        let lower = native.lowercased()
+        // Согласие на legacy-миграцию.
+        #expect(lower.contains("legacy migration"), "native должен упоминать legacy-миграцию")
+        #expect(lower.contains("ask") && lower.contains("consent"),
+                "native должен требовать спросить и получить согласие перед миграцией")
+        #expect(lower.contains("wait for explicit consent"),
+                "native должен ждать явного согласия")
+        // Интерактивные вопросы в чате.
+        #expect(lower.contains("interactively"), "вопросы — интерактивно")
+        #expect(lower.contains("in the chat"), "вопросы — в чате")
+        #expect(lower.contains("answer options"), "варианты ответов")
+        #expect(lower.contains("custom answer"), "возможность своего ответа")
+        #expect(lower.contains("predefined options"), "заложенные варианты")
+        // Планирование как конечный продукт.
+        #expect(lower.contains("final product"), "планирование — как конечный продукт")
+        #expect(lower.contains("quick hack"), "не поделка на коленке")
+        #expect(lower.contains("ask the user about the desired result"),
+                "спросить юзера о желаемом результате")
+    }
+
+    @Test("Web/OpenAI-маршруты несут компактную версию правил п.13")
+    func webRoutesCarryCompactInteractiveQuestionsRule() {
+        for route in [
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
+            SendRoute.web(configID: "cfg")
+        ] {
+            let prompt = TurnDelivery.systemInstruction(
+                route: route, userRules: "", projectRoot: "/project",
+                isProject: true, agentMode: .build)
+            let lower = prompt.lowercased()
+            #expect(lower.contains("legacy migration"), "web-маршрут \(route): legacy-миграция")
+            #expect(lower.contains("ask the user"), "web-маршрут \(route): спросить пользователя")
+            #expect(lower.contains("interactively"), "web-маршрут \(route): вопросы интерактивно")
+            #expect(lower.contains("options"), "web-маршрут \(route): варианты ответов")
+            #expect(lower.contains("custom answer"), "web-маршрут \(route): свой ответ")
+            #expect(lower.contains("final product"), "web-маршрут \(route): конечный продукт")
+            #expect(lower.contains("quick hack"), "web-маршрут \(route): не поделка")
+        }
+    }
+
+    @Test("Правила п.13 встречаются в native ровно один раз (без дублей)")
+    func interactiveQuestionsRuleIsNotDuplicatedInNative() {
+        let native = TurnDelivery.systemInstruction(
+            route: .mimoServe, userRules: "", projectRoot: "/project",
+            isProject: true, agentMode: .build)
+        let count = native.lowercased().components(separatedBy: "legacy migration").count - 1
+        #expect(count == 1, "правило задублировано: \(count) вхождений")
     }
 }
