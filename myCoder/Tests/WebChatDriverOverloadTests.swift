@@ -16,6 +16,12 @@ import Testing
 @Suite("WebChatDriver — overload-модалка и аварийный Fast", .serialized)
 struct WebChatDriverOverloadTests {
 
+    /// Изолированный домен: `switchToFastModel` пишет конфиг, а соседние
+    /// suite'ы в полном прогоне перезаписывают `UserDefaults.standard`
+    /// (2-секундный кэш `WebProviderStore` отдавал чужие данные).
+    private let storeDefaults = UserDefaults(
+        suiteName: "webchat-overload-\(UUID().uuidString)")!
+
     /// Фейковый мост: ответы JS определяются содержимым скрипта.
     private final class OverloadBridge: BrowserAutomationBridge {
         /// Ответы dismiss-петли по индексу (действие → "none"/конец).
@@ -98,20 +104,21 @@ struct WebChatDriverOverloadTests {
                 toolCallDelayMs: 0, maxToolIterations: 1, acknowledgedToS: true,
                 discoveredModels: models.map { WebProviderModel(name: $0) }),
             projectRoot: "/tmp",
-            accessLevel: .askBeforeChanges)
+            accessLevel: .askBeforeChanges,
+            providerStoreDefaults: storeDefaults)
     }
 
-    /// Сохранённый тестовый конфиг (по фиксированному id).
+    /// Сохранённый тестовый конфиг (по фиксированному id) из изолированного
+    /// домена — без 2-секундного кэша стандартного домена.
     private func storedConfig() -> WebProviderConfig? {
-        WebProviderStore.load().first(where: { $0.id == "overload-test-provider" })
+        WebProviderStore.load(defaults: storeDefaults)
+            .first(where: { $0.id == "overload-test-provider" })
     }
 
-    /// Чистит стандартные defaults и инвалидирует 2-секундный in-memory кэш
-    /// `WebProviderStore` (save([]) сбрасывает cache — иначе load() отдаёт
-    /// старые данные из соседнего теста, проверено живьём 2026-11-18).
+    /// Чистит изолированный домен.
     private func cleanStore() {
-        WebProviderStore.save([])
-        UserDefaults.standard.removeObject(forKey: WebProviderStore.storageKey)
+        WebProviderStore.save([], defaults: storeDefaults)
+        storeDefaults.removeObject(forKey: WebProviderStore.storageKey)
     }
 
     // MARK: - dismissOverloadModal

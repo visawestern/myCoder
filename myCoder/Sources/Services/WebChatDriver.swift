@@ -35,6 +35,10 @@ struct WebChatDriver {
     /// Injectable so unit tests stay instant.
     var approvalWaitSeconds: Int = WebChatDriver.defaultApprovalWaitSeconds
     var preparedSystemPrompt: String? = nil
+    /// UserDefaults domain used to persist the provider config after an
+    /// emergency model switch. Production keeps `.standard`; tests inject an
+    /// isolated suite so parallel suites cannot overwrite each other's config.
+    var providerStoreDefaults: UserDefaults? = nil
     /// Production default: five minutes for the user to answer.
     static let defaultApprovalWaitSeconds = 300
     /// Wait between retries after a TRANSIENT Kimi overload notice.

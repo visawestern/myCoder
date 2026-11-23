@@ -237,8 +237,12 @@ extension WebChatDriver {
         if config.allModels.contains(canonical) {
             var updated = config
             updated.selectedModel = canonical
+            // Изолированный домен в тестах: соседние suite'ы не перезаписывают
+            // наш конфиг через общий UserDefaults.standard (2с кэш).
+            let defaults = providerStoreDefaults ?? .standard
             WebProviderStore.save(
-                WebProviderStore.upsert(updated, in: WebProviderStore.load())
+                WebProviderStore.upsert(updated, in: WebProviderStore.load(defaults: defaults)),
+                defaults: defaults
             )
         }
         return true
