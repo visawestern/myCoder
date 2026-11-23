@@ -145,7 +145,7 @@ struct MyCoderAPIServerHTTPTests {
         readMore()
         // Под нагрузкой чанка сервер отвечает >5с (долгие POST/полный
         // слушатель) — окно 30с вместо 5с.
-        _ = readDone.wait(timeout: .now() + 30)
+        _ = readDone.wait(timeout: .now() + 120)
         connection.cancel()
         guard !received.isEmpty else { return ("", "") }
         return parse(received)

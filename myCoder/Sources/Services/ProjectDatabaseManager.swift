@@ -356,9 +356,19 @@ final class ProjectDatabaseManager {
     /// if none exists yet. Safe to call repeatedly with equivalent paths
     /// (trailing slashes, `..` components, etc.) — the pool key is always
     /// the standardized absolute path.
+    /// Home used by the no-argument `manager(forProjectPath:)`. Production is
+    /// always the real home; under the test runner it is an isolated directory
+    /// so a legacy caller that forgot to inject a home cannot open (and block
+    /// on) the user's multi-GB database (same seam as `AppActionRouter.homeDirectory`).
+    static var defaultHomeDirectory: URL {
+        if TestRunDetector.isRunningTests {
+            return URL(fileURLWithPath: "/tmp/mycoder-tests/default-home", isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+    }
+
     static func manager(forProjectPath path: String) throws -> ProjectDatabaseManager {
-        try manager(forProjectPath: path,
-                    homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
+        try manager(forProjectPath: path, homeDirectory: defaultHomeDirectory)
     }
 
     /// `manager(forProjectPath:)` with an injectable home directory (used by
