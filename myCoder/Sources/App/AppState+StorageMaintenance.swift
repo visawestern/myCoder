@@ -3,7 +3,9 @@ import AppKit
 import UniformTypeIdentifiers
 
 extension AppState {
-    func loadStorageStats() -> StorageStats {
+    /// - Parameter homeDirectory: DI-шов для тестов (изолированная БД). Прод
+    ///   использует дефолтный реальный home — поведение не меняется.
+    func loadStorageStats(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> StorageStats {
         let globalCounts = (try? DatabaseManager.shared.sessionCountsByProject()) ?? []
         let globalSnapshot = ProjectStorageStatsLogic.Snapshot(
             databaseSize: DatabaseManager.shared.databaseFileSize(),
@@ -13,7 +15,7 @@ extension AppState {
             projectID: ProjectStorageStatsLogic.globalIdentifier
         )
         let projectSnapshots = projectPathsForMaintenance.compactMap { path -> ProjectStorageStatsLogic.Snapshot? in
-            guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path),
+            guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory),
                   let sessions = try? projectDB.getAllSessions(includeArchived: true) else {
                 return nil
             }
@@ -60,13 +62,14 @@ extension AppState {
     /// Archive sessions older than N days in the legacy store and every loaded
     /// project database. The legacy pass preserves history created before the
     /// per-project storage migration; project DBs are the canonical path now.
-    func archiveOldSessions(days: Int) {
+    func archiveOldSessions(days: Int,
+                            homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
         try? StorageAuditLog.append(action: "sessions.archive_old",
                                     detail: "days=\(days)",
-                                    homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
+                                    homeDirectory: homeDirectory)
         _ = try? DatabaseManager.shared.archiveSessionsOlderThan(days: days)
         for path in projectPathsForMaintenance {
-            guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path) else { continue }
+            guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory) else { continue }
             _ = try? projectDB.archiveSessionsOlderThan(days: days)
         }
         refreshProjectSessionUI()
@@ -74,13 +77,13 @@ extension AppState {
 
     /// Permanently delete archived sessions from the legacy store and every
     /// loaded project database.
-    func deleteArchivedSessions() -> Int {
+    func deleteArchivedSessions(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> Int {
         try? StorageAuditLog.append(action: "sessions.delete_archived",
                                     detail: "all",
-                                    homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
+                                    homeDirectory: homeDirectory)
         var count = (try? DatabaseManager.shared.deleteArchivedSessions()) ?? 0
         for path in projectPathsForMaintenance {
-            guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path) else { continue }
+            guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory) else { continue }
             let deleted = (try? projectDB.deleteArchivedSessions()) ?? 0
             count += deleted
             if deleted > 0 { _ = try? projectDB.vacuum() }
