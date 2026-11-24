@@ -45,4 +45,27 @@ struct ChatTitleLogicTests {
     @Test func russianTextKeptAsIs() {
         #expect(ChatTitleLogic.title(for: "расскажи про образы макос") == "расскажи про образы макос")
     }
+
+    // MARK: - Edge branches (coverage 2026-11-24)
+
+    @Test func punctuationOnlyTokenDropped() {
+        // first token состоит только из пунктуации → удаляется, берётся следующий.
+        #expect(ChatTitleLogic.tokenize("#? real words") == ["real", "words"])
+        #expect(ChatTitleLogic.title(for: "@#$ fix login") == "fix login")
+        #expect(ChatTitleLogic.tokenize("###") == [])
+    }
+
+    @Test func duplicateSuffixStaysWithinBudget() {
+        let long = String(repeating: "word ", count: 30).trimmingCharacters(in: .whitespaces)
+        let base = ChatTitleLogic.title(for: long)
+        let second = ChatTitleLogic.title(for: long, existingTitles: [base])
+        #expect(second.hasSuffix(" 2"))
+        #expect(second.count <= ChatTitleLogic.maxLength + 4)
+        #expect(second.hasPrefix(String(base.prefix(ChatTitleLogic.maxLength))))
+    }
+
+    @Test func manyWordsCapped() {
+        let many = (0..<40).map { "w\($0)" }.joined(separator: " ")
+        #expect(ChatTitleLogic.title(for: many) == (0..<8).map { "w\($0)" }.joined(separator: " "))
+    }
 }

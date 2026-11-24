@@ -78,4 +78,32 @@ struct AssistantTurnPartsLogicTests {
         let parts = MessageRowPartsLogic.displayParts(parts: [.reasoning("думаю")], content: "")
         #expect(kinds(parts) == ["reasoning"])
     }
+
+    // MARK: - Edge branches (coverage 2026-11-24)
+
+    @Test("streaming: пустое reasoning не добавляет block, непустое — добавляет")
+    func streamingReasoningEdges() {
+        let noReasoning = AssistantTurnPartsLogic.directStreamingParts(
+            timeline: [.toolCall(name: "read_file", args: "{}", result: "ok", callID: "c1")],
+            reasoning: "", answer: "готово")
+        #expect(kinds(noReasoning) == ["tool:read_file", "text"])
+
+        let withReasoning = AssistantTurnPartsLogic.directStreamingParts(
+            timeline: [], reasoning: "думаю", answer: "готово")
+        #expect(kinds(withReasoning) == ["reasoning", "text"])
+    }
+
+    @Test("ответ, состоящий только из tool-протокола, не добавляет text-часть")
+    func toolOnlyAnswerAddsNothing() {
+        let parts = AssistantTurnPartsLogic.directTimelineParts(
+            timeline: [.reasoning("думаю")],
+            answer: "```tool\n{\"name\":\"read_file\",\"args\":{}}\n```")
+        #expect(kinds(parts) == ["reasoning"])
+    }
+
+    @Test("пустое reasoning в directParts не создаёт block")
+    func emptyReasoningInDirectParts() {
+        let parts = AssistantTurnPartsLogic.directParts(reasoning: "", toolParts: [], answer: "готово")
+        #expect(kinds(parts) == ["text"])
+    }
 }
