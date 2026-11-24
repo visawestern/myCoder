@@ -528,8 +528,12 @@ struct BrowserProcessRuntimeTests {
     @Test("watchdog: три молчащие пробы → перезапуск вторым запуском")
     func watchdogSilentProbes() async throws {
         let sandbox = try makeSandbox()
+        // «Живой, но молчащий» процесс должен пережить 3 пробы + 2с паузу
+        // + перезапуск. Под нагрузкой полного прогона 30с истекало раньше
+        // (тест занимал ~34с) → sleep умирал сам → .exitedEarly вместо
+        // ожидаемого рестарта. Аналогичный фикс уже в removeOnlyCompletedTasks.
         let script = counterScript(sandbox,
-                                   first: "exec /bin/sleep 30",
+                                   first: "exec /bin/sleep 120",
                                    later: serverCommand(port: sandbox.port,
                                                        root: sandbox.root))
         try writeEngineScript(script, to: sandbox)
