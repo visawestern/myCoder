@@ -143,10 +143,18 @@ class FileSnapshotManager {
 /// Система Undo/Redo для операций с файлами
 class UndoRedoManager {
     static let shared = UndoRedoManager()
-    
-    private let db = DatabaseManager.shared
-    private let snapshotManager = FileSnapshotManager.shared
-    
+
+    private let db: DatabaseManager
+    private let snapshotManager: FileSnapshotManager
+
+    /// Инъецируемый инициализатор: прод использует синглтоны (дефолты),
+    /// тесты — in-memory БД и scratch-каталог снимков (без ~/.mycoder).
+    init(db: DatabaseManager = .shared,
+         snapshotManager: FileSnapshotManager = .shared) {
+        self.db = db
+        self.snapshotManager = snapshotManager
+    }
+
     /// Экранировать строку для безопасной интерполяции в SQL
     private func sqlEscape(_ value: String) -> String {
         value.replacingOccurrences(of: "'", with: "''")
