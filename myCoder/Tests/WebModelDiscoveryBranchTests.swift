@@ -179,6 +179,31 @@ struct WebModelDiscoveryBranchTests {
         #expect(models == nil)
     }
 
+    // MARK: - login wall / omission
+
+    @Test("isLoginWall: маркеры входа и обычный текст")
+    func isLoginWallBranches() async {
+        for marker in ["Войдите в систему", "Sign up free", "Continue with Google"] {
+            let bridge = ConfigurableBridge()
+            bridge.pageTextValue = marker
+            #expect(await WebModelDiscovery.isLoginWall(using: bridge), "маркер \(marker)")
+        }
+        let clean = ConfigurableBridge()
+        clean.pageTextValue = "Обычный чат без ограничений"
+        #expect(!(await WebModelDiscovery.isLoginWall(using: clean)))
+    }
+
+    @Test("menuItemIsUpgradeGated: исключение чтения → false")
+    func upgradeGateReadThrows() async {
+        let bridge = ConfigurableBridge()
+        bridge.readTextThrows = true
+        let gated = await WebModelDiscovery.menuItemIsUpgradeGated(
+            using: bridge,
+            modelItemSelector: "div.model-item",
+            label: "K3")
+        #expect(!gated)
+    }
+
     // MARK: - upgrade gate
 
     @Test("menuItemIsUpgradeGated: тарифный маркер в полном тексте")
