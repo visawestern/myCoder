@@ -186,6 +186,12 @@ struct URLSessionProviderProbe: ProviderProbe {
         self.session = URLSession(configuration: config)
     }
 
+    /// DI-шов: инъецированная `URLSession` (в тестах — с URLProtocol-фейком).
+    /// Дефолтный `init(timeout:)` и прод-поведение не меняются.
+    init(session: URLSession) {
+        self.session = session
+    }
+
     func get(url: String, headers: [String: String]) async -> (Int, Data)? {
         guard let url = URL(string: url) else { return nil }
         var request = URLRequest(url: url)
