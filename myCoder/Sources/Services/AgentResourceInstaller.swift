@@ -28,6 +28,10 @@ protocol MCPTokenFetching {
 }
 
 struct LiveMCPTokenFetcher: MCPTokenFetching {
+    /// DI-шов для тестов: инъецированная `URLSession` (с URLProtocol-фейком).
+    /// Прод-поведение не меняется — дефолт `.shared`.
+    var session: URLSession = .shared
+
     func fetchToken(using spec: CatalogMCPTokenSpec) async throws -> String? {
         guard let url = URL(string: spec.url) else {
             throw AgentResourceInstallError.tokenFetchFailed("Invalid token URL.")
@@ -41,7 +45,7 @@ struct LiveMCPTokenFetcher: MCPTokenFetching {
 
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await Self.send(request)
+            (data, response) = try await Self.send(request, session: session)
         } catch {
             throw AgentResourceInstallError.tokenFetchFailed(error.localizedDescription)
         }
@@ -50,7 +54,9 @@ struct LiveMCPTokenFetcher: MCPTokenFetching {
             throw AgentResourceInstallError.tokenFetchFailed("HTTP \(status)")
         }
 
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        // `try?` — битый ответ сервера должен стать честным tokenFetchFailed,
+        // а не сырым NSError JSONSerialization, который ломает контракт ошибки.
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             throw AgentResourceInstallError.tokenFetchFailed("Invalid token response.")
         }
 
@@ -64,12 +70,12 @@ struct LiveMCPTokenFetcher: MCPTokenFetching {
 
     /// Cross-platform URLSession data fetch. Uses the async `data(for:)` API on
     /// Apple platforms and a continuation bridge elsewhere (Linux FoundationNetworking).
-    private static func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+    private static func send(_ request: URLRequest, session: URLSession = .shared) async throws -> (Data, URLResponse) {
         #if os(macOS) || os(iOS) || os(tvOS) || os(watchOS)
-        return try await URLSession.shared.data(for: request)
+        return try await session.data(for: request)
         #else
         return try await withCheckedThrowingContinuation { continuation in
-            URLSession.shared.dataTask(with: request) { data, response, error in
+            session.dataTask(with: request) { data, response, error in
                 if let error = error {
                     continuation.resume(throwing: error)
                 } else if let data = data, let response = response {
