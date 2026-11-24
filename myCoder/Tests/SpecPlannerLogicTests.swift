@@ -158,4 +158,27 @@ struct SpecPlannerLogicTests {
         #expect(SpecRevisionLogic.isValid(content: "  ") == false)
         #expect(SpecRevisionLogic.isValid(content: "# Spec") == true)
     }
+
+    // MARK: - SpecPlannerJSON edge branches (coverage 2026-11-24)
+
+    @Test("ошибки парсера — понятные описания")
+    func parseErrorDescriptions() {
+        #expect(SpecPlannerParseError.missingJSONObject.errorDescription?.contains("JSON object") == true)
+        #expect(SpecPlannerParseError.invalidJSON("bad").errorDescription?.contains("bad") == true)
+    }
+
+    @Test("objectData: без фигурных скобок — missingJSONObject")
+    func objectDataMissingBraces() {
+        #expect(throws: SpecPlannerParseError.missingJSONObject) {
+            try SpecPlannerJSON.objectData(from: "no json here")
+        }
+        let data = try? SpecPlannerJSON.objectData(from: "prose {\"a\":1} trailing")
+        #expect(data != nil)
+    }
+
+    @Test("normalizedList: тримминг, дедуп, пустые отбрасываются")
+    func normalizedListEdges() {
+        #expect(SpecPlannerJSON.normalizedList([" a ", "a", "", "  ", "b"]) == ["a", "b"])
+        #expect(SpecPlannerJSON.trimmed("  x \n") == "x")
+    }
 }
