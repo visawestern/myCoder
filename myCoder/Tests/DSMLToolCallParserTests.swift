@@ -109,4 +109,32 @@ struct DSMLToolCallParserTests {
         #expect(DSMLToolCallParser.parseCalls(from: "").isEmpty)
         #expect(DSMLToolCallParser.parseCalls(from: "просто ответ без инструментов").isEmpty)
     }
+
+    // MARK: - Edge branches (coverage 2026-11-24)
+
+    @Test("числовые HTML-entities: десятичные и шестнадцатеричные")
+    func numericHTMLEntities() {
+        #expect(DSMLToolCallParser.decodeHTMLEntities("a&#65;b") == "aAb")
+        #expect(DSMLToolCallParser.decodeHTMLEntities("x&#x42;y") == "xBy")
+        #expect(DSMLToolCallParser.decodeHTMLEntities("&lt;&gt;&quot;&#39;&amp;") == "<>\"'&")
+        // невалидный scalar не ломает разбор
+        #expect(DSMLToolCallParser.decodeHTMLEntities("q&#xFFFFFF;z") == "q&#xFFFFFF;z")
+    }
+
+    @Test("parameter без name и invoke без name — пропускаются")
+    func missingNamesSkipped() {
+        let text = """
+        <｜DSML｜ invoke name="read_file">
+        <｜DSML｜ parameter string="true">orphan</｜DSML｜ parameter>
+        <｜DSML｜ parameter name="path" string="true">ok.txt</｜DSML｜ parameter>
+        </｜DSML｜ invoke>
+        <｜DSML｜ invoke>
+        <｜DSML｜ parameter name="x">y</｜DSML｜ parameter>
+        </｜DSML｜ invoke>
+        """
+        let calls = DSMLToolCallParser.parseCalls(from: text)
+        #expect(calls.count == 1)
+        #expect(calls.first?.name == "read_file")
+        #expect(Set((calls.first?.arguments ?? [:]).keys) == ["path"])
+    }
 }
