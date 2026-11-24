@@ -44,9 +44,13 @@ struct LiveSpecCompletionProvider: SpecCompletionProviding {
     /// default once the interview grows. The planner is a background call,
     /// so a longer window is safe and avoids losing a turn to a timeout.
     let timeout: TimeInterval
+    /// DI-шов для тестов: подстановка транспорта вместо реального URLSession.
+    /// Дефолт nil сохраняет прод-поведение (реальный сетевой транспорт).
+    let transport: (any DirectChatTransport)?
 
-    init(timeout: TimeInterval = 600) {
+    init(timeout: TimeInterval = 600, transport: (any DirectChatTransport)? = nil) {
         self.timeout = timeout
+        self.transport = transport
     }
 
     func complete(_ request: SpecCompletionRequest) async throws -> String {
@@ -57,7 +61,7 @@ struct LiveSpecCompletionProvider: SpecCompletionProviding {
                 apiKey: apiKey,
                 model: model,
                 messages: request.messages,
-                transport: URLSessionDirectChatTransport(timeout: timeout)
+                transport: transport ?? URLSessionDirectChatTransport(timeout: timeout)
             )
             return result.content
 
@@ -71,7 +75,7 @@ struct LiveSpecCompletionProvider: SpecCompletionProviding {
                 modelID: model,
                 text: text,
                 providerID: providerID,
-                transport: URLSessionDirectChatTransport(timeout: timeout)
+                transport: transport ?? URLSessionDirectChatTransport(timeout: timeout)
             )
             return result.content
 
