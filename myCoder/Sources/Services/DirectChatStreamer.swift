@@ -205,6 +205,7 @@ enum DirectChatStreamer {
         quotaProviders: [CustomProvider] = CustomProviderCatalogStore.load(),
         onQuotaWait: ((String) -> Void)? = nil,
         maxWaitSeconds: Int = 60,
+        session: URLSession? = nil,
         onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
     ) async throws -> DirectChatResult {
         let url = baseURL.hasSuffix("/") ? "\(baseURL)chat/completions" : "\(baseURL)/chat/completions"
@@ -249,12 +250,17 @@ enum DirectChatStreamer {
             StreamDiagnostics.log("[REQ] \(url) body=\(String(data: request.httpBody ?? Data(), encoding: .utf8) ?? "")")
         }
 
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = timeout
-        config.timeoutIntervalForResource = timeout
-        let session = URLSession(configuration: config)
+        let activeSession: URLSession
+        if let session {
+            activeSession = session
+        } else {
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = timeout
+            config.timeoutIntervalForResource = timeout
+            activeSession = URLSession(configuration: config)
+        }
 
-        let (bytes, response) = try await session.bytes(for: request)
+        let (bytes, response) = try await activeSession.bytes(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw DirectChatError.transport("No response from \(url)")
         }
