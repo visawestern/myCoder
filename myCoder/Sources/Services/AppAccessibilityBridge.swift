@@ -20,12 +20,17 @@ enum AppAccessibilityBridge {
         NSRunningApplication.current.activate(options: [.activateAllWindows])
     }
 
+    /// DI-швы для тестов обхода дерева без системного Accessibility-разрешения.
+    /// Дефолт — реальные вызовы, прод-поведение не меняется.
+    static var isTrusted: @Sendable () -> Bool = { AXIsProcessTrusted() }
+    static var keyWindowProvider: @Sendable () -> AXUIElement? = { keyWindow() }
+
     static func tree(maxDepth: Int, limit: Int) -> [String: Any] {
         activate()
-        guard AXIsProcessTrusted() else {
+        guard isTrusted() else {
             return AppAccessibilityBridgeData.treeUntrustedPayload()
         }
-        guard let window = keyWindow() else {
+        guard let window = keyWindowProvider() else {
             return AppAccessibilityBridgeData.treeNoWindowPayload()
         }
         var entries: [Entry] = []
@@ -39,10 +44,10 @@ enum AppAccessibilityBridge {
 
     static func click(params: [String: Any]) throws -> [String: Any] {
         activate()
-        guard AXIsProcessTrusted() else {
+        guard isTrusted() else {
             throw AppActionError.failed("Accessibility permission is not granted to myCoder")
         }
-        guard let window = keyWindow() else {
+        guard let window = keyWindowProvider() else {
             throw AppActionError.failed("No key window")
         }
         var entries: [Entry] = []
