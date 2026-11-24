@@ -109,13 +109,13 @@ enum GitHubCLIService {
         ghPath: String,
         repoName: String,
         isPublic: Bool,
-        workspacePath: String
+        workspacePath: String,
+        runner: CommandRunner? = nil
     ) async throws -> String {
-        let result = await run(
-            executable: ghPath,
-            arguments: GitPublishFlowLogic.createRepoArguments(repoName: repoName, isPublic: isPublic),
-            currentDirectory: workspacePath,
-            timeout: 300
+        let result = await (runner ?? run)(
+            ghPath,
+            GitPublishFlowLogic.createRepoArguments(repoName: repoName, isPublic: isPublic),
+            workspacePath, nil, 300
         )
         guard result.exitCode == 0 else {
             throw GitHubCLIError.commandFailed(result.output)
@@ -129,18 +129,16 @@ enum GitHubCLIService {
         ghPath: String,
         title: String,
         body: String,
-        workspacePath: String
+        workspacePath: String,
+        runner: CommandRunner? = nil
     ) async throws -> String {
         var arguments = ["pr", "create", "--title", title]
         let trimmedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedBody.isEmpty {
             arguments += ["--body", trimmedBody]
         }
-        let result = await run(
-            executable: ghPath,
-            arguments: arguments,
-            currentDirectory: workspacePath,
-            timeout: 300
+        let result = await (runner ?? run)(
+            ghPath, arguments, workspacePath, nil, 300
         )
         guard result.exitCode == 0 else {
             throw GitHubCLIError.commandFailed(result.output)
@@ -150,10 +148,18 @@ enum GitHubCLIService {
 
     // MARK: - Process helpers
 
-    private struct CommandResult {
+    /// Результат одной CLI-команды. Внутренний тип, чтобы тесты могли
+    /// подставить скриптованный runner через DI-шов (без реального Process).
+    struct CommandResult {
         let exitCode: Int32
         let output: String
     }
+
+    /// DI-шовrunner: `(executable, arguments, currentDirectory, stdin, timeout)`.
+    /// Прод использует реальный `run` (дефолт) — поведение не меняется.
+    typealias CommandRunner = @Sendable (
+        String, [String], String?, String?, TimeInterval
+    ) async -> CommandResult
 
     private static func runForExitCode(executable: String, arguments: [String]) async -> Int32? {
         let result = await run(executable: executable, arguments: arguments)
