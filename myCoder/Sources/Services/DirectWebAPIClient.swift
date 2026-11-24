@@ -120,7 +120,8 @@ enum DirectWebAPIClient {
         message: String,
         endpoint: ChatAPIEndpoint,
         cookies: [BrowserCookie],
-        timeout: TimeInterval = defaultTimeout
+        timeout: TimeInterval = defaultTimeout,
+        session: URLSession = .shared
     ) async -> DirectAPIResult {
         let startTime = Date()
         let request = NetworkInterceptor.buildDirectRequest(
@@ -131,7 +132,7 @@ enum DirectWebAPIClient {
 
         do {
             logger.log("DirectWebAPIClient.send: starting URLSession request")
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await session.data(for: request)
             logger.log("DirectWebAPIClient.send: received response")
             let duration = Date().timeIntervalSince(startTime)
 
@@ -202,6 +203,7 @@ enum DirectWebAPIClient {
         message: String,
         endpoint: ChatAPIEndpoint,
         cookies: [BrowserCookie],
+        session: URLSession = .shared,
         onChunk: @escaping (SSEEvent) -> Void
     ) async -> DirectAPIResult {
         let startTime = Date()
@@ -210,7 +212,7 @@ enum DirectWebAPIClient {
         )
 
         do {
-            let (bytes, response) = try await URLSession.shared.bytes(for: request)
+            let (bytes, response) = try await session.bytes(for: request)
             let duration = Date().timeIntervalSince(startTime)
 
             guard let httpResponse = response as? HTTPURLResponse else {
