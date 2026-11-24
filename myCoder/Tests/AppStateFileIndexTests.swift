@@ -102,7 +102,10 @@ struct AppStateFileIndexTests {
         try Data("новый файл".utf8).write(to: project.appendingPathComponent("New.swift"))
 
         // Инкрементальный апдейт допишет запись без полного рескана.
-        let deadline = Date().addingTimeInterval(30)
+        // Бюджет 120с: под нагрузкой полного прогона FSEvents на utility-очереди
+        // доставляется с задержкой (тест падал при 30с на прогоне 853с). Само
+        // Requirement — реальный FSEvents → reindex — не ослабляется.
+        let deadline = Date().addingTimeInterval(120)
         var sawNew = false
         while Date() < deadline {
             let records = ProjectFileIndexStore.load(projectPath: project.path)
