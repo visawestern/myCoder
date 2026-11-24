@@ -51,4 +51,28 @@ struct ToolResultStoreTests {
         ToolResultStore.shared.insert(["k": "v"])
         #expect(ToolResultStore.shared.results.count == 1)
     }
+
+    // MARK: - ToolResultLoader (coverage 2026-11-24)
+
+    @Test("loader: нет шагов с незагруженным результатом — пустой словарь")
+    func loaderNoKeys() {
+        let steps = [
+            ToolCallInspectorStep(id: "s1", name: "read_file", args: "{}",
+                                  result: "already", hasStoredResult: true),
+            ToolCallInspectorStep(id: "s2", name: "edit", args: "{}",
+                                  result: nil, hasStoredResult: false)
+        ]
+        #expect(ToolResultLoader.load(for: steps).isEmpty)
+    }
+
+    @Test("loader: результат уже в RAM — без обращения к БД")
+    func loaderFromMemory() {
+        ToolResultStore.shared.insert(["call-1": "{\"ok\":true}"])
+        let steps = [
+            ToolCallInspectorStep(id: "s1", name: "read_file", args: "{}",
+                                  result: nil, callID: "call-1", hasStoredResult: true)
+        ]
+        let loaded = ToolResultLoader.load(for: steps)
+        #expect(loaded["call-1"] == "{\"ok\":true}")
+    }
 }
