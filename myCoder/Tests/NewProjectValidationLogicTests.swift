@@ -50,4 +50,13 @@ struct NewProjectValidationLogicTests {
             fileExists: { _ in true }, isDirectory: { _ in true }
         ) == .invalid(.invalidPath))
     }
+
+    @Test("each validation issue has an actionable message")
+    func issueMessages() {
+        #expect(NewProjectValidationIssue.emptyName.message.contains("name"))
+        #expect(NewProjectValidationIssue.emptyPath.message.contains("folder"))
+        #expect(NewProjectValidationIssue.invalidPath.message.contains("absolute"))
+        #expect(NewProjectValidationIssue.directoryNotFound.message.contains("exist"))
+        #expect(NewProjectValidationIssue.notDirectory.message.contains("file"))
+    }
 }

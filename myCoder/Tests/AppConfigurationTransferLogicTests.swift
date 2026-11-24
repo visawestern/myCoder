@@ -31,4 +31,17 @@ struct AppConfigurationTransferLogicTests {
         #expect(!notice.title.isEmpty)
         #expect(!notice.message.isEmpty)
     }
+
+    @Test("successful export/import notices carry success outcome and stable id")
+    func successNotices() {
+        let exported = AppConfigurationTransferLogic.notice(operation: .export, succeeded: true)
+        #expect(exported.outcome == .success)
+        #expect(exported.title == "Configuration exported")
+        #expect(exported.id == "\(exported.title)|\(exported.message)")
+
+        let imported = AppConfigurationTransferLogic.notice(operation: .import, succeeded: true)
+        #expect(imported.outcome == .success)
+        #expect(imported.title == "Configuration imported")
+        #expect(imported.id != exported.id)
+    }
 }
