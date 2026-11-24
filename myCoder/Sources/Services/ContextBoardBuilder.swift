@@ -172,8 +172,13 @@ enum ContextBoardBuilder {
                 return String(line.dropFirst("import ".count)).trimmingCharacters(in: .whitespaces)
             }
             if line.hasPrefix("from ") {
-                guard let space = line.firstIndex(of: " ") else { return nil }
-                return String(line[line.startIndex..<space])
+                // `from foo import bar` → модуль "foo", а не ключевое слово
+                // "from" (первый пробел — сразу после "from"). Ищем пробел
+                // в остатке строки после префикса (аналог CodeIndexModels).
+                let rest = line.dropFirst("from ".count)
+                let space = rest.firstIndex(of: " ") ?? rest.endIndex
+                let module = String(rest[..<space]).trimmingCharacters(in: .whitespaces)
+                return module.isEmpty ? nil : module
             }
             return nil
         case "javascript", "typescript":

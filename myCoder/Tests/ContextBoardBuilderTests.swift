@@ -104,4 +104,78 @@ struct ContextBoardBuilderTests {
         )
         #expect(board.entries.first?.symbols.count == 5)
     }
+
+    // MARK: - imports по языкам (чистая static-функция)
+
+    @Test("imports: swift — import и @testable import, пустой модуль игнорируется")
+    func importsSwift() {
+        #expect(ContextBoardBuilder.imports(in: "import Foundation\n@testable import myCoder", language: "swift")
+                == ["Foundation", "myCoder"])
+        #expect(ContextBoardBuilder.imports(in: "import ", language: "swift").isEmpty)
+        #expect(ContextBoardBuilder.imports(in: "let x = 1", language: "swift").isEmpty)
+    }
+
+    @Test("imports: python — import и from")
+    func importsPython() {
+        #expect(ContextBoardBuilder.imports(in: "import os\nfrom foo import bar", language: "python")
+                == ["os", "foo"])
+    }
+
+    @Test("imports: javascript/typescript — import … from")
+    func importsJS() {
+        #expect(ContextBoardBuilder.imports(in: "import x from 'mod'", language: "javascript") == ["mod"])
+        #expect(ContextBoardBuilder.imports(in: "import x", language: "typescript").isEmpty)
+    }
+
+    @Test("imports: go/rust/java — синтаксис каждого языка")
+    func importsGoRustJava() {
+        #expect(ContextBoardBuilder.imports(in: "import \"fmt\"", language: "go") == ["fmt"])
+        #expect(ContextBoardBuilder.imports(in: "use std::io", language: "rust") == ["std::io"])
+        #expect(ContextBoardBuilder.imports(in: "import java.util;", language: "java") == ["java.util"])
+    }
+
+    @Test("imports: неподдерживаемый язык — пусто; дубликаты убираются")
+    func importsUnsupportedAndDedup() {
+        #expect(ContextBoardBuilder.imports(in: "import Foundation", language: "markdown").isEmpty)
+        #expect(ContextBoardBuilder.imports(in: "import A\nimport A", language: "swift") == ["A"])
+    }
+
+    // MARK: - documentation по языкам
+
+    @Test("documentation: swift — /// после пустых/comment/import строк")
+    func documentationSwift() {
+        #expect(ContextBoardBuilder.documentation(in: "///\n// comment\nimport X\n/// Doc\nstruct S {}", language: "swift")
+                == "Doc")
+        #expect(ContextBoardBuilder.documentation(in: "struct S {}", language: "swift") == nil)
+    }
+
+    @Test("documentation: python — docstring")
+    func documentationPython() {
+        #expect(ContextBoardBuilder.documentation(in: "\"\"\"First line\nsecond\"\"\"\nx = 1", language: "python")
+                == "First line")
+        #expect(ContextBoardBuilder.documentation(in: "x = 1", language: "python") == nil)
+    }
+
+    @Test("documentation: C-подобные языки — /** … */")
+    func documentationCStyle() {
+        #expect(ContextBoardBuilder.documentation(in: "/** Doc */\nint main() {}", language: "java") == "Doc")
+        #expect(ContextBoardBuilder.documentation(in: "int main() {}", language: "cpp") == nil)
+    }
+
+    @Test("documentation: неподдерживаемый язык — nil")
+    func documentationUnsupported() {
+        #expect(ContextBoardBuilder.documentation(in: "/// Doc", language: "markdown") == nil)
+    }
+
+    // MARK: - tokens (чистая static-функция)
+
+    @Test("tokens: минимальная длина (≥3), регистр, лимит")
+    func tokensEdges() {
+        let set = ContextBoardBuilder.tokens(in: "ab abc ABC ABC abc-def ___ a1", limit: 400)
+        #expect(!set.contains("ab"))
+        #expect(!set.contains("a1"))
+        #expect(set.contains("abc"))
+        #expect(set.contains("def"))
+        #expect(ContextBoardBuilder.tokens(in: "aaaa bbbb", limit: 1).count == 1)
+    }
 }
