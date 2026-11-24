@@ -23,38 +23,18 @@ enum AppAccessibilityBridge {
     static func tree(maxDepth: Int, limit: Int) -> [String: Any] {
         activate()
         guard AXIsProcessTrusted() else {
-            return [
-                "trusted": false,
-                "error": "Accessibility permission is not granted to myCoder",
-                "hint": "System Settings → Privacy & Security → Accessibility → enable myCoder",
-                "nodes": []
-            ]
+            return AppAccessibilityBridgeData.treeUntrustedPayload()
         }
         guard let window = keyWindow() else {
-            return ["trusted": true, "error": "No key window", "nodes": []]
+            return AppAccessibilityBridgeData.treeNoWindowPayload()
         }
         var entries: [Entry] = []
         collect(window, path: "0", depth: 0, maxDepth: maxDepth, limit: limit, into: &entries)
-        return [
-            "trusted": true,
-            "app": NSRunningApplication.current.localizedName ?? "myCoder",
-            "window": stringAttribute(window, kAXTitleAttribute) ?? "",
-            "count": entries.count,
-            "nodes": entries.map { entry in
-                var row: [String: Any] = [
-                    "path": entry.path,
-                    "index": entry.index,
-                    "role": entry.role,
-                    "title": entry.title,
-                    "description": entry.description,
-                    "identifier": entry.identifier,
-                    "enabled": entry.enabled,
-                    "children": entry.children
-                ]
-                if !entry.value.isEmpty { row["value"] = entry.value }
-                return row
-            }
-        ]
+        return AppAccessibilityBridgeData.treePayload(
+            appName: NSRunningApplication.current.localizedName ?? "myCoder",
+            windowTitle: stringAttribute(window, kAXTitleAttribute) ?? "",
+            entries: entries
+        )
     }
 
     static func click(params: [String: Any]) throws -> [String: Any] {
@@ -74,13 +54,7 @@ enum AppAccessibilityBridge {
         guard result == .success else {
             throw AppActionError.failed("AXPress failed (\(result.rawValue)) for \(target.role) \(target.title)")
         }
-        return [
-            "status": "pressed",
-            "path": target.path,
-            "role": target.role,
-            "title": target.title,
-            "identifier": target.identifier
-        ]
+        return AppAccessibilityBridgeData.clickPayload(target)
     }
 
     static func setValue(params: [String: Any]) throws -> [String: Any] {
@@ -107,13 +81,7 @@ enum AppAccessibilityBridge {
         guard result == .success else {
             throw AppActionError.failed("AXValue set failed (\(result.rawValue)) for \(target.role) \(target.title)")
         }
-        return [
-            "status": "set",
-            "path": target.path,
-            "role": target.role,
-            "title": target.title,
-            "value": value
-        ]
+        return AppAccessibilityBridgeData.setValuePayload(target, value: value)
     }
 
     // MARK: - Tree
@@ -179,8 +147,7 @@ enum AppAccessibilityBridge {
     }
 
     private static func resolve(path: String, window: AXUIElement) -> Entry? {
-        let components = path.split(separator: ".").compactMap { Int($0) }
-        guard !components.isEmpty else { return nil }
+        guard let components = AppAccessibilityBridgeData.pathComponents(path) else { return nil }
         var current = window
         for (offset, index) in components.enumerated() {
             if offset == 0 {
