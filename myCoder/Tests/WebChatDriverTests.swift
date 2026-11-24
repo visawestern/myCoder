@@ -462,6 +462,68 @@ struct WebChatDriverTests {
         #expect(exec.executed.count == 2)
         #expect(!events.contains { if case .final = $0 { return true }; return false })
     }
+
+    // MARK: - Vendor error placeholder / tool refusal (coverage 2026-11-24)
+
+    @Test("error placeholder — nudge to regenerate once, then final")
+    func errorPlaceholderRegenerateThenFinal() async throws {
+        let bridge = FakeBridge(responses: [
+            "The current content is empty, please regenerate.",
+            "The answer is 42."
+        ])
+        let exec = RecordingExecutor()
+        let driver = makeDriver(bridge: bridge, executor: exec)
+
+        var events: [WebChatEvent] = []
+        await driver.runTurn(userMessage: "hi", isFirstMessage: false) { events.append($0) }
+
+        #expect(events.contains { event in
+            if case .streaming(let text) = event { return text.contains("asking it to regenerate") }
+            return false
+        })
+        #expect(events.contains(.final("The answer is 42.")))
+        #expect(bridge.typed.count == 2)
+        #expect(exec.executed.isEmpty)
+    }
+
+    @Test("два error placeholder подряд — честная ошибка без лишних вызовов")
+    func repeatedErrorPlaceholderStopsHonestly() async throws {
+        let bridge = FakeBridge(responses: [
+            "The current content is empty, please regenerate.",
+            "Something went wrong, please regenerate."
+        ])
+        let driver = makeDriver(bridge: bridge, executor: RecordingExecutor())
+
+        var events: [WebChatEvent] = []
+        await driver.runTurn(userMessage: "hi", isFirstMessage: false) { events.append($0) }
+
+        #expect(events.contains { event in
+            if case .error(let text) = event { return text.contains("twice in a row") }
+            return false
+        })
+        #expect(bridge.typed.count == 2)
+    }
+
+    @Test("tool refusal — re-anchor один раз, затем final")
+    func toolRefusalReanchorsOnceThenFinal() async throws {
+        let bridge = FakeBridge(responses: [
+            "I don't have access to your computer, so I can't use tools.",
+            "Done — the tool result is in the message."
+        ])
+        let exec = RecordingExecutor()
+        let driver = makeDriver(bridge: bridge, executor: exec)
+
+        var events: [WebChatEvent] = []
+        await driver.runTurn(userMessage: "read a.txt", isFirstMessage: false) { events.append($0) }
+
+        #expect(events.contains { event in
+            if case .streaming(let text) = event { return text.contains("re-anchoring the tool protocol") }
+            return false
+        })
+        #expect(events.contains(.final("Done — the tool result is in the message.")))
+        #expect(bridge.typed.count == 2)
+        #expect(exec.executed.isEmpty)
+    }
 }
 
 @MainActor
