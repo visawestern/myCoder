@@ -46,7 +46,10 @@ struct AppStateFileIndexTests {
     }
 
     /// Ждёт появления файла индекса с непустыми записями.
-    private func waitForIndex(project: URL, timeout: TimeInterval = 30) async throws -> [FileIndexRecord] {
+    /// Бюджет 120с: под нагрузкой полного прогона реальный скан очереди и
+    /// доставка FSEvents идут медленнее (тест падал при 30с на прогоне 796с).
+    /// Требование настоящего индекса не ослабляется.
+    private func waitForIndex(project: URL, timeout: TimeInterval = 120) async throws -> [FileIndexRecord] {
         let url = ProjectDatabaseLocator.projectMimoDir(projectPath: project.path)
             .appendingPathComponent("file_index.json")
         let deadline = Date().addingTimeInterval(timeout)
