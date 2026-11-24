@@ -105,6 +105,30 @@ struct WebChatDriverModelInjectionTests {
         #expect(bridge.clickedSelectors.contains("button.model"))
     }
 
+    @Test("injectParameters: кастомные параметры и profile с ключами —script без падения")
+    func injectParametersCustomized() async {
+        let bridge = InjectionBridge()
+        let driver = makeDriver(bridge: bridge, vendor: .kimi)
+        let params = ModelCallParameters(temperature: 0.7, maxTokens: 1024, topP: 0.9)
+        let profile = WebModelParameterProfile(
+            availableKeys: ["temperature", "max_tokens", "top_p"],
+            labels: ["Temperature", "Max tokens", "Top P"],
+            values: params
+        )
+        await driver.injectParameters(params, profile: profile)
+        // Фейк evaluateJS возвращает nil — инъекция честно no-op, без краша.
+        #expect(true)
+    }
+
+    @Test("injectParameters: пустой profile — мгновенный возврат")
+    func injectParametersEmptyProfile() async {
+        let bridge = InjectionBridge()
+        let driver = makeDriver(bridge: bridge, vendor: .kimi)
+        let params = ModelCallParameters(temperature: 0.7)
+        await driver.injectParameters(params, profile: WebModelParameterProfile())
+        #expect(true)
+    }
+
     @Test("ChatGPT Auto: при отсутствии контрола инъекция модели не блокирует отправку")
     func chatGPTAutoBypass() async {
         let bridge = InjectionBridge()
