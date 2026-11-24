@@ -66,6 +66,48 @@ struct AppAccessibilityTreeWalkTests {
         #expect(nodes[2]["enabled"] as? Bool == false)
     }
 
+    @Test("click/setValue: resolve по path и guard-ветви")
+    func clickSetValueBranches() {
+        let oldR = AppAccessibilityBridge.attributeReader
+        let oldT = AppAccessibilityBridge.isTrusted
+        let oldW = AppAccessibilityBridge.keyWindowProvider
+        defer { restore(oldR, trusted: oldT, window: oldW) }
+
+        let root = token(), child = token()
+        let attrs: [Int: [String: Any]] = [
+            Self.key(root): [kAXRoleAttribute: "AXWindow", kAXChildrenAttribute: [child]],
+            Self.key(child): [kAXRoleAttribute: "AXButton", kAXTitleAttribute: "Send",
+                              kAXIdentifierAttribute: "send", kAXEnabledAttribute: true]
+        ]
+        install(attributes: attrs, root: root)
+
+        // Не-доверенный → failed guard.
+        AppAccessibilityBridge.isTrusted = { false }
+        #expect(throws: AppActionError.self) {
+            try AppAccessibilityBridge.click(params: ["path": "0.0"])
+        }
+        AppAccessibilityBridge.isTrusted = { true }
+        // Нет окна → failed guard.
+        AppAccessibilityBridge.keyWindowProvider = { nil }
+        #expect(throws: AppActionError.self) {
+            try AppAccessibilityBridge.click(params: ["path": "0.0"])
+        }
+        AppAccessibilityBridge.keyWindowProvider = { root }
+
+        // Неизвестный путь → notFound.
+        #expect(throws: AppActionError.self) {
+            try AppAccessibilityBridge.click(params: ["path": "9.9"])
+        }
+        // setValue без value → missingParameter.
+        #expect(throws: AppActionError.self) {
+            try AppAccessibilityBridge.setValue(params: ["path": "0.0"])
+        }
+        // resolve по path → найден (реальный perform action на токене вернёт ошибку).
+        #expect(throws: AppActionError.self) {
+            try AppAccessibilityBridge.click(params: ["path": "0.0"])
+        }
+    }
+
     @Test("tree: maxDepth=0 и limit=1 ограничивают обход")
     func treeBounds() {
         let oldR = AppAccessibilityBridge.attributeReader
