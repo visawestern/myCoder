@@ -172,26 +172,28 @@ enum AppAccessibilityBridge {
         )
     }
 
+    /// DI-шов для чтения атрибута AX-элемента. Прод: реальный системный вызов.
+    /// Тесты подменяют детерминированным значением, чтобы покрыть обход дерева
+    /// без выданного macOS Accessibility-разрешения. Дефолт — прод-поведение.
+    static var attributeReader: @Sendable (AXUIElement, String) -> Any? = { element, attribute in
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
+        return value
+    }
+
     /// Дочерние элементы: пусто, если AX не отдал список.
     static func childElements(_ element: AXUIElement) -> [AXUIElement] {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success else {
-            return []
-        }
-        return (value as? [AXUIElement]) ?? []
+        (attributeReader(element, kAXChildrenAttribute) as? [AXUIElement]) ?? []
     }
 
     static func stringAttribute(_ element: AXUIElement, _ attribute: String) -> String? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
+        let value = attributeReader(element, attribute)
         if let string = value as? String { return string }
         if let number = value as? NSNumber { return number.stringValue }
         return nil
     }
 
     static func boolAttribute(_ element: AXUIElement, _ attribute: String) -> Bool? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
-        return value as? Bool
+        attributeReader(element, attribute) as? Bool
     }
 }
