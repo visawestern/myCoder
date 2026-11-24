@@ -406,6 +406,74 @@ struct AgentResourceInstallerTests {
         #expect(servers?["demo-mcp"] == nil)  // Removed
         #expect(servers?["cmd-mcp"] != nil)    // Preserved
     }
+
+    // MARK: - MCP error/edge branches (coverage 2026-11-24)
+
+    private func mcpItem(id: String = "tok-mcp",
+                         version: String? = "1.0.0",
+                         headers: [String: String]? = nil,
+                         fetchToken: Bool = false) -> CatalogMCPServerItem {
+        CatalogMCPServerItem(
+            id: id, name: id, description: "d", category: "c",
+            url: "https://example.com/mcp", command: nil, args: nil,
+            env: nil, headers: headers, transport: nil,
+            fetchInstallToken: fetchToken
+                ? CatalogMCPTokenSpec(url: "https://example.com/token", method: "POST",
+                                      body: "{}", tokenKeys: ["token"])
+                : nil,
+            version: version, requires: nil, sourceRepo: nil)
+    }
+
+    @Test func uninstallMCPServerNoConfigThrows() throws {
+        let home = try makeTempHome()
+        let installer = AgentResourceInstaller(fileManager: .default, tokenFetcher: StubMCPTokenFetcher())
+        #expect(throws: AgentResourceInstallError.self) {
+            try installer.uninstallMCPServer(mcpItem(), homeDirectory: home)
+        }
+    }
+
+    @Test func uninstallMCPServerNotInstalledThrows() async throws {
+        let home = try makeTempHome()
+        let installer = AgentResourceInstaller(fileManager: .default, tokenFetcher: StubMCPTokenFetcher())
+        try await installer.installMCPServer(mcpItem(id: "other"), homeDirectory: home)
+        #expect(throws: AgentResourceInstallError.self) {
+            try installer.uninstallMCPServer(mcpItem(id: "missing"), homeDirectory: home)
+        }
+    }
+
+    @Test func installMCPServerNilTokenNoAuthHeader() async throws {
+        let home = try makeTempHome()
+        let installer = AgentResourceInstaller(fileManager: .default,
+                                                tokenFetcher: StubMCPTokenFetcher(token: nil))
+        try await installer.installMCPServer(mcpItem(fetchToken: true), homeDirectory: home)
+        let data = try Data(contentsOf: home.appendingPathComponent(".mycoder/mcp.json"))
+        let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let server = (root?["mcpServers"] as? [String: Any])?["tok-mcp"] as? [String: Any]
+        #expect((server?["headers"] as? [String: String])?["Authorization"] == nil)
+    }
+
+    @Test func installMCPServerTokenWinsOverCatalogHeader() async throws {
+        let home = try makeTempHome()
+        let installer = AgentResourceInstaller(fileManager: .default,
+                                                tokenFetcher: StubMCPTokenFetcher(token: "live"))
+        try await installer.installMCPServer(
+            mcpItem(headers: ["Authorization": "catalog", "X-Other": "keep"], fetchToken: true),
+            homeDirectory: home)
+        let data = try Data(contentsOf: home.appendingPathComponent(".mycoder/mcp.json"))
+        let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let server = (root?["mcpServers"] as? [String: Any])?["tok-mcp"] as? [String: Any]
+        let headers = server?["headers"] as? [String: String]
+        #expect(headers?["Authorization"] == "Bearer live")
+        #expect(headers?["X-Other"] == "keep")
+    }
+
+    @Test func updateMCPServerNoRegistryRecordIsNoOp() async throws {
+        let home = try makeTempHome()
+        let installer = AgentResourceInstaller(fileManager: .default, tokenFetcher: StubMCPTokenFetcher())
+        let item = mcpItem(id: "never-installed", version: "2.0.0")
+        try await installer.updateMCPServer(item, homeDirectory: home)
+        #expect(!AgentResourceLibraryLogic.isMCPInstalled(id: "never-installed", homeDirectory: home))
+    }
 }
 
 private struct StubMCPTokenFetcher: MCPTokenFetching {
