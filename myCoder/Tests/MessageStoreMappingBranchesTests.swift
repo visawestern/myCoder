@@ -33,6 +33,16 @@ struct MessageStoreMappingBranchesTests {
         #expect(msg.parts.contains { if case .toolCall(let name, _, _, let callID) = $0 { return name == "bash" && callID == "c1" }; return false })
     }
 
+    @Test("tool part без input → args по умолчанию '{}'")
+    func toolPartWithoutInput() throws {
+        let m = try decode(#"{"info":{"id":"t2","role":"assistant"},"parts":[{"type":"tool-invocation","toolName":"bash"}]}"#)
+        let msg = MessageStore.message(from: m)
+        #expect(msg.parts.contains {
+            if case .toolCall(_, let args, _, _) = $0 { return args == "{}" }
+            return false
+        })
+    }
+
     @Test("неизвестный part → .other не добавляется в parts (без падения)")
     func unknownPart() throws {
         let m = try decode(#"{"info":{"id":"u","role":"assistant"},"parts":[{"type":"totally_unknown"}]}"#)
