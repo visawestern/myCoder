@@ -45,19 +45,35 @@ enum GitHubCLIError: LocalizedError {
 /// Runs GitHub CLI (`gh`) and Homebrew commands for the publish wizard.
 enum GitHubCLIService {
 
-    static func detect() async -> (status: GitHubCLIStatus, ghPath: String?) {
-        guard let ghPath = GitPublishFlowLogic.ghExecutablePath() else {
+    static func detect(
+        ghExecutablePath: @escaping () -> String? = { GitPublishFlowLogic.ghExecutablePath() },
+        runner: CommandRunner? = nil
+    ) async -> (status: GitHubCLIStatus, ghPath: String?) {
+        guard let ghPath = ghExecutablePath() else {
             return (.notInstalled, nil)
         }
-        let exitCode = await runForExitCode(executable: ghPath, arguments: ["auth", "status"])
+        let exitCode: Int32?
+        if let runner {
+            exitCode = (await runner(ghPath, ["auth", "status"], nil, nil, 60)).exitCode
+        } else {
+            exitCode = await runForExitCode(executable: ghPath, arguments: ["auth", "status"])
+        }
         return (GitPublishFlowLogic.status(ghInstalled: true, authStatusExitCode: exitCode), ghPath)
     }
 
-    static func installViaHomebrew() async throws {
-        guard let brewPath = GitPublishFlowLogic.brewExecutablePath() else {
+    static func installViaHomebrew(
+        brewExecutablePath: @escaping () -> String? = { GitPublishFlowLogic.brewExecutablePath() },
+        runner: CommandRunner? = nil
+    ) async throws {
+        guard let brewPath = brewExecutablePath() else {
             throw GitHubCLIError.brewNotFound
         }
-        let result = await run(executable: brewPath, arguments: ["install", "gh"], timeout: 600)
+        let result: CommandResult
+        if let runner {
+            result = await runner(brewPath, ["install", "gh"], nil, nil, 600)
+        } else {
+            result = await run(executable: brewPath, arguments: ["install", "gh"], timeout: 600)
+        }
         guard result.exitCode == 0 else {
             throw GitHubCLIError.commandFailed(result.output)
         }

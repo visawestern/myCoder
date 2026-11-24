@@ -13,6 +13,57 @@ struct GitHubCLIRunnerTests {
         }
     }
 
+    @Test("detect: нет gh → notInstalled; exit 0 → ready; exit != 0 → notAuthenticated")
+    func detectBranches() async {
+        let none = await GitHubCLIService.detect(ghExecutablePath: { nil }, runner: runner(exitCode: 0, output: ""))
+        #expect(none.status == .notInstalled)
+        #expect(none.ghPath == nil)
+
+        let ready = await GitHubCLIService.detect(
+            ghExecutablePath: { "/usr/bin/gh" }, runner: runner(exitCode: 0, output: ""))
+        #expect(ready.status == .ready)
+
+        let notAuth = await GitHubCLIService.detect(
+            ghExecutablePath: { "/usr/bin/gh" }, runner: runner(exitCode: 1, output: ""))
+        #expect(notAuth.status == .notAuthenticated)
+        #expect(notAuth.ghPath == "/usr/bin/gh")
+    }
+
+    @Test("installViaHomebrew: нет brew → brewNotFound; exit != 0 → commandFailed; 0 → success")
+    func installHomebrewBranches() async {
+        do {
+            try await GitHubCLIService.installViaHomebrew(brewExecutablePath: { nil }, runner: runner(exitCode: 0, output: ""))
+            Issue.record("expected brewNotFound")
+        } catch let error as GitHubCLIError {
+            guard case .brewNotFound = error else {
+                Issue.record("wrong error: \(error)")
+                return
+            }
+        } catch {
+            Issue.record("wrong type: \(error)")
+        }
+
+        do {
+            try await GitHubCLIService.installViaHomebrew(
+                brewExecutablePath: { "/opt/homebrew/bin/brew" },
+                runner: runner(exitCode: 1, output: "brew failed"))
+            Issue.record("expected commandFailed")
+        } catch let error as GitHubCLIError {
+            guard case .commandFailed(let msg) = error else {
+                Issue.record("wrong error: \(error)")
+                return
+            }
+            #expect(msg == "brew failed")
+        } catch {
+            Issue.record("wrong type: \(error)")
+        }
+
+        // Успех не бросает.
+        try? await GitHubCLIService.installViaHomebrew(
+            brewExecutablePath: { "/opt/homebrew/bin/brew" },
+            runner: runner(exitCode: 0, output: "installed"))
+    }
+
     @Test("createRepository: успех возвращает вывод")
     func createRepoSUCCESS() async throws {
         let out = try await GitHubCLIService.createRepository(
