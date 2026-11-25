@@ -12,13 +12,23 @@ final class ChatPasteCoordinator {
     var windowProvider: (() -> NSWindow?)? = nil
     var pasteboardProvider: (() -> NSPasteboard)? = nil
     var importHandler: ((MessageAttachmentStore?) -> Bool)? = nil
+    /// DI-шов для headless-тестов: заменяет проверку `isKeyWindow`.
+    /// Дефолт nil — реальная проверка окна в продакшене.
+    var keyWindowCheck: ((NSWindow?) -> Bool)? = nil
+    /// DI-шов для headless-тестов: подменяет первого респондента окна.
+    /// Дефолт nil — реальный `window.firstResponder` в продакшене.
+    var firstResponderProvider: (() -> NSResponder?)? = nil
 
     init(windowProvider: (() -> NSWindow?)? = nil,
          pasteboardProvider: (() -> NSPasteboard)? = nil,
-         importHandler: ((MessageAttachmentStore?) -> Bool)? = nil) {
+         importHandler: ((MessageAttachmentStore?) -> Bool)? = nil,
+         keyWindowCheck: ((NSWindow?) -> Bool)? = nil,
+         firstResponderProvider: (() -> NSResponder?)? = nil) {
         self.windowProvider = windowProvider
         self.pasteboardProvider = pasteboardProvider
         self.importHandler = importHandler
+        self.keyWindowCheck = keyWindowCheck
+        self.firstResponderProvider = firstResponderProvider
     }
 
     func start() {
@@ -94,12 +104,12 @@ final class ChatPasteCoordinator {
         dispatchPrecondition(condition: .onQueue(.main))
         let resolvedWindow = window ?? windowProvider?() ?? NSApp?.keyWindow
 
-        guard resolvedWindow?.isKeyWindow == true else {
+        guard keyWindowCheck?(resolvedWindow) ?? (resolvedWindow?.isKeyWindow == true) else {
             log(source, "skip: window not key", store: nil)
             return false
         }
 
-        let firstResponder = resolvedWindow?.firstResponder
+        let firstResponder = firstResponderProvider?() ?? resolvedWindow?.firstResponder
         if firstResponder is NSTextField || firstResponder is NSSecureTextField {
             log(source, "skip: sidebar/search field focused", store: nil)
             return false

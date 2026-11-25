@@ -139,7 +139,66 @@ struct ChatPasteAttachmentTests {
         _ = NSApplication.shared
         // Ключевого окна в тестовом прогоне нет — путь «skip: window not key».
         let handled = ChatPasteCoordinator.shared.performPaste()
-        #expect(handled == false || handled == true)
+        // Headless: нет key window → «skip: window not key», не блокируем ввод.
+        #expect(handled == false)
+    }
+
+    @Test("координатор: импорт вложений, текст из буфера и отказы по фокусу")
+    func pasteActionBranches() throws {
+        var responder: NSResponder?
+        let coordinator = ChatPasteCoordinator(
+            keyWindowCheck: { _ in true },
+            firstResponderProvider: { responder }
+        )
+
+        // Нет зарегистрированного чат-стора → вставка честно поглощается.
+        #expect(coordinator.performPaste())
+
+        let store = makeStore()
+        var inserted: [String] = []
+        coordinator.register(store: store) { inserted.append($0) }
+        defer { coordinator.unregister(store: store) }
+
+        var imports = 0
+        coordinator.importHandler = { _ in imports += 1; return true }
+        #expect(coordinator.performPaste())
+        #expect(imports == 1)
+        #expect(inserted.isEmpty)
+
+        // Импорт не дал вложений → берём текст из изолированного pasteboard.
+        coordinator.importHandler = { _ in false }
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString("привет из буфера", forType: .string)
+        defer { board.clearContents() }
+        coordinator.pasteboardProvider = { board }
+        #expect(coordinator.performPaste())
+        #expect(inserted == ["привет из буфера"])
+
+        // Фокус в текстовом поле — координатор не перехватывает ввод.
+        responder = NSTextField(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
+        #expect(!coordinator.performPaste())
+        responder = nil
+
+        // Окно не ключевое — честный отказ.
+        coordinator.keyWindowCheck = { _ in false }
+        #expect(!coordinator.performPaste())
+    }
+
+    @Test("⌘V вне текстового поля поглощается, обычные клавиши проходят")
+    func keyDownBranches() {
+        let coordinator = ChatPasteCoordinator(keyWindowCheck: { _ in false })
+        func key(_ chars: String, flags: NSEvent.ModifierFlags) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                             timestamp: 0, windowNumber: 0, context: nil,
+                             characters: chars, charactersIgnoringModifiers: chars,
+                             isARepeat: false, keyCode: 9)!
+        }
+        let plain = key("v", flags: [])
+        #expect(coordinator.handleKeyDown(plain) === plain)
+        let paste = key("v", flags: [.command])
+        // Нет ключевого окна → вставка не выполнена, событие возвращается.
+        #expect(coordinator.handleKeyDown(paste) === paste)
     }
 
     @Test("PasteRoutingDecision: тип первого респондента классифицируется")
