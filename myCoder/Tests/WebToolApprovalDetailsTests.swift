@@ -6,6 +6,25 @@ import Foundation
 @Suite("Tool approval — detailed request shown before a local model runs a tool")
 struct WebToolApprovalDetailsTests {
 
+    @Test("parameter id and preview values are exposed for the approval card")
+    func parameterPresentation() {
+        let parameter = WebToolApprovalParameter(name: "path", value: "A.swift")
+        #expect(parameter.id == "path")
+
+        let write = WebToolApprovalDetails(
+            call: WebToolCall(name: "write_file", arguments: [
+                "path": "A.swift", "content": "hello"
+            ]), projectRoot: "/tmp/project")
+        #expect(write.parameters.first?.value == "\"hello\" (5 chars)")
+        #expect(write.impact.contains("A.swift"))
+
+        let edit = WebToolApprovalDetails(
+            call: WebToolCall(name: "edit_file", arguments: [
+                "path": "A.swift", "old": "a", "new": "bb"
+            ]), projectRoot: "/tmp/project")
+        #expect(edit.impact.contains("1") && edit.impact.contains("2"))
+    }
+
     @Test("write_file request explains action, target, arguments and effect")
     func writeFileDetails() {
         let details = WebToolApprovalDetails(
