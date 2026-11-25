@@ -238,20 +238,16 @@ extension AppState {
             if selectedProviderID == "web:\(config.id)" {
                 selectProvider(selectedProviderID, persistPreference: false)
             }
-            let count = resolvedModels.count
-            let plural = count == 1 ? "" : "s"
             // Audit 2026-09-06: the message MUST match what the composer
-            // actually offers. allModels filters tier-gated entries
-            // (isSelectable=false); reporting the raw discovered count made
-            // the user see "loaded 10" while the card showed 3.
+            // actually offers. The pure helper below reports the selectable
+            // count (never the raw discovered count) and notes gated models.
             let refreshedConfig = WebModelRefreshLogic.replacing(config: config, with: resolvedModels)
-            let selectableCount = refreshedConfig.allModels.count
-            let gatedCount = resolvedModels.filter { !$0.isSelectable }.count
-            let baseMessage = String(format: L.t(AppLocalizationKey.locWebLoadedModels), selectableCount, plural, config.displayName)
-            let gatedNote = gatedCount > 0
-                ? " \(gatedCount) more require a higher plan (not selectable)."
-                : ""
-            return baseMessage + gatedNote
+            return WebModelRefreshLogic.loadedModelsMessage(
+                displayName: config.displayName,
+                resolvedCount: resolvedModels.count,
+                selectableCount: refreshedConfig.allModels.count,
+                gatedCount: resolvedModels.filter { !$0.isSelectable }.count
+            )
         } catch {
             return String(format: L.t(AppLocalizationKey.locWebRefreshFailed), error.localizedDescription)
         }

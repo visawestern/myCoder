@@ -3,6 +3,27 @@
 /// must not survive an empty or changed live snapshot. Explicit manual models
 /// remain separate in `WebProviderConfig.manuallyAddedModels`.
 enum WebModelRefreshLogic {
+    /// Builds the user-facing summary of a completed model refresh.
+    ///
+    /// - Input: provider display name, count of discovered models, count of
+    ///   actually selectable models, count of tier-gated models.
+    /// - Output: localized single-line status message.
+    /// - What: reports the selectable count (never the raw discovered count,
+    ///   which the composer does not offer) and notes gated models honestly.
+    /// - Dependencies: `L` localization only; pure otherwise.
+    static func loadedModelsMessage(displayName: String,
+                                    resolvedCount: Int,
+                                    selectableCount: Int,
+                                    gatedCount: Int) -> String {
+        let plural = resolvedCount == 1 ? "" : "s"
+        let base = String(format: L.t(AppLocalizationKey.locWebLoadedModels),
+                          selectableCount, plural, displayName)
+        let gated = gatedCount > 0
+            ? " \(gatedCount) more require a higher plan (not selectable)."
+            : ""
+        return base + gated
+    }
+
     static func replacing(config: WebProviderConfig,
                           with discoveredModels: [WebProviderModel]) -> WebProviderConfig {
         var updated = config
