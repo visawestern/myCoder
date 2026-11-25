@@ -20,6 +20,24 @@ struct DatabaseBridgeStateStoreTests {
 
     // MARK: - Wizard draft
 
+    @Test("migrateProvidersToSecureStorage: ключ переносится, пустой ключ игнорируется")
+    func migrateProvidersToSecureStorage() throws {
+        let id = "mig-\(UUID().uuidString)"
+        defer { try? KeychainManager.shared.deleteAPIKey(for: id) }
+        let withKey = CustomProvider(id: id, name: "M", type: .openAI,
+                                     baseURL: "https://example.com/v1", apiKey: "secret")
+        DatabaseBridge.shared.migrateProvidersToSecureStorage(providers: [withKey])
+        #expect(KeychainManager.shared.hasAPIKey(for: id))
+        #expect(try KeychainManager.shared.getAPIKey(for: id) == "secret")
+
+        let emptyID = "mig-empty-\(UUID().uuidString)"
+        DatabaseBridge.shared.migrateProvidersToSecureStorage(providers: [
+            CustomProvider(id: emptyID, name: "E", type: .openAI,
+                           baseURL: "https://example.com/v1", apiKey: "")
+        ])
+        #expect(!KeychainManager.shared.hasAPIKey(for: emptyID))
+    }
+
     @Test("saveSpecWizardDraft/clearSpecWizardDraft: полный цикл")
     func specWizardDraftRoundTrip() throws {
         let projectPath = try makeTempProject()
