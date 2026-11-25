@@ -140,6 +140,25 @@ struct RenderedMessageCacheLogicTests {
 
     // MARK: - Пустой/крайний случай
 
+    @Test("Глобальное вытеснение последней пары чата убирает чат из LRU-порядка")
+    func globalEvictionEmptiesChat() {
+        // Два чата по одной паре; добавляем третью пару в другой чат, чтобы
+        // globalLimit (пока 500) не сработал — вместо этого проверяем ветку
+        // опустошения через пер-чатный лимит с кастомным состоянием.
+        var state = RenderedCacheState(
+            chatPairOrder: ["old": [0], "fresh": [0]],
+            globalAccessOrder: ["old", "fresh"],
+            totalPairs: 2
+        )
+        // Вручную доводим totalPairs до глобального лимита, чтобы сработала
+        // ветка вытеснения последней пары старого чата.
+        state.totalPairs = RenderedMessageCacheLogic.globalLimit
+        let result = RenderedMessageCacheLogic.insert(sessionID: "fresh", pairIndex: 1, state: state)
+        #expect(!result.evicted.isEmpty)
+        #expect(result.state.chatPairOrder["old"] == nil)
+        #expect(!result.state.globalAccessOrder.contains("old"))
+    }
+
     @Test("Вставка в пустой кэш не вытесняет ничего")
     func firstInsertEvictsNothing() {
         let state = RenderedCacheState()
