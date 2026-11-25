@@ -153,6 +153,53 @@ struct SymbolNameExtractorTests {
         #expect(declarations.contains(SymbolDeclaration(name: "compute", kind: "func", line: 4)))
     }
 
+    @Test("маскирование: пустой текст, неизвестный язык, незакрытая строка")
+    func maskingEdges() {
+        #expect(SymbolNameExtractor.maskedText("", language: "swift").isEmpty)
+        #expect(SymbolNameExtractor.maskedText("func keep() {}", language: "brainfuck")
+            == "func keep() {}")
+
+        let unterminated = """
+        def f():
+            s = \"\"\"unfinished text
+            def ghost():
+        """
+        let masked = SymbolNameExtractor.maskedText(unterminated, language: "python")
+        #expect(!masked.contains("unfinished"))
+        #expect(!masked.contains("ghost"))
+
+        let escaped = #"let s = "he said \"hi\""; func real() {}"#
+        let escapedMasked = SymbolNameExtractor.maskedText(escaped, language: "swift")
+        #expect(escapedMasked.contains("func real()"))
+    }
+
+    @Test("заблокированные имена не попадают в граф")
+    func blockedNamesAreIgnored() {
+        let declarations = SymbolNameExtractor.declarations(in: "func if() {}\nfunc real() {}", language: "swift")
+        #expect(!declarations.contains { $0.name == "if" })
+        #expect(declarations.contains { $0.name == "real" })
+    }
+
+    @Test("Python-блок с табуляцией и пустыми строками")
+    func pythonTabsAndBlankLines() {
+        let source = """
+        def outer():
+        \tvalue = 1
+        \tif value:
+        \t\tpass
+
+        \tdone = 2
+
+        def after():
+        \tpass
+        """
+        let blocks = SymbolNameExtractor.blocks(in: source, language: "python")
+        let outer = blocks.first(where: { $0.name == "outer" })
+        #expect(outer?.startLine == 1)
+        #expect(outer?.endLine == 6)
+        #expect(blocks.first(where: { $0.name == "after" })?.startLine == 8)
+    }
+
     @Test("Неизвестный язык не выдаёт объявлений и не падает")
     func unknownLanguage() {
         let source = "func whatever() {}"
