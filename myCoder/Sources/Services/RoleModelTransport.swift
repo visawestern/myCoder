@@ -206,6 +206,9 @@ struct RoleRequestExecutor {
     /// TEST SEAM (nil in production): replaces the real MimoServeClient so
     /// sendMimo's real implementation runs against an injected fake client.
     var mimoClientFactory: (@Sendable () -> MimoServeClient)? = nil
+    /// TEST SEAM (nil in production): replaces the real ACPClient so sendACP's
+    /// real implementation runs against an injected fake client.
+    var acpClientFactory: (@Sendable (String, String) -> ACPClient?)? = nil
     /// TEST SEAM (nil in production): replaces the real ACPClient call.
     var acpSendOverride: (@Sendable (ModelAssignment, String, [ClipboardImage]) async throws -> ModelRoleResult)? = nil
 
@@ -347,7 +350,8 @@ struct RoleRequestExecutor {
                          assignment: ModelAssignment,
                          input: String,
                          images: [ClipboardImage]) async throws -> ModelRoleResult {
-        guard let client = ACPClient(baseURLString: baseURL, apiKey: apiKey) else {
+        guard let client = acpClientFactory?(baseURL, apiKey)
+                ?? ACPClient(baseURLString: baseURL, apiKey: apiKey) else {
             throw ModelRoutingError.unavailableProvider(providerID: baseURL)
         }
         let message = ACPMessageBuilder.buildUserMessage(

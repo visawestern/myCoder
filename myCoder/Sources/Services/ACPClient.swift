@@ -15,13 +15,19 @@ final class ACPClient {
     private let session: URLSession
     private let decoder: JSONDecoder
     
-    init(baseURL: URL, apiKey: String = "") {
+    /// DI-шов для тестов: инъецированная `URLSession` (с URLProtocol-фейком).
+    /// Дефолт — реальная сессия с таймаутами, прод-поведение не меняется.
+    init(baseURL: URL, apiKey: String = "", session: URLSession? = nil) {
         self.baseURL = baseURL
         self.apiKey = apiKey
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 300
-        config.timeoutIntervalForResource = 300
-        self.session = URLSession(configuration: config)
+        if let session {
+            self.session = session
+        } else {
+            let config = URLSessionConfiguration.default
+            config.timeoutIntervalForRequest = 300
+            config.timeoutIntervalForResource = 300
+            self.session = URLSession(configuration: config)
+        }
         self.decoder = JSONDecoder()
     }
     
