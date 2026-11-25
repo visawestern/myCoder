@@ -69,6 +69,45 @@ struct LSPResultFormattingTests {
         #expect(text.contains("count (Property)"))
     }
 
+    @Test func everyCompletionKindHasAStableName() {
+        let names = ["Text", "Method", "Function", "Constructor", "Field", "Variable",
+                     "Class", "Interface", "Module", "Property", "Unit", "Value",
+                     "Enum", "Keyword", "Snippet", "Color", "File", "Reference",
+                     "Folder", "EnumMember", "Constant", "Struct", "Event",
+                     "Operator", "TypeParameter"]
+        let items = names.enumerated().map { index, _ in
+            #"{"label":"k\#(index + 1)","kind":\#(index + 1)}"#
+        }.joined(separator: ",")
+        let text = LSPResultFormatting.completions(json("[\(items)]"), maxItems: 100)
+        for name in names {
+            #expect(text.contains("(\(name))"))
+        }
+        let unknown = LSPResultFormatting.completions(json(#"[{"label":"x","kind":99}]"#), maxItems: 10)
+        #expect(unknown.contains("(Item)"))
+    }
+
+    @Test func emptyCompletionResultIsExplicit() {
+        #expect(LSPResultFormatting.completions(nil, maxItems: 5) == "no completion items")
+        #expect(LSPResultFormatting.completions(json("[]"), maxItems: 5) == "no completion items")
+        #expect(LSPResultFormatting.completions(json(#"{"items":[]}"#), maxItems: 5) == "no completion items")
+    }
+
+    @Test func locationsCappedAtFiftyWithHonestRemainder() {
+        let entries = (0..<53).map { index in
+            #"{"uri":"file:///p/F\#(index).swift","range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}}}"#
+        }.joined(separator: ",")
+        let text = LSPResultFormatting.locations(json("[\(entries)]"), kind: "reference")
+        #expect(text.contains("53 references:"))
+        #expect(text.contains("and 3 more"))
+        #expect(!text.contains("F52.swift"))
+    }
+
+    @Test func locationLinkFallsBackToTargetRange() {
+        let result = json(#"{"targetUri":"file:///p/C.swift","targetRange":{"start":{"line":2,"character":3},"end":{"line":2,"character":4}}}"#)
+        let text = LSPResultFormatting.locations(result, kind: "definition")
+        #expect(text.contains("/p/C.swift:3:4"))
+    }
+
     @Test func capsCompletionList() {
         let items = (0..<40).map { #"{"label":"item\#($0)","kind":6}"# }.joined(separator: ",")
         let text = LSPResultFormatting.completions(json("[\(items)]"), maxItems: 5)
