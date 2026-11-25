@@ -34,6 +34,27 @@ struct ProjectWebToolTodoTests {
         #expect(readResult.contains("completed"), "todo_read should show completed status")
     }
 
+    @Test("taskCreate/taskUpdate: честные ошибки статуса/id и успешное обновление")
+    func taskCreateUpdateBranches() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exec = makeExecutor(root: root)
+
+        #expect(exec.taskCreate(content: "x", status: "weird").contains("unknown status"))
+        let created = exec.taskCreate(content: "write tests", status: "in_progress")
+        #expect(created.hasPrefix("ok: created task"))
+        #expect(created.contains("[in_progress]"))
+        let id = String(created.split(separator: " ")[3])
+        #expect(exec.taskUpdate(id: "missing", content: nil, status: "completed")
+            .contains("no task with id"))
+        #expect(exec.taskUpdate(id: id, content: nil, status: "weird")
+            .contains("unknown status"))
+        let updated = exec.taskUpdate(id: id, content: "new content", status: "completed")
+        #expect(updated.hasPrefix("ok: updated task"))
+        #expect(updated.contains("[completed]"))
+        #expect(updated.contains("new content"))
+    }
+
     @Test("todo_read returns empty message when no todos exist")
     func todoReadEmpty() async throws {
         let root = try makeRoot()
