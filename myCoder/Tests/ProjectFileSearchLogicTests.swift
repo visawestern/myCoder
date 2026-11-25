@@ -27,6 +27,20 @@ struct ProjectFileSearchLogicTests {
         #expect(matches.map(\.path) == ["Sources/Auth.swift"])
     }
 
+    @Test("file search tie-breaks equal scores by path and respects limit")
+    func equalScoreTieBreak() {
+        let records = [
+            record("Sources/Zeta.swift", "other"),
+            record("Sources/Alpha.swift", "other")
+        ]
+        // Оба path-only совпадения ("Sources" в пути) — равный score 1.
+        let results = ProjectFileSearchLogic.search(query: "Sources", records: records)
+        #expect(results.count == 2)
+        #expect(results.first?.path == "Sources/Alpha.swift")
+        #expect(ProjectFileSearchLogic.search(query: "Sources", records: records, limit: 1).count == 1)
+        #expect(ProjectFileSearchLogic.search(query: "Sources", records: records, limit: 0).isEmpty)
+    }
+
     @Test("file search ignores empty/whitespace queries and never returns binary records")
     func emptyAndBinaryQueriesAreSafe() {
         let binary = FileIndexRecord(
