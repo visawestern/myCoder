@@ -15,7 +15,10 @@ BIN="$SCRATCH/x86_64-apple-macosx/debug/myCoderPackageTests.xctest/Contents/MacO
 RAW=/tmp/mycoder-cov-chunks
 rm -rf "$RAW" && mkdir -p "$RAW"
 
-mapfile -t NAMES < <(python3 - "$ROOT" <<'PY'
+NAMES=()
+while IFS= read -r suite_name; do
+    NAMES+=("$suite_name")
+done < <(python3 - "$ROOT" <<'PY'
 import glob, re, sys
 root = sys.argv[1]
 names = []
