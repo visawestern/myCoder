@@ -130,6 +130,43 @@ struct WebToolApprovalDetailsTests {
 @Suite("Tool approval — blocking mailbox")
 struct WebToolApprovalBoxTests {
 
+    @Test("every known tool gets a non-empty action and an honest effect")
+    func everyToolDescribesItself() {
+        for tool in WebEmulatedTool.allCases {
+            let details = WebToolApprovalDetails(
+                call: WebToolCall(name: tool.rawValue, arguments: [
+                    "path": "Sources/A.swift", "content": "x", "old": "a", "new": "b"
+                ]),
+                projectRoot: "/tmp/project"
+            )
+            #expect(details.action.isEmpty == false, "no action for \(tool.rawValue)")
+            #expect(details.impact.isEmpty == false, "no impact for \(tool.rawValue)")
+            #expect(details.formattedMessage.contains("Action: \(details.action)"))
+        }
+        let unknown = WebToolApprovalDetails(
+            call: WebToolCall(name: "brand_new_tool", arguments: ["path": "f"]),
+            projectRoot: "/tmp/project"
+        )
+        #expect(unknown.action.contains("unrecognized by this build"))
+        #expect(unknown.impact.contains("not recognized"))
+    }
+
+    @Test("long argument values are bounded without losing the original size")
+    func longValuesAreBounded() {
+        let details = WebToolApprovalDetails(
+            call: WebToolCall(name: "run_command", arguments: [
+                "command": String(repeating: "x", count: 2_100),
+                "path": String(repeating: "p", count: 600)
+            ]),
+            projectRoot: "/tmp/project"
+        )
+        let command = details.parameters.first(where: { $0.name == "command" })?.value ?? ""
+        #expect(command.hasSuffix("chars)"))
+        #expect(command.count < 2_100)
+        let path = details.parameters.first(where: { $0.name == "path" })?.value ?? ""
+        #expect(path.contains("600 chars)"))
+    }
+
     @Test("the verdict is delivered only after the user resolves the pending request")
     func blocksUntilResolved() async {
         let box = WebToolApprovalBox()
