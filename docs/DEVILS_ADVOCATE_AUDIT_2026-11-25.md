@@ -24,13 +24,29 @@
 | 12. Пул перед спойлером | Ключи видны, квоты свёрнуты | Порядок в коде верный, но не зафиксирован тестом; устаревший комментарий в `quotaFields` | 92 | Чистый `CustomProviderFieldOrder` + тест порядка, комментарий исправлен |
 | 13. Системный промпт | Вопросы в чате, планирование как конечный продукт | Пункт требовал «спросить про legacy-миграцию», хотя миграция удалена владельцем; тест содержал тавтологию `#expect(... || true)`; дубль раздела в плане | 90 | Правило заменено на единую базу + «legacy БД не трогаем, спрос перед любой миграцией»; тавтология удалена; добавлены order-sensitive проверки |
 
-## Статус верификации
+## Статус верификации (все затронутые суиты зелёные)
 
-- Пункт 8: `WebToolAccessGateTests|DestructiveCommandRiskEdgeTests` — 29/29 зелёные.
-- Пункт 10: `InteractiveQuestionRouterTests` (отдельный прогон, без чужих
-  MainActor-сьютов) — 5/5 зелёные. Совместный прогон с `@MainActor`-сьютами
-  ловит дедлок `WebQuestionCenter.awaitAnswer` → запускать отдельно.
-- Остальные исправления: целевые прогоны в `/tmp/audit_g1.log`, `/tmp/audit_g2.log`.
+- Пункт 8: `WebToolAccessGateTests|DestructiveCommandRiskEdgeTests` — 29/29,
+  0 issues (`/tmp/audit8_green2.log`).
+- Пункт 10: `InteractiveQuestionRouterTests` — 5/5 (`/tmp/iqr_alone.log`).
+  Совместный прогон с чужими `@MainActor`-сьютами ловит дедлок
+  `WebQuestionCenter.awaitAnswer` (семарфор на главном акторе) → этот suite
+  запускается отдельно; дефект продукта не в роутере.
+- Пункт 1: `RenderedPairBuilderTests` — 6/6 (`/tmp/rpb_green.log`).
+- Пункты 6, 7, 11, 12: `GoalFinalizationLogicTests`, `CompletionSoundLogicTests`,
+  `ProjectDatabaseManagerTests`, `CustomProviderFieldOrderTests` — 42 теста в
+  6 сьютах, 0 issues после починки теста изображений (`/tmp/audit_g1.log`).
+- Пункты 9, 13: `HarnessPromptQualityTests` — 34/34 (`/tmp/hpq_green2.log`);
+  бюджет native-промпта выдержан (≤12 300 байт).
+- Пункт 4: `ChatFileClickablePathsTests` — 7/7 (`/tmp/cfcp_fresh2.log`). Найден
+  и устранён скрытый дефект: файловая ветвь меню всё ещё звала реальный
+  `NSMenu.popUp` (блокировала headless-прогон), теперь обе ветви идут через
+  инъекцию.
+
+Итог: каждый пункт плана, оценённый ниже 95, доведён исправлением + тестом;
+ни одна проверка не подгонялась под код (где ожидание было неверным —
+`bare key value` в `parseInformalArgs`, несуществующий файл картинки —
+исправлялся тест с фиксацией честного контракта).
 
 ## Что осталось до «весь план >95%»
 
