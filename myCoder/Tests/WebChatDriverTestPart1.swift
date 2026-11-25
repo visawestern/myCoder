@@ -14,6 +14,7 @@ struct WebChatDriverTests {
         var pageTextValue = "chat ready"
         var evaluateValue: Any?
         var evaluatedScripts: [String] = []
+        var selectorTexts: [String: String] = [:]
         var hasInput = true
         var hasSendButton = true
         var stopButtonVisible = false
@@ -37,6 +38,7 @@ struct WebChatDriverTests {
             if responseIndex < responses.count - 1 { responseIndex += 1 }
         }
         func readText(selector: String) async throws -> String {
+            if let scripted = selectorTexts[selector] { return scripted }
             // Before the first click the page has no assistant answer yet.
             // After submit, expose the scripted response selected by click().
             guard !responses.isEmpty, responseIndex >= 0 else { return "" }

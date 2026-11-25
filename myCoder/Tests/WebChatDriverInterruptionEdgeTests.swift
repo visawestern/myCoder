@@ -49,6 +49,27 @@ struct WebChatDriverInterruptionEdgeTests {
         if case .loggedOut? = event { } else { Issue.record("expected loggedOut, got \(event)") }
     }
 
+    @Test("readLatestResponse: primary selector, fallback selector и чистка DOM-мусора")
+    func latestResponseFallbacks() async throws {
+        let bridge = WebChatDriverTests.FakeBridge(responses: [])
+        bridge.selectorTexts = ["div.response": "primary answer"]
+        let turnDriver = driver(bridge)
+        #expect(try await turnDriver.readLatestResponseRaw() == "primary answer")
+
+        bridge.selectorTexts = [
+            "div.response": "  ",
+            "div[data-message-author-role='assistant']": "fallback answer"
+        ]
+        #expect(try await turnDriver.readLatestResponseRaw() == "fallback answer")
+
+        bridge.selectorTexts = [
+            "div.response": "Ответ\nКопировать\nТулы\n最后一"
+        ]
+        let sanitized = try await turnDriver.readLatestResponse()
+        #expect(sanitized.contains("Ответ"))
+        #expect(!sanitized.contains("Копировать"))
+    }
+
     @Test("composerStillHolds: JS opinion and conservative nil fallback")
     func composerStillHoldsBranches() async {
         let bridge = WebChatDriverTests.FakeBridge(responses: [])
