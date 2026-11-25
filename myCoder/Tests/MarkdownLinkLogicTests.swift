@@ -59,6 +59,24 @@ struct MarkdownLinkLogicTests {
         #expect(MarkdownLinkLogic.kind(for: "   ") == .unsupported)
     }
 
+    @Test("http без хоста и пустой file:// — unsupported")
+    func malformedWebAndFile() {
+        #expect(MarkdownLinkLogic.kind(for: "http://") == .unsupported)
+        #expect(MarkdownLinkLogic.kind(for: "file://") == .unsupported)
+    }
+
+    @Test("mycoder-file: схема — валидный путь и битый токен")
+    func chatFileScheme() {
+        let scheme = ChatFileLinkLogic.scheme + ":"
+        #expect(MarkdownLinkLogic.kind(for: scheme + "/tmp/a.swift") == .file("/tmp/a.swift"))
+        #expect(MarkdownLinkLogic.kind(for: scheme) == .unsupported)
+    }
+
+    @Test("resolveFile: не-file назначение → nil")
+    func resolveNonFile() {
+        #expect(MarkdownLinkLogic.resolveFile("https://example.test/x", projectRoot: "/tmp") == nil)
+    }
+
     @Test("resolveFile возвращает путь только для существующего файла")
     func resolveFile() throws {
         let root = FileManager.default.temporaryDirectory
