@@ -147,6 +147,13 @@ struct DestructiveCommandRiskEdgeTests {
         expectSafe("dd if=/dev/zero bs=1m count=10")
     }
 
+    @Test("awk: pipe/redirect в программе запускает команду или пишет файл")
+    func awkPipeIsDestructive() {
+        expectDestructive(#"awk 'BEGIN { print "" | "rm -rf /" }'"#, reasonContains: "command")
+        expectDestructive(#"awk 'BEGIN { print "x" > "prod.db" }'"#, reasonContains: "overwrit")
+        expectSafe("awk '{ print $1 }' file.txt")
+    }
+
     @Test("migrate без --force безопасен")
     func migrateWithoutForceSafe() {
         expectSafe("migrate")

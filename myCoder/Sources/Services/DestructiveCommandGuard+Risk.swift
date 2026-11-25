@@ -77,6 +77,10 @@ extension DestructiveCommandGuard {
         "This git command rewrites or deletes history that cannot be restored."
     private static let gitDiscardReason =
         "This git command discards uncommitted changes permanently."
+    private static let awkPipeReason =
+        "This awk command runs a shell command through an output pipe without review."
+    private static let awkRedirectReason =
+        "This awk command overwrites a file in place without a backup."
     private static let gitCleanReason =
         "`git clean -f` deletes untracked files permanently."
     private static let gitBranchReason =
@@ -122,6 +126,7 @@ extension DestructiveCommandGuard {
             return sqlReason(args)
         case "migrate": return args.contains("--force") ? migrationReason : nil
         case "php", "python", "python3": return scriptReason(name: name, args: args)
+        case "awk": return awkReason(args)
         case "prisma": return prismaReason(args)
         case "supabase": return joined(args).contains("db reset") ? migrationReason : nil
         case "rails", "rake": return railsReason(args)
@@ -150,6 +155,28 @@ extension DestructiveCommandGuard {
         default:
             return nil
         }
+    }
+
+    // MARK: - awk
+
+    /// Classifies side effects hidden inside an awk program.
+    ///
+    /// - Input: awk arguments (the program is one quoted token after `awk`).
+    /// - Output: a destructive reason, or nil for a pure print program.
+    /// - What: detects `system(`, pipes to a quoted shell command and quoted
+    ///   output redirects; all three bypass the ordinary read-only allowlist.
+    /// - Dependencies: none (pure string inspection, no execution).
+    private static func awkReason(_ args: [String]) -> String? {
+        let program = args.joined(separator: " ").lowercased()
+        let pipeMarkers = ["| \"", "|\"", "| '", "|'"]
+        if program.contains("system(") || pipeMarkers.contains(where: { program.contains($0) }) {
+            return awkPipeReason
+        }
+        let redirectMarkers = ["> \"", ">\"", "> '", ">'"]
+        if redirectMarkers.contains(where: { program.contains($0) }) {
+            return awkRedirectReason
+        }
+        return nil
     }
 
     // MARK: - File deletion

@@ -73,14 +73,16 @@ enum WebToolAccessGate {
         // fullAccess (or an explicit approval at lower levels).
         case .runCommand:
             let command = args["command"] ?? ""
-            if isReadOnlyCommand(command) {
-                return .allow
-            }
-            // Destructive commands always ask — even at Full access (incident
-            // 2026-11-14: `rsync --delete` wiped a production database and
-            // `migrate --force` recreated it empty without a question).
+            // Destructive commands are checked FIRST, before the read-only
+            // shortcut. `git branch -D` / `git stash drop` used to hide behind
+            // the "read-only git subcommand" allowlist and skip the red card.
+            // Incident 2026-11-14: `rsync --delete` wiped a production DB and
+            // `migrate --force` recreated it empty without a question.
             if DestructiveCommandGuard.risk(for: command).isDestructive {
                 return .requireApproval
+            }
+            if isReadOnlyCommand(command) {
+                return .allow
             }
             return accessLevel == .fullAccess ? .allow : .requireApproval
         // Sub-agent task tool
@@ -142,6 +144,53 @@ enum WebToolAccessGate {
     ///
     /// The line is split by `ShellCommandScanner` (quote-aware). A command is
     /// read-only only when EVERY subcommand is read-only after transparent
+    /// Decides whether one git invocation is purely observational.
+    ///
+    /// - Input: tokens of a single shell subcommand and the index of `git`.
+    /// - Output: true only for forms that cannot change the repository.
+    /// - What: checks the subcommand allowlist and rejects deleting/moving
+    ///   branch/tag forms, stash mutations, remote changes and config writes.
+    /// - Dependencies: none (pure inspection of already tokenized words).
+    private static func gitReadOnlyInvocation(_ words: [String], commandIndex: Int) -> Bool {
+        guard commandIndex + 1 < words.count else { return false }
+        let subcommand = words[commandIndex + 1].lowercased()
+        let rest = Set(words[(commandIndex + 2)...].map { $0.lowercased() })
+        let readOnly: Set<String> = [
+            "status", "log", "diff", "show", "branch", "stash", "remote",
+            "ls-files", "rev-parse", "rev-list", "symbolic-ref", "tag"
+        ]
+        if !readOnly.contains(subcommand) { return false }
+        let mutatingFlags: Set<String> = [
+            "-d", "-D", "-m", "-M", "--delete", "--move", "--force",
+            "--unset", "--unset-all", "--add", "--rename-section",
+            "--prune", "prune", "add", "remove", "rm", "set-url", "drop", "clear"
+        ]
+        if !rest.isDisjoint(with: mutatingFlags) { return false }
+        if subcommand == "stash", let verb = words.dropFirst(commandIndex + 2).first?.lowercased(),
+           !["list", "show"].contains(verb) { return false }
+        // `git config key value` writes even without a flag.
+        if subcommand == "config" { return false }
+        return true
+    }
+
+    /// Detects side effects inside an awk program text. This is deliberately
+    /// conservative: an approval that is not strictly needed is harmless, but
+    /// a destructive awk pipe must never be mislabeled "read only".
+    ///
+    /// - Input: one awk program (quotes already removed by `ShellCommandScanner`).
+    /// - Output: true when the program can run a shell command or write a file.
+    /// - What: looks for `system(`, output pipes (`| "cmd"` / `|'cmd'`) and
+    ///   quoted redirects (`> "file"` / `>'file'`).
+    /// - Dependencies: none (pure string inspection).
+    private static func awkProgramHasSideEffects(_ program: String) -> Bool {
+        let lower = program.lowercased()
+        if lower.contains("system(") { return true }
+        let pipeMarkers = ["| \"", "|\"", "| '", "|'"]
+        let redirectMarkers = ["> \"", ">\"", "> '", ">'"]
+        return pipeMarkers.contains { lower.contains($0) }
+            || redirectMarkers.contains { lower.contains($0) }
+    }
+
     /// wrappers (`sudo`, `env FOO=1`, `time`, `nice -n 10`, `xargs`, `npx`)
     /// are skipped — so `xargs rm -rf` and `env rm -rf` can never smuggle a
     /// mutation through the allowlist.
@@ -160,10 +209,8 @@ enum WebToolAccessGate {
             "sed", "nl", "less", "more", "file", "stat", "md5", "md5sum",
             "shasum", "sha256sum", "column",
         ]
-        let readOnlyGit: Set<String> = [
-            "status", "log", "diff", "show", "branch", "stash", "remote",
-            "ls-files", "config", "rev-parse", "rev-list", "symbolic-ref", "tag",
-        ]
+        // `branch`/`stash`/`remote`/`tag`/`config` are only read-only in some
+        // forms. `gitReadOnlyInvocation` below rejects their mutating forms.
         // Live 2026-09-12 (last chat): `sed` is in the allowlist for its
         // read-only print form but `sed` CAN mutate files (`sed -i`). Any
         // mutating flag disables the shortcut — only pure print/extraction
@@ -190,14 +237,14 @@ enum WebToolAccessGate {
                    sub[index...].contains(where: { mutatingSedFlags.contains($0) || $0.hasPrefix("-i") }) {
                     return false
                 }
-                // awk can execute shell commands through system(...).
-                if cmd == "awk", sub[index...].contains(where: { $0.contains("system(") }) {
+                // awk can run shell commands through system(...) or an
+                // output pipe, and write files through a redirect.
+                if cmd == "awk", awkProgramHasSideEffects(sub[index...].joined(separator: " ")) {
                     return false
                 }
                 continue
             }
-            if cmd == "git", index + 1 < sub.count,
-               readOnlyGit.contains(sub[index + 1].lowercased()) {
+            if cmd == "git", Self.gitReadOnlyInvocation(sub, commandIndex: index) {
                 continue
             }
             return false

@@ -127,4 +127,39 @@ struct WebToolAccessGateTests {
         // Mutating sed inside a chain still trips the gate.
         #expect(!WebToolAccessGate.isReadOnlyCommand("sed -n '2p' a.txt && sed -i 's/x/y/' b.txt"))
     }
+
+    // Адвокат дьявола 2026-11-25: `branch`/`stash` числились read-only, поэтому
+    // `git branch -D` и `git stash drop` проходили без красной карточки даже
+    // при Full access — риск проверялся ПОСЛЕ read-only шортката.
+    @Test("destructive git subcommands keep the red card at every access level")
+    func destructiveGitNeverUsesReadOnlyShortcut() {
+        for command in ["git branch -D old", "git stash drop", "git stash clear"] {
+            #expect(!WebToolAccessGate.isReadOnlyCommand(command))
+            #expect(WebToolAccessGate.permission(
+                for: WebToolCall(name: "run_command", arguments: ["command": command]),
+                accessLevel: .fullAccess) == .requireApproval)
+        }
+        // A plain read-only git subcommand still runs without approval.
+        #expect(WebToolAccessGate.permission(
+            for: WebToolCall(name: "run_command", arguments: ["command": "git status"]),
+            accessLevel: .askBeforeChanges) == .allow)
+    }
+
+    // awk умеет писать в файл (`> "..."`) и запускать команды через pipe
+    // (`| "..."`) — это не чтение, даже если сам awk в списке безопасных.
+    @Test("awk output pipes and redirects are never read-only")
+    func awkSideEffectsAreNotReadOnly() {
+        let commands = [
+            #"awk 'BEGIN { print "" | "rm -rf /" }'"#,
+            #"awk 'BEGIN { print "x" > "prod.db" }'"#,
+            #"awk 'BEGIN { system("rm -rf /") }'"#
+        ]
+        for command in commands {
+            #expect(!WebToolAccessGate.isReadOnlyCommand(command))
+            #expect(WebToolAccessGate.permission(
+                for: WebToolCall(name: "run_command", arguments: ["command": command]),
+                accessLevel: .fullAccess) == .requireApproval)
+        }
+        #expect(WebToolAccessGate.isReadOnlyCommand("awk '{ print $1 }' file.txt"))
+    }
 }
