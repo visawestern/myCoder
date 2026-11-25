@@ -15,14 +15,14 @@ struct WebChatDriverInterruptionEdgeTests {
     )
 
     private func driver(_ bridge: WebChatDriverTests.FakeBridge,
-                        vendor: WebChatVendor = .kimi, model: String = "K3") -> WebChatDriver {
+                        vendor: WebChatVendor = .kimi, model: String = "K3", access: AccessLevel = .askBeforeChanges) -> WebChatDriver {
         var result = WebChatDriver(
             bridge: bridge,
             executor: WebChatDriverTests.RecordingExecutor(),
             selectors: selectors,
             config: WebProviderConfig(vendor: vendor, selectedModel: model, toolCallDelayMs: 0, acknowledgedToS: true),
             projectRoot: "/proj",
-            accessLevel: .askBeforeChanges
+            accessLevel: access
         )
         result.injectModelAndEffortEnabled = false
         result.pollIntervalMs = 0
@@ -47,6 +47,27 @@ struct WebChatDriverInterruptionEdgeTests {
         let event = try await driver(bridge).checkInterruptions(
             emit: { _ in }, limitStability: LimitStabilityBox())
         if case .loggedOut? = event { } else { Issue.record("expected loggedOut, got \(event)") }
+    }
+
+    @Test("runTurn: невалидный tool-call даёт validation error без исполнения")
+    func invalidCallIsNotExecuted() async {
+        let invalid = """
+        ```tool
+        {"name":"write_file","args":{}}
+        ```
+        """
+        let bridge = WebChatDriverTests.FakeBridge(responses: [invalid, "done"])
+        let exec = WebChatDriverTests.RecordingExecutor()
+        var events: [WebChatEvent] = []
+        await driver(bridge, access: .fullAccess).runTurn(userMessage: "создай файл", isFirstMessage: false) {
+            events.append($0)
+        }
+        #expect(exec.executed.isEmpty)
+        #expect(events.contains {
+            if case .toolResult(_, let result) = $0 { return result.contains("error") || result.contains("path") || result.contains("missing") }
+            return false
+        })
+        #expect(events.contains(.final("done")))
     }
 
     @Test("runTurn: обрезанный tool-call не исполняется, модель получает честный re-emit")
