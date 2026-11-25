@@ -131,10 +131,14 @@ extension AppState {
     func stopWebGeneration(providerID: String,
                            projectID: String,
                            chatID: String) async {
-        guard (try? EngineStatusCenter.shared.requireEngine()) != nil else { return }
         let tabKey = AntiBrowserTabManager.makeKey(providerID: providerID,
                                                    projectID: projectID,
                                                    chatID: chatID)
+        if let webStopHook {
+            guard webStopHook(tabKey) else { return }
+            return
+        }
+        guard (try? EngineStatusCenter.shared.requireEngine()) != nil else { return }
         let bridge = AntiBrowserTabManager.shared.bridge(tabKey: tabKey)
         try? await bridge.stopGeneration()
     }

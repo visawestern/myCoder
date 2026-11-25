@@ -446,6 +446,10 @@ class AppState: ObservableObject {
     /// panel, so the right-sidebar CHROMECAST PiP keeps showing the live page.
     let webBrowserCast = WebBrowserCastStore()
 
+    /// DI-шов для тестов `stopWebGeneration` вместо реальных синглтонов.
+    /// nil в проде — поведение не меняется.
+    var webStopHook: (@MainActor (String) -> Bool)? = nil
+
     @MainActor
     func recordWebBrowserAction(action: String,
                                 config: WebProviderConfig,
