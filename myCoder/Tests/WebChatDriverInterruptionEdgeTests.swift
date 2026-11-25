@@ -49,6 +49,29 @@ struct WebChatDriverInterruptionEdgeTests {
         if case .loggedOut? = event { } else { Issue.record("expected loggedOut, got \(event)") }
     }
 
+    @Test("runTurn skipSend: уже отправленное сообщение не дублируется")
+    func skipSendPath() async {
+        let bridge = WebChatDriverTests.FakeBridge(responses: ["done"])
+        bridge.responseIndex = 0 // сообщение уже отправлено до вызова
+        let turnDriver = driver(bridge)
+        var events: [WebChatEvent] = []
+        await turnDriver.runTurn(userMessage: "already sent", isFirstMessage: false,
+                                 emit: { events.append($0) },
+                                 skipSend: true, preSendFingerprint: "pre-send-fp")
+        #expect(bridge.typed.isEmpty)
+        #expect(events.contains(.final("done")))
+
+        let plain = WebChatDriverTests.FakeBridge(responses: ["done"])
+        plain.responseIndex = 0
+        plain.fingerprintQueue = ["before", "after"]
+        var plainEvents: [WebChatEvent] = []
+        await driver(plain).runTurn(userMessage: "already sent", isFirstMessage: false,
+                                    emit: { plainEvents.append($0) },
+                                    skipSend: true, preSendFingerprint: nil)
+        #expect(plain.typed.isEmpty)
+        #expect(plainEvents.contains(.final("done")))
+    }
+
     @Test("readLatestResponse: primary selector, fallback selector и чистка DOM-мусора")
     func latestResponseFallbacks() async throws {
         let bridge = WebChatDriverTests.FakeBridge(responses: [])

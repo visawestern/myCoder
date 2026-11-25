@@ -15,6 +15,8 @@ struct WebChatDriverTests {
         var evaluateValue: Any?
         var evaluatedScripts: [String] = []
         var selectorTexts: [String: String] = [:]
+        var fingerprintQueue: [String]?
+        var fingerprintIndex = 0
         var hasInput = true
         var hasSendButton = true
         var stopButtonVisible = false
@@ -46,7 +48,12 @@ struct WebChatDriverTests {
             return responses[idx]
         }
         func responseFingerprint(selector: String) async throws -> String {
-            responseIndex < 0 ? "" : "response-\(responseIndex)-click-\(clicks)"
+            if let queue = fingerprintQueue {
+                let value = queue[min(fingerprintIndex, queue.count - 1)]
+                fingerprintIndex += 1
+                return value
+            }
+            return responseIndex < 0 ? "" : "response-\(responseIndex)-click-\(clicks)"
         }
         func exists(selector: String) async throws -> Bool {
             if selector.contains("stop") || selector.contains("top") { return stopButtonVisible }
