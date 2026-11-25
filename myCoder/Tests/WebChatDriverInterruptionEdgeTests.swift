@@ -49,6 +49,23 @@ struct WebChatDriverInterruptionEdgeTests {
         if case .loggedOut? = event { } else { Issue.record("expected loggedOut, got \(event)") }
     }
 
+    @Test("runTurn: обрезанный tool-call не исполняется, модель получает честный re-emit")
+    func truncatedCallIsNotExecuted() async {
+        let truncated = #"call {"name": "list_dir", "arguments"#
+        let bridge = WebChatDriverTests.FakeBridge(responses: [truncated, "done"])
+        let exec = WebChatDriverTests.RecordingExecutor()
+        var events: [WebChatEvent] = []
+        await driver(bridge).runTurn(userMessage: "список", isFirstMessage: false) {
+            events.append($0)
+        }
+        #expect(exec.executed.isEmpty)
+        #expect(events.contains {
+            if case .toolResult(_, let result) = $0 { return result.contains("cut off mid-JSON") }
+            return false
+        })
+        #expect(events.contains(.final("done")))
+    }
+
     @Test("runTurn skipSend: уже отправленное сообщение не дублируется")
     func skipSendPath() async {
         let bridge = WebChatDriverTests.FakeBridge(responses: ["done"])
