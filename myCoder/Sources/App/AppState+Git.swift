@@ -127,6 +127,15 @@ extension AppState {
     }
 
     @discardableResult
+    /// Commits all changes in the current workspace repository.
+    ///
+    /// - Input: commit message from the user/provider.
+    /// - Output: true only when the repository accepted the commit.
+    /// - What: guards a repository, marks the UI busy, runs the commit on a
+    ///   utility thread through the injectable runner, publishes the status
+    ///   and refreshes git state. Failures are surfaced, never silently hidden.
+    /// - Dependencies: `gitCommitRunner` (default `GitRepository.commitAll`),
+    ///   `notificationService`, `refreshGitFromLocal`.
     func commitGitChanges(message: String) async -> Bool {
         guard let repoPath = gitRepositoryPath ?? selectedWorkspace.flatMap({ try? GitRepository.repositoryRoot(for: $0.path) }) else {
             await MainActor.run { gitStatusMessage = "No git repository for this workspace" }
@@ -138,8 +147,10 @@ extension AppState {
         defer { Task { await self.endGitBusy() } }
 
         do {
+            let runner = gitCommitRunner
             let result = try await Task.detached(priority: .utility) {
-                try GitRepository.commitAll(in: repoPath, message: message)
+                if let runner { return try await runner(repoPath, message) }
+                return try GitRepository.commitAll(in: repoPath, message: message)
             }.value
             await MainActor.run {
                 gitStatusMessage = result.output.isEmpty ? "Committed successfully" : result.output
@@ -155,6 +166,15 @@ extension AppState {
         }
     }
 
+    /// Pushes the current workspace branch to its configured remote.
+    ///
+    /// - Input: none (repository comes from `gitRepositoryPath`).
+    /// - Output: none; the outcome is published in `gitStatusMessage`.
+    /// - What: guards a repository, marks the UI busy, runs push through the
+    ///   injectable runner and reports success/failure to the notification
+    ///   service. No process is started when no repository is selected.
+    /// - Dependencies: `gitPushRunner` (default `GitRepository.push`),
+    ///   `notificationService`.
     func pushGitChanges() async {
         guard let repoPath = gitRepositoryPath else {
             await MainActor.run { gitStatusMessage = "No git repository for this workspace" }
@@ -166,8 +186,10 @@ extension AppState {
         defer { Task { await self.endGitBusy() } }
 
         do {
+            let runner = gitPushRunner
             let result = try await Task.detached(priority: .utility) {
-                try GitRepository.push(in: repoPath)
+                if let runner { return try await runner(repoPath) }
+                return try GitRepository.push(in: repoPath)
             }.value
             await MainActor.run {
                 gitStatusMessage = result.output.isEmpty ? "Pushed successfully" : result.output

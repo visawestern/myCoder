@@ -1,9 +1,50 @@
+import Foundation
 import Testing
 @testable import myCoder
 
 @MainActor
 @Suite("AppState git integration", .serialized)
 struct AppStateGitTests {
+
+    @Test("commit/push через DI-runner: сообщения об успехе и честные ошибки")
+    func gitOperationMessages() async {
+        enum RunnerError: Error, LocalizedError { case broken
+            var errorDescription: String? { "runner broke" }
+        }
+        let state = AppState(defaults: UserDefaults(suiteName: "git-runner-\(UUID().uuidString)")!)
+        let repo = "/tmp/mock-repo-\(UUID().uuidString)"
+        func armed() { state.gitRepositoryPath = repo }
+
+        armed()
+        state.gitCommitRunner = { (_: String, _: String) in GitOperationResult(success: true, output: "") }
+        #expect(await state.commitGitChanges(message: "m"))
+        #expect(state.gitStatusMessage == "Committed successfully")
+
+        armed()
+        state.gitCommitRunner = { (_: String, _: String) in GitOperationResult(success: true, output: "commit abc123") }
+        #expect(await state.commitGitChanges(message: "m2"))
+        #expect(state.gitStatusMessage == "commit abc123")
+
+        armed()
+        state.gitCommitRunner = { (_: String, _: String) in throw RunnerError.broken }
+        #expect(await state.commitGitChanges(message: "m3") == false)
+        #expect(state.gitStatusMessage == "runner broke")
+
+        armed()
+        state.gitPushRunner = { (_: String) in GitOperationResult(success: true, output: "") }
+        await state.pushGitChanges()
+        #expect(state.gitStatusMessage == "Pushed successfully")
+
+        armed()
+        state.gitPushRunner = { (_: String) in GitOperationResult(success: true, output: "pushed 1 commit") }
+        await state.pushGitChanges()
+        #expect(state.gitStatusMessage == "pushed 1 commit")
+
+        armed()
+        state.gitPushRunner = { (_: String) in throw RunnerError.broken }
+        await state.pushGitChanges()
+        #expect(state.gitStatusMessage == "runner broke")
+    }
 
     @Test("Default commit message uses session title")
     func defaultCommitFromSession() {

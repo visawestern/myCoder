@@ -256,6 +256,10 @@ class AppState: ObservableObject {
     @Published var projectIntegrityAlert: ProjectIntegrityAlert?
     @Published var isGitBusy = false
     @Published var gitRepositoryPath: String?
+    /// DI-швы для headless-тестов: подменяют реальные git-процессы.
+    /// Дефолт nil — прод-поведение `GitRepository.commitAll/push`.
+    var gitCommitRunner: (@Sendable (String, String) async throws -> GitOperationResult)?
+    var gitPushRunner: (@Sendable (String) async throws -> GitOperationResult)?
     @Published var workspaceSortOrder: WorkspaceSortOrder = .recentUse
     @Published var workspaceViewMode: WorkspaceViewMode = .list
     @Published var workspaceFilterQuery: String = ""
