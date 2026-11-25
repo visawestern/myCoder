@@ -17,6 +17,8 @@ struct WebModelDiscoveryTests {
         var hasModelButton = true
         var dropdownText = ""
         var modelItems: [String]?
+        var modelCandidates: [WebModelDOMItem]?
+        var pageTextValue = ""
 
         func navigate(to url: String) async throws {}
         func typeText(_ text: String, into selector: String, humanized: Bool, pressEnter: Bool) async throws {}
@@ -37,13 +39,23 @@ struct WebModelDiscoveryTests {
                 || text == "K3" || text == "Быстрый" || text == "K3 Swarm" || text == "K3 Swarm Pro" || text == "K3 Vision"
         }
         func readText(selector: String) async throws -> String { dropdownText }
+        func readModelCandidates(modelItemSelector: String) async throws -> [WebModelDOMItem] {
+            if let modelCandidates { return modelCandidates }
+            let labels = try await readModelItems(modelItemSelector: modelItemSelector)
+            return labels.enumerated().map { index, label in
+                WebModelDOMItem(label: label,
+                                identity: "fallback-\(index)-\(label)",
+                                isVisible: true, isSelectable: true, isDisabled: false,
+                                isLeaf: true, sourceSelector: modelItemSelector)
+            }
+        }
         func exists(selector: String) async throws -> Bool {
             if selector.contains("model-switcher") { return true }
             if selector.contains("current-model") { return hasModelButton }
             if selector.contains("model-item") { return dropdownOpen }
             return false
         }
-        func pageText() async throws -> String { "" }
+        func pageText() async throws -> String { pageTextValue }
         func currentURL() async throws -> String { "https://kimi.moonshot.cn/chat/abc123" }
         func cookies() async throws -> [BrowserCookie] { [] }
         func setCookies(_ cookies: [BrowserCookie]) async throws {}
@@ -60,6 +72,32 @@ struct WebModelDiscoveryTests {
             }
             return ["Быстрый", "K3", "K3 Swarm"]
         }
+    }
+
+    @Test("isLoginWall: маркеры входа честно отличаются от обычной страницы")
+    func loginWallDetection() async {
+        let bridge = FakeKimiBridge()
+        bridge.pageTextValue = "Войдите в систему, чтобы продолжить"
+        #expect(await WebModelDiscovery.isLoginWall(using: bridge))
+        bridge.pageTextValue = "Continue with Google"
+        #expect(await WebModelDiscovery.isLoginWall(using: bridge))
+        bridge.pageTextValue = "chat ready"
+        #expect(await WebModelDiscovery.isLoginWall(using: bridge) == false)
+    }
+
+    @Test("menuItemIsUpgradeGated: тарифный гейт по fullText элемента")
+    func upgradeGateDetection() async {
+        let bridge = FakeKimiBridge()
+        bridge.modelCandidates = [
+            WebModelDOMItem(label: "GPT-5", identity: "g1", isVisible: true,
+                            isSelectable: true, isDisabled: false, isLeaf: true,
+                            sourceSelector: "div.model-item",
+                            fullText: "GPT-5 Upgrade to continue")
+        ]
+        #expect(await WebModelDiscovery.menuItemIsUpgradeGated(
+            using: bridge, modelItemSelector: "div.model-item", label: "GPT-5"))
+        #expect(await WebModelDiscovery.menuItemIsUpgradeGated(
+            using: bridge, modelItemSelector: "div.model-item", label: "Other") == false)
     }
 
     @Test("vendor label fallback: ChatGPT/Qwen/Claude/Kimi button, custom не кликает")
