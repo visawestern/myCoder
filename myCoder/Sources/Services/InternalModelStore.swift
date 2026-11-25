@@ -181,15 +181,28 @@ enum InternalModelRunner {
         }
     }
 
+    /// DI-шов для тестов: подменяет Completer вместо реального провайдера.
+    /// Дефолт nil сохраняет прод-поведение (реальный `LiveSpecCompletionProvider`).
+    typealias Completer = @Sendable (SpecCompletionRequest) async throws -> String
+    /// DI-шов для тестов: подменяет резолвер маршрута модели. Дефолт nil —
+    /// реальный `InternalModelResolver.route` (прод-поведение не меняется).
+    typealias RouteResolver = @Sendable (InternalModelRef) -> SpecPlannerRoute?
+
     static func complete(messages: [DirectChatMessage],
                          store: InternalModelStore = .shared,
-                         timeout: TimeInterval = 600) async throws -> String {
+                         timeout: TimeInterval = 600,
+                         completer: Completer? = nil,
+                         routeResolver: RouteResolver? = nil) async throws -> String {
         let refs = store.models
         guard !refs.isEmpty else { throw NoModelError() }
         var lastError: Error?
         for ref in refs {
-            guard let route = InternalModelResolver.route(for: ref) else { continue }
+            let resolve = routeResolver ?? { (r: InternalModelRef) in InternalModelResolver.route(for: r) }
+            guard let route = resolve(ref) else { continue }
             do {
+                if let completer {
+                    return try await completer(SpecCompletionRequest(route: route, messages: messages))
+                }
                 return try await LiveSpecCompletionProvider(timeout: timeout).complete(
                     SpecCompletionRequest(route: route, messages: messages)
                 )
