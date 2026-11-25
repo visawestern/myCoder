@@ -23,10 +23,10 @@ import glob, re, sys
 root = sys.argv[1]
 names = []
 for path in glob.glob(root + '/myCoder/Tests/**/*.swift', recursive=True):
-    for line in open(path, errors='replace'):
-        match = re.match(r'@Suite\("([^"]+)"', line)
-        if match:
-            names.append(match.group(1))
+    text = open(path, errors='replace').read()
+    # swift-testing --filter matches the SUITE TYPE name, not the display name.
+    for match in re.finditer(r'(?m)^@Suite[^\n]*\n(?:@[^\n]*\n)*struct (\w+)', text):
+        names.append(match.group(1))
 for name in sorted(set(names)):
     print(name)
 PY
@@ -53,10 +53,13 @@ PY
     swift test --scratch-path "$SCRATCH" --enable-code-coverage --filter "$pattern" >>"$LOG" 2>&1 || {
         echo "chunk $idx failed; see $LOG" >&2
     }
-    if compgen -G "$CODECOV/*.profraw" >/dev/null; then
-        cp "$CODECOV"/*.profraw "$RAW/chunk-$idx.profraw"
-        rm -f "$CODECOV"/*.profraw
-    fi
+    part=0
+    for raw in "$CODECOV"/*.profraw; do
+        [[ -e "$raw" ]] || continue
+        part=$((part + 1))
+        cp "$raw" "$RAW/chunk-$idx-$part.profraw"
+        rm -f "$raw"
+    done
     start=$end
 done
 
