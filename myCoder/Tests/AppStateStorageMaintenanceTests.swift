@@ -28,6 +28,31 @@ struct AppStateStorageMaintenanceTests {
 
     // MARK: - статистика
 
+    @Test("resetStorage: удаляет только запланированные файлы с sidecar и вызывает reset")
+    func resetStorageDeletesPlannedPaths() throws {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mimo-reset-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let db = MyCoderPaths.globalDatabaseURL(homeDirectory: home)
+        try FileManager.default.createDirectory(at: db.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try "db".write(to: db, atomically: true, encoding: .utf8)
+        for suffix in ["-journal", "-wal", "-shm"] {
+            try "x".write(to: URL(fileURLWithPath: db.path + suffix), atomically: true, encoding: .utf8)
+        }
+        var resets = 0
+        let state = AppState(defaults: UserDefaults(suiteName: "reset-\(UUID().uuidString)")!)
+        state.resetStorage(scope: .appCacheOnly, homeDirectory: home,
+                           projectPaths: [], resetDatabase: { resets += 1 })
+
+        #expect(resets == 1)
+        #expect(!FileManager.default.fileExists(atPath: db.path))
+        for suffix in ["-journal", "-wal", "-shm"] {
+            #expect(!FileManager.default.fileExists(atPath: db.path + suffix))
+        }
+    }
+
     @Test("loadStorageStats: глобальный блок и пустой проект")
     func loadStorageStats() throws {
         let state = makeState()
