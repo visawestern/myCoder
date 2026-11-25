@@ -13,6 +13,7 @@ struct WebChatDriverTests {
         var url = "https://kimi.com/chat"
         var pageTextValue = "chat ready"
         var evaluateValue: Any?
+        var evaluatedScripts: [String] = []
         var hasInput = true
         var hasSendButton = true
         var stopButtonVisible = false
@@ -66,7 +67,10 @@ struct WebChatDriverTests {
             return pageTextValue
         }
         func currentURL() async throws -> String { url }
-        func evaluateJS(_ script: String) async throws -> Any? { evaluateValue }
+        func evaluateJS(_ script: String) async throws -> Any? {
+            evaluatedScripts.append(script)
+            return evaluateValue
+        }
         func cookies() async throws -> [BrowserCookie] { cookiesValue }
         func setCookies(_ cookies: [BrowserCookie]) async throws { cookiesValue = cookies }
         func screenshot(selector: String?) async throws -> Data { Data("png".utf8) }

@@ -49,6 +49,20 @@ struct WebChatDriverInterruptionEdgeTests {
         if case .loggedOut? = event { } else { Issue.record("expected loggedOut, got \(event)") }
     }
 
+    @Test("composerStillHolds: JS opinion and conservative nil fallback")
+    func composerStillHoldsBranches() async {
+        let bridge = WebChatDriverTests.FakeBridge(responses: [])
+        let turnDriver = driver(bridge)
+        bridge.evaluateValue = true
+        #expect(await turnDriver.composerStillHolds("hello world"))
+        bridge.evaluateValue = false
+        #expect(await turnDriver.composerStillHolds("hello world") == false)
+        // An unreadable DOM must not be mistaken for "composer empty".
+        bridge.evaluateValue = nil
+        #expect(await turnDriver.composerStillHolds("hello world"))
+        #expect(bridge.evaluatedScripts.allSatisfy { $0.contains("querySelectorAll") })
+    }
+
     @Test("hard Kimi quota and transient overload are distinguished after 3 polls")
     func limitInterruptionKinds() async throws {
         let box = LimitStabilityBox()
