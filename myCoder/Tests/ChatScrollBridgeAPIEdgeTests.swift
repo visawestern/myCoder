@@ -29,7 +29,7 @@ struct ChatScrollBridgeAPIEdgeTests {
         reset()
         defer { reset() }
         let state = ChatScrollBridge.shared.state()
-        #expect(state["ok"] as? Bool == false || state["ok"] as? Bool == true)
+        #expect(state["ok"] as? Bool == false)
         #expect(state["attached"] as? Bool == false)
         #expect(state["monitoring"] as? String == "none")
         #expect(state["error"] != nil)

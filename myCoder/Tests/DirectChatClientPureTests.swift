@@ -177,7 +177,7 @@ struct DirectChatClientPureTests {
 
     @Test("parseResponse: невалидный JSON → nil")
     func parseInvalidJSON() {
-        #expect(DirectChatClient.parseResponse("{}".data(using: .utf8)!) != nil || true)
+        #expect(DirectChatClient.parseResponse("{}".data(using: .utf8)!) == nil)
         #expect(DirectChatClient.parseResponse("not json".data(using: .utf8)!) == nil)
     }
 

@@ -18,7 +18,7 @@ struct CodeIndexGraphTests {
         #expect(CodeGraphBuilder.normalizeProjectPath("a/./b") == "a/b")
         #expect(CodeGraphBuilder.normalizeProjectPath("a/b/../c") == "a/c")
         #expect(CodeGraphBuilder.normalizeProjectPath("./a/b") == "a/b")
-        #expect(CodeGraphBuilder.normalizeProjectPath("a/..") == "a/.." || true)
+        #expect(CodeGraphBuilder.normalizeProjectPath("a/..") == nil)
         // Выход за корень — путь невалиден.
         #expect(CodeGraphBuilder.normalizeProjectPath("../a") == nil)
         #expect(CodeGraphBuilder.normalizeProjectPath("..") == nil)
