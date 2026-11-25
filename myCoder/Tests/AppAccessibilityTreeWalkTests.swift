@@ -108,6 +108,38 @@ struct AppAccessibilityTreeWalkTests {
         }
     }
 
+    @Test("click/setValue: успешное AX-действие возвращает payload")
+    func successfulActions() throws {
+        let oldR = AppAccessibilityBridge.attributeReader
+        let oldT = AppAccessibilityBridge.isTrusted
+        let oldW = AppAccessibilityBridge.keyWindowProvider
+        let oldPress = AppAccessibilityBridge.performAction
+        let oldSet = AppAccessibilityBridge.setAttributeValue
+        defer {
+            restore(oldR, trusted: oldT, window: oldW)
+            AppAccessibilityBridge.performAction = oldPress
+            AppAccessibilityBridge.setAttributeValue = oldSet
+        }
+
+        let root = token(), child = token()
+        let attrs: [Int: [String: Any]] = [
+            Self.key(root): [kAXRoleAttribute: "AXWindow", kAXChildrenAttribute: [child]],
+            Self.key(child): [kAXRoleAttribute: "AXButton", kAXTitleAttribute: "Send",
+                              kAXIdentifierAttribute: "send", kAXEnabledAttribute: true]
+        ]
+        install(attributes: attrs, root: root)
+        AppAccessibilityBridge.performAction = { _, _ in .success }
+        AppAccessibilityBridge.setAttributeValue = { _, _, _ in .success }
+
+        let clicked = try AppAccessibilityBridge.click(params: ["path": "0.0"])
+        #expect(clicked["status"] as? String == "pressed")
+        #expect(clicked["title"] as? String == "Send")
+
+        let set = try AppAccessibilityBridge.setValue(params: ["path": "0.0", "value": "hello"])
+        #expect(set["status"] as? String == "set")
+        #expect(set["value"] as? String == "hello")
+    }
+
     @Test("tree: maxDepth=0 и limit=1 ограничивают обход")
     func treeBounds() {
         let oldR = AppAccessibilityBridge.attributeReader

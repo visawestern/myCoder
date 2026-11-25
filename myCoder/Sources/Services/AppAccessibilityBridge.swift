@@ -24,6 +24,13 @@ enum AppAccessibilityBridge {
     /// Дефолт — реальные вызовы, прод-поведение не меняется.
     static var isTrusted: @Sendable () -> Bool = { AXIsProcessTrusted() }
     static var keyWindowProvider: @Sendable () -> AXUIElement? = { keyWindow() }
+    /// DI-швы для AX-действий. Дефолт — реальные системные вызовы.
+    static var performAction: @Sendable (AXUIElement, String) -> AXError = { element, action in
+        AXUIElementPerformAction(element, action as CFString)
+    }
+    static var setAttributeValue: @Sendable (AXUIElement, String, Any) -> AXError = { element, attribute, value in
+        AXUIElementSetAttributeValue(element, attribute as CFString, value as CFTypeRef)
+    }
 
     static func tree(maxDepth: Int, limit: Int) -> [String: Any] {
         activate()
@@ -55,7 +62,7 @@ enum AppAccessibilityBridge {
         guard let target = match(params: params, entries: entries, window: window) else {
             throw AppActionError.notFound("accessibility element")
         }
-        let result = AXUIElementPerformAction(target.element, kAXPressAction as CFString)
+        let result = performAction(target.element, kAXPressAction)
         guard result == .success else {
             throw AppActionError.failed("AXPress failed (\(result.rawValue)) for \(target.role) \(target.title)")
         }
@@ -78,11 +85,7 @@ enum AppAccessibilityBridge {
         guard let target = match(params: params, entries: entries, window: window) else {
             throw AppActionError.notFound("accessibility element")
         }
-        let result = AXUIElementSetAttributeValue(
-            target.element,
-            kAXValueAttribute as CFString,
-            value as CFTypeRef
-        )
+        let result = setAttributeValue(target.element, kAXValueAttribute, value)
         guard result == .success else {
             throw AppActionError.failed("AXValue set failed (\(result.rawValue)) for \(target.role) \(target.title)")
         }
