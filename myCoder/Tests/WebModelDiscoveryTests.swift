@@ -15,6 +15,8 @@ struct WebModelDiscoveryTests {
         /// Дополнительно принимаемые тексты кнопок (vendor fallback-ветви).
         var acceptedLabelTexts: Set<String> = []
         var hasModelButton = true
+        var dropdownText = ""
+        var modelItems: [String]?
 
         func navigate(to url: String) async throws {}
         func typeText(_ text: String, into selector: String, humanized: Bool, pressEnter: Bool) async throws {}
@@ -34,8 +36,9 @@ struct WebModelDiscoveryTests {
             return acceptedLabelTexts.contains(text)
                 || text == "K3" || text == "Быстрый" || text == "K3 Swarm" || text == "K3 Swarm Pro" || text == "K3 Vision"
         }
-        func readText(selector: String) async throws -> String { "" }
+        func readText(selector: String) async throws -> String { dropdownText }
         func exists(selector: String) async throws -> Bool {
+            if selector.contains("model-switcher") { return true }
             if selector.contains("current-model") { return hasModelButton }
             if selector.contains("model-item") { return dropdownOpen }
             return false
@@ -50,6 +53,7 @@ struct WebModelDiscoveryTests {
             if selector.contains("model-item") && dropdownOpen { return }
         }
         func readModelItems(modelItemSelector: String) async throws -> [String] {
+            if let modelItems { return modelItems }
             guard dropdownOpen else { return [] }
             if expandedMoreModels {
                 return ["Быстрый", "K3", "K3 Swarm", "K3 Swarm Pro", "K3 Vision"]
@@ -79,6 +83,25 @@ struct WebModelDiscoveryTests {
             using: custom, dropdownSelector: "div.model-item", vendor: .custom)
         let vendorLabels = Set(["ChatGPT", "Kimi", "Qwen", "Claude"])
         #expect(custom.clickedTexts.allSatisfy { !vendorLabels.contains($0.text) })
+    }
+
+    @Test("chatgpt: includeAllModels=false → одна модель, true → все")
+    func chatgptModelCap() async {
+        let cappedBridge = FakeKimiBridge()
+        cappedBridge.dropdownText = "GPT-5\no3"
+        cappedBridge.modelItems = ["GPT-5", "o3"]
+        let capped = await WebModelDiscovery.discover(
+            using: cappedBridge, dropdownSelector: "div.current-model", vendor: .chatgpt)
+        #expect(capped?.count == 1)
+
+        let fullBridge = FakeKimiBridge()
+        fullBridge.dropdownText = "GPT-5\no3"
+        fullBridge.modelItems = ["GPT-5", "o3"]
+        let full = await WebModelDiscovery.discover(
+            using: fullBridge, dropdownSelector: "div.current-model",
+            vendor: .chatgpt, includeAllModels: true)
+        #expect(full?.count == 2)
+        #expect(full?.map(\.name) == ["GPT-5", "o3"])
     }
 
     @Test func discoverReturnsModelsFromCustomDropdown() async {
