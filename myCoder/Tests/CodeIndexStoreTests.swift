@@ -167,5 +167,31 @@ struct CodeIndexStoreTests {
     @Test("CodeIndexError: описание ошибки")
     func errorDescription() {
         #expect(CodeIndexError.corruptRow("a.swift").errorDescription?.contains("a.swift") == true)
+        #expect(CodeIndexError.noProject.errorDescription?.contains("project path") == true)
+        #expect(CodeIndexError.staleFile("a.swift").errorDescription?.contains("a.swift") == true)
+        #expect(CodeIndexError.unreadableFile("a.swift").errorDescription?.contains("UTF-8") == true)
+        #expect(CodeIndexError.missingSymbol("sym").errorDescription?.contains("sym") == true)
+    }
+
+    @Test("CodeIndexQuery: токенизация отбрасывает стоп-слова и повторы")
+    func queryTerms() {
+        #expect(CodeIndexQuery.terms("The quick brown fox and the QUICK brown") == ["quick", "brown", "fox"])
+        #expect(CodeIndexQuery.terms("my_func name") == ["my_func", "name"])
+        #expect(CodeIndexQuery.terms("a i") == [])
+    }
+
+    @Test("CodeIndexQuery: ранг точного имени выше префикса и пути")
+    func queryScoring() {
+        func symbol(_ name: String, _ kind: String = "func", _ path: String = "Sources/A.swift") -> CodeSymbol {
+            CodeSymbol(path: path, name: name, kind: kind, startLine: 1, endLine: 2)
+        }
+        #expect(CodeIndexQuery.score(symbol("parse"), terms: ["parse"]) == 9)
+        #expect(CodeIndexQuery.score(symbol("parser"), terms: ["parse"]) == 6)
+        #expect(CodeIndexQuery.score(symbol("reparse"), terms: ["parse"]) == 4)
+        #expect(CodeIndexQuery.score(symbol("other", "var", "Sources/parse.swift"), terms: ["parse"]) == 1)
+        #expect(CodeIndexQuery.score(symbol("parse", "type"), terms: ["parse"]) == 10)
+        // A function always gets +1 even when no term matches; a var gets 0.
+        #expect(CodeIndexQuery.score(symbol("other"), terms: ["none"]) == 1)
+        #expect(CodeIndexQuery.score(symbol("other", "var"), terms: ["none"]) == 0)
     }
 }
