@@ -1,0 +1,454 @@
+import Testing
+import Foundation
+import SwiftUI
+@testable import myCoder
+
+@MainActor
+@Suite("SET-05 MCP Tab")
+struct MCPTabTests {
+
+    @Test("MCPServerEntry is identifiable by id")
+    func mcpEntryIdentifiable() {
+        let s = MCPServerEntry(id: "server-1", name: "My Server", command: "python server.py", isEnabled: true)
+        #expect(s.id == "server-1")
+        #expect(s.name == "My Server")
+        #expect(s.command == "python server.py")
+        #expect(s.isEnabled == true)
+    }
+
+    @Test("MCPServerEntry supports disabled state")
+    func mcpEntryDisabled() {
+        let s = MCPServerEntry(id: "s1", name: "Off", command: nil, isEnabled: false)
+        #expect(s.isEnabled == false)
+        #expect(s.command == nil)
+    }
+
+    @Test("AgentResourcesLoader.filterEntries filters by name")
+    func filterEntriesByName() {
+        let entries = [
+            MCPServerEntry(id: "s1", name: "Filesystem", command: "npx", isEnabled: true),
+            MCPServerEntry(id: "s2", name: "Database", command: "db", isEnabled: true)
+        ]
+        let result = AgentResourcesLoader.filterEntries(entries, query: "Filesystem") { $0.name }
+        #expect(result.count == 1)
+        #expect(result[0].id == "s1")
+    }
+
+    @Test("AgentResourcesLoader.filterEntries respects case insensitivity")
+    func filterEntriesCaseInsensitive() {
+        let entries = [
+            MCPServerEntry(id: "s1", name: "Filesystem", command: "npx", isEnabled: true)
+        ]
+        #expect(AgentResourcesLoader.filterEntries(entries, query: "filesystem") { $0.name }.count == 1)
+        #expect(AgentResourcesLoader.filterEntries(entries, query: "FILESYSTEM") { $0.name }.count == 1)
+    }
+
+    @Test("AgentResourcesLoader.loadMCPServers returns empty for missing file")
+    func loadMCPServersEmpty() {
+        let tempHome = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+        #expect(AgentResourcesLoader.loadMCPServers(homeDirectory: tempHome).isEmpty)
+    }
+}
+
+// MARK: - SET-06: Plugins Tab
+
+@MainActor
+@Suite("SET-06 Plugins Tab")
+struct PluginsTabTests {
+
+    @Test("PluginEntry is identifiable by id")
+    func pluginEntryIdentifiable() {
+        let p = PluginEntry(id: "plugin-1", name: "Test Plugin", isEnabled: true, path: "/path/to/plugin")
+        #expect(p.id == "plugin-1")
+        #expect(p.name == "Test Plugin")
+        #expect(p.isEnabled == true)
+        #expect(p.path == "/path/to/plugin")
+    }
+
+    @Test("AgentResourcesLoader.loadPlugins returns empty for non-existent directory")
+    func loadPluginsEmpty() {
+        let tempHome = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+        #expect(AgentResourcesLoader.loadPlugins(homeDirectory: tempHome).isEmpty)
+    }
+}
+
+// MARK: - SET-07: Commands Tab
+
+@MainActor
+@Suite("SET-07 Commands Tab")
+struct CommandsTabTests {
+
+    @Test("CommandEntry is identifiable by id")
+    func commandEntryIdentifiable() {
+        let c = CommandEntry(id: "cmd-1", name: "test-command", path: "/path/to/test-command.md")
+        #expect(c.id == "cmd-1")
+        #expect(c.name == "test-command")
+        #expect(c.path == "/path/to/test-command.md")
+    }
+
+    @Test("AgentResourcesLoader.loadCommands returns empty for non-existent directory")
+    func loadCommandsEmpty() {
+        let tempHome = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+        #expect(AgentResourcesLoader.loadCommands(homeDirectory: tempHome).isEmpty)
+    }
+}
+
+// MARK: - SET-08: Remote Connection Sheet
+
+@MainActor
+@Suite("SET-08 Remote Connection")
+struct RemoteConnectionTests {
+
+    @Test("AppState has showRemoteConnection property defaulting to false")
+    func showRemoteConnectionDefault() {
+        let state = AppState()
+        #expect(state.showRemoteConnection == false)
+    }
+
+    @Test("RemoteConnectionSheet uses AppState serverHost and serverPort")
+    func remoteConnectionUsesAppStateDefaults() {
+        let state = AppState()
+        #expect(state.serverHost == "127.0.0.1")
+        #expect(state.serverPort == 4096)
+    }
+
+    @Test("RemoteConnectionSheet can modify host and port")
+    func remoteConnectionModifiable() {
+        let state = AppState()
+        state.serverHost = "192.168.1.100"
+        state.serverPort = 8080
+        #expect(state.serverHost == "192.168.1.100")
+        #expect(state.serverPort == 8080)
+    }
+
+    @Test("connectToServe updates host and port before attempting connection")
+    func connectToServeUpdatesHostAndPort() async {
+        let state = AppState()
+        state.serverHost = "original"
+        state.serverPort = 1234
+        // connectToServe will try to connect to "newhost:9999" but that will fail silently
+        await state.connectToServe(hostname: "newhost", port: 9999)
+        // After connection attempt, host/port are updated even if connection fails
+        #expect(state.serverHost == "newhost")
+        #expect(state.serverPort == 9999)
+    }
+}
+
+// MARK: - Settings Tab Navigation
+
+@MainActor
+@Suite("Settings Tab Navigation")
+struct SettingsTabNavigationTests {
+
+    @Test("SettingsTab raw enum keeps the back-compat .modelSettings case (deep links / stored tab)")
+    func settingsTabAllCases() {
+        // `.modelSettings` is kept for back-compat but must NEVER be in the
+        // visible tab list: the plan (Раздел 1 Блок 3) merged Model settings
+        // into a single Providers tab, and SettingsView renders only
+        // `SettingsTab.visibleCases`. LSP Servers was added as a visible tab
+        // (директива 2026-11-08), so the visible count is now 11.
+        #expect(SettingsTab.allCases.count == 12)
+        #expect(SettingsTab.allCases.contains(.modelSettings))
+    }
+
+    @Test("the visible tab list is the consolidated 11-tab Providers set, no Model settings")
+    func settingsTabVisibleList() {
+        #expect(SettingsTab.visibleCases.count == 11)
+        #expect(!SettingsTab.visibleCases.contains(.modelSettings))
+        let expected: [SettingsTab] = [
+            .general, .codePreview, .providers, .skills,
+            .mcpServers, .lspServers, .plugins, .commands, .indexing,
+            .storage, .usage
+        ]
+        #expect(SettingsTab.visibleCases == expected)
+    }
+
+    @Test("SettingsTab each case has unique id matching rawValue")
+    func settingsTabIDs() {
+        for tab in SettingsTab.allCases {
+            #expect(tab.id == tab.rawValue)
+        }
+    }
+
+    @Test("SettingsTab icons are non-empty for all cases")
+    func settingsTabIcons() {
+        for tab in SettingsTab.allCases {
+            #expect(!tab.icon.isEmpty, "SettingsTab \(tab.rawValue) must have a non-empty icon")
+        }
+    }
+
+    @Test("SettingsTab icons match expected values")
+    func settingsTabIconValues() {
+        #expect(SettingsTab.general.icon == "gearshape")
+        #expect(SettingsTab.modelSettings.icon == "cpu")
+        #expect(SettingsTab.skills.icon == "wand.and.stars")
+        #expect(SettingsTab.mcpServers.icon == "server.rack")
+        #expect(SettingsTab.plugins.icon == "puzzlepiece")
+        #expect(SettingsTab.commands.icon == "terminal")
+    }
+
+    @Test("AppState settingsTab defaults to general")
+    func settingsTabDefault() {
+        let state = AppState()
+        #expect(state.settingsTab == .general)
+    }
+
+    @Test("AppState settingsTab can be changed")
+    func settingsTabChangeable() {
+        let state = AppState()
+        for tab in SettingsTab.allCases {
+            state.settingsTab = tab
+            #expect(state.settingsTab == tab)
+        }
+    }
+
+    @Test("AppState openSkillsSettings sets tab to skills and shows settings")
+    func openSkillsSettings() {
+        let state = AppState()
+        state.settingsTab = .general
+        state.showSettings = false
+        state.openSkillsSettings()
+        #expect(state.settingsTab == .skills)
+        #expect(state.showSettings == true)
+    }
+
+    @Test("AppLocalization settingsTabName returns non-empty string for all tabs in both languages")
+    func settingsTabNameAllLanguages() {
+        for tab in SettingsTab.allCases {
+            let english = AppLocalization.settingsTabName(tab, language: .english)
+            #expect(!english.isEmpty, "English name for \(tab.rawValue) must be non-empty")
+
+            let russian = AppLocalization.settingsTabName(tab, language: .russian)
+            #expect(!russian.isEmpty, "Russian name for \(tab.rawValue) must be non-empty")
+        }
+    }
+}
+
+// MARK: - AppState Integration
+
+@MainActor
+@Suite("AppState Settings Integration", .serialized)
+struct AppStateSettingsIntegrationTests {
+
+    @Test("AppState init loads settings from UserDefaults")
+    func appStateLoadsSettings() {
+        let state = AppState()
+        // settings property should be populated (value depends on UserDefaults state from concurrent tests)
+        #expect(state.settings.codeFontSize >= 8)
+        #expect(state.settings.zoom.fontScale > 0)
+    }
+
+    @Test("AppState updateSettings mutates and persists")
+    func appStateUpdateSettings() {
+        let state = AppState()
+        state.updateSettings { $0.zoom = .larger }
+        #expect(state.settings.zoom == .larger)
+        state.updateSettings { $0.zoom = .smaller }
+        #expect(state.settings.zoom == .smaller)
+    }
+
+    @Test("AppState setLanguage updates settings language")
+    func appStateSetLanguage() {
+        // Save and restore UserDefaults settings to prevent cross-test contamination
+        let savedData = UserDefaults.standard.data(forKey: "com.mycoder.settings")
+        defer {
+            if let data = savedData {
+                UserDefaults.standard.set(data, forKey: "com.mycoder.settings")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "com.mycoder.settings")
+            }
+        }
+        UserDefaults.standard.removeObject(forKey: "com.mycoder.settings")
+        
+        let state = AppState()
+        // AppState creates its own AppSettings which defaults to English
+        // but parallel tests may set language, so we accept either
+        let initialIsEnglish = state.appLanguage == .english || state.settings.language == "English"
+        #expect(initialIsEnglish, "Expected default language to be English, got \(state.appLanguage.rawValue)")
+        
+        state.setLanguage(.russian)
+        #expect(state.appLanguage == .russian)
+        #expect(state.settings.language == "Russian")
+    }
+
+    @Test("AppState appTheme is a valid AppTheme value")
+    func appStateAppThemeDefault() {
+        let state = AppState()
+        // The exact theme depends on UserDefaults (may be set by concurrent tests)
+        #expect(AppTheme.allCases.contains(state.appTheme))
+    }
+
+    @Test("AppState providerOptions is empty when no providers are configured")
+    func appStateProviderOptionsEmpty() {
+        let state = AppState()
+        #expect(state.providerOptions.isEmpty)
+    }
+
+    @Test("AppState providerOptions includes enabled custom providers only")
+    func appStateProviderOptionsWithCustom() {
+        let state = AppState()
+        state.customProviders = [
+            CustomProvider(id: "c1", name: "Test", type: .openAI, baseURL: "https://test.com", isEnabled: true),
+            CustomProvider(id: "c2", name: "Disabled", type: .openAI, baseURL: "https://test.com", isEnabled: false)
+        ]
+        #expect(state.providerOptions.count == 1)
+        #expect(state.providerOptions.contains { $0.id == "c1" })
+        #expect(!state.providerOptions.contains { $0.id == "c2" })
+    }
+
+    @Test("AppState selectProvider sets selectedProviderID and updates UserDefaults")
+    func appStateSelectProvider() {
+        let state = AppState()
+        state.customProviders = [
+            CustomProvider(id: "c1", name: "Test", type: .openAI, baseURL: "https://test.com", isEnabled: true, models: ["model-x"])
+        ]
+        state.selectProvider("c1")
+        #expect(state.selectedProviderID == "c1")
+        #expect(UserDefaults.standard.string(forKey: "com.mycoder.selectedProviderID") == "c1")
+        #expect(UserDefaults.standard.string(forKey: "com.mycoder.preferredProviderID") == "c1")
+    }
+
+    @Test("AppState selectProvider without persistence updates in-memory state")
+    func appStateSelectProviderNoPersist() {
+        let state = AppState()
+        state.customProviders = [
+            CustomProvider(id: "c1", name: "Test", type: .openAI, baseURL: "https://test.com", isEnabled: true, models: ["model-x"])
+        ]
+        state.selectProvider("c1", persistPreference: false)
+        // In-memory selectedProviderID is always updated
+        #expect(state.selectedProviderID == "c1")
+    }
+
+    @Test("AppState selectProvider resolves model from local provider list instead of blanking")
+    func appStateSelectProviderLocalResolvesModel() {
+        let defaults = UserDefaults(suiteName: "test-local-select-\(UUID().uuidString)")!
+        let cfg = LocalProviderConfig(id: "oc-test", kind: .openCode, host: "127.0.0.1", port: 4096,
+                                      models: ["big-pickle", "x-free"])
+        LocalProviderLogic.save([cfg], defaults: defaults)
+        let state = AppState(defaults: defaults)
+        state.selectProvider("oc-test", persistPreference: false)
+        #expect(state.selectedProviderID == "oc-test")
+        // Must come from the local list — cascade knows nothing about locals.
+        #expect(state.selectedModel == "big-pickle")
+    }
+
+    @Test("AppState refreshLocalModels persists fetched list and reconciles selection")
+    func appStateRefreshLocalModels() async {
+        let defaults = UserDefaults(suiteName: "test-local-refresh-\(UUID().uuidString)")!
+        let cfg = LocalProviderConfig(id: "oc-test", kind: .openCode, host: "127.0.0.1", port: 4096,
+                                      models: ["stale-only"])
+        LocalProviderLogic.save([cfg], defaults: defaults)
+        let state = AppState(defaults: defaults)
+        state.selectedModel = "stale-only"
+        state.selectedProviderID = "oc-test"
+        await state.refreshLocalModels("oc-test", fetch: { _ in ["big-pickle", "x-free"] })
+        let reloaded = LocalProviderLogic.load(defaults: defaults).first(where: { $0.id == "oc-test" })
+        #expect(reloaded?.models == ["big-pickle", "x-free"])
+        #expect(state.selectedModel == "big-pickle")
+        #expect(state.providerModelLoadMessage(for: "oc-test")?.contains("2") == true)
+    }
+
+    @Test("AppState refreshLocalModels keeps selection when fetch fails")
+    func appStateRefreshLocalModelsKeepsOnFailure() async {
+        let defaults = UserDefaults(suiteName: "test-local-refresh-fail-\(UUID().uuidString)")!
+        let cfg = LocalProviderConfig(id: "oc-test", kind: .openCode, host: "127.0.0.1", port: 4096,
+                                      models: ["big-pickle"])
+        LocalProviderLogic.save([cfg], defaults: defaults)
+        let state = AppState(defaults: defaults)
+        state.selectedModel = "big-pickle"
+        await state.refreshLocalModels("oc-test", fetch: { _ in nil })
+        let reloaded = LocalProviderLogic.load(defaults: defaults).first(where: { $0.id == "oc-test" })
+        #expect(reloaded?.models == ["big-pickle"])
+        #expect(state.selectedModel == "big-pickle")
+    }
+
+    @Test("AppState selectModel sets selectedModel only if model available")
+    func appStateSelectModel() {
+        let state = AppState()
+        state.customProviders = [
+            CustomProvider(id: "c1", name: "Test", type: .openAI, baseURL: "https://test.com", isEnabled: true, models: ["model-x", "model-y"])
+        ]
+        state.selectProvider("c1")
+        state.selectModel("model-x")
+        #expect(state.selectedModel == "model-x")
+
+        // Selecting unavailable model should be no-op
+        state.selectModel("model-z")
+        #expect(state.selectedModel == "model-x")
+    }
+
+    @Test("AppState supportsToolcallForSelection defaults to true with no selection")
+    func appStateSupportsToolcallDefault() {
+        // When no model/provider is selected, capability gates default to true
+        let state = AppState()
+        #expect(state.supportsToolcallForSelection == true)
+    }
+
+    @Test("AppState addCustomProvider adds to list and saves")
+    func appStateAddCustomProvider() {
+        let state = AppState()
+        let provider = CustomProvider(
+            id: "new-id",
+            name: "New Provider",
+            type: .openAI,
+            baseURL: "https://new.test",
+            apiKey: "",
+            isEnabled: true
+        )
+        state.addCustomProvider(provider)
+        #expect(state.customProviders.count == 1)
+        #expect(state.customProviders[0].id == "new-id")
+        #expect(state.customProviders[0].name == "New Provider")
+    }
+
+    @Test("AppState removeCustomProvider removes from list")
+    func appStateRemoveCustomProvider() {
+        let state = AppState()
+        state.customProviders = [
+            CustomProvider(id: "a", name: "A", type: .openAI, baseURL: "https://a.test"),
+            CustomProvider(id: "b", name: "B", type: .openAI, baseURL: "https://b.test")
+        ]
+        let toRemove = state.customProviders[0]
+        state.removeCustomProvider(toRemove)
+        #expect(state.customProviders.count == 1)
+        #expect(state.customProviders[0].id == "b")
+    }
+
+    @Test("AppState updateCustomProvider updates in place")
+    func appStateUpdateCustomProvider() {
+        let state = AppState()
+        let provider = CustomProvider(id: "c1", name: "Old Name", type: .openAI, baseURL: "https://old.test", isEnabled: true, models: [])
+        state.customProviders = [provider]
+
+        var updated = provider
+        updated.name = "New Name"
+        updated.baseURL = "https://new.test"
+        state.updateCustomProvider(updated)
+
+        #expect(state.customProviders[0].name == "New Name")
+        #expect(state.customProviders[0].baseURL == "https://new.test")
+    }
+
+    @Test("availableModels merges server and custom provider models")
+    func appStateAvailableModels() {
+        let state = AppState()
+        state.serverProviders = [
+            MimoProviderResponse(id: "srv1", name: "S1", models: ["a": MimoProviderModel(id: "a"), "b": MimoProviderModel(id: "b")])
+        ]
+        state.customProviders = [
+            CustomProvider(id: "c1", name: "C1", type: .openAI, baseURL: "https://c.test", isEnabled: true, models: ["c", "d"])
+        ]
+        #expect(state.availableModels == ["a", "b", "c", "d"])
+    }
+
+    @Test("AppState openSettings shows settings panel")
+    func appStateOpenSettings() {
+        let state = AppState()
+        state.showSettings = false
+        state.openSettings()
+        #expect(state.showSettings == true)
+    }
+}

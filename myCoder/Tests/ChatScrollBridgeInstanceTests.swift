@@ -15,7 +15,7 @@ import Testing
 struct ChatScrollBridgeInstanceTests {
 
     /// Настоящий scroll view с документом taller than viewport.
-    private func makeScrollView(documentHeight: CGFloat = 3000,
+    func makeScrollView(documentHeight: CGFloat = 3000,
                                 viewport: CGSize = CGSize(width: 400, height: 600)) -> NSScrollView {
         let scrollView = NSScrollView(frame: NSRect(origin: .zero, size: viewport))
         scrollView.hasVerticalScroller = true
@@ -25,7 +25,7 @@ struct ChatScrollBridgeInstanceTests {
         return scrollView
     }
 
-    private func resetBridge() {
+    func resetBridge() {
         // Мост сканирует окна через NSApp — инициализируем приложение, иначе
         // разыменование необязательного NSApp роняет процесс.
         _ = NSApplication.shared
@@ -37,7 +37,7 @@ struct ChatScrollBridgeInstanceTests {
 
     /// Настоящее окно с контентом. Нужно веткам, которые ищут scroll view
     /// через `NSApp.keyWindow` (bridge без probe).
-    private func makeWindow(width: CGFloat = 500, height: CGFloat = 700) -> NSWindow {
+    func makeWindow(width: CGFloat = 500, height: CGFloat = 700) -> NSWindow {
         _ = NSApplication.shared
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: height),
@@ -52,13 +52,13 @@ struct ChatScrollBridgeInstanceTests {
 
     /// Показать окно и сделать его ключевым, чтобы `NSApp.keyWindow`
     /// указывал именно на фикстуру, а не на окно другого теста.
-    private func activate(_ window: NSWindow) {
+    func activate(_ window: NSWindow) {
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.displayIfNeeded()
     }
 
-    private func closeWindow(_ window: NSWindow) {
+    func closeWindow(_ window: NSWindow) {
         window.orderOut(nil)
         window.contentView = nil
         window.close()
@@ -66,7 +66,7 @@ struct ChatScrollBridgeInstanceTests {
 
     /// Контейнер окна с вертикальными scroll view-кандидатами.
     @discardableResult
-    private func makeContainer(in window: NSWindow) -> NSView {
+    func makeContainer(in window: NSWindow) -> NSView {
         let container = NSView(frame: window.contentLayoutRect)
         window.contentView = container
         return container
@@ -75,7 +75,7 @@ struct ChatScrollBridgeInstanceTests {
     /// Scroll view с документом; возвращает и view, и документ, чтобы тест
     /// мог привязаться к любой точке иерархии.
     @discardableResult
-    private func addScrollView(to container: NSView,
+    func addScrollView(to container: NSView,
                                frame: NSRect,
                                documentHeight: CGFloat) -> NSScrollView {
         let scrollView = makeScrollView(documentHeight: documentHeight,
@@ -253,7 +253,7 @@ struct ChatScrollBridgeInstanceTests {
 
     /// View, который притворяется, что у него нет enclosing scroll view —
     /// так исполняется ручной обход superview-цепочки в `attach(from:)`.
-    private final class NoEnclosingScrollViewView: NSView {
+    final class NoEnclosingScrollViewView: NSView {
         override var enclosingScrollView: NSScrollView? { nil }
     }
 
@@ -351,320 +351,5 @@ struct ChatScrollBridgeInstanceTests {
         #expect(ChatScrollBridge.shared.scrollView === wide)
         #expect(ChatScrollBridge.shared.monitoringSource == "window-scan")
         resetBridge()
-    }
-
-    @Test("resolvedScrollView: привязка к не-кандидату сбрасывается")
-    func resolvedScrollViewDropsInvalidBinding() {
-        resetBridge()
-        let window = makeWindow()
-        let container = makeContainer(in: window)
-        // Документ короче вьюпорта: view в окне, но не кандидат.
-        let short = addScrollView(to: container,
-                                  frame: NSRect(x: 0, y: 0, width: 400, height: 600),
-                                  documentHeight: 100)
-        activate(window)
-        defer { closeWindow(window) }
-
-        ChatScrollBridge.shared.attach(from: short.documentView!)
-        #expect(ChatScrollBridge.shared.scrollView === short)
-        #expect(ChatScrollBridge.shared.resolvedScrollView() == nil)
-        resetBridge()
-    }
-
-    @Test("ensureMonitoring: привязывается к кандидату окна")
-    func ensureMonitoringBindsWindowCandidate() {
-        resetBridge()
-        let window = makeWindow()
-        let container = makeContainer(in: window)
-        let chat = addScrollView(to: container,
-                                 frame: NSRect(x: 0, y: 0, width: 400, height: 600),
-                                 documentHeight: 3000)
-        activate(window)
-        defer { closeWindow(window) }
-
-        #expect(ChatScrollBridge.shared.scrollView == nil)
-        ChatScrollBridge.shared.ensureMonitoring()
-        #expect(ChatScrollBridge.shared.scrollView === chat)
-        #expect(ChatScrollBridge.shared.monitoringSource == "window-scan")
-        #expect(ChatScrollBridge.shared.lastCommand?["ok"] as? Bool == true)
-        #expect(ChatScrollBridge.shared.lastCommand?["source"] as? String == "monitor")
-
-        // Повторный вызов при уже привязанном view — ранний return.
-        let command = ChatScrollBridge.shared.lastCommand
-        ChatScrollBridge.shared.ensureMonitoring()
-        #expect(ChatScrollBridge.shared.scrollView === chat)
-        #expect(ChatScrollBridge.shared.lastCommand?["source"] as? String
-                == command?["source"] as? String)
-        resetBridge()
-    }
-
-    @Test("resolvedScrollView: единственный узкий кандидат возвращается без wide")
-    func resolvedScrollViewReturnsOnlyNarrowCandidate() {
-        resetBridge()
-        let window = makeWindow()
-        let container = makeContainer(in: window)
-        let narrow = addScrollView(to: container,
-                                   frame: NSRect(x: 0, y: 0, width: 200, height: 600),
-                                   documentHeight: 3000)
-        activate(window)
-        defer { closeWindow(window) }
-
-        #expect(ChatScrollBridge.shared.resolvedScrollView() === narrow)
-        resetBridge()
-    }
-
-    @Test("resolvedScrollView: валидная привязка сохраняется")
-    func resolvedScrollViewKeepsValidBinding() {
-        resetBridge()
-        let window = makeWindow()
-        let container = makeContainer(in: window)
-        let chat = addScrollView(to: container,
-                                 frame: NSRect(x: 0, y: 0, width: 400, height: 600),
-                                 documentHeight: 3000)
-        activate(window)
-        defer { closeWindow(window) }
-        ChatScrollBridge.shared.attach(from: chat.documentView!)
-
-        #expect(ChatScrollBridge.shared.resolvedScrollView() === chat)
-        #expect(ChatScrollBridge.shared.scrollView === chat)
-        resetBridge()
-    }
-
-    @Test("currentSnapshot/pinToBottom: fallback на view окна без probe")
-    func snapshotAndPinFallBackToWindowView() {
-        resetBridge()
-        let window = makeWindow()
-        let container = makeContainer(in: window)
-        let chat = addScrollView(to: container,
-                                 frame: NSRect(x: 0, y: 0, width: 400, height: 600),
-                                 documentHeight: 3000)
-        activate(window)
-        defer { closeWindow(window) }
-        // Привязка к view вне окна: рабочая ветка — резолв через окно.
-        let detached = makeScrollView(documentHeight: 5000)
-        ChatScrollBridge.shared.attach(from: detached.documentView!)
-
-        let snap = ChatScrollBridge.shared.currentSnapshot()
-        #expect(snap.documentHeight == 3000)
-
-        ChatScrollBridge.shared.pinToBottom()
-        #expect(chat.contentView.bounds.origin.y == 2400)
-        #expect(detached.contentView.bounds.origin.y == 0)
-        resetBridge()
-    }
-
-    // MARK: - окно: смещение и закрепление
-
-    @Test("setOffset: клампинг, повторный вызов и границы")
-    func setOffsetClampsAndSkipsUnchanged() {
-        resetBridge()
-        let window = makeWindow()
-        let container = makeContainer(in: window)
-        let scrollView = addScrollView(to: container,
-                                       frame: NSRect(x: 0, y: 0, width: 400, height: 600),
-                                       documentHeight: 3000)
-        activate(window)
-        defer { closeWindow(window) }
-        ChatScrollBridge.shared.attach(from: scrollView.documentView!)
-
-        ChatScrollBridge.shared.setOffset(1000)
-        #expect(scrollView.contentView.bounds.origin.y == 1000)
-
-        // То же значение — ранний return, смещение не меняется.
-        ChatScrollBridge.shared.setOffset(1000)
-        #expect(scrollView.contentView.bounds.origin.y == 1000)
-
-        ChatScrollBridge.shared.setOffset(-50)
-        #expect(scrollView.contentView.bounds.origin.y == 0)
-
-        ChatScrollBridge.shared.setOffset(99_999)
-        #expect(scrollView.contentView.bounds.origin.y == 2400)
-        resetBridge()
-    }
-
-    @Test("pinToBottom: прижимает, повторный вызов no-op, короткий документ no-op")
-    func pinToBottomPinsAndIsIdempotent() {
-        resetBridge()
-        let window = makeWindow()
-        let container = makeContainer(in: window)
-        let tall = addScrollView(to: container,
-                                 frame: NSRect(x: 0, y: 0, width: 400, height: 600),
-                                 documentHeight: 3000)
-        let short = addScrollView(to: container,
-                                  frame: NSRect(x: 420, y: 0, width: 200, height: 600),
-                                  documentHeight: 100)
-        activate(window)
-        defer { closeWindow(window) }
-
-        ChatScrollBridge.shared.attach(from: tall.documentView!)
-        ChatScrollBridge.shared.pinToBottom()
-        #expect(tall.contentView.bounds.origin.y == 2400)
-
-        // Уже внизу — ранний return.
-        ChatScrollBridge.shared.pinToBottom()
-        #expect(tall.contentView.bounds.origin.y == 2400)
-
-        // Документ короче вьюпорта: maxOffsetY == 0 → no-op.
-        ChatScrollBridge.shared.attach(from: short.documentView!)
-        ChatScrollBridge.shared.pinToBottom()
-        #expect(short.contentView.bounds.origin.y == 0)
-        resetBridge()
-    }
-
-    @Test("pinToBottom: без привязки и кандидатов — no-op")
-    func pinToBottomWithoutCandidate() {
-        resetBridge()
-        let window = makeWindow()
-        _ = makeContainer(in: window)
-        activate(window)
-        defer { closeWindow(window) }
-
-        ChatScrollBridge.shared.pinToBottom()
-        #expect(ChatScrollBridge.shared.scrollView == nil)
-        resetBridge()
-    }
-
-    @Test("currentSnapshot: привязанный view в окне отдаёт реальные поля")
-    func currentSnapshotUsesBoundWindowView() {
-        resetBridge()
-        let window = makeWindow()
-        let container = makeContainer(in: window)
-        let scrollView = addScrollView(to: container,
-                                       frame: NSRect(x: 0, y: 0, width: 400, height: 600),
-                                       documentHeight: 3000)
-        activate(window)
-        defer { closeWindow(window) }
-        ChatScrollBridge.shared.attach(from: scrollView.documentView!)
-        scrollView.contentView.scroll(to: NSPoint(x: 0, y: 500))
-
-        let snap = ChatScrollBridge.shared.currentSnapshot()
-        #expect(snap.documentHeight == 3000)
-        #expect(snap.maxOffsetY == 2400)
-        #expect(snap.offsetY == 500)
-        #expect(!snap.isAtBottom && !snap.isAtTop)
-        resetBridge()
-    }
-
-    // MARK: - сэмплы: кольцевой буфер и наблюдатель
-
-    @Test("recordSample: кольцевой буфер 400 и onScroll на каждое изменение")
-    func recordSampleTrimsAndNotifies() {
-        resetBridge()
-        let scrollView = makeScrollView()
-        ChatScrollBridge.shared.attach(from: scrollView.documentView!)
-        var observed: [CGFloat] = []
-        ChatScrollBridge.shared.onScroll = { observed.append($0.offsetY) }
-
-        for step in 1...405 {
-            scrollView.contentView.scroll(to: NSPoint(x: 0, y: CGFloat(step)))
-            ChatScrollBridge.shared.recordSample()
-        }
-
-        #expect(ChatScrollBridge.shared.samples.count == 400)
-        #expect(ChatScrollBridge.shared.samples.first?.offsetY == 6)
-        #expect(ChatScrollBridge.shared.samples.last?.offsetY == 405)
-        #expect(observed.count == 405)
-        #expect(observed.last == 405)
-        resetBridge()
-    }
-
-    @Test("bind: boundsDidChange рассылает сэмпл через observer")
-    func boundsObserverRecordsSample() async throws {
-        resetBridge()
-        let scrollView = makeScrollView()
-        ChatScrollBridge.shared.attach(from: scrollView.documentView!)
-        let before = ChatScrollBridge.shared.samples.count
-        scrollView.contentView.scroll(to: NSPoint(x: 0, y: 700))
-
-        NotificationCenter.default.post(
-            name: NSView.boundsDidChangeNotification,
-            object: scrollView.contentView
-        )
-        try await Task.sleep(for: .milliseconds(300))
-
-        #expect(ChatScrollBridge.shared.samples.count == before + 1)
-        #expect(ChatScrollBridge.shared.samples.last?.offsetY == 700)
-        resetBridge()
-    }
-
-    // MARK: - diagnostics
-
-    @Test("hitChain: реальное окно — цепочка и текст под указателем")
-    func hitChainWithWindowAndTextView() {
-        resetBridge()
-        let window = makeWindow()
-        let container = makeContainer(in: window)
-        let textView = NSTextView(frame: NSRect(x: 10, y: 10, width: 300, height: 200))
-        textView.isEditable = true
-        textView.isSelectable = true
-        container.addSubview(textView)
-        activate(window)
-        defer { closeWindow(window) }
-
-        let windowPoint = NSPoint(x: 50, y: 50)
-        let screenPoint = window.convertPoint(toScreen: windowPoint)
-        let chain = ChatScrollBridge.shared.hitChain(atScreenPoint: screenPoint)
-
-        #expect(chain["error"] == nil)
-        #expect((chain["chain"] as? [String])?.isEmpty == false)
-        #expect(chain["textUnderPointer"] as? Bool == true)
-        #expect(chain["hit"] as? String == "NSTextView")
-        #expect(chain["screen"] is [String: Double])
-        #expect(chain["local"] is [String: Double])
-
-        // Только selectable (не editable) текст: вторая ветка условия `||`.
-        let selectable = NSTextView(frame: NSRect(x: 10, y: 300, width: 300, height: 100))
-        selectable.isEditable = false
-        selectable.isSelectable = true
-        container.addSubview(selectable)
-        let selectableScreen = window.convertPoint(
-            toScreen: NSPoint(x: 50, y: 350)
-        )
-        let selectableChain = ChatScrollBridge.shared.hitChain(
-            atScreenPoint: selectableScreen
-        )
-        #expect(selectableChain["textUnderPointer"] as? Bool == true)
-        resetBridge()
-    }
-
-    @Test("hitChain: точка вне контента — hit nil и пустая цепочка")
-    func hitChainOutsideContent() {
-        resetBridge()
-        let window = makeWindow()
-        let container = makeContainer(in: window)
-        container.addSubview(NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100)))
-        activate(window)
-        defer { closeWindow(window) }
-
-        let screenPoint = window.convertPoint(toScreen: NSPoint(x: 5000, y: 5000))
-        let chain = ChatScrollBridge.shared.hitChain(atScreenPoint: screenPoint)
-        #expect(chain["hit"] as? String == "nil")
-        #expect((chain["chain"] as? [String])?.isEmpty == true)
-        #expect(chain["textUnderPointer"] as? Bool == false)
-        resetBridge()
-    }
-
-
-    @Test("hitChain: без окна — диагностическая ошибка, без падения")
-    func hitChainWithoutWindow() {
-        _ = NSApplication.shared
-        let chain = ChatScrollBridge.shared.hitChain(atScreenPoint: NSPoint(x: 0, y: 0))
-        // Либо «no window», либо цепочка — оба исхода валидны.
-        #expect(chain["error"] as? String == "no window" || chain["chain"] is [String])
-    }
-
-    @Test("hitChain: без точки — текущее положение мыши")
-    func hitChainDefaultPoint() {
-        _ = NSApplication.shared
-        let chain = ChatScrollBridge.shared.hitChain()
-        // В прогоне может не быть ни одного окна — тогда диагностическая
-        // ошибка, иначе полноценная цепочка.
-        if chain["error"] == nil {
-            #expect(chain["screen"] is [String: Double])
-            #expect(chain["local"] is [String: Double])
-            #expect(chain["textUnderPointer"] is Bool)
-        } else {
-            #expect(chain["error"] as? String == "no window")
-        }
     }
 }
