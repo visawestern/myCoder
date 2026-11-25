@@ -174,16 +174,11 @@ extension WebChatDriver {
         // injected. If a requested effort selector exists but cannot confirm the
         // choice, block before typing so recovery cannot duplicate a turn.
         let selectedModel = config.discoveredModels.first(where: { $0.name == config.selectedModel })
-        let effortToInject: WebEffort? = {
-            // Before any live model profile exists, preserve the legacy
-            // persisted-effort path for vendors whose catalog exposes a
-            // universal control. Once profiles exist, an undetected model has
-            // no verified capability and must not inherit another model's
-            // effort setting.
-            guard !config.discoveredModels.isEmpty else { return config.effort }
-            guard let selectedModel else { return nil }
-            return selectedModel.availableEfforts.contains(config.effort) ? config.effort : nil
-        }()
+        let effortToInject = WebChatEffortSelection.resolve(
+            configured: config.effort,
+            discoveredModels: config.discoveredModels,
+            selectedModelName: config.selectedModel
+        )
         if let candidates = effortToInject.flatMap({ effortCandidates(for: $0) }), !candidates.isEmpty,
            let catalogEntry {
             let selectors = (catalogEntry.effortDropdown?.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) } ?? [])
