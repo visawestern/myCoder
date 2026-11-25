@@ -54,6 +54,26 @@ struct AgentToolLoopLogicTests {
         #expect(result.finalText == "Итоговый ответ модели")
     }
 
+    @Test("sendBack бросает — текущий текст становится финальным, без зависания")
+    func sendBackFailureReturnsCurrentText() async {
+        enum TestError: Error { case failed }
+        let text = """
+        <｜DSML｜ calls>
+        <｜DSML｜ invoke name="list_dir">
+        <｜DSML｜ parameter name="path" string="true">.</｜DSML｜ parameter>
+        </｜DSML｜ invoke>
+        </｜DSML｜ calls>
+        """
+        let result = await AgentToolLoopLogic.run(
+            initialText: text,
+            execute: { _ in "ok" },
+            emitToolCall: { _, _ in },
+            sendBack: { _ in throw TestError.failed }
+        )
+        #expect(result.finalText.isEmpty == false)
+        #expect(result.iterationLimitReached == false)
+    }
+
     @Test("Ответ без вызовов — сразу финал, без отправки")
     func finalAnswerWithoutCalls() async {
         var sentBlocks: [String] = []
