@@ -7,7 +7,19 @@ final class ChatPasteCoordinator {
     private var attachmentStore: MessageAttachmentStore?
     private var onInsertText: ((String) -> Void)?
 
-    private init() {}
+    /// DI-швы для тестов: подменяют системные окна/pasteboard и импорт
+    /// вложений. Дефолт nil сохраняет прод-поведение.
+    var windowProvider: (() -> NSWindow?)? = nil
+    var pasteboardProvider: (() -> NSPasteboard)? = nil
+    var importHandler: ((MessageAttachmentStore?) -> Bool)? = nil
+
+    init(windowProvider: (() -> NSWindow?)? = nil,
+         pasteboardProvider: (() -> NSPasteboard)? = nil,
+         importHandler: ((MessageAttachmentStore?) -> Bool)? = nil) {
+        self.windowProvider = windowProvider
+        self.pasteboardProvider = pasteboardProvider
+        self.importHandler = importHandler
+    }
 
     func start() {
         dispatchPrecondition(condition: .onQueue(.main))
@@ -46,7 +58,7 @@ final class ChatPasteCoordinator {
         dispatchPrecondition(condition: .onQueue(.main))
         // Headless/CLI-контекст (SwiftPM-тесты): `NSApp` там nil — IUO уронил бы
         // процесс (performPaste → NSApp.keyWindow, найдено тестом 2026-11-21).
-        let window = NSApp?.keyWindow
+        let window = windowProvider?() ?? NSApp?.keyWindow
         if shouldPassThrough(firstResponder: window?.firstResponder) {
             // Let the focused control paste normally via the responder chain.
             // Headless: NSApp nil → false, а не IUO-краш (2026-11-21).
@@ -80,7 +92,7 @@ final class ChatPasteCoordinator {
     @discardableResult
     private func handlePasteAction(source: String, window: NSWindow?) -> Bool {
         dispatchPrecondition(condition: .onQueue(.main))
-        let resolvedWindow = window ?? NSApp?.keyWindow
+        let resolvedWindow = window ?? windowProvider?() ?? NSApp?.keyWindow
 
         guard resolvedWindow?.isKeyWindow == true else {
             log(source, "skip: window not key", store: nil)
@@ -106,12 +118,15 @@ final class ChatPasteCoordinator {
                 store: store
             )
 
-            if AttachmentImportExecutor.tryImportFromPasteboard(into: store) {
+            let imported = importHandler?(store)
+                ?? AttachmentImportExecutor.tryImportFromPasteboard(into: store)
+            if imported {
                 log(source, "import OK images=\(store.attachedImages.count)", store: store)
                 return true
             }
 
-            if let text = NSPasteboard.general.string(forType: .string), !text.isEmpty {
+            let pasteboard = pasteboardProvider?() ?? NSPasteboard.general
+            if let text = pasteboard.string(forType: .string), !text.isEmpty {
                 onInsertText?(text)
                 log(source, "inserted text chars=\(text.count)", store: store)
                 return true
