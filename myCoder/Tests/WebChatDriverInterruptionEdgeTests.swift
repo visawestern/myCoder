@@ -49,6 +49,18 @@ struct WebChatDriverInterruptionEdgeTests {
         if case .loggedOut? = event { } else { Issue.record("expected loggedOut, got \(event)") }
     }
 
+    @Test("extractTranscriptFromDOM: JS-результат и честная пустота")
+    func transcriptExtraction() async {
+        let bridge = WebChatDriverTests.FakeBridge(responses: [])
+        let turnDriver = driver(bridge)
+        bridge.evaluateValue = "USER: привет\n\nASSISTANT: здравствуй"
+        #expect(await turnDriver.extractTranscriptFromDOM()
+            == "USER: привет\n\nASSISTANT: здравствуй")
+        #expect(bridge.evaluatedScripts.last?.contains("data-message-author-role") == true)
+        bridge.evaluateValue = nil
+        #expect(await turnDriver.extractTranscriptFromDOM().isEmpty)
+    }
+
     @Test("runTurn: невалидный tool-call даёт validation error без исполнения")
     func invalidCallIsNotExecuted() async {
         let invalid = """
