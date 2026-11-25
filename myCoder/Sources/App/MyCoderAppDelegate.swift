@@ -13,15 +13,21 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
     private let lock = NSLock()
     private let windowFitter = WindowFrameFitter()
 
+    /// DI-швы для тестов: заменяют реальные сайд-эффекты (signal handlers,
+    /// window fitting, остановку синглтонов). Дефолт — прод-поведение.
+    var installSignals: ((MyCoderAppDelegate) -> Void)? = nil
+    var startWindowFitting: ((MyCoderAppDelegate) -> Void)? = nil
+    var performShutdown: (() -> Void)? = nil
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // SwiftUI App не вызывает applicationWillTerminate при SIGTERM/SIGINT.
         // Без хендлеров движок остаётся жить в фоне после kill (живой прогон
         // 2026-11-04). Хендлеры ставим один раз на старте.
-        installSignalHandlers()
+        if let installSignals { installSignals(self) } else { installSignalHandlers() }
         // Восстановленный frame окна мог остаться шире экрана (прогон
         // 2026-11-21: композер раздувал ширину, обрезались оба сайдбара).
         // Как только основное окно станет key — вжимаем его в видимую область.
-        windowFitter.start()
+        if let startWindowFitting { startWindowFitting(self) } else { windowFitter.start() }
     }
 
     /// Вызывается при обычном выходе (Cmd+Q, меню док-станции, osascript quit).
@@ -68,15 +74,19 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
         // Наблюдатель за окном больше не нужен.
         windowFitter.stop()
 
-        // API-сервер должен перестать отвечать раньше, чем мы убьём движок:
-        // иначе последний запрос может уйти в мост, который сейчас умрёт.
-        MyCoderAPIServer.shared.stop()
-        EngineStatusCenter.shared.stop()
-        // Language servers are children of the app; stop them synchronously
-        // so none survives as an orphan after the app exits.
-        LSPProcessRegistry.shared.terminateAll()
-        // На случай если движок был поднят мимо центра — зачищаем и сам
-        // процесс по его порту.
-        BrowserProcess.terminateAnyRunningEngine()
+        if let performShutdown {
+            performShutdown()
+        } else {
+            // API-сервер должен перестать отвечать раньше, чем мы убьём движок:
+            // иначе последний запрос может уйти в мост, который сейчас умрёт.
+            MyCoderAPIServer.shared.stop()
+            EngineStatusCenter.shared.stop()
+            // Language servers are children of the app; stop them synchronously
+            // so none survives as an orphan after the app exits.
+            LSPProcessRegistry.shared.terminateAll()
+            // На случай если движок был поднят мимо центра — зачищаем и сам
+            // процесс по его порту.
+            BrowserProcess.terminateAnyRunningEngine()
+        }
     }
 }
