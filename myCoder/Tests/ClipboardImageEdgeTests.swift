@@ -28,6 +28,25 @@ struct ClipboardImageEdgeTests {
         #expect(ClipboardImage(imageData: Data(), mimeType: "image/png") == nil)
     }
 
+    @Test("init(nsImage:) и from(nsImage:) кодируют реальный NSImage в PNG")
+    func nsImageInit() {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                   isPlanar: false, colorSpaceName: .deviceRGB,
+                                   bytesPerRow: 0, bitsPerPixel: 0)!
+        let image = NSImage(size: NSSize(width: 2, height: 2))
+        image.addRepresentation(rep)
+
+        let clip = ClipboardImage(nsImage: image)
+        #expect(clip.base64.isEmpty == false)
+        #expect(clip.mimeType == "image/png")
+        #expect(ClipboardImage.hasPNGSignature(clip.pngData))
+        #expect(ClipboardImage.from(nsImage: image)?.base64 == clip.base64)
+
+        let empty = ClipboardImage(nsImage: NSImage())
+        #expect(empty.base64.isEmpty)
+    }
+
     @Test("consume(on:): пустой изолированный pasteboard → пустой результат")
     func consumeEmptyPasteboard() {
         let pb = NSPasteboard(name: NSPasteboard.Name("mycoder-test-\(UUID().uuidString)"))
