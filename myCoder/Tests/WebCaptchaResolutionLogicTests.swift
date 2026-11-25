@@ -18,4 +18,14 @@ struct WebCaptchaResolutionLogicTests {
     func logoutAborts() {
         #expect(WebCaptchaResolutionLogic.action(for: WebSessionState.loggedOut) == .abort)
     }
+
+    @Test("limit reached aborts honestly instead of polling forever")
+    func limitReachedAborts() {
+        #expect(WebCaptchaResolutionLogic.action(for: WebSessionState.limitReached) == .abort)
+    }
+
+    @Test("unknown state keeps waiting")
+    func unknownWaits() {
+        #expect(WebCaptchaResolutionLogic.action(for: WebSessionState.unknown) == .wait)
+    }
 }
