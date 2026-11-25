@@ -95,13 +95,14 @@ extension AppState {
 
     /// Permanently delete sessions older than N days from the legacy store and
     /// every loaded project database.
-    func deleteSessionsOlderThan(days: Int) -> Int {
+    func deleteSessionsOlderThan(days: Int,
+                                 homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> Int {
         try? StorageAuditLog.append(action: "sessions.delete_older",
                                     detail: "days=\(days)",
-                                    homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
+                                    homeDirectory: homeDirectory)
         var count = (try? DatabaseManager.shared.deleteSessionsOlderThan(days: days)) ?? 0
         for path in projectPathsForMaintenance {
-            guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path) else { continue }
+            guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory) else { continue }
             let deleted = (try? projectDB.deleteSessionsOlderThan(days: days)) ?? 0
             count += deleted
             if deleted > 0 { _ = try? projectDB.vacuum() }
