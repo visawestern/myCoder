@@ -203,6 +203,9 @@ struct RoleRequestExecutor {
 
     /// TEST SEAM (nil in production): replaces the real MimoServeClient call.
     var mimoSendOverride: (@Sendable (ModelAssignment, String, [ClipboardImage], AgentMode) async throws -> ModelRoleResult)? = nil
+    /// TEST SEAM (nil in production): replaces the real MimoServeClient so
+    /// sendMimo's real implementation runs against an injected fake client.
+    var mimoClientFactory: (@Sendable () -> MimoServeClient)? = nil
     /// TEST SEAM (nil in production): replaces the real ACPClient call.
     var acpSendOverride: (@Sendable (ModelAssignment, String, [ClipboardImage]) async throws -> ModelRoleResult)? = nil
 
@@ -311,7 +314,7 @@ struct RoleRequestExecutor {
     private func sendMimo(assignment: ModelAssignment,
                           input: String,
                           images: [ClipboardImage]) async throws -> ModelRoleResult {
-        let client = MimoServeClient(host: "127.0.0.1", port: context.serverPort)
+        let client = mimoClientFactory?() ?? MimoServeClient(host: "127.0.0.1", port: context.serverPort)
         let session = try await client.createSession(title: String(input.prefix(60)))
         let parts = MessagePartsBuilder.build(text: input, files: [], images: images)
         let options = MessageSendOptions(
