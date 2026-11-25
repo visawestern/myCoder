@@ -42,6 +42,14 @@ struct ProjectWebToolExecutor: WebToolExecutor {
     /// принимает URL запроса, возвращает HTML-выдачу. `nil` — реальный
     /// сетевой запрос через `URLSession`.
     var webSearchFetch: ((URL) async throws -> String)? = nil
+    /// DI-шов для тестов: заменяет решение access gate. Дефолт nil — реальный
+    /// `WebToolAccessGate.permission` (прод-поведение не меняется).
+    var accessDecision: ((WebToolCall, AccessLevel, String) -> Bool)? = nil
+
+    private func needsApproval(for call: WebToolCall) -> Bool {
+        if let accessDecision { return accessDecision(call, accessLevel, projectRoot) }
+        return WebToolAccessGate.permission(for: call, accessLevel: accessLevel, projectRoot: projectRoot) == .requireApproval
+    }
 
     init(projectRoot: String,
          fileManager: FileManager = .default,
@@ -102,7 +110,7 @@ struct ProjectWebToolExecutor: WebToolExecutor {
         // executed, it is reported back to the model as needing approval.
         // NOTE: when the driver already collected an Allow verdict it calls
         // execute(_:userApproved:) — this gate must not fire twice (F4).
-        if WebToolAccessGate.permission(for: call, accessLevel: accessLevel, projectRoot: projectRoot) == .requireApproval {
+        if needsApproval(for: call) {
             return approvalMessage(for: call)
         }
         return await run(call)
@@ -115,7 +123,7 @@ struct ProjectWebToolExecutor: WebToolExecutor {
         if userApproved { return await run(call) }
         // Do not re-enter execute(_:) here: it would run the project gate a
         // second time and ask the user twice.
-        if WebToolAccessGate.permission(for: call, accessLevel: accessLevel, projectRoot: projectRoot) == .requireApproval {
+        if needsApproval(for: call) {
             return approvalMessage(for: call)
         }
         return await run(call)
