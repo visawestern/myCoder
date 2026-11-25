@@ -5,6 +5,29 @@ import Testing
 @MainActor
 @Suite("Web provider selection and send contract")
 struct WebProviderSelectionLogicTests {
+    @Test("selectingModel: пустой/неизвестный id — конфиг без изменений")
+    func selectingModelRejectsInvalid() {
+        let config = WebProviderConfig(
+            vendor: .kimi, selectedModel: "k2",
+            discoveredModels: [WebProviderModel(name: "k2")])
+        #expect(WebProviderSelectionLogic.selectingModel("   ", in: config).selectedModel == "k2")
+        #expect(WebProviderSelectionLogic.selectingModel("ghost", in: config).selectedModel == "k2")
+    }
+
+    @Test("modelForProviderSwitch: global fallback и первый доступный")
+    func providerSwitchFallbacks() {
+        let config = WebProviderConfig(
+            vendor: .kimi, selectedModel: "stale",
+            discoveredModels: [WebProviderModel(name: "m1"), WebProviderModel(name: "m2")])
+        let models = ["m1", "m2"]
+        #expect(WebProviderSelectionLogic.modelForProviderSwitch(
+            config: config, globalSelectedModel: "m2", availableModels: models) == "m2")
+        #expect(WebProviderSelectionLogic.modelForProviderSwitch(
+            config: config, globalSelectedModel: "ghost", availableModels: models) == "m1")
+        #expect(WebProviderSelectionLogic.modelForProviderSwitch(
+            config: config, globalSelectedModel: "ghost", availableModels: []) == "")
+    }
+
     @Test("Selecting a web model updates the persisted config value")
     func selectingModelUsesOneSourceOfTruth() {
         let config = WebProviderConfig(
