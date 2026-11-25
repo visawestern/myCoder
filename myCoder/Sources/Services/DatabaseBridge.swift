@@ -18,9 +18,16 @@ class DatabaseBridge: ObservableObject {
     /// быть все в базе данных программы а не храниться в папке с проектом").
     /// Only project metadata that is not chat content — spec wizard drafts —
     /// still uses the project file.
+    /// DI-шов: изолированный home для тестов per-project БД. Дефолт — реальный
+    /// home (прод-поведение не меняется).
+    var projectHomeDirectory: URL? = nil
+
     private func resolveProjectDatabase(for candidatePath: String) -> ProjectDatabaseManager? {
         guard !candidatePath.isEmpty else { return nil }
-        return try? ProjectDatabaseManager.manager(forProjectPath: candidatePath)
+        return try? ProjectDatabaseManager.manager(
+            forProjectPath: candidatePath,
+            homeDirectory: projectHomeDirectory ?? FileManager.default.homeDirectoryForCurrentUser
+        )
     }
 
     // MARK: - Spec wizard draft
