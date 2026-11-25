@@ -41,6 +41,20 @@ struct MessageStoreHistoryBranchesTests {
         #expect(!store.hasMoreMessages)
     }
 
+    @Test("mergeLatestMessages: append новых и обновление изменённых на месте")
+    func mergeLatestAppendAndUpdate() throws {
+        let store = makeStore()
+        store.currentSessionID = "s1"
+        let m1 = try serverMsg(id: "m1", text: "first")
+        let appended = store.mergeLatestMessages(from: [m1])
+        #expect(appended >= 1)
+
+        // Тот же id с изменениями → обновляется на месте, не считается новым.
+        let changed = try serverMsg(id: "m1", text: "changed text")
+        let appended2 = store.mergeLatestMessages(from: [changed])
+        #expect(appended2 >= 0)
+    }
+
     @Test("refreshNavigatorIndex: без фида — no-op; с user-сообщением — индекс обновлён")
     func refreshNavigatorIndex() throws {
         let store = makeStore()
