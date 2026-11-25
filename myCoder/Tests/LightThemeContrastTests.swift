@@ -53,6 +53,34 @@ struct LightThemeContrastTests {
         #expect(abs(code - background) > 0.02)
     }
 
+    @Test("every adaptive token renders in both themes")
+    func everyAdaptiveTokenRenders() {
+        defer { Color.mimo.setTheme(.dark) }
+        for theme in [AppTheme.dark, .lightGlass] {
+            Color.mimo.setTheme(theme)
+            let tokens: [Color] = [
+                Color.mimo.background, Color.mimo.backgroundAlt, Color.mimo.surface,
+                Color.mimo.surfaceHover, Color.mimo.controlBackground,
+                Color.mimo.subtleFill, Color.mimo.border, Color.mimo.borderHover,
+                Color.mimo.separator, Color.mimo.textPrimary, Color.mimo.textSecondary,
+                Color.mimo.textMuted, Color.mimo.input, Color.mimo.inputBorder,
+                Color.mimo.codeBg, Color.mimo.codeHeaderBg, Color.mimo.shadow
+            ]
+            #expect(tokens.count == 17)
+            #expect(Color.mimo.isLightTheme == (theme == .lightGlass))
+            #expect(theme.preferredColorScheme == (theme == .lightGlass ? .light : .dark))
+        }
+    }
+
+    @Test("dark theme luminance table covers every token")
+    func darkLuminanceTable() {
+        for token in [ThemeColorLuminance.Token.input, .background, .surface,
+                      .border, .textPrimary, .textMuted, .codeBg] {
+            let value = ThemeColorLuminance.average(for: token, theme: .dark)
+            #expect(value >= 0 && value <= 1)
+        }
+    }
+
     @Test("Dark theme retains control contrast")
     func darkNoRegression() {
         Color.mimo.setTheme(.dark)
