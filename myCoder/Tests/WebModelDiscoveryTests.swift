@@ -12,6 +12,9 @@ struct WebModelDiscoveryTests {
         var clickedTexts: [(selector: String, text: String)] = []
         var dropdownOpen = false
         var expandedMoreModels = false
+        /// Дополнительно принимаемые тексты кнопок (vendor fallback-ветви).
+        var acceptedLabelTexts: Set<String> = []
+        var hasModelButton = true
 
         func navigate(to url: String) async throws {}
         func typeText(_ text: String, into selector: String, humanized: Bool, pressEnter: Bool) async throws {}
@@ -28,11 +31,12 @@ struct WebModelDiscoveryTests {
                 return true
             }
             // Simulate finding the model in dropdown
-            return text == "K3" || text == "Быстрый" || text == "K3 Swarm" || text == "K3 Swarm Pro" || text == "K3 Vision"
+            return acceptedLabelTexts.contains(text)
+                || text == "K3" || text == "Быстрый" || text == "K3 Swarm" || text == "K3 Swarm Pro" || text == "K3 Vision"
         }
         func readText(selector: String) async throws -> String { "" }
         func exists(selector: String) async throws -> Bool {
-            if selector.contains("current-model") { return true }
+            if selector.contains("current-model") { return hasModelButton }
             if selector.contains("model-item") { return dropdownOpen }
             return false
         }
@@ -52,6 +56,29 @@ struct WebModelDiscoveryTests {
             }
             return ["Быстрый", "K3", "K3 Swarm"]
         }
+    }
+
+    @Test("vendor label fallback: ChatGPT/Qwen/Claude/Kimi button, custom не кликает")
+    func vendorLabelFallback() async {
+        let cases: [(WebChatVendor, String)] = [
+            (.chatgpt, "ChatGPT"), (.qwen, "Qwen"), (.claude, "Claude"), (.kimi, "Kimi")
+        ]
+        for (vendor, label) in cases {
+            let bridge = FakeKimiBridge()
+            bridge.hasModelButton = false
+            bridge.acceptedLabelTexts = [label]
+            _ = await WebModelDiscovery.discover(
+                using: bridge, dropdownSelector: "div.model-item", vendor: vendor)
+            #expect(bridge.clickedTexts.contains { $0.text == label })
+        }
+
+        let custom = FakeKimiBridge()
+        custom.hasModelButton = false
+        custom.acceptedLabelTexts = ["ChatGPT", "Kimi", "Qwen", "Claude"]
+        _ = await WebModelDiscovery.discover(
+            using: custom, dropdownSelector: "div.model-item", vendor: .custom)
+        let vendorLabels = Set(["ChatGPT", "Kimi", "Qwen", "Claude"])
+        #expect(custom.clickedTexts.allSatisfy { !vendorLabels.contains($0.text) })
     }
 
     @Test func discoverReturnsModelsFromCustomDropdown() async {
