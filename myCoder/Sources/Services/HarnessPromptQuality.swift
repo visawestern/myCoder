@@ -121,7 +121,7 @@ enum HarnessPromptQuality {
     /// keeps the same requirements for emulated web/OpenAI-compatible routes.
     static let interactiveQuestionsGuardrail = """
     # Interactive questions & planning
-    - Single shared database: all projects use ~/.mycoder/mycoder.db with per-project namespace tables; never create a per-project .mycoder/project.db. Legacy project databases are not migrated and their files are untouched — ask before any migration work.
+    - Single shared database: all projects use ~/.mycoder/mycoder.db with per-project namespace tables; never create a per-project .mycoder/project.db. Legacy project databases are untouched — ask before any migration work.
     - Ask all questions interactively in the chat FIRST: answer options + custom answer; adapt predefined options.
     - Plan as the FINAL product, not a quick hack — ask the user about the desired result.
     """

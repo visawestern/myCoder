@@ -142,6 +142,7 @@ struct ChatFileClickablePathsTests {
             capturedMenu = menu
             capturedPoint = point
         }
+        coordinator.applicationCandidates = { _ in (default: nil, others: []) }
         let point = ChatFileLinkLogic.screenPoint(
             windowOrigin: NSPoint(x: 120, y: 200), inWindow: NSPoint(x: 30, y: 45))
         coordinator.presentOpenWithMenu(for: file.path, at: point)

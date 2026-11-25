@@ -264,6 +264,10 @@ final class FileOpenMenuCoordinator: NSObject {
     /// DI-шов для тестов: перехватывает меню вместо `NSMenu.popUp`.
     /// Дефолт nil сохраняет прод-поведение (меню открывается в точке экрана).
     var menuPresenter: ((NSMenu, NSPoint) -> Void)?
+    /// DI-шов для тестов: заменяет системный опрос приложений (LaunchServices),
+    /// который в headless-контексте блокирует главный поток. Дефолт nil —
+    /// реальные `ChatFileOpenLogic.defaultApplication/applicationsThatCanOpen`.
+    var applicationCandidates: ((URL) -> (default: URL?, others: [URL]))?
 
     /// Builds and shows the "Open with / Reveal in Finder" menu for a path.
     ///
@@ -300,8 +304,14 @@ final class FileOpenMenuCoordinator: NSObject {
             return
         }
 
-        let defaultApp = ChatFileOpenLogic.defaultApplication(fileURL: fileURL)
-        let others = ChatFileOpenLogic.applicationsThatCanOpen(fileURL: fileURL)
+        let defaultApp: URL?
+        let others: [URL]
+        if let applicationCandidates {
+            (defaultApp, others) = applicationCandidates(fileURL)
+        } else {
+            defaultApp = ChatFileOpenLogic.defaultApplication(fileURL: fileURL)
+            others = ChatFileOpenLogic.applicationsThatCanOpen(fileURL: fileURL)
+        }
         let ordered = ChatFileOpenLogic.orderedApplications(default: defaultApp, candidates: others)
 
         let menu = NSMenu()
@@ -337,7 +347,7 @@ final class FileOpenMenuCoordinator: NSObject {
         finderItem.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
         menu.addItem(finderItem)
 
-        menu.popUp(positioning: nil, at: screenPoint, in: nil)
+        present(menu, at: screenPoint)
     }
 
     /// Delivers a built menu at the requested screen point.
