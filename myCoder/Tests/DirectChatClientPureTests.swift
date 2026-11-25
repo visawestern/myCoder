@@ -246,6 +246,19 @@ struct DirectChatClientPureTests {
 
     // MARK: - reasoningText (public) via parseResponse not enough; test mergedReasoning
 
+    @Test("reasoningText: массив блоков, вложенные dict и дедупликация")
+    func reasoningTextShapes() {
+        #expect(DirectChatClient.reasoningText(in: ["reasoning": "plain text"]) == "plain text")
+        #expect(DirectChatClient.reasoningText(in: [
+            "reasoning_content": ["first", "second", "first"]
+        ]) == "first\n\nsecond")
+        #expect(DirectChatClient.reasoningText(in: [
+            "thinking": ["", NSNull(), ["text": "nested"]]
+        ]) == "nested")
+        #expect(DirectChatClient.reasoningText(in: ["reasoning": ["", ""]]) == nil)
+        #expect(DirectChatClient.reasoningText(in: [:]) == nil)
+    }
+
     @Test("mergedReasoning: пустой массив → nil")
     func mergedReasoningEmpty() {
         #expect(DirectChatClient.mergedReasoning([]) == nil)
