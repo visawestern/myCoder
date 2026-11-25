@@ -102,6 +102,71 @@ struct CommandFileManagerTests {
         #expect(all.contains { $0.name == name } == false)
     }
 
+    @Test func loadUsesFilenameWhenFrontmatterIsAbsentAndSortsByName() throws {
+        let home = try makeTempHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let dir = CommandFileManager.commandsDirectory(homeDirectory: home)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try "plain body".write(to: dir.appendingPathComponent("zeta.md"), atomically: true, encoding: .utf8)
+        try "plain body".write(to: dir.appendingPathComponent("Alpha.md"), atomically: true, encoding: .utf8)
+
+        let loaded = CommandFileManager.load(homeDirectory: home)
+        #expect(loaded.map(\.name) == ["Alpha", "zeta"])
+    }
+
+    @Test func frontmatterWithUnknownKeyAndNoClosingBlockIsIgnored() {
+        let partial = "---\nname: keep\nauthor: somebody\ndescription: dropped"
+        let (name, description) = CommandFileManager.frontmatter(in: partial)
+        #expect(name == nil)
+        #expect(description == nil)
+        #expect(CommandFileManager.body(in: partial) == partial)
+    }
+
+    @Test func templateBodyReturnsNilForEmptyBody() throws {
+        let home = try makeTempHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let dir = CommandFileManager.commandsDirectory(homeDirectory: home)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try "---\nname: empty\n---\n".write(
+            to: CommandFileManager.fileURL(name: "empty", homeDirectory: home),
+            atomically: true, encoding: .utf8)
+        #expect(CommandFileManager.templateBody(named: "empty", argument: "x", homeDirectory: home) == nil)
+    }
+
+    @Test func invalidNamesAndDuplicatesThrowHonestErrors() throws {
+        let home = try makeTempHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        #expect(throws: CommandFileError.invalidName) {
+            try CommandFileManager.create(name: "!!!", description: "", template: "x", homeDirectory: home)
+        }
+        try CommandFileManager.create(name: "first", description: "", template: "x", homeDirectory: home)
+        #expect(throws: CommandFileError.duplicate("first")) {
+            try CommandFileManager.create(name: "first", description: "", template: "y", homeDirectory: home)
+        }
+        #expect(throws: CommandFileError.invalidName) {
+            try CommandFileManager.update(from: "first", name: "???", description: "", template: "x", homeDirectory: home)
+        }
+        try CommandFileManager.create(name: "second", description: "", template: "x", homeDirectory: home)
+        #expect(throws: CommandFileError.duplicate("second")) {
+            try CommandFileManager.update(from: "first", name: "second", description: "", template: "x", homeDirectory: home)
+        }
+        #expect(try CommandFileManager.delete(named: "never-created", homeDirectory: home) == false)
+        #expect(CommandFileError.invalidName.errorDescription?.contains("empty or contains unsupported") == true)
+        #expect(CommandFileError.duplicate("x").errorDescription?.contains("/x") == true)
+        #expect(CommandFileError.notFound("x").errorDescription?.contains("/x") == true)
+    }
+
+    @Test func setEnabledBothDirections() {
+        let name = "toggle-\(UUID().uuidString.prefix(8))"
+        CommandFileManager.setEnabled(name, enabled: false)
+        #expect(CommandFileManager.isDisabled(name))
+        CommandFileManager.setEnabled(name, enabled: true)
+        #expect(!CommandFileManager.isDisabled(name))
+        CommandFileManager.setEnabled(name, enabled: false)
+        #expect(CommandFileManager.toggleEnabled(name: name))
+        CommandFileManager.setEnabled(name, enabled: true)
+    }
+
     @Test func frontmatterParsingHandlesQuotesAndMissingBlock() {
         let withQuotes = "---\nname: \"q\"\ndescription: 'single'\n---\nBody"
         let (name, desc) = CommandFileManager.frontmatter(in: withQuotes)
