@@ -49,6 +49,25 @@ struct WebChatDriverInterruptionEdgeTests {
         if case .loggedOut? = event { } else { Issue.record("expected loggedOut, got \(event)") }
     }
 
+    @Test("injectParameters: кастомные параметры идут в DOM только при известных ключах")
+    func parameterInjectionGuards() async {
+        let bridge = WebChatDriverTests.FakeBridge(responses: [])
+        let turnDriver = driver(bridge)
+        await turnDriver.injectParameters(ModelCallParameters(),
+                                          profile: WebModelParameterProfile())
+        #expect(bridge.evaluatedScripts.isEmpty)
+
+        await turnDriver.injectParameters(ModelCallParameters(temperature: 0.4),
+                                          profile: WebModelParameterProfile())
+        #expect(bridge.evaluatedScripts.isEmpty)
+
+        let customized = ModelCallParameters(temperature: 0.4, maxTokens: 200)
+        let profile = WebModelParameterProfile(availableKeys: ["temperature", "max_tokens"])
+        await turnDriver.injectParameters(customized, profile: profile)
+        #expect(bridge.evaluatedScripts.count == 1)
+        #expect(bridge.evaluatedScripts.first?.contains("temperature") == true)
+    }
+
     @Test("extractTranscriptFromDOM: JS-результат и честная пустота")
     func transcriptExtraction() async {
         let bridge = WebChatDriverTests.FakeBridge(responses: [])
