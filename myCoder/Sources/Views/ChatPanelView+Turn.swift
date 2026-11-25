@@ -177,7 +177,10 @@ extension ChatPanelView {
             // паузы/стопа остаются «зависшими» у завершённой цели.
             GoalService.notifyChanged()
 
-            if GoalFinalizationLogic.shouldStartFinal(goal: goal) {
+            // The same tested action list drives both branches; adding a new
+            // finalization step must update the pure coordinator first.
+            let finalizationSteps = GoalFinalizationLogic.actions(for: goal)
+            if finalizationSteps.contains(.startFinal) {
                 // Последнее действие выполненной цели — автоматически
                 // создать и запустить итоговую проверку плана
                 // (директива 2026-11-14).
@@ -213,7 +216,9 @@ extension ChatPanelView {
                             to: sessionID)
                     }
                 }
-                CompletionSoundPlayer.shared.playIfNeeded()
+                // Goal finalization must obey the same idle rule as every
+                // other completed turn: no click while another goal runs.
+                await playCompletionSoundIfIdle()
             }
             return
         }

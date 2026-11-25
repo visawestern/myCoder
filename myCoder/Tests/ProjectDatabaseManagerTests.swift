@@ -21,6 +21,25 @@ struct ProjectDatabaseManagerTests {
         return dir.path
     }
 
+    @Test("namespace marker is validated before becoming an SQL table prefix")
+    func namespaceMarkerValidation() throws {
+        #expect(ProjectDatabaseManager.isValidNamespacePrefix("p_0123456789abcdef"))
+        #expect(!ProjectDatabaseManager.isValidNamespacePrefix("p_xyz"))
+        #expect(!ProjectDatabaseManager.isValidNamespacePrefix("p_0123456789abcdef\"; DROP TABLE x;--"))
+        #expect(!ProjectDatabaseManager.isValidNamespacePrefix("sessions"))
+
+        let projectPath = try makeTempProjectDir()
+        defer { try? FileManager.default.removeItem(atPath: projectPath) }
+        let marker = ProjectDatabaseManager.namespaceMarkerURL(projectPath: projectPath)
+        try FileManager.default.createDirectory(
+            at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "p_bad\"; DROP TABLE x;--".write(to: marker, atomically: true, encoding: .utf8)
+
+        let fallback = ProjectTableNamespace.tablePrefix(
+            projectID: IdentifierNormalization.projectID(for: projectPath))
+        #expect(ProjectDatabaseManager.resolveNamespacePrefix(projectPath: projectPath) == fallback)
+    }
+
     @Test("Rejects non-existent project paths without creating filesystem side effects")
     func rejectsMissingDirectory() {
         let bogus = "/tmp/mimo-does-not-exist-\(UUID().uuidString)"

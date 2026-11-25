@@ -321,6 +321,7 @@ extension ChatPanelView {
                     // Веб-провайдеры не затрагиваются.
                     if let questionResult = await InteractiveQuestionRouter.routeIfQuestion(
                         call: item.call,
+                        sessionID: sendSessionID ?? "",
                         present: { pending in
                             self.presentLocalQuestion(pending)
                         }

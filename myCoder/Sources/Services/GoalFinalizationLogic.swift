@@ -16,6 +16,29 @@ import Foundation
 /// Зависимости: `UserGoal`, `GoalContext`.
 enum GoalFinalizationLogic {
 
+    /// One observable step of goal finalization, independent of UI/ storage.
+    /// The view executes these in order; tests assert the exact sequence.
+    enum Action: Equatable {
+        /// Persist `.done` and notify the UI so pause/stop buttons reset.
+        case markDoneAndNotify
+        /// Upsert and launch the final devil's-advocate goal.
+        case startFinal
+        /// Final goal finished: stop everything and play the completion bell.
+        case stopAllAndBell
+    }
+
+    /// Builds the ordered action list for a completed goal.
+    ///
+    /// - Input: the goal whose verdict was `complete`.
+    /// - Output: the steps to execute, in order.
+    /// - What: always resets the UI first, then either starts the final
+    ///   verification goal or fully stops the goal flow.
+    /// - Dependencies: `shouldStartFinal` (pure).
+    static func actions(for goal: UserGoal) -> [Action] {
+        [.markDoneAndNotify,
+         shouldStartFinal(goal: goal) ? .startFinal : .stopAllAndBell]
+    }
+
     /// Фиксированный текст итоговой цели (директива владельца 2026-11-14).
     /// Создаётся автоматически при завершении обычной цели.
     static let finalGoalTitle = """

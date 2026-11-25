@@ -126,6 +126,36 @@ struct ChatFileClickablePathsTests {
         #expect(found?.hasSuffix("Sources/App.swift") == true)
     }
 
+    @Test("меню файла доставляется в экранную точку с нужными пунктами")
+    func fileMenuIsDeliveredAtScreenPoint() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mimo-file-menu-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("note.txt")
+        try "note".write(to: file, atomically: true, encoding: .utf8)
+
+        let coordinator = FileOpenMenuCoordinator()
+        var capturedMenu: NSMenu?
+        var capturedPoint: NSPoint?
+        coordinator.menuPresenter = { menu, point in
+            capturedMenu = menu
+            capturedPoint = point
+        }
+        let point = ChatFileLinkLogic.screenPoint(
+            windowOrigin: NSPoint(x: 120, y: 200), inWindow: NSPoint(x: 30, y: 45))
+        coordinator.presentOpenWithMenu(for: file.path, at: point)
+
+        #expect(capturedPoint == point)
+        let titles = capturedMenu?.items.map(\.title) ?? []
+        #expect(titles.contains { $0.contains("Open with") })
+        #expect(titles.contains { $0.contains("Reveal in Finder") })
+
+        coordinator.presentOpenWithMenu(for: root.path, at: point)
+        let dirTitles = capturedMenu?.items.map(\.title) ?? []
+        #expect(dirTitles.contains { $0.contains("Finder") })
+    }
+
     @Test("Разрешённый путь визуально подчёркнут (ссылка видна)")
     func resolvedPathIsVisiblyUnderlined() throws {
         let (root, projectRoot) = try makeProject()

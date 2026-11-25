@@ -311,12 +311,13 @@ extension ChatPanelView {
     @MainActor
     func presentLocalQuestion(_ pending: PendingQuestionRequest?) {
         if let pending {
-            appState.pendingQuestionRequest = pending
-            QuestionSoundPlayer.play()
             let sessionID = messageStore.currentSessionID
                 ?? appState.selectedSession?.id
                 ?? ""
-            let prompt = pending.questions.first?.prompt ?? ""
+            let bound = pending.withSessionID(sessionID)
+            appState.pendingQuestionRequest = bound
+            QuestionSoundPlayer.play()
+            let prompt = bound.questions.first?.prompt ?? ""
             appState.notificationService.add(AppNotification(
                 id: pending.requestID,
                 title: L.t(AppLocalizationKey.locInteractiveQuestion),

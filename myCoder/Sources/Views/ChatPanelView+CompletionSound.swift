@@ -10,16 +10,13 @@ extension ChatPanelView {
     func playCompletionSoundIfIdle(endedWithError: Bool = false,
                                    stoppedByUser: Bool = false,
                                    awaitingUserInput: Bool = false) {
-        let context = CompletionTurnContext(
-            completed: true,
-            activeGoalRunning: CompletionSoundLogic.hasActiveGoal(
-                homeDirectory: FileManager.default.homeDirectoryForCurrentUser
-            ),
+        let verdict = CompletionSoundLogic.decision(
+            homeDirectory: FileManager.default.homeDirectoryForCurrentUser,
             endedWithError: endedWithError,
             stoppedByUser: stoppedByUser,
             awaitingUserInput: awaitingUserInput
         )
-        if CompletionSoundLogic.decide(context) == .play {
+        if verdict == .play {
             CompletionSoundPlayer.shared.playIfNeeded()
         }
     }

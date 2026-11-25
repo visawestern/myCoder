@@ -26,6 +26,14 @@ struct GoalFinalizationLogicTests {
         #expect(GoalFinalizationLogic.shouldStartFinal(goal: completedGoal(isFinal: false)))
     }
 
+    @Test("оркестрация: завершение сначала сбрасывает UI, затем запускает финал или останавливается")
+    func orchestrationActionsAreExplicit() {
+        #expect(GoalFinalizationLogic.actions(for: completedGoal(isFinal: false))
+            == [.markDoneAndNotify, .startFinal])
+        #expect(GoalFinalizationLogic.actions(for: completedGoal(isFinal: true))
+            == [.markDoneAndNotify, .stopAllAndBell])
+    }
+
     @Test("Итоговая цель не запускает ещё одну проверку")
     func shouldNotStartFinalForFinalGoal() {
         #expect(!GoalFinalizationLogic.shouldStartFinal(goal: completedGoal(isFinal: true)))

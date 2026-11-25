@@ -168,9 +168,10 @@ extension ModelSettingsProviderColumns {
     }
 
     /// Quota settings for one custom provider: provider-wide request limit
-    /// (cross-chat), token quota per minute (e.g. Google ~250k/min), per-key
-    /// request limit, and the API-key pool (one key per line). All default to
-    /// 0 = unlimited. Live usage for this provider is shown below the editor.
+    /// (cross-chat), token quota per minute (e.g. Google ~250k/min) and per-key
+    /// request limit. All default to 0 = unlimited. The API-key pool is NOT
+    /// here — it stays visible above the spoiler (see `customProviderFields`
+    /// and `CustomProviderFieldOrder`). Live usage is shown below the editor.
     func quotaFields(_ custom: CustomProvider) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L.t("Quotas"))

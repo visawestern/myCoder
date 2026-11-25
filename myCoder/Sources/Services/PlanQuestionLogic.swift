@@ -18,6 +18,21 @@ struct PendingQuestionRequest: Equatable {
     let requestID: String
     let sessionID: String
     let questions: [PlanQuestion]
+
+    /// Binds an unbound question to a concrete chat session.
+    ///
+    /// - Input: session id supplied by the caller (may be empty when unknown).
+    /// - Output: self when already bound, otherwise a copy with that id.
+    /// - What: the card is rendered only when its session id matches the open
+    ///   chat, so an empty id makes the question invisible while the agent
+    ///   keeps waiting for an answer.
+    /// - Dependencies: none (pure value copy).
+    func withSessionID(_ sessionID: String) -> PendingQuestionRequest {
+        guard self.sessionID.isEmpty else { return self }
+        return PendingQuestionRequest(
+            requestID: requestID, sessionID: sessionID, questions: questions
+        )
+    }
 }
 
 struct OpenCodeToolPartParseResult: Equatable {

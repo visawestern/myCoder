@@ -75,6 +75,19 @@ struct CompletionSoundLogicTests {
         )) == .skip)
     }
 
+    @Test("решение для итоговой цели учитывает активную цель в изолированном доме")
+    func finalGoalDecisionRespectsOtherActiveGoals() throws {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mimo-final-sound-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        #expect(CompletionSoundLogic.decision(homeDirectory: home) == .play)
+        try GoalStore.save([UserGoal(title: "другая цель", state: .active)], homeDirectory: home)
+        #expect(CompletionSoundLogic.decision(homeDirectory: home) == .skip)
+        #expect(CompletionSoundLogic.decision(homeDirectory: home, endedWithError: true) == .skip)
+    }
+
     @Test("hasActiveGoal видит активную цель из хранилища")
     func hasActiveGoal() throws {
         let home = FileManager.default.temporaryDirectory

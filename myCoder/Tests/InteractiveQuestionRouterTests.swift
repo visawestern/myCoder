@@ -10,7 +10,7 @@ import Testing
 ///
 /// Выход ждём реальным резолвом (без сети): routeIfQuestion крутится в
 /// Task'е, тест резолвит зарегистрированный request.
-@Suite("InteractiveQuestionRouter — ask_user в циклах API-провайдеров")
+@Suite("InteractiveQuestionRouter — ask_user в циклах API-провайдеров", .serialized)
 struct InteractiveQuestionRouterTests {
 
     @Test("formatResult: ответы → JSON, пусто, unicode")
@@ -44,6 +44,33 @@ struct InteractiveQuestionRouterTests {
         let result = await InteractiveQuestionRouter.routeIfQuestion(
             call: call, present: { _ in })
         #expect(result?.contains("ask_user requires") == true)
+    }
+
+    @Test("ask_user карточка привязывается к текущему чату, а не к пустому sessionID")
+    func questionIsBoundToCurrentSession() async throws {
+        let call = WebToolCall(name: "ask_user", arguments: [
+            "question": "Какой язык?",
+            "options": #"["Swift","Kotlin"]"#
+        ])
+        var presentedRequests: [PendingQuestionRequest?] = []
+        let task = Task {
+            await InteractiveQuestionRouter.routeIfQuestion(
+                call: call,
+                sessionID: "session-42",
+                present: { request in presentedRequests.append(request) })
+        }
+        for _ in 0..<1200 {
+            if !presentedRequests.compactMap({ $0 }).isEmpty { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let pending = try #require(presentedRequests.compactMap({ $0 }).first)
+        #expect(pending.sessionID == "session-42")
+        #expect(pending.withSessionID("other").sessionID == "session-42")
+        #expect(PendingQuestionRequest(
+            requestID: "q", sessionID: "", questions: pending.questions
+        ).withSessionID("session-42").sessionID == "session-42")
+        WebQuestionCenter.shared.resolve(requestID: pending.requestID, answers: [["Swift"]])
+        _ = try await task.value
     }
 
     @Test("routeIfQuestion: полный путь — регистрация, ответ, скрытие")

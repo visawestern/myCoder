@@ -237,6 +237,20 @@ final class ProjectDatabaseManager {
             .appendingPathComponent("namespace.txt")
     }
 
+    /// Checks that a marker value is safe to interpolate into table names.
+    ///
+    /// - Input: raw marker text (already trimmed).
+    /// - Output: true only for `p_` followed by 16 lowercase hex digits.
+    /// - What: rejects SQL metacharacters, uppercase and wrong-length values
+    ///   before the string becomes an SQL identifier.
+    /// - Dependencies: none (pure character inspection).
+    static func isValidNamespacePrefix(_ value: String) -> Bool {
+        guard value.count == 18, value.hasPrefix("p_") else { return false }
+        return value.dropFirst(2).utf8.allSatisfy { byte in
+            (byte >= 48 && byte <= 57) || (byte >= 97 && byte <= 102)
+        }
+    }
+
     /// Префикс namespace проекта. Если существует маркер
     /// (`.mycoder/namespace.txt`), используется его значение — папка была
     /// переименована, и identity проекта сохраняется. Иначе префикс —
@@ -249,7 +263,9 @@ final class ProjectDatabaseManager {
         let markerURL = namespaceMarkerURL(projectPath: projectPath)
         if let marker = try? String(contentsOf: markerURL, encoding: .utf8) {
             let trimmed = marker.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { return trimmed }
+            // A corrupt or hostile marker must never become an SQL identifier.
+            // Falling back to the path hash keeps the global database intact.
+            if isValidNamespacePrefix(trimmed) { return trimmed }
         }
         return ProjectTableNamespace.tablePrefix(
             projectID: IdentifierNormalization.projectID(for: projectPath)

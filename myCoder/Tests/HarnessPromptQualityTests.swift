@@ -35,7 +35,7 @@ struct HarnessPromptQualityTests {
             isProject: true, agentMode: .build)
         #expect(native.contains("native tools"))
         #expect(!native.contains("```tool"))
-        #expect(native.contains("RULES") || true)
+        #expect(native.contains("# Harness"))
     }
 
     @Test func nativeSystemCarriesFileSizeAndTddRules() {
@@ -413,7 +413,7 @@ struct HarnessPromptQualityTests {
     // MARK: - Media creation guardrail (2D/3D objects and games)
 
     @Test("Нативный промпт несёт блок создания 2D/3D-объектов")
-    func nativeRoutesCarryMediaReferenceGuardrail() {
+    func nativeRoutesCarryMediaReferenceGuardrail() throws {
         let native = TurnDelivery.systemInstruction(
             route: .mimoServe, userRules: "", projectRoot: "/project",
             isProject: true, agentMode: .build)
@@ -428,6 +428,14 @@ struct HarnessPromptQualityTests {
         #expect(lower.contains("license"), "лицензию/цену нужно проверять")
         // Опция платных моделей по явному запросу.
         #expect(lower.contains("show paid 3d models"), "должна быть опция «покажи платные 3D модели»")
+        // Порядок важен: референсы → выбор → проверка цены → платные модели.
+        let reference = try #require(lower.range(of: "first find reference images"))
+        let choice = try #require(lower.range(of: "let the user choose"))
+        let price = try #require(lower.range(of: "must be free"))
+        let paid = try #require(lower.range(of: "show paid 3d models"))
+        #expect(reference.lowerBound < choice.lowerBound)
+        #expect(choice.lowerBound < price.lowerBound)
+        #expect(price.lowerBound < paid.lowerBound)
         // Ссылка на правило Problem solving — без дублирования инструкций.
         #expect(lower.contains("problem solving"), "блок должен ссылаться на существующее правило поиска готового")
         // Правило встречается ровно один раз (никаких дублей).
@@ -436,7 +444,7 @@ struct HarnessPromptQualityTests {
     }
 
     @Test("Web/OpenAI-маршруты несут компактную версию правила медиа")
-    func webRoutesCarryCompactMediaGuardrail() {
+    func webRoutesCarryCompactMediaGuardrail() throws {
         for route in [
             SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
             SendRoute.web(configID: "cfg")
@@ -451,24 +459,30 @@ struct HarnessPromptQualityTests {
             #expect(lower.contains("let the user choose"), "web-маршрут \(route): юзер выбирает референс")
             #expect(lower.contains("must be free"), "web-маршрут \(route): готовые 3D-объекты бесплатны")
             #expect(lower.contains("show paid 3d models"), "web-маршрут \(route): опция платных моделей")
+            let reference = try #require(lower.range(of: "first find reference images"))
+            let choice = try #require(lower.range(of: "let the user choose"))
+            let price = try #require(lower.range(of: "must be free"))
+            let paid = try #require(lower.range(of: "show paid 3d models"))
+            #expect(reference.lowerBound < choice.lowerBound)
+            #expect(choice.lowerBound < price.lowerBound)
+            #expect(price.lowerBound < paid.lowerBound)
         }
     }
 
-    // MARK: - Пункт 13: интерактивные вопросы, согласие на legacy-миграцию,
+    // MARK: - Пункт 13: интерактивные вопросы, единая база,
     // планирование как конечный продукт (директива 2026-11-14)
 
-    @Test("Native-промпт требует согласия на legacy-миграцию и интерактивные вопросы")
-    func nativeSystemCarriesInteractiveQuestionsAndConsentRules() {
+    @Test("Native-промпт несёт правило единой базы и интерактивные вопросы")
+    func nativeSystemCarriesInteractiveQuestionsAndSingleDBRule() {
         let native = TurnDelivery.systemInstruction(
             route: .mimoServe, userRules: "", projectRoot: "/project",
             isProject: true, agentMode: .build)
         let lower = native.lowercased()
-        // Согласие на legacy-миграцию.
-        #expect(lower.contains("legacy migration"), "native должен упоминать legacy-миграцию")
-        #expect(lower.contains("ask") && lower.contains("consent"),
-                "native должен требовать спросить и получить согласие перед миграцией")
-        #expect(lower.contains("wait for explicit consent"),
-                "native должен ждать явного согласия")
+        // Единая база: legacy-миграции больше нет, старые файлы не трогаем.
+        #expect(lower.contains("single shared database"), "native: единая база")
+        #expect(lower.contains("per-project"), "native: запрет per-project файлов")
+        #expect(lower.contains("legacy project databases"), "native: старые БД не трогаем")
+        #expect(lower.contains("ask before any migration"), "native: спрос перед любой миграцией")
         // Интерактивные вопросы в чате.
         #expect(lower.contains("interactively"), "вопросы — интерактивно")
         #expect(lower.contains("in the chat"), "вопросы — в чате")
@@ -492,7 +506,8 @@ struct HarnessPromptQualityTests {
                 route: route, userRules: "", projectRoot: "/project",
                 isProject: true, agentMode: .build)
             let lower = prompt.lowercased()
-            #expect(lower.contains("legacy migration"), "web-маршрут \(route): legacy-миграция")
+            #expect(lower.contains("single shared database"), "web-маршрут \(route): единая база")
+            #expect(lower.contains("ask before any migration"), "web-маршрут \(route): спрос перед миграцией")
             #expect(lower.contains("ask the user"), "web-маршрут \(route): спросить пользователя")
             #expect(lower.contains("interactively"), "web-маршрут \(route): вопросы интерактивно")
             #expect(lower.contains("options"), "web-маршрут \(route): варианты ответов")
@@ -507,7 +522,7 @@ struct HarnessPromptQualityTests {
         let native = TurnDelivery.systemInstruction(
             route: .mimoServe, userRules: "", projectRoot: "/project",
             isProject: true, agentMode: .build)
-        let count = native.lowercased().components(separatedBy: "legacy migration").count - 1
+        let count = native.lowercased().components(separatedBy: "single shared database").count - 1
         #expect(count == 1, "правило задублировано: \(count) вхождений")
     }
 }

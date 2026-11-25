@@ -93,6 +93,34 @@ struct RenderedPairBuilderTests {
         #expect(RenderedPairBuilder.contentHash(message: a) == RenderedPairBuilder.contentHash(message: b))
     }
 
+    @Test("root проекта входит в хэш: inline-пути картинок зависят от него")
+    func projectRootChangesContentHash() throws {
+        let message = Message(role: .assistant, content: "смотри images/a.png", isStreaming: false)
+        let fileManager = FileManager.default
+        let a = fileManager.temporaryDirectory
+            .appendingPathComponent("mimo-render-root-a-\(UUID().uuidString)", isDirectory: true).path
+        let b = fileManager.temporaryDirectory
+            .appendingPathComponent("mimo-render-root-b-\(UUID().uuidString)", isDirectory: true).path
+        defer {
+            try? fileManager.removeItem(atPath: a)
+            try? fileManager.removeItem(atPath: b)
+        }
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        for root in [a, b] {
+            let dir = URL(fileURLWithPath: root).appendingPathComponent("images", isDirectory: true)
+            try fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
+            try png.write(to: dir.appendingPathComponent("a.png"))
+        }
+        #expect(RenderedPairBuilder.contentHash(message: message, projectRoot: a)
+            != RenderedPairBuilder.contentHash(message: message, projectRoot: b))
+        #expect(RenderedPairBuilder.contentHash(message: message, projectRoot: a)
+            == RenderedPairBuilder.contentHash(message: message, projectRoot: a))
+        let rowA = RenderedPairBuilder.buildRow(message: message, projectRoot: a)
+        let rowB = RenderedPairBuilder.buildRow(message: message, projectRoot: b)
+        #expect(rowA.contentHash != rowB.contentHash)
+        #expect(rowA.inlineImagePaths != rowB.inlineImagePaths)
+    }
+
     @Test("Хэш учитывает вызвания approvals (карточки одобрения)")
     func hashAccountsForApprovals() {
         let approval = PendingToolApproval(

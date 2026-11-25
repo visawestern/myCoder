@@ -33,6 +33,26 @@ enum CompletionSoundLogic {
         return .play
     }
 
+    /// Builds the completion decision from the real goal store.
+    ///
+    /// - Input: home directory plus the same turn flags as `decide`.
+    /// - Output: `.play` only when the turn is really finished and idle.
+    /// - What: reads active goals from disk, then delegates to the pure
+    ///   `decide` so every caller follows one rule (including goal finalization).
+    /// - Dependencies: `GoalStore` (injected home makes this testable).
+    static func decision(homeDirectory: URL,
+                         endedWithError: Bool = false,
+                         stoppedByUser: Bool = false,
+                         awaitingUserInput: Bool = false) -> CompletionSoundDecision {
+        decide(CompletionTurnContext(
+            completed: true,
+            activeGoalRunning: hasActiveGoal(homeDirectory: homeDirectory),
+            endedWithError: endedWithError,
+            stoppedByUser: stoppedByUser,
+            awaitingUserInput: awaitingUserInput
+        ))
+    }
+
     /// Есть ли активная (работающая) цель — чистое чтение хранилища.
     static func hasActiveGoal(homeDirectory: URL) -> Bool {
         GoalStore.load(homeDirectory: homeDirectory).contains { $0.state == .active }

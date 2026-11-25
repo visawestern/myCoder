@@ -10,11 +10,14 @@ enum RenderedPairBuilder {
     /// результаты тулов), карточки одобрения и стриминг-флаг. Меняется
     /// при изменении любого из них — этого достаточно для инвалидации.
     ///
-    /// Вход: `message`.
+    /// Вход: `message` и корень проекта (влияет на inline-пути картинок).
     /// Выход: число-хэш.
     /// Зависимости: нет (чистая функция).
-    static func contentHash(message: Message) -> Int {
+    static func contentHash(message: Message, projectRoot: String? = nil) -> Int {
         var hasher = Hasher()
+        // The same message rendered under a different project root resolves
+        // inline image paths differently — the cached row must be rebuilt.
+        hasher.combine(projectRoot)
         hasher.combine(message.content)
         hasher.combine(message.reasoning)
         hasher.combine(message.isStreaming)
@@ -79,7 +82,7 @@ enum RenderedPairBuilder {
         )
 
         return RenderedRowData(
-            contentHash: contentHash(message: message),
+            contentHash: contentHash(message: message, projectRoot: projectRoot),
             segmentsByText: segmentsByText,
             contentSegments: contentSegments,
             inlineImagePaths: inlineImagePaths

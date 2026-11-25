@@ -261,6 +261,17 @@ final class PathClickTextView: NSTextView {
 }
 
 final class FileOpenMenuCoordinator: NSObject {
+    /// DI-шов для тестов: перехватывает меню вместо `NSMenu.popUp`.
+    /// Дефолт nil сохраняет прод-поведение (меню открывается в точке экрана).
+    var menuPresenter: ((NSMenu, NSPoint) -> Void)?
+
+    /// Builds and shows the "Open with / Reveal in Finder" menu for a path.
+    ///
+    /// - Input: absolute path and the already converted screen point.
+    /// - Output: none; the menu is delivered through `menuPresenter` or `popUp`.
+    /// - What: for directories offers Finder + Reveal, for files the default
+    ///   app, up to eight alternatives and Reveal, all targeting this coordinator.
+    /// - Dependencies: `ChatFileOpenLogic`, `L`, `FileManager`, `NSMenu`.
     func presentOpenWithMenu(for absolutePath: String, at screenPoint: NSPoint) {
         let fileURL = URL(fileURLWithPath: absolutePath)
         var isDirectory: ObjCBool = false
@@ -285,7 +296,7 @@ final class FileOpenMenuCoordinator: NSObject {
             reveal.target = self
             reveal.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
             menu.addItem(reveal)
-            menu.popUp(positioning: nil, at: screenPoint, in: nil)
+            present(menu, at: screenPoint)
             return
         }
 
@@ -327,6 +338,20 @@ final class FileOpenMenuCoordinator: NSObject {
         menu.addItem(finderItem)
 
         menu.popUp(positioning: nil, at: screenPoint, in: nil)
+    }
+
+    /// Delivers a built menu at the requested screen point.
+    ///
+    /// - Input: menu and screen point.
+    /// - Output: none.
+    /// - What: calls the injected presenter in tests, otherwise pops the menu up.
+    /// - Dependencies: `NSMenu.popUp` (production default only).
+    private func present(_ menu: NSMenu, at screenPoint: NSPoint) {
+        if let menuPresenter {
+            menuPresenter(menu, screenPoint)
+        } else {
+            menu.popUp(positioning: nil, at: screenPoint, in: nil)
+        }
     }
 
     @objc private func openInFinder(_ sender: NSMenuItem) {

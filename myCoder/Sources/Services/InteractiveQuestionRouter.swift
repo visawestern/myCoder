@@ -9,11 +9,12 @@ enum InteractiveQuestionRouter {
     /// Если вызов является вопросом — показать карточку, дождаться ответа и
     /// вернуть результат; иначе — nil (обработку продолжает основной цикл).
     ///
-    /// Вход: вызов модели, колбэк показа/скрытия карточки.
+    /// Вход: вызов модели, id текущего чата, колбэк показа/скрытия карточки.
     /// Выход: строка `tool_result` или nil.
     /// Зависимости: `PlanQuestionLogic`, `WebQuestionCenter`.
     static func routeIfQuestion(
         call: WebToolCall,
+        sessionID: String = "",
         present: @escaping (PendingQuestionRequest?) -> Void
     ) async -> String? {
         guard PlanQuestionLogic.isQuestionTool(call.name) else { return nil }
@@ -25,7 +26,7 @@ enum InteractiveQuestionRouter {
 
         let pending = PendingQuestionRequest(
             requestID: "q-\(UUID().uuidString)",
-            sessionID: "",
+            sessionID: sessionID,
             questions: questions
         )
         WebQuestionCenter.shared.register(pending)

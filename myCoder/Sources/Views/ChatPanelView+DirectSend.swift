@@ -454,6 +454,7 @@ extension ChatPanelView {
                         // карточка выбора в чате, затем продолжение цикла.
                         if let questionResult = await InteractiveQuestionRouter.routeIfQuestion(
                             call: call,
+                            sessionID: sessionID,
                             present: { pending in
                                 self.presentLocalQuestion(pending)
                             }
