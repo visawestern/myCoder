@@ -36,7 +36,20 @@ enum AppWindowCapture {
             ?? app.windows.first(where: { $0.isVisible && $0.contentView != nil })
     }
 
+    /// DI-швы для headless-тестов. Дефолт nil сохраняет реальный AppKit-путь.
+    static var captureProvider: (() -> Shot?)?
+    static var writeHandler: ((Shot, URL) throws -> Void)?
+    static var defaultURLProvider: (() -> URL)?
+
+    /// Captures the app window or a test-provided shot.
+    ///
+    /// - Input: optional window (production) or injected provider (tests).
+    /// - Output: a `Shot` with PNG bytes and the chosen render method.
+    /// - What: delegates to the injected provider first, otherwise renders
+    ///   the real view tree through cacheDisplay/layerRender/pdf.
+    /// - Dependencies: AppKit view tree; no subprocess, no screen recording.
     static func capture(window: NSWindow? = nil) -> Shot? {
+        if let captureProvider { return captureProvider() }
         guard let window = window ?? frontWindow(),
               let view = window.contentView,
               view.bounds.width > 1,
@@ -59,7 +72,17 @@ enum AppWindowCapture {
         return nil
     }
 
+    /// Writes a captured shot to disk (or through the injected test handler).
+    ///
+    /// - Input: shot and destination URL.
+    /// - Output: none; throws on I/O failure.
+    /// - What: creates parent directories and atomically writes PNG bytes.
+    /// - Dependencies: `FileManager` (production default).
     static func write(_ shot: Shot, to url: URL) throws {
+        if let writeHandler {
+            try writeHandler(shot, url)
+            return
+        }
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -67,7 +90,15 @@ enum AppWindowCapture {
         try shot.pngData.write(to: url, options: .atomic)
     }
 
+    /// Default screenshot destination (or injected URL in tests).
+    ///
+    /// - Input: none.
+    /// - Output: absolute file URL under the temporary directory.
+    /// - What: uses the injected provider when present, otherwise a
+    ///   timestamped `mycoder-window-*.png` path.
+    /// - Dependencies: `Date`, `FileManager` (production default).
     static func defaultURL() -> URL {
+        if let defaultURLProvider { return defaultURLProvider() }
         let stamp = ISO8601DateFormatter()
             .string(from: Date())
             .replacingOccurrences(of: ":", with: "-")

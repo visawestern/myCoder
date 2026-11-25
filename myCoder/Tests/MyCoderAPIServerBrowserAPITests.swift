@@ -68,6 +68,50 @@ struct MyCoderAPIServerBrowserAPITests {
         #expect(json(response)["ok"] as? Bool == false)
     }
 
+    @Test("screenshot: инъекция кадра и path= даёт ok/base64 и реальную запись файла")
+    func screenshotHappyPathWithInjectedCapture() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mimo-shot-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        let shot = AppWindowCapture.Shot(
+            pngData: png, width: 12, height: 8, method: "test-inject",
+            windowTitle: "Unit window", pointSize: CGSize(width: 12, height: 8)
+        )
+        let target = dir.appendingPathComponent("out.png")
+        var written: [URL] = []
+        AppWindowCapture.captureProvider = { shot }
+        AppWindowCapture.writeHandler = { incoming, url in
+            written.append(url)
+            try incoming.pngData.write(to: url)
+        }
+        defer {
+            AppWindowCapture.captureProvider = nil
+            AppWindowCapture.writeHandler = nil
+            AppWindowCapture.defaultURLProvider = nil
+        }
+
+        let response = await BrowserAPIHarness.withAppState {
+            await server.handleScreenshot(query: "path=\(target.path)&mode=fast")
+        }
+        let payload = json(response)
+        #expect(payload["ok"] as? Bool == true)
+        #expect(payload["method"] as? String == "test-inject")
+        #expect(payload["width"] as? Int == 12)
+        #expect(payload["windowTitle"] as? String == "Unit window")
+        #expect(payload["path"] as? String == target.path)
+        #expect(payload["base64"] as? String == png.base64EncodedString())
+        #expect(written == [target])
+        #expect(try Data(contentsOf: target) == png)
+
+        let fallback = dir.appendingPathComponent("default.png")
+        AppWindowCapture.defaultURLProvider = { fallback }
+        let second = await BrowserAPIHarness.withAppState { await server.handleScreenshot() }
+        #expect(json(second)["path"] as? String == fallback.path)
+        #expect(written.last == fallback)
+    }
+
     @Test("engineBridge: без движка — nil")
     func engineBridgeWithoutEngine() {
         // Процессный EngineStatusCenter.shared переводят в .ready соседние
