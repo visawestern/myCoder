@@ -67,6 +67,18 @@ struct DirectChatStreamerTransportTests {
         DirectChatMessage(role: "user", content: text)
     }
 
+    @Test("stream: baseURL с завершающим слешем — корректный URL запроса")
+    func streamTrailingSlashBaseURL() async throws {
+        let host = uniqueHost()
+        FakeSSEProtocol.register(host: host, status: 200,
+                                 body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n".utf8))
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "https://\(host)/v1/", apiKey: nil, model: "m",
+            messages: [message("hi")], session: fakeSession(),
+            onUpdate: { _ in })
+        #expect(result.content == "ok")
+    }
+
     @Test("stream: SSE-дельты собираются в итоговый ответ")
     func streamSSEAccumulates() async throws {
         let host = uniqueHost()
