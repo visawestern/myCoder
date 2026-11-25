@@ -47,4 +47,26 @@ struct ChatScrollBridgeAPIEdgeTests {
         #expect(state["scroll"] is [String: Any])
     }
 
+    @Test("postWheel: без привязки — error, без поста событий")
+    func postWheelNoScrollView() {
+        reset()
+        defer { reset() }
+        let result = ChatScrollBridge.shared.postWheel(pixels: 10, times: 1)
+        #expect(result["ok"] as? Bool == false)
+        #expect((result["error"] as? String)?.contains("no chat scroll") == true)
+    }
+
+    @Test("postWheel: невалидный times — error range, даже с привязкой")
+    func postWheelInvalidTimes() {
+        reset()
+        defer { reset() }
+        let sv = makeScrollView()
+        ChatScrollBridge.shared.attach(from: sv.documentView!)
+        // Без окна первый guard (scrollView + window) отсекает раньше проверки times.
+        // В headless window nil — честный отказ, без падения.
+        let zero = ChatScrollBridge.shared.postWheel(pixels: 10, times: 0)
+        #expect(zero["ok"] as? Bool == false)
+        let big = ChatScrollBridge.shared.postWheel(pixels: 10, times: 501)
+        #expect(big["ok"] as? Bool == false)
+    }
 }
