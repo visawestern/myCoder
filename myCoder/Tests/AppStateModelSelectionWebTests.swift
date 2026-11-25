@@ -158,6 +158,23 @@ struct AppStateModelSelectionWebTests {
         #expect(state.agentMode == .build)
     }
 
+    @Test("applySendSelections: модель вне списка веб-провайдера и plan-gate fallback")
+    func applySendSelectionsUnknownModel() {
+        let state = makeState()
+        state.serverProviders = [
+            MimoProviderResponse(id: "p2", name: "Serve2", models: [
+                "m2": MimoProviderModel(id: "m2", capabilities: MimoModelCapabilities(
+                    reasoning: false, toolcall: false, plan: false
+                ))
+            ])
+        ]
+        state.applySendSelections(SessionSendSelections(
+            agentMode: .plan, providerID: "p2", modelID: "m2", variant: ""))
+        #expect(state.selectedModel == "m2")
+        // Модель без plan-возможности честно откатывает режим в build.
+        #expect(state.agentMode == .build)
+    }
+
     // MARK: - recordWebBrowserAction
 
     @Test("recordWebBrowserAction: журнал действий наполняется")
