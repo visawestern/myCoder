@@ -49,6 +49,30 @@ struct TurnPresentationTabTests {
         return "## Системная инструкция\n\(system)\n\n\(context)"
     }
 
+    @Test("inspectionTabs: секции группируются по назначению")
+    func inspectionTabsGrouping() {
+        let text = """
+        ## История чата
+        user: привет
+
+        ## Граф кода
+        symbol: foo
+
+        ## Скилл: swift
+        review rules
+
+        ## Пробелы
+        нет файлов
+        """
+        let tabs = TurnPresentation.inspectionTabs(text)
+        let titles = tabs.map(\.title)
+        #expect(titles.first == "Итоговый промпт")
+        #expect(titles.contains("Диалог"))
+        #expect(titles.contains("Связи"))
+        #expect(titles.contains("Навыки"))
+        #expect(titles.contains("Пробелы"))
+    }
+
     @Test("Системная инструкция — первая вкладка")
     func systemInstructionIsFirstTab() {
         let tabs = TurnPresentation.sections(fullPayload())
