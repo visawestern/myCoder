@@ -130,16 +130,20 @@ extension MyCoderAPIServer {
             }
             let params = call["params"] as? [String: Any] ?? [:]
             let answer: [String: Any]
-            guard let appState = await Self.mainRead({ __myCoderAppState }) else {
-                return jsonResponse(["ok": false, "error": "app not ready"])
-            }
-            do {
-                var result = try await AppActionRouter.shared.perform(
-                    action: action, params: params, appState: appState)
-                if result["ok"] as? Bool == nil { result["ok"] = true }
-                answer = result
-            } catch {
-                answer = ["ok": false, "error": error.localizedDescription]
+            if let appState = await Self.mainRead({ __myCoderAppState }) {
+                do {
+                    var result = try await AppActionRouter.shared.perform(
+                        action: action, params: params, appState: appState)
+                    if result["ok"] as? Bool == nil { result["ok"] = true }
+                    answer = result
+                } catch {
+                    answer = ["ok": false, "error": error.localizedDescription]
+                }
+            } else {
+                // Ошибка тоже должна быть запечатана: клиент всегда открывает
+                // ответ тем же ключом сессии; иначе клиент не сможет отличить
+                // сбой приложения от подмены трафика.
+                answer = ["ok": false, "error": "app not ready"]
             }
             guard let sealed = try? JSONSerialization.data(withJSONObject: answer),
                   let envelope = try? RemoteCipher.seal(sealed, key: key) else {

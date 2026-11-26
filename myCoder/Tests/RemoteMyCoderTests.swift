@@ -97,7 +97,7 @@ struct RemoteMyCoderTests {
     // MARK: - Server route without network
 
     @Test func serverRejectsMissingTokenAndAcceptsHandshake() async {
-        let server = MyCoderAPIServer.shared
+        let server = MyCoderAPIServer()
         let original = server.remoteTokenStore
         let store = InMemoryRemoteTokenStore("unit-token")
         server.remoteTokenStore = store
