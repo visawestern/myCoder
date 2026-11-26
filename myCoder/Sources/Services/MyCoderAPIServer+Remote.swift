@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Security
 
 /// Защищённый удалённый доступ к этому myCoder.
 ///
@@ -16,6 +17,9 @@ extension MyCoderAPIServer {
     func startRemote(port: UInt16 = RemoteMyCoderSession.tlsPort) throws {
         guard remoteListener == nil else { return }
         let identity = try RemoteTLS.loadIdentity()
+        var privateKey: SecKey?
+        let keyStatus = SecIdentityCopyPrivateKey(identity, &privateKey)
+        Self.appendLog("Remote TLS identity private key status: \(keyStatus), present: \(privateKey != nil)")
         let params = NWParameters(tls: try RemoteTLS.options(identity: identity),
                                   tcp: NWProtocolTCP.Options())
         // Без `allowLocalEndpointReuse`: общий порт с другим процессом давал
