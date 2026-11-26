@@ -4,7 +4,7 @@ import Foundation
 
 /// The composer dropdown builds all row metadata in one pass per open. The
 /// old per-row path re-ran `InternalModelResolver.route` for every model —
-/// for custom providers (OpenRouter) that meant a Keychain lookup per model,
+/// for custom providers (OpenRouter) that meant a UserDefaults lookup per model,
 /// which froze the dropdown on large catalogs (user report 2026-11-12).
 @Suite("Model picker row metadata builder")
 struct ModelPickerRowMetadataTests {

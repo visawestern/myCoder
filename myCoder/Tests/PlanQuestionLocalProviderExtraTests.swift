@@ -7,7 +7,7 @@ import Testing
 /// (`LocalProviderLogic`/`LocalProviderConfig`/`AutoDetectStatusText`).
 ///
 /// Входы: словари частей OpenCode/Anthropic-вызова, JSON-строки аргументов,
-/// изолированный дом UserDefaults и уникальный Keychain-идентификатор.
+/// изолированный дом UserDefaults и уникальный UserDefaults-идентификатор.
 /// Выходы: проверенные результаты разбора, состояние хранилища и тексты
 /// автоопределения.
 @MainActor

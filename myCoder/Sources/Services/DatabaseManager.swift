@@ -152,7 +152,7 @@ class DatabaseManager {
     let providerId = Expression<String>("id")
     let providerName = Expression<String>("name")
     let providerType = Expression<String>("type")
-    let providerApiKeyKeychainId = Expression<String?>("api_key_keychain_id")
+    let providerApiKeyStoreId = Expression<String?>("api_key_apiKeyStore_id")
     let providerBaseUrl = Expression<String?>("base_url")
     let providerIsEnabled = Expression<Bool>("is_enabled")
     let providerSupportsToolcall = Expression<Bool>("supports_toolcall")

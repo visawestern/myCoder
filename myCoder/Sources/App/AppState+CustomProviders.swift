@@ -16,12 +16,12 @@ extension AppState {
     }
 
     func addCustomProvider(_ provider: CustomProvider) {
-        // Save API key to Keychain and clear plain storage before saving to UserDefaults
+        // Save API key to UserDefaults and clear plain storage before saving to UserDefaults
         if !provider.apiKey.isEmpty {
             DatabaseBridge.shared.saveProviderAPIKey(providerId: provider.id, apiKey: provider.apiKey)
         }
         var cleanProvider = provider
-        // In-memory copy keeps the working key (restored from Keychain) so
+        // In-memory copy keeps the working key (restored from UserDefaults) so
         // send-readiness validation sees the truth — the plain-key strip only
         // matters for the UserDefaults serialization below. Without this, a
         // freshly added/edited provider blocks sending with "requires an API
@@ -51,13 +51,13 @@ extension AppState {
 
     func updateCustomProvider(_ updated: CustomProvider) {
         guard let index = customProviders.firstIndex(where: { $0.id == updated.id }) else { return }
-        // Save API key to Keychain and clear plain storage
+        // Save API key to UserDefaults and clear plain storage
         if !updated.apiKey.isEmpty {
             DatabaseBridge.shared.saveProviderAPIKey(providerId: updated.id, apiKey: updated.apiKey)
         }
         var cleanProvider = updated
         // Same ARCH-04 fix as addCustomProvider: the in-memory copy must
-        // reflect the Keychain-resident key so readiness checks pass and the
+        // reflect the UserDefaults-resident key so readiness checks pass and the
         // OpenAI-compatible send route can resolve it without a restart.
         cleanProvider.apiKey = updated.apiKey.isEmpty
             ? (DatabaseBridge.shared.getProviderAPIKey(providerId: updated.id) ?? "")
@@ -225,7 +225,7 @@ extension AppState {
             }
             var request = URLRequest(url: url)
             request.timeoutInterval = 10
-            // Use Keychain-backed API key if available, fall back to plain storage
+            // Use UserDefaults-backed API key if available, fall back to plain storage
             let apiKey = provider.getSecureAPIKey() ?? ""
             if !apiKey.isEmpty {
                 request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -285,7 +285,7 @@ extension AppState {
     }
 
     func saveCustomProviders() {
-        // Strip apiKey fields before saving to UserDefaults — keys live in Keychain
+        // Strip apiKey fields before saving to UserDefaults — keys live in UserDefaults
         let cleanProviders = customProviders.map { provider -> CustomProvider in
             var clean = provider
             clean.apiKey = ""

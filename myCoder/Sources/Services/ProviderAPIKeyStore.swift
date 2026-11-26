@@ -1,8 +1,8 @@
 import Foundation
 
-/// Простое хранилище API ключей в UserDefaults — без Keychain, без запросов доступа
-final class KeychainManager {
-    static let shared = KeychainManager()
+/// Простое хранилище API ключей в UserDefaults — без UserDefaults, без запросов доступа
+final class ProviderAPIKeyStore {
+    static let shared = ProviderAPIKeyStore()
     
     private let defaults = UserDefaults.standard
     
@@ -14,7 +14,7 @@ final class KeychainManager {
     
     func getAPIKey(for providerId: String) throws -> String {
         guard let key = defaults.string(forKey: "api_key_\(providerId)") else {
-            throw KeychainError.notFound
+            throw ProviderAPIKeyError.notFound
         }
         return key
     }
@@ -48,7 +48,7 @@ final class KeychainManager {
     
     func getSecret(identifier: String) throws -> String {
         guard let secret = defaults.string(forKey: "secret_\(identifier)") else {
-            throw KeychainError.notFound
+            throw ProviderAPIKeyError.notFound
         }
         return secret
     }
@@ -63,7 +63,7 @@ final class KeychainManager {
     
     func getEncryptedData(identifier: String) throws -> Data {
         guard let data = defaults.data(forKey: "encrypted_\(identifier)") else {
-            throw KeychainError.notFound
+            throw ProviderAPIKeyError.notFound
         }
         return data
     }
@@ -73,7 +73,7 @@ final class KeychainManager {
     }
 }
 
-enum KeychainError: Error, LocalizedError {
+enum ProviderAPIKeyError: Error, LocalizedError {
     case notFound
     case decodingError
     case encodingError

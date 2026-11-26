@@ -101,12 +101,12 @@ struct SendRoutingTests {
     }
 
     // MARK: - Audit ARCH-04: the key must resolve even when the in-memory
-    // copy was stripped because it lives in the Keychain.
+    // copy was stripped because it lives in the UserDefaults.
 
-    @Test func customProviderWithKeychainOnlyKeyStillRoutesWithKey() {
-        // In-memory copy has apiKey stripped (post-Keychain-migration state),
-        // but the Keychain holds the real key under the provider id.
-        DatabaseBridge.shared.saveProviderAPIKey(providerId: "kc1", apiKey: "keychain-key")
+    @Test func customProviderWithUserDefaultsOnlyKeyStillRoutesWithKey() {
+        // In-memory copy has apiKey stripped (post-UserDefaults-migration state),
+        // but the UserDefaults holds the real key under the provider id.
+        DatabaseBridge.shared.saveProviderAPIKey(providerId: "kc1", apiKey: "apiKeyStore-key")
         defer { DatabaseBridge.shared.deleteProviderAPIKey(providerId: "kc1") }
         let stripped = CustomProvider(id: "kc1", name: "KC", type: .openAI,
                                       baseURL: "https://api.x.ai/v1", apiKey: "", models: ["m"])
@@ -119,8 +119,8 @@ struct SendRoutingTests {
             Issue.record("Expected openAICompatible route, got \(route)")
             return
         }
-        #expect(apiKey == "keychain-key",
-                "A provider whose key lives only in the Keychain must still route with it")
+        #expect(apiKey == "apiKeyStore-key",
+                "A provider whose key lives only in the UserDefaults must still route with it")
     }
 
     @Test func acpTakesPriorityWhenFlagged() {

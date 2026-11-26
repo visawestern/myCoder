@@ -140,7 +140,7 @@ extension DatabaseManager {
             t.column(providerId, primaryKey: true)
             t.column(providerName)
             t.column(providerType)
-            t.column(providerApiKeyKeychainId)
+            t.column(providerApiKeyStoreId)
             t.column(providerBaseUrl)
             t.column(providerIsEnabled, defaultValue: true)
             t.column(providerSupportsToolcall, defaultValue: true)

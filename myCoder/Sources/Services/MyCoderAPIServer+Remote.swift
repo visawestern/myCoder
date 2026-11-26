@@ -12,7 +12,7 @@ extension MyCoderAPIServer {
     /// - Input: порт (по умолчанию 8767) и identity из resource bundle.
     /// - Output: none; слушатель живёт до `stop()`/`stopRemote()`.
     /// - What: принимает защищённые handshake и call-запросы.
-    /// - Dependencies: Network.framework, RemoteTLS, Keychain-токен.
+    /// - Dependencies: Network.framework, RemoteTLS, UserDefaults-токен.
     func startRemote(port: UInt16 = RemoteMyCoderSession.tlsPort) throws {
         guard remoteListener == nil else { return }
         let identity = try RemoteTLS.loadIdentity()

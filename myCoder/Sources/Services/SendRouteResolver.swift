@@ -52,7 +52,7 @@ enum SendRouteResolver {
         if isACP { return .acp }
         // 4) Custom cloud provider (OpenAI-compatible) selected while serve is off
         //    or the provider has its own endpoint/key. The key may live in the
-        //    Keychain while the in-memory copy carries it too (see AppState
+        //    UserDefaults while the in-memory copy carries it too (see AppState
         //    addCustomProvider/updateCustomProvider); resolve via the secure
         //    accessor so a freshly saved key routes correctly without a restart
         //    (audit ARCH-04).

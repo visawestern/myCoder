@@ -2,20 +2,20 @@ import Foundation
 import Testing
 @testable import myCoder
 
-/// Покрытие `KeychainManager` (фактически UserDefaults-стор, несмотря на имя):
+/// Покрытие `ProviderAPIKeyStore` (фактически UserDefaults-стор, несмотря на имя):
 /// saveAPIKey/getAPIKey/deleteAPIKey/hasAPIKey (roundtrip, не-найден →
-/// KeychainError.notFound, удаление), migrateAPIKeysFromPlainStorage
+/// ProviderAPIKeyError.notFound, удаление), migrateAPIKeysFromPlainStorage
 /// (перенос plain-ключей), getAllProviderIDs (только api_key_*-ключи),
 /// deprecated saveSecret/getSecret/deleteSecret и saveEncryptedData/
 /// getEncryptedData/deleteEncryptedData (roundtrip + notFound).
 ///
 /// UserDefaults.standard — единственное хранилище; все ключи с префиксом
-/// тестового UUID и cleanup в defer (как SendRoutingTests с Keychain).
+/// тестового UUID и cleanup в defer (как SendRoutingTests с UserDefaults).
 @MainActor
-@Suite("KeychainManager — стор API-ключей", .serialized)
-struct KeychainManagerTests {
+@Suite("ProviderAPIKeyStore — стор API-ключей", .serialized)
+struct ProviderAPIKeyStoreTests {
 
-    private let manager = KeychainManager.shared
+    private let manager = ProviderAPIKeyStore.shared
     private let tag = UUID().uuidString.prefix(8)
     private let tracker = KeyTracker()
 
@@ -35,19 +35,19 @@ struct KeychainManagerTests {
         return key
     }
 
-    /// KeychainError не Equatable — паттерн do/catch вместо #expect(throws:).
+    /// ProviderAPIKeyError не Equatable — паттерн do/catch вместо #expect(throws:).
     private func expectNotFound(_ body: () throws -> Void) {
         do {
             try body()
-            Issue.record("Expected KeychainError.notFound")
-        } catch let error as KeychainError {
+            Issue.record("Expected ProviderAPIKeyError.notFound")
+        } catch let error as ProviderAPIKeyError {
             if case .notFound = error {
                 #expect(true, "notFound для отсутствующего ключа")
             } else {
                 Issue.record("Expected notFound, got \(error)")
             }
         } catch {
-            Issue.record("Expected KeychainError.notFound, got \(error)")
+            Issue.record("Expected ProviderAPIKeyError.notFound, got \(error)")
         }
     }
 
@@ -131,14 +131,14 @@ struct KeychainManagerTests {
         expectNotFound { _ = try manager.getEncryptedData(identifier: id) }
     }
 
-    // MARK: - KeychainError
+    // MARK: - ProviderAPIKeyError
 
-    @Test("KeychainError: описания случаев")
+    @Test("ProviderAPIKeyError: описания случаев")
     func errorDescriptions() {
         defer { cleanup() }
-        #expect(KeychainError.notFound.errorDescription != nil)
-        #expect(KeychainError.decodingError.errorDescription != nil)
-        #expect(KeychainError.encodingError.errorDescription != nil)
-        #expect(KeychainError.saveFailed(status: -25299).errorDescription != nil)
+        #expect(ProviderAPIKeyError.notFound.errorDescription != nil)
+        #expect(ProviderAPIKeyError.decodingError.errorDescription != nil)
+        #expect(ProviderAPIKeyError.encodingError.errorDescription != nil)
+        #expect(ProviderAPIKeyError.saveFailed(status: -25299).errorDescription != nil)
     }
 }

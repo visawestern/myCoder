@@ -7,7 +7,7 @@ class DatabaseBridge: ObservableObject {
     static let shared = DatabaseBridge()
     
     let db = DatabaseManager.shared
-    private let keychain = KeychainManager.shared
+    private let apiKeyStore = ProviderAPIKeyStore.shared
     
     private var cancellables = Set<AnyCancellable>()
 
@@ -464,14 +464,14 @@ class DatabaseBridge: ObservableObject {
 
     // MARK: - Provider & API Key Management
     
-    /// Миграция провайдеров в БД + API keys в Keychain
+    /// Миграция провайдеров в БД + API keys в UserDefaults
     func migrateProvidersToSecureStorage(providers: [CustomProvider]) {
         for provider in providers {
-            // Save API key to Keychain
+            // Save API key to UserDefaults
             let apiKey = provider.apiKey
             if !apiKey.isEmpty {
                 do {
-                    try keychain.saveAPIKey(apiKey, for: provider.id)
+                    try apiKeyStore.saveAPIKey(apiKey, for: provider.id)
                     print("✅ Migrated API key for provider: \(provider.id)")
                 } catch {
                     print("❌ Failed to migrate API key for \(provider.id): \(error)")
@@ -483,11 +483,11 @@ class DatabaseBridge: ObservableObject {
         }
     }
     
-    /// Получить API key провайдера из Keychain
+    /// Получить API key провайдера из UserDefaults
     func getProviderAPIKey(providerId: String) -> String? {
-        guard keychain.hasAPIKey(for: providerId) else { return nil }
+        guard apiKeyStore.hasAPIKey(for: providerId) else { return nil }
         do {
-            return try keychain.getAPIKey(for: providerId)
+            return try apiKeyStore.getAPIKey(for: providerId)
         } catch {
             print("⚠️ Failed to read API key for provider \(providerId): \(error)")
             return nil
@@ -496,13 +496,13 @@ class DatabaseBridge: ObservableObject {
     
     /// Проверить наличие API key
     func hasProviderAPIKey(providerId: String) -> Bool {
-        keychain.hasAPIKey(for: providerId)
+        apiKeyStore.hasAPIKey(for: providerId)
     }
     
     /// Сохранить новый API key
     func saveProviderAPIKey(providerId: String, apiKey: String) {
         do {
-            try keychain.saveAPIKey(apiKey, for: providerId)
+            try apiKeyStore.saveAPIKey(apiKey, for: providerId)
         } catch {
             print("❌ Failed to save API key: \(error)")
         }
@@ -511,7 +511,7 @@ class DatabaseBridge: ObservableObject {
     /// Удалить API key провайдера
     func deleteProviderAPIKey(providerId: String) {
         do {
-            try keychain.deleteAPIKey(for: providerId)
+            try apiKeyStore.deleteAPIKey(for: providerId)
         } catch {
             print("❌ Failed to delete API key: \(error)")
         }

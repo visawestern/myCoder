@@ -304,7 +304,7 @@ struct InternalModelStoreTests {
         #expect(l.apiBaseURL == l.serveBaseURL)
         #expect(l.healthURL == "http://127.0.0.1:11434/api/tags")
         #expect(l.displayName == "Ollama", "пустое имя → имя вида")
-        #expect(l.passwordKeychainIdentifier == "local-provider-password-local-1")
+        #expect(l.passwordStoreIdentifier == "local-provider-password-local-1")
     }
 
     @Test("basicAuthHeader — пустой пароль → nil; с паролем → Basic")

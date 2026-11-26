@@ -55,7 +55,7 @@ enum LocalProviderKind: String, Codable, CaseIterable, Identifiable {
 ///
 /// `opencode serve` requires HTTP basic auth on every endpoint (verified live:
 /// without `OPENCODE_SERVER_PASSWORD` everything is 401), so OpenCode-kind
-/// configs carry a username + a Keychain-stored password. The password is
+/// configs carry a username + a UserDefaults-stored password. The password is
 /// deliberately excluded from Codable — it never lands in UserDefaults JSON.
 struct LocalProviderConfig: Identifiable, Codable, Equatable {
     let id: String
@@ -126,12 +126,12 @@ struct LocalProviderConfig: Identifiable, Codable, Equatable {
         return trimmed.isEmpty ? kind.displayName : trimmed
     }
 
-    /// Keychain identifier for this provider's basic-auth password.
-    var passwordKeychainIdentifier: String { "local-provider-password-\(id)" }
+    /// UserDefaults identifier for this provider's basic-auth password.
+    var passwordStoreIdentifier: String { "local-provider-password-\(id)" }
 
     /// Pure Basic-auth header value, or nil when no password is set.
     /// The password travels as a parameter (never read here) so the helper
-    /// stays testable without touching the Keychain.
+    /// stays testable without touching the UserDefaults.
     static func basicAuthHeader(username: String, password: String) -> String? {
         guard !password.isEmpty else { return nil }
         let credentials = "\(username):\(password)"
@@ -140,23 +140,23 @@ struct LocalProviderConfig: Identifiable, Codable, Equatable {
     }
 
     /// HTTP headers for authenticated requests to this provider's server.
-    /// Password comes from the Keychain; missing/empty password = no header.
+    /// Password comes from the UserDefaults; missing/empty password = no header.
     func authHeaders() -> [String: String] {
         guard !username.isEmpty,
-              let password = try? KeychainManager.shared.getSecret(identifier: passwordKeychainIdentifier),
+              let password = try? ProviderAPIKeyStore.shared.getSecret(identifier: passwordStoreIdentifier),
               let header = Self.basicAuthHeader(username: username, password: password) else {
             return [:]
         }
         return ["Authorization": header]
     }
 
-    /// Store the basic-auth password in the Keychain (never in UserDefaults).
+    /// Store the basic-auth password in the UserDefaults (never in UserDefaults).
     func savePassword(_ password: String) throws {
         if password.isEmpty {
-            try? KeychainManager.shared.deleteSecret(identifier: passwordKeychainIdentifier)
+            try? ProviderAPIKeyStore.shared.deleteSecret(identifier: passwordStoreIdentifier)
             return
         }
-        try KeychainManager.shared.saveSecret(password, identifier: passwordKeychainIdentifier)
+        try ProviderAPIKeyStore.shared.saveSecret(password, identifier: passwordStoreIdentifier)
     }
 }
 
@@ -336,7 +336,7 @@ enum LocalProviderConfirmLogic {
 
     /// Pure credential attach for the confirm step: username persists on the
     /// config; the password is returned for the caller to store in the
-    /// Keychain (never in UserDefaults — see OC-1 test).
+    /// UserDefaults (never in UserDefaults — see OC-1 test).
     /// Returns the updated config (password is NOT embedded in it).
     static func applyCredentials(to config: LocalProviderConfig, username: String) -> LocalProviderConfig {
         var updated = config

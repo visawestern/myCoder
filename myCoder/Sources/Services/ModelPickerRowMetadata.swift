@@ -17,7 +17,7 @@ enum ModelPickerRowMetadataBuilder {
     /// `canBeInternalForProvider` does not depend on the model id, so it is
     /// passed in precomputed — the old per-row path re-ran
     /// `InternalModelResolver.route`, which for custom providers (e.g.
-    /// OpenRouter) hit the Keychain once per model. Thousands of Keychain
+    /// OpenRouter) hit the UserDefaults once per model. Thousands of UserDefaults
     /// lookups on the main thread froze the dropdown for large catalogs
     /// (user report 2026-11-12).
     static func build(
@@ -61,7 +61,7 @@ enum ModelPickerRowMetadataBuilder {
     /// This mirrors the semantics of `InternalModelResolver.route` for a
     /// representative model id, but never touches credential storage: the
     /// result depends only on provider config presence/enablement, so there is
-    /// no Keychain/UserDefaults read on dropdown open.
+    /// no UserDefaults/UserDefaults read on dropdown open.
     static func canBeInternalForProvider(
         providerID: String,
         modelIDs: [String],

@@ -37,9 +37,9 @@ struct LocalOpenCodeConnectionTests {
         #expect(decoded == cfg)
     }
 
-    @Test func keychainIdentifierIsStablePerProvider() {
+    @Test func apiKeyStoreIdentifierIsStablePerProvider() {
         let cfg = LocalProviderConfig(id: "abc", kind: .openCode)
-        #expect(cfg.passwordKeychainIdentifier == "local-provider-password-abc")
+        #expect(cfg.passwordStoreIdentifier == "local-provider-password-abc")
     }
 
     @Test func confirmAppliesCredentialsWithoutPersistingPassword() throws {

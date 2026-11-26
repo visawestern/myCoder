@@ -8,11 +8,11 @@ extension AppState {
         if let data = defaults.data(forKey: "com.mycoder.customProviders"),
            let providers = try? JSONDecoder().decode([CustomProvider].self, from: data) {
             customProviders = providers
-            // Restore apiKey from Keychain for any provider that has been migrated
+            // Restore apiKey from UserDefaults for any provider that has been migrated
             for i in customProviders.indices {
                 if customProviders[i].apiKey.isEmpty {
-                    if let keychainKey = DatabaseBridge.shared.getProviderAPIKey(providerId: customProviders[i].id) {
-                        customProviders[i].apiKey = keychainKey
+                    if let apiKeyStoreKey = DatabaseBridge.shared.getProviderAPIKey(providerId: customProviders[i].id) {
+                        customProviders[i].apiKey = apiKeyStoreKey
                     }
                 }
             }

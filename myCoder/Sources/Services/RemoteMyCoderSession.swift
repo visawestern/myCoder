@@ -8,7 +8,7 @@ protocol RemoteTokenStoring {
     func save(_ token: String)
 }
 
-/// Обычное хранилище настроек приложения — без Keychain.
+/// Обычное хранилище настроек приложения — без UserDefaults.
 struct UserDefaultsRemoteTokenStore: RemoteTokenStoring {
     let defaults: UserDefaults
     let key: String
@@ -39,7 +39,7 @@ enum RemoteMyCoderSession {
 
     /// Возвращает (и при первом вызове создаёт) токен 256 бит.
     ///
-    /// - Input: хранилище токена (по умолчанию Keychain).
+    /// - Input: хранилище токена (по умолчанию UserDefaults).
     /// - Output: стабильный base64url токен.
     /// - What: генерирует случайный токен только если его ещё нет.
     /// - Dependencies: `RemoteTokenStoring`, системный ГПСЧ.

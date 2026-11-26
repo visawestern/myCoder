@@ -122,7 +122,7 @@ struct AppStateConnectivityTests {
         let state = makeState()
         // computeSelectedProviderConnected читает LocalProviderLogic.load()
         // БЕЗ defaults — то есть UserDefaults.standard. Сеем standard с
-        // cleanup (паттерн SendRoutingTests с Keychain).
+        // cleanup (паттерн SendRoutingTests с UserDefaults).
         LocalProviderLogic.save([
             LocalProviderConfig(id: "loc-on", kind: .ollama, isEnabled: true),
             LocalProviderConfig(id: "loc-off", kind: .strata, isEnabled: false)

@@ -197,7 +197,7 @@ extension AppState {
         }
     }
     
-    /// Получить API key провайдера из Keychain
+    /// Получить API key провайдера из UserDefaults
     func getProviderAPIKey(providerId: String) -> String? {
         return db.getProviderAPIKey(providerId: providerId)
     }
@@ -208,7 +208,7 @@ extension AppState {
         db.saveProviderAPIKey(providerId: providerId, apiKey: apiKey)
         
         // Note: CustomProvider.apiKey is non-optional String, so we can't set it to nil
-        // The key is now safely stored in Keychain and can be retrieved via getSecureAPIKey()
+        // The key is now safely stored in UserDefaults and can be retrieved via getSecureAPIKey()
     }
     
     /// Удалить API key провайдера
@@ -268,14 +268,14 @@ struct StorageStats {
     }
 }
 
-// MARK: - CustomProvider Extension для работы с Keychain
+// MARK: - CustomProvider Extension для работы с UserDefaults
 
 extension CustomProvider {
-    /// Получить API key из Keychain вместо plain storage.
+    /// Получить API key из UserDefaults вместо plain storage.
     /// Fallback на plain apiKey для обратной совместимости после миграции.
     func getSecureAPIKey() -> String? {
-        if let keychainKey = DatabaseBridge.shared.getProviderAPIKey(providerId: self.id) {
-            return keychainKey
+        if let apiKeyStoreKey = DatabaseBridge.shared.getProviderAPIKey(providerId: self.id) {
+            return apiKeyStoreKey
         }
         // Fallback to plain storage for backward compatibility
         return apiKey.isEmpty ? nil : apiKey

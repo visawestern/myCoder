@@ -21,7 +21,7 @@ final class MyCoderAPIServer {
     var remoteListener: NWListener?
     /// Сессионные AES-128 ключи, полученные по HTTPS-handshake.
     var remoteSessionKeys: [String: Data] = [:]
-    /// DI-шов: тесты подменяют Keychain изолированным хранилищем.
+    /// DI-шов: тесты подменяют UserDefaults изолированным хранилищем.
     var remoteTokenStore: RemoteTokenStoring = UserDefaultsRemoteTokenStore()
     let queue = DispatchQueue(label: "mycoder.api.server")
     /// Priority for lightweight GET routes. Production keeps `.utility` so

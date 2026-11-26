@@ -4,7 +4,7 @@ import Security
 @testable import myCoder
 
 /// Тесты защищённого remotely-канала: чистые helper'ы и DI-подмена
-/// контроллера. Сеть и Keychain в юнит-тесты не попадают.
+/// контроллера. Сеть и UserDefaults в юнит-тесты не попадают.
 @Suite("Remote myCoder connection")
 struct RemoteMyCoderTests {
 

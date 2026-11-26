@@ -8,10 +8,10 @@ import Testing
 /// id → fallback; реальный проект → мердж с сохранением standalone + tasks;
 /// устаревшая селекция → guard не применяет), createSessionInDatabase
 /// (проект резолвится / не резолвится), archiveSessionInDatabase,
-/// toggleProjectPin, ключи провайдеров (save/get/delete через Keychain,
+/// toggleProjectPin, ключи провайдеров (save/get/delete через UserDefaults,
 /// по паттерну SendRoutingTests с cleanup), searchMessagesInDatabase,
 /// loadUsageDataPoints (пустые сторы), initializeDatabase (полный цикл),
-/// StorageStats-форматтеры, CustomProvider.getSecureAPIKey (keychain-ветка
+/// StorageStats-форматтеры, CustomProvider.getSecureAPIKey (apiKeyStore-ветка
 /// и plain-фолбэк).
 @MainActor
 @Suite("AppState — Database-интеграция", .serialized)
@@ -172,7 +172,7 @@ struct AppStateDatabaseTests {
 
     // MARK: - provider keys
 
-    @Test("ключи провайдера: save → get → delete (Keychain, с cleanup)")
+    @Test("ключи провайдера: save → get → delete (UserDefaults, с cleanup)")
     func providerKeys() {
         let state = makeState()
         let providerID = "db-keys-\(UUID().uuidString.prefix(8))"
@@ -183,12 +183,12 @@ struct AppStateDatabaseTests {
         state.deleteProviderAPIKey(providerId: providerID)
         #expect(state.getProviderAPIKey(providerId: providerID) == nil)
 
-        // CustomProvider.getSecureAPIKey: keychain-ветка и plain-фолбэк.
-        state.saveProviderAPIKey(providerId: providerID, apiKey: "keychain-one")
+        // CustomProvider.getSecureAPIKey: apiKeyStore-ветка и plain-фолбэк.
+        state.saveProviderAPIKey(providerId: providerID, apiKey: "apiKeyStore-one")
         defer { state.deleteProviderAPIKey(providerId: providerID) }
-        let withKeychain = CustomProvider(id: providerID, name: "K", type: .openAI,
+        let withUserDefaults = CustomProvider(id: providerID, name: "K", type: .openAI,
                                           baseURL: "https://x/v1", apiKey: "", models: [])
-        #expect(withKeychain.getSecureAPIKey() == "keychain-one")
+        #expect(withUserDefaults.getSecureAPIKey() == "apiKeyStore-one")
 
         let plainOnly = CustomProvider(id: "plain-\(UUID().uuidString.prefix(8))",
                                        name: "P", type: .openAI,

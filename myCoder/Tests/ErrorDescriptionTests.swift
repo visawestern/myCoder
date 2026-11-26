@@ -17,11 +17,11 @@ struct ErrorDescriptionTests {
         #expect(AppActionError.failed("boom").errorDescription == "boom")
     }
 
-    @Test("KeychainError включает статус-код")
-    func keychainErrorDescriptions() {
-        #expect(KeychainError.notFound.errorDescription == "Item not found")
-        #expect(KeychainError.saveFailed(status: -34018).errorDescription?.contains("-34018") == true)
-        #expect(KeychainError.queryFailed(status: 5).errorDescription?.contains("5") == true)
+    @Test("ProviderAPIKeyError включает статус-код")
+    func apiKeyStoreErrorDescriptions() {
+        #expect(ProviderAPIKeyError.notFound.errorDescription == "Item not found")
+        #expect(ProviderAPIKeyError.saveFailed(status: -34018).errorDescription?.contains("-34018") == true)
+        #expect(ProviderAPIKeyError.queryFailed(status: 5).errorDescription?.contains("5") == true)
     }
 
     @Test("SnapshotError и TaskLedgerStoreError")

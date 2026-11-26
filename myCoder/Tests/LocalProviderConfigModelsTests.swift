@@ -4,10 +4,10 @@ import Testing
 
 /// Покрытие `LocalProviderLogic.fetchModels` и парсеров моделей Ollama /
 /// OpenCode / STRATA через изолированный локальный сервер, а также сохранение
-/// пароля в Keychain для basic-auth.
+/// пароля в UserDefaults для basic-auth.
 ///
 /// Входы: python3-сервер на 127.0.0.1 с тремя формами ответов, уникальные
-/// Keychain-идентификаторы. Выходы: проверенные списки моделей и заголовки.
+/// UserDefaults-идентификаторы. Выходы: проверенные списки моделей и заголовки.
 @MainActor
 @Suite("LocalProviderConfig — fetchModels и пароль", .serialized)
 struct LocalProviderConfigModelsTests {
@@ -150,7 +150,7 @@ struct LocalProviderConfigModelsTests {
         let anonymous = config(.ollama, port: server.port)
         #expect(await LocalProviderLogic.fetchModels(for: anonymous) == nil)
 
-        // С паролем в Keychain — 200 и модели.
+        // С паролем в UserDefaults — 200 и модели.
         let withPassword = config(.ollama, port: server.port, username: "user")
         try withPassword.savePassword("secret")
         defer { try? withPassword.savePassword("") }
@@ -176,21 +176,21 @@ struct LocalProviderConfigModelsTests {
         #expect(config.authHeaders().isEmpty)
     }
 
-    @Test("savePassword: сохранение и очистка в Keychain")
+    @Test("savePassword: сохранение и очистка в UserDefaults")
     func savePasswordRoundTrip() throws {
         let config = self.config(.ollama, port: 1, username: "user")
         // Очистка на всякий случай.
         try config.savePassword("")
 
         try config.savePassword("secret-value")
-        let stored = try? KeychainManager.shared.getSecret(
-            identifier: config.passwordKeychainIdentifier)
+        let stored = try? ProviderAPIKeyStore.shared.getSecret(
+            identifier: config.passwordStoreIdentifier)
         #expect(stored == "secret-value")
 
         // Пустая строка удаляет секрет.
         try config.savePassword("")
-        let cleared = try? KeychainManager.shared.getSecret(
-            identifier: config.passwordKeychainIdentifier)
+        let cleared = try? ProviderAPIKeyStore.shared.getSecret(
+            identifier: config.passwordStoreIdentifier)
         #expect(cleared == nil)
 
         // После сохранения заголовок формируется.

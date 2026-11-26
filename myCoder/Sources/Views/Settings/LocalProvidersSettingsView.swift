@@ -207,7 +207,7 @@ struct PendingDetection: Identifiable {
     let host: String
     let port: Int
     /// Transient basic-auth for the confirm step (never persisted as-is:
-    /// username lands on the config, password goes to the Keychain).
+    /// username lands on the config, password goes to the UserDefaults).
     var username: String = ""
     var password: String = ""
 }
@@ -250,7 +250,7 @@ struct LocalProviderRow: View {
     let onSelect: (String) -> Void
     /// Persisted credential edits (username stored on the config).
     let onUpdate: (LocalProviderConfig) -> Void
-    /// Password handoff — the section stores it in the Keychain.
+    /// Password handoff — the section stores it in the UserDefaults.
     let onPassword: (LocalProviderConfig, String) -> Void
 
     @State private var refreshing = false
@@ -337,7 +337,7 @@ struct LocalProviderRow: View {
                 .frame(maxHeight: 240)
             }
             // `opencode serve` locks every endpoint behind basic auth
-            // (verified live) — credentials live here, password in Keychain.
+            // (verified live) — credentials live here, password in UserDefaults.
             if config.kind == .openCode {
                 HStack(spacing: 8) {
                     TextField(L.t("Username (default: opencode)"), text: $username)
