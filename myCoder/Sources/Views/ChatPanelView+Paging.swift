@@ -133,7 +133,10 @@ extension ChatPanelView {
 
         Task {
             canLoadOlderMessages = false
-            _ = await messageStore.loadHistory(sessionID: sessionID, client: appState.mimoClient)
+            _ = await messageStore.loadHistory(
+                sessionID: sessionID,
+                client: appState.mimoClient,
+                useServer: appState.serverConnected)
             // Local/auto-free sessions have no server history — page the local
             // DB when the server yielded nothing, otherwise older messages are
             // unreachable after the initial tail load.

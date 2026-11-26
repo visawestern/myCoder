@@ -229,7 +229,11 @@ extension MessageStore {
     }
 
     @MainActor
-    func loadHistory(sessionID: String, client: MimoServeClient) async -> Bool {
+    func loadHistory(sessionID: String, client: MimoServeClient,
+                     useServer: Bool = true) async -> Bool {
+        // Локальный чат без сервера не должен вешать индикатор «загрузка старых
+        // сообщений» на сетевом запросе, который никогда не вернётся.
+        guard useServer else { return false }
         guard !isLoadingOlder, hasMoreMessages else { return false }
         isLoadingOlder = true
         defer { isLoadingOlder = false }

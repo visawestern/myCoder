@@ -100,6 +100,10 @@ enum VcsDiffMode: String, Sendable {
 // MARK: - Client
 
 class MimoServeClient {
+    /// Таймаут запроса старых сообщений: должен быть меньше, чем время
+    /// терпения пользователя, иначе индикатор загрузки висит в чате.
+    static let historyTimeout: TimeInterval = 8
+
     let host: String
     let port: Int
 
@@ -326,7 +330,11 @@ class MimoServeClient {
             endpoint = .sessionMessages(sessionID)
         }
         let url = url(for: endpoint)
-        let (data, response) = try await session.data(from: url)
+        // Без явного таймаута сетевой запрос на старые сообщения висел
+        // минутами, и флаг isLoadingOlder навсегда залипал в UI.
+        var request = URLRequest(url: url)
+        request.timeoutInterval = Self.historyTimeout
+        let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
               (200...299).contains(httpResponse.statusCode) else {
             throw MimoServeError.httpError(statusCode: (response as? HTTPURLResponse)?.statusCode ?? -1)

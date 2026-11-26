@@ -319,7 +319,10 @@ extension ChatPanelView {
                 attempts: attempts
             ) {
                 attempts += 1
-                _ = await messageStore.loadHistory(sessionID: sessionID, client: appState.mimoClient)
+                _ = await messageStore.loadHistory(
+                    sessionID: sessionID,
+                    client: appState.mimoClient,
+                    useServer: appState.serverConnected)
                 if !messageStore.hasMoreMessages {
                     // Local/auto-free chats have no server history; page the
                     // local store exactly like "Load earlier messages" does.

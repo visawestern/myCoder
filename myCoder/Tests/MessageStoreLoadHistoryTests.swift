@@ -61,6 +61,18 @@ struct MessageStoreLoadHistoryTests {
         #expect(await store.loadHistory(sessionID: "s1", client: client) == false)
     }
 
+    @Test("loadHistory: useServer=false не делает сетевой запрос и не вешает индикатор")
+    func localOnlySkipsNetwork() async throws {
+        let store = MessageStore()
+        store.currentSessionID = "s1"
+        let client = FakeClient()
+        client.result = .success([try serverMsg("old-1")])
+        #expect(await store.loadHistory(sessionID: "s1", client: client, useServer: false) == false)
+        #expect(client.lastLimit == nil)
+        #expect(!store.isLoadingOlder)
+        #expect(store.hasMoreMessages)
+    }
+
     @Test("loadHistory: guard при isLoadingOlder — не вызывается повторно")
     func loadingGuard() async throws {
         // hasMoreMessages по умолчанию true; проверяем что флаг сбрасывается.
