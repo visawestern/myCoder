@@ -7,6 +7,20 @@ import Testing
 @Suite("AppActionRouter+Snapshots — row-проекции")
 struct AppActionRouterSnapshotRowsTests {
 
+    @Test("providerRows: включённый локальный провайдер попадает в снимок")
+    func providerRowsIncludeEnabledLocalProvider() {
+        let state = AppState(defaults: UserDefaults(suiteName: "rows-providers-\(UUID().uuidString)")!)
+        let localProvider = LocalProviderConfig(id: "l1", kind: .ollama, port: 11434,
+                                        isEnabled: true, models: ["qwen3"])
+        let rows = AppActionRouter.shared.providerRows(appState: state,
+                                                       localProviders: [localProvider])
+        let local = rows.first { $0["id"] as? String == "l1" }
+        #expect(local != nil)
+        #expect(local?["isConnected"] as? Bool == true)
+        #expect(local?["name"] as? String == LocalProviderKind.ollama.displayName)
+        #expect((local?["models"] as? [String]) == ["qwen3"])
+    }
+
     @Test("workspaceRow: полный словарь, branch nil → NSNull")
     func workspaceRowCases() {
         let w = Workspace(id: "w1", name: "Project", path: "/p", branch: "main")

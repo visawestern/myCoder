@@ -187,7 +187,14 @@ extension AppActionRouter {
         ]
     }
 
-    func providerRows(appState: AppState) -> [[String: Any]] {
+    /// Projects provider rows for the state snapshot.
+    ///
+    /// - Input: app state and optional local providers (test seam).
+    /// - Output: ordered dictionaries for custom, local and web providers.
+    /// - What: reads provider catalogs and marks enabled ones as connected.
+    /// - Dependencies: `LocalProviderLogic`, `WebProviderStore`, app state.
+    func providerRows(appState: AppState,
+                      localProviders: [LocalProviderConfig]? = nil) -> [[String: Any]] {
         var rows: [[String: Any]] = []
         for provider in appState.serverProviders {
             rows.append([
@@ -205,7 +212,7 @@ extension AppActionRouter {
                 "isConnected": provider.isEnabled
             ])
         }
-        for local in LocalProviderLogic.load() where local.isEnabled {
+        for local in (localProviders ?? LocalProviderLogic.load()) where local.isEnabled {
             rows.append([
                 "id": local.id,
                 "name": local.kind.displayName,
