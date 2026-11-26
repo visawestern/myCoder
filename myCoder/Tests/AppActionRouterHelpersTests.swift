@@ -29,6 +29,14 @@ struct AppActionRouterHelpersTests {
 
     // MARK: - stateName
 
+    @Test("language: испанский и португальский синонимы")
+    func languageIberianAliases() {
+        #expect(AppActionRouter.language(named: "es") == .spanish)
+        #expect(AppActionRouter.language(named: "Spanish") == .spanish)
+        #expect(AppActionRouter.language(named: "pt") == .portuguese)
+        #expect(AppActionRouter.language(named: "Portuguese") == .portuguese)
+    }
+
     @Test("stateName: все состояния")
     func stateNameCases() {
         #expect(AppActionRouter.shared.stateName(.done) == "done")
