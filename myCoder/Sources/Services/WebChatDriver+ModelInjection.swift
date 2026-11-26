@@ -181,8 +181,8 @@ extension WebChatDriver {
         )
         if let candidates = effortToInject.flatMap({ effortCandidates(for: $0) }), !candidates.isEmpty,
            let catalogEntry {
-            let selectors = (catalogEntry.effortDropdown?.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) } ?? [])
-                .filter { !$0.isEmpty }
+            let selectors = WebChatEffortSelection.dropdownSelectors(
+                from: catalogEntry.effortDropdown)
             var anySuccess = false
             var foundControl = false
             var lastError = ""

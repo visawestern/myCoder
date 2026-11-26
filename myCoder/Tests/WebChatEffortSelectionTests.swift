@@ -20,6 +20,14 @@ struct WebChatEffortSelectionTests {
             configured: .high, discoveredModels: models, selectedModelName: "missing") == nil)
     }
 
+    @Test("catalog dropdown selectors are trimmed and empty entries dropped")
+    func dropdownSelectors() {
+        #expect(WebChatEffortSelection.dropdownSelectors(from: nil).isEmpty)
+        #expect(WebChatEffortSelection.dropdownSelectors(from: " , ") == [])
+        #expect(WebChatEffortSelection.dropdownSelectors(
+            from: " div.a , [role='button'] ,") == ["div.a", "[role='button']"])
+    }
+
     @Test("selected model keeps only its own supported effort")
     func supportedAndUnsupportedEfforts() {
         let models = [WebProviderModel(name: "k2", availableEfforts: [.medium, .high])]

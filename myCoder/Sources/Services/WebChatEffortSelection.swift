@@ -21,4 +21,17 @@ enum WebChatEffortSelection {
         }
         return selected.availableEfforts.contains(configured) ? configured : nil
     }
+
+    /// Parses the catalog's comma-separated effort dropdown selectors.
+    ///
+    /// - Input: raw catalog value (may be nil).
+    /// - Output: trimmed, non-empty selectors in catalog order.
+    /// - What: splits on commas and drops whitespace-only entries, so a
+    ///   malformed catalog value cannot produce a blind `click("")`.
+    /// - Dependencies: none.
+    static func dropdownSelectors(from raw: String?) -> [String] {
+        (raw?.split(separator: ",").map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+        } ?? []).filter { !$0.isEmpty }
+    }
 }
