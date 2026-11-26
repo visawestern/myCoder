@@ -68,6 +68,17 @@ struct WebChatDriverInterruptionEdgeTests {
         #expect(bridge.evaluatedScripts.first?.contains("temperature") == true)
     }
 
+    @Test("read_file image marker is parsed into MIME + base64 data")
+    func attachedImageMarkerParsing() {
+        let data = Data([0x89, 0x50, 0x4E, 0x47])
+        let marker = "ATTACHED_IMAGE:image/png:\(data.base64EncodedString())"
+        let parsed = ProjectWebToolExecutor.parseAttachedImage(from: marker)
+        #expect(parsed?.mime == "image/png")
+        #expect(parsed?.data == data)
+        #expect(ProjectWebToolExecutor.parseAttachedImage(from: "plain text") == nil)
+        #expect(ProjectWebToolExecutor.parseAttachedImage(from: "ATTACHED_IMAGE:image/png:!!!") == nil)
+    }
+
     @Test("extractTranscriptFromDOM: JS-результат и честная пустота")
     func transcriptExtraction() async {
         let bridge = WebChatDriverTests.FakeBridge(responses: [])
