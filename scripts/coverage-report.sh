@@ -12,7 +12,7 @@ CODECOV="${1:?codecov dir}"
 BIN="${2:?test binary}"
 OUT="${3:?output json}"
 XC=/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin
-DATA=$(mktemp /tmp/mycoder-cov-XXXXXX.profdata)
+DATA="$(mktemp -t mycoder-cov.XXXXXXXX).profdata"
 
 "$XC/llvm-profdata" merge -sparse "$CODECOV"/*.profraw -o "$DATA"
 "$XC/llvm-cov" export "$BIN" -instr-profile="$DATA" -format=text > "$OUT"

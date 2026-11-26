@@ -18,17 +18,15 @@ extension MyCoderAPIServer {
         let identity = try RemoteTLS.loadIdentity()
         let params = NWParameters(tls: try RemoteTLS.options(identity: identity),
                                   tcp: NWProtocolTCP.Options())
-        params.allowLocalEndpointReuse = true
-        // Явно IPv4: строковый host "0.0.0.0" поднимал IPv6-сокет, на котором
-        // TLS-handshake сбрасывался до отправки сертификата (проверено зондом).
+        // Без `allowLocalEndpointReuse`: общий порт с другим процессом давал
+        // IPv6-сокет, на котором TLS-handshake сбрасывался до сертификата.
+        // Явно IPv4:
         params.requiredLocalEndpoint = .hostPort(
             host: .ipv4(.any),
             port: NWEndpoint.Port(rawValue: port)!)
         let listener = try NWListener(using: params)
         listener.stateUpdateHandler = { state in
-            if case .failed(let error) = state {
-                Self.appendLog("Remote HTTPS listener failed: \(error)")
-            }
+            Self.appendLog("Remote HTTPS listener state: \(state)")
         }
         listener.newConnectionHandler = { [weak self] connection in
             connection.start(queue: self?.queue ?? DispatchQueue.global())
@@ -46,10 +44,13 @@ extension MyCoderAPIServer {
     }
 
     private func receiveRemoteRequest(_ connection: NWConnection, accumulated: Data = Data()) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, _ in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             guard let self else {
                 connection.cancel()
                 return
+            }
+            if let error {
+                Self.appendLog("Remote HTTPS receive error: \(error)")
             }
             var buffer = accumulated
             if let data, !data.isEmpty { buffer.append(data) }

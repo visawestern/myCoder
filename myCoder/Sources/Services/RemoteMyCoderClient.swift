@@ -57,8 +57,10 @@ final class RemoteMyCoderClient: NSObject, URLSessionDelegate, @unchecked Sendab
             completionHandler(.performDefaultHandling, nil)
             return
         }
-        completionHandler(RemoteTLS.isPinned(trust) ? .useCredential : .cancelAuthenticationChallenge,
-                          RemoteTLS.isPinned(trust) ? URLCredential(trust: trust) : nil)
+        let pinned = RemoteTLS.isPinned(trust)
+        MyCoderAPIServer.appendLog("Remote client serverTrust pinned=\(pinned)")
+        completionHandler(pinned ? .useCredential : .cancelAuthenticationChallenge,
+                          pinned ? URLCredential(trust: trust) : nil)
     }
 
     /// Устанавливает защищённое соединение с другим myCoder.
