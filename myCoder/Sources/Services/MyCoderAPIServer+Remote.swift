@@ -28,11 +28,14 @@ extension MyCoderAPIServer {
         listener.stateUpdateHandler = { state in
             Self.appendLog("Remote HTTPS listener state: \(state)")
         }
+        // Отдельная concurrent-очередь, как в проверенном зонде: общая serial-очередь
+        // HTTP-листнера блокировала TLS-handshake до отправки сертификата.
+        let remoteQueue = DispatchQueue(label: "mycoder.remote.server", attributes: .concurrent)
         listener.newConnectionHandler = { [weak self] connection in
-            connection.start(queue: self?.queue ?? DispatchQueue.global())
+            connection.start(queue: remoteQueue)
             self?.receiveRemoteRequest(connection)
         }
-        listener.start(queue: queue)
+        listener.start(queue: remoteQueue)
         remoteListener = listener
         Self.appendLog("Remote HTTPS listener started on \(port)")
     }
