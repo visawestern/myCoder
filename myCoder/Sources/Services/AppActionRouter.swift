@@ -364,6 +364,9 @@ final class AppActionRouter {
         case "toolApproval.resolve":
             let approvalID = try requireString("id", params)
             let approved = try requireBool("approved", params)
+            // Headless/CEO-путь: без окна единственный подписчик уведомления
+            // отсутствует, поэтому сначала снимаем блокировку в самом центре.
+            ToolApprovalCenter.shared.resolve(id: approvalID, approved: approved)
             NotificationCenter.default.post(
                 name: .localToolApprovalResolved,
                 object: nil,
@@ -406,6 +409,24 @@ final class AppActionRouter {
             return try await remoteScreenshot()
         case "remote.disconnect":
             return remoteDisconnect()
+
+        // Автономный CEO-режим: заказчик даёт задание и принимает этапы.
+        case "ceo.submitTask":
+            return try await ceoSubmitTask(params: params)
+        case "ceo.state":
+            return ceoSpec()
+        case "ceo.acceptSpec":
+            return try await ceoAcceptSpec()
+        case "ceo.feedback":
+            return try await ceoFeedback(params: params)
+        case "ceo.pause":
+            return ceoPause()
+        case "ceo.resume":
+            return try await ceoResume()
+        case "ceo.stop":
+            return ceoStop()
+        case "ceo.approval.resolve":
+            return ceoResolveApproval(params: params)
 
         case "goal.state":
             return goalState(appState: appState, params: params)

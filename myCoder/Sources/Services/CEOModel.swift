@@ -52,10 +52,35 @@ enum CEOModuleStatus: String, Codable {
     case blocked
 }
 
-struct CEOPlanIssue: Equatable {
+struct CEOPlanIssue: Codable, Equatable {
     let code: String
     let moduleID: String
     let detail: String
+}
+
+enum CEOModePhase: String, Codable {
+    case idle
+    case awaitingApproval
+    case running
+    case paused
+    case done
+    case blocked
+}
+
+/// Полное состояние автономного CEO-режима; сериализуется для REST и диска.
+struct CEOModeSnapshot: Codable {
+    var task: String = ""
+    var projectPath: String = ""
+    var specText: String = ""
+    var plan: CEOPlan = CEOPlan(spec: "", modules: [])
+    var issues: [CEOPlanIssue] = []
+    var statuses: [String: CEOModuleStatus] = [:]
+    var evidence: [String: CEOEvidence] = [:]
+    var critiques: [String: [String]] = [:]
+    var chats: [String: String] = [:]
+    var attempts: [String: Int] = [:]
+    var currentModuleID: String?
+    var phase: CEOModePhase = .idle
 }
 
 struct CEOGoal: Codable, Equatable {
@@ -64,7 +89,7 @@ struct CEOGoal: Codable, Equatable {
     let moduleID: String?
 }
 
-struct CEOAuditItem: Equatable {
+struct CEOAuditItem: Codable, Equatable {
     let id: String
     let expected: String
     let actual: String

@@ -164,6 +164,26 @@ struct CEOLogicTests {
                                           critiques: [:], evidence: [:]))
     }
 
+    @Test func evidenceParserReadsBinaryVerdictsFromAnswer() {
+        let module = CEOSpecDecomposer.decompose(spec).modules[1]
+        let answer = """
+        TEST_MOD-02: PASS
+        PASS: Same input yields identical token IDs
+        Reference: tokenizer.md
+        comparison: deviations listed below
+        - deviation: none
+        """
+        let proof = CEOEvidenceParser.parse(answer: answer, for: module)
+        #expect(proof.testResult == "PASS")
+        #expect(proof.criteria[module.acceptanceCriteria[0]] == true)
+        #expect(proof.hasReferenceComparison)
+        #expect(proof.deviations.isEmpty)
+
+        let failed = CEOEvidenceParser.parse(answer: "TEST_MOD-02: FAIL", for: module)
+        #expect(failed.testResult == "FAIL")
+        #expect(failed.criteria.isEmpty)
+    }
+
     @Test func auditScoresBelow95AndSuggestsAlternative() {
         let items = [
             CEOAuditItem(id: "A", expected: "x", actual: "x", score: 100),

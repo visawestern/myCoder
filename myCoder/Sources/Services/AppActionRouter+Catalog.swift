@@ -197,6 +197,22 @@ extension AppActionRouter {
         action("chat.rollback", "Roll the chat back to a user request (full undo of files + dialog)", [
             param("messageId", "string", true, "User message id to roll back to"),
             param("chatId", "string", false, "Chat session id (defaults to the selected chat)")
+        ]),
+        action("ceo.submitTask", "Customer hands a task to the autonomous CEO (produces a spec for approval)", [
+            param("task", "string", true, "Customer task text"),
+            param("projectPath", "string", false, "Project directory")
+        ]),
+        action("ceo.state", "Full autonomous CEO state: spec, modules, chats, critiques, evidence", []),
+        action("ceo.acceptSpec", "Customer approves the spec; CEO opens one chat per module and starts", []),
+        action("ceo.feedback", "Customer feedback to the current module chat", [
+            param("text", "string", true, "Feedback text")
+        ]),
+        action("ceo.pause", "Pause the CEO loop", []),
+        action("ceo.resume", "Resume the CEO loop", []),
+        action("ceo.stop", "Stop the CEO loop and clear its state", []),
+        action("ceo.approval.resolve", "Resolve a pending tool approval without GUI", [
+            param("id", "string", true, "Pending approval id"),
+            param("approved", "bool", true, "Approve or reject")
         ])
     ]
 
