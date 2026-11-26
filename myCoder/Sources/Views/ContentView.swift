@@ -81,6 +81,10 @@ struct ContentView: View {
             RemoteConnectionSheet()
                 .environmentObject(appState)
         }
+        .sheet(isPresented: $appState.showMyCoderRemote) {
+            RemoteMyCoderPanel()
+                .environmentObject(appState)
+        }
         .sheet(isPresented: $appState.showProjectCreation) {
             NewProjectSheet()
                 .environmentObject(appState)

@@ -227,6 +227,8 @@ class AppState: ObservableObject {
     }
     @Published var showSettings = false
     @Published var showRemoteConnection = false
+    /// Панель защищённого соединения myCoder ↔ myCoder.
+    @Published var showMyCoderRemote = false
     @Published var settingsTab: SettingsTab = .general
     /// Execution steps per chat (C2). The header badge and the right panel
     /// read the SELECTED chat's steps, so a plan from chat A never appears in

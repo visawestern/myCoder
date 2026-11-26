@@ -106,6 +106,16 @@ extension AppActionRouter {
     /// `ui.screenshot`: mirrors the «Скриншоты» menu — the same capture that a
     /// user can trigger from the interface, never an API-only operation.
     func screenshot(params: [String: Any]) throws -> [String: Any] {
+        // Удалённый пульт запрашивает inline PNG, чтобы показать снимок
+        // удалённого окна у себя, не передавая путь к файлу между машинами.
+        if bool(params["inline"]) == true {
+            guard let shot = AppWindowCapture.capture() else {
+                throw AppActionError.failed("capture failed: no visible window content")
+            }
+            return ["ok": true, "base64": shot.pngData.base64EncodedString(),
+                    "width": shot.width, "height": shot.height,
+                    "method": shot.method, "windowTitle": shot.windowTitle]
+        }
         if let rawPath = params["path"] as? String, !rawPath.isEmpty {
             guard let shot = AppWindowCapture.capture() else {
                 throw AppActionError.failed("capture failed: no visible window content")

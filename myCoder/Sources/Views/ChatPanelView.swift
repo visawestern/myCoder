@@ -148,6 +148,32 @@ struct ChatPanelView: View {
         ChatPairIndexLogic.pairIndices(for: displayMessages)
     }
     
+    /// Раскрытый браузер — отдельная вкладка на весь чат. Вынесено в helper,
+    /// чтобы не перегружать type checker телом `ChatPanelView`.
+    private var showCenteredInput: Bool {
+        !webBrowserPanelExpanded &&
+        ChatPanelLayoutLogic.shouldUseCenteredInput(messageCount: messageStore.messages.count)
+    }
+
+    @ViewBuilder
+    private var expandedBrowserPanel: some View {
+        if let panelConfig = appState.webBrowserPanelConfig {
+            WebProviderBrowserPanel(
+                config: panelConfig,
+                isExpanded: true,
+                onExpand: { webBrowserPanelExpanded = true },
+                onCollapseToMini: { webBrowserPanelExpanded = false },
+                onHide: { appState.hideWebBrowserPanel() },
+                content: { size in
+                    SharedCastPanelHost(store: appState.webBrowserCast, config: panelConfig)
+                        .frame(width: size.width, height: size.height)
+                },
+                fillsChat: true
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // User directive 2026-09-09: for a web provider the live vendor
@@ -158,22 +184,9 @@ struct ChatPanelView: View {
             // in-flight stream — survives across requests; switching chats moves the
             // panel to that chat's webview ("another tab of the same site").
             // Non-web providers leave the panel as is.
-            if webBrowserPanelExpanded,
-               let panelConfig = appState.webBrowserPanelConfig,
-               WebProviderStore.load().contains(where: { $0.id == panelConfig.providerID }) {
-                WebProviderBrowserPanel(
-                    config: panelConfig,
-                    isExpanded: true,
-                    onExpand: { webBrowserPanelExpanded = true },
-                    onCollapseToMini: { webBrowserPanelExpanded = false },
-                    onHide: { appState.hideWebBrowserPanel() }
-                ) { size in
-                    SharedCastPanelHost(store: appState.webBrowserCast, config: panelConfig)
-                        .frame(width: size.width, height: size.height)
-                }
-            }
-
-            if ChatPanelLayoutLogic.shouldUseCenteredInput(messageCount: messageStore.messages.count) {
+            if webBrowserPanelExpanded, appState.webBrowserPanelConfig != nil {
+                expandedBrowserPanel
+            } else if showCenteredInput {
                 centeredInputState
             } else {
                 VStack(spacing: 0) {
@@ -394,26 +407,31 @@ struct ChatPanelView: View {
         }
         .background(Color.mimo.background)
         .overlay(alignment: .bottomTrailing) {
-            // Minimap mode: small live thumbnail floating at the chat's
-            // bottom-trailing corner (user directive 2026-09-09). Tapping
-            // expands to the half-chat panel; the pooled webview stays
-            // alive in both modes.
-            if !webBrowserPanelExpanded,
-               let panelConfig = appState.webBrowserPanelConfig,
-               WebProviderStore.load().contains(where: { $0.id == panelConfig.providerID }) {
-                WebProviderBrowserPanel(
-                    config: panelConfig,
-                    isExpanded: false,
-                    onExpand: { webBrowserPanelExpanded = true },
-                    onCollapseToMini: { webBrowserPanelExpanded = false },
-                    onHide: { appState.hideWebBrowserPanel() }
-                ) { size in
-                    SharedCastPanelHost(store: appState.webBrowserCast, config: panelConfig)
-                        .frame(width: size.width, height: size.height)
+            // PiP занимает 20% ширины и высоты чата; тап открывает браузер
+            // вкладкой на весь чат. Webview пула остаётся живым в обоих режимах.
+            GeometryReader { chatArea in
+                if !webBrowserPanelExpanded,
+                   let panelConfig = appState.webBrowserPanelConfig,
+                   WebProviderStore.load().contains(where: { $0.id == panelConfig.providerID }) {
+                    WebProviderBrowserPanel(
+                        config: panelConfig,
+                        isExpanded: false,
+                        onExpand: { webBrowserPanelExpanded = true },
+                        onCollapseToMini: { webBrowserPanelExpanded = false },
+                        onHide: { appState.hideWebBrowserPanel() },
+                        content: { size in
+                            SharedCastPanelHost(store: appState.webBrowserCast, config: panelConfig)
+                                .frame(width: size.width, height: size.height)
+                        },
+                        miniSize: BrowserPanelLayoutLogic.miniSize(
+                            chatWidth: chatArea.size.width,
+                            chatHeight: chatArea.size.height)
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 64)
+                    .transition(.scale.combined(with: .opacity))
                 }
-                .padding(.trailing, 16)
-                .padding(.bottom, 64)
-                .transition(.scale.combined(with: .opacity))
             }
         }
         .sheet(item: $captchaSolverContext) { context in

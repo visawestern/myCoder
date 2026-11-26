@@ -159,6 +159,7 @@ struct ProviderSelectorMenu: View {
                     .truncationMode(.middle)
             }
             .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
+            .clipped()
             .foregroundColor(appState.selectedProviderID.isEmpty ? Color.mimo.textMuted : Color.mimo.textSecondary)
             .help(selectedName)
         }
@@ -319,6 +320,10 @@ struct VariantMenu: View {
                     .interfaceFont(size: 11)
                 Text(ComposerSelectorLabelLogic.truncate(appState.selectedVariant.isEmpty ? L.t(AppLocalizationKey.locVariantPlaceholder) : ProviderSettingsLogic.variantLabel(appState.selectedVariant)))
                     .interfaceFont(size: 11)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
+                    .clipped()
             }
             .foregroundColor(availableVariants.isEmpty ? Color.mimo.textMuted : Color.mimo.textSecondary)
         }

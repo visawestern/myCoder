@@ -155,6 +155,23 @@ extension AppActionRouter {
             param("action", "string", true, "Action name from GET /api/actions"),
             param("params", "object", false, "Nested action parameters")
         ]),
+        action("remote.server.start", "Enable HTTPS listener for another myCoder (returns its token)", []),
+        action("remote.server.stop", "Disable the HTTPS listener", []),
+        action("remote.token", "Read this app's remote token (loopback only)", []),
+        action("remote.connect", "Connect to another myCoder over HTTPS", [
+            param("host", "string", true, "Hostname or IP of the remote myCoder"),
+            param("port", "int", false, "Default 8767"),
+            param("token", "string", true, "Token from remote.server.start")
+        ]),
+        action("remote.state", "Get (and optionally refresh) the remote app state", [
+            param("refresh", "bool", false, "Default true")
+        ]),
+        action("remote.invoke", "Run any action on the remote myCoder", [
+            param("action", "string", true, "Remote action name"),
+            param("params", "object", false, "Remote action parameters")
+        ]),
+        action("remote.screenshot", "Capture the remote app window into the panel", []),
+        action("remote.disconnect", "Close the remote connection and clear the snapshot", []),
         action("ui.setValue", "Set the value of a text field by identifier/title/path/index", [
             param("identifier", "string", false, nil),
             param("title", "string", false, nil),

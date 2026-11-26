@@ -17,7 +17,13 @@ final class MyCoderAPIServer {
     /// larger ceiling for the collection itself (user directive 2026-11-08).
     static let contextPreviewDeadline: TimeInterval = ContextCollectionBudget.total + 60
     private var listener: NWListener?
-    private let queue = DispatchQueue(label: "mycoder.api.server")
+    /// Отдельный HTTPS-листнер для защищённого соединения myCoder↔myCoder.
+    var remoteListener: NWListener?
+    /// Сессионные AES-128 ключи, полученные по HTTPS-handshake.
+    var remoteSessionKeys: [String: Data] = [:]
+    /// DI-шов: тесты подменяют Keychain изолированным хранилищем.
+    var remoteTokenStore: RemoteTokenStoring = KeychainRemoteTokenStore()
+    let queue = DispatchQueue(label: "mycoder.api.server")
     /// Priority for lightweight GET routes. Production keeps `.utility` so
     /// background UI work is never starved; tests raise it to `.userInitiated`
     /// because a fully loaded SwiftPM run can otherwise delay a response past
@@ -63,24 +69,34 @@ final class MyCoderAPIServer {
     func stop() {
         listener?.cancel()
         listener = nil
+        remoteListener?.cancel()
+        remoteListener = nil
+        remoteSessionKeys.removeAll()
         Self.appendLog("MyCoderAPIServer.stop() called")
     }
 
     func start(port endpointPort: UInt16 = MyCoderAPIServer.fixedPort) {
         Self.appendLog("MyCoderAPIServer.start() called")
         guard listener == nil else { return }
+        // Второй экземпляр приложения поднимает REST на другом порту, чтобы
+        // проверять удалённое соединение двумя живыми окнами myCoder.
+        var listenPort = endpointPort
+        if let raw = ProcessInfo.processInfo.environment["MYCODER_API_PORT"],
+           let envPort = UInt16(raw), envPort > 0 {
+            listenPort = envPort
+        }
         do {
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
-            let port = NWEndpoint.Port(rawValue: endpointPort)!
+            let port = NWEndpoint.Port(rawValue: listenPort)!
             // This API can mutate app state, so never expose it on the LAN.
             params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
             listener = try NWListener(using: params)
             listener?.stateUpdateHandler = { [weak self] state in
                 switch state {
                 case .ready:
-                    self?.port = Int(endpointPort)
-                    let msg = "myCoder API server ready on http://127.0.0.1:\(endpointPort)"
+                    self?.port = Int(listenPort)
+                    let msg = "myCoder API server ready on http://127.0.0.1:\(listenPort)"
                     os_log("%{public}@", log: apiLog, type: .info, msg)
                     Self.appendLog(msg)
                 case .failed(let error):

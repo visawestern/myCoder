@@ -53,6 +53,7 @@ struct ModelPickerDropdown: View {
                     .interfaceFont(size: 8, weight: .semibold)
             }
             .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
+            .clipped()
             .foregroundColor(displayName == nil ? Color.mimo.textMuted : Color.mimo.textSecondary)
             .help(displayName ?? "")
         }

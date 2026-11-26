@@ -389,6 +389,24 @@ final class AppActionRouter {
             let nested = params["params"] as? [String: Any] ?? [:]
             return try await perform(action: target, params: nested, appState: appState)
 
+        // Удалённый myCoder: HTTPS-handshake + сжатый AES-128-GCM обмен.
+        case "remote.server.start":
+            return try startRemoteServer()
+        case "remote.server.stop":
+            return stopRemoteServer()
+        case "remote.token":
+            return ["token": RemoteMyCoderSession.token()]
+        case "remote.connect":
+            return try await remoteConnect(params: params)
+        case "remote.state":
+            return try await remoteState(refresh: bool(params["refresh"]) ?? true)
+        case "remote.invoke":
+            return try await remoteInvoke(params: params)
+        case "remote.screenshot":
+            return try await remoteScreenshot()
+        case "remote.disconnect":
+            return remoteDisconnect()
+
         case "goal.state":
             return goalState(appState: appState, params: params)
         case "goal.list":

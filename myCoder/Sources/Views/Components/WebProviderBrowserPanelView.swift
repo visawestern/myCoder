@@ -21,6 +21,10 @@ struct WebProviderBrowserPanel<Content: View>: View {
     let onCollapseToMini: () -> Void
     let onHide: () -> Void
     @ViewBuilder let content: (CGSize) -> Content
+    /// Размер PiP; по умолчанию исторический фиксированный размер.
+    var miniSize: CGSize? = nil
+    /// Раскрытое окно занимает весь чат (вкладка), а не половинную панель.
+    var fillsChat: Bool = false
 
     @AppStorage("mycoder.webBrowserPanelHeight") private var height: Double = 280
     @State private var isResizing = false
@@ -41,7 +45,8 @@ struct WebProviderBrowserPanel<Content: View>: View {
     /// Small live thumbnail (232×150 + header). Hit testing on the page is
     /// off — any tap expands instead of poking tiny controls.
     private var minimap: some View {
-        VStack(spacing: 0) {
+        let size = miniSize ?? CGSize(width: 232, height: 150)
+        return VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "globe")
                     .foregroundColor(Color.mimo.cyan)
@@ -65,11 +70,11 @@ struct WebProviderBrowserPanel<Content: View>: View {
                 content(geo.size)
                     .allowsHitTesting(false)
             }
-            .frame(width: 232, height: 150)
+            .frame(width: size.width, height: size.height)
             .background(Color.mimo.background)
             .clipped()
         }
-        .frame(width: 232)
+        .frame(width: size.width)
         .background(Color.mimo.border.opacity(0.3))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(
@@ -118,12 +123,13 @@ struct WebProviderBrowserPanel<Content: View>: View {
             GeometryReader { geo in
                 content(geo.size)
             }
-            .frame(height: height)
+            .frame(maxWidth: .infinity, maxHeight: fillsChat ? .infinity : height)
             .background(Color.mimo.background)
             .clipShape(RoundedCorners(radius: 4))
 
             // Drag handle to resize the panel: a wide hit area with a visible
             // grabber so the affordance is discoverable, not a hidden 4px strip.
+            if !fillsChat {
             ZStack {
                 Rectangle()
                     .fill(isResizing || isHoveringHandle ? Color.mimo.cyan.opacity(0.6) : Color.mimo.border)
@@ -147,6 +153,7 @@ struct WebProviderBrowserPanel<Content: View>: View {
                     }
                     .onEnded { _ in isResizing = false }
             )
+            }
         }
         .background(Color.mimo.border.opacity(0.3))
         .clipShape(RoundedCorners(radius: 6))
@@ -154,8 +161,8 @@ struct WebProviderBrowserPanel<Content: View>: View {
             RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(Color.mimo.border, lineWidth: 1)
         )
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
+        .padding(.horizontal, fillsChat ? 0 : 16)
+        .padding(.top, fillsChat ? 0 : 8)
     }
 
     private var chatLabel: String {
