@@ -74,6 +74,21 @@ struct WebToolProtocolParsingEdgeTests {
         #expect(calls.first?.arguments["offset"] == "2")
     }
 
+    @Test("mangled XML truncation is detected, complete tagged bodies are not")
+    func mangledXMLTruncation() {
+        let mangled = "list_dir</tool_name> ⟨path⟩ ."
+        let stubs = WebToolProtocolEmulator.parseTruncatedToolCallStub(from: mangled)
+        #expect(stubs.count == 1)
+        #expect(stubs.first?.name == "list_dir")
+        #expect(stubs.first?.arguments["__mycoder_truncated"] == "1")
+
+        let halfWritten = "list_dir</tool_name> ⟨arg_key⟩ partially"
+        #expect(WebToolProtocolEmulator.parseTruncatedToolCallStub(from: halfWritten).count == 1)
+
+        let complete = "list_dir</tool_name>⟨pattern⟩x⟨/pattern⟩"
+        #expect(WebToolProtocolEmulator.parseTruncatedToolCallStub(from: complete).isEmpty)
+    }
+
     @Test("truncated JSON stub keeps the tool name and marks it incomplete")
     func truncatedStub() {
         let text = #"call {"name": "list_dir", "arguments": {"path": "." "#
