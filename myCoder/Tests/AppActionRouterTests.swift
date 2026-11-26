@@ -15,12 +15,31 @@ struct AppActionRouterTests {
             "app.state", "project.create", "project.open", "project.select",
             "wizard.state", "wizard.save", "wizard.answer", "wizard.spec.generate",
             "wizard.decompose", "wizard.node.status", "wizard.node.start", "session.rename", "session.delete",
-            "chat.send", "chat.stop", "toolApproval.resolve", "provider.select", "model.select", "ui.tree", "ui.click"
+            "chat.send", "chat.stop", "toolApproval.resolve", "provider.select", "model.select", "ui.tree", "ui.click", "ui.invoke"
         ]
         for name in required {
             #expect(names.contains(name), "missing action \(name)")
         }
         #expect(names.count >= 45)
+    }
+
+    @Test("ui.invoke: внутренний клик по действию без AX-разрешения")
+    func invokeActionInternally() async throws {
+        let state = AppState(defaults: UserDefaults(suiteName: "invoke-\(UUID().uuidString)")!)
+        let result = try await AppActionRouter.shared.perform(
+            action: "ui.invoke",
+            params: ["action": "app.settings.open", "params": ["tab": "Model"]],
+            appState: state)
+        #expect(result["status"] as? String == "open")
+        #expect(state.showSettings)
+
+        do {
+            _ = try await AppActionRouter.shared.perform(
+                action: "ui.invoke", params: ["action": "ui.invoke"], appState: state)
+            Issue.record("recursive ui.invoke must be rejected")
+        } catch let error as AppActionError {
+            #expect(error.errorDescription?.contains("itself") == true)
+        }
     }
 
     @Test("Каталог содержит действия ЦЕЛЬ и скриншотов (привязанные к UI)")

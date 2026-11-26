@@ -378,6 +378,16 @@ final class AppActionRouter {
             return try AppAccessibilityBridge.click(params: params)
         case "ui.setValue":
             return try AppAccessibilityBridge.setValue(params: params)
+        case "ui.invoke":
+            // Internal "button press": dispatches the named action directly,
+            // without macOS Accessibility permission. The AX-based ui.click
+            // stays available for real pointer automation.
+            let target = try requireString("action", params)
+            guard target != "ui.invoke" else {
+                throw AppActionError.failed("ui.invoke cannot invoke itself")
+            }
+            let nested = params["params"] as? [String: Any] ?? [:]
+            return try await perform(action: target, params: nested, appState: appState)
 
         case "goal.state":
             return goalState(appState: appState, params: params)

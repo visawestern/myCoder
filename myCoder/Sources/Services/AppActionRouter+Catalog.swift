@@ -151,6 +151,10 @@ extension AppActionRouter {
             param("path", "string", false, "Tree path such as 0.2.1"),
             param("index", "int", false, "Index in the flattened tree")
         ]),
+        action("ui.invoke", "Press an action button internally (no Accessibility permission)", [
+            param("action", "string", true, "Action name from GET /api/actions"),
+            param("params", "object", false, "Nested action parameters")
+        ]),
         action("ui.setValue", "Set the value of a text field by identifier/title/path/index", [
             param("identifier", "string", false, nil),
             param("title", "string", false, nil),
