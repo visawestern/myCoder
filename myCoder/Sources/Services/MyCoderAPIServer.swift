@@ -22,7 +22,7 @@ final class MyCoderAPIServer {
     /// Сессионные AES-128 ключи, полученные по HTTPS-handshake.
     var remoteSessionKeys: [String: Data] = [:]
     /// DI-шов: тесты подменяют Keychain изолированным хранилищем.
-    var remoteTokenStore: RemoteTokenStoring = KeychainRemoteTokenStore()
+    var remoteTokenStore: RemoteTokenStoring = UserDefaultsRemoteTokenStore()
     let queue = DispatchQueue(label: "mycoder.api.server")
     /// Priority for lightweight GET routes. Production keeps `.utility` so
     /// background UI work is never starved; tests raise it to `.userInitiated`

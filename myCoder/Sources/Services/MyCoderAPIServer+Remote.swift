@@ -19,8 +19,10 @@ extension MyCoderAPIServer {
         let params = NWParameters(tls: try RemoteTLS.options(identity: identity),
                                   tcp: NWProtocolTCP.Options())
         params.allowLocalEndpointReuse = true
+        // Явно IPv4: строковый host "0.0.0.0" поднимал IPv6-сокет, на котором
+        // TLS-handshake сбрасывался до отправки сертификата (проверено зондом).
         params.requiredLocalEndpoint = .hostPort(
-            host: NWEndpoint.Host("0.0.0.0"),
+            host: .ipv4(.any),
             port: NWEndpoint.Port(rawValue: port)!)
         let listener = try NWListener(using: params)
         listener.stateUpdateHandler = { state in

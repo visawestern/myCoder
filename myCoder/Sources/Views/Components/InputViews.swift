@@ -534,7 +534,7 @@ struct WorkspaceDropdown: View {
                     Button(action: { isPresented = false; appState.showMyCoderRemote = true }) {
                         HStack(spacing: 8) {
                             Image(systemName: "network").interfaceFont(size: 12).foregroundColor(Color.mimo.textMuted)
-                            Text("Подключить myCoder").interfaceFont(size: 13).foregroundColor(Color.mimo.textPrimary)
+                            Text(L.t("Подключить myCoder")).interfaceFont(size: 13).foregroundColor(Color.mimo.textPrimary)
                         }.padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
                     }.buttonStyle(HandCursorButtonStyle())
                 }

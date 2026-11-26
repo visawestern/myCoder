@@ -1,48 +1,28 @@
 import Foundation
 import CryptoKit
 
-/// Токен удалённого myCoder. Хранится в Keychain, никогда не попадает в логи
-/// и не сериализуется в `app.state`.
+/// Токен удалённого myCoder. Хранится в обычном `UserDefaults` (по просьбе
+/// пользователя), никогда не попадает в логи и не сериализуется в `app.state`.
 protocol RemoteTokenStoring {
     func token() -> String?
     func save(_ token: String)
 }
 
-/// Keychain — единственное постоянное хранилище токена в приложении.
-struct KeychainRemoteTokenStore: RemoteTokenStoring {
-    private let service = "com.mycoder.remote.token"
-    private let account = "local"
+/// Обычное хранилище настроек приложения — без Keychain.
+struct UserDefaultsRemoteTokenStore: RemoteTokenStoring {
+    let defaults: UserDefaults
+    let key: String
 
-    func token() -> String? {
-        let query: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: service,
-            kSecAttrAccount: account,
-            kSecReturnData: true,
-            kSecMatchLimit: kSecMatchLimitOne
-        ]
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+    init(defaults: UserDefaults = .standard, key: String = "mycoder.remote.token") {
+        self.defaults = defaults
+        self.key = key
     }
 
-    func save(_ token: String) {
-        let query: [CFString: Any] = [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: service,
-            kSecAttrAccount: account
-        ]
-        let attributes: [CFString: Any] = [kSecValueData: Data(token.utf8)]
-        if SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess {
-            SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        } else {
-            SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
-        }
-    }
+    func token() -> String? { defaults.string(forKey: key) }
+    func save(_ token: String) { defaults.set(token, forKey: key) }
 }
 
-/// Тестовая реализация без Keychain (чистая, без побочных эффектов).
+/// Изолированная реализация для тестов (чистая, без побочных эффектов).
 final class InMemoryRemoteTokenStore: RemoteTokenStoring {
     private var value: String?
     init(_ initial: String? = nil) { value = initial }
@@ -63,7 +43,7 @@ enum RemoteMyCoderSession {
     /// - Output: стабильный base64url токен.
     /// - What: генерирует случайный токен только если его ещё нет.
     /// - Dependencies: `RemoteTokenStoring`, системный ГПСЧ.
-    static func token(store: RemoteTokenStoring = KeychainRemoteTokenStore()) -> String {
+    static func token(store: RemoteTokenStoring = UserDefaultsRemoteTokenStore()) -> String {
         if let existing = store.token(), !existing.isEmpty { return existing }
         var bytes = [UInt8](repeating: 0, count: 32)
         for index in bytes.indices { bytes[index] = UInt8.random(in: 0...255) }

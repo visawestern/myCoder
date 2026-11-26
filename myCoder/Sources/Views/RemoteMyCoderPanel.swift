@@ -18,28 +18,28 @@ struct RemoteMyCoderPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Удалённый myCoder").interfaceFont(size: 18, weight: .semibold)
+            Text(L.t("Удалённый myCoder")).interfaceFont(size: 18, weight: .semibold)
                 .foregroundColor(Color.mimo.textPrimary)
 
             HStack(spacing: 8) {
-                TextField("Хост", text: $host).zcodeTextFieldStyle()
-                TextField("Порт", text: $port).zcodeTextFieldStyle().frame(width: 80)
-                SecureField("Токен", text: $token).zcodeTextFieldStyle()
-                Button("Подключиться") { runConnect() }
+                TextField(L.t("Хост"), text: $host).zcodeTextFieldStyle()
+                TextField(L.t("Порт"), text: $port).zcodeTextFieldStyle().frame(width: 80)
+                SecureField(L.t("Токен"), text: $token).zcodeTextFieldStyle()
+                Button(L.t("Подключиться")) { runConnect() }
                     .buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.brand)
-                Button("Отключиться") { runDisconnect() }
+                Button(L.t("Отключиться")) { runDisconnect() }
                     .buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.textSecondary)
             }
 
             HStack(spacing: 8) {
-                TextField("Действие (например app.sidebar.toggle)", text: $actionName)
+                TextField(L.t("Действие (например app.sidebar.toggle)"), text: $actionName)
                     .zcodeTextFieldStyle()
-                TextField("Параметры JSON", text: $actionParams).zcodeTextFieldStyle()
-                Button("Выполнить") { runAction() }
+                TextField(L.t("Параметры JSON"), text: $actionParams).zcodeTextFieldStyle()
+                Button(L.t("Выполнить")) { runAction() }
                     .buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.brand)
-                Button("Скриншот") { runScreenshot() }
+                Button(L.t("Скриншот")) { runScreenshot() }
                     .buttonStyle(HandCursorButtonStyle())
-                Button("Обновить") { runState() }
+                Button(L.t("Обновить")) { runState() }
                     .buttonStyle(HandCursorButtonStyle())
             }
 
@@ -59,7 +59,7 @@ struct RemoteMyCoderPanel: View {
                     if let image = remoteImage {
                         Image(nsImage: image).resizable().scaledToFit()
                     } else {
-                        Text("Скриншот удалённого окна появится здесь")
+                        Text(L.t("Скриншот удалённого окна появится здесь"))
                             .foregroundColor(Color.mimo.textMuted)
                     }
                 }
@@ -69,7 +69,7 @@ struct RemoteMyCoderPanel: View {
 
             HStack {
                 Spacer()
-                Button("Закрыть") { dismiss() }
+                Button(L.t("Закрыть")) { dismiss() }
                     .buttonStyle(HandCursorButtonStyle())
             }
         }
