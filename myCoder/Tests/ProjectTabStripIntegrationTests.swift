@@ -1,0 +1,48 @@
+import Foundation
+import Testing
+@testable import myCoder
+
+@MainActor
+@Suite("Project tab strip — REST and state")
+struct ProjectTabStripIntegrationTests {
+
+    private func state() -> AppState {
+        let appState = AppState(defaults: UserDefaults(suiteName: "tabs-\(UUID().uuidString)")!)
+        appState.workspaces = [
+            Workspace(id: "a", name: "Alpha", path: "/tmp/a"),
+            Workspace(id: "b", name: "Beta", path: "/tmp/b")
+        ]
+        return appState
+    }
+
+    @Test func catalogContainsTabActions() {
+        let names = AppActionRouter.catalog.compactMap { $0["name"] as? String }
+        for name in ["tabs.open", "tabs.select", "tabs.close", "tabs.newChat", "tabs.state"] {
+            #expect(names.contains(name), "missing \(name)")
+        }
+    }
+
+    @Test func openSelectCloseAndSnapshot() async throws {
+        let appState = state()
+        let router = AppActionRouter.shared
+        _ = try await router.perform(action: "tabs.open", params: ["id": "a"], appState: appState)
+        _ = try await router.perform(action: "tabs.open", params: ["id": "b"], appState: appState)
+        #expect(appState.openProjectTabIDs == ["a", "b"])
+        #expect(appState.recentProjectTabIDs == ["b", "a"])
+
+        let snapshot = try await router.perform(action: "tabs.state", params: [:], appState: appState)
+        #expect((snapshot["tabs"] as? [String]) == ["a", "b"])
+        #expect(snapshot["canChangeBeforeFirstMessage"] as? Bool == true)
+
+        let closed = try await router.perform(action: "tabs.close", params: ["id": "b"], appState: appState)
+        #expect(closed["ok"] as? Bool == true)
+        #expect(appState.openProjectTabIDs == ["a"])
+        #expect(closed["next"] as? String == "a")
+
+        // Standalone — отдельная вкладка, не project workspace.
+        _ = try await router.perform(
+            action: "tabs.open",
+            params: ["id": ChatSession.standaloneProjectKey], appState: appState)
+        #expect(appState.openProjectTabIDs.contains(ChatSession.standaloneProjectKey))
+    }
+}

@@ -229,6 +229,10 @@ class AppState: ObservableObject {
     @Published var showRemoteConnection = false
     /// Панель защищённого соединения myCoder ↔ myCoder.
     @Published var showMyCoderRemote = false
+    /// Открытые вкладки проектов (тонкая полоса над чатом).
+    @Published var openProjectTabIDs: [String] = []
+    /// Недавние проекты в порядке использования.
+    @Published var recentProjectTabIDs: [String] = []
     @Published var settingsTab: SettingsTab = .general
     /// Execution steps per chat (C2). The header badge and the right panel
     /// read the SELECTED chat's steps, so a plan from chat A never appears in
@@ -385,6 +389,8 @@ class AppState: ObservableObject {
             return AppTheme(rawValue: raw) ?? .dark
         }()
         pinnedSidebarItemIDs = SidebarPinStore.load(defaults: defaults)
+        openProjectTabIDs = defaults.stringArray(forKey: "com.mycoder.openProjectTabs") ?? []
+        recentProjectTabIDs = defaults.stringArray(forKey: "com.mycoder.recentProjectTabs") ?? []
         // settings is already loaded by its own didSet-based persistence
         // Sync LocalizationRuntime with the loaded language
         LocalizationRuntime.currentLanguage = appLanguage

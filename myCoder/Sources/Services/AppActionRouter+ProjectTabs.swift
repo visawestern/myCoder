@@ -1,0 +1,47 @@
+import Foundation
+
+extension AppActionRouter {
+    /// Открывает вкладку проекта и выбирает его.
+    func openProjectTab(params: [String: Any], appState: AppState) -> [String: Any] {
+        let id = params["id"] as? String ?? appState.selectedWorkspace?.id
+            ?? ChatSession.standaloneProjectKey
+        appState.openProjectTab(id: id)
+        return ["ok": true, "id": id,
+                "tabs": appState.openProjectTabIDs,
+                "recent": appState.recentProjectTabIDs]
+    }
+
+    /// Выбирает вкладку проекта.
+    func selectProjectTab(params: [String: Any], appState: AppState) throws -> [String: Any] {
+        let id = try requireString("id", params)
+        appState.selectProjectTab(id: id)
+        return ["ok": true, "id": id]
+    }
+
+    /// Закрывает вкладку, выбирая соседнюю.
+    func closeProjectTab(params: [String: Any], appState: AppState) throws -> [String: Any] {
+        let id = try requireString("id", params)
+        let next = appState.closeProjectTab(id: id)
+        return ["ok": true, "closed": id, "next": next as Any,
+                "tabs": appState.openProjectTabIDs]
+    }
+
+    /// Новый чат проекта с настройками родителя.
+    func newChatFromTab(params: [String: Any], appState: AppState) throws -> [String: Any] {
+        let id = params["id"] as? String ?? appState.selectedWorkspace?.id
+            ?? ChatSession.standaloneProjectKey
+        let parentID = params["parentSessionID"] as? String ?? appState.selectedSession?.id
+        guard let chatID = appState.newChatFromProjectTab(id: id, parentSessionID: parentID) else {
+            throw AppActionError.failed("new project chat was not created")
+        }
+        return ["ok": true, "chatId": chatID, "projectID": id]
+    }
+
+    /// Текущее состояние полосы вкладок.
+    func projectTabsState(appState: AppState) -> [String: Any] {
+        ["tabs": appState.openProjectTabIDs,
+         "recent": appState.recentProjectTabIDs,
+         "selected": appState.selectedWorkspace?.id ?? NSNull(),
+         "canChangeBeforeFirstMessage": ProjectTabStripLogic.canChangeBeforeFirstMessage]
+    }
+}

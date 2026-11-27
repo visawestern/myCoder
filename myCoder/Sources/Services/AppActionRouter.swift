@@ -428,6 +428,18 @@ final class AppActionRouter {
         case "ceo.approval.resolve":
             return ceoResolveApproval(params: params)
 
+        // Вкладки проектов в тонкой полосе над чатом.
+        case "tabs.open":
+            return openProjectTab(params: params, appState: appState)
+        case "tabs.select":
+            return try selectProjectTab(params: params, appState: appState)
+        case "tabs.close":
+            return try closeProjectTab(params: params, appState: appState)
+        case "tabs.newChat":
+            return try newChatFromTab(params: params, appState: appState)
+        case "tabs.state":
+            return projectTabsState(appState: appState)
+
         case "goal.state":
             return goalState(appState: appState, params: params)
         case "goal.list":

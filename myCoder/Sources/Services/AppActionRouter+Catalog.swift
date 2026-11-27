@@ -214,7 +214,21 @@ extension AppActionRouter {
         action("ceo.approval.resolve", "Resolve a pending tool approval without GUI", [
             param("id", "string", true, "Pending approval id"),
             param("approved", "bool", true, "Approve or reject")
-        ])
+        ]),
+        action("tabs.open", "Open a project tab in the thin strip", [
+            param("id", "string", false, "Project id (defaults to selected project)")
+        ]),
+        action("tabs.select", "Switch to a project tab", [
+            param("id", "string", true, "Project id")
+        ]),
+        action("tabs.close", "Close a project tab and select its neighbour", [
+            param("id", "string", true, "Project id")
+        ]),
+        action("tabs.newChat", "Open a new chat for a project tab, inheriting the parent's settings", [
+            param("id", "string", false, "Project id"),
+            param("parentSessionID", "string", false, "Chat whose settings to inherit")
+        ]),
+        action("tabs.state", "Open/recent project tabs and the selected project", [])
     ]
 
     nonisolated private static func action(_ name: String, _ description: String, _ params: [[String: Any]]) -> [String: Any] {
