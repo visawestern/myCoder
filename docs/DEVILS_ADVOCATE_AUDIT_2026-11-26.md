@@ -10,7 +10,7 @@
 | 2 | Модель/провайдер до 20 симв. целиком, длиннее — усечение | 20 + overflow hidden | `ComposerSelectorLabelLogicTests` 7/7; живой crop показывает `localtest` целиком и `Qwen3.6-3…gguf` с усечением | 100 |
 | 3 | PiP 20% чата, клик → вкладка на весь чат | 0.2 / 1.0 | `BrowserPanelLayoutLogicTests` 4/4; живой PiP не показан — активного web-провайдера нет | 90 |
 | 4 | Удалённый myCoder ↔ myCoder по REST | state/invoke/screenshot без системного хранилища ключей | живые два окна: connect/state(13 providers)/invoke/screenshot(132283 bytes)/disconnect — всё `ok:true` | 97 |
-| 5 | Никакого системное хранилище ключей | `SecItem`/`SecPKCS12Import`/`SecIdentity` == 0, диалога ключей нет | `RemoteTLS.swift` удалён, p12 удалён, grep пуст; токен и ключ в `UserDefaults`, по сети только GCM | 100 |
+| 5 | Системное хранилище ключей не используется | вызовов `SecItem`/`SecPKCS12Import`/`SecIdentity` == 0, диалога ключей нет | `RemoteTLS.swift` удалён, p12 удалён, grep пуст; токен и ключ в `UserDefaults`, по сети только GCM | 100 |
 | 6 | CEO: декомпозиция ТЗ | автономные модули, бинарные AC | `CEOLogicTests` 13/13 + разбор референс-доков | 98 |
 | 7 | CEO: чат на модуль, критика, Goals | ports + цикл | `CEOModeControllerTests` 7/7; живой `ceo.submitTask` требует модель — её нет, поэтому `ceo.state/stop` проверены | 85 |
 | 8 | Критика только по реальным проблемам | пусто при полных доказательствах | 2 теста зелёные | 100 |
@@ -30,7 +30,7 @@
 2. Гонка `MyCoderAPIServer.shared` в параллельных тестах.
 3. Лишний `MOD-00` из preamble ТЗ.
 4. Headless-одобрение инструмента.
-5. Системное хранилище ключей полностью исключено: `SecItem`, `SecPKCS12Import`, `SecIdentity`, p12-файл, `системное хранилище ключейManager` → `ProviderAPIKeyStore` на UserDefaults.
+5. Системное хранилище ключей полностью исключено: `SecItem`, `SecPKCS12Import`, `SecIdentity`, p12-файл, старый класс хранилища → `ProviderAPIKeyStore` на UserDefaults.
 6. Хардкод-строки в UI ломали chunk 4 coverage.
 7. «Загрузка старых сообщений» висела на сетевом запросе — локальные чаты больше не дёргают сервер, таймаут 8с.
 8. macOS state restoration скрывала окно — запуск с `-ApplePersistenceIgnoreState YES`.
