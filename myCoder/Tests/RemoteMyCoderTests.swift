@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import myCoder
 
-/// Тесты защищённого удалённого канала без Keychain и без TLS:
+/// Тесты защищённого удалённого канала без системного хранилища ключей и без TLS:
 /// ключ и токен переданы вне сети, по проводу идёт только GCM-конверт.
 @Suite("Remote myCoder connection")
 struct RemoteMyCoderTests {
