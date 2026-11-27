@@ -161,7 +161,8 @@ extension AppActionRouter {
         action("remote.connect", "Connect to another myCoder over HTTPS", [
             param("host", "string", true, "Hostname or IP of the remote myCoder"),
             param("port", "int", false, "Default 8767"),
-            param("token", "string", true, "Token from remote.server.start")
+            param("token", "string", true, "Token from remote.server.start"),
+            param("sessionKey", "string", true, "Base64 AES-128 key from remote.server.start")
         ]),
         action("remote.state", "Get (and optionally refresh) the remote app state", [
             param("refresh", "bool", false, "Default true")

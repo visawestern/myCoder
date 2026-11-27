@@ -14,100 +14,61 @@ enum RemoteClientError: LocalizedError {
     }
 }
 
-/// Пульт управления вторым экземпляром myCoder.
+/// Пульт управления вторым экземпляром myCoder без Keychain и без TLS-сертификата.
 ///
-/// Handshake идёт только по HTTPS с pinning сертификата: в нём передаются
-/// токен и сгенерированный клиентом 16-байтный ключ сессии. Все последующие
-/// вызовы — сжатые и запечатанные AES-128-GCM конверты (`RemoteCipher`).
-final class RemoteMyCoderClient: NSObject, URLSessionDelegate, @unchecked Sendable {
+/// Сессионный ключ AES-128 и токен передаются между приложениями вне сети
+/// (пользователь копирует их из локального REST в панель другого окна). По сети
+/// никогда не уходит открытый токен: каждое тело — сжатый запечатанный конверт.
+final class RemoteMyCoderClient: @unchecked Sendable {
     struct Connection {
         let host: String
         let port: UInt16
         let token: String
         let key: Data
-        let sessionID: String
     }
 
     static let shared = RemoteMyCoderClient()
 
     private(set) var connection: Connection?
-    private let makeSession: (URLSessionDelegate) -> URLSession
+    private let makeSession: () -> URLSession
 
-    /// Продовый конструктор: реальный `URLSession` с pinning-делегатом.
-    override convenience init() {
-        self.init { delegate in
-            URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
-        }
+    init(sessionFactory: @escaping () -> URLSession = {
+        URLSession(configuration: .ephemeral)
+    }) {
+        makeSession = sessionFactory
     }
 
-    /// DI-шов для тестов: подмена транспорта без сети.
-    init(sessionFactory: @escaping (URLSessionDelegate) -> URLSession) {
-        self.makeSession = sessionFactory
-        super.init()
-    }
+    private lazy var urlSession: URLSession = { makeSession() }()
 
-    private lazy var urlSession: URLSession = { makeSession(self) }()
-
-    /// Принимаем только закреплённый сертификат локального myCoder.
-    func urlSession(_ session: URLSession,
-                                didReceive challenge: URLAuthenticationChallenge,
-                                completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        let pinned = RemoteTLS.isPinned(trust)
-        MyCoderAPIServer.appendLog("Remote client serverTrust pinned=\(pinned)")
-        completionHandler(pinned ? .useCredential : .cancelAuthenticationChallenge,
-                          pinned ? URLCredential(trust: trust) : nil)
-    }
-
-    /// Устанавливает защищённое соединение с другим myCoder.
+    /// Сохраняет	out-of-band полученные токен и ключ; сетевого handshake нет.
     ///
-    /// - Input: хост, HTTPS-порт и токен удалённого приложения.
-    /// - Output: JSON ответа handshake (`ok`, `sessionId`).
-    /// - What: генерирует ключ сессии и отправляет его вместе с токеном по HTTPS.
-    /// - Dependencies: `URLSession`, `RemoteCipher`, `RemoteTLS`.
+    /// - Input: хост, порт, токен и 16-байтный ключ сессии.
+    /// - Output: JSON с подтверждением.
+    /// - What: проверяет длину ключа и создаёт соединение.
+    /// - Dependencies:Foundation.
     func connect(host: String,
                  port: UInt16 = RemoteMyCoderSession.tlsPort,
-                 token: String) async throws -> [String: Any] {
-        let key = RemoteCipher.makeSessionKey()
-        let body = try JSONSerialization.data(withJSONObject: [
-            "token": token,
-            "key": key.base64EncodedString(),
-            "client": "myCoder"
-        ])
-        let request = Self.makeRequest(
-            host: host, port: port, path: "/api/remote/handshake",
-            token: token, body: body, contentType: "application/json")
-        let data = try await send(request)
-        let answer = try Self.jsonObject(data)
-        guard answer["ok"] as? Bool == true else {
-            throw RemoteClientError.rejected(Self.errorText(answer))
+                 token: String,
+                 sessionKey: String) async throws -> [String: Any] {
+        guard let key = Data(base64Encoded: sessionKey), key.count == 16 else {
+            throw RemoteClientError.badResponse("session key must be 16 bytes base64")
         }
-        let sessionID = answer["sessionId"] as? String ?? ""
-        connection = Connection(host: host, port: port, token: token,
-                                key: key, sessionID: sessionID)
-        return answer
+        connection = Connection(host: host, port: port, token: token, key: key)
+        return ["ok": true, "transport": "aes-128-gcm", "host": host, "port": port]
     }
 
-    /// Выполняет действие на удалённом myCoder через запечатанный конверт.
-    ///
-    /// - Input: имя действия и его параметры.
-    /// - Output: JSON результата удалённого `AppActionRouter`.
-    /// - What: сжимает JSON, шифрует AES-128-GCM, отправляет по HTTPS.
-    /// - Dependencies: активное соединение, `RemoteCipher`.
+    /// Выполняет действие на удалённом myCoder в запечатанном конверте.
     func call(action: String, params: [String: Any] = [:]) async throws -> [String: Any] {
         guard let connection else { throw RemoteClientError.notConnected }
         let payload = try JSONSerialization.data(withJSONObject: [
-            "action": action, "params": params
+            "token": connection.token,
+            "action": action,
+            "params": params
         ])
         let envelope = try RemoteCipher.seal(payload, key: connection.key)
         let request = Self.makeRequest(
-            host: connection.host, port: connection.port, path: "/api/remote/call",
-            token: connection.token, body: Data(envelope.utf8),
-            contentType: "text/plain", sessionID: connection.sessionID)
+            host: connection.host, port: connection.port,
+            path: "/api/remote/call", body: Data(envelope.utf8))
         let data = try await send(request)
         guard let text = String(data: data, encoding: .utf8) else {
             throw RemoteClientError.badResponse("non-UTF8 envelope")
@@ -121,12 +82,8 @@ final class RemoteMyCoderClient: NSObject, URLSessionDelegate, @unchecked Sendab
         return answer
     }
 
-    /// Полный JSON-снапшот удалённого `AppState`.
-    func state() async throws -> [String: Any] {
-        try await call(action: "app.state")
-    }
+    func state() async throws -> [String: Any] { try await call(action: "app.state") }
 
-    /// Внутренний скриншот удалённого окна (PNG-байты).
     func screenshot() async throws -> Data {
         let answer = try await call(action: "ui.screenshot", params: ["inline": true])
         guard let base64 = answer["base64"] as? String,
@@ -136,25 +93,19 @@ final class RemoteMyCoderClient: NSObject, URLSessionDelegate, @unchecked Sendab
         return png
     }
 
-    /// Разрывает соединение и забывает сессионный ключ.
     func disconnect() {
         connection = nil
         urlSession.invalidateAndCancel()
     }
 
-    // MARK: - Pure helpers (covered by unit tests)
+    // MARK: - Pure helpers
 
     static func makeRequest(host: String, port: UInt16, path: String,
-                            token: String, body: Data,
-                            contentType: String, sessionID: String? = nil) -> URLRequest {
-        let url = URL(string: "https://\(host):\(port)\(path)")!
+                            body: Data) -> URLRequest {
+        let url = URL(string: "http://\(host):\(port)\(path)")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.setValue(token, forHTTPHeaderField: RemoteMyCoderSession.tokenHeader)
-        if let sessionID {
-            request.setValue(sessionID, forHTTPHeaderField: RemoteMyCoderSession.sessionHeader)
-        }
-        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
         return request
     }

@@ -10,6 +10,7 @@ struct RemoteMyCoderPanel: View {
     @State private var host = "127.0.0.1"
     @State private var port = String(RemoteMyCoderSession.tlsPort)
     @State private var token = ""
+    @State private var sessionKey = ""
     @State private var actionName = "app.state"
     @State private var actionParams = "{}"
     @State private var status = "Не подключено"
@@ -25,6 +26,7 @@ struct RemoteMyCoderPanel: View {
                 TextField(L.t("Хост"), text: $host).zcodeTextFieldStyle()
                 TextField(L.t("Порт"), text: $port).zcodeTextFieldStyle().frame(width: 80)
                 SecureField(L.t("Токен"), text: $token).zcodeTextFieldStyle()
+                SecureField(L.t("Ключ сессии"), text: $sessionKey).zcodeTextFieldStyle()
                 Button(L.t("Подключиться")) { runConnect() }
                     .buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.brand)
                 Button(L.t("Отключиться")) { runDisconnect() }
@@ -83,7 +85,8 @@ struct RemoteMyCoderPanel: View {
     private func runConnect() {
         Task {
             let portNumber = Int(port) ?? Int(RemoteMyCoderSession.tlsPort)
-            let params: [String: Any] = ["host": host, "port": portNumber, "token": token]
+            let params: [String: Any] = ["host": host, "port": portNumber,
+                                         "token": token, "sessionKey": sessionKey]
             do {
                 let result = try await AppActionRouter.shared.perform(
                     action: "remote.connect", params: params, appState: appState)

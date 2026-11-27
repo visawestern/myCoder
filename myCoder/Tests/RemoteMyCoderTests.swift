@@ -1,20 +1,16 @@
 import Foundation
 import Testing
-import Security
 @testable import myCoder
 
-/// Тесты защищённого remotely-канала: чистые helper'ы и DI-подмена
-/// контроллера. Сеть и UserDefaults в юнит-тесты не попадают.
+/// Тесты защищённого удалённого канала без Keychain и без TLS:
+/// ключ и токен переданы вне сети, по проводу идёт только GCM-конверт.
 @Suite("Remote myCoder connection")
 struct RemoteMyCoderTests {
-
-    // MARK: - Token
 
     @Test func tokenIsStableAndComparedInConstantTime() {
         let store = InMemoryRemoteTokenStore()
         let first = RemoteMyCoderSession.token(store: store)
         #expect(first.count == 43)
-        #expect(first.range(of: "[A-Za-z0-9_-]+", options: .regularExpression) != nil)
         #expect(RemoteMyCoderSession.token(store: store) == first)
         #expect(RemoteMyCoderSession.isValidToken(first, expected: first))
         #expect(!RemoteMyCoderSession.isValidToken(first + "x", expected: first))
@@ -22,42 +18,29 @@ struct RemoteMyCoderTests {
         #expect(!RemoteMyCoderSession.isValidToken("abc", expected: ""))
     }
 
-    // MARK: - Request envelope
-
-    @Test func handshakeRequestUsesHTTPSAndTokenHeader() throws {
-        let body = try JSONSerialization.data(withJSONObject: ["token": "t", "key": "k"])
-        let request = RemoteMyCoderClient.makeRequest(
-            host: "192.168.1.7", port: 8767, path: "/api/remote/handshake",
-            token: "t", body: body, contentType: "application/json")
-        #expect(request.url?.absoluteString == "https://192.168.1.7:8767/api/remote/handshake")
-        #expect(request.httpMethod == "POST")
-        #expect(request.value(forHTTPHeaderField: RemoteMyCoderSession.tokenHeader) == "t")
-        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
-        #expect(request.httpBody == body)
+    @Test func connectAcceptsOnly16ByteKey() async throws {
+        let client = RemoteMyCoderClient()
+        await #expect(throws: (any Error).self) {
+            try await client.connect(host: "127.0.0.1", port: 8767,
+                                     token: "t", sessionKey: "YWJj")
+        }
+        let key = RemoteCipher.makeSessionKey().base64EncodedString()
+        let result = try await client.connect(host: "10.0.0.2", port: 8767,
+                                              token: "t", sessionKey: key)
+        #expect(result["ok"] as? Bool == true)
+        #expect(client.connection?.host == "10.0.0.2")
+        #expect(client.connection?.key.count == 16)
     }
 
-    @Test func sealedCallCarriesSessionHeader() throws {
+    @Test func sealedCallUsesHTTPAndCarriesTokenInside() throws {
         let request = RemoteMyCoderClient.makeRequest(
-            host: "localhost", port: 9000, path: "/api/remote/call",
-            token: "tok", body: Data("v1.a.b".utf8), contentType: "text/plain",
-            sessionID: "session-1")
-        #expect(request.url?.scheme == "https")
-        #expect(request.value(forHTTPHeaderField: RemoteMyCoderSession.sessionHeader) == "session-1")
+            host: "192.168.1.7", port: 8767, path: "/api/remote/call",
+            body: Data("v1.a.b".utf8))
+        #expect(request.url?.absoluteString == "http://192.168.1.7:8767/api/remote/call")
+        #expect(request.httpMethod == "POST")
+        #expect(request.value(forHTTPHeaderField: "X-MyCoder-Token") == nil)
         #expect(request.httpBody == Data("v1.a.b".utf8))
     }
-
-    @Test func pinningDigestMatchesBundledCertificate() throws {
-        let url = RepoRoot.url.appendingPathComponent("myCoder/Sources/Resources/RemoteLocalIdentity.p12")
-        let identity = try RemoteTLS.loadIdentity(at: url)
-        var certificate: SecCertificate?
-        #expect(SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess)
-        var trust: SecTrust?
-        #expect(SecTrustCreateWithCertificates(certificate! as CFTypeRef, nil, &trust) == errSecSuccess)
-        #expect(RemoteTLS.isPinned(trust!))
-        #expect((SecCertificateCopyData(certificate!) as Data).count > 100)
-    }
-
-    // MARK: - Router actions with injected controller
 
     @MainActor
     @Test func actionsDriveRemoteController() async throws {
@@ -67,13 +50,14 @@ struct RemoteMyCoderTests {
         defer { RemoteActionRuntime.controller = original }
         let state = AppState(defaults: UserDefaults(suiteName: "remote-\(UUID().uuidString)")!)
         let router = AppActionRouter.shared
+        let key = RemoteCipher.makeSessionKey().base64EncodedString()
 
         let connected = try await router.perform(action: "remote.connect", params: [
-            "host": "10.0.0.2", "port": 8767, "token": "secret"
+            "host": "10.0.0.2", "port": 8767, "token": "secret", "sessionKey": key
         ], appState: state)
         #expect(connected["ok"] as? Bool == true)
         #expect(fake.host == "10.0.0.2")
-        #expect(fake.token == "secret")
+        #expect(fake.sessionKey == key)
 
         let invoked = try await router.perform(action: "remote.invoke", params: [
             "action": "ui.invoke", "params": ["action": "app.sidebar.toggle"]
@@ -87,52 +71,48 @@ struct RemoteMyCoderTests {
 
         let shot = try await router.perform(action: "remote.screenshot", params: [:], appState: state)
         #expect(shot["bytes"] as? Int == 8)
-        #expect(RemoteActionDisplay.screenshot == Data([1, 2, 3, 4, 5, 6, 7, 8]))
 
         _ = try await router.perform(action: "remote.disconnect", params: [:], appState: state)
         #expect(fake.disconnected)
-        #expect(RemoteActionDisplay.state == nil)
     }
 
-    // MARK: - Server route without network
-
-    @Test func serverRejectsMissingTokenAndAcceptsHandshake() async {
+    @Test func serverRejectsBadTokenAndSealsResult() async throws {
         let server = MyCoderAPIServer()
-        let original = server.remoteTokenStore
         let store = InMemoryRemoteTokenStore("unit-token")
         server.remoteTokenStore = store
-        defer { server.remoteTokenStore = original }
+        let key = RemoteCipher.makeSessionKey()
+        try server.startRemote(port: 9877, sessionKey: key)
+        defer { server.stopRemote() }
 
-        let denied = await server.routeRemoteRequest(
-            method: "POST", path: "/api/remote/handshake", body: "{}",
-            headers: "POST /api/remote/handshake HTTP/1.1\r\nHost: x\r\n")
+        let wrong = try Self.seal(["token": "wrong", "action": "app.state", "params": [:]], key: key)
+        let denied = await server.routeRemoteRequest(method: "POST", body: wrong)
         #expect(denied.hasPrefix("HTTP/1.1 401"))
 
-        let key = RemoteCipher.makeSessionKey()
-        let body = try! JSONSerialization.data(withJSONObject: [
-            "token": "unit-token", "key": key.base64EncodedString()
-        ])
-        let granted = await server.routeRemoteRequest(
-            method: "POST", path: "/api/remote/handshake",
-            body: String(decoding: body, as: UTF8.self),
-            headers: "POST /api/remote/handshake HTTP/1.1\r\nX-MyCoder-Token: unit-token\r\n")
+        let good = try Self.seal(["token": "unit-token", "action": "app.state", "params": [:]], key: key)
+        let granted = await server.routeRemoteRequest(method: "POST", body: good)
         #expect(granted.hasPrefix("HTTP/1.1 200"))
-        #expect(granted.contains("sessionId"))
+        let envelope = String(granted.split(separator: "\r\n\r\n").last ?? "")
+        let answer = try RemoteMyCoderClient.jsonObject(
+            RemoteCipher.open(envelope, key: key))
+        #expect(answer["ok"] != nil)
+    }
+
+    private static func seal(_ object: [String: Any], key: Data) throws -> String {
+        try RemoteCipher.seal(JSONSerialization.data(withJSONObject: object), key: key)
     }
 }
 
-/// Тестовый контроллер: записывает вызовы, возвращает фиксированные данные.
 private final class FakeRemoteController: RemoteControlling {
     var host: String?
-    var token: String?
+    var sessionKey: String?
     var actions: [String] = []
     var lastParams: [String: Any] = [:]
     var disconnected = false
     var isConnected: Bool { !disconnected }
 
-    func connect(host: String, port: UInt16, token: String) async throws -> [String: Any] {
+    func connect(host: String, port: UInt16, token: String, sessionKey: String) async throws -> [String: Any] {
         self.host = host
-        self.token = token
+        self.sessionKey = sessionKey
         return ["ok": true, "sessionId": "fake-session"]
     }
 

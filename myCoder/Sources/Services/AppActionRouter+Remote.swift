@@ -4,7 +4,7 @@ import Foundation
 /// тесты подменяют контроллер без сети.
 protocol RemoteControlling: AnyObject {
     var isConnected: Bool { get }
-    func connect(host: String, port: UInt16, token: String) async throws -> [String: Any]
+    func connect(host: String, port: UInt16, token: String, sessionKey: String) async throws -> [String: Any]
     func call(action: String, params: [String: Any]) async throws -> [String: Any]
     func state() async throws -> [String: Any]
     func screenshot() async throws -> Data
@@ -20,11 +20,13 @@ enum RemoteActionRuntime {
 }
 
 extension AppActionRouter {
-    /// Запускает HTTPS-листнер этого myCoder (опти-in: по умолчанию выключен).
+    /// Готовит защищённый слушатель и отдаёт токен + ключ вне сети.
     func startRemoteServer() throws -> [String: Any] {
-        try MyCoderAPIServer.shared.startRemote()
+        let token = RemoteMyCoderSession.token()
+        let key = RemoteCipher.makeSessionKey()
+        try MyCoderAPIServer.shared.startRemote(sessionKey: key)
         return ["ok": true, "port": RemoteMyCoderSession.tlsPort,
-                "token": RemoteMyCoderSession.token()]
+                "token": token, "sessionKey": key.base64EncodedString()]
     }
 
     func stopRemoteServer() -> [String: Any] {
@@ -37,7 +39,9 @@ extension AppActionRouter {
         let host = try requireString("host", params)
         let port = UInt16(int(params["port"]) ?? Int(RemoteMyCoderSession.tlsPort)) ?? RemoteMyCoderSession.tlsPort
         let token = try requireString("token", params)
-        return try await RemoteActionRuntime.controller.connect(host: host, port: port, token: token)
+        let sessionKey = try requireString("sessionKey", params)
+        return try await RemoteActionRuntime.controller.connect(
+            host: host, port: port, token: token, sessionKey: sessionKey)
     }
 
     /// Возвращает живой JSON-снапшот удалённого `AppState`.

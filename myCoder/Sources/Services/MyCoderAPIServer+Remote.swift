@@ -1,47 +1,46 @@
 import Foundation
 import Network
-import Security
 
-/// Защищённый удалённый доступ к этому myCoder.
-///
-/// HTTPS-листнер (8767) используется только для обмена токеном и сессионным
-/// ключом и для запечатанных вызовов. Локальный HTTP (8766) остаётся без
-/// токена и не допускает `remote.*` маршруты.
+/// Удалённый доступ без Keychain и без TLS-сертификата: обычный HTTP на 8767,
+/// но всё тело — сжатый AES-128-GCM конверт. Токен и сессионный ключ
+/// передаются между экземплярами myCoder вне сети (пользователь копирует их
+/// из локального REST в панель второго окна).
 extension MyCoderAPIServer {
-    /// Запускает HTTPS-листнер на всех интерфейсах.
+    /// Поднимает слушатель с заранее заданным сессионным ключом.
     ///
-    /// - Input: порт (по умолчанию 8767) и identity из resource bundle.
+    /// - Input: порт и 16-байтный ключ (nil — уже сохранённый).
     /// - Output: none; слушатель живёт до `stop()`/`stopRemote()`.
-    /// - What: принимает защищённые handshake и call-запросы.
-    /// - Dependencies: Network.framework, RemoteTLS, UserDefaults-токен.
-    func startRemote(port: UInt16 = RemoteMyCoderSession.tlsPort) throws {
+    /// - What: принимает только запечатанные call-запросы.
+    /// - Dependencies: Network.framework, RemoteCipher, UserDefaults-токен.
+    func startRemote(port: UInt16 = RemoteMyCoderSession.tlsPort,
+                     sessionKey: Data? = nil) throws {
         guard remoteListener == nil else { return }
-        let identity = try RemoteTLS.loadIdentity()
-        var privateKey: SecKey?
-        let keyStatus = SecIdentityCopyPrivateKey(identity, &privateKey)
-        Self.appendLog("Remote TLS identity private key status: \(keyStatus), present: \(privateKey != nil)")
-        let params = NWParameters(tls: try RemoteTLS.options(identity: identity),
-                                  tcp: NWProtocolTCP.Options())
-        // Без `allowLocalEndpointReuse`: общий порт с другим процессом давал
-        // IPv6-сокет, на котором TLS-handshake сбрасывался до сертификата.
-        // Явно IPv4:
+        if let sessionKey {
+            guard sessionKey.count == 16 else {
+                throw RemoteClientError.badResponse("session key must be 16 bytes")
+            }
+            remoteSessionKeys["default"] = sessionKey
+        }
+        guard remoteSessionKeys["default"] != nil else {
+            throw RemoteClientError.badResponse("session key required")
+        }
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
         params.requiredLocalEndpoint = .hostPort(
             host: .ipv4(.any),
             port: NWEndpoint.Port(rawValue: port)!)
         let listener = try NWListener(using: params)
-        listener.stateUpdateHandler = { state in
-            Self.appendLog("Remote HTTPS listener state: \(state)")
-        }
-        // Отдельная concurrent-очередь, как в проверенном зонде: общая serial-очередь
-        // HTTP-листнера блокировала TLS-handshake до отправки сертификата.
         let remoteQueue = DispatchQueue(label: "mycoder.remote.server", attributes: .concurrent)
+        listener.stateUpdateHandler = { state in
+            Self.appendLog("Remote listener state: \(state)")
+        }
         listener.newConnectionHandler = { [weak self] connection in
             connection.start(queue: remoteQueue)
             self?.receiveRemoteRequest(connection)
         }
         listener.start(queue: remoteQueue)
         remoteListener = listener
-        Self.appendLog("Remote HTTPS listener started on \(port)")
+        Self.appendLog("Remote sealed listener started on \(port)")
     }
 
     func stopRemote() {
@@ -56,9 +55,7 @@ extension MyCoderAPIServer {
                 connection.cancel()
                 return
             }
-            if let error {
-                Self.appendLog("Remote HTTPS receive error: \(error)")
-            }
+            if let error { Self.appendLog("Remote receive error: \(error)") }
             var buffer = accumulated
             if let data, !data.isEmpty { buffer.append(data) }
             guard buffer.count <= 4 * 1024 * 1024 else {
@@ -80,15 +77,13 @@ extension MyCoderAPIServer {
             }
             let body = String(decoding: buffer[bodyStart..<(bodyStart + length)], as: UTF8.self)
             let parts = (header.components(separatedBy: "\r\n").first ?? "").components(separatedBy: " ")
-            let method = parts.first ?? "GET"
-            let rawPath = parts.count > 1 ? parts[1] : "/"
             Task { [weak self] in
                 guard let self else {
                     connection.cancel()
                     return
                 }
                 let response = await self.routeRemoteRequest(
-                    method: method, path: rawPath, body: body, headers: header)
+                    method: parts.first ?? "GET", body: body)
                 self.reply(response, on: connection)
             }
         }
@@ -100,73 +95,48 @@ extension MyCoderAPIServer {
         })
     }
 
-    /// Маршрутизация HTTPS-запросов. Токен обязателен для каждого вызова.
+    /// Проверяет токен внутри конверта, исполняет действие и печает ответ.
     ///
-    /// - Input: метод, путь, тело и заголовки HTTP.
-    /// - Output: готовый HTTP-ответ.
-    /// - What: проверяет токен, хранит ключ сессии, выполняет действия и
-    ///   возвращает запечатанный результат.
-    /// - Dependencies: `RemoteMyCoderSession`, `RemoteCipher`, `AppActionRouter`.
-    func routeRemoteRequest(method: String, path: String, body: String,
-                            headers: String) async -> String {
+    /// - Input: метод HTTP и запечатанное тело.
+    /// - Output: HTTP-ответ с запечатанным JSON.
+    /// - What: открывает GCM, сверяет токен, вызывает `AppActionRouter`.
+    /// - Dependencies:`RemoteCipher`, `AppActionRouter`.
+    func routeRemoteRequest(method: String, body: String) async -> String {
+        guard method == "POST", let key = remoteSessionKeys["default"] else {
+            return remoteError(401, "session key required")
+        }
+        guard let payload = try? RemoteCipher.open(
+            body.trimmingCharacters(in: .whitespacesAndNewlines), key: key),
+              let call = try? Self.jsonObject(payload),
+              let action = call["action"] as? String else {
+            return remoteError(400, "invalid sealed call")
+        }
+        let presented = call["token"] as? String ?? ""
         let expected = RemoteMyCoderSession.token(store: remoteTokenStore)
-        let presented = Self.header(RemoteMyCoderSession.tokenHeader, in: headers)
         guard RemoteMyCoderSession.isValidToken(presented, expected: expected) else {
             return remoteError(401, "invalid remote token")
         }
-        switch (method, path) {
-        case ("POST", "/api/remote/handshake"):
-            guard let request = try? Self.jsonObject(Data(body.utf8)),
-                  let clientToken = request["token"] as? String,
-                  RemoteMyCoderSession.isValidToken(clientToken, expected: expected),
-                  let keyText = request["key"] as? String,
-                  let key = Data(base64Encoded: keyText), key.count == 16 else {
-                return remoteError(400, "invalid handshake")
+        let params = call["params"] as? [String: Any] ?? [:]
+        let answer: [String: Any]
+        if let appState = await Self.mainRead({ __myCoderAppState }) {
+            do {
+                var result = try await AppActionRouter.shared.perform(
+                    action: action, params: params, appState: appState)
+                if result["ok"] as? Bool == nil { result["ok"] = true }
+                answer = result
+            } catch {
+                answer = ["ok": false, "error": error.localizedDescription]
             }
-            let sessionID = UUID().uuidString
-            remoteSessionKeys[sessionID] = key
-            return jsonResponse(["ok": true, "sessionId": sessionID, "remote": "myCoder"])
-
-        case ("POST", "/api/remote/call"):
-            let sessionID = Self.header(RemoteMyCoderSession.sessionHeader, in: headers)
-            guard let key = remoteSessionKeys[sessionID] else {
-                return remoteError(401, "unknown session")
-            }
-            guard let payload = try? RemoteCipher.open(body.trimmingCharacters(in: .whitespacesAndNewlines),
-                                                       key: key),
-                  let call = try? Self.jsonObject(payload),
-                  let action = call["action"] as? String else {
-                return remoteError(400, "invalid sealed call")
-            }
-            let params = call["params"] as? [String: Any] ?? [:]
-            let answer: [String: Any]
-            if let appState = await Self.mainRead({ __myCoderAppState }) {
-                do {
-                    var result = try await AppActionRouter.shared.perform(
-                        action: action, params: params, appState: appState)
-                    if result["ok"] as? Bool == nil { result["ok"] = true }
-                    answer = result
-                } catch {
-                    answer = ["ok": false, "error": error.localizedDescription]
-                }
-            } else {
-                // Ошибка тоже должна быть запечатана: клиент всегда открывает
-                // ответ тем же ключом сессии; иначе клиент не сможет отличить
-                // сбой приложения от подмены трафика.
-                answer = ["ok": false, "error": "app not ready"]
-            }
-            guard let sealed = try? JSONSerialization.data(withJSONObject: answer),
-                  let envelope = try? RemoteCipher.seal(sealed, key: key) else {
-                return remoteError(500, "sealing failed")
-            }
-            return Self.textResponse(envelope)
-
-        default:
-            return remoteError(404, "unknown remote route")
+        } else {
+            answer = ["ok": false, "error": "app not ready"]
         }
+        guard let sealed = try? JSONSerialization.data(withJSONObject: answer),
+              let envelope = try? RemoteCipher.seal(sealed, key: key) else {
+            return remoteError(500, "sealing failed")
+        }
+        return Self.textResponse(envelope)
     }
 
-    /// Читает значение заголовка без учёта регистра.
     static func header(_ name: String, in header: String) -> String {
         for line in header.components(separatedBy: "\r\n") {
             let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
