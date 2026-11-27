@@ -45,19 +45,23 @@ struct ModelPickerDropdown: View {
                         .foregroundColor(Color.mimo.brand)
                         .help(L.t(AppLocalizationKey.locInternalModelBadge))
                 }
-                Text(ComposerSelectorLabelLogic.truncate(displayName ?? L.t(AppLocalizationKey.locModelPlaceholder)))
+                Text(ComposerSelectorLabelLogic.truncateModel(displayName ?? L.t(AppLocalizationKey.locModelPlaceholder)))
                     .interfaceFont(size: 11)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Image(systemName: "chevron.down")
                     .interfaceFont(size: 8, weight: .semibold)
             }
-            .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
+            .frame(maxWidth: InputLayout.modelSelectorMaxWidth)
             .clipped()
             .foregroundColor(displayName == nil ? Color.mimo.textMuted : Color.mimo.textSecondary)
             .help(displayName ?? "")
         }
         .buttonStyle(HandCursorButtonStyle())
+        // Не давать HStack сжимать метку: иначе 40 символов режутся даже при
+        // правильном лимите длины. Остальные селекты уступают место через Spacer.
+        .fixedSize()
+        .layoutPriority(1)
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
             dropdownContent
         }

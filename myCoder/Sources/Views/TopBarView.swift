@@ -72,6 +72,13 @@ struct TopBarView: View {
                     .tracking(0.5)
             }
 
+            // Вкладки проектов живут В строке заголовка окна — рядом с
+            // «светофором» и надписью myCoder, как в OpenCode, а не отдельной
+            // полосой под заголовком. Узкие вкладки прокручиваются.
+            ProjectTabStripView()
+                .frame(maxWidth: 420)
+                .layoutPriority(0)
+
             // Task board for the selected project (spec-wizard projects keep
             // their tasks after setup, so this must stay reachable).
             if let workspace = appState.selectedWorkspace,

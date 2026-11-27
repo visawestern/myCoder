@@ -4,9 +4,30 @@ import Foundation
 
 @Suite("ComposerSelectorLabelLogic — метки селектов композера")
 struct ComposerSelectorLabelLogicTests {
-    @Test("лимит — 20 символов: полное имя до 20, усечение только длиннее")
-    func limit() {
+    @Test("провайдер: 20 символов, модель: 40")
+    func limits() {
         #expect(ComposerSelectorLabelLogic.maxLength == 20)
+        #expect(ComposerSelectorLabelLogic.modelMaxLength == 40)
+        #expect(ComposerSelectorLabelLogic.modelMaxLength > ComposerSelectorLabelLogic.maxLength)
+    }
+
+    @Test("модель до 40 символов показывается целиком")
+    func modelFullUpTo40() {
+        let name = "Qwen3.6-35B-A3B-Q4_K_M-GGUF"
+        #expect(name.count <= 40)
+        #expect(ComposerSelectorLabelLogic.truncateModel(name) == name)
+        let exact = String(repeating: "m", count: 40)
+        #expect(ComposerSelectorLabelLogic.truncateModel(exact) == exact)
+    }
+
+    @Test("модель длиннее 40 символов режется с сохранением концов")
+    func modelOver40() {
+        let name = "Qwen3.6-35B-A3B-GGUF-Q4_K_M-very-long-ident"
+        let out = ComposerSelectorLabelLogic.truncateModel(name)
+        #expect(out.count == 40)
+        #expect(out.contains("…"))
+        #expect(out.hasPrefix("Qwen3.6"))
+        #expect(out.hasSuffix("-long-ident"))
     }
 
     @Test("короткая метка не меняется")

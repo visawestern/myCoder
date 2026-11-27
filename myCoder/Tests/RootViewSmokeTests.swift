@@ -97,6 +97,21 @@ struct RootViewSmokeTests {
                                 sizes: [CGSize(width: 700, height: 60)])
     }
 
+    @Test("Вкладки проектов рендерятся в строке заголовка окна")
+    func titleBarProjectTabs() {
+        let state = ViewSmokeHarness.makeState("title-bar-tabs")
+        state.workspaces = [
+            Workspace(id: "a", name: "Alpha", path: "/tmp/a"),
+            Workspace(id: "b", name: "Beta", path: "/tmp/b")
+        ]
+        state.openProjectTabIDs = ["a", "b"]
+        state.recentProjectTabIDs = ["b", "a"]
+        // Та же строка, что и «светофор»/myCoder: отдельной полосы над чатом нет.
+        ViewSmokeHarness.render(TopBarView(), state: state,
+                                sizes: [CGSize(width: 1000, height: 60),
+                                        CGSize(width: 600, height: 60)])
+    }
+
     @Test("SidebarView: пустой и с терминалом")
     func sidebar() {
         let state = ViewSmokeHarness.makeState("sidebar")

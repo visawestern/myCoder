@@ -6,9 +6,9 @@ import Foundation
 @Suite("InputLayout constants")
 struct InputLayoutConstantsTests {
 
-    @Test("Card max width is 520")
+    @Test("Card max width fits full 40-character model label")
     func cardMaxWidth() {
-        #expect(InputLayout.cardMaxWidth == 520)
+        #expect(InputLayout.cardMaxWidth >= 680)
     }
 
     @Test("Card content padding is 14")

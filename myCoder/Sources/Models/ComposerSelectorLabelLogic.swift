@@ -1,24 +1,41 @@
 import Foundation
 
-/// Короткая метка для селектов в тулбаре композера.
+/// Метки селектов в тулбаре композера.
 ///
-/// Живой прогон 2026-11-21 показал: длинные gguf-id и multi-role routing
-/// растягивают селекты так, что модель и часть контролов совсем не видны.
-/// Метка режется до 25 символов (эллипсис посередине сохраняет начало и конец
-/// идентификатора), а ширина самого селекта ограничивается отдельно — так
-/// все селекты остаются видимыми в одной строке тулбара.
+/// Провайдер показывается целиком до 20 символов, модель — до 40.
+/// Более длинные имена режутся посередине: начало и конец gguf-id
+/// остаются читаемыми, а селекты не растягивают одну строку тулбара.
 enum ComposerSelectorLabelLogic {
-    /// Максимум символов в видимой метке селекта. Имя модели/провайдера
-    /// показывается целиком до 20 символов; длиннее — усекается.
+    /// Лимит для провайдера/варианта/маршрутизации.
     static let maxLength = 20
+    /// Лимит для модели: пользователь просил видеть полное имя до 40 символов.
+    static let modelMaxLength = 40
 
-    /// Обрезает метку до `maxLength` символов, сохраняя концы.
-    /// Короткие строки (и пустая) возвращаются как есть.
+    /// - Input: имя провайдера/варианта/режима.
+    /// - Output: метка не длиннее 20 символов.
+    /// - What: короткие строки возвращает как есть.
+    /// - Dependencies: нет.
     static func truncate(_ raw: String) -> String {
+        truncate(raw, limit: maxLength)
+    }
+
+    /// - Input: имя модели.
+    /// - Output: метка не длиннее 40 символов.
+    /// - What: короткие строки возвращает как есть.
+    /// - Dependencies: нет.
+    static func truncateModel(_ raw: String) -> String {
+        truncate(raw, limit: modelMaxLength)
+    }
+
+    /// - Input: строка и предел в символах (grapheme clusters).
+    /// - Output: усечённая строка с эллипсисом посередине ровно `limit` символов.
+    /// - What: общая часть для провайдера и модели.
+    /// - Dependencies: нет.
+    private static func truncate(_ raw: String, limit: Int) -> String {
         let chars = Array(raw)
-        guard chars.count > maxLength else { return raw }
-        let half = (maxLength - 1) / 2  // 12 при maxLength == 25
-        let tail = maxLength - 1 - half // 12
-        return String(chars.prefix(half)) + "…" + String(chars.suffix(tail))
+        guard chars.count > limit else { return raw }
+        let head = (limit - 1) / 2
+        let tail = limit - 1 - head
+        return String(chars.prefix(head)) + "…" + String(chars.suffix(tail))
     }
 }

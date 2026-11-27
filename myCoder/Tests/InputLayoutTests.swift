@@ -12,9 +12,15 @@ struct InputLayoutTests {
         #expect(InputLayout.textLineLimit <= 5)
     }
     
-    @Test("Centered card max width matches ZCode reference")
+    @Test("Centered card is wide enough for 20-char provider and 40-char model")
     func cardMaxWidth() {
-        #expect(InputLayout.cardMaxWidth == 520)
+        #expect(InputLayout.cardMaxWidth >= 680)
+    }
+
+    @Test("Model selector shows 40 characters without clipping")
+    func modelSelectorWidth() {
+        #expect(InputLayout.modelSelectorMaxWidth >= 280)
+        #expect(InputLayout.modelSelectorMaxWidth <= InputLayout.cardMaxWidth / 2)
     }
 
     @Test("Composer selectors have a bounded width so long model names truncate")

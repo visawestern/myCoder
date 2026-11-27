@@ -56,10 +56,6 @@ struct ContentView: View {
                     .frame(width: 300)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            ProjectTabStripView()
-                .environmentObject(appState)
-        }
         .background(Color.mimo.background)
         .environment(\.interfaceFontScale, appState.settings.zoom.fontScale)
         // Code blocks in chat/reasoning/spec follow Settings → Code Preview.
