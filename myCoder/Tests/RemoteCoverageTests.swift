@@ -4,7 +4,7 @@ import AppKit
 @testable import myCoder
 
 /// Остальные ветви удалённой подсистемы: ошибки конверта, HTTP-помощники,
-/// inline-скриншот и проверки сервера — без сети и Keychain.
+/// inline-скриншот и проверки сервера — без сети и системное хранилище ключей.
 @Suite("Remote subsystem — full branch coverage")
 struct RemoteCoverageTests {
 

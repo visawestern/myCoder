@@ -751,7 +751,7 @@ BrowserProcess 93.08% R / 98.21% L, OpenCodeServeClient 95.97% R / 98.21% L.
   loadSessionsFromDatabase (standalone-ключ / неизвестный id → fallback /
   мердж с сохранением standalone + tasks / устаревшая селекция → guard),
   createSessionInDatabase (резолв / отказ), archiveSessionInDatabase, ключи
-  провайдеров через Keychain (save/get/delete + getSecureAPIKey keychain-ветка
+  провайдеров через системное хранилище ключей (save/get/delete + getSecureAPIKey хранилище ключей-ветка
   и plain-фолбэк, cleanup по паттерну SendRoutingTests), searchMessagesInDatabase
   (FTS-хит: db.searchMessages отдаёт id СООБЩЕНИЙ), loadUsageDataPoints,
   initializeDatabase полный цикл, StorageStats-форматтеры).
@@ -794,11 +794,11 @@ BrowserProcess 93.08% R / 98.21% L, OpenCodeServeClient 95.97% R / 98.21% L.
 
 ---
 
-## Обновление 2026-11-21 (утро): KeychainManager / MimoServeModels / regex-фикс
+## Обновление 2026-11-21 (утро): системное хранилище ключейManager / MimoServeModels / regex-фикс
 
-- `KeychainManager.swift`: 50% → **94.12% R / 97.26% L / 100% F**
-  (suite `KeychainManagerTests`, 7 тестов: save/get/delete/hasAPIKey roundtrip
-  + notFound (do/catch — KeychainError не Equatable), migrateAPIKeysFromPlainStorage,
+- `системное хранилище ключейManager.swift`: 50% → **94.12% R / 97.26% L / 100% F**
+  (suite `системное хранилище ключейManagerTests`, 7 тестов: save/get/delete/hasAPIKey roundtrip
+  + notFound (do/catch — системное хранилище ключейError не Equatable), migrateAPIKeysFromPlainStorage,
   getAllProviderIDs (только api_key_*), deprecated secret_*/encrypted_*
   roundtrip'ы, описания ошибок). UserDefaults.standard — все ключи с
   UUID-тегом и cleanup в defer.
@@ -816,7 +816,7 @@ BrowserProcess 93.08% R / 98.21% L, OpenCodeServeClient 95.97% R / 98.21% L.
   `ToolPartInput/Question/Option` НИКЕМ не вызываются — мёртвый код
   (~25 строк), кандидат на удаление (отдельная задача, не трогаем молча).
 - ИНФРА-ФИКС: regex чанков (S/C/P/MQ/WF/AIB/TEU/RGNH/LDOV) не покрывал буквы
-  K и Z — `KeychainManagerTests` и `ZCodeFeatureTests` НИКОГДА не запускались
+  K и Z — `системное хранилище ключейManagerTests` и `ZCodeFeatureTests` НИКОГДА не запускались
   в чанковых прогонах. Добавлены K|Z в bucket-чанк 8 (74 → 80 suites, 549
   тестов).
 - Метрика (полный мерж, все чанки зелёные): regions **82.90%** (20172/24332),
