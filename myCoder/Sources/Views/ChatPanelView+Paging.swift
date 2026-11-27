@@ -106,6 +106,8 @@ extension ChatPanelView {
     /// the chat appears to jump to unrelated history.
     func loadOlderMessages(proxy: ScrollViewProxy) {
         guard let sessionID = messageStore.currentSessionID else { return }
+        // Стартовый экран без чата не должен подгружать историю.
+        guard !messageStore.messages.isEmpty else { return }
         guard !messageStore.isLoadingOlder else { return }  // Prevent cascade
         let before = ChatScrollBridge.shared.currentSnapshot()
         let anchorMessageID = ChatPaginationLogic.visibleAnchor(

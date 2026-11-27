@@ -214,7 +214,10 @@ struct ChatPanelView: View {
                                             .foregroundColor(Color.mimo.textMuted)
                                         Spacer()
                                     }.padding(.vertical, 8)
-                                } else if messageStore.hasMoreMessages {
+                                } else if ChatOlderMessagesVisibilityLogic.shouldShow(
+                                    hasMoreMessages: messageStore.hasMoreMessages,
+                                    messageCount: messageStore.messages.count,
+                                    hasSession: appState.selectedSession != nil) {
                                     Button(L.t(AppLocalizationKey.locLoadingOlderMessages)) {
                                         loadOlderMessages(proxy: proxy)
                                     }
