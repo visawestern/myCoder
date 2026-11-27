@@ -5,8 +5,18 @@ import SwiftUI
 enum ChatPanelLayoutLogic {
     static let emptyStateStackSpacing: CGFloat = 24
 
-    static func shouldUseCenteredInput(messageCount: Int) -> Bool {
-        messageCount == 0
+    /// - Input: число сообщений, флаг раскрытого браузер-PiP, есть ли конфигурация панели.
+    /// - Output: true — показывать пустое состояние с логотипом и центрированным вводом.
+    /// - What: пустой чат показывает логотип даже при залипшем флаге раскрытия PiP,
+    ///   если самой web-панели нет (иначе экран остаётся пустым без причины).
+    /// - Dependencies: нет.
+    static func shouldUseCenteredInput(
+        messageCount: Int,
+        browserPanelExpanded: Bool = false,
+        hasBrowserPanelConfig: Bool = false
+    ) -> Bool {
+        guard messageCount == 0 else { return false }
+        return !browserPanelExpanded || !hasBrowserPanelConfig
     }
 }
 

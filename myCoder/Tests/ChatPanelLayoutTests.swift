@@ -13,6 +13,20 @@ struct ChatPanelLayoutTests {
         #expect(ChatPanelLayoutLogic.shouldUseCenteredInput(messageCount: 3) == false)
     }
 
+    @Test("Stale expanded-browser flag must not hide the empty state")
+    func staleBrowserExpansionDoesNotHideEmptyState() {
+        // Пустой чат без web-панели должен показывать логотип и приветствие,
+        // даже если в UserDefaults залип флаг раскрытия PiP.
+        #expect(ChatPanelLayoutLogic.shouldUseCenteredInput(
+            messageCount: 0, browserPanelExpanded: false, hasBrowserPanelConfig: false))
+        #expect(ChatPanelLayoutLogic.shouldUseCenteredInput(
+            messageCount: 0, browserPanelExpanded: true, hasBrowserPanelConfig: false))
+        #expect(ChatPanelLayoutLogic.shouldUseCenteredInput(
+            messageCount: 0, browserPanelExpanded: true, hasBrowserPanelConfig: true) == false)
+        #expect(ChatPanelLayoutLogic.shouldUseCenteredInput(
+            messageCount: 3, browserPanelExpanded: false, hasBrowserPanelConfig: true) == false)
+    }
+
     @Test("Empty state stacks logo, title, and input spacing")
     func emptyStateSpacing() {
         #expect(ChatPanelLayoutLogic.emptyStateStackSpacing == 24)

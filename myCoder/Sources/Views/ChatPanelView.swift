@@ -151,8 +151,10 @@ struct ChatPanelView: View {
     /// Раскрытый браузер — отдельная вкладка на весь чат. Вынесено в helper,
     /// чтобы не перегружать type checker телом `ChatPanelView`.
     private var showCenteredInput: Bool {
-        !webBrowserPanelExpanded &&
-        ChatPanelLayoutLogic.shouldUseCenteredInput(messageCount: messageStore.messages.count)
+        ChatPanelLayoutLogic.shouldUseCenteredInput(
+            messageCount: messageStore.messages.count,
+            browserPanelExpanded: webBrowserPanelExpanded,
+            hasBrowserPanelConfig: appState.webBrowserPanelConfig != nil)
     }
 
     @ViewBuilder
