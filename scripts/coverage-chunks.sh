@@ -27,6 +27,10 @@ for path in glob.glob(root + '/myCoder/Tests/**/*.swift', recursive=True):
     # swift-testing --filter matches the SUITE TYPE name, not the display name.
     for match in re.finditer(r'(?m)^@Suite[^\n]*\n(?:@[^\n]*\n)*struct (\w+)', text):
         names.append(match.group(1))
+    # XCTest classes are filtered by their class name too. Skipping them
+    # silently undercounts real tests (15 files / 63 tests in this repo).
+    for match in re.finditer(r'(?m)^(?:final\s+)?class (\w+)\s*:\s*XCTestCase\b', text):
+        names.append(match.group(1))
 for name in sorted(set(names)):
     print(name)
 PY
