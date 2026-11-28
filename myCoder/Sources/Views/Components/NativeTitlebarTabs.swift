@@ -228,10 +228,23 @@ struct TitlebarTabsToolbar: ViewModifier {
             .onAppear {
                 if let session = appState.selectedSession { appState.registerChatTab(for: session) }
             }
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    NativeTitlebarTabsContent(windowWidth: windowWidth)
-                }
+            .toolbar { tabsToolbarItem }
+    }
+
+    /// - Output: элемент тулбара с полосой вкладок.
+    /// - What: на macOS 26 система оборачивает элементы тулбара в общую
+    ///   «стеклянную» капсулу — у вкладок свой фон, капсулу отключаем.
+    /// - Dependencies: `NativeTitlebarTabsContent`, `windowWidth`.
+    @ToolbarContentBuilder private var tabsToolbarItem: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            ToolbarItem(placement: .navigation) {
+                NativeTitlebarTabsContent(windowWidth: windowWidth)
             }
+            .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .navigation) {
+                NativeTitlebarTabsContent(windowWidth: windowWidth)
+            }
+        }
     }
 }
