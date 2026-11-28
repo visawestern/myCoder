@@ -229,6 +229,11 @@ struct TitlebarTabsToolbar: ViewModifier {
                 if let session = appState.selectedSession { appState.registerChatTab(for: session) }
             }
             .toolbar { tabsToolbarItem }
+            // Строка заголовка в цвет темы (продолжение сайдбара): без этого
+            // она берёт системный материал и остаётся тёмной в светлой теме.
+            .toolbarBackground(Color.mimo.backgroundAlt, for: .windowToolbar)
+            .toolbarBackground(.visible, for: .windowToolbar)
+            .toolbarColorScheme(appState.appTheme.preferredColorScheme, for: .windowToolbar)
     }
 
     /// - Output: элемент тулбара с полосой вкладок.
