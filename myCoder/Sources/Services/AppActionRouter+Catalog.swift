@@ -228,7 +228,8 @@ extension AppActionRouter {
             param("id", "string", false, "Project id"),
             param("parentSessionID", "string", false, "Chat whose settings to inherit")
         ]),
-        action("tabs.state", "Open/recent project tabs and the selected project", [])
+        action("tabs.state", "Open/recent project tabs and the selected project", []),
+        action("ui.titlebar", "Inspect the window title bar: hidden title, toolbar, open chat tabs", [])
     ]
 
     nonisolated private static func action(_ name: String, _ description: String, _ params: [[String: Any]]) -> [String: Any] {

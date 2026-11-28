@@ -57,6 +57,9 @@ struct ContentView: View {
             }
         }
         .background(Color.mimo.background)
+        // Вкладки проектов — во всю строку заголовка окна сразу за «светофором»
+        // (toolbar `unifiedCompact` без системной надписи, см. MyCoderApp).
+        .modifier(TitlebarTabsToolbar())
         .environment(\.interfaceFontScale, appState.settings.zoom.fontScale)
         // Code blocks in chat/reasoning/spec follow Settings → Code Preview.
         .environment(\.codeDisplaySettings, CodeDisplaySettings(settings: appState.settings))

@@ -64,21 +64,12 @@ struct TopBarView: View {
                 .padding(.vertical, 4)
                 .background(Color.mimo.surfaceHover)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
-            } else {
-                // Fallback "myCoder" text when no project is open
-                Text(L.t(AppLocalizationKey.locMycoder))
-                    .interfaceFont(size: 13, weight: .semibold)
-                    .foregroundColor(Color.mimo.textPrimary)
-                    .tracking(0.5)
             }
+            // Подпись «myCoder» без открытого проекта больше не рисуется здесь:
+            // она всегда видна в нативном заголовке окна (NativeTitlebarTabs).
 
-            // Вкладки проектов живут В строке заголовка окна — рядом с
-            // «светофором» и надписью myCoder, как в OpenCode, а не отдельной
-            // полосой под заголовком. Узкие вкладки прокручиваются.
-            ProjectTabStripView()
-                .frame(maxWidth: 420)
-                .layoutPriority(0)
-
+            // Вкладки проектов живут в строке заголовка окна (см.
+            // TitlebarTabsToolbar) — сразу за «светофором».
             // Task board for the selected project (spec-wizard projects keep
             // their tasks after setup, so this must stay reachable).
             if let workspace = appState.selectedWorkspace,

@@ -39,6 +39,9 @@ struct MyCoderApp: App {
                 .background(Color.mimo.background)
         }
         .defaultSize(width: 1200, height: 750)
+        // Компактная строка заголовка без системной надписи: в ней живут
+        // вкладки проектов сразу за «светофором» (TitlebarTabsToolbar).
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .commands {
             CommandGroup(replacing: .pasteboard) {
                 Button(L.t(AppLocalizationKey.locCut)) {

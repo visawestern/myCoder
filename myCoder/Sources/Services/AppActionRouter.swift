@@ -439,6 +439,8 @@ final class AppActionRouter {
             return try newChatFromTab(params: params, appState: appState)
         case "tabs.state":
             return projectTabsState(appState: appState)
+        case "ui.titlebar":
+            return titlebarState(appState: appState)
 
         case "goal.state":
             return goalState(appState: appState, params: params)

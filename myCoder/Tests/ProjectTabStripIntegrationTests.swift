@@ -17,9 +17,19 @@ struct ProjectTabStripIntegrationTests {
 
     @Test func catalogContainsTabActions() {
         let names = AppActionRouter.catalog.compactMap { $0["name"] as? String }
-        for name in ["tabs.open", "tabs.select", "tabs.close", "tabs.newChat", "tabs.state"] {
+        for name in ["tabs.open", "tabs.select", "tabs.close", "tabs.newChat", "tabs.state", "ui.titlebar"] {
             #expect(names.contains(name), "missing \(name)")
         }
+    }
+
+    @Test func titlebarStateReportsChatTabs() async throws {
+        let snapshot = try await AppActionRouter.shared.perform(
+            action: "ui.titlebar", params: [:], appState: state())
+        // Вкладки чатов живут в toolbar строки заголовка (TitlebarTabsToolbar).
+        #expect(snapshot["titleHidden"] as? Bool != nil)
+        #expect(snapshot["hasToolbar"] as? Bool != nil)
+        #expect(snapshot["chatTabs"] as? [[String: Any]] != nil)
+        #expect(snapshot["windowTitle"] as? String != nil)
     }
 
     @Test func openSelectCloseAndSnapshot() async throws {
