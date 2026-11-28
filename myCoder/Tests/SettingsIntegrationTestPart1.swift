@@ -100,7 +100,9 @@ struct GeneralSettingsTests {
 
     @Test("AppTheme has dark and light cases with correct color schemes")
     func appThemeValues() {
-        #expect(AppTheme.allCases.count == 2)
+        // Темы: две исходные (их rawValue хранятся в настройках) + новые палитры.
+        #expect(AppTheme.allCases.contains(.dark) && AppTheme.allCases.contains(.lightGlass))
+        #expect(AppTheme.allCases.count == 6)
         #expect(AppTheme.dark.rawValue == "Dark")
         #expect(AppTheme.lightGlass.rawValue == "Sci-Fi Light")
         #expect(AppTheme.dark.preferredColorScheme == .dark)

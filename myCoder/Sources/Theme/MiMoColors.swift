@@ -1,67 +1,167 @@
 import SwiftUI
 
+/// Темы оформления. `rawValue` хранится в UserDefaults (`com.mycoder.theme`),
+/// поэтому значения существующих тем («Dark», «Sci-Fi Light») не меняются.
 enum AppTheme: String, CaseIterable {
     case dark = "Dark"
     case lightGlass = "Sci-Fi Light"
+    case midnight = "Midnight"
+    case graphite = "Graphite"
+    case circuit = "Circuit"
+    case paper = "Paper"
 
-    var preferredColorScheme: ColorScheme {
-        switch self {
-        case .dark: return .dark
-        case .lightGlass: return .light
-        }
-    }
+    var isLight: Bool { ThemePalette.palette(for: self).isLight }
+
+    var preferredColorScheme: ColorScheme { isLight ? .light : .dark }
 }
 
-/// Design tokens for Sci-Fi Dark and Sci-Fi Light themes.
-/// Contract: `surface` and `background` must differ on light theme; text tokens must meet contrast tests in `LightThemeContrastTests`.
+/// RGB-компоненты (0…1) одного цвета палитры.
+typealias ThemeRGB = (Double, Double, Double)
+
+/// Полный набор токенов одной темы. Значения хранятся как RGB, чтобы те же
+/// числа проверялись тестами контраста (`ThemeColorLuminance`).
+struct ThemePalette {
+    let isLight: Bool
+    let background: ThemeRGB
+    let backgroundAlt: ThemeRGB
+    let surface: ThemeRGB
+    let surfaceHover: ThemeRGB
+    let controlBackground: ThemeRGB
+    let subtleFill: ThemeRGB
+    let border: ThemeRGB
+    let borderHover: ThemeRGB
+    let separator: ThemeRGB
+    let textPrimary: ThemeRGB
+    let textSecondary: ThemeRGB
+    let textMuted: ThemeRGB
+    let input: ThemeRGB
+    let inputBorder: ThemeRGB
+    let codeBg: ThemeRGB
+    let codeHeaderBg: ThemeRGB
+    /// Акцент темы: выделения, фокус ввода, активные элементы.
+    let brand: ThemeRGB
+    let brandDim: ThemeRGB
+
+    static func palette(for theme: AppTheme) -> ThemePalette {
+        switch theme {
+        case .dark: return dark
+        case .lightGlass: return lightGlass
+        case .midnight: return midnight
+        case .graphite: return graphite
+        case .circuit: return circuit
+        case .paper: return paper
+        }
+    }
+
+    static let dark = ThemePalette(
+        isLight: false,
+        background: (0.051, 0.067, 0.09), backgroundAlt: (0.086, 0.106, 0.133),
+        surface: (0.129, 0.153, 0.176), surfaceHover: (0.188, 0.212, 0.239),
+        controlBackground: (0.106, 0.125, 0.149), subtleFill: (0.106, 0.125, 0.149),
+        border: (0.188, 0.212, 0.239), borderHover: (0.282, 0.306, 0.345), separator: (0.22, 0.25, 0.30),
+        textPrimary: (0.902, 0.933, 0.953), textSecondary: (0.545, 0.58, 0.62), textMuted: (0.431, 0.463, 0.506),
+        input: (0.051, 0.067, 0.09), inputBorder: (0.188, 0.212, 0.239),
+        codeBg: (0.051, 0.067, 0.09), codeHeaderBg: (0.07, 0.085, 0.11),
+        brand: (0.486, 0.227, 0.929), brandDim: (0.427, 0.157, 0.851))
+
+    static let lightGlass = ThemePalette(
+        isLight: true,
+        background: (0.96, 0.98, 1.0), backgroundAlt: (0.92, 0.95, 0.99),
+        surface: (0.99, 0.995, 1.0), surfaceHover: (0.94, 0.96, 0.99),
+        controlBackground: (0.97, 0.98, 1.0), subtleFill: (0.90, 0.93, 0.97),
+        border: (0.62, 0.74, 0.88), borderHover: (0.52, 0.66, 0.84), separator: (0.68, 0.78, 0.90),
+        textPrimary: (0.06, 0.10, 0.18), textSecondary: (0.18, 0.28, 0.42), textMuted: (0.28, 0.38, 0.52),
+        input: (0.955, 0.975, 0.995), inputBorder: (0.58, 0.70, 0.86),
+        codeBg: (0.88, 0.91, 0.96), codeHeaderBg: (0.82, 0.86, 0.92),
+        brand: (0.486, 0.227, 0.929), brandDim: (0.427, 0.157, 0.851))
+
+    /// Глубокий индиго с фиолетовым акцентом.
+    static let midnight = ThemePalette(
+        isLight: false,
+        background: (0.043, 0.047, 0.106), backgroundAlt: (0.067, 0.071, 0.15),
+        surface: (0.11, 0.114, 0.22), surfaceHover: (0.16, 0.165, 0.29),
+        controlBackground: (0.08, 0.086, 0.17), subtleFill: (0.08, 0.086, 0.17),
+        border: (0.20, 0.21, 0.34), borderHover: (0.29, 0.30, 0.46), separator: (0.22, 0.23, 0.37),
+        textPrimary: (0.92, 0.93, 0.98), textSecondary: (0.64, 0.66, 0.82), textMuted: (0.52, 0.54, 0.70),
+        input: (0.043, 0.047, 0.106), inputBorder: (0.20, 0.21, 0.34),
+        codeBg: (0.06, 0.065, 0.13), codeHeaderBg: (0.08, 0.085, 0.17),
+        brand: (0.55, 0.45, 1.0), brandDim: (0.47, 0.38, 0.92))
+
+    /// Нейтральный графит с янтарным акцентом.
+    static let graphite = ThemePalette(
+        isLight: false,
+        background: (0.075, 0.075, 0.08), backgroundAlt: (0.10, 0.10, 0.105),
+        surface: (0.145, 0.145, 0.15), surfaceHover: (0.20, 0.20, 0.205),
+        controlBackground: (0.11, 0.11, 0.115), subtleFill: (0.11, 0.11, 0.115),
+        border: (0.22, 0.22, 0.23), borderHover: (0.32, 0.32, 0.33), separator: (0.25, 0.25, 0.26),
+        textPrimary: (0.93, 0.93, 0.93), textSecondary: (0.64, 0.64, 0.66), textMuted: (0.52, 0.52, 0.54),
+        input: (0.075, 0.075, 0.08), inputBorder: (0.22, 0.22, 0.23),
+        codeBg: (0.06, 0.06, 0.065), codeHeaderBg: (0.09, 0.09, 0.095),
+        brand: (0.96, 0.62, 0.26), brandDim: (0.88, 0.54, 0.18))
+
+    /// Тёмный изумруд печатной платы — в стиле логотипа, бирюзовый акцент.
+    static let circuit = ThemePalette(
+        isLight: false,
+        background: (0.016, 0.078, 0.059), backgroundAlt: (0.025, 0.10, 0.08),
+        surface: (0.05, 0.14, 0.115), surfaceHover: (0.08, 0.19, 0.16),
+        controlBackground: (0.035, 0.11, 0.09), subtleFill: (0.035, 0.11, 0.09),
+        border: (0.10, 0.24, 0.20), borderHover: (0.15, 0.34, 0.29), separator: (0.12, 0.27, 0.23),
+        textPrimary: (0.90, 0.98, 0.96), textSecondary: (0.60, 0.78, 0.74), textMuted: (0.47, 0.64, 0.60),
+        input: (0.016, 0.078, 0.059), inputBorder: (0.10, 0.24, 0.20),
+        codeBg: (0.02, 0.07, 0.055), codeHeaderBg: (0.03, 0.09, 0.075),
+        brand: (0.431, 0.906, 0.949), brandDim: (0.204, 0.827, 0.60))
+
+    /// Тёплая светлая «бумага» с терракотовым акцентом.
+    static let paper = ThemePalette(
+        isLight: true,
+        background: (0.98, 0.97, 0.94), backgroundAlt: (0.95, 0.93, 0.89),
+        surface: (1.0, 0.995, 0.98), surfaceHover: (0.94, 0.92, 0.88),
+        controlBackground: (0.97, 0.955, 0.925), subtleFill: (0.92, 0.90, 0.86),
+        border: (0.80, 0.76, 0.68), borderHover: (0.70, 0.65, 0.56), separator: (0.84, 0.80, 0.73),
+        textPrimary: (0.13, 0.11, 0.09), textSecondary: (0.33, 0.29, 0.24), textMuted: (0.42, 0.38, 0.32),
+        input: (0.995, 0.99, 0.975), inputBorder: (0.78, 0.73, 0.64),
+        codeBg: (0.93, 0.91, 0.86), codeHeaderBg: (0.89, 0.86, 0.80),
+        brand: (0.80, 0.33, 0.16), brandDim: (0.70, 0.27, 0.12))
+}
+
+private extension Color {
+    init(_ rgb: ThemeRGB) { self.init(red: rgb.0, green: rgb.1, blue: rgb.2) }
+}
+
+/// Design tokens. Значения берутся из палитры текущей темы (`ThemePalette`).
+/// Contract: text tokens must meet contrast tests in `LightThemeContrastTests`
+/// and `ThemePaletteTests` for EVERY theme.
 extension Color {
     struct mimo {
         private static var currentTheme: AppTheme = {
             let raw = UserDefaults.standard.string(forKey: "com.mycoder.theme") ?? ""
             return AppTheme(rawValue: raw) ?? .dark
         }()
-        
+
         static func setTheme(_ theme: AppTheme) {
             currentTheme = theme
             UserDefaults.standard.set(theme.rawValue, forKey: "com.mycoder.theme")
         }
-        
-        static var isLightTheme: Bool { currentTheme == .lightGlass }
-        private static var isLight: Bool { isLightTheme }
-        static var background: Color {
-            isLight ? Color(red: 0.96, green: 0.98, blue: 1.0) : Color(red: 0.051, green: 0.067, blue: 0.09)
-        }
-        static var backgroundAlt: Color {
-            isLight ? Color(red: 0.92, green: 0.95, blue: 0.99) : Color(red: 0.086, green: 0.106, blue: 0.133)
-        }
-        static var surface: Color {
-            isLight ? Color(red: 0.99, green: 0.995, blue: 1.0) : Color(red: 0.129, green: 0.153, blue: 0.176)
-        }
-        static var surfaceHover: Color {
-            isLight ? Color(red: 0.94, green: 0.96, blue: 0.99) : Color(red: 0.188, green: 0.212, blue: 0.239)
-        }
-        static var controlBackground: Color {
-            isLight ? Color(red: 0.97, green: 0.98, blue: 1.0) : Color(red: 0.106, green: 0.125, blue: 0.149)
-        }
-        static var subtleFill: Color {
-            isLight ? Color(red: 0.90, green: 0.93, blue: 0.97) : Color(red: 0.106, green: 0.125, blue: 0.149)
-        }
-        
+
+        private static var p: ThemePalette { ThemePalette.palette(for: currentTheme) }
+        static var isLightTheme: Bool { p.isLight }
+
+        static var background: Color { Color(p.background) }
+        static var backgroundAlt: Color { Color(p.backgroundAlt) }
+        static var surface: Color { Color(p.surface) }
+        static var surfaceHover: Color { Color(p.surfaceHover) }
+        static var controlBackground: Color { Color(p.controlBackground) }
+        static var subtleFill: Color { Color(p.subtleFill) }
+
         // Border
-        static var border: Color {
-            isLight ? Color(red: 0.62, green: 0.74, blue: 0.88) : Color(red: 0.188, green: 0.212, blue: 0.239)
-        }
-        static var borderHover: Color {
-            isLight ? Color(red: 0.52, green: 0.66, blue: 0.84) : Color(red: 0.282, green: 0.306, blue: 0.345)
-        }
-        static var separator: Color {
-            isLight ? Color(red: 0.68, green: 0.78, blue: 0.90) : Color(red: 0.22, green: 0.25, blue: 0.30)
-        }
-        
-        // Brand
-        static let brand = Color(red: 0.486, green: 0.227, blue: 0.929)
-        static let brandDim = Color(red: 0.427, green: 0.157, blue: 0.851)
-        
+        static var border: Color { Color(p.border) }
+        static var borderHover: Color { Color(p.borderHover) }
+        static var separator: Color { Color(p.separator) }
+
+        // Brand — акцент текущей темы.
+        static var brand: Color { Color(p.brand) }
+        static var brandDim: Color { Color(p.brandDim) }
+
         // Accent - vibrant sci-fi colors
         static let cyan = Color(red: 0.0, green: 0.72, blue: 0.88)
         static let violet = Color(red: 0.45, green: 0.38, blue: 0.95)
@@ -72,18 +172,12 @@ extension Color {
 
         // Clickable inline links.
         static let link = Color(red: 0.20, green: 0.55, blue: 0.95)
-        
-        // Text - high contrast for light theme
-        static var textPrimary: Color {
-            isLight ? Color(red: 0.06, green: 0.10, blue: 0.18) : Color(red: 0.902, green: 0.933, blue: 0.953)
-        }
-        static var textSecondary: Color {
-            isLight ? Color(red: 0.18, green: 0.28, blue: 0.42) : Color(red: 0.545, green: 0.58, blue: 0.62)
-        }
-        static var textMuted: Color {
-            isLight ? Color(red: 0.28, green: 0.38, blue: 0.52) : Color(red: 0.431, green: 0.463, blue: 0.506)
-        }
-        
+
+        // Text
+        static var textPrimary: Color { Color(p.textPrimary) }
+        static var textSecondary: Color { Color(p.textSecondary) }
+        static var textMuted: Color { Color(p.textMuted) }
+
         // Status
         static let success = Color(red: 0.20, green: 0.82, blue: 0.72)
         static let warning = Color(red: 0.95, green: 0.55, blue: 0.25)
@@ -91,26 +185,18 @@ extension Color {
         /// Red used by the destructive-command approval card. Distinct from
         /// `error` (pink) so the card reads as a hard stop, not a status.
         static let danger = Color(red: 0.86, green: 0.12, blue: 0.12)
-        
+
         // Input
-        static var input: Color {
-            isLight ? Color(red: 0.955, green: 0.975, blue: 0.995) : Color(red: 0.051, green: 0.067, blue: 0.09)
-        }
-        static var inputBorder: Color {
-            isLight ? Color(red: 0.58, green: 0.70, blue: 0.86) : Color(red: 0.188, green: 0.212, blue: 0.239)
-        }
-        static let inputBorderFocused = Color(red: 0.486, green: 0.227, blue: 0.929)
-        
+        static var input: Color { Color(p.input) }
+        static var inputBorder: Color { Color(p.inputBorder) }
+        static var inputBorderFocused: Color { Color(p.brand) }
+
         // Code
-        static var codeBg: Color {
-            isLight ? Color(red: 0.88, green: 0.91, blue: 0.96) : Color(red: 0.051, green: 0.067, blue: 0.09)
-        }
-        static var codeHeaderBg: Color {
-            isLight ? Color(red: 0.82, green: 0.86, blue: 0.92) : Color(red: 0.07, green: 0.085, blue: 0.11)
-        }
+        static var codeBg: Color { Color(p.codeBg) }
+        static var codeHeaderBg: Color { Color(p.codeHeaderBg) }
 
         static var shadow: Color {
-            isLight ? Color.black.opacity(0.12) : Color.black.opacity(0.2)
+            p.isLight ? Color.black.opacity(0.12) : Color.black.opacity(0.2)
         }
     }
 }
@@ -140,21 +226,15 @@ enum ThemeColorLuminance {
     }
 
     private static func rgbComponents(for token: Token, theme: AppTheme) -> (Double, Double, Double) {
-        switch (theme, token) {
-        case (.lightGlass, .input): return (0.955, 0.975, 0.995)
-        case (.lightGlass, .background): return (0.96, 0.98, 1.0)
-        case (.lightGlass, .surface): return (0.99, 0.995, 1.0)
-        case (.lightGlass, .border): return (0.62, 0.74, 0.88)
-        case (.lightGlass, .textPrimary): return (0.06, 0.10, 0.18)
-        case (.lightGlass, .textMuted): return (0.28, 0.38, 0.52)
-        case (.lightGlass, .codeBg): return (0.88, 0.91, 0.96)
-        case (.dark, .input): return (0.051, 0.067, 0.09)
-        case (.dark, .background): return (0.051, 0.067, 0.09)
-        case (.dark, .surface): return (0.129, 0.153, 0.176)
-        case (.dark, .border): return (0.188, 0.212, 0.239)
-        case (.dark, .textPrimary): return (0.902, 0.933, 0.953)
-        case (.dark, .textMuted): return (0.431, 0.463, 0.506)
-        case (.dark, .codeBg): return (0.051, 0.067, 0.09)
+        let p = ThemePalette.palette(for: theme)
+        switch token {
+        case .input: return p.input
+        case .background: return p.background
+        case .surface: return p.surface
+        case .border: return p.border
+        case .textPrimary: return p.textPrimary
+        case .textMuted: return p.textMuted
+        case .codeBg: return p.codeBg
         }
     }
 
