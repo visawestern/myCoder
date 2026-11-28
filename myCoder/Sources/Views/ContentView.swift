@@ -3,6 +3,8 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject var appState: AppState
     @State private var apiPendingMessage: String?
+    /// Стартовый сплеш (1.5 с): ток по дорожкам логотипа, затем растворение.
+    @State private var showSplash = SplashTimeline.isEnabled()
 
     /// Persisted, user-resizable sidebar width (plan Раздел 11 Блок 1).
     @AppStorage("sidebarWidth") private var sidebarWidth: Double = 260
@@ -75,6 +77,12 @@ struct ContentView: View {
             await models
         }
         .overlay { settingsOverlay }
+        .overlay {
+            if showSplash {
+                SplashScreenView { showSplash = false }
+                    .transition(.opacity)
+            }
+        }
         .animation(.easeOut(duration: 0.15), value: appState.showSettings)
         .sheet(isPresented: $appState.showSearch) {
             SearchPaletteView()
