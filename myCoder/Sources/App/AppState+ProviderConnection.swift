@@ -57,18 +57,6 @@ extension AppState {
             selectedVariant = result.variant ?? ""
         }
 
-        // Local providers carry their own model lists (persisted at
-        // detect/refresh time) — the server+custom cascade above knows
-        // nothing about them and would blank the model. Resolve from the
-        // local list instead, then refresh it in the background so a stale
-        // single-model list (e.g. from before credentials existed) heals.
-        if let local = LocalProviderLogic.load(defaults: defaults).first(where: { $0.id == providerID }) {
-            let resolved = LocalModelRefreshLogic.reconcile(current: selectedModel, fresh: local.models)
-            selectedModel = resolved
-            defaults.set(resolved, forKey: "com.mycoder.selectedModel")
-            Task { await self.refreshLocalModels(providerID) }
-        }
-
         if agentMode == .plan,
            !ProviderCapabilityGates.canSelectPlanAgent(
                modelID: effectiveSelectedModel(),

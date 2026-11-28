@@ -35,6 +35,22 @@ enum SessionModelSelectionLogic {
         return availableModels.contains(model) ? model : nil
     }
 
+    /// Какую модель чата восстановить при его открытии.
+    ///
+    /// - Input: сохранённая модель чата и список моделей текущего провайдера.
+    /// - Output: модель для применения или nil (оставить то, что выбрал провайдер).
+    /// - What: пустой список означает «ещё не загружен» (сервер не подключён),
+    ///   а не «модели нет» — тогда модель чата сохраняется, иначе её затёр бы
+    ///   откат провайдера на пустую модель. Загруженный список проверяется
+    ///   как в `applyableModel`.
+    /// - Dependencies: нет (чистая функция).
+    static func modelToRestore(_ modelID: String, availableModels: [String]) -> String? {
+        let model = trimmed(modelID)
+        guard !model.isEmpty else { return nil }
+        if availableModels.isEmpty { return model }
+        return availableModels.contains(model) ? model : nil
+    }
+
     private static func trimmed(_ value: String?) -> String {
         (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }

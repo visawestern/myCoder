@@ -150,11 +150,19 @@ extension AppState {
         if selection.providerID != selectedProviderID {
             selectProvider(selection.providerID, persistPreference: false)
         }
-        guard let modelID = SessionModelSelectionLogic.applyableModel(
+        let available = modelsForSelectedProvider
+        guard let modelID = SessionModelSelectionLogic.modelToRestore(
             selection.modelID,
-            availableModels: modelsForSelectedProvider
+            availableModels: available
         ) else { return }
-        if modelID != selectedModel {
+        guard modelID != selectedModel else { return }
+        if available.isEmpty {
+            // Список моделей ещё не загружен: `selectModel` отверг бы модель,
+            // а откат провайдера уже записал в чат пустую — возвращаем модель
+            // чата и сохраняем её обратно (без смены глобального предпочтения).
+            selectedModel = modelID
+            persistSelectionToSelectedSession()
+        } else {
             selectModel(modelID, persistPreference: false)
         }
     }
