@@ -48,6 +48,12 @@ final class RemoteMyCoderClient: @unchecked Sendable {
         self.clock = clock
     }
 
+    /// Выполняет замыкание под `NSLock`.
+    ///
+    /// - Input: замыкание без обращения к другим `locked`-методам.
+    /// - Output: результат замыкания.
+    /// - What: защищает `connectionStorage` и `sessionStorage`, к которым ходят панель, REST и тесты из разных потоков; блокировка не рекурсивная.
+    /// - Dependencies: `NSLock`.
     private func locked<T>(_ body: () -> T) -> T {
         lock.lock(); defer { lock.unlock() }
         return body()
@@ -109,8 +115,20 @@ final class RemoteMyCoderClient: @unchecked Sendable {
         return answer
     }
 
+    /// Запрашивает снапшот `AppState` удалённого myCoder.
+    ///
+    /// - Input: нет.
+    /// - Output: JSON действия `app.state`.
+    /// - What: обёртка над `call(action:)`; ошибки (нет соединения, отказ, сеть) пробрасываются.
+    /// - Dependencies: `call(action:params:)`.
     func state() async throws -> [String: Any] { try await call(action: "app.state") }
 
+    /// Запрашивает PNG окна удалённого myCoder.
+    ///
+    /// - Input: нет.
+    /// - Output: непустые байты PNG.
+    /// - What: вызывает `ui.screenshot` с `inline: true`, декодирует `base64`; если поля нет, оно не base64 или PNG пуст, бросает `badResponse`.
+    /// - Dependencies: `call(action:params:)`.
     func screenshot() async throws -> Data {
         let answer = try await call(action: "ui.screenshot", params: ["inline": true])
         guard let base64 = answer["base64"] as? String,
@@ -139,6 +157,12 @@ final class RemoteMyCoderClient: @unchecked Sendable {
         Data((0..<16).map { _ in UInt8.random(in: 0...255) }).base64EncodedString()
     }
 
+    /// Собирает POST-запрос к удалённому листнеру по обычному HTTP.
+    ///
+    /// - Input: хост, порт, путь и тело (запечатанный конверт).
+    /// - Output: `URLRequest` с `Content-Type: application/octet-stream`.
+    /// - What: URL строится как `http://host:port/path` (принудительное разворачивание: хост приходит из проверенного ввода); токен в заголовки не кладётся — он только внутри конверта.
+    /// - Dependencies: Foundation.
     static func makeRequest(host: String, port: UInt16, path: String,
                             body: Data) -> URLRequest {
         let url = URL(string: "http://\(host):\(port)\(path)")!
@@ -149,6 +173,12 @@ final class RemoteMyCoderClient: @unchecked Sendable {
         return request
     }
 
+    /// Разбирает JSON-данные в словарь.
+    ///
+    /// - Input: байты JSON.
+    /// - Output: словарь `[String: Any]`.
+    /// - What: бросает `badResponse("expected JSON object")`, если JSON невалиден или корень не объект.
+    /// - Dependencies: Foundation (`JSONSerialization`), `RemoteClientError`.
     static func jsonObject(_ data: Data) throws -> [String: Any] {
         guard let object = try? JSONSerialization.jsonObject(with: data),
               let dictionary = object as? [String: Any] else {
@@ -157,10 +187,22 @@ final class RemoteMyCoderClient: @unchecked Sendable {
         return dictionary
     }
 
+    /// Достаёт текст ошибки из ответа удалённой стороны.
+    ///
+    /// - Input: разобранный JSON ответа.
+    /// - Output: значение поля `error` или «unknown error».
+    /// - What: никаких секретов не содержит: сервер кладёт туда только человекочитаемую причину.
+    /// - Dependencies: нет.
     static func errorText(_ answer: [String: Any]) -> String {
         (answer["error"] as? String) ?? "unknown error"
     }
 
+    /// Отправляет запрос и возвращает тело успешного HTTP-ответа.
+    ///
+    /// - Input: `URLRequest`.
+    /// - Output: тело ответа (конверт).
+    /// - What: не-HTTP ответ даёт `badResponse`; статус вне 2xx разбирает открытый JSON с полем `error` (неверный токен, расхождение часов, повтор nonce) и бросает `rejected("HTTP code: ...")`, иначе `badResponse("HTTP code")`.
+    /// - Dependencies: `urlSession` (создаётся лениво, пересоздаётся после `disconnect`).
     private func send(_ request: URLRequest) async throws -> Data {
         let (data, response) = try await urlSession.data(for: request)
         guard let http = response as? HTTPURLResponse else {

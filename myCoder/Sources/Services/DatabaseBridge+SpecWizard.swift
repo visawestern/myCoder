@@ -1,0 +1,59 @@
+import Foundation
+
+extension DatabaseBridge {
+
+    // MARK: - Spec wizard draft
+
+    /// Загружает сохранённый черновик мастера спецификации проекта.
+    ///
+    /// - Input: projectPath — путь к каталогу проекта.
+    /// - Output: SpecWizardDraft? — декодированный черновик или nil.
+    /// - What: Находит БД проекта, читает метаданные по ключу spec_wizard_draft и декодирует JSON; при пустом пути, отсутствии значения или ошибке декодирования возвращает nil.
+    /// - Dependencies: DatabaseBridge.resolveProjectDatabase, ProjectDatabaseManager, JSONDecoder.
+    func loadSpecWizardDraft(projectPath: String) -> SpecWizardDraft? {
+        guard let projectDB = resolveProjectDatabase(for: projectPath),
+              let raw = try? projectDB.metadataValue(forKey: "spec_wizard_draft"),
+              let data = raw.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(SpecWizardDraft.self, from: data)
+    }
+
+    /// Очищает черновик мастера спецификации проекта.
+    ///
+    /// - Input: projectPath — путь к каталогу проекта.
+    /// - Output: Bool — true, если значение записано; false при отсутствии БД проекта или ошибке записи.
+    /// - What: Записывает пустую строку в метаданные spec_wizard_draft; ошибка логируется через print.
+    /// - Dependencies: DatabaseBridge.resolveProjectDatabase, ProjectDatabaseManager.
+    @discardableResult
+    func clearSpecWizardDraft(projectPath: String) -> Bool {
+        guard let projectDB = resolveProjectDatabase(for: projectPath) else { return false }
+        do {
+            try projectDB.setMetadataValue("", forKey: "spec_wizard_draft")
+            return true
+        } catch {
+            print("❌ Failed to clear spec wizard draft: \(error)")
+            return false
+        }
+    }
+
+    /// Сохраняет черновик мастера спецификации в БД проекта.
+    ///
+    /// - Input: draft — сохраняемый черновик; projectPath — путь к каталогу проекта.
+    /// - Output: Bool — true при успешной записи; false при отсутствии БД, ошибке кодирования или записи.
+    /// - What: Копирует черновик, проставляет updatedAt текущим временем, кодирует в JSON и пишет в метаданные spec_wizard_draft; ошибка записи логируется.
+    /// - Dependencies: DatabaseBridge.resolveProjectDatabase, ProjectDatabaseManager, JSONEncoder.
+    @discardableResult
+    func saveSpecWizardDraft(_ draft: SpecWizardDraft, projectPath: String) -> Bool {
+        guard let projectDB = resolveProjectDatabase(for: projectPath) else { return false }
+        var stored = draft
+        stored.updatedAt = Date().timeIntervalSince1970
+        guard let data = try? JSONEncoder().encode(stored),
+              let raw = String(data: data, encoding: .utf8) else { return false }
+        do {
+            try projectDB.setMetadataValue(raw, forKey: "spec_wizard_draft")
+            return true
+        } catch {
+            print("❌ Failed to save spec wizard draft: \(error)")
+            return false
+        }
+    }
+}

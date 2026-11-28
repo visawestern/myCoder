@@ -58,6 +58,12 @@ extension AppActionRouter {
         return ["reply": outcome.reply, "goals": outcome.goals.map(goalRow)]
     }
 
+    /// Определяет контекст целей: чат и проект.
+    ///
+    /// - Input: `appState` — состояние приложения; `params` — необязательные `chatID`, `projectPath`.
+    /// - Output: `GoalContext`.
+    /// - What: берёт контекст выбранного чата/проекта и переопределяет `chatID`/`projectPath` из params; пустая строка после обрезки сбрасывает значение в nil.
+    /// - Dependencies: `GoalContextLogic`, `AppState`.
     func goalContext(appState: AppState, params: [String: Any] = [:]) -> GoalContext {
         let session = appState.selectedSession
         var context = GoalContextLogic.context(
@@ -76,6 +82,12 @@ extension AppActionRouter {
         return context
     }
 
+    /// Собирает состояние целей для API.
+    ///
+    /// - Input: `appState`; `params` — как в `goalContext`.
+    /// - Output: словарь `goals` и `activeGoalId` (или NSNull).
+    /// - What: загружает цели из хранилища, оставляет видимые в контексте, активной считает первую в состоянии `.active`.
+    /// - Dependencies: `GoalStore`, `GoalContextLogic`, `goalContext`, `goalRow`.
     func goalState(appState: AppState, params: [String: Any] = [:]) -> [String: Any] {
         let goals = GoalContextLogic.visibleGoals(
             GoalStore.load(homeDirectory: Self.homeDirectory),
@@ -88,6 +100,12 @@ extension AppActionRouter {
         ]
     }
 
+    /// Преобразует цель в JSON-словарь.
+    ///
+    /// - Input: `goal` — `UserGoal`.
+    /// - Output: словарь: id, title, state, счётчики плана, план, даты (unix), chatID, projectPath.
+    /// - What: необязательные chatID/projectPath заменяются на NSNull; `doneCount` — шаги со статусом `.done`.
+    /// - Dependencies: `UserGoal`.
     func goalRow(_ goal: UserGoal) -> [String: Any] {
         [
             "id": goal.id.uuidString,

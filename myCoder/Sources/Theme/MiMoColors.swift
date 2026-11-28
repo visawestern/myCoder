@@ -42,6 +42,12 @@ struct ThemePalette {
     let brand: ThemeRGB
     let brandDim: ThemeRGB
 
+    /// Возвращает палитру цветов для темы.
+    ///
+    /// - Input: `theme` — тема оформления `AppTheme`.
+    /// - Output: `ThemePalette` темы.
+    /// - What: `switch` по теме выбирает статическую палитру (dark, lightGlass, midnight, graphite и остальные).
+    /// - Dependencies: `AppTheme`.
     static func palette(for theme: AppTheme) -> ThemePalette {
         switch theme {
         case .dark: return dark
@@ -138,6 +144,12 @@ extension Color {
             return AppTheme(rawValue: raw) ?? .dark
         }()
 
+        /// Запоминает текущую тему для токенов `Color.mimo`.
+        ///
+        /// - Input: `theme` — выбранная тема.
+        /// - Output: нет.
+        /// - What: обновляет `currentTheme` и сохраняет `rawValue` в UserDefaults.
+        /// - Dependencies: `UserDefaults` (ключ `com.mycoder.theme`).
         static func setTheme(_ theme: AppTheme) {
             currentTheme = theme
             UserDefaults.standard.set(theme.rawValue, forKey: "com.mycoder.theme")
@@ -212,11 +224,23 @@ enum ThemeColorLuminance {
         case codeBg
     }
 
+    /// Считает относительную яркость токена темы (WCAG).
+    ///
+    /// - Input: `token` — токен цвета; `theme` — тема.
+    /// - Output: относительная яркость 0...1.
+    /// - What: берёт RGB токена и передаёт в `relativeLuminance`.
+    /// - Dependencies: `rgbComponents`, `relativeLuminance`.
     static func average(for token: Token, theme: AppTheme) -> Double {
         let rgb = rgbComponents(for: token, theme: theme)
         return relativeLuminance(r: rgb.0, g: rgb.1, b: rgb.2)
     }
 
+    /// Считает контраст двух токенов по формуле WCAG.
+    ///
+    /// - Input: `foreground`, `background` — токены; `theme` — тема.
+    /// - Output: коэффициент контраста (от 1 и выше).
+    /// - What: `(L_светлее + 0.05) / (L_темнее + 0.05)`; используется в тестах контраста тем.
+    /// - Dependencies: `average(for:theme:)`.
     static func contrastRatio(foreground: Token, background: Token, theme: AppTheme) -> Double {
         let fg = average(for: foreground, theme: theme)
         let bg = average(for: background, theme: theme)
@@ -225,6 +249,12 @@ enum ThemeColorLuminance {
         return (lighter + 0.05) / (darker + 0.05)
     }
 
+    /// Возвращает RGB токена в палитре темы.
+    ///
+    /// - Input: `token` — токен; `theme` — тема.
+    /// - Output: кортеж (r, g, b) в 0...1.
+    /// - What: `switch` по токену выбирает поле палитры.
+    /// - Dependencies: `ThemePalette.palette(for:)`.
     private static func rgbComponents(for token: Token, theme: AppTheme) -> (Double, Double, Double) {
         let p = ThemePalette.palette(for: theme)
         switch token {
@@ -238,7 +268,19 @@ enum ThemeColorLuminance {
         }
     }
 
+    /// Считает относительную яркость sRGB по WCAG.
+    ///
+    /// - Input: `r`, `g`, `b` — компоненты 0...1.
+    /// - Output: яркость 0...1.
+    /// - What: линеаризует каналы и суммирует с весами 0.2126/0.7152/0.0722.
+    /// - Dependencies: вложенная `channel`.
     private static func relativeLuminance(r: Double, g: Double, b: Double) -> Double {
+        /// Линеаризует один sRGB-канал.
+        ///
+        /// - Input: `value` — компонент 0...1.
+        /// - Output: линейное значение канала.
+        /// - What: до порога 0.03928 делит на 12.92, иначе применяет степень 2.4.
+        /// - Dependencies: нет.
         func channel(_ value: Double) -> Double {
             value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
         }

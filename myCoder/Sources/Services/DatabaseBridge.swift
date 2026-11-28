@@ -12,60 +12,26 @@ class DatabaseBridge: ObservableObject {
     
     private var cancellables = Set<AnyCancellable>()
 
-    /// Resolves `candidatePath` to its per-project database, or `nil` if the
-    /// path doesn't point to a real, existing project directory.
-    ///
-    /// Chats no longer live here (user directive 2026-10-29: "они должны у нас
-    /// быть все в базе данных программы а не храниться в папке с проектом").
-    /// Only project metadata that is not chat content — spec wizard drafts —
-    /// still uses the project file.
     /// DI-шов: изолированный home для тестов per-project БД. Дефолт — реальный
     /// home (прод-поведение не меняется).
     var projectHomeDirectory: URL? = nil
 
-    private func resolveProjectDatabase(for candidatePath: String) -> ProjectDatabaseManager? {
+    /// Находит БД проекта по пути.
+    ///
+    /// - Input: candidatePath — путь к каталогу проекта.
+    /// - Output: ProjectDatabaseManager? — менеджер БД проекта или nil (пустой путь, нет каталога, ошибка открытия).
+    /// - What: Открывает per-project БД относительно projectHomeDirectory (в тестах — изолированный home) или домашнего каталога пользователя. Помечена internal, т.к. используется расширением DatabaseBridge+SpecWizard.
+    /// - Dependencies: ProjectDatabaseManager, projectHomeDirectory, FileManager
+    ///
+    /// Чаты здесь больше не хранятся (указание владельца 2026-10-29: все чаты —
+    /// в базе программы, не в папке проекта). Файл проекта нужен только для
+    /// метаданных, не являющихся чатом, — черновиков мастера спецификации.
+    func resolveProjectDatabase(for candidatePath: String) -> ProjectDatabaseManager? {
         guard !candidatePath.isEmpty else { return nil }
         return try? ProjectDatabaseManager.manager(
             forProjectPath: candidatePath,
             homeDirectory: projectHomeDirectory ?? FileManager.default.homeDirectoryForCurrentUser
         )
-    }
-
-    // MARK: - Spec wizard draft
-
-    func loadSpecWizardDraft(projectPath: String) -> SpecWizardDraft? {
-        guard let projectDB = resolveProjectDatabase(for: projectPath),
-              let raw = try? projectDB.metadataValue(forKey: "spec_wizard_draft"),
-              let data = raw.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(SpecWizardDraft.self, from: data)
-    }
-
-    @discardableResult
-    func clearSpecWizardDraft(projectPath: String) -> Bool {
-        guard let projectDB = resolveProjectDatabase(for: projectPath) else { return false }
-        do {
-            try projectDB.setMetadataValue("", forKey: "spec_wizard_draft")
-            return true
-        } catch {
-            print("❌ Failed to clear spec wizard draft: \(error)")
-            return false
-        }
-    }
-
-    @discardableResult
-    func saveSpecWizardDraft(_ draft: SpecWizardDraft, projectPath: String) -> Bool {
-        guard let projectDB = resolveProjectDatabase(for: projectPath) else { return false }
-        var stored = draft
-        stored.updatedAt = Date().timeIntervalSince1970
-        guard let data = try? JSONEncoder().encode(stored),
-              let raw = String(data: data, encoding: .utf8) else { return false }
-        do {
-            try projectDB.setMetadataValue(raw, forKey: "spec_wizard_draft")
-            return true
-        } catch {
-            print("❌ Failed to save spec wizard draft: \(error)")
-            return false
-        }
     }
 
     // MARK: - Project Management
@@ -556,6 +522,12 @@ class DatabaseBridge: ObservableObject {
     
     // MARK: - Helper Methods
     
+    /// Преобразует роль сообщения в строку для БД.
+    ///
+    /// - Input: role — MessageRole.
+    /// - Output: String — user, assistant или system.
+    /// - What: Прямое сопоставление case → строка.
+    /// - Dependencies: MessageRole
     func roleToString(_ role: MessageRole) -> String {
         switch role {
         case .user: return "user"
@@ -564,6 +536,12 @@ class DatabaseBridge: ObservableObject {
         }
     }
     
+    /// Преобразует строку из БД в роль сообщения.
+    ///
+    /// - Input: string — сохранённое значение роли.
+    /// - Output: MessageRole — соответствующая роль; неизвестная строка трактуется как .user.
+    /// - What: switch по строкам user/assistant/system с запасным вариантом .user.
+    /// - Dependencies: MessageRole
     func stringToRole(_ string: String) -> MessageRole {
         switch string {
         case "user": return .user
@@ -573,11 +551,23 @@ class DatabaseBridge: ObservableObject {
         }
     }
 
+    /// Декодирует JSON с параметрами отправки сообщения.
+    ///
+    /// - Input: json — JSON-строка или nil.
+    /// - Output: MessageSendInfo? — nil при nil, неверной кодировке или ошибке декодирования.
+    /// - What: Переводит строку в UTF-8 Data и декодирует через JSONDecoder.
+    /// - Dependencies: MessageSendInfo, JSONDecoder
     static func decodeSendInfo(_ json: String?) -> MessageSendInfo? {
         guard let json, let data = json.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(MessageSendInfo.self, from: data)
     }
 
+    /// Кодирует параметры отправки сообщения в JSON-строку.
+    ///
+    /// - Input: info — MessageSendInfo или nil.
+    /// - Output: String? — JSON или nil при nil/ошибке кодирования.
+    /// - What: Кодирует через JSONEncoder и превращает Data в UTF-8 строку.
+    /// - Dependencies: MessageSendInfo, JSONEncoder
     static func encodeSendInfo(_ info: MessageSendInfo?) -> String? {
         guard let info, let data = try? JSONEncoder().encode(info) else { return nil }
         return String(data: data, encoding: .utf8)

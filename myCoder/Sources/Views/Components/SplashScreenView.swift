@@ -86,6 +86,12 @@ enum PCBMarkGeometry {
 }
 
 private struct PCBTraceShape: Shape {
+    /// Строит контур дорожек знака в заданном прямоугольнике.
+    ///
+    /// - Input: `rect` — область отрисовки.
+    /// - Output: `Path`.
+    /// - What: берёт путь из `PCBMarkGeometry.tracePath()` и вписывает его в `rect` через `transform(fitting:)`.
+    /// - Dependencies: `PCBMarkGeometry`.
     func path(in rect: CGRect) -> Path {
         PCBMarkGeometry.tracePath().applying(PCBMarkGeometry.transform(fitting: rect))
     }
@@ -119,6 +125,16 @@ struct SplashScreenView: View {
         .accessibilityHidden(true)
     }
 
+    /// Рисует один кадр стартового экрана.
+    ///
+    /// - Input: `state` — состояние таймлайна (прозрачность, прогресс трассы и др.).
+    /// - Output: вид кадра.
+    /// - What: фон — линейный градиент и радиальное свечение (растёт с `trace`);
+    ///   дорожки — два штриха `trim(0, trace)` (размытый ореол + чёткий);
+    ///   площадки загораются пружиной по `padsLit`, у выхода-курсора мятная
+    ///   точка; вершины «m» вспыхивают на 30% и 62% пути; надпись и подпись
+    ///   проявляются и всплывают по `wordmark`.
+    /// - Dependencies: `SplashTimeline`, `PCBMarkGeometry`.
     @ViewBuilder
     private func content(_ state: SplashTimeline.State) -> some View {
         ZStack {

@@ -26,6 +26,12 @@ enum AppWindowCapture {
         let pointSize: CGSize
     }
 
+    /// Находит окно приложения для снимка.
+    ///
+    /// - Input: нет.
+    /// - Output: `keyWindow`, иначе `mainWindow`, иначе первое видимое окно с контентом; nil если окна нет.
+    /// - What: в headless-контексте (тесты, `NSApp == nil`) возвращает nil, а не падает.
+    /// - Dependencies: `NSApp`.
     static func frontWindow() -> NSWindow? {
         // Headless/CLI-контекст (SwiftPM-тесты, утилиты без NSApplication):
         // `NSApp` там nil, и обращение к IUO роняло бы процесс фатально —
@@ -111,6 +117,12 @@ enum AppWindowCapture {
 
     // MARK: - Renderers
 
+    /// Рендерит вид стратегией `cacheDisplay`.
+    ///
+    /// - Input: `view` — корневой вид окна.
+    /// - Output: bitmap или nil, если рендер пуст.
+    /// - What: точна для AppKit-контролов и текста; плоский/пустой результат считается неудачей.
+    /// - Dependencies: `isBlank`.
     private static func cacheDisplay(view: NSView) -> NSBitmapImageRep? {
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
             return nil
@@ -120,6 +132,12 @@ enum AppWindowCapture {
         return rep
     }
 
+    /// Рендерит дерево слоёв вида через `CALayer.render`.
+    ///
+    /// - Input: `view` — вид; `scale` — масштаб экрана (не меньше 1).
+    /// - Output: bitmap или nil при отсутствии слоя, нулевом размере или пустом результате.
+    /// - What: создаёт CGContext, переворачивает ось Y (AppKit снизу вверх) и рендерит слой; покрывает SwiftUI.
+    /// - Dependencies: `CGContext`, `isBlank`.
     private static func layerRender(view: NSView, scale: CGFloat) -> NSBitmapImageRep? {
         guard let layer = view.layer else { return nil }
         let factor = max(1, scale)
@@ -149,6 +167,12 @@ enum AppWindowCapture {
         return rep
     }
 
+    /// Рендерит вид через PDF как последнее средство.
+    ///
+    /// - Input: `view` — вид.
+    /// - Output: bitmap или nil.
+    /// - What: `dataWithPDF` → `NSImage` → TIFF → bitmap; пустой результат отбрасывается.
+    /// - Dependencies: `isBlank`.
     private static func pdfRender(view: NSView) -> NSBitmapImageRep? {
         let data = view.dataWithPDF(inside: view.bounds)
         guard !data.isEmpty,
@@ -159,6 +183,12 @@ enum AppWindowCapture {
         return rep
     }
 
+    /// Кодирует bitmap в PNG и собирает `Shot`.
+    ///
+    /// - Input: `rep` — bitmap; `method` — имя стратегии; `window` — окно (для заголовка).
+    /// - Output: `Shot` с PNG, размерами в пикселях и точках или nil при ошибке кодирования.
+    /// - What: пишет в `Shot` выбранный метод, чтобы пустой снимок нельзя было выдать за успех.
+    /// - Dependencies: `NSBitmapImageRep`.
     private static func png(
         from rep: NSBitmapImageRep,
         method: String,

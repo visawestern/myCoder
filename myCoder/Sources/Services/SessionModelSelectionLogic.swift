@@ -51,6 +51,12 @@ enum SessionModelSelectionLogic {
         return availableModels.contains(model) ? model : nil
     }
 
+    /// Обрезает пробелы и переводы строк.
+    ///
+    /// - Input: `value` — строка или nil.
+    /// - Output: обрезанная строка (пустая для nil).
+    /// - What: nil приводится к пустой строке.
+    /// - Dependencies: нет.
     private static func trimmed(_ value: String?) -> String {
         (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }

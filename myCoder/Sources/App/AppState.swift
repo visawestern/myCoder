@@ -465,6 +465,12 @@ class AppState: ObservableObject {
     /// nil в проде — поведение не меняется.
     var webStopHook: (@MainActor (String) -> Bool)? = nil
 
+    /// Добавляет запись о действии веб-браузера в журнал и сохраняет его.
+    ///
+    /// - Input: action — имя действия; config — конфиг веб-провайдера; projectID, chatID — контекст (по умолчанию выбранный проект/чат); modelID — модель (по умолчанию выбранная у провайдера); effort, remoteChatID, detail — необязательные детали.
+    /// - Output: нет — обновляет webBrowserActionJournal.
+    /// - What: Собирает WebBrowserActionRecord, подставляя запасные значения для проекта (global) и чата (unknown-chat), и дописывает в журнал через WebBrowserActionJournal.append.
+    /// - Dependencies: WebBrowserActionJournal, WebBrowserActionRecord, defaults
     @MainActor
     func recordWebBrowserAction(action: String,
                                 config: WebProviderConfig,

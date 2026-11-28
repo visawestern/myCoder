@@ -16,6 +16,12 @@ enum MyCoderAPIToken {
     static let headerName = "X-MyCoder-Token"
     static let environmentKey = "MYCODER_API_TOKEN"
 
+    /// Путь к файлу токена API.
+    ///
+    /// - Input: `homeDirectory` — домашний каталог пользователя.
+    /// - Output: URL `<appDir>/api-token` (обычно `~/.mycoder/api-token`).
+    /// - What: склеивает каталог приложения и `fileName`; сам файл не читает и не создаёт.
+    /// - Dependencies: `MyCoderPaths.appDir`.
     static func fileURL(homeDirectory: URL) -> URL {
         MyCoderPaths.appDir(homeDirectory: homeDirectory).appendingPathComponent(fileName)
     }
@@ -82,6 +88,12 @@ enum MyCoderAPIToken {
         return token
     }
 
+    /// Читает токен из файла.
+    ///
+    /// - Input: `url` — файл токена.
+    /// - Output: обрезанная по пробелам строка токена или nil.
+    /// - What: nil при отсутствии файла, нечитаемом файле или пустом содержимом.
+    /// - Dependencies: `Data(contentsOf:)`.
     private static func readToken(at url: URL) -> String? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let value = String(decoding: data, as: UTF8.self)
@@ -89,6 +101,12 @@ enum MyCoderAPIToken {
         return value.isEmpty ? nil : value
     }
 
+    /// Выставляет файлу токена права 0600.
+    ///
+    /// - Input: `url` — файл токена.
+    /// - Output: нет (ошибки игнорируются).
+    /// - What: вызывается после чтения/создания, чтобы токен не читали другие пользователи.
+    /// - Dependencies: `FileManager.setAttributes`.
     private static func tightenPermissions(at url: URL) {
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
@@ -130,11 +148,23 @@ extension MyCoderAPIServer {
         return ok
     }
 
+    /// Формирует ответ 401 для запроса без верного токена.
+    ///
+    /// - Input: нет.
+    /// - Output: HTTP-ответ `401 Unauthorized` с `WWW-Authenticate: Bearer` и JSON-ошибкой.
+    /// - What: Content-Length считается по UTF-8 длине тела.
+    /// - Dependencies: нет.
     func unauthorizedResponse() -> String {
         let body = #"{"ok":false,"error":"missing or invalid API token"}"#
         return "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nWWW-Authenticate: Bearer\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body
     }
 
+    /// Формирует ответ 400 для неверного `Content-Length`.
+    ///
+    /// - Input: нет.
+    /// - Output: HTTP-ответ `400 Bad Request` с JSON-ошибкой `invalid Content-Length`.
+    /// - What: Content-Length считается по UTF-8 длине тела.
+    /// - Dependencies: нет.
     func badContentLengthResponse() -> String {
         let body = #"{"ok":false,"error":"invalid Content-Length"}"#
         return "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body

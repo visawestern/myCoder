@@ -100,6 +100,12 @@ extension MyCoderAPIServer {
         return key
     }
 
+    /// Останавливает удалённый листнер и сбрасывает его состояние.
+    ///
+    /// - Input: нет.
+    /// - Output: нет (эффект: листнер отменён, ключ сессии забыт).
+    /// - What: `reset()` обнуляет листнер и сессионный ключ в `RemoteServerRuntime` и возвращает старый листнер, который отменяется; затем отменяется и зеркало `remoteListener` из `MyCoderAPIServer.swift`. Повторный вызов безопасен (всё уже nil). Следующий `startRemote` потребует новый ключ.
+    /// - Dependencies: `RemoteServerRuntime`, Network.framework (`NWListener`).
     func stopRemote() {
         let listener = remoteRuntime.reset()
         listener?.cancel()
@@ -161,6 +167,12 @@ extension MyCoderAPIServer {
 
     static let remoteMaxRequestBytes = 4 * 1024 * 1024
 
+    /// Продолжает чтение запроса или закрывает соединение, если данных больше не будет.
+    ///
+    /// - Input: читатель запроса и флаг `isComplete` (пир закрыл поток или случилась ошибка приёма).
+    /// - Output: нет.
+    /// - What: если поток завершён, закрывает фазу чтения (`finishReading`) и отменяет соединение без ответа — неполный запрос молча отбрасывается; иначе снова вызывает `receiveRemoteRequest`. Если фазу уже закрыл таймаут (30 с) или маршрутизация, соединение не трогается.
+    /// - Dependencies: `RemoteRequestReader`, `NWConnection`.
     private func continueOrDrop(_ reader: RemoteRequestReader, isComplete: Bool) {
         if isComplete {
             if reader.finishReading() { reader.connection.cancel() }
@@ -169,11 +181,23 @@ extension MyCoderAPIServer {
         }
     }
 
+    /// Однократно отправляет ответ и закрывает соединение.
+    ///
+    /// - Input: читатель запроса и готовая HTTP-строка ответа.
+    /// - Output: нет (эффект: ответ уходит в сокет, соединение отменяется).
+    /// - What: срабатывает только если `finishReading()` вернул true — то есть таймаут чтения и ошибка не ответили раньше; иначе ответ игнорируется, гонок двойного ответа нет.
+    /// - Dependencies: `RemoteRequestReader`, `reply(_:on:)`.
     private func finish(_ reader: RemoteRequestReader, with response: String) {
         guard reader.finishReading() else { return }
         reply(response, on: reader.connection)
     }
 
+    /// Пишет HTTP-ответ в соединение и отменяет его после отправки.
+    ///
+    /// - Input: строка ответа и соединение `NWConnection`.
+    /// - Output: нет.
+    /// - What: отправляет UTF-8 байты ответа; после `contentProcessed` вызывает `connection.cancel()` — keep-alive не используется, одно соединение — один запрос.
+    /// - Dependencies: Network.framework.
     private func reply(_ response: String, on connection: NWConnection) {
         connection.send(content: response.data(using: .utf8), completion: .contentProcessed { _ in
             connection.cancel()
@@ -232,6 +256,12 @@ extension MyCoderAPIServer {
         return Self.textResponse(envelope)
     }
 
+    /// Достаёт значение HTTP-заголовка по имени без учёта регистра.
+    ///
+    /// - Input: имя заголовка и текст блока заголовков (строки через CRLF).
+    /// - Output: значение без пробелов по краям или пустая строка, если заголовка нет.
+    /// - What: делит каждую строку по первому двоеточию, сравнивает имя в нижнем регистре; при отсутствии или неверном формате строки продолжает поиск, первое совпадение побеждает.
+    /// - Dependencies: нет.
     static func header(_ name: String, in header: String) -> String {
         for line in header.components(separatedBy: "\r\n") {
             let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
@@ -244,6 +274,12 @@ extension MyCoderAPIServer {
         return ""
     }
 
+    /// Разбирает JSON-данные в словарь.
+    ///
+    /// - Input: байты JSON.
+    /// - Output: словарь `[String: Any]`.
+    /// - What: бросает `RemoteClientError.badResponse("expected JSON object")`, если JSON невалиден или корень не объект (массив, число и т. п.).
+    /// - Dependencies: Foundation (`JSONSerialization`), `RemoteClientError`.
     static func jsonObject(_ data: Data) throws -> [String: Any] {
         guard let object = try? JSONSerialization.jsonObject(with: data),
               let dictionary = object as? [String: Any] else {
@@ -252,10 +288,22 @@ extension MyCoderAPIServer {
         return dictionary
     }
 
+    /// Оборачивает текст в HTTP 200 с `text/plain`.
+    ///
+    /// - Input: текст (запечатанный конверт `v1.nonce.ct`).
+    /// - Output: полная HTTP/1.1-строка ответа с `Content-Length` в байтах UTF-8.
+    /// - What: считает длину по `utf8.count`, а не по числу символов, чтобы заголовок совпал с телом.
+    /// - Dependencies: нет.
     static func textResponse(_ text: String) -> String {
         "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: \(text.utf8.count)\r\n\r\n\(text)"
     }
 
+    /// Формирует HTTP-ответ с ошибкой в открытом JSON.
+    ///
+    /// - Input: HTTP-статус и текст ошибки.
+    /// - Output: HTTP/1.1-ответ с телом `{"error":..., "ok":false}` (ключи отсортированы).
+    /// - What: известные статусы 400/401/404/408/413 получают свою причину, остальные — «Internal Server Error»; тело открытое и не содержит секретов (клиент показывает его пользователю). Если сериализация не удалась, используется запасной JSON.
+    /// - Dependencies: Foundation (`JSONSerialization`).
     func remoteError(_ status: Int, _ message: String) -> String {
         let reason: String
         switch status {
@@ -313,6 +361,12 @@ final class RemoteServerRuntime: @unchecked Sendable {
     private var performerStorage: ((String, [String: Any]) async throws -> [String: Any])?
     let replayGuard = RemoteReplayGuard()
 
+    /// Выполняет замыкание под `NSLock`.
+    ///
+    /// - Input: замыкание без побочных эффектов на саму блокировку.
+    /// - Output: результат замыкания.
+    /// - What: `lock`/`defer unlock` вокруг `body`; замыкание не должно вызывать другие `locked`-методы (блокировка не рекурсивная).
+    /// - Dependencies: `NSLock`.
     private func locked<T>(_ body: () -> T) -> T {
         lock.lock(); defer { lock.unlock() }
         return body()
@@ -339,10 +393,22 @@ final class RemoteServerRuntime: @unchecked Sendable {
     var sessionKey: Data? { locked { key } }
     var isListening: Bool { locked { listener != nil } }
 
+    /// Отдаёт ключ сессии, только если листнер сейчас работает.
+    ///
+    /// - Input: нет.
+    /// - Output: 16-байтный ключ или nil, если листнер не поднят.
+    /// - What: даёт `startRemote` идемпотентность: повторный старт возвращает действующий ключ и не выдаёт новый, который сервер отверг бы.
+    /// - Dependencies: нет (состояние под блокировкой).
     func activeKeyIfListening() -> Data? {
         locked { listener != nil ? key : nil }
     }
 
+    /// Запоминает активный листнер и ключ сессии.
+    ///
+    /// - Input: листнер `NWListener` и 16-байтный ключ.
+    /// - Output: нет.
+    /// - What: атомарно записывает оба значения; прежний листнер не отменяется (это делает вызывающий).
+    /// - Dependencies: нет.
     func attach(_ listener: NWListener, key: Data) {
         locked {
             self.listener = listener
@@ -361,6 +427,12 @@ final class RemoteServerRuntime: @unchecked Sendable {
         }
     }
 
+    /// Сбрасывает листнер и ключ сессии, возвращая прежний листнер.
+    ///
+    /// - Input: нет.
+    /// - Output: прежний `NWListener` или nil, если его не было.
+    /// - What: атомарно обнуляет и листнер, и ключ; отмена листнера остаётся на вызывающем (`stopRemote`).
+    /// - Dependencies: нет.
     func reset() -> NWListener? {
         locked {
             let old = listener

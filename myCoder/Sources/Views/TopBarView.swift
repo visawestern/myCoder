@@ -1,6 +1,12 @@
 import SwiftUI
 
 enum TaskHeaderVisibility {
+    /// Решает, показывать ли заголовок задачи.
+    ///
+    /// - Input: `selectedSession` — выбранный чат или nil.
+    /// - Output: true, если чат выбран.
+    /// - What: заголовок скрыт, когда чата нет.
+    /// - Dependencies: нет.
     static func shouldShow(selectedSession: ChatSession?) -> Bool {
         selectedSession != nil
     }

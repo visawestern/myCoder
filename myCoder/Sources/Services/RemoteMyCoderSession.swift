@@ -4,7 +4,19 @@ import CryptoKit
 /// Токен удалённого myCoder. Хранится в обычном `UserDefaults` (по просьбе
 /// пользователя), никогда не попадает в логи и не сериализуется в `app.state`.
 protocol RemoteTokenStoring {
+    /// Требование хранилища: прочитать сохранённый токен.
+    ///
+    /// - Input: нет.
+    /// - Output: токен или nil, если его ещё нет.
+    /// - What: чтение без побочных эффектов.
+    /// - Dependencies: зависит от реализации.
     func token() -> String?
+    /// Требование хранилища: сохранить токен.
+    ///
+    /// - Input: токен.
+    /// - Output: нет.
+    /// - What: перезаписывает прежнее значение.
+    /// - Dependencies: зависит от реализации.
     func save(_ token: String)
 }
 
@@ -18,7 +30,19 @@ struct UserDefaultsRemoteTokenStore: RemoteTokenStoring {
         self.key = key
     }
 
+    /// Читает токен из `UserDefaults`.
+    ///
+    /// - Input: нет.
+    /// - Output: токен или nil.
+    /// - What: строка по ключу `key` (по умолчанию `mycoder.remote.token`), хранится открыто — по решению пользователя, без Keychain.
+    /// - Dependencies: `UserDefaults`.
     func token() -> String? { defaults.string(forKey: key) }
+    /// Записывает токен в `UserDefaults`.
+    ///
+    /// - Input: токен.
+    /// - Output: нет.
+    /// - What: перезаписывает значение по ключу `key`.
+    /// - Dependencies: `UserDefaults`.
     func save(_ token: String) { defaults.set(token, forKey: key) }
 }
 
@@ -26,7 +50,19 @@ struct UserDefaultsRemoteTokenStore: RemoteTokenStoring {
 final class InMemoryRemoteTokenStore: RemoteTokenStoring {
     private var value: String?
     init(_ initial: String? = nil) { value = initial }
+    /// Отдаёт токен из памяти (для тестов).
+    ///
+    /// - Input: нет.
+    /// - Output: токен или nil.
+    /// - What: возвращает текущее значение без обращения к диску.
+    /// - Dependencies: нет.
     func token() -> String? { value }
+    /// Запоминает токен в памяти (для тестов).
+    ///
+    /// - Input: токен.
+    /// - Output: нет.
+    /// - What: заменяет значение; на диск ничего не пишется.
+    /// - Dependencies: нет.
     func save(_ token: String) { value = token }
 }
 

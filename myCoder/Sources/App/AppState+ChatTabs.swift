@@ -72,6 +72,12 @@ extension AppState {
         startNewTask(in: selectedWorkspace)
     }
 
+    /// Сохраняет список открытых вкладок чатов в UserDefaults.
+    ///
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Кодирует openChatTabs через ChatTabStripLogic.encode и пишет по ключу ChatTabStripLogic.defaultsKey.
+    /// - Dependencies: UserDefaults, ChatTabStripLogic
     private func persistChatTabs() {
         defaults.set(ChatTabStripLogic.encode(openChatTabs), forKey: ChatTabStripLogic.defaultsKey)
     }

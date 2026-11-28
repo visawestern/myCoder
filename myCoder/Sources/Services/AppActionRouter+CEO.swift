@@ -14,6 +14,12 @@ extension AppActionRouter {
         return CEORouterRuntime.controller.dictionary()
     }
 
+    /// REST-действие ceo.spec: возвращает текущее состояние (ТЗ, план) режима CEO.
+    ///
+    /// - Input: нет
+    /// - Output: [String: Any] — словарь снапшота CEO.
+    /// - What: Отдаёт dictionary() общего контроллера без изменения состояния.
+    /// - Dependencies: CEORouterRuntime.controller
     func ceoSpec() -> [String: Any] {
         CEORouterRuntime.controller.dictionary()
     }
@@ -29,12 +35,24 @@ extension AppActionRouter {
         return controller.dictionary()
     }
 
+    /// REST-действие ceo.feedback: передаёт обратную связь заказчика в чат текущего модуля.
+    ///
+    /// - Input: params — обязательное поле text.
+    /// - Output: [String: Any] — состояние режима CEO после отправки.
+    /// - What: Проверяет text через requireString, вызывает provideFeedback и возвращает словарь состояния; бросает ошибку при отсутствии text или сбое отправки.
+    /// - Dependencies: CEORouterRuntime.controller, requireString
     func ceoFeedback(params: [String: Any]) async throws -> [String: Any] {
         let text = try requireString("text", params)
         try await CEORouterRuntime.controller.provideFeedback(text)
         return CEORouterRuntime.controller.dictionary()
     }
 
+    /// REST-действие ceo.pause: ставит режим CEO на паузу.
+    ///
+    /// - Input: нет
+    /// - Output: [String: Any] — состояние режима CEO.
+    /// - What: Вызывает pause() контроллера (только из фазы running) и возвращает словарь состояния.
+    /// - Dependencies: CEORouterRuntime.controller
     func ceoPause() -> [String: Any] {
         CEORouterRuntime.controller.pause()
         return CEORouterRuntime.controller.dictionary()
@@ -49,6 +67,12 @@ extension AppActionRouter {
         return controller.dictionary()
     }
 
+    /// REST-действие ceo.stop: останавливает режим CEO и сбрасывает состояние.
+    ///
+    /// - Input: нет
+    /// - Output: [String: Any] — состояние режима (idle).
+    /// - What: Вызывает stop() контроллера и возвращает словарь состояния.
+    /// - Dependencies: CEORouterRuntime.controller
     func ceoStop() -> [String: Any] {
         CEORouterRuntime.controller.stop()
         return CEORouterRuntime.controller.dictionary()
@@ -74,6 +98,12 @@ extension AppActionRouter {
         }
     }
 
+    /// Путь по умолчанию для проекта задачи CEO.
+    ///
+    /// - Input: нет
+    /// - Output: String — путь домашнего каталога приложения.
+    /// - What: Возвращает AppActionRouter.homeDirectory.path; используется, если projectPath не передан.
+    /// - Dependencies: AppActionRouter.homeDirectory
     private func appStateToolDirectory() -> String {
         AppActionRouter.homeDirectory.path
     }

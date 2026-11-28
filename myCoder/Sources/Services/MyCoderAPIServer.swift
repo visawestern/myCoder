@@ -51,6 +51,12 @@ final class MyCoderAPIServer {
     var routeObserver: ((_ method: String, _ path: String) -> Void)?
     private(set) var port: Int = 0
     
+    /// Дописывает строку с меткой времени в лог `api-server.log`.
+    ///
+    /// - Input: текст сообщения.
+    /// - Output: нет (побочный эффект — запись в файл).
+    /// - What: формирует строку `[HH:mm:ss.SSS] message`, создаёт каталог логов; если файл открывается — дописывает в конец, иначе создаёт файл заново. Ошибки ввода-вывода молча игнорируются.
+    /// - Dependencies: `MyCoderPaths.logFile`, `FileManager`, `FileHandle`.
     static func appendLog(_ message: String) {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss.SSS"
@@ -91,6 +97,12 @@ final class MyCoderAPIServer {
         Self.appendLog("MyCoderAPIServer.stop() called")
     }
 
+    /// Запускает локальный HTTP-листнер REST API на 127.0.0.1.
+    ///
+    /// - Input: `endpointPort` — порт по умолчанию (`fixedPort` = 8766); его переопределяет env `MYCODER_API_PORT`.
+    /// - Output: нет (запускает `NWListener`, пишет статус в лог).
+    /// - What: повторный вызов при живом listener — no-op. Если `apiToken` не задан, грузит его из `apiTokenProvider` (env `MYCODER_API_TOKEN` или `~/.mycoder/api-token`, 0600); nil-токен означает 401 на все запросы. Привязка только к loopback IPv4, чтобы API не был доступен из LAN. Новые соединения передаёт в `handleConnection`.
+    /// - Dependencies: `NWListener`/`NWParameters`, `MyCoderAPIToken`, `ProcessInfo.environment`, очередь `queue`, `MyCoderAPIServer.appendLog`.
     func start(port endpointPort: UInt16 = MyCoderAPIServer.fixedPort) {
         Self.appendLog("MyCoderAPIServer.start() called")
         guard listener == nil else { return }
@@ -135,11 +147,23 @@ final class MyCoderAPIServer {
         }
     }
     
+    /// Принимает новое TCP-соединение и начинает чтение HTTP-запроса.
+    ///
+    /// - Input: `connection` — входящее соединение `NWConnection`.
+    /// - Output: нет.
+    /// - What: запускает соединение на очереди сервера и передаёт его в `receiveHTTPRequest`.
+    /// - Dependencies: `queue`, `receiveHTTPRequest`.
     private func handleConnection(_ connection: NWConnection) {
         connection.start(queue: queue)
         receiveHTTPRequest(connection)
     }
     
+    /// Накапливает байты запроса, проверяет токен и отдаёт запрос в маршрутизатор.
+    ///
+    /// - Input: `connection` — соединение; `accumulated` — уже полученные байты (рекурсивный дочитывающий вызов).
+    /// - Output: нет (отправляет HTTP-ответ и закрывает соединение).
+    /// - What: читает до 64 КБ за раз; буфер больше 4 МБ даёт 413. Ждёт конец заголовков `\r\n\r\n`, затем проверяет токен по заголовкам до чтения тела (иначе 401), валидирует `Content-Length` (отрицательный — 400), дочитывает тело, разбирает метод/путь/query и выполняет `routeRequest` в отдельной `Task` с приоритетом по `isHeavyRoute`. Обрыв соединения без данных — `cancel()`.
+    /// - Dependencies: `isAuthorized`, `apiToken`, `contentLength(in:)`, `isHeavyRoute`, `routeRequest`, `routeObserver`, `lightRoutePriority`, `sendResponse`.
     private func receiveHTTPRequest(_ connection: NWConnection, accumulated: Data = Data()) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             guard let self else {
@@ -241,6 +265,12 @@ final class MyCoderAPIServer {
         return heavyReads.contains(path)
     }
 
+    /// Извлекает значение заголовка `Content-Length`.
+    ///
+    /// - Input: `header` — текст HTTP-заголовков.
+    /// - Output: длина тела; 0 при отсутствии или нечисловом значении, -1 при отрицательном.
+    /// - What: ищет строку `content-length` без учёта регистра и разбирает число; -1 заставляет приём ответить 400 вместо построения невалидного диапазона.
+    /// - Dependencies: нет.
     static func contentLength(in header: String) -> Int {
         for line in header.components(separatedBy: "\r\n") {
             let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
@@ -256,16 +286,34 @@ final class MyCoderAPIServer {
         return 0
     }
 
+    /// Отправляет готовый HTTP-ответ и закрывает соединение.
+    ///
+    /// - Input: `response` — полный текст ответа; `connection` — соединение клиента.
+    /// - Output: нет.
+    /// - What: пишет UTF-8 байты ответа и после `contentProcessed` вызывает `cancel()`.
+    /// - Dependencies: `NWConnection`.
     private func sendResponse(_ response: String, on connection: NWConnection) {
         connection.send(content: response.data(using: .utf8), completion: .contentProcessed { _ in
             connection.cancel()
         })
     }
 
+    /// Формирует ответ 413 для слишком большого тела.
+    ///
+    /// - Input: нет.
+    /// - Output: строка HTTP-ответа `413 Payload Too Large` с JSON-ошибкой.
+    /// - What: статический текст про лимит 4 МБ.
+    /// - Dependencies: нет.
     private func payloadTooLarge() -> String {
         return "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json\r\n\r\n{\"error\":\"request body exceeds 4 MB\"}"
     }
 
+    /// Диспетчеризует запрос по паре (метод, путь) на обработчики REST API.
+    ///
+    /// - Input: `method` — HTTP-метод; `path` — путь без query; `body` — тело запроса; `query` — строка запроса.
+    /// - Output: полный текст HTTP-ответа (статус, заголовки, JSON).
+    /// - What: `switch` по (method, path) вызывает соответствующий обработчик (`/api/actions`, `/api/action`, `/api/state`, `/api/providers`, `/api/chats` и др.); неизвестная пара (метод, путь) → `notFound()` (404). Токен проверяется раньше, в `receive`.
+    /// - Dependencies: обработчики `handle*`, `jsonResponse`, `providersInfo`, состояние приложения через `mainRead`.
     func routeRequest(method: String, path: String, body: String, query: String = "") async -> String {
         switch (method, path) {
         case ("GET", "/api/actions"):

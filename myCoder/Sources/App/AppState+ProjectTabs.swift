@@ -98,6 +98,12 @@ extension AppState {
         return newID
     }
 
+    /// Сохраняет открытые и недавние вкладки проектов в UserDefaults.
+    ///
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Пишет openProjectTabIDs и recentProjectTabIDs по ключам com.mycoder.openProjectTabs и com.mycoder.recentProjectTabs.
+    /// - Dependencies: UserDefaults
     private func persistTabs() {
         defaults.set(openProjectTabIDs, forKey: "com.mycoder.openProjectTabs")
         defaults.set(recentProjectTabIDs, forKey: "com.mycoder.recentProjectTabs")

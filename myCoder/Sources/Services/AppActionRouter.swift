@@ -39,6 +39,12 @@ final class AppActionRouter {
 
     // MARK: - Dispatch
 
+    /// Главная точка входа: выполняет действие по имени и возвращает JSON-результат.
+    ///
+    /// - Input: имя действия, словарь параметров и `AppState`.
+    /// - Output: словарь ответа (обычно с `ok`).
+    /// - What: большой `switch` по `action` направляет в обработчик (`app.state`, UI, чат, remote-действия и др.); неизвестное действие бросает `AppActionError.unknownAction`, неверные параметры — ошибки валидации обработчиков; выполняется на `@MainActor`.
+    /// - Dependencies: `AppState`, обработчики действий роутера.
     @MainActor
     func perform(action: String, params: [String: Any], appState: AppState) async throws -> [String: Any] {
         switch action {

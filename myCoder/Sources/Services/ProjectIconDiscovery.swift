@@ -150,15 +150,33 @@ enum ProjectIconDiscovery {
         "node_modules", "pods", "carthage", "vendor", ".build", "deriveddata", ".git"
     ]
 
+    /// Проверяет, что по URL лежит каталог.
+    ///
+    /// - Input: `url` — путь; `fileManager` — файловый менеджер.
+    /// - Output: true, если путь существует и это каталог.
+    /// - What: использует `fileExists(atPath:isDirectory:)`.
+    /// - Dependencies: `FileManager`.
     private static func isDirectoryURL(_ url: URL, _ fileManager: FileManager) -> Bool {
         var isDir: ObjCBool = false
         return fileManager.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
     }
 
+    /// Возвращает размер файла в байтах.
+    ///
+    /// - Input: `url` — файл; `fileManager`.
+    /// - Output: размер или 0, если атрибуты недоступны.
+    /// - What: читает `.size` из `attributesOfItem`.
+    /// - Dependencies: `FileManager`.
     private static func fileSize(_ url: URL, _ fileManager: FileManager) -> Int {
         ((try? fileManager.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0
     }
 
+    /// Ищет в каталоге первый файл из списка имён без учёта регистра.
+    ///
+    /// - Input: `base` — каталог; `fileManager`; `names` — имена по приоритету.
+    /// - Output: URL файла с реальным регистром имени или nil.
+    /// - What: строит словарь «нижний регистр → фактическое имя» (ФС может быть регистронезависимой), берёт первое имя из `names`, чей путь — файл, а не каталог.
+    /// - Dependencies: `FileManager`.
     private static func firstMatch(
         in base: URL,
         fileManager: FileManager,

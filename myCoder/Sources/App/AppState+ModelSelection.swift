@@ -70,6 +70,12 @@ extension AppState {
             ?? ""
     }
 
+    /// Выбирает модель текущего провайдера и сохраняет выбор.
+    ///
+    /// - Input: modelID — id модели (пустая строка сбрасывает выбор); persistPreference — записывать ли выбор как предпочтение пользователя (false для временных откатов).
+    /// - Output: нет — обновляет selectedModel, selectedVariant, UserDefaults и модель открытого чата.
+    /// - What: Пустой id очищает selectedModel (и предпочтение при persistPreference). Модель вне modelsForSelectedProvider отвергается. Для веб-провайдера обновляет модель в WebProviderStore, пишет запись в журнал браузерных действий и сбрасывает вариант. Иначе нормализует вариант через ProviderSettingsLogic. В конце (defer) сохраняет выбор в выбранный чат.
+    /// - Dependencies: UserDefaults, WebProviderStore, WebProviderSelectionLogic, ProviderSettingsLogic, recordWebBrowserAction, persistSelectionToSelectedSession
     func selectModel(_ modelID: String, persistPreference: Bool = true) {
         defer { persistSelectionToSelectedSession() }
         if modelID.isEmpty {
@@ -167,6 +173,12 @@ extension AppState {
         }
     }
 
+    /// Сверяет выбранные провайдер/модель с доступными и чинит несогласованность.
+    ///
+    /// - Input: нет
+    /// - Output: нет — может сменить провайдера, модель и вариант.
+    /// - What: Приводит провайдера к каноническому id, при отсутствии опций выбирает первый включённый серверный провайдер. Восстанавливает явное предпочтение пользователя, как только оно снова доступно; иначе временно берёт первый доступный (не затирая предпочтение). Затем восстанавливает предпочтительную модель и каскадом ProviderSelectionLogic подбирает модель и вариант.
+    /// - Dependencies: ProviderDuplicationLogic, SelectionRestoreLogic, ProviderSelectionLogic, ProviderEnablementStore, UserDefaults
     func validateAndReconcileSelections() {
         let rawOptions = rawProviderOptions(includeDisabled: false)
         let canonicalID = ProviderDuplicationLogic.canonicalID(
@@ -221,6 +233,12 @@ extension AppState {
         selectedVariant = result.variant ?? ""
     }
 
+    /// Возвращает предпочтительную модель, если она доступна у выбранного провайдера.
+    ///
+    /// - Input: нет
+    /// - Output: нет — может сменить selectedModel.
+    /// - What: Для веб-провайдера вычисляет модель через WebSelectionReconciliationLogic, записывает её в конфиг и selectedModel. Для остальных берёт SelectionRestoreLogic.resolvedModelID и вызывает selectModel без изменения предпочтения.
+    /// - Dependencies: WebProviderStore, WebSelectionReconciliationLogic, SelectionRestoreLogic, selectModel
     private func restorePreferredModelIfAvailable() {
         if let webID = WebProviderConnectivity.configID(fromOptionID: selectedProviderID),
            let config = WebProviderStore.load(defaults: defaults).first(where: { $0.id == webID }) {
@@ -293,6 +311,12 @@ extension AppState {
         return ACPClient(baseURL: url, apiKey: key)
     }
 
+    /// Применяет к состоянию выбор режима, провайдера, модели и варианта из запроса отправки.
+    ///
+    /// - Input: selections — выбор сессии (agentMode, providerID, modelID, variant); любое поле может быть nil.
+    /// - Output: нет — меняет agentMode, провайдера, модель и вариант.
+    /// - What: Пустые и nil поля пропускаются. Провайдер выбирается только если он есть в providerOptions. Модель применяется, если она есть у провайдера или провайдер существует в списке. Вариант нормализуется под модель. Если режим plan не поддерживается моделью — откат на build.
+    /// - Dependencies: selectProvider, selectModel, ProviderSettingsLogic, ProviderCapabilityGates
     func applySendSelections(_ selections: SessionSendSelections) {
         if let agentMode = selections.agentMode {
             self.agentMode = agentMode
@@ -329,6 +353,12 @@ extension AppState {
         }
     }
 
+    /// Отправляет уровень доступа приложения на сервер как патч permission.
+    ///
+    /// - Input: нет
+    /// - Output: нет — ошибки только логируются.
+    /// - What: Без подключения к серверу выходит. Иначе формирует патч через AccessLevelPermissionLogic и вызывает updateGlobalConfig.
+    /// - Dependencies: mimoClient, AccessLevelPermissionLogic, serverConnected
     func applyAccessLevelToServer() async {
         guard serverConnected else { return }
         let patch: [String: Any] = [
@@ -341,6 +371,12 @@ extension AppState {
         }
     }
 
+    /// Читает уровень доступа из глобального конфига сервера и применяет локально.
+    ///
+    /// - Input: нет
+    /// - Output: нет — обновляет accessLevel; ошибки только логируются.
+    /// - What: Запрашивает globalConfig, преобразует permission в AccessLevel и присваивает на главном потоке под флагом isSyncingAccessLevel, чтобы не вызвать обратную отправку на сервер.
+    /// - Dependencies: mimoClient, AccessLevelPermissionLogic, isSyncingAccessLevel
     func syncAccessLevelFromServer() async {
         do {
             let config = try await mimoClient.globalConfig()

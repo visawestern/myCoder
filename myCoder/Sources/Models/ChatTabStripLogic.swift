@@ -63,6 +63,12 @@ enum ChatTabStripLogic {
         return workspaces.first { ChatSession.normalizedPath($0.path) == normalized }
     }
 
+    /// Сериализует вкладки чатов в JSON.
+    ///
+    /// - Input: `tabs` — список вкладок.
+    /// - Output: `Data` или nil при ошибке кодирования.
+    /// - What: использует `JSONEncoder`; ошибка гасится через `try?`.
+    /// - Dependencies: `ChatTab`.
     static func encode(_ tabs: [ChatTab]) -> Data? { try? JSONEncoder().encode(tabs) }
 
     /// Повреждённые или отсутствующие данные дают пустую полосу, а не падение.

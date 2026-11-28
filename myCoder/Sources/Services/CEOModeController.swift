@@ -146,17 +146,35 @@ final class CEOModeController: ObservableObject {
         save()
     }
 
+    /// Ставит режим CEO на паузу.
+    ///
+    /// - Input: нет
+    /// - Output: нет — меняет snapshot.phase на .paused и сохраняет снапшот.
+    /// - What: Срабатывает только в фазе .running; в остальных фазах ничего не делает. Текущий прогон завершится на следующей проверке phase в цикле drain.
+    /// - Dependencies: snapshot, save()
     func pause() {
         guard snapshot.phase == .running else { return }
         snapshot.phase = .paused
         save()
     }
 
+    /// Продолжает приостановленный режим CEO.
+    ///
+    /// - Input: нет
+    /// - Output: нет; бросает ошибку отправки из execute.
+    /// - What: Занимает прогон через startResume(); если режим не на паузе или прогон уже идёт, выходит без действий. Иначе выполняет execute без повторного применения целей.
+    /// - Dependencies: startResume(), execute(_:)
     func resume() async throws {
         guard let run = startResume() else { return }
         try await execute(run)
     }
 
+    /// Полностью останавливает режим CEO и сбрасывает состояние.
+    ///
+    /// - Input: нет
+    /// - Output: нет — снапшот становится пустым CEOModeSnapshot (фаза idle), сохраняется.
+    /// - What: Увеличивает epoch (устаревший прогон после любого await ничего не пишет), обнуляет runGeneration и снапшот.
+    /// - Dependencies: epoch, runGeneration, save()
     func stop() {
         epoch += 1
         runGeneration = nil
@@ -174,6 +192,12 @@ final class CEOModeController: ObservableObject {
 
     // MARK: - Loop
 
+    /// Синхронно занимает прогон и фиксирует его поколение.
+    ///
+    /// - Input: applyGoals — применять ли цели из плана в начале прогона.
+    /// - Output: Run — разрешение на прогон с текущим поколением.
+    /// - What: Запоминает epoch как runGeneration, переводит фазу в .running, очищает lastError и сохраняет снапшот.
+    /// - Dependencies: epoch, runGeneration, snapshot, save()
     private func claimRun(applyGoals: Bool) -> Run {
         runGeneration = epoch
         snapshot.phase = .running
@@ -182,6 +206,12 @@ final class CEOModeController: ObservableObject {
         return Run(generation: epoch, applyGoals: applyGoals)
     }
 
+    /// Возвращает уникальные модули плана в порядке волн выполнения.
+    ///
+    /// - Input: нет
+    /// - Output: [CEOModule] — модули плана в порядке волн; дубликаты по id отброшены (остаётся первый).
+    /// - What: Строит словарь модулей по id, получает волны от CEOWavePlanner, разворачивает их и сопоставляет id с модулями.
+    /// - Dependencies: CEOWavePlanner, snapshot.plan
     private func orderedModules() -> [CEOModule] {
         let unique = snapshot.plan.uniqueModules
         let byID = Dictionary(unique.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -216,6 +246,12 @@ final class CEOModeController: ObservableObject {
         save()
     }
 
+    /// Главный цикл: по очереди ведёт модули до принятия, блокировки или паузы.
+    ///
+    /// - Input: generation — поколение прогона; при смене epoch цикл тихо выходит.
+    /// - Output: нет; бросает ошибку отправки после перевода режима в паузу.
+    /// - What: Пока фаза .running, берёт первый модуль не в статусах accepted/blocked. Если таких нет — ставит .done или .blocked по CEOCompletion. Отправляет сообщение итерации (критика + задание) в чат модуля, оценивает ответ через evaluate. Нет чата — фаза .blocked. Ошибка отправки — interrupt и rethrow.
+    /// - Dependencies: ports.sendTask, evaluate(_:for:), pendingCritique(for:), CEOCompletion, save()
     private func drain(_ generation: Int) async throws {
         while snapshot.phase == .running {
             guard let module = orderedModules().first(where: { item in
@@ -302,6 +338,12 @@ final class CEOModeController: ObservableObject {
         """
     }
 
+    /// Сохраняет текущий снапшот режима CEO.
+    ///
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Вызывает порт persist, а при nil — запись в ceo-mode.json в домашнем каталоге приложения.
+    /// - Dependencies: ports.persist, persistDefault(_:)
     private func save() {
         (ports.persist ?? Self.persistDefault)(snapshot)
     }
@@ -357,6 +399,12 @@ final class CEOModeController: ObservableObject {
 
     // MARK: - Production defaults (nil = real implementation)
 
+    /// Реализация порта generateSpec по умолчанию: просит модель составить ТЗ.
+    ///
+    /// - Input: task — текст задачи заказчика.
+    /// - Output: String — сгенерированное ТЗ в виде модулей; бросает ошибку модели.
+    /// - What: Отправляет во внутренний раннер системный промпт CEO (формат «## MOD-ID: Title», parent/children/source/test, REQ/AC) и задачу как пользовательское сообщение.
+    /// - Dependencies: InternalModelRunner, DirectChatMessage
     private static func generateSpecDefault(_ task: String) async throws -> String {
         try await InternalModelRunner.complete(messages: [
             DirectChatMessage(role: "system", content: """
@@ -379,6 +427,12 @@ final class CEOModeController: ObservableObject {
         return true
     }
 
+    /// Реализация порта openChat по умолчанию: создаёт локальный чат для модуля.
+    ///
+    /// - Input: title — заголовок нового чата.
+    /// - Output: String — id созданного чата; бросает AppActionError.failed.
+    /// - What: Берёт глобальный AppState; без него или если чат не создан — ошибка. Иначе вызывает createLocalSessionForSend.
+    /// - Dependencies: __myCoderAppState, AppState.createLocalSessionForSend(title:)
     private static func openChatDefault(_ title: String) async throws -> String {
         guard let state = __myCoderAppState else {
             throw AppActionError.failed("app not ready: cannot open CEO chat")
@@ -389,6 +443,12 @@ final class CEOModeController: ObservableObject {
         return id
     }
 
+    /// Реализация порта sendTask по умолчанию: отправляет сообщение в чат и ждёт свежий ответ.
+    ///
+    /// - Input: chatID — id чата; text — текст сообщения.
+    /// - Output: String — текст нового ответа ассистента; бросает ошибку по таймауту (180 с).
+    /// - What: Через awaitFreshAnswer публикует .apiSendRequested с message и chatId и опрашивает БД каждые 1,5 с, пока не появится завершённый ответ ассистента.
+    /// - Dependencies: NotificationCenter, DatabaseBridge.shared.loadMessages, awaitFreshAnswer
     private static func sendTaskDefault(_ chatID: String, _ text: String) async throws -> String {
         try await awaitFreshAnswer(
             post: {
@@ -402,6 +462,12 @@ final class CEOModeController: ObservableObject {
             pollNanoseconds: 1_500_000_000)
     }
 
+    /// Реализация порта applyGoal по умолчанию: создаёт цель в GoalService.
+    ///
+    /// - Input: goal — цель, выведенная из плана.
+    /// - Output: нет; бросает ошибку GoalService.
+    /// - What: Вызывает GoalService.apply(.create) с заголовком цели, домашним каталогом роутера и языком приложения (по умолчанию английский).
+    /// - Dependencies: GoalService, AppActionRouter.homeDirectory, __myCoderAppState
     private static func applyGoalDefault(_ goal: CEOGoal) async throws {
         _ = try GoalService.apply(
             .create(title: goal.title),
@@ -409,10 +475,22 @@ final class CEOModeController: ObservableObject {
             language: __myCoderAppState?.appLanguage ?? .english)
     }
 
+    /// Возвращает URL файла снапшота режима CEO.
+    ///
+    /// - Input: нет
+    /// - Output: URL — ceo-mode.json в домашнем каталоге приложения.
+    /// - What: Добавляет имя файла к AppActionRouter.homeDirectory.
+    /// - Dependencies: AppActionRouter.homeDirectory
     private static func snapshotURL() -> URL {
         AppActionRouter.homeDirectory.appendingPathComponent("ceo-mode.json")
     }
 
+    /// Читает сохранённый снапшот режима CEO с диска.
+    ///
+    /// - Input: нет
+    /// - Output: CEOModeSnapshot? — декодированный снапшот или nil при отсутствии/порче файла.
+    /// - What: Читает файл по snapshotURL() и декодирует JSON.
+    /// - Dependencies: snapshotURL(), JSONDecoder
     private static func loadDefaultSnapshot() -> CEOModeSnapshot? {
         guard let data = try? Data(contentsOf: snapshotURL()),
               let snapshot = try? JSONDecoder().decode(CEOModeSnapshot.self, from: data) else {
@@ -421,6 +499,12 @@ final class CEOModeController: ObservableObject {
         return snapshot
     }
 
+    /// Записывает снапшот режима CEO на диск.
+    ///
+    /// - Input: snapshot — снапшот для сохранения.
+    /// - Output: нет — ошибки кодирования/записи молча игнорируются.
+    /// - What: Кодирует в JSON, создаёт каталог при необходимости и пишет в snapshotURL().
+    /// - Dependencies: snapshotURL(), FileManager, JSONEncoder
     private static func persistDefault(_ snapshot: CEOModeSnapshot) {
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         let url = snapshotURL()

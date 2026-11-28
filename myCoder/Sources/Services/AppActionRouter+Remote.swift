@@ -4,10 +4,40 @@ import Foundation
 /// тесты подменяют контроллер без сети.
 protocol RemoteControlling: AnyObject {
     var isConnected: Bool { get }
+    /// Требование шва: сохранить токен и ключ удалённого myCoder.
+    ///
+    /// - Input: хост, порт, токен и base64 16-байтного ключа сессии.
+    /// - Output: JSON-ответ о подключении.
+    /// - What: реализация (`RemoteMyCoderClient`) только запоминает параметры, сетевого handshake нет; тесты подменяют контроллер.
+    /// - Dependencies: нет.
     func connect(host: String, port: UInt16, token: String, sessionKey: String) async throws -> [String: Any]
+    /// Требование шва: выполнить действие на удалённом myCoder.
+    ///
+    /// - Input: имя действия и его параметры.
+    /// - Output: JSON-ответ удалённой стороны.
+    /// - What: реальный клиент запечатывает вызов в AES-128-GCM конверт и бросает ошибку при `ok:false`.
+    /// - Dependencies: нет.
     func call(action: String, params: [String: Any]) async throws -> [String: Any]
+    /// Требование шва: получить снапшот состояния удалённого myCoder.
+    ///
+    /// - Input: нет.
+    /// - Output: JSON `app.state` удалённой стороны.
+    /// - What: эквивалентно `call(action: "app.state")`.
+    /// - Dependencies: нет.
     func state() async throws -> [String: Any]
+    /// Требование шва: получить PNG окна удалённого myCoder.
+    ///
+    /// - Input: нет.
+    /// - Output: байты PNG.
+    /// - What: бросает ошибку, если PNG в ответе отсутствует или пуст.
+    /// - Dependencies: нет.
     func screenshot() async throws -> Data
+    /// Требование шва: разорвать соединение с удалённым myCoder.
+    ///
+    /// - Input: нет.
+    /// - Output: нет (эффект: соединение забыто, запросы отменены).
+    /// - What: сброс токена и ключа в памяти клиента.
+    /// - Dependencies: нет.
     func disconnect()
 }
 
@@ -35,6 +65,12 @@ extension AppActionRouter {
                 "token": token, "sessionKey": key.base64EncodedString()]
     }
 
+    /// Останавливает удалённый листнер этого экземпляра myCoder.
+    ///
+    /// - Input: нет.
+    /// - Output: `["ok": true]`.
+    /// - What: делегирует `MyCoderAPIServer.shared.stopRemote()`; идемпотентно, ошибок не бросает.
+    /// - Dependencies: `MyCoderAPIServer`.
     func stopRemoteServer() -> [String: Any] {
         MyCoderAPIServer.shared.stopRemote()
         return ["ok": true]
@@ -59,6 +95,12 @@ extension AppActionRouter {
         return RemoteActionDisplay.state ?? [:]
     }
 
+    /// Выполняет произвольное действие на удалённом myCoder и обновляет отображаемое состояние.
+    ///
+    /// - Input: `params["action"]` (обязательно) и вложенный словарь `params["params"]`.
+    /// - Output: ответ удалённой стороны.
+    /// - What: без `action` бросает ошибку валидации; после вызова пробует обновить `RemoteActionDisplay.state` (ошибка снапшота подавляется через `try?`, результат действия не теряется).
+    /// - Dependencies: `RemoteActionRuntime.controller`, `RemoteActionDisplay`.
     func remoteInvoke(params: [String: Any]) async throws -> [String: Any] {
         let action = try requireString("action", params)
         let nested = params["params"] as? [String: Any] ?? [:]
@@ -67,12 +109,24 @@ extension AppActionRouter {
         return result
     }
 
+    /// Запрашивает PNG удалённого окна и кладёт его в панель.
+    ///
+    /// - Input: нет.
+    /// - Output: `["ok": true, "bytes": N]` без самих байтов.
+    /// - What: сохраняет PNG в `RemoteActionDisplay.screenshot` (только память); ошибки сети и отсутствие PNG пробрасываются.
+    /// - Dependencies: `RemoteActionRuntime.controller`, `RemoteActionDisplay`.
     func remoteScreenshot() async throws -> [String: Any] {
         let png = try await RemoteActionRuntime.controller.screenshot()
         RemoteActionDisplay.screenshot = png
         return ["ok": true, "bytes": png.count]
     }
 
+    /// Отключается от удалённого myCoder и очищает показанные данные.
+    ///
+    /// - Input: нет.
+    /// - Output: `["ok": true]`.
+    /// - What: вызывает `disconnect()` контроллера и обнуляет сохранённые снапшот состояния и скриншот, чтобы панель не показывала устаревшее.
+    /// - Dependencies: `RemoteActionRuntime.controller`, `RemoteActionDisplay`.
     func remoteDisconnect() -> [String: Any] {
         RemoteActionRuntime.controller.disconnect()
         RemoteActionDisplay.state = nil

@@ -234,10 +234,22 @@ extension AppActionRouter {
         action("ui.titlebar", "Inspect the window title bar: hidden title, toolbar, open chat tabs", [])
     ]
 
+    /// Строит запись каталога действия.
+    ///
+    /// - Input: `name`, `description`, `params` — описания параметров.
+    /// - Output: словарь `name/description/params`.
+    /// - What: простая обёртка для декларативного каталога.
+    /// - Dependencies: нет.
     nonisolated private static func action(_ name: String, _ description: String, _ params: [[String: Any]]) -> [String: Any] {
         ["name": name, "description": description, "params": params]
     }
 
+    /// Строит описание параметра действия.
+    ///
+    /// - Input: `name`, `type`, `required`, `description` (может быть nil).
+    /// - Output: словарь параметра.
+    /// - What: ключ `description` добавляется только если значение не nil.
+    /// - Dependencies: нет.
     nonisolated private static func param(_ name: String, _ type: String, _ required: Bool, _ description: String?) -> [String: Any] {
         var row: [String: Any] = ["name": name, "type": type, "required": required]
         if let description { row["description"] = description }

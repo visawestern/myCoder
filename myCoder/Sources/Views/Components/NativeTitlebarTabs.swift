@@ -212,6 +212,15 @@ struct TitlebarTabsToolbar: ViewModifier {
     @EnvironmentObject var appState: AppState
     @State private var windowWidth: CGFloat = 1200
 
+    /// Подмешивает полосу вкладок в строку заголовка окна.
+    ///
+    /// - Input: `content` — исходное содержимое окна.
+    /// - Output: модифицированный вид.
+    /// - What: следит за шириной окна, регистрирует вкладку при появлении окна,
+    ///   смене выбранного чата и смене его названия; ставит полосу вкладок в
+    ///   тулбар и красит строку заголовка в `backgroundAlt` со схемой темы.
+    /// - Dependencies: `AppState` (environment), `registerChatTab`,
+    ///   `NativeTitlebarTabsContent`, `Color.mimo`.
     func body(content: Content) -> some View {
         content
             .background(GeometryReader { proxy in

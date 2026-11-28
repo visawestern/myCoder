@@ -4,6 +4,12 @@ import AppKit
 
 /// Переключение провайдера и проверка связи.
 extension AppState {
+    /// Переключает активного провайдера и подбирает для него модель.
+    ///
+    /// - Input: providerID — id провайдера; persistPreference — записывать ли выбор как предпочтение пользователя.
+    /// - Output: нет — меняет selectedProviderID, модель, вариант, providerConnectivity, UserDefaults.
+    /// - What: Сбрасывает статус связи и запускает фоновую проверку. Веб-провайдер: берёт сохранённую/обнаруженную модель и обнуляет вариант. Локальный: сверяет модель со своим списком и обновляет его в фоне. Остальные: каскад ProviderSelectionLogic. Если режим plan не поддерживается — переключает на build с уведомлением. В конце (defer) сохраняет выбор в чат.
+    /// - Dependencies: UserDefaults, WebProviderStore, LocalProviderLogic, ProviderSelectionLogic, ProviderCapabilityGates, notificationService, refreshProviderConnectivity
     func selectProvider(_ providerID: String, persistPreference: Bool = true) {
         defer { persistSelectionToSelectedSession() }
         selectedProviderID = providerID
@@ -74,6 +80,12 @@ extension AppState {
         }
     }
 
+    /// Определяет и записывает статус связи провайдера в providerConnectivity.
+    ///
+    /// - Input: providerID — id провайдера; пустой игнорируется.
+    /// - Output: нет — обновляет providerConnectivity[providerID].
+    /// - What: Отключённый провайдер — всегда offline. Серверный при активном соединении — online. Веб — по WebProviderConnectivity.isConnected. Локальный — HTTP-проба healthURL. Кастомный — проба baseURL/models. Неизвестный — offline.
+    /// - Dependencies: ProviderEnablementStore, WebProviderConnectivity, LocalProviderLogic, customProviders, probeProviderURL
     @MainActor
     private func refreshProviderConnectivity(_ providerID: String) async {
         guard !providerID.isEmpty else { return }
@@ -103,6 +115,12 @@ extension AppState {
         providerConnectivity[providerID] = false
     }
 
+    /// HTTP-проба доступности URL провайдера.
+    ///
+    /// - Input: string — URL; headers — дополнительные заголовки (например авторизация).
+    /// - Output: Bool — true, если получен HTTP-статус 200..<500; false при неверном URL, ошибке сети или таймауте.
+    /// - What: GET-запрос с таймаутом 5 секунд. Статус 4xx считается «жив» (сервер отвечает).
+    /// - Dependencies: URLSession.shared
     private func probeProviderURL(_ string: String, headers: [String: String] = [:]) async -> Bool {
         guard let url = URL(string: string) else { return false }
         var request = URLRequest(url: url)
