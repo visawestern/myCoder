@@ -11,7 +11,8 @@ enum CEOGoalDeriver {
     /// - Dependencies:`CEOWavePlanner`, `CEOModel`.
     static func goals(for plan: CEOPlan) -> [CEOGoal] {
         let ordered = CEOWavePlanner.waves(for: plan).flatMap { $0 }
-        let byID = Dictionary(uniqueKeysWithValues: plan.modules.map { ($0.id, $0) })
+        let byID = Dictionary(plan.uniqueModules.map { ($0.id, $0) },
+                              uniquingKeysWith: { first, _ in first })
         var result = ordered.compactMap { id -> CEOGoal? in
             guard let module = byID[id] else { return nil }
             return CEOGoal(id: "GOAL-\(module.id)",

@@ -35,6 +35,13 @@ struct CEOModule: Codable, Equatable, Identifiable {
 struct CEOPlan: Codable, Equatable {
     var spec: String
     var modules: [CEOModule]
+
+    /// Модули без дублей ID (первое вхождение). Дубли — ошибка плана
+    /// (`DUPLICATE_ID` в валидаторе), но построение словарей не должно падать.
+    var uniqueModules: [CEOModule] {
+        var seen = Set<String>()
+        return modules.filter { seen.insert($0.id).inserted }
+    }
 }
 
 /// Бинарные доказательства по модулю: без них критика не считается пустой.
@@ -81,6 +88,9 @@ struct CEOModeSnapshot: Codable {
     var attempts: [String: Int] = [:]
     var currentModuleID: String?
     var phase: CEOModePhase = .idle
+    /// Последняя ошибка прогона (таймаут чата, рестарт). Optional: старые
+    /// сохранённые JSON без этого ключа декодируются как nil.
+    var lastError: String?
 }
 
 struct CEOGoal: Codable, Equatable {

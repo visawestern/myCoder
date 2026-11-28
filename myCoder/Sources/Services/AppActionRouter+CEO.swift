@@ -18,9 +18,15 @@ extension AppActionRouter {
         CEORouterRuntime.controller.dictionary()
     }
 
+    /// Утверждение ТЗ: цикл идёт в фоне, ответ — сразу (`phase: running`).
+    /// Клиент опрашивает `ceo.state`; ошибка цикла видна в `lastError`.
+    /// Повторный вызов во время прогона второй цикл не запускает.
     func ceoAcceptSpec() async throws -> [String: Any] {
-        try await CEORouterRuntime.controller.acceptSpec()
-        return CEORouterRuntime.controller.dictionary()
+        let controller = CEORouterRuntime.controller
+        if let run = controller.startAcceptSpec() {
+            launchCEORun(run, on: controller)
+        }
+        return controller.dictionary()
     }
 
     func ceoFeedback(params: [String: Any]) async throws -> [String: Any] {
@@ -34,9 +40,13 @@ extension AppActionRouter {
         return CEORouterRuntime.controller.dictionary()
     }
 
+    /// Продолжение после паузы — так же в фоне, без ожидания всего цикла.
     func ceoResume() async throws -> [String: Any] {
-        try await CEORouterRuntime.controller.resume()
-        return CEORouterRuntime.controller.dictionary()
+        let controller = CEORouterRuntime.controller
+        if let run = controller.startResume() {
+            launchCEORun(run, on: controller)
+        }
+        return controller.dictionary()
     }
 
     func ceoStop() -> [String: Any] {
@@ -54,6 +64,14 @@ extension AppActionRouter {
             ToolApprovalCenter.shared.resolve(id: id, approved: approved)
         }
         return ["ok": true, "id": id, "approved": approved]
+    }
+
+    /// Отдельная задача прогона: HTTP-ответ не ждёт модулей (до 180 с каждый).
+    /// Ошибки уже записаны контроллером в снапшот (`.paused` + `lastError`).
+    private func launchCEORun(_ run: CEOModeController.Run, on controller: CEOModeController) {
+        Task { @MainActor in
+            try? await controller.execute(run)
+        }
     }
 
     private func appStateToolDirectory() -> String {

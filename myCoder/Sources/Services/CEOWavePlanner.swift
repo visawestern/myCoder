@@ -9,14 +9,16 @@ enum CEOWavePlanner {
     /// - What: повторяет правило референса — сначала листья с контрактом родителя,
     ///   затем интеграция; цикл не зависает, остатки уходят последней волной.
     /// - Dependencies:Foundation, `CEOModel`.
+    ///   Дубли ID (их ловит валидатор как DUPLICATE_ID) не роняют планировщик:
+    ///   учитывается первое вхождение.
     static func waves(for plan: CEOPlan) -> [[String]] {
-        let byID = Dictionary(uniqueKeysWithValues: plan.modules.map { ($0.id, $0) })
+        let modules = plan.uniqueModules
         var placed = Set<String>()
         var result: [[String]] = []
-        let knownIDs = Set(byID.keys)
+        let knownIDs = Set(modules.map(\.id))
 
-        while placed.count < byID.count {
-            let wave = plan.modules
+        while placed.count < knownIDs.count {
+            let wave = modules
                 .filter { !placed.contains($0.id) }
                 .filter { module in
                     module.childIDs.allSatisfy { child in
@@ -25,7 +27,7 @@ enum CEOWavePlanner {
                 }
                 .map(\.id)
             if wave.isEmpty {
-                let remaining = plan.modules.map(\.id).filter { !placed.contains($0) }
+                let remaining = modules.map(\.id).filter { !placed.contains($0) }
                 if remaining.isEmpty { break }
                 result.append(remaining)
                 break

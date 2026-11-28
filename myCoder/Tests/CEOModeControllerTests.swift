@@ -16,15 +16,27 @@ struct CEOModeControllerTests {
     test: TEST_MOD-01
     """
 
+    /// Контроллер без диска: не читает и не пишет общий ceo-mode.json.
+    private func isolated() -> CEOModeController {
+        var ports = CEOModeController.Ports()
+        ports.selectProject = { _ in false }
+        ports.applyGoal = { _ in }
+        ports.persist = { _ in }
+        ports.restore = { nil }
+        return CEOModeController(ports: ports)
+    }
+
+    /// `onSend` видит каждое сообщение итерации (задание или критика + задание).
     private func controller(answers: [String],
-                            onCritique: @escaping (String) -> Void = { _ in }) -> CEOModeController {
-        let c = CEOModeController()
+                            onSend: @escaping (String) -> Void = { _ in }) -> CEOModeController {
+        let c = isolated()
         var queue = answers
         c.ports.generateSpec = { _ in self.spec }
         c.ports.openChat = { title in "chat-\(title)" }
-        c.ports.sendTask = { _, _ in queue.isEmpty ? "" : queue.removeFirst() }
-        c.ports.notifyCritique = { _, text in onCritique(text) }
-        c.ports.applyGoal = { _ in }
+        c.ports.sendTask = { _, text in
+            onSend(text)
+            return queue.isEmpty ? "" : queue.removeFirst()
+        }
         return c
     }
 
@@ -58,15 +70,17 @@ struct CEOModeControllerTests {
     }
 
     @Test func critiqueIsSentBackAndSecondAttemptCanPass() async throws {
-        var critiques: [String] = []
+        var sent: [String] = []
         let c = controller(answers: [
             "TODO: later",
             "TEST_MOD-01: PASS\nPASS: Same input yields identical token IDs\nReference: ref.md\ndeviation: none"
-        ], onCritique: { critiques.append($0) })
+        ], onSend: { sent.append($0) })
         try await c.submitTask("task", projectPath: "/tmp/p")
         try await c.acceptSpec()
         #expect(c.snapshot.phase == .done)
-        #expect(critiques.count == 1)
+        // Одна отправка на итерацию; критика едет вместе с заданием.
+        #expect(sent.count == 2)
+        #expect(sent.filter { $0.hasPrefix(CEOModeController.critiqueHeader) }.count == 1)
         #expect(c.snapshot.attempts["MOD-01"] == 1)
     }
 
@@ -81,7 +95,7 @@ struct CEOModeControllerTests {
 
     @Test func customerFeedbackIsRecordedAndSentToModuleChat() async throws {
         var delivered: [String] = []
-        let c = CEOModeController()
+        let c = isolated()
         c.ports.generateSpec = { _ in self.spec }
         c.ports.openChat = { _ in "chat" }
         c.ports.sendTask = { _, text in
@@ -96,13 +110,16 @@ struct CEOModeControllerTests {
     }
 
     @Test func pauseStopAndRestore() async throws {
-        let c = CEOModeController()
+        let c = isolated()
         var answers = ["FAIL",
                        "TEST_MOD-01: PASS\nPASS: Same input yields identical token IDs\nReference: docs/ref.md\ndeviation: none"]
         c.ports.generateSpec = { _ in self.spec }
         c.ports.openChat = { _ in "chat" }
-        c.ports.sendTask = { _, _ in answers.removeFirst() }
-        c.ports.notifyCritique = { _, _ in c.pause() }
+        c.ports.sendTask = { _, _ in
+            // Заказчик ставит паузу, пока первая итерация «в полёте».
+            if answers.count == 2 { c.pause() }
+            return answers.removeFirst()
+        }
         try await c.submitTask("task", projectPath: "/tmp/p")
         try await c.acceptSpec()
         #expect(c.snapshot.phase == .paused)
