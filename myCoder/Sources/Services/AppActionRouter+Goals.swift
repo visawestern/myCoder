@@ -108,8 +108,10 @@ extension AppActionRouter {
     func screenshot(params: [String: Any]) throws -> [String: Any] {
         // Удалённый пульт запрашивает inline PNG, чтобы показать снимок
         // удалённого окна у себя, не передавая путь к файлу между машинами.
+        // `frame: true` — снимок всего окна вместе со строкой заголовка.
+        let includeFrame = bool(params["frame"]) == true
         if bool(params["inline"]) == true {
-            guard let shot = AppWindowCapture.capture() else {
+            guard let shot = AppWindowCapture.capture(includeFrame: includeFrame) else {
                 throw AppActionError.failed("capture failed: no visible window content")
             }
             return ["ok": true, "base64": shot.pngData.base64EncodedString(),
@@ -117,7 +119,7 @@ extension AppActionRouter {
                     "method": shot.method, "windowTitle": shot.windowTitle]
         }
         if let rawPath = params["path"] as? String, !rawPath.isEmpty {
-            guard let shot = AppWindowCapture.capture() else {
+            guard let shot = AppWindowCapture.capture(includeFrame: includeFrame) else {
                 throw AppActionError.failed("capture failed: no visible window content")
             }
             let url = URL(fileURLWithPath: (rawPath as NSString).expandingTildeInPath)

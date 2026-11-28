@@ -48,10 +48,13 @@ enum AppWindowCapture {
     /// - What: delegates to the injected provider first, otherwise renders
     ///   the real view tree through cacheDisplay/layerRender/pdf.
     /// - Dependencies: AppKit view tree; no subprocess, no screen recording.
-    static func capture(window: NSWindow? = nil) -> Shot? {
+    static func capture(window: NSWindow? = nil, includeFrame: Bool = false) -> Shot? {
         if let captureProvider { return captureProvider() }
+        // `includeFrame`: рамка окна (superview контента) — со строкой
+        // заголовка, toolbar и вкладками; по умолчанию только контент.
         guard let window = window ?? frontWindow(),
-              let view = window.contentView,
+              let content = window.contentView,
+              case let view = includeFrame ? (content.superview ?? content) : content,
               view.bounds.width > 1,
               view.bounds.height > 1 else {
             return nil

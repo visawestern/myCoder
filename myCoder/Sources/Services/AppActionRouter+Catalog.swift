@@ -192,7 +192,9 @@ extension AppActionRouter {
             param("answer", "string", false, "The model's last assistant answer to check")
         ]),
         action("ui.screenshot", "Capture an app-window screenshot (same as the Скриншоты menu)", [
-            param("path", "string", false, "Optional explicit destination .png path")
+            param("path", "string", false, "Optional explicit destination .png path"),
+            param("inline", "boolean", false, "Return the PNG as base64 instead of saving it"),
+            param("frame", "boolean", false, "Include the window frame: title bar, toolbar and tabs")
         ]),
         action("ui.screenshots.list", "List the saved screenshots", []),
         action("chat.rollback", "Roll the chat back to a user request (full undo of files + dialog)", [
