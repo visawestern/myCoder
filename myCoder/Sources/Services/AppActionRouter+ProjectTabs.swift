@@ -11,11 +11,14 @@ extension AppActionRouter {
                 "recent": appState.recentProjectTabIDs]
     }
 
-    /// Выбирает вкладку проекта.
+    /// Выбирает вкладку проекта; неоткрытая вкладка при этом открывается,
+    /// неизвестный проект — ошибка.
     func selectProjectTab(params: [String: Any], appState: AppState) throws -> [String: Any] {
         let id = try requireString("id", params)
-        appState.selectProjectTab(id: id)
-        return ["ok": true, "id": id]
+        guard appState.selectProjectTab(id: id) else {
+            throw AppActionError.notFound("project tab \(id)")
+        }
+        return ["ok": true, "id": id, "tabs": appState.openProjectTabIDs]
     }
 
     /// Закрывает вкладку, выбирая соседнюю.

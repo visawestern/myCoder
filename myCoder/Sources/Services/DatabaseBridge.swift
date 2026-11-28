@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import SQLite
 
 /// Bridge-слой для интеграции DatabaseManager с существующим AppState
 /// Автоматическая синхронизация между памятью и БД
@@ -347,6 +348,23 @@ class DatabaseBridge: ObservableObject {
             return try db.updateSessionModel(sessionId: id, modelId: modelID, providerId: providerID) > 0
         } catch {
             print("❌ Failed to persist session model: \(error)")
+            return false
+        }
+    }
+
+    /// Persist a chat's working directory and branch (a new tab chat inherits
+    /// them from its parent). The owning project is not changed.
+    /// Returns true only when a row actually changed.
+    @discardableResult
+    func setSessionWorkingCopy(sessionId id: String, directory: String, branch: String?) -> Bool {
+        guard let connection = db.db else { return false }
+        do {
+            return try connection.run(db.sessions.filter(db.sessionId == id).update(
+                db.sessionDirectory <- directory,
+                db.sessionBranch <- branch
+            )) > 0
+        } catch {
+            print("❌ Failed to persist session directory/branch: \(error)")
             return false
         }
     }

@@ -5,45 +5,61 @@ extension AppState {
     ///
     /// - Input: id проекта или `ChatSession.standaloneProjectKey`.
     /// - Output: none.
-    /// - What: обновляет порядок недавних и выбирает workspace.
-    /// - Dependencies:`ProjectTabStripLogic`, `selectWorkspace`.
+    /// - What: то же, что `selectProjectTab` (выбор неоткрытой вкладки
+    ///   открывает её); оставлен как явная точка входа для «+» и `tabs.open`.
+    /// - Dependencies:`selectProjectTab`.
     @MainActor
     func openProjectTab(id: String) {
-        if !openProjectTabIDs.contains(id) { openProjectTabIDs.append(id) }
         selectProjectTab(id: id)
     }
 
     /// Выбирает вкладку проекта.
+    ///
+    /// - Input: id проекта или `ChatSession.standaloneProjectKey`.
+    /// - Output: `false`, если такого проекта нет (состояние не меняется).
+    /// - What: решение 2026-11 — выбор неоткрытой вкладки ОТКРЫВАЕТ её
+    ///   (раньше id попадал только в недавние и «внезапно» становился
+    ///   открытым после следующего закрытия). Неизвестный id отклоняется.
+    ///   Вкладка «без проекта» выбирает синтетический `standaloneWorkspace`
+    ///   (его нет в `workspaces`), чтобы новый чат не ушёл в прошлый проект.
+    /// - Dependencies:`ProjectTabStripLogic`, `selectWorkspace`.
     @MainActor
-    func selectProjectTab(id: String) {
+    @discardableResult
+    func selectProjectTab(id: String) -> Bool {
+        let workspace: Workspace
+        if id == ChatSession.standaloneProjectKey {
+            workspace = standaloneWorkspace
+        } else if let project = workspaces.first(where: { $0.id == id }) {
+            workspace = project
+        } else {
+            return false
+        }
+        if !openProjectTabIDs.contains(id) { openProjectTabIDs.append(id) }
         recentProjectTabIDs = ProjectTabStripLogic.open(recentIDs: recentProjectTabIDs, id: id)
         persistTabs()
-        if id == ChatSession.standaloneProjectKey {
-            selectedSession = nil
-            if let workspace = workspaces.first(where: { $0.id == id }) {
-                selectWorkspace(workspace)
-            }
-            return
-        }
-        guard let workspace = workspaces.first(where: { $0.id == id }) else { return }
         selectWorkspace(workspace)
+        return true
     }
 
-    /// Закрывает вкладку; возвращает id соседней вкладки, если она была текущей.
+    /// Закрывает вкладку; возвращает id вкладки, которая выбрана после закрытия.
+    ///
+    /// - What: id убирается из открытых и недавних списков независимо;
+    ///   при закрытии выбранной вкладки выбирается открытая по недавности.
+    ///   Закрытие последней вкладки проект не сбрасывает (так задумано).
     @MainActor
     @discardableResult
     func closeProjectTab(id: String) -> String? {
+        let selectedID = selectedWorkspace?.id ?? ""
         let result = ProjectTabStripLogic.close(
+            openIDs: openProjectTabIDs,
             recentIDs: recentProjectTabIDs,
-            selectedID: selectedWorkspace?.id ?? "",
+            selectedID: selectedID,
             closingID: id)
-        openProjectTabIDs = result.tabs
-        recentProjectTabIDs = result.tabs
+        openProjectTabIDs = result.openIDs
+        recentProjectTabIDs = result.recentIDs
         persistTabs()
-        if let next = result.nextSelected, next != ChatSession.standaloneProjectKey {
+        if id == selectedID, let next = result.nextSelected {
             selectProjectTab(id: next)
-        } else if result.nextSelected == ChatSession.standaloneProjectKey {
-            selectProjectTab(id: result.nextSelected!)
         }
         return result.nextSelected
     }
@@ -52,14 +68,19 @@ extension AppState {
     ///
     /// - Input: id проекта и id родительского чата (необязательно).
     /// - Output: id нового чата.
-    /// - What: выбирает проект, создаёт чат и копирует модель/провайдера/папку.
-    /// - Dependencies:`createLocalSessionForSend`, `ProjectTabStripLogic`.
+    /// - What: выбирает проект, создаёт чат и копирует модель/провайдера/
+    ///   папку/ветку родителя того же проекта — в память, в базу программы
+    ///   (переживает перезапуск) и в кэш сайдбара.
+    /// - Dependencies:`createLocalSessionForSend`, `ProjectTabStripLogic`,
+    ///   `DatabaseBridge.setSessionModel`, `DatabaseBridge.setSessionWorkingCopy`.
     @MainActor
     @discardableResult
     func newChatFromProjectTab(id: String, parentSessionID: String?) -> String? {
-        openProjectTab(id: id)
+        guard selectProjectTab(id: id) else { return nil }
+        // После выбора проекта в `sessions` только чаты этого проекта:
+        // родитель из другого проекта не найдётся и не наследуется.
         let parent = sessions.first { $0.id == parentSessionID }
-        guard let newID = createLocalSessionForSend(title: "Новый чат"),
+        guard let newID = createLocalSessionForSend(title: L.t("New chat")),
               let index = sessions.firstIndex(where: { $0.id == newID }) else { return nil }
         if let parent {
             let inherited = ProjectTabStripLogic.inheritance(from: parent)
@@ -67,6 +88,11 @@ extension AppState {
             sessions[index].branch = inherited.branch
             sessions[index].providerID = inherited.providerID
             sessions[index].modelID = inherited.modelID
+            DatabaseBridge.shared.setSessionModel(
+                sessionId: newID, modelID: inherited.modelID, providerID: inherited.providerID)
+            DatabaseBridge.shared.setSessionWorkingCopy(
+                sessionId: newID, directory: inherited.directory, branch: inherited.branch)
+            registerSessionInSidebar(sessions[index])
         }
         selectSession(sessions[index])
         return newID
