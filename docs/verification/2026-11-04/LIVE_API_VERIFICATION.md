@@ -108,8 +108,16 @@ task       args: {"description", "prompt", "subagentType"}
 принимает запросы без заголовка авторизации. Файл токена и код проверки
 (`APIRequestGuard.swift`) удалены из проекта.
 
+**Обновление 28.11.2026 (аудит C4, решение владельца):** токен снова
+обязателен на КАЖДОМ запросе — без него любая веб-страница могла POST'ом на
+localhost (CSRF) выполнить мутирующее действие (`ceo.approval.resolve`,
+`remote.server.start`). Токен — 256 бит base64url в `~/.mycoder/api-token`
+(права 0600, создаётся при первом старте, переиспользуется);
+`MYCODER_API_TOKEN` переопределяет его. Код: `MyCoderAPIServer+Auth.swift`.
+Без токена или с неверным — `401 {"ok":false,"error":"missing or invalid API token"}`.
+
 ```bash
-# Работает без токена
-curl -i http://127.0.0.1:8766/api/state
+curl -i -H "X-MyCoder-Token: $(cat ~/.mycoder/api-token)" http://127.0.0.1:8766/api/state
+# или: -H "Authorization: Bearer $(cat ~/.mycoder/api-token)"
 ```
 

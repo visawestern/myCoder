@@ -10,10 +10,12 @@ import Foundation
        .enabled(if: ProcessInfo.processInfo.environment["MYCODER_LIVE_TESTS"] == "1"))
 struct MyCoderAppLiveAPITests {
     private let base = "http://127.0.0.1:8766"
+    /// Токен API (аудит C4): `MYCODER_API_TOKEN` или `~/.mycoder/api-token`.
+    private let token: String = (try? MyCoderAPIToken.loadOrCreate()) ?? ""
 
     private func getJSON(_ path: String) throws -> [String: Any] {
         guard let url = URL(string: base + path) else { throw URLError(.badURL) }
-        let (data, resp) = try URLSession.shared.dataTaskSync(url)
+        let (data, resp) = try URLSession.shared.dataTaskSync(url, token: token)
         guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
             throw URLError(.badServerResponse)
         }
@@ -29,7 +31,7 @@ struct MyCoderAppLiveAPITests {
     @Test("GET /api/providers возвращает словарь/массив")
     func providersLive() throws {
         guard let url = URL(string: base + "/api/providers") else { return }
-        let (data, resp) = try URLSession.shared.dataTaskSync(url)
+        let (data, resp) = try URLSession.shared.dataTaskSync(url, token: token)
         #expect((resp as? HTTPURLResponse)?.statusCode == 200)
         #expect(!data.isEmpty)
     }
@@ -37,17 +39,19 @@ struct MyCoderAppLiveAPITests {
     @Test("GET /api/chats отвечает 200")
     func chatsLive() throws {
         guard let url = URL(string: base + "/api/chats") else { return }
-        let (_, resp) = try URLSession.shared.dataTaskSync(url)
+        let (_, resp) = try URLSession.shared.dataTaskSync(url, token: token)
         #expect((resp as? HTTPURLResponse)?.statusCode == 200)
     }
 }
 
 private extension URLSession {
-    func dataTaskSync(_ url: URL) throws -> (Data, URLResponse) {
+    func dataTaskSync(_ url: URL, token: String) throws -> (Data, URLResponse) {
         var result: (Data, URLResponse)?
         var error: Error?
         let sem = DispatchSemaphore(value: 0)
-        dataTask(with: url) { data, resp, err in
+        var request = URLRequest(url: url)
+        request.setValue(token, forHTTPHeaderField: MyCoderAPIToken.headerName)
+        dataTask(with: request) { data, resp, err in
             error = err
             if let data, let resp { result = (data, resp) }
             sem.signal()

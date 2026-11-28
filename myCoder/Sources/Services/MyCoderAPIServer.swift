@@ -33,6 +33,22 @@ final class MyCoderAPIServer {
     /// `EngineStatusCenter`, тесты инъецируют фиксированное значение — иначе
     /// процессный синглтон переводят в .ready параллельные suite'ы.
     var isEngineReadyForBridge: (() -> Bool)? = nil
+    /// DI-шов токена API (аудит C4). Задан — используется как есть (тесты);
+    /// nil — при `start()` токен берётся из `apiTokenProvider`
+    /// (`MYCODER_API_TOKEN` или `~/.mycoder/api-token`).
+    var apiToken: String?
+    /// Источник токена для прода. nil из провайдера → все запросы 401.
+    var apiTokenProvider: () -> String? = {
+        do {
+            return try MyCoderAPIToken.loadOrCreate()
+        } catch {
+            MyCoderAPIServer.appendLog("API token unavailable: \(error) — all requests will be rejected")
+            return nil
+        }
+    }
+    /// Наблюдатель для тестов: вызывается прямо перед `routeRequest` из
+    /// HTTP-пути. Позволяет доказать, что отклонённый запрос не исполнялся.
+    var routeObserver: ((_ method: String, _ path: String) -> Void)?
     private(set) var port: Int = 0
     
     static func appendLog(_ message: String) {
@@ -78,6 +94,11 @@ final class MyCoderAPIServer {
     func start(port endpointPort: UInt16 = MyCoderAPIServer.fixedPort) {
         Self.appendLog("MyCoderAPIServer.start() called")
         guard listener == nil else { return }
+        // Аудит C4: токен грузится до первого запроса. nil → все запросы 401.
+        if apiToken == nil {
+            apiToken = apiTokenProvider()
+            Self.appendLog("API token file: \(MyCoderAPIToken.fileURL(homeDirectory: FileManager.default.homeDirectoryForCurrentUser).path)")
+        }
         // Второй экземпляр приложения поднимает REST на другом порту, чтобы
         // проверять удалённое соединение двумя живыми окнами myCoder.
         var listenPort = endpointPort
@@ -149,7 +170,18 @@ final class MyCoderAPIServer {
             }
 
             let header = String(decoding: buffer.prefix(upTo: headerRange.lowerBound), as: UTF8.self)
+            // Аудит C4: токен проверяется по заголовкам, до чтения тела —
+            // неавторизованный запрос не исполняется и не буферизуется.
+            guard Self.isAuthorized(header: header, expected: self.apiToken) else {
+                self.sendResponse(self.unauthorizedResponse(), on: connection)
+                return
+            }
             let contentLength = Self.contentLength(in: header)
+            // Аудит C1: отрицательная длина раньше роняла процесс на диапазоне.
+            guard contentLength >= 0 else {
+                self.sendResponse(self.badContentLengthResponse(), on: connection)
+                return
+            }
             let bodyStart = headerRange.upperBound
             let available = buffer.count - bodyStart
             guard available >= contentLength else {
@@ -185,6 +217,7 @@ final class MyCoderAPIServer {
                     connection.cancel()
                     return
                 }
+                self.routeObserver?(method, path)
                 let response = await self.routeRequest(
                     method: method,
                     path: path,
@@ -215,7 +248,10 @@ final class MyCoderAPIServer {
                   parts[0].trimmingCharacters(in: .whitespaces).lowercased() == "content-length" else {
                 continue
             }
-            return Int(parts[1].trimmingCharacters(in: .whitespaces)) ?? 0
+            // Нечисловое значение → 0 (как раньше); отрицательное → -1, и
+            // приём отвечает 400 вместо построения невалидного диапазона.
+            guard let value = Int(parts[1].trimmingCharacters(in: .whitespaces)) else { return 0 }
+            return value < 0 ? -1 : value
         }
         return 0
     }

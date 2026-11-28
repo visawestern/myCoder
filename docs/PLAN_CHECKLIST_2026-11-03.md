@@ -244,6 +244,7 @@ ImpactReport {
       без проекта, выключено, ошибка сборки); сборка — `ContextPreviewService`
       (тот же код, что у `sendDirectly`, без второй реализации).
 - [x] Живая проверка: приложение поднято, `curl -s -X POST
+      -H "X-MyCoder-Token: $(cat ~/.mycoder/api-token)"
       http://127.0.0.1:8766/api/context-preview -d '{"message":"..."}'` → стадии
       и вкладки совпадают с юнит-тестами.
 

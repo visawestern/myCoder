@@ -33,11 +33,23 @@ struct MyCoderAPIServerHTTPTests {
     }
 
     private let port: UInt16 = MyCoderAPIServerHTTPTests.nextPort()
+    /// Токен API (аудит C4): listener отклоняет запросы без него, поэтому
+    /// helper вставляет `X-MyCoder-Token` в каждый запрос.
+    private static let apiToken = "http-tests-\(UUID().uuidString)"
     private var server: MyCoderAPIServer = {
         let s = MyCoderAPIServer()
         s.lightRoutePriority = .userInitiated
+        s.apiToken = MyCoderAPIServerHTTPTests.apiToken
         return s
     }()
+
+    /// Вставляет заголовок токена сразу после строки запроса.
+    private static func withToken(_ request: String) -> String {
+        guard let firstLineEnd = request.range(of: "\r\n") else { return request }
+        return String(request[..<firstLineEnd.upperBound])
+            + "X-MyCoder-Token: \(apiToken)\r\n"
+            + String(request[firstLineEnd.upperBound...])
+    }
 
     // MARK: - helpers
 
@@ -136,7 +148,7 @@ struct MyCoderAPIServerHTTPTests {
         chunks: Int,
         closeWrite: Bool
     ) throws -> (statusLine: String, body: String) {
-        let data = Data(request.utf8)
+        let data = Data(Self.withToken(request).utf8)
         let connection = NWConnection(
             to: .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!),
             using: .tcp)
