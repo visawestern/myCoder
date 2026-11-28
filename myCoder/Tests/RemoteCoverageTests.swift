@@ -69,7 +69,8 @@ struct RemoteCoverageTests {
         try server.startRemote(port: 9878, sessionKey: key)
         defer { server.stopRemote() }
         let payload = try JSONSerialization.data(withJSONObject: [
-            "token": "t", "action": "app.sidebar.toggle", "params": [:]
+            "token": "t", "action": "app.sidebar.toggle", "params": [:],
+            "ts": Int(Date().timeIntervalSince1970), "nonce": RemoteMyCoderClient.makeNonce()
         ])
         let body = try RemoteCipher.seal(payload, key: key)
         let result = await server.routeRemoteRequest(method: "POST", body: body)

@@ -18,7 +18,12 @@ enum RemoteClientError: LocalizedError {
 ///
 /// Сессионный ключ AES-128 и токен передаются между приложениями вне сети
 /// (пользователь копирует их из локального REST в панель другого окна). По сети
-/// никогда не уходит открытый токен: каждое тело — сжатый запечатанный конверт.
+/// никогда не уходит открытый токен: каждое тело — сжатый запечатанный конверт
+/// по обычному HTTP. Внутри конверта — `ts` и одноразовый `nonce`, поэтому
+/// перехваченный конверт нельзя проиграть повторно.
+///
+/// Изменяемое состояние (`connection`, `URLSession`) защищено блокировкой:
+/// панель, REST и тесты зовут клиента с разных потоков.
 final class RemoteMyCoderClient: @unchecked Sendable {
     struct Connection {
         let host: String
@@ -29,23 +34,43 @@ final class RemoteMyCoderClient: @unchecked Sendable {
 
     static let shared = RemoteMyCoderClient()
 
-    private(set) var connection: Connection?
+    private let lock = NSLock()
+    private var connectionStorage: Connection?
+    private var sessionStorage: URLSession?
     private let makeSession: () -> URLSession
+    /// Часы для `ts` внутри конверта (тесты подменяют).
+    private let clock: () -> Date
 
     init(sessionFactory: @escaping () -> URLSession = {
         URLSession(configuration: .ephemeral)
-    }) {
+    }, clock: @escaping () -> Date = Date.init) {
         makeSession = sessionFactory
+        self.clock = clock
     }
 
-    private lazy var urlSession: URLSession = { makeSession() }()
+    private func locked<T>(_ body: () -> T) -> T {
+        lock.lock(); defer { lock.unlock() }
+        return body()
+    }
 
-    /// Сохраняет	out-of-band полученные токен и ключ; сетевого handshake нет.
+    var connection: Connection? { locked { connectionStorage } }
+
+    /// Текущая сессия; после `disconnect()` создаётся заново.
+    private var urlSession: URLSession {
+        locked {
+            if let sessionStorage { return sessionStorage }
+            let created = makeSession()
+            sessionStorage = created
+            return created
+        }
+    }
+
+    /// Сохраняет out-of-band полученные токен и ключ; сетевого handshake нет.
     ///
     /// - Input: хост, порт, токен и 16-байтный ключ сессии.
     /// - Output: JSON с подтверждением.
     /// - What: проверяет длину ключа и создаёт соединение.
-    /// - Dependencies:Foundation.
+    /// - Dependencies: Foundation.
     func connect(host: String,
                  port: UInt16 = RemoteMyCoderSession.tlsPort,
                  token: String,
@@ -53,7 +78,7 @@ final class RemoteMyCoderClient: @unchecked Sendable {
         guard let key = Data(base64Encoded: sessionKey), key.count == 16 else {
             throw RemoteClientError.badResponse("session key must be 16 bytes base64")
         }
-        connection = Connection(host: host, port: port, token: token, key: key)
+        locked { connectionStorage = Connection(host: host, port: port, token: token, key: key) }
         return ["ok": true, "transport": "aes-128-gcm", "host": host, "port": port]
     }
 
@@ -63,7 +88,9 @@ final class RemoteMyCoderClient: @unchecked Sendable {
         let payload = try JSONSerialization.data(withJSONObject: [
             "token": connection.token,
             "action": action,
-            "params": params
+            "params": params,
+            "ts": Int(clock().timeIntervalSince1970),
+            "nonce": Self.makeNonce()
         ])
         let envelope = try RemoteCipher.seal(payload, key: connection.key)
         let request = Self.makeRequest(
@@ -93,12 +120,24 @@ final class RemoteMyCoderClient: @unchecked Sendable {
         return png
     }
 
+    /// Забывает соединение и отменяет запросы в полёте. Следующий `connect`
+    /// получит новую `URLSession` (инвалидированную повторно не используем).
     func disconnect() {
-        connection = nil
-        urlSession.invalidateAndCancel()
+        let session: URLSession? = locked {
+            connectionStorage = nil
+            let old = sessionStorage
+            sessionStorage = nil
+            return old
+        }
+        session?.invalidateAndCancel()
     }
 
     // MARK: - Pure helpers
+
+    /// 128-битный одноразовый nonce в base64.
+    static func makeNonce() -> String {
+        Data((0..<16).map { _ in UInt8.random(in: 0...255) }).base64EncodedString()
+    }
 
     static func makeRequest(host: String, port: UInt16, path: String,
                             body: Data) -> URLRequest {
@@ -128,6 +167,11 @@ final class RemoteMyCoderClient: @unchecked Sendable {
             throw RemoteClientError.badResponse("non-HTTP response")
         }
         guard (200..<300).contains(http.statusCode) else {
+            // Отказы сервера (токен, clock skew, replay) приходят открытым
+            // JSON без секретов — показываем их текст пользователю.
+            if let object = try? Self.jsonObject(data), let detail = object["error"] as? String {
+                throw RemoteClientError.rejected("HTTP \(http.statusCode): \(detail)")
+            }
             throw RemoteClientError.badResponse("HTTP \(http.statusCode)")
         }
         return data

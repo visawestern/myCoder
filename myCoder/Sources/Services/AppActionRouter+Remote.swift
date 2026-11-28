@@ -20,12 +20,18 @@ enum RemoteActionRuntime {
 }
 
 extension AppActionRouter {
-    /// Готовит защищённый слушатель и отдаёт токен + ключ вне сети.
-    func startRemoteServer() throws -> [String: Any] {
-        let token = RemoteMyCoderSession.token()
-        let key = RemoteCipher.makeSessionKey()
-        try MyCoderAPIServer.shared.startRemote(sessionKey: key)
-        return ["ok": true, "port": RemoteMyCoderSession.tlsPort,
+    /// Готовит слушатель запечатанных вызовов (HTTP + AES-128-GCM) и отдаёт
+    /// токен + ключ для передачи вне сети.
+    ///
+    /// Если листнер уже работает, возвращается действующий ключ (новый
+    /// не генерируется в обход сервера), поэтому повторный старт никогда не
+    /// выдаёт ключ, который сервер отвергнет.
+    func startRemoteServer(server: MyCoderAPIServer = .shared,
+                           port: UInt16 = RemoteMyCoderSession.tlsPort,
+                           tokenStore: RemoteTokenStoring = UserDefaultsRemoteTokenStore()) throws -> [String: Any] {
+        let token = RemoteMyCoderSession.token(store: tokenStore)
+        let key = try server.startRemote(port: port, sessionKey: RemoteCipher.makeSessionKey())
+        return ["ok": true, "port": port,
                 "token": token, "sessionKey": key.base64EncodedString()]
     }
 
@@ -34,10 +40,10 @@ extension AppActionRouter {
         return ["ok": true]
     }
 
-    /// Подключается к другому myCoder по HTTPS и сохраняет сессионный ключ.
+    /// Подключается к другому myCoder (HTTP + GCM-конверт) и сохраняет сессионный ключ.
     func remoteConnect(params: [String: Any]) async throws -> [String: Any] {
         let host = try requireString("host", params)
-        let port = UInt16(int(params["port"]) ?? Int(RemoteMyCoderSession.tlsPort)) ?? RemoteMyCoderSession.tlsPort
+        let port = int(params["port"]).flatMap { UInt16(exactly: $0) } ?? RemoteMyCoderSession.tlsPort
         let token = try requireString("token", params)
         let sessionKey = try requireString("sessionKey", params)
         return try await RemoteActionRuntime.controller.connect(
@@ -76,7 +82,19 @@ extension AppActionRouter {
 }
 
 /// Последний полученный снимок удалённого окна (только в памяти).
+/// Пишется из действий роутера, читается панелью — доступ под блокировкой.
 enum RemoteActionDisplay {
-    static var state: [String: Any]?
-    static var screenshot: Data?
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var stateStorage: [String: Any]?
+    nonisolated(unsafe) private static var screenshotStorage: Data?
+
+    static var state: [String: Any]? {
+        get { lock.lock(); defer { lock.unlock() }; return stateStorage }
+        set { lock.lock(); stateStorage = newValue; lock.unlock() }
+    }
+
+    static var screenshot: Data? {
+        get { lock.lock(); defer { lock.unlock() }; return screenshotStorage }
+        set { lock.lock(); screenshotStorage = newValue; lock.unlock() }
+    }
 }

@@ -88,7 +88,9 @@ struct RemoteMyCoderTests {
         let denied = await server.routeRemoteRequest(method: "POST", body: wrong)
         #expect(denied.hasPrefix("HTTP/1.1 401"))
 
-        let good = try Self.seal(["token": "unit-token", "action": "app.state", "params": [:]], key: key)
+        let good = try Self.seal(["token": "unit-token", "action": "app.state", "params": [:],
+                                  "ts": Int(Date().timeIntervalSince1970),
+                                  "nonce": RemoteMyCoderClient.makeNonce()], key: key)
         let granted = await server.routeRemoteRequest(method: "POST", body: good)
         #expect(granted.hasPrefix("HTTP/1.1 200"))
         let envelope = String(granted.split(separator: "\r\n\r\n").last ?? "")

@@ -8,7 +8,7 @@ protocol RemoteTokenStoring {
     func save(_ token: String)
 }
 
-/// Обычное хранилище настроек приложения — без UserDefaults.
+/// Обычное хранилище настроек приложения — `UserDefaults` (без Keychain).
 struct UserDefaultsRemoteTokenStore: RemoteTokenStoring {
     let defaults: UserDefaults
     let key: String
@@ -30,9 +30,10 @@ final class InMemoryRemoteTokenStore: RemoteTokenStoring {
     func save(_ token: String) { value = token }
 }
 
-/// Общие константы и проверки защищённого удалённого соединения.
+/// Общие константы и проверки удалённого соединения (HTTP + GCM-конверт).
 enum RemoteMyCoderSession {
-    /// HTTPS-листнер для обмена токеном и сессионным ключом.
+    /// Порт удалённого листнера: обычный HTTP, тело — AES-128-GCM конверт.
+    /// Имя `tlsPort` историческое (TLS не используется), оставлено ради API.
     static let tlsPort: UInt16 = 8767
     static let tokenHeader = "X-MyCoder-Token"
     static let sessionHeader = "X-MyCoder-Session"
