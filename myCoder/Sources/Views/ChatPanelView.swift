@@ -432,9 +432,11 @@ struct ChatPanelView: View {
                             chatWidth: chatArea.size.width,
                             chatHeight: chatArea.size.height)
                     )
+                    // Окно можно перетащить мышью в любое место чата.
+                    .movableBrowserMinimap(in: chatArea.size)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .padding(.trailing, 16)
-                    .padding(.bottom, 64)
+                    .padding(.trailing, BrowserPanelLayoutLogic.miniTrailingInset)
+                    .padding(.bottom, BrowserPanelLayoutLogic.miniBottomInset)
                     .transition(.scale.combined(with: .opacity))
                 }
             }
