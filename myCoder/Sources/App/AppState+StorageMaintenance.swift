@@ -56,6 +56,8 @@ extension AppState {
             if let projectID = selectedWorkspace?.id {
                 await loadSessionsFromDatabase(projectId: projectID)
             }
+            // Чаты, удалённые пачкой, не оставляют висящих вкладок.
+            pruneDeletedChatTabs()
         }
     }
 
@@ -245,6 +247,8 @@ extension AppState {
     /// Архивировать сессию и обновить UI
     func archiveSessionInDatabaseUI(id: String) {
         db.archiveSession(id: id)
+        // Архивный чат уходит из сайдбара — и из вкладок тоже.
+        dropChatTab(id: id)
         if let projectId = selectedWorkspace?.id {
             Task { @MainActor in
                 await loadSessionsFromDatabase(projectId: projectId)

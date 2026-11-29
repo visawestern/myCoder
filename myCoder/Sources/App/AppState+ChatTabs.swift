@@ -66,6 +66,40 @@ extension AppState {
         }
     }
 
+    /// Убирает вкладку удалённого/архивированного чата, не трогая выбор.
+    ///
+    /// - Input: `id` — номер чата.
+    /// - Output: нет; список вкладок сохраняется, если изменился.
+    /// - What: выбор следующего чата остаётся за кодом удаления — здесь только
+    ///   вкладка, чтобы она не висела до клика.
+    /// - Dependencies: `persistChatTabs`.
+    @MainActor
+    func dropChatTab(id: String) {
+        guard openChatTabs.contains(where: { $0.id == id }) else { return }
+        openChatTabs.removeAll { $0.id == id }
+        persistChatTabs()
+    }
+
+    /// Вычищает вкладки чатов, удалённых в другом месте (пачкой, в другом
+    /// окне, до перезапуска).
+    ///
+    /// - Input: нет.
+    /// - Output: нет; список вкладок сохраняется, если изменился.
+    /// - What: вкладка уходит, только если чат не загружен и БД точно
+    ///   ответила «нет»; при ошибке БД вкладка остаётся.
+    /// - Dependencies: `ChatTabStripLogic.pruningDeleted`, `liveSession`,
+    ///   `DatabaseBridge.sessionExistence`.
+    @MainActor
+    func pruneDeletedChatTabs() {
+        let pruned = ChatTabStripLogic.pruningDeleted(
+            openChatTabs,
+            isLive: { self.liveSession(forChatTab: $0) != nil },
+            existsInStore: { DatabaseBridge.shared.sessionExistence(id: $0) })
+        guard pruned != openChatTabs else { return }
+        openChatTabs = pruned
+        persistChatTabs()
+    }
+
     /// «+» в строке заголовка: новый чат в текущем проекте.
     @MainActor
     func newChatFromTitlebar() {

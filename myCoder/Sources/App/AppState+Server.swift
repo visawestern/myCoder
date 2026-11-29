@@ -85,6 +85,9 @@ extension AppState {
                 }
             }
         }
+        // Чаты загружены: вкладки чатов, удалённых до перезапуска или в
+        // другом окне, вычищаются сразу при входе, а не при клике по ним.
+        await MainActor.run { self.pruneDeletedChatTabs() }
     }
 
     func loadModelsFromServer() async {

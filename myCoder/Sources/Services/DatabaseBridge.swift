@@ -375,6 +375,17 @@ class DatabaseBridge: ObservableObject {
         (try? db.hasSession(id: id)) ?? false
     }
 
+    /// Есть ли чат в базе, с различием «нет» и «не удалось проверить».
+    ///
+    /// - Input: `id` — номер чата.
+    /// - Output: true/false — ответ БД; nil — БД не готова или ошибка запроса.
+    /// - What: в отличие от `sessionExists` не превращает ошибку в «нет»,
+    ///   чтобы сбой БД не закрывал вкладки живых чатов.
+    /// - Dependencies: `DatabaseManager.hasSession`.
+    func sessionExistence(id: String) -> Bool? {
+        try? db.hasSession(id: id)
+    }
+
     /// Hard-delete a session (messages cascade) from the program database.
     @discardableResult
     func deleteSession(id: String) -> Bool {

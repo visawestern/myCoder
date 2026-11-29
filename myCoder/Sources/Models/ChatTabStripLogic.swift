@@ -63,6 +63,20 @@ enum ChatTabStripLogic {
         return workspaces.first { ChatSession.normalizedPath($0.path) == normalized }
     }
 
+    /// Убирает вкладки чатов, которых больше нет.
+    ///
+    /// - Input: `tabs` — вкладки; `isLive` — чат загружен в память;
+    ///   `existsInStore` — есть ли чат в БД (nil — БД не ответила).
+    /// - Output: вкладки в прежнем порядке без точно удалённых чатов.
+    /// - What: вкладка уходит, только если чат не загружен И БД уверенно
+    ///   ответила «нет»; при ошибке БД вкладка остаётся (не терять живые).
+    /// - Dependencies: нет (чистая функция).
+    static func pruningDeleted(_ tabs: [ChatTab],
+                               isLive: (String) -> Bool,
+                               existsInStore: (String) -> Bool?) -> [ChatTab] {
+        tabs.filter { isLive($0.id) || existsInStore($0.id) != false }
+    }
+
     /// Сериализует вкладки чатов в JSON.
     ///
     /// - Input: `tabs` — список вкладок.
