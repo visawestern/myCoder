@@ -20,8 +20,8 @@ extension AppActionRouter {
             ?? (path as NSString).lastPathComponent
         let mode = ProjectCreationMode(rawValue: (params["mode"] as? String) ?? "empty") ?? .empty
         appState.createNewProject(name: name, path: path)
+        appState.openNewProjectTab(path: path, mode: mode)
         if mode == .wizard {
-            appState.openSpecWizard(for: path)
             _ = try SpecWizardSessionStore.shared.session(
                 projectPath: path,
                 projectName: name,

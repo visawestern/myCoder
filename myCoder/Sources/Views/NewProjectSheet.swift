@@ -138,9 +138,8 @@ struct NewProjectSheet: View {
         case .valid(let name, let path):
             validationError = nil
             appState.createNewProject(name: name, path: path)
-            if appState.projectCreationMode == .wizard {
-                appState.openSpecWizard(for: path)
-            }
+            // Новый проект сразу получает вкладку: чат или визард.
+            appState.openNewProjectTab(path: path, mode: appState.projectCreationMode)
             dismiss()
         case .invalid(let issue):
             validationError = issue.message

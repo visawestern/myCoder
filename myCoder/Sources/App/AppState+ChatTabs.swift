@@ -38,6 +38,17 @@ extension AppState {
     @MainActor
     func selectChatTab(id: String) {
         guard let tab = openChatTabs.first(where: { $0.id == id }) else { return }
+        if tab.kind == .wizard {
+            selectWizardTab(tab)
+            return
+        }
+        // Чат без проекта не принадлежит ни одному проекту, и selectSession
+        // проект не сменит — без этого на экране оставался прежний проект
+        // (и его визард поверх чата).
+        if tab.directory == ChatSession.standaloneProjectKey,
+           selectedWorkspace?.id != ChatSession.standaloneProjectKey {
+            selectNoProject()
+        }
         if let live = liveSession(forChatTab: id) {
             selectSession(live)
             return
@@ -55,8 +66,9 @@ extension AppState {
     /// а без соседей возвращает стартовый экран текущего проекта.
     @MainActor
     func closeChatTab(id: String) {
-        let wasSelected = selectedSession?.id == id
-        let result = ChatTabStripLogic.close(openChatTabs, id: id, selectedID: selectedSession?.id)
+        let selectedID = selectedChatTabID
+        let wasSelected = selectedID == id
+        let result = ChatTabStripLogic.close(openChatTabs, id: id, selectedID: selectedID)
         openChatTabs = result.tabs
         persistChatTabs()
         if let next = result.nextSelectedID {
@@ -93,11 +105,95 @@ extension AppState {
     func pruneDeletedChatTabs() {
         let pruned = ChatTabStripLogic.pruningDeleted(
             openChatTabs,
-            isLive: { self.liveSession(forChatTab: $0) != nil },
-            existsInStore: { DatabaseBridge.shared.sessionExistence(id: $0) })
+            isLive: { self.isChatTabAlive(id: $0) },
+            existsInStore: { id in
+                id.hasPrefix(ChatTabStripLogic.wizardTabPrefix)
+                    ? false : DatabaseBridge.shared.sessionExistence(id: id)
+            })
         guard pruned != openChatTabs else { return }
         openChatTabs = pruned
         persistChatTabs()
+    }
+
+    /// Id выбранной вкладки: открытый чат, а без него — визард текущего проекта.
+    ///
+    /// - Output: id вкладки или nil (стартовый экран без вкладки).
+    /// - What: визард закрывает собой весь чат проекта, поэтому пока он
+    ///   открыт для выбранного проекта, выбрана его вкладка.
+    /// - Dependencies: `selectedSession`, `activeSpecWizardProjectPath`, `selectedWorkspace`.
+    var selectedChatTabID: String? {
+        if let wizardPath = activeSpecWizardProjectPath,
+           let workspace = selectedWorkspace,
+           ChatSession.normalizedPath(workspace.path) == wizardPath,
+           openChatTabs.contains(where: { $0.id == ChatTabStripLogic.wizardTabID(projectPath: wizardPath) }) {
+            return ChatTabStripLogic.wizardTabID(projectPath: wizardPath)
+        }
+        return selectedSession?.id
+    }
+
+    /// Сразу после создания проекта открывает для него вкладку.
+    ///
+    /// - Input: `path` — папка нового проекта; `mode` — пустой проект или визард.
+    /// - Output: нет.
+    /// - What: визард — открывает визард и вкладку «Новый визард» (ответы
+    ///   визарда хранит его черновик в БД проекта); пустой проект — создаёт
+    ///   чат проекта «Новый чат» и выбирает его, чтобы черновик composer
+    ///   сохранялся в БД с первой буквы. Повторный вызов вкладку не дублирует.
+    /// - Dependencies: `openSpecWizard`, `createProjectSession`, `selectSession`,
+    ///   `registerChatTab`, `ChatTabStripLogic`.
+    @MainActor
+    func openNewProjectTab(path: String, mode: ProjectCreationMode) {
+        let normalized = ChatSession.normalizedPath(path)
+        guard let workspace = workspaces.first(where: { ChatSession.normalizedPath($0.path) == normalized }) else { return }
+        switch mode {
+        case .wizard:
+            // Чат прошлого проекта не должен оставаться выбранным под визардом.
+            selectedSession = nil
+            openSpecWizard(for: normalized)
+            let tab = ChatTab(id: ChatTabStripLogic.wizardTabID(projectPath: normalized),
+                              title: workspace.name, directory: normalized, kind: .wizard)
+            openChatTabs = ChatTabStripLogic.open(openChatTabs, tab)
+            persistChatTabs()
+        case .empty:
+            let chat = createProjectSession(in: workspace, title: L.t("New chat"))
+            selectSession(chat)
+            registerChatTab(for: chat)
+        }
+    }
+
+    /// Открывает визард вкладки; завершённый визард закрывает свою вкладку.
+    ///
+    /// - Input: вкладка визарда.
+    /// - Output: нет.
+    /// - What: выбирает проект и снова открывает визард (его ответы
+    ///   восстанавливаются из черновика в БД проекта). Если проекта нет или
+    ///   визард уже завершён — вкладка закрывается.
+    /// - Dependencies: `selectWorkspace`, `openSpecWizard`, `DatabaseBridge.loadSpecWizardDraft`.
+    @MainActor
+    private func selectWizardTab(_ tab: ChatTab) {
+        let path = tab.directory
+        guard let workspace = workspaces.first(where: { ChatSession.normalizedPath($0.path) == path }) else {
+            closeChatTab(id: tab.id)
+            return
+        }
+        if let draft = DatabaseBridge.shared.loadSpecWizardDraft(projectPath: path), draft.status != .draft {
+            closeChatTab(id: tab.id)
+            return
+        }
+        if selectedWorkspace?.id != workspace.id { selectWorkspace(workspace) }
+        selectedSession = nil
+        openSpecWizard(for: path)
+    }
+
+    /// - Input: id вкладки.
+    /// - Output: true — объект вкладки точно жив (чат загружен; у визарда — проект открыт).
+    /// - Dependencies: `liveSession`, `workspaces`.
+    @MainActor
+    private func isChatTabAlive(id: String) -> Bool {
+        if let tab = openChatTabs.first(where: { $0.id == id }), tab.kind == .wizard {
+            return workspaces.contains { ChatSession.normalizedPath($0.path) == tab.directory }
+        }
+        return liveSession(forChatTab: id) != nil
     }
 
     /// «+» в строке заголовка: новый чат в текущем проекте.

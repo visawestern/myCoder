@@ -84,7 +84,8 @@ struct NativeTitlebarTabsContent: View {
         let tabs = appState.openChatTabs
         let available = TitlebarTabsLogic.stripWidth(windowWidth: windowWidth)
         let width = TitlebarTabsLogic.tabWidth(available: available, count: tabs.count)
-        let selectedIndex = tabs.firstIndex { $0.id == appState.selectedSession?.id }
+        let selectedID = appState.selectedChatTabID
+        let selectedIndex = tabs.firstIndex { $0.id == selectedID }
 
         HStack(spacing: 4) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -96,6 +97,7 @@ struct NativeTitlebarTabsContent: View {
                             title: ChatTabStripLogic.displayTitle(
                                 tab, liveTitle: appState.liveSession(forChatTab: tab.id)?.title),
                             project: project,
+                            isWizard: tab.kind == .wizard,
                             isSelected: index == selectedIndex,
                             color: Self.palette[TitlebarTabsLogic.colorIndex(
                                 for: project?.id ?? tab.directory, paletteCount: Self.palette.count)],
@@ -131,6 +133,7 @@ struct NativeTitlebarTabsContent: View {
 private struct TitlebarChatTabChip: View {
     let title: String
     let project: Workspace?
+    var isWizard = false
     let isSelected: Bool
     let color: Color
     let width: CGFloat
@@ -172,6 +175,7 @@ private struct TitlebarChatTabChip: View {
         .onHover { hovering = $0 }
         .onTapGesture(perform: onSelect)
         .help(project.map { "\($0.name) · \(title)" } ?? title)
+        .accessibilityIdentifier(isWizard ? "titlebar-wizard-tab" : "titlebar-chat-tab")
         // Логотип проекта (favicon/logo, Xcode AppIcon, dist/build, .app) —
         // та же находка, что в сайдбаре; без него — цветная буква.
         .task(id: project?.path ?? "") {
@@ -181,7 +185,14 @@ private struct TitlebarChatTabChip: View {
     }
 
     @ViewBuilder private var avatar: some View {
-        if let logo {
+        if isWizard {
+            ZStack {
+                RoundedRectangle(cornerRadius: 5).fill(Color.mimo.brand)
+                Image(systemName: "wand.and.stars")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.white)
+            }
+        } else if let logo {
             Image(nsImage: logo)
                 .resizable()
                 .interpolation(.high)

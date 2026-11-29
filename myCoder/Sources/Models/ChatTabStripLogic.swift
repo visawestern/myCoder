@@ -6,9 +6,38 @@ import Foundation
 /// id, последний известный заголовок и папку проекта (по ней находится
 /// workspace, его логотип и буква).
 struct ChatTab: Codable, Equatable, Identifiable {
+    /// Что открывает вкладка: чат или визард настройки нового проекта.
+    enum Kind: String, Codable { case chat, wizard }
+
     let id: String
     var title: String
     var directory: String
+    var kind: Kind = .chat
+
+    private enum CodingKeys: String, CodingKey { case id, title, directory, kind }
+
+    /// - Input: поля вкладки; `kind` по умолчанию — чат.
+    /// - Output: вкладка.
+    /// - Dependencies: нет.
+    init(id: String, title: String, directory: String, kind: Kind = .chat) {
+        self.id = id
+        self.title = title
+        self.directory = directory
+        self.kind = kind
+    }
+
+    /// Читает вкладку из JSON.
+    ///
+    /// - Input: декодер.
+    /// - Output: вкладка; без поля `kind` (сохранённые до визардов) — чат.
+    /// - Dependencies: `Decoder`.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        directory = try container.decode(String.self, forKey: .directory)
+        kind = try container.decodeIfPresent(Kind.self, forKey: .kind) ?? .chat
+    }
 }
 
 /// Чистая логика вкладок чатов: открытие, закрытие, выбор соседа, подписи.
@@ -47,9 +76,11 @@ enum ChatTabStripLogic {
 
     /// - Input: вкладка и живой заголовок чата (если чат загружен).
     /// - Output: текст вкладки.
-    /// - What: живой заголовок важнее сохранённого; пустой → «New chat».
+    /// - What: живой заголовок важнее сохранённого; пустой → «New chat»;
+    ///   вкладка визарда всегда подписана «New wizard».
     /// - Dependencies: нет.
     static func displayTitle(_ tab: ChatTab, liveTitle: String?) -> String {
+        if tab.kind == .wizard { return L.t("New wizard") }
         let title = (liveTitle ?? tab.title).trimmingCharacters(in: .whitespacesAndNewlines)
         return title.isEmpty ? "New chat" : title
     }
@@ -61,6 +92,16 @@ enum ChatTabStripLogic {
         guard directory != ChatSession.standaloneProjectKey, !directory.isEmpty else { return nil }
         let normalized = ChatSession.normalizedPath(directory)
         return workspaces.first { ChatSession.normalizedPath($0.path) == normalized }
+    }
+
+    /// Префикс id вкладки визарда (у чатов id — UUID, пересечений нет).
+    static let wizardTabPrefix = "wizard:"
+
+    /// - Input: путь проекта.
+    /// - Output: id вкладки визарда этого проекта (одна вкладка на проект).
+    /// - Dependencies: `ChatSession.normalizedPath`.
+    static func wizardTabID(projectPath: String) -> String {
+        wizardTabPrefix + ChatSession.normalizedPath(projectPath)
     }
 
     /// Убирает вкладки чатов, которых больше нет.
