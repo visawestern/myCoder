@@ -77,8 +77,16 @@ extension AppState {
         }
         if let workspace = workspaces.first(where: { session.belongs(to: $0) }) {
             selectWorkspace(workspace)
+        } else if session.directory == ChatSession.standaloneProjectKey,
+                  selectedWorkspace?.id != ChatSession.standaloneProjectKey {
+            // Чат без проекта не принадлежит ни одному проекту: без этого
+            // оставался прежний проект (его плашка в шапке, его визард) на
+            // любом пути выбора — сайдбар, вкладка, REST, уведомление.
+            selectNoProject()
         }
         selectedSession = session
+        // Чат визарда показывает свой незаконченный визард.
+        presentSpecWizardIfWizardChat(session)
         restoreSelection(for: session)
         // Restore the chat's plan from the program database instead of
         // clearing it: a relaunch used to show "Нет шагов" for a chat whose

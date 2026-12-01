@@ -38,13 +38,6 @@ extension AppState {
     @MainActor
     func selectChatTab(id: String) {
         guard let tab = openChatTabs.first(where: { $0.id == id }) else { return }
-        // Чат без проекта не принадлежит ни одному проекту, и selectSession
-        // проект не сменит — без этого на экране оставался прежний проект
-        // (и его визард поверх чата).
-        if tab.directory == ChatSession.standaloneProjectKey,
-           selectedWorkspace?.id != ChatSession.standaloneProjectKey {
-            selectNoProject()
-        }
         if let live = liveSession(forChatTab: id) {
             selectSession(live)
             return
@@ -112,53 +105,19 @@ extension AppState {
     /// - Input: `path` — папка нового проекта; `mode` — пустой проект или визард.
     /// - Output: нет.
     /// - What: в обоих режимах создаёт и выбирает чат проекта «Новый чат»,
-    ///   чтобы черновик composer сохранялся в БД с первой буквы. Визард:
-    ///   дополнительно пишет начальный черновик визарда (если его ещё нет —
-    ///   ответы не перезаписываются), помечает проект «визард не окончен» и
-    ///   открывает визард поверх чата.
-    /// - Dependencies: `createProjectSession`, `selectSession`, `registerChatTab`,
-    ///   `openSpecWizard`, `DatabaseBridge` (черновик визарда).
+    ///   чтобы черновик composer сохранялся в БД с первой буквы. Визард
+    ///   привязывается к этому чату: виден, пока выбран этот чат, а на его
+    ///   вкладке пометка «визард не окончен».
+    /// - Dependencies: `createProjectSession`, `linkWizardChat`, `selectSession`,
+    ///   `registerChatTab`.
     @MainActor
     func openNewProjectTab(path: String, mode: ProjectCreationMode) {
         let normalized = ChatSession.normalizedPath(path)
         guard let workspace = workspaces.first(where: { ChatSession.normalizedPath($0.path) == normalized }) else { return }
-        if mode == .wizard {
-            if DatabaseBridge.shared.loadSpecWizardDraft(projectPath: normalized) == nil {
-                _ = DatabaseBridge.shared.saveSpecWizardDraft(SpecWizardDraft(), projectPath: normalized)
-            }
-            unfinishedWizardPaths.insert(normalized)
-        }
         let chat = createProjectSession(in: workspace, title: L.t("New chat"))
+        if mode == .wizard { linkWizardChat(projectPath: normalized, chatID: chat.id) }
         selectSession(chat)
         registerChatTab(for: chat)
-        if mode == .wizard { openSpecWizard(for: normalized) }
-    }
-
-    /// - Input: путь проекта.
-    /// - Output: true — у проекта незаконченный визард (пометка на вкладках его чатов).
-    /// - Dependencies: `unfinishedWizardPaths`.
-    func isWizardUnfinished(projectPath: String) -> Bool {
-        unfinishedWizardPaths.contains(ChatSession.normalizedPath(projectPath))
-    }
-
-    /// Пересчитывает пометки «визард не окончен» для проектов открытых вкладок.
-    ///
-    /// - Input: нет.
-    /// - Output: нет; обновляет `unfinishedWizardPaths`.
-    /// - What: проект помечен, если его черновик визарда в БД в статусе
-    ///   `draft` и визард не закрыт в этом запуске. Вызывается при старте,
-    ///   чтобы пометка пережила перезапуск.
-    /// - Dependencies: `DatabaseBridge.loadSpecWizardDraft`, `dismissedSpecWizardPaths`.
-    @MainActor
-    func refreshUnfinishedWizards() {
-        let paths = Set(openChatTabs.map(\.directory)
-            .filter { $0 != ChatSession.standaloneProjectKey && !$0.isEmpty }
-            .map(ChatSession.normalizedPath))
-        let unfinished = paths.filter { path in
-            !dismissedSpecWizardPaths.contains(path)
-                && DatabaseBridge.shared.loadSpecWizardDraft(projectPath: path)?.status == .draft
-        }
-        if unfinished != unfinishedWizardPaths { unfinishedWizardPaths = unfinished }
     }
 
     /// «+» в строке заголовка: новый чат в текущем проекте.

@@ -96,7 +96,7 @@ struct NativeTitlebarTabsContent: View {
                             title: ChatTabStripLogic.displayTitle(
                                 tab, liveTitle: appState.liveSession(forChatTab: tab.id)?.title),
                             project: project,
-                            wizardUnfinished: appState.isWizardUnfinished(projectPath: tab.directory),
+                            wizardUnfinished: appState.isWizardChat(id: tab.id),
                             isSelected: index == selectedIndex,
                             color: Self.palette[TitlebarTabsLogic.colorIndex(
                                 for: project?.id ?? tab.directory, paletteCount: Self.palette.count)],

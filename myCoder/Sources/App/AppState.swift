@@ -35,7 +35,12 @@ class AppState: ObservableObject {
     @Published var selectedTask: TaskItem?
     @Published var projects: [Project] = []
     @Published var sessions: [ChatSession] = []
-    @Published var selectedSession: ChatSession?
+    @Published var selectedSession: ChatSession? {
+        didSet {
+            // Любая смена чата убирает визард, открытый над другим чатом.
+            if oldValue?.id != selectedSession?.id { hideSpecWizardIfHostLeft() }
+        }
+    }
     @Published var showTerminal = false
     @Published var showGoal = false {
         didSet {
@@ -54,8 +59,10 @@ class AppState: ObservableObject {
     @Published var projectCreationMode: ProjectCreationMode = .empty
     /// Project whose spec wizard is currently blocking the chat area.
     @Published var activeSpecWizardProjectPath: String?
-    /// Проекты с незаконченным визардом: пометка на вкладках их чатов.
-    @Published var unfinishedWizardPaths: Set<String> = []
+    /// Чат, поверх которого открыт визард (nil — стартовый экран проекта).
+    @Published var specWizardHostSessionID: String?
+    /// Незаконченные визарды: путь проекта → id его чата (пометка на вкладке).
+    @Published var unfinishedWizardChats: [String: String] = [:]
     /// Paths the user explicitly left this session. Restarting the app forgets
     /// this, so an unfinished draft still gates chat after a relaunch.
     var dismissedSpecWizardPaths: Set<String> = []

@@ -27,10 +27,16 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 TopBarView()
 
-                if let wizardPath = appState.activeSpecWizardProjectPath,
-                   let workspace = appState.selectedWorkspace,
-                   ChatSession.normalizedPath(workspace.path) == wizardPath {
+                // Визард виден, только пока выбран его чат (или экран, над
+                // которым его открыли) — см. SpecWizardPresentationLogic.
+                if let wizardPath = appState.presentedSpecWizardPath,
+                   let workspace = appState.selectedWorkspace {
                     SpecWizardView(projectPath: wizardPath, projectName: workspace.name)
+                        // Свой экран на каждый проект: SpecWizardView создаёт
+                        // сессию визарда в onAppear, и без id SwiftUI
+                        // переиспользовал экран прошлого проекта — ответы
+                        // уходили бы в чужой проект.
+                        .id(wizardPath)
                 } else {
                     ChatPanelView()
                 }

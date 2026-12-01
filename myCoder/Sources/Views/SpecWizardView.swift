@@ -4,7 +4,8 @@ import SwiftUI
 /// the sidebar's "Project setup" entry. The setup step captures the model
 /// roles and the brief; the following steps run the planner interview, store
 /// each specification revision, and split the approved spec into tasks.
-/// Chat stays blocked until the decomposition exists or the user force-finishes.
+/// The wizard lives in its project chat (see `SpecWizardPresentationLogic`):
+/// other chats of the project stay usable while it is unfinished.
 struct SpecWizardView: View {
     @EnvironmentObject var appState: AppState
 

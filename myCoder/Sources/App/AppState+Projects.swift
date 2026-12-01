@@ -70,10 +70,15 @@ extension AppState {
             guard !self.dismissedSpecWizardPaths.contains(path) else { return }
             guard let draft = DatabaseBridge.shared.loadSpecWizardDraft(projectPath: path) else { return }
             guard self.selectedWorkspace.map({ ChatSession.normalizedPath($0.path) }) == path else { return }
+            // Визард со своим чатом показывается только в этом чате
+            // (selectSession); здесь — лишь старые визарды без чата, и только
+            // на стартовом экране проекта.
+            guard WizardChatLinkStore.links(defaults: self.defaults)[path] == nil else { return }
             if draft.status == .draft {
-                self.activeSpecWizardProjectPath = path
+                self.presentSpecWizard(path: path, over: nil)
             } else if self.activeSpecWizardProjectPath == path {
                 self.activeSpecWizardProjectPath = nil
+                self.specWizardHostSessionID = nil
             }
         }
     }
@@ -83,10 +88,23 @@ extension AppState {
         showProjectCreation = true
     }
 
+    /// Явно открывает визард (доску задач) проекта.
+    ///
+    /// - Input: путь проекта.
+    /// - Output: нет.
+    /// - What: у незаконченного визарда со своим чатом — переходит в этот чат
+    ///   (визард живёт там); иначе открывает визард поверх текущего экрана до
+    ///   следующего перехода.
+    /// - Dependencies: `unfinishedWizardChats`, `sessionForNavigation`,
+    ///   `selectSession`, `presentSpecWizard`.
     func openSpecWizard(for projectPath: String) {
         let path = ChatSession.normalizedPath(projectPath)
         dismissedSpecWizardPaths.remove(path)
-        activeSpecWizardProjectPath = path
+        if let chatID = unfinishedWizardChats[path], selectedSession?.id != chatID,
+           let chat = sessionForNavigation(id: chatID) {
+            selectSession(chat)
+        }
+        presentSpecWizard(path: path, over: selectedSession?.id)
     }
 
     /// Creates a dedicated chat for the next runnable task, links it to the
@@ -160,8 +178,11 @@ extension AppState {
         dismissedSpecWizardPaths.insert(path)
         if activeSpecWizardProjectPath == path {
             activeSpecWizardProjectPath = nil
+            specWizardHostSessionID = nil
         }
-        // Визард завершён — пометка с вкладок чатов проекта снимается.
-        unfinishedWizardPaths.remove(path)
+        // Визард завершён: связь с чатом и пометка на вкладке снимаются,
+        // чат остаётся обычным чатом проекта.
+        WizardChatLinkStore.remove(projectPath: path, defaults: defaults)
+        unfinishedWizardChats[path] = nil
     }
 }

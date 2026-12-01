@@ -197,6 +197,7 @@ extension AppState {
         pinnedSidebarItemIDs.remove(SidebarPinID.chat(id))
         // Вкладка удалённого чата закрывается сразу, а не при клике по ней.
         dropChatTab(id: id)
+        forgetWizardChat(id: id)
         streamingSessionIDs.remove(id)
         if selectedSession?.id == id {
             selectedSession = nil
