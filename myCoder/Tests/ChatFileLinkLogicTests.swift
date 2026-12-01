@@ -206,4 +206,14 @@ struct ChatFileLinkLogicTests {
         #expect(ChatFileLinkLogic.schemeTokenPartition("/plain", path: "/plain")?.prefix == "")
         #expect(ChatFileLinkLogic.schemeTokenPartition("/plain", path: "/plain")?.suffix == "")
     }
+
+    /// Краш 2026-11-30 (×2, SIGILL в `removeLast` на пустой строке): модель
+    /// вернула отдельную кавычку/скобку — токен из одного символа-обёртки.
+    @Test("токен из одной кавычки или скобки не роняет приложение")
+    func loneWrapperTokenDoesNotCrash() {
+        for token in ["\"", "'", "(", ")", "[", "]", "«", "»", " \" ", "()", "«»", "\"\""] {
+            #expect(ChatFileLinkLogic.path(fromSchemePrefixedToken: token) == nil)
+        }
+        #expect(ChatFileLinkLogic.path(fromSchemePrefixedToken: "\"mycoder-file:/a.html\"") == "/a.html")
+    }
 }

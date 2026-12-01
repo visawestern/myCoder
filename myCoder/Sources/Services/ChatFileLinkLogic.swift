@@ -130,7 +130,11 @@ enum ChatFileLinkLogic {
         var candidate = token.trimmingCharacters(in: .whitespacesAndNewlines)
         // Срезаем одну обрамляющую пару (кавычки/скобки) до проверки схемы.
         let wrappers: Set<Character> = ["«", "»", "\"", "'", "(", ")", "[", "]"]
-        if let first = candidate.first, let last = candidate.last,
+        // Не меньше двух символов: одиночная кавычка/скобка — это first и
+        // last одновременно, и второе удаление падало на пустой строке
+        // (краш 2026-11-30, SIGILL в removeLast).
+        if candidate.count >= 2,
+           let first = candidate.first, let last = candidate.last,
            wrappers.contains(first), wrappers.contains(last) {
             candidate.removeFirst()
             candidate.removeLast()
