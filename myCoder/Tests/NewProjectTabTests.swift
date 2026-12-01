@@ -2,22 +2,33 @@ import Testing
 import Foundation
 @testable import myCoder
 
-/// Новый проект сразу получает вкладку: обычный — чат «Новый чат» (его
-/// черновик сохраняется в БД), с визардом — вкладку визарда, которая
-/// возвращает в визард с сохранёнными ответами и исчезает по его завершении.
-/// «Как сломать»: повторное создание, старые вкладки без поля kind, чистка
-/// вкладок (визард не чат — БД чатов о нём не знает), закрытие, завершение.
+/// Новый проект сразу получает чат со своей вкладкой — и пустой, и с
+/// визардом. У проекта с незаконченным визардом на вкладке чата пометка
+/// «визард не окончен»; вход в чат возвращает визард с сохранёнными
+/// ответами. «Как сломать»: повторное создание, перезапуск (пометка и
+/// визард из БД), завершение визарда, чат прошлого проекта в шапке.
 @Suite("Вкладка нового проекта")
 @MainActor
 struct NewProjectTabTests {
     private func makeState() -> (AppState, UserDefaults, String) {
         let defaults = UserDefaults(suiteName: "new-project-tab-\(UUID().uuidString)")!
-        let path = NSTemporaryDirectory() + "new-project-tab-\(UUID().uuidString)"
-        try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
-        return (AppState(defaults: defaults), defaults, ChatSession.normalizedPath(path))
+        return (AppState(defaults: defaults), defaults, makeProjectDir())
     }
 
-    @Test("обычный проект: сразу открыт чат проекта со своей вкладкой")
+    private func makeProjectDir() -> String {
+        let path = NSTemporaryDirectory() + "new-project-tab-\(UUID().uuidString)"
+        try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+        return ChatSession.normalizedPath(path)
+    }
+
+    /// Ждёт асинхронное восстановление визарда (`restoreSpecWizardGate`).
+    private func waitForWizard(_ state: AppState, path: String) async {
+        for _ in 0..<50 where state.activeSpecWizardProjectPath != path {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
+    @Test("пустой проект: сразу чат проекта со своей вкладкой, без пометки визарда")
     func plainProjectOpensChatTab() throws {
         let (state, _, path) = makeState()
         state.createNewProject(name: "Plain", path: path)
@@ -25,105 +36,106 @@ struct NewProjectTabTests {
 
         let tab = try #require(state.openChatTabs.first)
         #expect(state.openChatTabs.count == 1)
-        #expect(tab.kind == .chat)
         #expect(tab.directory == path)
         #expect(state.selectedSession?.id == tab.id)
-        #expect(state.selectedChatTabID == tab.id)
-        // Чат есть в БД — значит черновик composer сохраняется и переживает перезапуск.
+        #expect(!state.isWizardUnfinished(projectPath: path))
+        // Чат есть в БД — черновик composer сохраняется и переживает перезапуск.
         #expect(DatabaseBridge.shared.sessionExistence(id: tab.id) == true)
         try DatabaseManager.shared.setSessionDraftText(sessionId: tab.id, text: "черновик")
         #expect(try DatabaseManager.shared.getSessionDraftText(sessionId: tab.id) == "черновик")
     }
 
-    @Test("визард: вкладка визарда выбрана и открывает визард этого проекта")
-    func wizardProjectOpensWizardTab() throws {
+    @Test("визард: тоже сразу чат проекта, визард открыт, на вкладке пометка")
+    func wizardProjectOpensChatWithMark() throws {
         let (state, _, path) = makeState()
         state.createNewProject(name: "Wiz", path: path)
         state.openNewProjectTab(path: path, mode: .wizard)
 
         let tab = try #require(state.openChatTabs.first)
         #expect(state.openChatTabs.count == 1)
-        #expect(tab.kind == .wizard)
-        #expect(tab.id == ChatTabStripLogic.wizardTabID(projectPath: path))
+        #expect(tab.directory == path)
+        #expect(state.selectedSession?.id == tab.id)
+        #expect(DatabaseBridge.shared.sessionExistence(id: tab.id) == true)
         #expect(state.activeSpecWizardProjectPath == path)
-        #expect(state.selectedChatTabID == tab.id)
-        #expect(state.selectedSession == nil)
+        #expect(state.isWizardUnfinished(projectPath: path))
+        // Черновик визарда записан сразу — пометка и визард переживут перезапуск.
+        #expect(DatabaseBridge.shared.loadSpecWizardDraft(projectPath: path)?.status == .draft)
     }
 
-    @Test("визард: уход в другой чат и клик по вкладке возвращает визард")
-    func wizardTabReturnsToWizard() throws {
+    @Test("визард после другого проекта: в шапке чат нового проекта, не прошлого")
+    func wizardAfterPlainProjectSelectsNewChat() throws {
+        let (state, _, plainPath) = makeState()
+        state.createNewProject(name: "Plain", path: plainPath)
+        state.openNewProjectTab(path: plainPath, mode: .empty)
+        let plainChat = try #require(state.selectedSession)
+
+        let wizPath = makeProjectDir()
+        state.createNewProject(name: "Wiz", path: wizPath)
+        state.openNewProjectTab(path: wizPath, mode: .wizard)
+
+        #expect(state.selectedSession?.id != plainChat.id)
+        #expect(state.selectedSession?.directory == wizPath)
+        #expect(state.openChatTabs.count == 2)
+        #expect(!state.isWizardUnfinished(projectPath: plainPath))
+        #expect(state.isWizardUnfinished(projectPath: wizPath))
+    }
+
+    @Test("визард завершён — пометка снимается, чат и вкладка остаются")
+    func finishedWizardClearsMark() throws {
         let (state, _, path) = makeState()
         state.createNewProject(name: "Wiz", path: path)
         state.openNewProjectTab(path: path, mode: .wizard)
-        let wizardID = try #require(state.openChatTabs.first?.id)
+        let tabID = try #require(state.openChatTabs.first?.id)
+
+        state.finishSpecWizard(for: path)
+
+        #expect(!state.isWizardUnfinished(projectPath: path))
+        #expect(state.openChatTabs.map(\.id) == [tabID])
+    }
+
+    @Test("уход в другой чат и клик по вкладке возвращает незаконченный визард")
+    func chatTabReturnsToUnfinishedWizard() async throws {
+        let (state, _, path) = makeState()
+        state.createNewProject(name: "Wiz", path: path)
+        state.openNewProjectTab(path: path, mode: .wizard)
+        let wizardChatID = try #require(state.openChatTabs.first?.id)
 
         let other = state.createStandaloneSession(title: "other")
         state.registerChatTab(for: other)
         state.selectChatTab(id: other.id)
-        // Клик по вкладке чата без проекта уводит из проекта с визардом.
-        #expect(state.selectedChatTabID == other.id)
         #expect(state.selectedWorkspace?.id == ChatSession.standaloneProjectKey)
 
-        state.selectChatTab(id: wizardID)
+        state.selectChatTab(id: wizardChatID)
+        await waitForWizard(state, path: path)
 
-        #expect(state.selectedWorkspace.map { ChatSession.normalizedPath($0.path) } == path)
+        #expect(state.selectedSession?.id == wizardChatID)
         #expect(state.activeSpecWizardProjectPath == path)
-        #expect(state.selectedChatTabID == wizardID)
     }
 
-    @Test("визард после другого проекта: чат прошлого проекта не остаётся выбранным")
-    func wizardAfterPlainProjectClearsChat() throws {
-        let (state, _, plainPath) = makeState()
-        state.createNewProject(name: "Plain", path: plainPath)
-        state.openNewProjectTab(path: plainPath, mode: .empty)
-        #expect(state.selectedSession != nil)
-
-        let wizPath = ChatSession.normalizedPath(NSTemporaryDirectory() + "wiz-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(atPath: wizPath, withIntermediateDirectories: true)
-        state.createNewProject(name: "Wiz", path: wizPath)
-        state.openNewProjectTab(path: wizPath, mode: .wizard)
-
-        #expect(state.selectedSession == nil)
-        #expect(state.selectedChatTabID == ChatTabStripLogic.wizardTabID(projectPath: wizPath))
-        #expect(state.openChatTabs.count == 2)
-    }
-
-    @Test("визард завершён — его вкладка закрывается сама")
-    func finishedWizardDropsTab() {
-        let (state, _, path) = makeState()
+    @Test("перезапуск: пометка восстанавливается из черновика в БД")
+    func markSurvivesRestart() throws {
+        let (state, defaults, path) = makeState()
         state.createNewProject(name: "Wiz", path: path)
         state.openNewProjectTab(path: path, mode: .wizard)
 
-        state.finishSpecWizard(for: path)
+        let restarted = AppState(defaults: defaults)
+        restarted.refreshUnfinishedWizards()
 
-        #expect(!state.openChatTabs.contains { $0.kind == .wizard })
+        #expect(restarted.openChatTabs.count == 1)
+        #expect(restarted.isWizardUnfinished(projectPath: path))
     }
 
-    @Test("повторный вызов не дублирует вкладку визарда")
-    func wizardTabNotDuplicated() {
+    @Test("повторный вызов не перезаписывает ответы визарда")
+    func repeatedCallKeepsWizardAnswers() throws {
         let (state, _, path) = makeState()
         state.createNewProject(name: "Wiz", path: path)
         state.openNewProjectTab(path: path, mode: .wizard)
-        state.openNewProjectTab(path: path, mode: .wizard)
-        #expect(state.openChatTabs.count == 1)
-    }
+        var draft = try #require(DatabaseBridge.shared.loadSpecWizardDraft(projectPath: path))
+        draft.goal = "аквариум"
+        #expect(DatabaseBridge.shared.saveSpecWizardDraft(draft, projectPath: path))
 
-    @Test("чистка удалённых чатов не трогает вкладку визарда живого проекта")
-    func pruneKeepsWizardTab() {
-        let (state, _, path) = makeState()
-        state.createNewProject(name: "Wiz", path: path)
         state.openNewProjectTab(path: path, mode: .wizard)
 
-        state.pruneDeletedChatTabs()
-
-        #expect(state.openChatTabs.map(\.kind) == [.wizard])
-    }
-
-    @Test("вкладки, сохранённые до появления kind, читаются как чаты")
-    func legacyTabsDecodeAsChats() {
-        let legacy = #"[{"id":"a","title":"t","directory":"/p"}]"#.data(using: .utf8)
-        let tabs = ChatTabStripLogic.decode(legacy)
-        #expect(tabs.map(\.kind) == [.chat])
-        #expect(ChatTabStripLogic.decode(ChatTabStripLogic.encode(tabs)) == tabs)
+        #expect(DatabaseBridge.shared.loadSpecWizardDraft(projectPath: path)?.goal == "аквариум")
     }
 }

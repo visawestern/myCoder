@@ -161,7 +161,7 @@ extension AppState {
         if activeSpecWizardProjectPath == path {
             activeSpecWizardProjectPath = nil
         }
-        // Визард завершён — его вкладка больше не нужна (чат задачи откроет свою).
-        dropChatTab(id: ChatTabStripLogic.wizardTabID(projectPath: path))
+        // Визард завершён — пометка с вкладок чатов проекта снимается.
+        unfinishedWizardPaths.remove(path)
     }
 }

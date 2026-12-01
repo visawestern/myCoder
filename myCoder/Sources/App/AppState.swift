@@ -54,6 +54,8 @@ class AppState: ObservableObject {
     @Published var projectCreationMode: ProjectCreationMode = .empty
     /// Project whose spec wizard is currently blocking the chat area.
     @Published var activeSpecWizardProjectPath: String?
+    /// Проекты с незаконченным визардом: пометка на вкладках их чатов.
+    @Published var unfinishedWizardPaths: Set<String> = []
     /// Paths the user explicitly left this session. Restarting the app forgets
     /// this, so an unfinished draft still gates chat after a relaunch.
     var dismissedSpecWizardPaths: Set<String> = []
