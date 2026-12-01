@@ -71,7 +71,10 @@ extension ModelSettingsProviderColumns {
                     .padding(.vertical, 8)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 2) {
+                    // Ленивый список: строятся только видимые строки. Обычный
+                    // VStack строил все 472 модели OpenRouter разом — главный
+                    // поток зависал на ~15 с при открытии «Провайдеров».
+                    LazyVStack(alignment: .leading, spacing: 2) {
                         // Models are grouped by their common family
                         // (codegemma-1.1-7b + codegemma-7b → "codegemma").
                         ForEach(familyGroups, id: \.family) { group in
@@ -158,23 +161,15 @@ extension ModelSettingsProviderColumns {
             return modelID.localizedCaseInsensitiveContains(query)
                 || (meta?.name?.localizedCaseInsensitiveContains(query) == true)
         }
-        return filtered.sorted { lhs, rhs in
-            switch modelSortOrder {
-            case .name:
-                return Self.splitModelID(lhs).name.localizedCaseInsensitiveCompare(Self.splitModelID(rhs).name) == .orderedAscending
-            case .context:
-                let left = ProviderSettingsLogic.model(for: lhs, in: appState.serverProviders, providerID: providerID.isEmpty ? nil : providerID)?.limit?.context ?? -1
-                let right = ProviderSettingsLogic.model(for: rhs, in: appState.serverProviders, providerID: providerID.isEmpty ? nil : providerID)?.limit?.context ?? -1
-                return left == right ? lhs < rhs : left > right
-            case .reasoning:
-                let left = ProviderSettingsLogic.model(for: lhs, in: appState.serverProviders, providerID: providerID.isEmpty ? nil : providerID)?.capabilities?.reasoning == true
-                let right = ProviderSettingsLogic.model(for: rhs, in: appState.serverProviders, providerID: providerID.isEmpty ? nil : providerID)?.capabilities?.reasoning == true
-                return left == right ? lhs < rhs : left && !right
-            case .tools:
-                let left = ProviderSettingsLogic.model(for: lhs, in: appState.serverProviders, providerID: providerID.isEmpty ? nil : providerID)?.capabilities?.toolcall != false
-                let right = ProviderSettingsLogic.model(for: rhs, in: appState.serverProviders, providerID: providerID.isEmpty ? nil : providerID)?.capabilities?.toolcall != false
-                return left == right ? lhs < rhs : left && !right
-            }
+        // Ключи считаются один раз на модель, а не на каждое сравнение.
+        let scopedProvider = providerID.isEmpty ? nil : providerID
+        return ModelListSortLogic.sorted(filtered, order: modelSortOrder) { modelID in
+            let meta = ProviderSettingsLogic.model(for: modelID, in: appState.serverProviders, providerID: scopedProvider)
+            return ModelListSortLogic.Keys(
+                name: Self.splitModelID(modelID).name,
+                context: meta?.limit?.context ?? -1,
+                reasoning: meta?.capabilities?.reasoning == true,
+                tools: meta?.capabilities?.toolcall != false)
         }
     }
 
