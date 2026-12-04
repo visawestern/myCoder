@@ -103,7 +103,9 @@ extension ChatPanelView {
                 // callback see isLoadingMessages == true and drop the send.
                 messageStore.loadingSessionID = nil
                 messageStore.loadedSessionID = sessionID
-                settleAtBottom()
+                // Никакого авто-прикрепления после отправки: прокрутка остаётся
+                // там, где её оставил пользователь, и переезжает только к
+                // явно запрошенному сообщению (owner directive 2026-12-03).
                 flushPendingSpecNodePrompt()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                     guard messageStore.currentSessionID == sessionID else { return }
@@ -398,13 +400,17 @@ extension ChatPanelView {
         messageQueue.remove(id: queued.id)
         stopGeneration(cancelQueued: false)
         currentTask = Task { @MainActor in
-            // Show the bubble BEFORE waiting for the interrupted turn. Waiting
-            // first left the feed without the message for as long as the old
-            // turn kept streaming; the user re-sent and the DB ended up with
-            // duplicate user messages for one forced turn.
+            // Пузырь показывается до обрыва прошлого хода: иначе лента
+            // оставалась пустой, пока старый ответ дописывался, и пользователь
+            // отправлял запрос повторно.
             await ForcedSendOrderingLogic.run(
                 showUserMessage: { await appendOptimisticUserMessage(queued) },
-                waitForPreviousTurn: { _ = await previousTask?.value },
+                // Прошлый ход ОБРЫВАЕТСЯ, а не дожидается: иначе оба запроса
+                // шли параллельно и оба писали в один чат (owner directive
+                // 2026-12-03 — force-send заменяет ответ).
+                abortPreviousTurn: {
+                    await ForcedSendOrderingLogic.abort(previousTask)
+                },
                 send: { optimisticID in
                     await sendDirectly(
                         text: queued.text,

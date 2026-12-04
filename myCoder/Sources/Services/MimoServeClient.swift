@@ -108,6 +108,16 @@ class MimoServeClient {
     let port: Int
 
     private let session: URLSession
+    /// Отдельная сессия для хода модели: `session` с 10-секундным fail-fast
+    /// нужна health/history, но она же обрывала медленный ответ. Ждём столько,
+    /// сколько нужно серверу (owner directive 2026-12-03).
+    private let longRunningSession: URLSession
+    /// Сколько клиент ждёт ответ модели. Тесты и диагностика читают
+    /// фактическую конфигурацию долгоживущей сессии, а не копию константы.
+    var modelTurnTimeout: TimeInterval {
+        longRunningSession.configuration.timeoutIntervalForRequest
+    }
+
     private let decoder: JSONDecoder
 
     /// - Parameter session: injected transport for hermetic tests. Production
@@ -118,6 +128,7 @@ class MimoServeClient {
         self.port = port
         if let session {
             self.session = session
+            self.longRunningSession = session
         } else {
             let config = URLSessionConfiguration.default
             // Audit 2026-09-11: loading a chat used to hang up to 5 MINUTES on a
@@ -128,6 +139,11 @@ class MimoServeClient {
             config.timeoutIntervalForRequest = requestTimeout
             config.timeoutIntervalForResource = requestTimeout + 5
             self.session = URLSession(configuration: config)
+
+            let longConfig = URLSessionConfiguration.default
+            longConfig.timeoutIntervalForRequest = ChatNetworkTimeouts.noTimeout
+            longConfig.timeoutIntervalForResource = ChatNetworkTimeouts.noTimeout
+            self.longRunningSession = URLSession(configuration: longConfig)
         }
         self.decoder = JSONDecoder()
     }
@@ -227,14 +243,12 @@ class MimoServeClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = data
-        // Model generation is long-running: the session-wide 10s failover
-        // timeout does not apply — a full agent answer can take minutes.
-        request.timeoutInterval = 600
-        
+        // Model generation is long-running: use the dedicated session that
+        // waits for the server instead of the 10s fail-fast session.
         let responseData: Data
         let response: URLResponse
         do {
-            (responseData, response) = try await session.data(for: request)
+            (responseData, response) = try await longRunningSession.data(for: request)
         } catch {
             if ServeTransportFailureLogic.isConnectionFailure(error) {
                 throw MimoServeError.connectionFailed

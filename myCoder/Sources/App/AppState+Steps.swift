@@ -21,7 +21,7 @@ extension AppState {
         let key = ContextSessionStatusLogic.key(sessionID)
         guard !key.isEmpty else { return }
         stepsBySessionID[key] = steps
-        DatabaseBridge.shared.setSessionSteps(sessionId: key, steps: steps)
+        databaseBridge.setSessionSteps(sessionId: key, steps: steps)
     }
 
     /// Execution steps of one chat, whether selected or not.
@@ -34,7 +34,7 @@ extension AppState {
         let key = ContextSessionStatusLogic.key(sessionID)
         guard !key.isEmpty else { return [] }
         if let cached = stepsBySessionID[key] { return cached }
-        let restored = DatabaseBridge.shared.sessionSteps(forSessionID: key)
+        let restored = databaseBridge.sessionSteps(forSessionID: key)
         if !restored.isEmpty {
             stepsBySessionID[key] = restored
         }
@@ -74,7 +74,7 @@ extension AppState {
                 defaults.set(workspace.id, forKey: "com.mycoder.lastWorkspaceID")
             }
         }
-        _ = DatabaseBridge.shared.bindSessionToProject(
+        _ = databaseBridge.bindSessionToProject(
             sessionId: sessionID,
             projectId: normalized,
             directory: normalized

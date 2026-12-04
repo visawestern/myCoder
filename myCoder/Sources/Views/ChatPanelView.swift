@@ -68,7 +68,6 @@ struct ChatPanelView: View {
     @State var isChatBottomVisible = true
     /// Последняя известная высота контента: рост при ленивой раскладке
     /// отличается от пользовательского скролла (offset не меняется, maxY растёт).
-    @State var lastKnownMaxOffset: CGFloat = 0
     /// Persistent content-space frames of loaded rows. LazyVStack reports only
     /// materialised rows, so frames are merged instead of replaced: off-screen
     /// rows keep their last known position and the navigator never loses the
@@ -93,21 +92,13 @@ struct ChatPanelView: View {
     @State var pendingPaginationAnchor: PaginationAnchor?
     /// Timestamp of the user's last wheel scroll: auto-scroll is suppressed
     /// right after, so reading older messages is never yanked back.
-    @State var lastUserScrollAt = Date.distantPast
-    /// Direction of the user's last wheel gesture. While it is `.up`, the
-    /// auto-scroll is suppressed for `upwardReadingProtection` so a growing
-    /// answer below never yanks the reader out of older content (user report
-    /// 2026-11-01: «прокрутка стопорится / прокручивает сразу куском»).
-    @State var lastUserWheelDirection: ChatScrollLogic.WheelDirection?
-    /// Timestamp of the last auto-scroll (throttle).
-    @State var lastAutoScrollAt = Date.distantPast
-    /// One scheduled auto-scroll at a time (coalescing).
-    @State var pendingAutoScrollTask: Task<Void, Never>?
-    /// Message count / newest id of the last revision: growth of the count
-    /// AND a new newest id means a new message was appended (not older
-    /// messages prepended by history pagination).
-    @State var lastKnownMessageCount = 0
-    @State var lastKnownLastMessageID: String?
+    /// Local AppKit monitor over wheel events. It exists only for the
+    /// diagnostics counter (`wheelEventsObserved`) — the chat no longer
+    /// auto-scrolls, so there is nothing to suppress (owner directive
+    /// 2026-12-03: remove all auto-attachment from the chat).
+    /// Ожидающее подтверждение повтора отправки (owner directive
+    /// 2026-12-03: перед отправкой спрашиваем).
+    @State var retryConfirmation: RetryConfirmation?
     @State var scrollEventMonitor: Any?
     @State var currentUserMessageID: String?
     @State var canLoadOlderMessages = false
@@ -117,7 +108,6 @@ struct ChatPanelView: View {
     @State var highlightClearTask: Task<Void, Never>?
     @State var focusLoadingTask: Task<Void, Never>?
     @State var draftSaveTask: Task<Void, Never>?
-    @State var serveTimeoutTask: Task<Void, Never>?
     @State var isCompacting = false
     /// Task of the automatic compaction that follows a model switch into a
     /// smaller context window. It is kept here so the user can stop it and
@@ -254,6 +244,26 @@ struct ChatPanelView: View {
                                         )
                                 }
 
+                                // Живой индикатор генерации в самом чате:
+                                // строка состояния далеко внизу, а чат при
+                                // ожидании модели не должен выглядеть
+                                // зависшим (owner request 2026-12-03).
+                                if visibleSessionIsStreaming {
+                                    HStack(spacing: 8) {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                            .scaleEffect(0.7)
+                                        Text(L.t(AppLocalizationKey.statusBarGenerating))
+                                            .interfaceFont(size: 12)
+                                            .foregroundColor(Color.mimo.brand)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 4)
+                                    .transition(.opacity)
+                                    .accessibilityIdentifier("chatGenerationIndicator")
+                                }
+
                                 Color.clear
                                     .frame(height: 1)
                                     .id(ChatScrollLogic.bottomAnchorID)
@@ -269,17 +279,29 @@ struct ChatPanelView: View {
                                     .frame(width: 0, height: 0)
                             }
                             .padding(.top, 16)
-                            .padding(.bottom, 16 + ChatScrollLogic.bottomContentInset
-                                + ChatScrollLogic.followTailHeight(
-                                    viewportHeight: chatViewportHeight,
-                                    isStreaming: displayMessages.last?.isStreaming == true
-                                ))
+                            // Ровно 20% вьюпорта: newest-строка садится на
+                            // линию 80%, а followed-offset совпадает с
+                            // настоящим низом документа (owner directive
+                            // 2026-12-03). 36 pt сверх этого были багом.
+                            .padding(.bottom, ChatScrollLogic.bottomContentPadding(
+                                viewportHeight: chatViewportHeight))
                             // Кадры строк считаются в content-пространстве:
                             // они не меняются при скролле, поэтому preference
                             // не дёргает вью на каждом кадре.
                             .coordinateSpace(name: ChatScrollSpace.content)
                         }
                         .chatScrollSpaceReporter()
+                        .onPreferenceChange(ChatViewportFrameKey.self) { frame in
+                            // Высота вьюпорта нужна нижнему запасу 20%.
+                            // Preference меняется только при изменении размера
+                            // окна, а не на каждом скролле. Без этого
+                            // потребителя `chatViewportHeight` оставался 0 до
+                            // первого скролл-события, и запас был 36 pt вместо
+                            // 20% (найдено живой проверкой 2026-12-03).
+                            guard frame.height > 0,
+                                  abs(frame.height - chatViewportHeight) > 0.5 else { return }
+                            chatViewportHeight = frame.height
+                        }
                         .background(
                             // Live scroll diagnostics: the probe climbs to the
                             // enclosing NSScrollView and registers it with the
@@ -294,9 +316,6 @@ struct ChatPanelView: View {
                         }
                         .onChange(of: ChatScrollLogic.revision(messages: displayMessages)) { _ in
                             updateCurrentVisibleUserMessage()
-                        }
-                        .onChange(of: ChatScrollLogic.revision(messages: displayMessages)) { _ in
-                            autoScrollIfPinned()
                         }
                         .onChange(of: messageStore.currentSessionID) { newID in
                             handleSessionChange(newID, proxy: proxy)
@@ -327,7 +346,6 @@ struct ChatPanelView: View {
                             applyScrollSnapshot(ChatScrollBridge.shared.currentSnapshot(), proxy: proxy)
                         }
                         .onDisappear {
-                            pendingAutoScrollTask?.cancel()
                             removeScrollWheelMonitor()
                             ChatScrollBridge.shared.onScroll = nil
                             ChatScrollBridge.shared.clearAnchorJumper()
@@ -440,6 +458,15 @@ struct ChatPanelView: View {
                     .transition(.scale.combined(with: .opacity))
                 }
             }
+        }
+        .alert(L.t(AppLocalizationKey.locResendTitle), isPresented: Binding(
+            get: { retryConfirmation != nil },
+            set: { if !$0 { retryConfirmation = nil } }
+        )) {
+            Button(L.t(AppLocalizationKey.locCancel), role: .cancel) { retryConfirmation = nil }
+            Button(L.t(AppLocalizationKey.locResendConfirm)) { confirmRetrySend() }
+        } message: {
+            Text(retryConfirmation?.prompt ?? "")
         }
         .sheet(item: $captchaSolverContext) { context in
             WebCaptchaSolverView(context: context)

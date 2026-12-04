@@ -70,12 +70,12 @@ enum AppAccessibilityBridge {
     }
 
     static func setValue(params: [String: Any]) throws -> [String: Any] {
+        guard let value = params["value"] as? String else {
+            throw AppActionError.missingParameter("value")
+        }
         activate()
         guard isTrusted() else {
             throw AppActionError.failed("Accessibility permission is not granted to myCoder")
-        }
-        guard let value = params["value"] as? String else {
-            throw AppActionError.missingParameter("value")
         }
         guard let window = keyWindowProvider() else {
             throw AppActionError.failed("No key window")

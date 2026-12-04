@@ -1,4 +1,15 @@
 import SwiftUI
+
+/// Геометрия строки чата в сайдбаре. Отступ ребёнка от родителя равен размеру
+/// аватарки плюс mandated зазор — не больше (owner directive 2026-12-03).
+enum SidebarChatRowLayout {
+    /// Размер аватарки строки чата.
+    static let avatarSize: CGFloat = 28
+    /// Зазор между аватаркой и текстом.
+    static let avatarSpacing: CGFloat = 8
+    /// Отступ строки-ребёнка от левого края родителя.
+    static var childIndent: CGFloat { avatarSize + avatarSpacing }
+}
 import AppKit
 struct ProjectlessChatRow: View {
     let node: SidebarProjectlessChatNode
@@ -252,7 +263,10 @@ struct SessionTaskRow: View {
                 }
             }
         }
-        .padding(.leading, 50)
+        // Отступ ребёнка от родителя — только аватарка строки (owner directive
+        // 2026-12-03): 28 pt аватарка + 8 pt зазор. Раньше было 50 pt, и
+        // список чатов разъезжался сильнее, чем нужно.
+        .padding(.leading, SidebarChatRowLayout.childIndent)
         .padding(.trailing, 14)
         .padding(.vertical, 5)
         .background(

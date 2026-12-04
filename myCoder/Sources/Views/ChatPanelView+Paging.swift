@@ -24,8 +24,6 @@ extension ChatPanelView {
             }
             messageStore.setPendingApprovals([:])
         }
-        serveTimeoutTask?.cancel()
-        serveTimeoutTask = nil
         sseClient.disconnect()
         if cancelQueued {
             messageQueue.cancelAll()
@@ -179,8 +177,6 @@ extension ChatPanelView {
     func jumpToNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy) {
         // A jump is an explicit navigation act: never let the auto-scroll or
         // prefetch yank the reader while the target window is being laid out.
-        lastUserScrollAt = Date()
-        lastUserWheelDirection = .up
         if messageStore.messages.contains(where: { $0.id == messageID }) {
             revealNavigatorMessage(messageID, proxy: proxy)
             return
@@ -239,9 +235,6 @@ extension ChatPanelView {
                 sessionId: sessionID,
                 pageSize: pageSize
             )
-            if isChatBottomVisible {
-                followLatestContent()
-            }
         }
     }
 
@@ -250,7 +243,6 @@ extension ChatPanelView {
     /// - Parameter proxy: chat scroll proxy.
     func jumpToLatest(proxy: ScrollViewProxy) {
         guard let sessionID = messageStore.currentSessionID else { return }
-        lastUserScrollAt = Date()
         isNavigatorJumpInFlight = true
         messageStore.resetToTail(
             sessionId: sessionID,
@@ -259,7 +251,6 @@ extension ChatPanelView {
         DispatchQueue.main.async {
             proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
             isNavigatorJumpInFlight = false
-            settleAtBottom()
         }
     }
 

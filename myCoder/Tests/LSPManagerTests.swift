@@ -78,7 +78,7 @@ struct LSPManagerTests {
         let client = try await TimeoutBox.run(seconds: 60) {
             await manager.client(forPath: file, projectRoot: project.path)
         }
-        let live = try #require(client, "sourcekit-lsp должен стартовать на машине разработчика")
+        _ = try #require(client, "sourcekit-lsp должен стартовать на машине разработчика")
 
         // hover по символу функции (строка 1, символ 6 — 'greet').
         let hover = try await TimeoutBox.run(seconds: 30) {

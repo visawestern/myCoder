@@ -10,6 +10,9 @@ extension AppState {
     /// - Dependencies: `ChatTabStripLogic`.
     @MainActor
     func registerChatTab(for session: ChatSession) {
+        // Защита от дубликатов: чат, у которого вкладка уже открыта, не
+        // получает вторую (owner directive 2026-12-03).
+        if ChatTabStripLogic.contains(openChatTabs, id: session.id) { return }
         guard session.parentSessionID == nil else { return }
         let tab = ChatTab(id: session.id, title: session.title, directory: session.directory)
         let updated = ChatTabStripLogic.open(openChatTabs, tab)
@@ -42,7 +45,7 @@ extension AppState {
             selectSession(live)
             return
         }
-        guard DatabaseBridge.shared.sessionExists(id: id) else {
+        guard databaseBridge.sessionExists(id: id) else {
             closeChatTab(id: id)
             shellActionNotice = "This chat no longer exists — its tab was closed."
             shellActionNoticeTone = .error
@@ -64,6 +67,48 @@ extension AppState {
         } else if wasSelected {
             startNewTask(in: selectedWorkspace)
         }
+    }
+
+    /// Закрыть все вкладки чатов, оставив текущий экран проектной вкладки
+    /// (owner directive 2026-12-03: набор как в браузере — «закрыть все»).
+    ///
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: список вкладок очищается и сохраняется; выбранный чат не
+    ///   меняется, чтобы не терять контекст открытого документа.
+    /// - Dependencies: `persistChatTabs`
+    @MainActor
+    func closeAllChatTabs() {
+        guard !openChatTabs.isEmpty else { return }
+        openChatTabs.removeAll()
+        persistChatTabs()
+    }
+
+    /// Закрыть все вкладки, кроме указанной (и текущей).
+    ///
+    /// - Parameter keepID: вкладка, которую нельзя закрывать.
+    /// - Dependencies: `ChatTabStripLogic.closeAllExcept`, `persistChatTabs`
+    @MainActor
+    func closeOtherChatTabs(keepID: String) {
+        let keep = selectedSession?.id == keepID ? keepID : keepID
+        let updated = ChatTabStripLogic.closeAllExcept(openChatTabs, keepID: keep)
+        guard updated != openChatTabs else { return }
+        openChatTabs = updated
+        persistChatTabs()
+    }
+
+    /// Закрыть вкладки справа от указанной — как в контекстном меню вкладок
+    /// браузера (owner directive 2026-12-04). Сам чат остаётся открытым.
+    ///
+    /// - Parameter id: вкладка, правее которой всё закрывается.
+    /// - Dependencies: `ChatTabStripLogic.closeTabsToTheRight`,
+    ///   `persistChatTabs`
+    @MainActor
+    func closeTabsToTheRight(id: String) {
+        let updated = ChatTabStripLogic.closeTabsToTheRight(openChatTabs, id: id)
+        guard updated != openChatTabs else { return }
+        openChatTabs = updated
+        persistChatTabs()
     }
 
     /// Убирает вкладку удалённого/архивированного чата, не трогая выбор.
@@ -94,7 +139,7 @@ extension AppState {
         let pruned = ChatTabStripLogic.pruningDeleted(
             openChatTabs,
             isLive: { self.liveSession(forChatTab: $0) != nil },
-            existsInStore: { DatabaseBridge.shared.sessionExistence(id: $0) })
+            existsInStore: { databaseBridge.sessionExistence(id: $0) })
         guard pruned != openChatTabs else { return }
         openChatTabs = pruned
         persistChatTabs()

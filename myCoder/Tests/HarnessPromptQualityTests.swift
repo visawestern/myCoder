@@ -73,6 +73,9 @@ struct HarnessPromptQualityTests {
         #expect(discipline.contains("dependencies"), "зависимости функции")
         #expect(discipline.contains("modular"), "модульность")
         #expect(discipline.contains("reuse") || discipline.contains("reusable"), "переиспользуемость в другом модуле")
+        #expect(discipline.contains("before adding a module"), "до создания модуля сначала ищем существующие")
+        #expect(discipline.contains("search existing modules"), "поиск по готовым модулям проекта")
+        #expect(discipline.contains("whole/partial reuse"), "переиспользуем найденное целиком или частично")
         #expect(discipline.contains("debug"), "лёгкая отладка")
         // Дедуп: collaborationCore НЕ дублирует правила, а встраивает этот блок.
         #expect(HarnessPromptQuality.collaborationCore.contains(HarnessPromptQuality.codeDiscipline))
@@ -116,6 +119,48 @@ struct HarnessPromptQualityTests {
                     "route \(route) должна нести UI-конвейер")
             #expect(prompt.lowercased().contains("every single feature"))
         }
+    }
+
+    // MARK: - Research phase before any non-trivial task (owner directive 2026-12-04)
+
+    @Test func researchPhaseReachesEveryRoute() {
+        for route in [
+            SendRoute.mimoServe,
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
+            SendRoute.web(configID: "cfg")
+        ] {
+            let prompt = TurnDelivery.systemInstruction(
+                route: route, userRules: "", projectRoot: "/project",
+                isProject: true, agentMode: .build)
+            let lower = prompt.lowercased()
+            #expect(lower.contains("research phase") || lower.contains("фаза исследования"),
+                    "route \(route) должна нести фазу исследования")
+            #expect(lower.contains("assumption"), "route \(route) должна требовать разбор допущений")
+            #expect(lower.contains("start only after") || lower.contains("after the user") || lower.contains("после его подтверждения"),
+                    "route \(route) должна запрещать старт без подтверждения")
+        }
+    }
+
+    @Test func researchPhaseCarriesEveryMandatoryRule() {
+        let research = HarnessPromptQuality.researchPhase.lowercased()
+        // Все семь пунктов директивы владельца в одном блоке.
+        #expect(research.contains("assumption"), "разбор допущений")
+        #expect(research.contains("source"), "источник по каждому допущению")
+        #expect(research.contains("risk"), "допущение без источника — риск")
+        #expect(research.contains("prototype") || research.contains("measurement"), "проверка измерением/прототипом")
+        #expect(research.contains("document"), "документ исследования")
+        #expect(research.contains("confirmation"), "старт только после подтверждения")
+        #expect(research.contains("alternative"), "неверный подход — альтернативы, а не реализация")
+        #expect(research.contains("honest") || research.contains("contradict"), "правила честности на фазе исследования")
+    }
+
+    @Test func compactResearchPhaseKeepsEveryRequirement() {
+        let compact = HarnessPromptQuality.compactResearchPhase.lowercased()
+        #expect(compact.contains("assumption"))
+        #expect(compact.contains("source"))
+        #expect(compact.contains("risk"))
+        #expect(compact.contains("confirm"))
+        #expect(compact.contains("alternative"))
     }
 
     // MARK: - Safety guardrail (restores/rollbacks/DB/GitHub/irreversible)
@@ -377,17 +422,21 @@ struct HarnessPromptQualityTests {
 
     // MARK: - Compactness guards
 
-    @Test("Нативный базовый промпт не раздувается")
+    @Test("Нативный базовый промпт остаётся в разумном бюджете")
     func nativeBaseStaysCompact() {
         let native = TurnDelivery.systemInstruction(
             route: .mimoServe, userRules: "", projectRoot: "/project",
             isProject: false, agentMode: .build)
-        // Пункт 13 (директива владельца 2026-11-14) добавил обязательный
-        // блок интерактивных вопросов/согласия на миграцию/планирования
-        // (~300 символов), поэтому лимит скорректирован с 12 000 до
-        // 12 300; тест по-прежнему защищает от раздувания.
-        #expect(native.utf8.count <= 12_300,
-                "нативный базовый системный промпт слишком большой: \(native.utf8.count)")
+        // Байтовый лимит 12 600 был внутренней привычкой проекта, а не
+        // требованием владельца, и начинал спорить с обязательными директивами
+        // (директива 2026-12-04 добавила фазу исследования). Владелец явно
+        // указал, что для моделей этого класса системный промпт — десятки
+        // тысяч токенов: референс ~30 000 токенов. Поэтому граница переведена
+        // в токены: 10 000 токенов (~40 000 байт) — почти втрое выше текущего
+        // промпта, и при этом ловит настоящий распух: правило, продублированное
+        // десяток раз, бюджет пробивает сразу.
+        #expect(native.utf8.count <= 40_000,
+                "нативный базовый системный промпт раздулся: \(native.utf8.count) байт")
     }
 
     @Test("Минимальный профиль веб-промпта остаётся компактным")
@@ -524,5 +573,16 @@ struct HarnessPromptQualityTests {
             isProject: true, agentMode: .build)
         let count = native.lowercased().components(separatedBy: "single shared database").count - 1
         #expect(count == 1, "правило задублировано: \(count) вхождений")
+    }
+
+    @Test("Правило тестов: только затронутые после правки, полный — при финализации")
+    func targetedTestingRuleReachesEveryRoute() {
+        // Нативный маршрут и эмуляция веба получают один и тот же текст.
+        // Нативный блок несёт компактную форму (бюджет промпта ограничен).
+        #expect(HarnessPromptQuality.collaborationCore.contains("Run ONLY the tests covering what you changed"))
+        #expect(HarnessPromptQuality.collaborationCore.contains("FULL suite once"))
+        // Полная форма уходит в маршрут эмуляции веба.
+        #expect(HarnessPromptQuality.targetedTestingWorkflow.contains("run ONLY the tests that cover what you touched"))
+        #expect(HarnessPromptQuality.targetedTestingWorkflow.contains("Run the FULL test suite exactly ONCE"))
     }
 }

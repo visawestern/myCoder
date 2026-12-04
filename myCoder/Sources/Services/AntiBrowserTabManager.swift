@@ -56,6 +56,14 @@ final class AntiBrowserTabManager {
         return bridge
     }
 
+    /// Живая ли сессия AntiBrowser: мост уже создан (browser_fetch или
+    /// веб-чат), то есть движок реально используется. Нужно кнопке
+    /// «Браузер», чтобы появляться при любой работе браузера, даже без
+    /// настроенных веб-провайдеров (owner directive 2026-12-03).
+    var hasLiveSession: Bool {
+        bridges.isEmpty == false
+    }
+
     func release(key: String) {
         bridges.removeValue(forKey: key.isEmpty ? "default" : key)
     }

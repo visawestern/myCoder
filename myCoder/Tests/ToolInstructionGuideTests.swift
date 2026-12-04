@@ -61,4 +61,20 @@ struct ToolInstructionGuideTests {
         #expect(guide.contains("id returned by code_search"))
         #expect(guide.contains("heuristic"))
     }
+
+    @Test("browser_fetch: описан REST-контракт AntiBrowser, headless и стрим")
+    func browserFetchDocumentsEngineContract() {
+        let note = ToolInstructionGuide.notes(for: .browserFetch)
+        // REST-контракт движка и его единственный вызов.
+        #expect(note.contains("127.0.0.1:5390"))
+        #expect(note.contains("browser_fetch"))
+        // Средства получения доказательств: клик, селектор, скрипт, скриншот.
+        #expect(note.contains("script"))
+        #expect(note.contains("ATTACHED_IMAGE:image/png"))
+        // Режим работы: headless + картинка в миниокно приложения.
+        #expect(note.contains("headless"))
+        #expect(note.contains("mini-window") || note.contains("CHROMECAST"))
+        // Запрет печатать вызов текстом (утечка owner report 2026-12-03).
+        #expect(note.contains("Do not print tool calls"))
+    }
 }

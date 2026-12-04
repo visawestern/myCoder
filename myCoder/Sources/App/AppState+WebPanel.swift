@@ -63,6 +63,27 @@ extension AppState {
         )
     }
 
+    /// Показать миниокно браузера для текущего чата сразу, как только
+    /// браузерная сессия реально заработала (owner directive 2026-12-03):
+    /// картинка идёт через CHROMECAST, поэтому ждать её показа до конца
+    /// вызова значит показывать пустоту.
+    @MainActor
+    func presentBrowserPanelForCurrentChat() {
+        let projectID = selectedWorkspace?.id ?? selectedWorkspace?.path ?? "global"
+        let chatID = selectedSession?.id ?? "provider-default"
+        let providerID = webBrowserLastProviderID
+            ?? WebProviderStore.load(defaults: defaults).first?.id
+            ?? selectedProviderID
+        guard !providerID.isEmpty else { return }
+        openWebBrowserPanel(WebBrowserPanelConfig(
+            providerID: providerID,
+            providerName: WebProviderStore.load(defaults: defaults)
+                .first(where: { $0.id == providerID })?.displayName ?? providerID,
+            projectID: projectID,
+            chatID: chatID
+        ))
+    }
+
     /// Hide a visible browser panel or re-open it for the current chat.
     /// The AntiBrowser tab itself is never closed: hiding only stops showing
     /// the cast, so login and an in-flight stream survive.

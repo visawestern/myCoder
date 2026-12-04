@@ -11,7 +11,7 @@ extension MyCoderAPIServer {
               let message = json["message"] as? String else {
             return jsonResponse(["error": "message is required"])
         }
-        guard let appState = await Self.mainRead({ __myCoderAppState }) else {
+        guard let appState = await Self.mainRead({ currentAppState() }) else {
             return jsonResponse(["error": "app not ready"])
         }
         let providerId = json["providerId"] as? String
@@ -38,10 +38,13 @@ extension MyCoderAPIServer {
         // captcha/session notices) are NOT answers. Only content the vendor
         // actually produced completes the turn — the same contract the chat UI
         // enforces via WebSendCompletionLogic.
+        // БД берётся у СОСТОЯНИЯ (в проде это `.shared`): опрос должен видеть
+        // сообщения той же базы, куда их пишет приложение этого состояния.
+        let bridge = appState.databaseBridge
         let deadline = Date().addingTimeInterval(TimeInterval(timeoutSec))
         while Date() < deadline {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            let messages = DatabaseBridge.shared.loadMessages(sessionId: target.chatID)
+            let messages = bridge.loadMessages(sessionId: target.chatID)
             if let last = messages.last,
                last.role == .assistant,
                last.isFinished,

@@ -58,7 +58,7 @@ extension AppState {
         let path = workspace.path
         let id = workspace.id
         Task { @MainActor in
-            let loaded = DatabaseBridge.shared.loadSessions(projectId: path)
+            let loaded = databaseBridge.loadSessions(projectId: path)
             sidebarProjectSessions[id] = loaded
         }
     }
@@ -87,7 +87,7 @@ extension AppState {
     /// Reload the chats that belong to no project.
     @MainActor
     func refreshSidebarProjectlessSessions() {
-        sidebarProjectlessSessions = DatabaseBridge.shared.loadStandaloneSessions()
+        sidebarProjectlessSessions = databaseBridge.loadStandaloneSessions()
     }
 
     /// Pin or unpin a sidebar row (project or project-less chat).

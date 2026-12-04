@@ -15,6 +15,10 @@ final class MyCoderAPIServer {
     /// (`ContextCollectionBudget.total`); this HTTP deadline only adds the
     /// room to hand the answer back, so the endpoint never becomes a second,
     /// larger ceiling for the collection itself (user directive 2026-11-08).
+    ///
+    /// The point planner itself carries NO timeout (user directive
+    /// 2026-12-03) — it waits for the model's answer or a connection error —
+    /// so this deadline is not a proxy for a planner budget.
     static let contextPreviewDeadline: TimeInterval = ContextCollectionBudget.total + 60
     private var listener: NWListener?
     /// Отдельный HTTPS-листнер для защищённого соединения myCoder↔myCoder.
@@ -37,6 +41,17 @@ final class MyCoderAPIServer {
     /// nil — при `start()` токен берётся из `apiTokenProvider`
     /// (`MYCODER_API_TOKEN` или `~/.mycoder/api-token`).
     var apiToken: String?
+    /// Источник `AppState` для хендлеров. nil — process-wide глобал
+    /// `__myCoderAppState` (прод). Тесты подменяют замыканием: чужой suite не
+    /// должен видеть и мутировать состояние этого сервера (DI-шов в стиле
+    /// `apiTokenProvider`).
+    var appStateProvider: (@MainActor () -> AppState?)?
+    /// Состояние приложения, с которым работает этот сервер.
+    @MainActor
+    func currentAppState() -> AppState? {
+        if let appStateProvider { return appStateProvider() }
+        return __myCoderAppState
+    }
     /// Источник токена для прода. nil из провайдера → все запросы 401.
     var apiTokenProvider: () -> String? = {
         do {

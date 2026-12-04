@@ -205,6 +205,17 @@ struct BrowserAPIHarness {
     /// Стартует фейковый движок и возвращает его + прежние значения defaults.
     static func start(_ engine: FakeAPIServerEngine.Engine) async {
         UserDefaults.standard.set(engine.app.path, forKey: "engine.path")
+        // Процессный `EngineStatusCenter`/`AntiBrowserTabManager` разделяются
+        // параллельными suite'ами. Если центр уже `ready` (чужой движок),
+        // `start(config:)` — no-op, и мосты остаются на ЧУЖОМ порту: тесты
+        // уходили в реальный Chromium (2026-12-02). Останавливаем чужой
+        // движок и поднимаем свой. `BrowserProcess.terminate()` не трогает
+        // переиспользованный чужой процесс (process == nil), поэтому живой
+        // Chromium пользователя не страдает.
+        if EngineStatusCenter.shared.isReady {
+            EngineStatusCenter.shared.stop()
+        }
+        EngineStatusCenter.shared.resetTabConfigurationForTesting()
         await EngineStatusCenter.shared.start(config: engine.config)
     }
 
@@ -222,9 +233,16 @@ struct BrowserAPIHarness {
         }
     }
 
-    /// Изолированный AppState на тестовых defaults.
+    /// Изолированный AppState на тестовых defaults И изолированной БД.
+    ///
+    /// Общая `DatabaseManager.shared` (:memory: + файл) делилась между
+    /// параллельными suite'ами: чужое состояние восстанавливало старый
+    /// `selectedSession` и ломало `actions: select` (проверено 2026-12-02).
     static func makeAppState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "api-browser-\(UUID().uuidString)")!)
+        AppState(
+            defaults: UserDefaults(suiteName: "api-browser-\(UUID().uuidString)")!,
+            databaseBridge: DatabaseBridge(db: .createInMemory())
+        )
     }
 
     /// Вызывает `body`, синхронно установив глобальный `__myCoderAppState`

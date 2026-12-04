@@ -64,7 +64,7 @@ struct CodeHighlightCacheTests {
             #expect(CodeSyntaxHighlighter.highlightHits - hitsBefore == 1)
             return
         }
-        #expect(false, "кэш подсветки сбрасывается слишком часто извне")
+        Issue.record("кэш подсветки сбрасывается слишком часто извне")
     }
 
     @Test("Разные коды не делят одну запись")
@@ -80,7 +80,7 @@ struct CodeHighlightCacheTests {
             guard CodeSyntaxHighlighter.highlightBuilds == 2 else { continue }
             return
         }
-        #expect(false, "кэш подсветки сбрасывается слишком часто извне")
+        Issue.record("кэш подсветки сбрасывается слишком часто извне")
     }
 
     @Test("Разные палитры не делят одну запись")
@@ -94,7 +94,7 @@ struct CodeHighlightCacheTests {
             guard CodeSyntaxHighlighter.highlightBuilds == 2 else { continue }
             return
         }
-        #expect(false, "кэш подсветки сбрасывается слишком часто извне")
+        Issue.record("кэш подсветки сбрасывается слишком часто извне")
     }
 
     @Test("Регистр языка не плодит записи: swift/Swift/ SWIFT — одна запись")
@@ -116,7 +116,7 @@ struct CodeHighlightCacheTests {
             #expect(CodeSyntaxHighlighter.highlightHits - hitsBefore == 2)
             return
         }
-        #expect(false, "кэш подсветки сбрасывается слишком часто извне")
+        Issue.record("кэш подсветки сбрасывается слишком часто извне")
     }
 
     @Test("Результат кэша совпадает с прямой подсветкой")
@@ -141,6 +141,6 @@ struct CodeHighlightCacheTests {
             #expect(CodeSyntaxHighlighter.highlightBuilds == 1)
             return
         }
-        #expect(false, "кэш подсветки сбрасывается слишком часто извне")
+        Issue.record("кэш подсветки сбрасывается слишком часто извне")
     }
 }

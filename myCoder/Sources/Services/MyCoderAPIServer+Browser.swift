@@ -40,7 +40,7 @@ extension MyCoderAPIServer {
     }
 
     func handleRefreshModels(body: String) async -> String {
-        guard let appState = await Self.mainRead({ __myCoderAppState }) else {
+        guard let appState = await Self.mainRead({ currentAppState() }) else {
             return jsonResponse(["error": "app not ready"])
         }
         guard let data = body.data(using: .utf8),
@@ -117,7 +117,7 @@ extension MyCoderAPIServer {
     }
 
     func handleWebviews() async -> String {
-        guard await Self.mainRead({ __myCoderAppState != nil }) else {
+        guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
         }
         var result: [String: String] = [:]
@@ -131,7 +131,7 @@ extension MyCoderAPIServer {
     /// копировались cookie в файлы; теперь сохраняется только отметка
     /// подтверждённого входа, а сессию хранит постоянный профиль AntiBrowser.
     func handleSaveSession(body: String) async -> String {
-        guard await Self.mainRead({ __myCoderAppState != nil }) else {
+        guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
         }
         guard let data = body.data(using: .utf8),
@@ -168,7 +168,7 @@ extension MyCoderAPIServer {
     }
 
     func handleInspect(body: String) async -> String {
-        guard await Self.mainRead({ __myCoderAppState != nil }) else {
+        guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
         }
         // Resolve the provider from the request body (providerId), falling
@@ -255,7 +255,7 @@ extension MyCoderAPIServer {
     }
 
     func handleDiscoverModels() async -> String {
-        guard await Self.mainRead({ __myCoderAppState != nil }) else {
+        guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
         }
         // Click model dropdown
@@ -310,7 +310,7 @@ extension MyCoderAPIServer {
     }
 
     func handleAddAccount(body: String) async -> String {
-        guard await Self.mainRead({ __myCoderAppState != nil }) else {
+        guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
         }
         guard let data = body.data(using: .utf8),

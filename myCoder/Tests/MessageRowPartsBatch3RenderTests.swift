@@ -49,6 +49,20 @@ struct MessageRowPartsBatch3RenderTests {
         }
     }
 
+    @Test("Аргументы и результат тула переносятся по словам, а не уезжают за кадр")
+    func toolDetailWrapsInsteadOfHorizontalScroll() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/MessageRowParts.swift")
+        let detail = source.components(separatedBy: "private func detailBlock").dropFirst().first ?? ""
+        #expect(!detail.isEmpty)
+        // Горизонтальный ScrollView + fixedSize(horizontal: true) печатали
+        // длинный JSON одной строкой за границей спойлера (owner report
+        // 2026-12-03). Текст должен переноситься по словам внутри ширины.
+        #expect(!detail.contains("ScrollView(.horizontal)"))
+        #expect(!detail.contains(".fixedSize(horizontal: true"))
+        #expect(detail.contains("Text(value)"))
+        #expect(detail.contains(".fixedSize(horizontal: false, vertical: true)"))
+    }
+
     @Test("SplitToolInspectorView: шаги с результатами и без")
     func splitToolInspector() {
         ViewSmokeHarness.renderStandalone(

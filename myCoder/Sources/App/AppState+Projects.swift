@@ -46,7 +46,7 @@ extension AppState {
         createOrUpdateProject(id: projectId, name: name, path: normalizedPath)
         
         // Clear any stale wizard draft from a previous project at this path
-        DatabaseBridge.shared.clearSpecWizardDraft(projectPath: normalizedPath)
+        databaseBridge.clearSpecWizardDraft(projectPath: normalizedPath)
         
         // Evict any stale wizard session for this path so a new project
         // gets a fresh session (not a cached session from a previous project
@@ -68,7 +68,7 @@ extension AppState {
         let path = ChatSession.normalizedPath(workspace.path)
         Task { @MainActor in
             guard !self.dismissedSpecWizardPaths.contains(path) else { return }
-            guard let draft = DatabaseBridge.shared.loadSpecWizardDraft(projectPath: path) else { return }
+            guard let draft = databaseBridge.loadSpecWizardDraft(projectPath: path) else { return }
             guard self.selectedWorkspace.map({ ChatSession.normalizedPath($0.path) }) == path else { return }
             // Визард со своим чатом показывается только в этом чате
             // (selectSession); здесь — лишь старые визарды без чата, и только
@@ -131,7 +131,7 @@ extension AppState {
         }
         guard let prompt = wizard.startCoding(nodeID: node.id, sessionID: sessionID),
               let chat = sessions.first(where: { $0.id == sessionID }) else {
-            _ = DatabaseBridge.shared.deleteSession(id: sessionID)
+            _ = databaseBridge.deleteSession(id: sessionID)
             sessions.removeAll { $0.id == sessionID }
             return nil
         }
@@ -160,7 +160,7 @@ extension AppState {
             return nil
         }
         let path = ChatSession.normalizedPath(wizard.projectPath)
-        let stored = DatabaseBridge.shared.loadSessions(projectId: path)
+        let stored = databaseBridge.loadSessions(projectId: path)
             .first(where: { $0.id == link.sessionID })
         guard let chat = sessions.first(where: { $0.id == link.sessionID })
                 ?? stored

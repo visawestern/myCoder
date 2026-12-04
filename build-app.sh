@@ -2,7 +2,8 @@
 # ═══════════════════════════════════════════════════════════════
 # build-app.sh — Build myCoder.app with explicit semantic-version bumping.
 #
-# Normal builds are reproducible and do not mutate version metadata.
+# Build is build-only: tests never run unless `--with-tests` is passed.
+# `--skip-tests` is accepted as a no-op for backward compatibility.
 # A release bump is explicit: ./build-app.sh --bump [patch|minor|major].
 # The selected release operation increments the marketing version once and
 # increments CFBundleVersion once. There is no hidden/double bump.
@@ -18,14 +19,20 @@ BUILD_DIR=".build/release"
 RESOURCES_DIR="myCoder/Resources"
 INFO_PLIST="$RESOURCES_DIR/Info.plist"
 
-SKIP_TESTS=0
+RUN_TESTS=0
 BUMP_KIND=""
 PARALLEL=0
+X86_ONLY=0
 
 while (($# > 0)); do
     case "$1" in
         --skip-tests)
-            SKIP_TESTS=1
+            # Backward compatibility: tests are already skipped by default.
+            echo "━━━ (--skip-tests is a no-op: the build does not run tests)"
+            shift
+            ;;
+        --with-tests)
+            RUN_TESTS=1
             shift
             ;;
         --no-bump)
@@ -48,6 +55,12 @@ while (($# > 0)); do
             ;;
         --parallel)
             PARALLEL=1
+            shift
+            ;;
+        --x86-only)
+            # Только текущая архитектура: arm64-слайс не нужен на Intel-машине
+            # и удваивает время сборки.
+            X86_ONLY=1
             shift
             ;;
         *)
@@ -114,22 +127,25 @@ if [ "${MYCODER_DISABLE_SPM_SANDBOX:-0}" = "1" ]; then
     echo "    (SwiftPM manifest sandbox disabled by request)"
 fi
 
-# ── Tests (optional — never block a build check) ─────────────
-if [ "$SKIP_TESTS" -eq 1 ]; then
-    echo "━━━ Skipping tests (--skip-tests)"
-else
-    echo "━━━ Running tests… (failures are reported but do NOT abort the build)"
-    if swift test $DISABLE_SPM_SANDBOX; then
-        echo "━━━ Tests passed."
+# ── Automatic tests (opt-in; never part of a normal build) ───
+if [ "$RUN_TESTS" -eq 1 ]; then
+    echo "━━━ Running automatic tests (--with-tests)…"
+    if "$SCRIPT_DIR/scripts/run-tests-only.sh"; then
+        echo "━━━ Automatic tests passed."
     else
-        echo "━━━ ⚠️  Tests failed — continuing to build anyway (see output above)."
+        echo "━━━ ❌ Automatic tests failed (explicit --with-tests)."
+        exit 1
     fi
+else
+    echo "━━━ Skipping tests (build-only; use --with-tests to run automatic tests)"
 fi
 
 # ── Build release (universal: x86_64 + arm64) ────────────────
 echo "━━━ Building release (universal)…"
 if [ "$PARALLEL" -eq 1 ]; then
-    CORES=$(sysctl -n hw.ncpu 2>/dev/null || echo 8)
+    # Явный запрос количества потоков (например, MYCODER_BUILD_JOBS=14)
+    # важнее числа ядер: на машине с большим CPU сборка иначе забирает всё.
+    CORES="${MYCODER_BUILD_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 8)}"
     BUILD_ARGS="--jobs $CORES"
     OPT_FLAG="-O"
     echo "    (parallel: $CORES jobs, -O optimization)"
@@ -152,26 +168,41 @@ build_release_for() {
     fi
 }
 
-build_release_for x86_64-apple-macosx
-build_release_for arm64-apple-macosx
+if [ "$X86_ONLY" -eq 1 ]; then
+    ARCH_TRIPLES=("x86_64-apple-macosx")
+    echo "━━━ x86-only mode: arm64 slice disabled"
+else
+    ARCH_TRIPLES=("x86_64-apple-macosx" "arm64-apple-macosx")
+fi
+for triple in "${ARCH_TRIPLES[@]}"; do
+    build_release_for "$triple"
+done
+ARCH_BUILD_DIR="$SCRIPT_DIR/.build/${ARCH_TRIPLES[0]}/release"
 
 INTEL_BIN="$SCRIPT_DIR/.build/x86_64-apple-macosx/release/$APP_NAME"
 ARM_BIN="$SCRIPT_DIR/.build/arm64-apple-macosx/release/$APP_NAME"
 
-# ── Merge into a universal binary ────────────────────────────
-echo "━━━ Merging universal binary (x86_64 + arm64)…"
-if [ ! -f "$INTEL_BIN" ] || [ ! -f "$ARM_BIN" ]; then
-    echo "━━━ ❌ Missing architecture binaries: $INTEL_BIN or $ARM_BIN"
-    echo "━━━    Re-run ./build-app.sh after fixing the failed architecture build."
-    exit 1
-fi
-
 UNIVERSAL_BIN="$BUILD_DIR/myCoder-universal"
-if ! lipo -create "$INTEL_BIN" "$ARM_BIN" -output "$UNIVERSAL_BIN"; then
-    echo "━━━ ❌ lipo merge failed."
-    exit 1
+if [ "$X86_ONLY" -eq 1 ]; then
+    # Один слайс: lipo не нужен, но имя оставляем то же, чтобы упаковка ниже
+    # не знала о режиме сборки.
+    cp "$INTEL_BIN" "$UNIVERSAL_BIN"
+    echo "━━━ ✅ Single-arch binary: $(lipo -archs "$UNIVERSAL_BIN" | tr '\n' ' ')"
+else
+    # ── Merge into a universal binary ────────────────────────
+    echo "━━━ Merging universal binary (x86_64 + arm64)…"
+    if [ ! -f "$INTEL_BIN" ] || [ ! -f "$ARM_BIN" ]; then
+        echo "━━━ ❌ Missing architecture binaries: $INTEL_BIN or $ARM_BIN"
+        echo "━━━    Re-run ./build-app.sh after fixing the failed architecture build."
+        exit 1
+    fi
+
+    if ! lipo -create "$INTEL_BIN" "$ARM_BIN" -output "$UNIVERSAL_BIN"; then
+        echo "━━━ ❌ lipo merge failed."
+        exit 1
+    fi
+    echo "━━━ ✅ Universal binary: $(lipo -archs "$UNIVERSAL_BIN" | tr '\n' ' ')"
 fi
-echo "━━━ ✅ Universal binary: $(lipo -archs "$UNIVERSAL_BIN" | tr '\n' ' ')"
 
 # ── Assemble the .app bundle in the repo root ────────────────
 echo "━━━ Assembling $APP_BUNDLE (clean)…"
@@ -188,7 +219,7 @@ fi
 echo "━━━ Copying resource bundles…"
 shopt -s nullglob
 copied=0
-for b in "$SCRIPT_DIR/.build/arm64-apple-macosx/release"/*.bundle; do
+for b in "$ARCH_BUILD_DIR"/*.bundle; do
     cp -R "$b" "$APP_BUNDLE/Contents/Resources/"
     echo "    + $(basename "$b")"
     copied=$((copied + 1))
@@ -225,6 +256,6 @@ else
 fi
 
 BIN_SIZE=$(stat -f "%z" "$UNIVERSAL_BIN" 2>/dev/null || stat --format="%s" "$UNIVERSAL_BIN" 2>/dev/null || echo "0")
-echo "━━━ ✅ Built v$NEW_SHORT (build $NEW_BUILD) — $((BIN_SIZE / 1024)) KB (universal: $(lipo -archs "$UNIVERSAL_BIN" | tr '\n' ' '))"
+echo "━━━ ✅ Built v$NEW_SHORT (build $NEW_BUILD) — $((BIN_SIZE / 1024)) KB (archs: $(lipo -archs "$UNIVERSAL_BIN" | tr '\n' ' '))"
 echo "━━━ App: $SCRIPT_DIR/$APP_BUNDLE"
 echo "━━━ Run: open '$APP_BUNDLE'"

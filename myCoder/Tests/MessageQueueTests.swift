@@ -73,8 +73,8 @@ struct MessageQueueTests {
     func processNextFIFO() {
         let queue = makeQueue()
         queue.setOnProcess { _ in }
-        enqueued(queue, "первое")
-        enqueued(queue, "второе")
+        _ = enqueued(queue, "первое")
+        _ = enqueued(queue, "второе")
 
         var processed: [String] = []
         queue.setOnProcess { processed.append($0.text) }
@@ -88,7 +88,7 @@ struct MessageQueueTests {
     @Test("processNext: без хендлера — no-op (очередь цела)")
     func processNextWithoutHandler() {
         let queue = makeQueue()
-        enqueued(queue, "текст")
+        _ = enqueued(queue, "текст")
         queue.processNext()
         #expect(queue.pendingMessages.count == 1, "без хендлера ничего не уходит")
     }
@@ -107,7 +107,7 @@ struct MessageQueueTests {
         let queue = makeQueue()
         var processed: [String] = []
         queue.setOnProcess { processed.append($0.text) }
-        enqueued(queue, "отложено")
+        _ = enqueued(queue, "отложено")
 
         queue.pause()
         #expect(queue.isPaused)
@@ -126,7 +126,7 @@ struct MessageQueueTests {
     func removeByID() {
         let queue = makeQueue()
         let first = enqueued(queue, "первое")
-        enqueued(queue, "второе")
+        _ = enqueued(queue, "второе")
 
         let removed = queue.remove(id: first.id)
         #expect(removed?.text == "первое")
@@ -138,7 +138,7 @@ struct MessageQueueTests {
     func cancelPendingAtIndex() {
         let queue = makeQueue()
         let a = enqueued(queue, "a")
-        enqueued(queue, "b")
+        _ = enqueued(queue, "b")
         _ = a
 
         queue.cancelPending(at: 0)
@@ -153,8 +153,8 @@ struct MessageQueueTests {
     @Test("cancelAll: очередь пустеет, isEmpty — true")
     func cancelAllEmpties() {
         let queue = makeQueue()
-        enqueued(queue, "a")
-        enqueued(queue, "b")
+        _ = enqueued(queue, "a")
+        _ = enqueued(queue, "b")
         queue.cancelAll()
         #expect(queue.isEmpty)
         #expect(queue.pendingMessages.isEmpty)

@@ -49,7 +49,7 @@ enum ContextDeduplication {
             }
 
             var body = section.body
-            var title = section.title
+            let title = section.title
             if filePath(in: section) == nil, !fileLines.isEmpty {
                 // Убираем из повествования строки, которые дословно уже есть
                 // в файловых блоках: это тот самый дубль «из диалога и из файлов».

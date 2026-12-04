@@ -106,7 +106,8 @@ enum SessionPlanParser {
     }
 
     private static func parseTodoWriteInput(_ input: String) -> [TaskStep]? {
-        guard let data = input.data(using: .utf8),
+        let normalized = ToolArgumentNormalizer.normalizedJSON(input) ?? input
+        guard let data = normalized.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let todos = json["todos"] as? [[String: Any]] else { return nil }
 

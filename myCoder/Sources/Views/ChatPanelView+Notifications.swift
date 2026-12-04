@@ -25,7 +25,26 @@ extension ChatPanelView {
     func editMessageFromNotification(_ notification: Notification) {
         guard let messageID = notification.userInfo?["messageId"] as? String,
               let message = messageStore.messages.first(where: { $0.id == messageID }) else { return }
-        loadMessageIntoComposer(message)
+        // Правка сообщения = откат + отправка (owner directive 2026-12-03):
+        // не просто грузим текст в composer, а выполняем ту же процедуру
+        // отката, что кнопка «Откатить к этому запросу» — гасим агентов,
+        // откатываем файлы, урезаем чат. Затем открывается редактор.
+        let sessionID = messageStore.sessionID(owningMessageID: messageID)
+            ?? messageStore.currentSessionID
+            ?? appState.selectedSession?.id
+        guard let sessionID else { return }
+        // Редактировать можно запрос пользователя: у ответа модели «откат к
+        // этому запросу» бессмысленен.
+        guard message.role == .user else {
+            loadMessageIntoComposer(message)
+            return
+        }
+        Task {
+            await performRollback(targetMessageID: messageID, sessionID: sessionID)
+            await MainActor.run {
+                loadMessageIntoComposer(message)
+            }
+        }
     }
 
     /// Полноценный откат диалога к запросу пользователя: план → аудитор →
@@ -41,8 +60,39 @@ extension ChatPanelView {
         }
     }
 
+    /// Остановить всё, что сейчас работает в этом чате: генерацию, субагентов
+    /// и фоновые команды. Откат не должен соревноваться с живым агентом,
+    /// который пишет файлы прямо во время восстановления (owner directive
+    /// 2026-12-03).
+    @MainActor
+    func stopEverythingForRollback(sessionID: String) async {
+        // Генерация этого чата: отменяем задачу, рвём SSE, гасим серверную
+        // сессию. Очередь не трогаем — её сообщения уйдут после отката.
+        if messageStore.currentSessionID == sessionID {
+            stopGeneration(cancelQueued: false)
+        } else {
+            await appState.stopWebGeneration(
+                providerID: appState.selectedProviderID,
+                projectID: sessionID,
+                chatID: sessionID
+            )
+        }
+        // Фоновые команды чата: без этого откат правит файлы из-под процесса,
+        // который в них же пишет. Центр — @MainActor, поэтому идём через
+        // Task на главном акторе, а не из синхронного контекста.
+        let runningTaskIDs = await BackgroundCommandCenter.shared.activeTasks()
+            .filter { $0.sessionID == nil || $0.sessionID == sessionID }
+            .map(\.id)
+        for id in runningTaskIDs {
+            await BackgroundCommandCenter.shared.cancel(id: id)
+        }
+    }
+
     @MainActor
     func performRollback(targetMessageID: String, sessionID: String) async {
+        // Сначала гасим всё активное в чате — иначе агент домойшет файлы
+        // параллельно с восстановлением, и откат «откатывает» не то.
+        await stopEverythingForRollback(sessionID: sessionID)
         // Живой фид, если чат открыт; иначе — полный срез из БД (API-откат
         // невыбранного чата). `RollbackDialogueLoader` — чистая функция с тестами.
         let messages = RollbackDialogueLoader.resolve(

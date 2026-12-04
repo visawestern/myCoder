@@ -57,7 +57,7 @@ struct IndexingSettingsView: View {
                 SettingsToggleRow(title: L.t(AppLocalizationKey.locIndexNewFolders), description: L.t(AppLocalizationKey.locAutomaticallyIndexAnyNewFoldersWithFewerThan500), isOn: indexNewFoldersBinding)
                     .disabled(!IndexingSettingsLogic.automaticIndexingIsAvailable)
 
-                SettingsToggleRow(title: L.t(AppLocalizationKey.locIndexRepositoriesForInstantGrepBeta), description: L.t(AppLocalizationKey.locAutomaticallyIndexRepositoriesSpeedGrepSearches), isOn: indexRepositoriesBinding)
+                SettingsToggleRow(title: L.t(AppLocalizationKey.locIndexRepositoriesForInstantGrep), description: L.t(AppLocalizationKey.locAutomaticallyIndexRepositoriesSpeedGrepSearches), isOn: indexRepositoriesBinding)
                     .disabled(!IndexingSettingsLogic.automaticIndexingIsAvailable)
 
                 SettingsToggleRow(title: L.t(AppLocalizationKey.locPointContext), description: L.t(AppLocalizationKey.locPointContextDescription), isOn: pointContextBinding)

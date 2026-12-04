@@ -31,10 +31,10 @@ struct ContextPreviewBudgetTests {
     }
 
     /// The preview handler's own deadline must not be a hardcoded 60 s that
-    /// can be smaller than the sum of the pipeline's honest internal budgets
-    /// (planner 20 s + impact 20 s + board build on a 1000-file project). A
-    /// deadline smaller than the sum reproduces "preview timed out" on real
-    /// projects even though the pipeline itself is bounded and correct.
+    /// can be smaller than the pipeline's honest internal budgets (impact pass
+    /// = 300 s + board build on a 1000-file project). The point planner itself
+    /// has NO timeout anymore (user directive 2026-12-03) — it waits for the
+    /// model's answer or a connection error — so it contributes no budget here.
     @Test("Дедлайн предпросмотра не меньше суммы внутренних бюджетов")
     func previewDeadlineCoversInternalBudgets() throws {
         let source = try RepoRoot.apiServerSourceText
@@ -42,8 +42,8 @@ struct ContextPreviewBudgetTests {
         #expect(source.contains("contextPreviewDeadline"))
         #expect(!source.contains("semaphore.wait(timeout: .now() + 60)")
                 || source.contains("semaphore.wait(timeout: .now() + Self.contextPreviewDeadline)"))
-        // The constant must cover planner + impact worst case with headroom.
-        let floor = InternalContextPlanner.defaultBudget + ImpactBudget.defaultBudget
+        // The constant must cover the impact worst case with headroom.
+        let floor = ImpactBudget.defaultBudget
         #expect(MyCoderAPIServer.contextPreviewDeadline >= floor + 30)
     }
 }

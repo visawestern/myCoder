@@ -39,7 +39,6 @@ struct AppStateWebPanelTests {
         let state = makeState()
         let config = makeConfig()
         state.showWebBrowserPanel(for: config, projectID: "p", chatID: "c")
-        let before = state.webBrowserToggleAction
 
         state.toggleWebBrowserPanel()
         #expect(state.webBrowserToggleAction == nil)

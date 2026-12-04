@@ -19,7 +19,7 @@ struct SubagentRunnerTests {
 
     // MARK: - Fake OpenAI server (in-process)
 
-    private final class FakeModelServer {
+    private final class FakeModelServer: @unchecked Sendable {
         private var listener: NWListener?
         private let responses: [String]
         private let semaphore = DispatchSemaphore(value: 0)

@@ -154,7 +154,12 @@ extension ChatScrollBridge {
         let screenRect = window.convertToScreen(rectInWindow)
         let mainHeight = NSScreen.main?.frame.height ?? 0
         let point = CGPoint(x: screenRect.midX, y: mainHeight - screenRect.midY)
-        let signed = direction == "up" ? abs(pixels) : -abs(pixels)
+        let directionValue: ChatScrollLogic.WheelDirection =
+            direction == "up" ? .up : .down
+        let signed = ChatScrollLogic.wheelEventDelta(
+            direction: directionValue,
+            pixels: pixels
+        )
         let step = max(1, intervalMilliseconds)
         let count = times
 

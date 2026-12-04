@@ -97,7 +97,7 @@ struct DirectChatStreamAccumulatorTests {
 
     @Test("fallbackResult: без rawText → nil")
     func fallbackNone() {
-        var acc = DirectChatStreamAccumulator()
+        let acc = DirectChatStreamAccumulator()
         #expect(acc.fallbackResult(contextBytes: 0) == nil)
     }
 

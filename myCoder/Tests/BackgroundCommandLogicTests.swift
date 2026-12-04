@@ -99,6 +99,32 @@ struct BackgroundCommandLogicTests {
         #expect(task.displayTitle.contains("find"))
     }
 
+    @Test("Буфер объединяет накопленный вывод и остатки пайпов")
+    func lockedOutputBufferFinishesAllOutput() {
+        let buffer = LockedOutputBuffer()
+        buffer.append(Data("stdout\n".utf8))
+        buffer.append(Data("stderr\n".utf8))
+
+        let text = buffer.finish(
+            out: Data("last-out\n".utf8),
+            err: Data("last-err".utf8)
+        )
+
+        #expect(text == "stdout\nstderr\nlast-out\nlast-err")
+    }
+
+    @Test("Буфер не теряет данные при параллельной записи")
+    func lockedOutputBufferAcceptsConcurrentAppends() {
+        let buffer = LockedOutputBuffer()
+        let chunk = Data("x".utf8)
+
+        DispatchQueue.concurrentPerform(iterations: 1_000) { _ in
+            buffer.append(chunk)
+        }
+
+        #expect(buffer.finish(out: Data(), err: Data()).count == 1_000)
+    }
+
     @Test("Фоновая команда выполняется и возвращает вывод")
     func backgroundRunReturnsOutput() async {
         let id = await BackgroundCommandCenter.shared.start(
@@ -175,5 +201,23 @@ struct BackgroundCommandLogicTests {
         // continuation fires for a forcibly terminated command, so do not
         // await it here (that would hang the whole suite under load).
         await BackgroundCommandCenter.shared.cancel(id: runningID)
+    }
+
+    @Test("Отмена закрывает задачу, а не только процесс")
+    func cancelClosesTask() async {
+        let center = BackgroundCommandCenter.shared
+        let id = await center.start(command: "sleep 60", workingDirectory: "/tmp", sessionID: "chat-1")
+        let activeBefore = await center.activeTasks()
+        #expect(activeBefore.contains { $0.id == id })
+        await center.cancel(id: id)
+        // Задача закрыта: ждущий агент получит результат, а не повиснет.
+        let activeAfter = await center.activeTasks()
+        #expect(!activeAfter.contains { $0.id == id })
+        let all = await center.snapshot()
+        #expect(all.first(where: { $0.id == id })?.state == .terminated)
+        // Отмена идемпотентна.
+        await center.cancel(id: id)
+        let allAgain = await center.snapshot()
+        #expect(allAgain.first(where: { $0.id == id })?.state == .terminated)
     }
 }

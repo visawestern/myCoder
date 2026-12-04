@@ -20,9 +20,14 @@ extension AppState {
 
     /// Effective selected model — for web providers resolve from their config
     /// since AppState.selectedModel is empty for web providers.
+    ///
+    /// The web config is read from the state's OWN defaults domain — the same
+    /// domain `modelsForSelectedProvider` and `updateWebProvider` use. Reading
+    /// the process-wide standard domain made the result depend on unrelated
+    /// suites/embedders that share that domain (flaky selection, 2026-12-02).
     func effectiveSelectedModel() -> String {
         if let webID = WebProviderConnectivity.configID(fromOptionID: selectedProviderID),
-           let cfg = WebProviderStore.load().first(where: { $0.id == webID }) {
+           let cfg = WebProviderStore.load(defaults: defaults).first(where: { $0.id == webID }) {
             return WebProviderSelectionLogic.effectiveSelectedModel(for: cfg)
         }
         return selectedModel
@@ -96,12 +101,12 @@ extension AppState {
         // config, not in `selectedModel`. Without this, the API/UI selection
         // never reached WebChatDriver and sends fell back to a stale model.
         if let webID = WebProviderConnectivity.configID(fromOptionID: selectedProviderID) {
-            var configs = WebProviderStore.load()
+            var configs = WebProviderStore.load(defaults: defaults)
             if let idx = configs.firstIndex(where: { $0.id == webID }) {
                 let updated = WebProviderSelectionLogic.selectingModel(modelID, in: configs[idx])
                 if updated != configs[idx] {
                     configs[idx] = updated
-                    WebProviderStore.save(configs)
+                    WebProviderStore.save(configs, defaults: defaults)
                 }
             }
         }
@@ -136,7 +141,7 @@ extension AppState {
             sessions[index].modelID = selectedModel
             sessions[index].providerID = selectedProviderID
         }
-        DatabaseBridge.shared.setSessionModel(
+        databaseBridge.setSessionModel(
             sessionId: sessionID,
             modelID: selectedModel,
             providerID: selectedProviderID

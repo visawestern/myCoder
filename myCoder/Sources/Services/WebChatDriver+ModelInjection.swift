@@ -173,7 +173,6 @@ extension WebChatDriver {
         // Effort is optional: models without a live effort selector are not
         // injected. If a requested effort selector exists but cannot confirm the
         // choice, block before typing so recovery cannot duplicate a turn.
-        let selectedModel = config.discoveredModels.first(where: { $0.name == config.selectedModel })
         let effortToInject = WebChatEffortSelection.resolve(
             configured: config.effort,
             discoveredModels: config.discoveredModels,

@@ -42,20 +42,20 @@ struct ContextStageCallbackTests {
     func reportsSkillsAndGraph() throws {
         let fixture = try project()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
-        var stages: [ContextStageLogLogic.Stage] = []
+        let stages = SendableBox<[ContextStageLogLogic.Stage]>([])
         _ = TurnContextCompiler.compile(
             message: "reload swift",
             board: board(fixture.records, root: fixture.root),
             projectRoot: fixture.root.path,
             skillsDirectory: fixture.skills,
             records: fixture.records,
-            onStage: { stages.append($0) }
+            onStage: { stage in stages.mutate { $0.append(stage) } }
         )
-        #expect(stages.contains(.skills))
-        #expect(stages.contains(.graph))
+        #expect(stages.value.contains(.skills))
+        #expect(stages.value.contains(.graph))
         // The log must not claim a source that is read later.
-        let skillsIndex = try #require(stages.firstIndex(of: .skills))
-        let graphIndex = try #require(stages.firstIndex(of: .graph))
+        let skillsIndex = try #require(stages.value.firstIndex(of: .skills))
+        let graphIndex = try #require(stages.value.firstIndex(of: .graph))
         #expect(skillsIndex < graphIndex)
     }
 
@@ -63,15 +63,15 @@ struct ContextStageCallbackTests {
     func noRecordsMeansNoGraphStage() throws {
         let fixture = try project()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
-        var stages: [ContextStageLogLogic.Stage] = []
+        let stages = SendableBox<[ContextStageLogLogic.Stage]>([])
         _ = TurnContextCompiler.compile(
             message: "reload",
             board: ContextBoard(projectPath: fixture.root.path, entries: [], builtAt: Date()),
             projectRoot: fixture.root.path,
             records: [],
-            onStage: { stages.append($0) }
+            onStage: { stage in stages.mutate { $0.append(stage) } }
         )
-        #expect(!stages.contains(.graph))
+        #expect(!stages.value.contains(.graph))
     }
 
     @Test("Отчёт о зависимостях объявляет стадию влияния")
@@ -87,16 +87,16 @@ struct ContextStageCallbackTests {
             questions: [],
             refs: []
         )
-        var stages: [ContextStageLogLogic.Stage] = []
+        let stages = SendableBox<[ContextStageLogLogic.Stage]>([])
         _ = TurnContextCompiler.compile(
             message: "reload",
             board: board(fixture.records, root: fixture.root),
             projectRoot: fixture.root.path,
             records: fixture.records,
             impact: report,
-            onStage: { stages.append($0) }
+            onStage: { stage in stages.mutate { $0.append(stage) } }
         )
-        #expect(stages.contains(.impact))
+        #expect(stages.value.contains(.impact))
     }
 
     @Test("Стадия влияния имеет собственную честную строку")

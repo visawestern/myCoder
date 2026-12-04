@@ -1,12 +1,12 @@
 import CoreGraphics
 
 enum InputLayout {
-    /// Карточка должна вмещать 20 символов провайдера и 40 символов модели.
+    /// Карточка должна вмещать селекты с метками до 20 символов.
     static let cardMaxWidth: CGFloat = 680
     /// Ширина селекта провайдера/варианта/маршрутизации: 20 символов.
     static let composerSelectorMaxWidth: CGFloat = 160
-    /// Ширина селекта модели: 40 символов (требование пользователя 2026-11-27).
-    static let modelSelectorMaxWidth: CGFloat = 280
+    /// Ширина селекта модели: те же 20 символов, что у остальных селектов.
+    static let modelSelectorMaxWidth: CGFloat = 160
     static let cardContentPadding: CGFloat = 14
     static let capsuleCornerRadius: CGFloat = 22
     static let textMinHeight: CGFloat = 24

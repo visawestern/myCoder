@@ -4,13 +4,17 @@ import CoreGraphics
 
 @Suite("Вкладки в строке заголовка окна")
 struct NativeTitlebarTabsTests {
-    @Test("полоса занимает строку за «светофором» и оставляет место под «+»")
+    @Test("полоса занимает строку за «светофором»; «+» закреплена в её начале")
     func stripWidth() {
         let actual = TitlebarTabsLogic.stripWidth(windowWidth: 1200)
-        let expected: CGFloat = 1200 - TitlebarTabsLogic.trafficLightsInset - TitlebarTabsLogic.trailingReserve
+        let expected: CGFloat = 1200 - TitlebarTabsLogic.trafficLightsInset
         #expect(actual == expected)
-        // Очень узкое окно: хотя бы одна вкладка, не отрицательная ширина.
-        #expect(TitlebarTabsLogic.stripWidth(windowWidth: 100) == TitlebarTabsLogic.minTabWidth)
+        // Очень узкое окно: хотя бы одна вкладка и закреплённая кнопка.
+        #expect(TitlebarTabsLogic.stripWidth(windowWidth: 100)
+                == TitlebarTabsLogic.controlsReserve + TitlebarTabsLogic.minTabWidth)
+        // Прокручиваемая часть всегда меньше полосы на величину кнопки.
+        #expect(TitlebarTabsLogic.tabsViewportWidth(available: actual)
+                == actual - TitlebarTabsLogic.controlsReserve)
     }
 
     @Test("вкладки делят строку поровну в пределах [min, max]")

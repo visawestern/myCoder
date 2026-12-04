@@ -93,12 +93,17 @@ struct ChatFileOpenLogicEdgeTests {
 
     @Test("CompletionSoundPlayer: playIfNeeded дедуплицирует, reset снимает")
     func soundPlayerDedup() {
-        let player = CompletionSoundPlayer()
-        player.reset()
-        player.playIfNeeded()
-        player.playIfNeeded()
-        player.reset()
-        player.playIfNeeded()
-        #expect(true) // без краша; дедупликация внутренняя
+        var played = 0
+        var now = Date(timeIntervalSince1970: 1_000)
+        let player = CompletionSoundPlayer(
+            minInterval: 2,
+            now: { now },
+            playSound: { played += 1 }
+        )
+        #expect(player.playIfNeeded())
+        #expect(!player.playIfNeeded())
+        now = now.addingTimeInterval(3)
+        #expect(player.playIfNeeded())
+        #expect(played == 2)
     }
 }

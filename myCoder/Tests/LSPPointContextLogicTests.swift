@@ -39,16 +39,16 @@ struct LSPPointContextLogicTests {
     }
 
     @Test("Section carries an explicit source marker and no code duplication")
-    func sectionSourceMarker() {
+    func sectionSourceMarker() throws {
         let built = LSPPointContextLogic.section(facts: [
             .init(path: "A.swift", text: "A.swift:2:1: error: bad"),
         ])
-        let section = try? #require(built)
-        #expect(section?.title.contains("LSP") == true)
-        #expect(section?.title.contains("источник") == true)
-        #expect(section?.body.contains("A.swift") == true)
+        let section = try #require(built)
+        #expect(section.title.contains("LSP") == true)
+        #expect(section.title.contains("источник") == true)
+        #expect(section.body.contains("A.swift") == true)
         // Facts are diagnostics, not code blocks — no ``` fences, no file body.
-        #expect(section?.body.contains("````") == false)
+        #expect(section.body.contains("````") == false)
     }
 
     @Test("No facts ⇒ no section (server unavailable is honest absence)")

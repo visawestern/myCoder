@@ -215,6 +215,12 @@ class AppState: ObservableObject {
     @Published var settings = AppSettings.load() {
         didSet {
             settings.save()
+            // «Index repositories for instant grep» переключает реальный
+            // FSEvents-watcher: выключение останавливает индексацию, включение
+            // запускает её для текущего проекта.
+            if oldValue.indexRepositories != settings.indexRepositories {
+                updateProjectFileIndexWatcher(for: selectedWorkspace)
+            }
         }
     }
     @Published var accessLevel: AccessLevel = .askBeforeChanges {
@@ -329,10 +335,9 @@ class AppState: ObservableObject {
     let gitRefreshCoalescer = GitRefreshCoalescer()
     var gitBusyCount = 0
     
-    // Database integration
-    private var dbBridge: DatabaseBridge {
-        DatabaseBridge.shared
-    }
+    // Database integration. Production defaults to the shared bridge; tests
+    // and embedders can provide isolated storage per AppState instance.
+    let databaseBridge: DatabaseBridge
 
     /// Audit 2026-09-13 (user DB pollution): the XCTest check missed
     /// swift-testing runs entirely — `swift test` does NOT link XCTest into
@@ -349,7 +354,11 @@ class AppState: ObservableObject {
     // MiMo Serve connection manager (now optional)
     @Published var serverConnectionManager: MimoServeConnectionManager?
 
-    init(host: String = "127.0.0.1", port: Int = 4096, defaults: UserDefaults = .standard) {
+    init(host: String = "127.0.0.1",
+         port: Int = 4096,
+         defaults: UserDefaults = .standard,
+         databaseBridge: DatabaseBridge = .shared) {
+        self.databaseBridge = databaseBridge
         self.registryHomeDirectory = Self.isRunningTests
             ? FileManager.default.temporaryDirectory
                 .appendingPathComponent("mycoder-test-home-\(UUID().uuidString)", isDirectory: true)
@@ -373,6 +382,17 @@ class AppState: ObservableObject {
         self.serverConnectionManager = MimoServeConnectionManager(client: mimoClient)
         self.defaults = defaults
         MyCoderAPIServer.appendLog("🆕 AppState.init: id=\(instanceID)")
+
+        // Браузерная сессия AntiBrowser пошла в работу — сразу показываем
+        // миниокно браузера (CHROMECAST), не дожидаясь конца вызова
+        // (owner directive 2026-12-03).
+        NotificationCenter.default.addObserver(
+            forName: .antiBrowserSessionDidStart, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.presentBrowserPanelForCurrentChat()
+            }
+        }
 
         // Load persisted values from the injected defaults domain
         selectedModel = defaults.string(forKey: "com.mycoder.selectedModel") ?? ""
@@ -413,7 +433,9 @@ class AppState: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.providerCatalogRevision &+= 1
+            MainActor.assumeIsolated {
+                self?.providerCatalogRevision &+= 1
+            }
         }
 
         subagentObserver = NotificationCenter.default.addObserver(
@@ -421,7 +443,9 @@ class AppState: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.refreshSubagentSessions()
+            MainActor.assumeIsolated {
+                self?.refreshSubagentSessions()
+            }
         }
 
         modelMetadataObserver = NotificationCenter.default.addObserver(
@@ -429,7 +453,9 @@ class AppState: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.modelMetadataRevision &+= 1
+            MainActor.assumeIsolated {
+                self?.modelMetadataRevision &+= 1
+            }
         }
 
         guard !Self.isRunningTests else { return }

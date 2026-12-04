@@ -75,6 +75,17 @@ struct ChatThumbnailStats {
     var emptyReturns = 0  // loader returned nil
 }
 
+/// Immutable hand-off for an AppKit image created and consumed on macOS 13.
+/// NSImage gained a formal Sendable conformance only in macOS 14; the wrapper
+/// crosses only task boundaries and the image is treated as immutable.
+struct AppImageSendableBox: @unchecked Sendable {
+    let image: NSImage?
+
+    init(_ image: NSImage?) {
+        self.image = image
+    }
+}
+
 /// Memoized, off-main, bounded thumbnail store for chat inline image previews.
 ///
 /// Input: an absolute image path and a desired maximum side.
@@ -116,14 +127,22 @@ final class ChatThumbnailCache {
     /// Identity wrapper so in-flight loads can be compared by reference and
     /// removed by the awaiter that owns them (Task itself is a value type).
     private final class PendingLoad {
-        let task: Task<NSImage?, Never>
-        init(_ task: Task<NSImage?, Never>) { self.task = task }
+        let task: Task<AppImageSendableBox, Never>
+        init(_ task: Task<AppImageSendableBox, Never>) { self.task = task }
     }
 
     private var cache: [Key: Entry] = [:]
     private var order: [Key] = []
     private var inFlight: [Key: PendingLoad] = [:]
     private let lock = NSLock()
+
+    /// Keeps lock/unlock in synchronous code so async callers never hold a
+    /// lock across an await or trigger Swift 6's async-lock diagnostics.
+    private func synchronized<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
 
     /// Internal so tests can create isolated instances; production uses `shared`.
     init() {}
@@ -133,27 +152,27 @@ final class ChatThumbnailCache {
     /// first hit.
     func cachedThumbnail(for path: String, side: CGFloat) -> NSImage? {
         let key = Key(path: path, side: side)
-        lock.lock()
-        defer { lock.unlock() }
-        guard var entry = cache[key] else {
-            stats.misses += 1
-            return nil
-        }
-        let age = now().timeIntervalSince(entry.createdAt)
-        if age <= ttl {
-            stats.hits += 1
+        return synchronized {
+            guard var entry = cache[key] else {
+                stats.misses += 1
+                return nil
+            }
+            let age = now().timeIntervalSince(entry.createdAt)
+            if age <= ttl {
+                stats.hits += 1
+                return entry.image
+            }
+            // Expired: refresh without reloading when the file is unchanged.
+            guard let identity = ChatImageFileIdentityLogic.identity(for: path),
+                  identity == entry.identity else {
+                stats.misses += 1
+                return nil
+            }
+            entry.createdAt = now()
+            cache[key] = entry
+            stats.refreshes += 1
             return entry.image
         }
-        // Expired: refresh without reloading when the file is unchanged.
-        guard let identity = ChatImageFileIdentityLogic.identity(for: path),
-              identity == entry.identity else {
-            stats.misses += 1
-            return nil
-        }
-        entry.createdAt = now()
-        cache[key] = entry
-        stats.refreshes += 1
-        return entry.image
     }
 
     /// Async load (off-main) + cache. Deduplicates concurrent requests for the
@@ -163,64 +182,64 @@ final class ChatThumbnailCache {
         if let hit = cachedThumbnail(for: path, side: side) {
             return hit
         }
-        lock.lock()
-        if let existing = inFlight[key] {
-            lock.unlock()
-            return await existing.task.value
-        }
-        let task: Task<NSImage?, Never> = Task.detached(priority: .utility) { [weak self] in
-            guard let self else { return nil }
-            guard let loaded = loader(path) else {
-                lock.lock()
-                stats.emptyReturns += 1
-                lock.unlock()
-                return nil
+        let request = synchronized { () -> (pending: PendingLoad, isOwner: Bool) in
+            if let existing = inFlight[key] {
+                return (existing, false)
             }
-            lock.lock()
-            stats.scalings += 1
-            lock.unlock()
-            return scaler(loaded, side)
+            let task = Task.detached(priority: .utility) { [weak self] () -> AppImageSendableBox in
+                guard let self else { return AppImageSendableBox(nil) }
+                guard let loaded = loader(path) else {
+                    self.synchronized { self.stats.emptyReturns += 1 }
+                    return AppImageSendableBox(nil)
+                }
+                self.synchronized { self.stats.scalings += 1 }
+                return AppImageSendableBox(scaler(loaded, side))
+            }
+            let pending = PendingLoad(task)
+            inFlight[key] = pending
+            return (pending, true)
         }
-        let pending = PendingLoad(task)
-        inFlight[key] = pending
-        lock.unlock()
+        if !request.isOwner {
+            let box = await request.pending.task.value
+            return box.image
+        }
 
-        let image = await task.value
-        lock.lock()
-        if inFlight[key] === pending {
-            inFlight.removeValue(forKey: key)
+        let box = await request.pending.task.value
+        synchronized {
+            if inFlight[key] === request.pending {
+                inFlight.removeValue(forKey: key)
+            }
         }
-        lock.unlock()
-        if let image {
+        if let image = box.image {
             store(image: image, key: key)
         }
-        return image
+        return box.image
     }
 
     /// Insert a decoded thumbnail, evicting the oldest entry past `maxEntries`.
     private func store(image: NSImage, key: Key) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let identity = ChatImageFileIdentityLogic.identity(for: key.path),
-              cache[key] == nil else { return }
-        cache[key] = Entry(image: image, identity: identity, createdAt: now())
-        order.append(key)
-        stats.stores += 1
-        while cache.count > maxEntries, order.count > 1 {
-            let victim = order.removeFirst()
-            if cache.removeValue(forKey: victim) != nil {
-                stats.evictions += 1
+        synchronized {
+            guard let identity = ChatImageFileIdentityLogic.identity(for: key.path),
+                  cache[key] == nil else { return }
+            cache[key] = Entry(image: image, identity: identity, createdAt: now())
+            order.append(key)
+            stats.stores += 1
+            while cache.count > maxEntries, order.count > 1 {
+                let victim = order.removeFirst()
+                if cache.removeValue(forKey: victim) != nil {
+                    stats.evictions += 1
+                }
             }
         }
     }
 
     /// Clear state (tests).
     func resetForTesting() {
-        lock.lock()
-        cache.removeAll()
-        order.removeAll()
-        inFlight.removeAll()
-        stats = ChatThumbnailStats()
-        lock.unlock()
+        synchronized {
+            cache.removeAll()
+            order.removeAll()
+            inFlight.removeAll()
+            stats = ChatThumbnailStats()
+        }
     }
 }

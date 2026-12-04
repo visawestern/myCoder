@@ -1,5 +1,26 @@
 import Foundation
 
+/// Thread-safe accumulation for the independent stdout/stderr readability
+/// callbacks. All locking stays in synchronous code, never across an await.
+final class LockedOutputBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer = Data()
+
+    func append(_ data: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        buffer.append(data)
+    }
+
+    func finish(out: Data, err: Data) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        buffer.append(out)
+        buffer.append(err)
+        return String(data: buffer, encoding: .utf8) ?? ""
+    }
+}
+
 /// Фоновый терминал (директива 2026-11-09): команда запускается отдельным
 /// процессом, выполняется независимо от хода агента/UI и не прерывается
 /// новой отправкой сообщений. Статус доступен сайдбару, а по завершении —
@@ -56,18 +77,12 @@ actor BackgroundCommandCenter {
         process.standardError = errorPipe
         runningProcesses[id] = process
 
-        var buffer = Data()
-        let lock = NSLock()
-        func accumulate(_ data: Data) {
-            lock.lock()
-            buffer.append(data)
-            lock.unlock()
-        }
+        let accumulator = LockedOutputBuffer()
         outputPipe.fileHandleForReading.readabilityHandler = { handle in
-            accumulate(handle.availableData)
+            accumulator.append(handle.availableData)
         }
         errorPipe.fileHandleForReading.readabilityHandler = { handle in
-            accumulate(handle.availableData)
+            accumulator.append(handle.availableData)
         }
 
         let deadline = Date().addingTimeInterval(timeoutSeconds)
@@ -76,14 +91,9 @@ actor BackgroundCommandCenter {
             // Чтение остатков пайпов после выхода процесса.
             outputPipe.fileHandleForReading.readabilityHandler = nil
             errorPipe.fileHandleForReading.readabilityHandler = nil
-            lock.lock()
             let leftoverOut = (try? outputPipe.fileHandleForReading.readToEnd()) ?? Data()
             let leftoverErr = (try? errorPipe.fileHandleForReading.readToEnd()) ?? Data()
-            buffer.append(leftoverOut)
-            buffer.append(leftoverErr)
-            lock.unlock()
-
-            let text = String(data: buffer, encoding: .utf8) ?? ""
+            let text = accumulator.finish(out: leftoverOut, err: leftoverErr)
             let lines = text
                 .split(separator: "\n", omittingEmptySubsequences: false)
                 .map(String.init)
@@ -151,8 +161,28 @@ actor BackgroundCommandCenter {
         BackgroundCommandLogic.sortedActive(tasks.values.filter { !$0.isCompleted })
     }
 
+    /// Отменить команду: терминируем процесс И закрываем задачу, иначе
+    /// агент, который ждёт `awaitCompletion`, зависнет навсегда. Используется
+    /// откатом чата, который обязан снять всё активное в этом чате (owner
+    /// directive 2026-12-03).
     func cancel(id: String) {
+        // СНАЧАЛА закрываем задачу, потом убиваем процесс: terminationHandler
+        // процессa вызовет `complete`, и без этого он перезаписывает состояние
+        // на .completed, а ждущий агент видит обычный результат вместо
+        // честной отмены.
+        guard var task = tasks[id], !task.isCompleted else {
+            runningProcesses[id]?.terminate()
+            runningProcesses.removeValue(forKey: id)
+            return
+        }
+        task.state = .terminated
+        task.exitCode = -15
+        task.finishedAt = Date()
+        task.output += "\n[отменено]"
+        tasks[id] = task
         runningProcesses[id]?.terminate()
+        runningProcesses.removeValue(forKey: id)
+        NotificationCenter.default.post(name: .backgroundCommandChanged, object: nil)
     }
 
     /// Remove a completed task from the right-panel list. A running command
@@ -169,6 +199,9 @@ actor BackgroundCommandCenter {
 
     private func complete(id: String, output: String, exitCode: Int, timedOut: Bool) {
         guard var task = tasks[id] else { return }
+        // Отменённая задача остаётся отменённой: terminationHandler процесса
+        // приходит после `cancel`, и перезапись стёрла бы честную отмену.
+        guard task.state == .running else { return }
         task.state = timedOut ? .terminated : .completed
         task.output = output
         task.exitCode = exitCode

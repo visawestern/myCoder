@@ -156,4 +156,41 @@ struct WebBrowserToggleLogicTests {
             chatID: "c1"
         ) == .hide)
     }
+
+    @Test("Живая браузерная сессия без web-провайдеров даёт кнопку «Браузер»")
+    func liveSessionWithoutProviderShowsButton() {
+        // browser_fetch работает через AntiBrowser напрямую: настройки
+        // веб-провайдеров могут быть пустыми, а кнопка обязана быть —
+        // иначе миниокно/трансляцию некуда показать (owner directive
+        // 2026-12-03).
+        let action = WebBrowserToggleLogic.action(
+            panelConfig: nil,
+            selectedProviderOptionID: "",
+            activeProviderID: nil,
+            configs: [],
+            projectID: "p1",
+            chatID: "c1",
+            hasLiveBrowserSession: true
+        )
+        #expect(action == .show(WebBrowserPanelConfig(
+            providerID: "anti-browser",
+            providerName: "AntiBrowser",
+            projectID: "p1",
+            chatID: "c1"
+        )))
+    }
+
+    @Test("Нет ни сессии, ни провайдеров — кнопки нет")
+    func noSessionNoProvidersNoButton() {
+        let action = WebBrowserToggleLogic.action(
+            panelConfig: nil,
+            selectedProviderOptionID: "",
+            activeProviderID: nil,
+            configs: [],
+            projectID: "p1",
+            chatID: "c1",
+            hasLiveBrowserSession: false
+        )
+        #expect(action == nil)
+    }
 }

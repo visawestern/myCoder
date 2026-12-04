@@ -99,7 +99,7 @@ extension AppState {
     func createProjectSession(in workspace: Workspace, title: String) -> ChatSession {
         let sessionID = UUID().uuidString
         let sessionTitle = ChatTitleLogic.title(for: title, existingTitles: sessions.map(\.title))
-        DatabaseBridge.shared.createSession(
+        databaseBridge.createSession(
             id: sessionID,
             projectId: workspace.id,
             title: sessionTitle,
@@ -134,7 +134,7 @@ extension AppState {
     func createStandaloneSession(title: String) -> ChatSession {
         let sessionID = UUID().uuidString
         let sessionTitle = ChatTitleLogic.title(for: title, existingTitles: sessions.map(\.title))
-        DatabaseBridge.shared.createSession(
+        databaseBridge.createSession(
             id: sessionID,
             projectId: ChatSession.standaloneProjectKey,
             title: sessionTitle,
@@ -241,7 +241,7 @@ extension AppState {
     /// (audit 2026-09-08 — they used to vanish after every restart).
     @MainActor
     func loadStandaloneSessionsIntoState() {
-        let stored = DatabaseBridge.shared.loadStandaloneSessions()
+        let stored = databaseBridge.loadStandaloneSessions()
         guard !stored.isEmpty else { return }
         let existing = Set(sessions.map(\.id))
         let missing = stored.filter { !existing.contains($0.id) }
@@ -262,7 +262,7 @@ extension AppState {
         if let existing = sessions.first(where: { $0.id == id }) {
             return existing
         }
-        if let stored = DatabaseBridge.shared.loadStandaloneSessions().first(where: { $0.id == id }) {
+        if let stored = databaseBridge.loadStandaloneSessions().first(where: { $0.id == id }) {
             sessions.insert(stored, at: 0)
             registerSessionInSidebar(stored)
             MyCoderAPIServer.appendLog("📝 materializeSessionFromDatabase: +\(id)")
@@ -293,7 +293,7 @@ extension AppState {
         }
         let sessionID = UUID().uuidString
         let sessionTitle = ChatTitleLogic.title(for: title, existingTitles: sessions.map(\.title))
-        DatabaseBridge.shared.createSession(
+        databaseBridge.createSession(
             id: sessionID,
             projectId: workspace.path,
             title: sessionTitle,

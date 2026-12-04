@@ -75,8 +75,8 @@ extension AppState {
     /// - Dependencies: `DatabaseBridge` (черновик), `WizardChatLinkStore`.
     func linkWizardChat(projectPath: String, chatID: String) {
         let path = ChatSession.normalizedPath(projectPath)
-        if DatabaseBridge.shared.loadSpecWizardDraft(projectPath: path) == nil {
-            _ = DatabaseBridge.shared.saveSpecWizardDraft(SpecWizardDraft(), projectPath: path)
+        if databaseBridge.loadSpecWizardDraft(projectPath: path) == nil {
+            _ = databaseBridge.saveSpecWizardDraft(SpecWizardDraft(), projectPath: path)
         }
         WizardChatLinkStore.link(projectPath: path, chatID: chatID, defaults: defaults)
         dismissedSpecWizardPaths.remove(path)
@@ -96,9 +96,9 @@ extension AppState {
         if let path = WizardChatLinkStore.removeChat(id: id, defaults: defaults) {
             unfinishedWizardChats[path] = nil
             dismissedSpecWizardPaths.insert(path)
-            if var draft = DatabaseBridge.shared.loadSpecWizardDraft(projectPath: path), draft.status == .draft {
+            if var draft = databaseBridge.loadSpecWizardDraft(projectPath: path), draft.status == .draft {
                 draft.status = .forced
-                _ = DatabaseBridge.shared.saveSpecWizardDraft(draft, projectPath: path)
+                _ = databaseBridge.saveSpecWizardDraft(draft, projectPath: path)
             }
         }
         if specWizardHostSessionID == id {
@@ -120,7 +120,7 @@ extension AppState {
         let unfinished = SpecWizardPresentationLogic.unfinishedChats(
             links: WizardChatLinkStore.links(defaults: defaults)) { path in
                 !dismissedSpecWizardPaths.contains(path)
-                    && DatabaseBridge.shared.loadSpecWizardDraft(projectPath: path)?.status == .draft
+                    && databaseBridge.loadSpecWizardDraft(projectPath: path)?.status == .draft
             }
         if unfinished != unfinishedWizardChats { unfinishedWizardChats = unfinished }
         if let session = selectedSession { presentSpecWizardIfWizardChat(session) }

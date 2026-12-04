@@ -73,29 +73,32 @@ enum TurnPresentation {
 }
 
 /// Uses only models explicitly assigned to internal work, with validated pointers.
+///
+/// The planner has NO timeout at all (user directive 2026-12-03): there is no
+/// 5-minute budget and no per-part cutoff. We wait until the internal model
+/// answers, or until the transport itself reports a connection error. Earlier
+/// budgets (20 s, then 5 min) cut a slow model mid-turn; a wedged/incompatible
+/// provider surfaces as a real error instead of a fabricated deterministic
+/// plan. The retry rule stands: a part that errors is retried
+/// (`maxAttemptsPerPart`), never silently skipped.
 enum InternalContextPlanner {
-    /// Send-time budget for the internal model's planning call.
-    ///
-    /// This used to inherit `LiveSpecCompletionProvider`'s 600 s window, which
-    /// is right for a spec interview and wrong for a send: a wedged or slow
-    /// local model left the turn "collecting context" for ten minutes with no
-    /// way out (user report 2026-11-03). Assembly is an optimisation, not a
-    /// prerequisite — past the budget we fall back to the deterministic plan.
-    static let defaultBudget: TimeInterval = 20
+    /// How many times a single part (one `complete` call) is attempted on
+    /// error before it is considered failed. Retry, not just skip.
+    static let maxAttemptsPerPart = 2
 
     static func plan(message: String, context: LocalPlannerContext,
-                     budget: TimeInterval = defaultBudget,
                      complete: @escaping @Sendable ([DirectChatMessage]) async throws -> String = { messages in
-                         try await InternalModelRunner.complete(messages: messages)
+                         // No timeout: `timeout: nil` means the transport keeps
+                         // waiting until the model answers or fails to connect.
+                         try await InternalModelRunner.complete(messages: messages, timeout: nil)
                      }) async -> LocalQueryPlanResult {
         let prompt = LocalPlannerPromptBuilder.build(message: message, context: context)
+        let messages = [
+            DirectChatMessage(role: "system", content: prompt.system),
+            DirectChatMessage(role: "user", content: prompt.user)
+        ]
         do {
-            let raw = try await withTimeout(seconds: budget) {
-                try await complete([
-                    DirectChatMessage(role: "system", content: prompt.system),
-                    DirectChatMessage(role: "user", content: prompt.user)
-                ])
-            }
+            let raw = try await completeWithRetry(complete, messages: messages, attempts: maxAttemptsPerPart)
             let parsed = try LocalQueryPlanParser.parse(raw)
             let resolved = LocalQueryPlanParser.resolve(parsed, context: context)
             guard !resolved.plan.isEmpty else {
@@ -111,28 +114,27 @@ enum InternalContextPlanner {
         }
     }
 
-    struct TimeoutError: LocalizedError {
-        let seconds: TimeInterval
-        var errorDescription: String? {
-            "internal model did not answer within \(Int(seconds))s"
+    /// Runs `complete` on a part, retrying on a transient error instead of
+    /// just skipping it. `NoModelError` is a setup fact and is not retried.
+    private static func completeWithRetry(
+        _ complete: @escaping @Sendable ([DirectChatMessage]) async throws -> String,
+        messages: [DirectChatMessage],
+        attempts: Int
+    ) async throws -> String {
+        let attempts = max(1, attempts)
+        var lastError: Error?
+        for attempt in 1...attempts {
+            do {
+                return try await complete(messages)
+            } catch is InternalModelRunner.NoModelError {
+                throw InternalModelRunner.NoModelError()
+            } catch {
+                lastError = error
+                if attempt < attempts { continue }
+            }
         }
+        // Part failed after `attempts` tries — surface it, do not silently skip.
+        throw lastError ?? InternalModelRunner.NoModelError()
     }
 
-    /// Runs `work` but gives up after `seconds`. The child task is cancelled,
-    /// so a hung HTTP call does not keep the turn alive in the background.
-    static func withTimeout<T: Sendable>(seconds: TimeInterval,
-                                         _ work: @escaping @Sendable () async throws -> T) async throws -> T {
-        try await withThrowingTaskGroup(of: T.self) { group in
-            group.addTask { try await work() }
-            group.addTask {
-                try await Task.sleep(nanoseconds: UInt64(max(seconds, 0) * 1_000_000_000))
-                throw TimeoutError(seconds: seconds)
-            }
-            defer { group.cancelAll() }
-            guard let first = try await group.next() else {
-                throw TimeoutError(seconds: seconds)
-            }
-            return first
-        }
-    }
 }

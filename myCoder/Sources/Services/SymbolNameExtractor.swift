@@ -333,7 +333,7 @@ enum SymbolNameExtractor {
                 continue
             }
             // Line comment.
-            if let token = lineTokens.first(where: { matches(bytes, at: index, token: $0) }) {
+            if lineTokens.contains(where: { matches(bytes, at: index, token: $0) }) {
                 var end = index
                 while end < count && bytes[end] != 10 { end += 1 }
                 blank(&out, from: index, to: end)

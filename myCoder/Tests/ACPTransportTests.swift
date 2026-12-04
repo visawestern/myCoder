@@ -57,7 +57,6 @@ struct ACPTransportTests {
                     connection.cancel(); return
                 }
                 let request = String(decoding: data, as: UTF8.self)
-                let header = String(request.prefix(while: { $0 != "\r" && $0 != "\n" }))
                 let firstLine = request.components(separatedBy: "\r\n").first ?? ""
                 let path = firstLine.split(separator: " ").count > 1 ? String(firstLine.split(separator: " ")[1]) : "/"
                 let acceptsSSE = request.lowercased().contains("text/event-stream")
@@ -120,7 +119,7 @@ struct ACPTransportTests {
     }
 
     private func client(_ server: FakeACPServer, apiKey: String = "") throws -> ACPClient {
-        try #require(ACPClient(baseURL: server.baseURL, apiKey: apiKey))
+        ACPClient(baseURL: server.baseURL, apiKey: apiKey)
     }
 
     private func userMessage(_ text: String) -> [ACPRequestMessage] {
@@ -336,7 +335,7 @@ struct ACPTransportTests {
 
         // Недостижимый хост — URLError транспорта (не ACPError): слой URLSession
         // бросает до статус-проверки. Контракт честный: вызов бросает.
-        let dead = try #require(ACPClient(baseURL: URL(string: "http://127.0.0.1:1")!))
+        let dead = ACPClient(baseURL: URL(string: "http://127.0.0.1:1")!)
         do {
             _ = try await dead.listModels()
             Issue.record("Expected transport error")

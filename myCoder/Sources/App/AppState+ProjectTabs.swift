@@ -88,9 +88,9 @@ extension AppState {
             sessions[index].branch = inherited.branch
             sessions[index].providerID = inherited.providerID
             sessions[index].modelID = inherited.modelID
-            DatabaseBridge.shared.setSessionModel(
+            databaseBridge.setSessionModel(
                 sessionId: newID, modelID: inherited.modelID, providerID: inherited.providerID)
-            DatabaseBridge.shared.setSessionWorkingCopy(
+            databaseBridge.setSessionWorkingCopy(
                 sessionId: newID, directory: inherited.directory, branch: inherited.branch)
             registerSessionInSidebar(sessions[index])
         }

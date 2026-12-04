@@ -6,10 +6,10 @@ extension AppState {
     /// - Parameter homeDirectory: DI-шов для тестов (изолированная БД). Прод
     ///   использует дефолтный реальный home — поведение не меняется.
     func loadStorageStats(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> StorageStats {
-        let globalCounts = (try? DatabaseManager.shared.sessionCountsByProject()) ?? []
+        let globalCounts = (try? databaseBridge.db.sessionCountsByProject()) ?? []
         let globalSnapshot = ProjectStorageStatsLogic.Snapshot(
-            databaseSize: DatabaseManager.shared.databaseFileSize(),
-            messageCount: (try? DatabaseManager.shared.messageCount()) ?? 0,
+            databaseSize: databaseBridge.db.databaseFileSize(),
+            messageCount: (try? databaseBridge.db.messageCount()) ?? 0,
             active: globalCounts.reduce(0) { $0 + $1.active },
             archived: globalCounts.reduce(0) { $0 + $1.archived },
             projectID: ProjectStorageStatsLogic.globalIdentifier
@@ -69,7 +69,7 @@ extension AppState {
         try? StorageAuditLog.append(action: "sessions.archive_old",
                                     detail: "days=\(days)",
                                     homeDirectory: homeDirectory)
-        _ = try? DatabaseManager.shared.archiveSessionsOlderThan(days: days)
+        _ = try? databaseBridge.db.archiveSessionsOlderThan(days: days)
         for path in projectPathsForMaintenance {
             guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory) else { continue }
             _ = try? projectDB.archiveSessionsOlderThan(days: days)
@@ -83,14 +83,14 @@ extension AppState {
         try? StorageAuditLog.append(action: "sessions.delete_archived",
                                     detail: "all",
                                     homeDirectory: homeDirectory)
-        var count = (try? DatabaseManager.shared.deleteArchivedSessions()) ?? 0
+        var count = (try? databaseBridge.db.deleteArchivedSessions()) ?? 0
         for path in projectPathsForMaintenance {
             guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory) else { continue }
             let deleted = (try? projectDB.deleteArchivedSessions()) ?? 0
             count += deleted
             if deleted > 0 { _ = try? projectDB.vacuum() }
         }
-        if count > 0 { try? DatabaseManager.shared.vacuum() }
+        if count > 0 { try? databaseBridge.db.vacuum() }
         if count > 0 { refreshProjectSessionUI() }
         return count
     }
@@ -102,14 +102,14 @@ extension AppState {
         try? StorageAuditLog.append(action: "sessions.delete_older",
                                     detail: "days=\(days)",
                                     homeDirectory: homeDirectory)
-        var count = (try? DatabaseManager.shared.deleteSessionsOlderThan(days: days)) ?? 0
+        var count = (try? databaseBridge.db.deleteSessionsOlderThan(days: days)) ?? 0
         for path in projectPathsForMaintenance {
             guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory) else { continue }
             let deleted = (try? projectDB.deleteSessionsOlderThan(days: days)) ?? 0
             count += deleted
             if deleted > 0 { _ = try? projectDB.vacuum() }
         }
-        if count > 0 { try? DatabaseManager.shared.vacuum() }
+        if count > 0 { try? databaseBridge.db.vacuum() }
         if count > 0 { refreshProjectSessionUI() }
         return count
     }
@@ -137,12 +137,12 @@ extension AppState {
     /// the reset to a temp dir instead of the REAL user home (the old
     /// StorageResetCrashTests deleted the real ~/.mycoder/mycoder.db).
     /// `resetDatabase` is a closure so tests can substitute a no-op and never
-    /// touch `DatabaseManager.shared`.
+    /// touch `databaseBridge.db`.
     @MainActor
     func resetStorage(scope: StorageResetScope,
                       homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
                       projectPaths: [String] = [],
-                      resetDatabase: () -> Void = { try? DatabaseManager.shared.wipeAndReopen() }) {
+                      resetDatabase: (() -> Void)? = nil) {
         let home = homeDirectory
         let plan = StorageResetLogic.plan(
             for: scope,
@@ -180,7 +180,11 @@ extension AppState {
         // the removed file, ensures the file+sidecars are gone, and opens a
         // brand-new empty database. Tests substitute a no-op closure so the
         // real singleton is never touched.
-        resetDatabase()
+        if let resetDatabase {
+            resetDatabase()
+        } else {
+            try? databaseBridge.db.wipeAndReopen()
+        }
 
         clearInMemoryState()
 
@@ -191,7 +195,7 @@ extension AppState {
 
     /// Сбросить базу данных
     func resetDatabase() {
-        try? DatabaseManager.shared.reset()
+        try? databaseBridge.db.reset()
         Task { @MainActor in
             await loadProjectsFromDatabase()
             sessions = []
@@ -200,7 +204,7 @@ extension AppState {
     
     /// Сжать legacy and every project-scoped database (VACUUM).
     func vacuumDatabase() {
-        try? DatabaseManager.shared.vacuum()
+        try? databaseBridge.db.vacuum()
         for path in projectPathsForMaintenance {
             guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path) else { continue }
             _ = try? projectDB.vacuum()
@@ -258,7 +262,7 @@ extension AppState {
     
     /// Разархивировать сессию
     func unarchiveSessionInDatabase(id: String) {
-        try? DatabaseManager.shared.unarchiveSession(id: id)
+        try? databaseBridge.db.unarchiveSession(id: id)
         if let projectId = selectedWorkspace?.id {
             Task { @MainActor in
                 await loadSessionsFromDatabase(projectId: projectId)
@@ -312,7 +316,7 @@ extension AppState {
     /// exported transcripts contain complete tool outputs.
     func sessionTranscriptMarkdown(sessionId: String) -> String? {
         guard let session = sessions.first(where: { $0.id == sessionId }) else { return nil }
-        let messages = DatabaseBridge.shared.loadMessageTailFull(sessionId: sessionId, take: nil)
+        let messages = databaseBridge.loadMessageTailFull(sessionId: sessionId, take: nil)
         return SessionTranscriptLogic.markdown(title: session.title, messages: messages)
     }
 

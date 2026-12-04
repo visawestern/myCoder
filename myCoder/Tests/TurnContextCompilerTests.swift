@@ -194,12 +194,12 @@ struct TurnContextCompilerTests {
             projectRoot: root.path
         )
         let section = pack.sections.first { $0.title == "Чтение файлов" }
-        let sut = try? #require(section)
-        #expect(sut?.body.contains("UserStore.swift") == true)
+        let sut = try #require(section)
+        #expect(sut.body.contains("UserStore.swift") == true)
         // Причина непустая и сформулирована (после « — »), конкретный текст
         // ошибки зависит от локали/файловой системы — важно, что он есть.
-        #expect(sut?.body.contains("—") == true)
-        #expect((sut?.body.count ?? 0) > "UserStore.swift".count)
+        #expect(sut.body.contains("—") == true)
+        #expect(sut.body.count > "UserStore.swift".count)
     }
 
     // MARK: - Отказоустойчивое чтение (запрос 2026-11-13)

@@ -21,13 +21,16 @@ enum ChatTitleLogic {
             }
         }
         if !existingTitles.contains(base) { return base }
+        // Номер идёт ПЕРЕД именем, а не после: в списке чатов рядом стоящие
+        // «New chat 2 / New chat 3» неразличимы, а «2. New chat» читается
+        // сразу (owner directive 2026-12-03).
         var n = 2
-        while existingTitles.contains("\(base) \(n)") { n += 1 }
-        var suffixed = "\(base) \(n)"
-        if suffixed.count > maxLength + 4 {
-            suffixed = String(base.prefix(maxLength)) + " \(n)"
+        while existingTitles.contains("\(n). \(base)") { n += 1 }
+        var prefixed = "\(n). \(base)"
+        if prefixed.count > maxLength + 4 {
+            prefixed = "\(n). " + String(base.prefix(maxLength))
         }
-        return suffixed
+        return prefixed
     }
 
     /// Lowercased? No — keep the user's casing. Split on whitespace,

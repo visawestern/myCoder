@@ -38,15 +38,23 @@ struct AppStateModelSelectionWebTests {
 
     // MARK: - effectiveSelectedModel
 
-    @Test("effectiveSelectedModel: веб-выбор при пустом стандартном доме")
+    @Test("effectiveSelectedModel: веб-провайдер — модель из его конфига")
     func effectiveSelectedModelWeb() {
         let state = webState()
         state.selectedProviderID = "web:w1"
-        // `effectiveSelectedModel` читает веб-конфиг через
-        // `WebProviderStore.load()` — стандартный дом, не инъецируемый. В
-        // тестовом процессе этот дом не shared с домом состояния, поэтому
-        // веб-путь не находит конфиг и возвращает `selectedModel`.
-        #expect(state.effectiveSelectedModel() == "")
+        // Модель веб-провайдера живёт в его конфиге, а конфиг лежит в домене
+        // СОСТОЯНИЯ. Раньше конфиг читался из стандартного домена — значение
+        // зависело от чужих suite (флап в полном прогоне, 2026-12-02):
+        // чужой конфиг с тем же id перебивал выбор модели.
+        #expect(state.effectiveSelectedModel() == "kimi-k2")
+        // `selectedModel` состояния для веб-провайдера не используется.
+        state.selectedModel = "k2"
+        #expect(state.effectiveSelectedModel() == "kimi-k2")
+    }
+
+    @Test("effectiveSelectedModel: без веб-провайдера — selectedModel состояния")
+    func effectiveSelectedModelWithoutWebProvider() {
+        let state = makeState()
         state.selectedModel = "k2"
         #expect(state.effectiveSelectedModel() == "k2")
     }
@@ -93,7 +101,7 @@ struct AppStateModelSelectionWebTests {
 
         // Модель из списка веб-провайдера — выбирается.
         state.selectModel("kimi-k2")
-        var config = WebProviderStore.load(defaults: state.defaults)
+        let config = WebProviderStore.load(defaults: state.defaults)
             .first(where: { $0.id == "w1" })
         #expect(config?.selectedModel == "kimi-k2")
 

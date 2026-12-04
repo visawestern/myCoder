@@ -75,33 +75,6 @@ extension ChatPanelView {
         }
     }
 
-    /// Стартует таймаут 90с для serve-хода: если локальный агент не
-    /// ответил, сообщение честно обрывается с причиной.
-    ///
-    /// Вход: id assistant-сообщения. Выход: нет.
-    /// Зависимости: `serveTimeoutTask`, `appState`, `messageStore`.
-    func startServeTimeout(assistantID: String) {
-        serveTimeoutTask?.cancel()
-        serveTimeoutTask = Task {
-            try? await Task.sleep(nanoseconds: 90_000_000_000)
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard self.appState.isLoading,
-                      self.currentAssistantMessageID == assistantID else { return }
-                self.sseClient.disconnect()
-                self.appState.isLoading = false
-                self.appState.isStreaming = false
-                self.messageStore.update(id: assistantID) { msg in
-                    msg.content = "The local agent did not finish this request within 90 seconds. Check MiMo Serve and try again."
-                    msg.isFinished = true
-                    msg.isStreaming = false
-                }
-                self.currentAssistantMessageID = nil
-                self.serveTimeoutTask = nil
-            }
-        }
-    }
-
     /// Строит launcher субагентов для текущей сессии/проекта.
     ///
     /// Вход: корень проекта, транспорт субагента, id чата.

@@ -145,7 +145,7 @@ struct ChatThumbnailCacheTests {
 
         var files: [URL] = []
         defer { for file in files { try? FileManager.default.removeItem(at: file) } }
-        for index in 0..<5 {
+        for _ in 0..<5 {
             let file = try makeTempImageFile()
             files.append(file)
             _ = await store.thumbnail(for: file.path, side: 150)

@@ -155,11 +155,6 @@ struct SidebarRightPanelSmokeTests {
     @Test("ProgressSection: шаги выполнены/в работе/ожидают")
     func progressSection() {
         let state = stateWithSession()
-        let steps = [
-            TaskStep(title: "Собрать", status: .completed),
-            TaskStep(title: "Проверить", status: .inProgress),
-            TaskStep(title: "Отправить", status: .waiting),
-        ]
         ViewSmokeHarness.render(
             ProgressSection(spoiler: spoiler()),
             state: state, sizes: [CGSize(width: 340, height: 400)])

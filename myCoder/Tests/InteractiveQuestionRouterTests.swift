@@ -52,25 +52,27 @@ struct InteractiveQuestionRouterTests {
             "question": "Какой язык?",
             "options": #"["Swift","Kotlin"]"#
         ])
-        var presentedRequests: [PendingQuestionRequest?] = []
-        let task = Task {
+        let center = WebQuestionCenter()
+        let (stream, continuation) = AsyncStream<PendingQuestionRequest?>.makeStream()
+        let task = Task { @MainActor in
             await InteractiveQuestionRouter.routeIfQuestion(
                 call: call,
                 sessionID: "session-42",
-                present: { request in presentedRequests.append(request) })
+                center: center,
+                present: { continuation.yield($0) })
         }
-        for _ in 0..<1200 {
-            if !presentedRequests.compactMap({ $0 }).isEmpty { break }
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        let pending = try #require(presentedRequests.compactMap({ $0 }).first)
+        var iterator = stream.makeAsyncIterator()
+        let presentationEvent = await iterator.next()
+        let presented = try #require(presentationEvent)
+        let pending = try #require(presented)
         #expect(pending.sessionID == "session-42")
         #expect(pending.withSessionID("other").sessionID == "session-42")
         #expect(PendingQuestionRequest(
             requestID: "q", sessionID: "", questions: pending.questions
         ).withSessionID("session-42").sessionID == "session-42")
-        WebQuestionCenter.shared.resolve(requestID: pending.requestID, answers: [["Swift"]])
-        _ = try await task.value
+        center.resolve(requestID: pending.requestID, answers: [["Swift"]])
+        _ = await task.value
+        continuation.finish()
     }
 
     @Test("routeIfQuestion: полный путь — регистрация, ответ, скрытие")
@@ -79,33 +81,27 @@ struct InteractiveQuestionRouterTests {
             "question": "Какой язык?",
             "options": #"["Swift","Kotlin"]"#
         ])
-        var presentedRequests: [PendingQuestionRequest?] = []
-        let task = Task {
+        let center = WebQuestionCenter()
+        let (stream, continuation) = AsyncStream<PendingQuestionRequest?>.makeStream()
+        let task = Task { @MainActor in
             await InteractiveQuestionRouter.routeIfQuestion(
                 call: call,
-                present: { request in presentedRequests.append(request) })
+                center: center,
+                present: { continuation.yield($0) })
         }
-        // Ждём регистрации: карточка показана.
-        // Окно ожидания 60с: в полном прогоне MainActor перегружен GUI-рендером
-        // (15с не хватило — проверено 2026-11-23). Wait остаётся ограниченным.
-        for _ in 0..<1200 {
-            if !presentedRequests.compactMap({ $0 }).isEmpty { break }
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        let pending = try #require(presentedRequests.compactMap({ $0 }).first)
+        var iterator = stream.makeAsyncIterator()
+        let presentationEvent = await iterator.next()
+        let presented = try #require(presentationEvent)
+        let pending = try #require(presented)
         #expect(pending.questions.isEmpty == false)
-        #expect(presentedRequests.count == 1)
 
-        // Пользователь отвечает — центр резолвит ожидание.
-        WebQuestionCenter.shared.resolve(
-            requestID: pending.requestID, answers: [["Swift"]])
+        center.resolve(requestID: pending.requestID, answers: [["Swift"]])
 
-        let result = try await task.value
+        let result = await task.value
         #expect(result?.contains(#"["Swift"]"#) == true)
-        // Карточка скрыта после ответа (второй present(nil)).
-        #expect(presentedRequests.count == 2)
-        if let last = presentedRequests.last {
-            #expect(last == nil)
-        }
+        let dismissalEvent = await iterator.next()
+        let dismissed = try #require(dismissalEvent)
+        #expect(dismissed == nil)
+        continuation.finish()
     }
 }

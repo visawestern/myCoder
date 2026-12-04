@@ -14,10 +14,11 @@ enum WebModelRefreshLogic {
     static func loadedModelsMessage(displayName: String,
                                     resolvedCount: Int,
                                     selectableCount: Int,
-                                    gatedCount: Int) -> String {
-        let plural = resolvedCount == 1 ? "" : "s"
-        let base = String(format: L.t(AppLocalizationKey.locWebLoadedModels),
-                          selectableCount, plural, displayName)
+                                    gatedCount: Int,
+                                    language: AppLanguage = LocalizationRuntime.currentLanguage) -> String {
+        let plural = selectableCount == 1 ? "" : "s"
+        let format = AppLocalization.string(.locWebLoadedModels, language: language)
+        let base = String(format: format, selectableCount, plural, displayName)
         let gated = gatedCount > 0
             ? " \(gatedCount) more require a higher plan (not selectable)."
             : ""

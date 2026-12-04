@@ -29,7 +29,7 @@ struct AppConfigurationBackupStoreTests {
     @Test("export: happy path — bundle на диске, содержимое круг восстанавливается")
     func exportRoundTrip() throws {
         let source = makeDefaults()
-        var settings = AppSettings()
+        let settings = AppSettings()
         settings.save(to: source)
 
         let destination = try tempFile("export.mycoderbackup")

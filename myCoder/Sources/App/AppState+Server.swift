@@ -76,7 +76,7 @@ extension AppState {
                         // server sync (same loss as the project-DB load).
                         // Sourced from the database — the in-memory list may
                         // be mid-reload when the sync lands.
-                        let storedStandalone = DatabaseBridge.shared.loadStandaloneSessions()
+                        let storedStandalone = databaseBridge.loadStandaloneSessions()
                         let standalone = storedStandalone.filter { stored in
                             !syncedSessions.contains(where: { synced in synced.id == stored.id })
                         }

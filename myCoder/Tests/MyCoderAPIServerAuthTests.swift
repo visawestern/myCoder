@@ -46,9 +46,8 @@ struct MyCoderAPIServerAuthTests {
     func negativeContentLengthOverRealListenerReturns400() async throws {
         let (server, port) = try startServer()
         defer { server.stop() }
-        var routed: [String] = []
-        let lock = NSLock()
-        server.routeObserver = { _, path in lock.lock(); routed.append(path); lock.unlock() }
+        let routed = SendableBox<[String]>([])
+        server.routeObserver = { _, path in routed.mutate { $0.append(path) } }
 
         let bad = try await roundTrip(port: port,
             "POST /api/action HTTP/1.1\r\nHost: x\r\nX-MyCoder-Token: \(Self.token)\r\nContent-Length: -5\r\n\r\n" +
@@ -60,7 +59,7 @@ struct MyCoderAPIServerAuthTests {
         let ok = try await roundTrip(port: port,
             "GET /api/actions HTTP/1.1\r\nHost: x\r\nX-MyCoder-Token: \(Self.token)\r\n\r\n")
         #expect(ok.statusLine.contains("200"), "status=\(ok.statusLine)")
-        lock.lock(); let seen = routed; lock.unlock()
+        let seen = routed.value
         #expect(seen == ["/api/actions"], "запрос с -5 не должен дойти до роутера: \(seen)")
     }
 
@@ -132,9 +131,8 @@ struct MyCoderAPIServerAuthTests {
     func listenerRejectsMissingAndWrongToken() async throws {
         let (server, port) = try startServer()
         defer { server.stop() }
-        var routed: [String] = []
-        let lock = NSLock()
-        server.routeObserver = { _, path in lock.lock(); routed.append(path); lock.unlock() }
+        let routed = SendableBox<[String]>([])
+        server.routeObserver = { _, path in routed.mutate { $0.append(path) } }
 
         let body = #"{"action":"ceo.approval.resolve","params":{"approve":true}}"#
         let requests = [
@@ -152,7 +150,7 @@ struct MyCoderAPIServerAuthTests {
             #expect(json?["ok"] as? Bool == false)
             #expect(json?["error"] as? String == "missing or invalid API token")
         }
-        lock.lock(); let seen = routed; lock.unlock()
+        let seen = routed.value
         #expect(seen.isEmpty, "отклонённый запрос не должен попасть в роутер: \(seen)")
     }
 
@@ -160,9 +158,8 @@ struct MyCoderAPIServerAuthTests {
     func listenerAcceptsRightToken() async throws {
         let (server, port) = try startServer()
         defer { server.stop() }
-        var routed: [String] = []
-        let lock = NSLock()
-        server.routeObserver = { _, path in lock.lock(); routed.append(path); lock.unlock() }
+        let routed = SendableBox<[String]>([])
+        server.routeObserver = { _, path in routed.mutate { $0.append(path) } }
 
         let viaHeader = try await roundTrip(port: port,
             "GET /api/actions HTTP/1.1\r\nHost: x\r\nX-MyCoder-Token: \(Self.token)\r\n\r\n")
@@ -170,7 +167,7 @@ struct MyCoderAPIServerAuthTests {
         let viaBearer = try await roundTrip(port: port,
             "GET /api/actions HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer \(Self.token)\r\n\r\n")
         #expect(viaBearer.statusLine.contains("200"), "status=\(viaBearer.statusLine)")
-        lock.lock(); let seen = routed; lock.unlock()
+        let seen = routed.value
         #expect(seen == ["/api/actions", "/api/actions"])
     }
 

@@ -164,7 +164,6 @@ extension ChatPanelView {
         // with an open project (user directive 2026-11-03). The send path
         // never scans the project here: it reads the already-built index, so
         // the "hour-long scan" that forced the old first-turn skip is gone.
-        let needsContextPrep = true
         // Пользователь должен немедленно видеть результат отправки: сначала
         // создаём/выбираем сессию (запись в БД + сайдбар), открываем её и
         // пишем в чат отправленное сообщение. Сборка контекста и вызов

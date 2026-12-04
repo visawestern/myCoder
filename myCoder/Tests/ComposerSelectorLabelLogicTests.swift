@@ -4,30 +4,30 @@ import Foundation
 
 @Suite("ComposerSelectorLabelLogic — метки селектов композера")
 struct ComposerSelectorLabelLogicTests {
-    @Test("провайдер: 20 символов, модель: 40")
+    @Test("все селекты композера: не более 20 символов")
     func limits() {
         #expect(ComposerSelectorLabelLogic.maxLength == 20)
-        #expect(ComposerSelectorLabelLogic.modelMaxLength == 40)
-        #expect(ComposerSelectorLabelLogic.modelMaxLength > ComposerSelectorLabelLogic.maxLength)
+        #expect(ComposerSelectorLabelLogic.modelMaxLength == 20)
+        #expect(ComposerSelectorLabelLogic.modelMaxLength == ComposerSelectorLabelLogic.maxLength)
     }
 
-    @Test("модель до 40 символов показывается целиком")
-    func modelFullUpTo40() {
-        let name = "Qwen3.6-35B-A3B-Q4_K_M-GGUF"
-        #expect(name.count <= 40)
+    @Test("модель до 20 символов показывается целиком")
+    func modelFullUpTo20() {
+        let name = "openrouter/auto-code"
+        #expect(name.count == 20)
         #expect(ComposerSelectorLabelLogic.truncateModel(name) == name)
-        let exact = String(repeating: "m", count: 40)
+        let exact = String(repeating: "m", count: 20)
         #expect(ComposerSelectorLabelLogic.truncateModel(exact) == exact)
     }
 
-    @Test("модель длиннее 40 символов режется с сохранением концов")
-    func modelOver40() {
+    @Test("модель длиннее 20 символов режется с сохранением концов")
+    func modelOver20() {
         let name = "Qwen3.6-35B-A3B-GGUF-Q4_K_M-very-long-ident"
         let out = ComposerSelectorLabelLogic.truncateModel(name)
-        #expect(out.count == 40)
+        #expect(out.count == 20)
         #expect(out.contains("…"))
         #expect(out.hasPrefix("Qwen3.6"))
-        #expect(out.hasSuffix("-long-ident"))
+        #expect(out.hasSuffix("long-ident"))
     }
 
     @Test("короткая метка не меняется")

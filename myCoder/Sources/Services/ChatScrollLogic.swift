@@ -12,17 +12,39 @@ struct ChatScrollRevision: Equatable {
 enum ChatScrollLogic {
     static let bottomAnchorID = "chat-bottom-anchor"
 
-    /// Breathing room between the newest message and the composer, so the last
-    /// bubble never sits flush against the input panel (user directive).
+    /// Minimum breathing room between the newest message and the composer.
+    /// The 20% reading cushion is normally larger; this floor only keeps tiny
+    /// or not-yet-measured viewports from collapsing the gap to zero.
     static let bottomContentInset: CGFloat = 20
 
-    /// Extra trailing space while the last answer is streaming. Input is the
-    /// viewport height and streaming flag; output allows `followedOffset` to
-    /// keep the growing answer's bottom near the centre without affecting a
-    /// completed conversation. No AppKit/SwiftUI dependency.
-    static func followTailHeight(viewportHeight: CGFloat, isStreaming: Bool) -> CGFloat {
-        guard isStreaming, viewportHeight > 0 else { return 0 }
-        return viewportHeight / 2
+    /// The newest line sits on the 80% reading line: the bottom 20% of the
+    /// viewport stays free below it, so the composer never covers the answer
+    /// and the eye does not have to chase the very bottom edge. A constant
+    /// cushion (not a streaming-only one) keeps the scroll position stable
+    /// when generation ends — removing half a viewport at completion made the
+    /// chat jump (owner report 2026-12-03).
+    static let readingLineRatio: CGFloat = 0.8
+
+    /// Trailing space that lets the newest content rest on the reading line.
+    /// Input is the viewport height; output is 20% of it (0 for unknown).
+    static func bottomReadingCushion(viewportHeight: CGFloat) -> CGFloat {
+        guard viewportHeight > 0 else { return 0 }
+        return viewportHeight * (1 - readingLineRatio)
+    }
+
+    /// Total bottom space inside the chat scroll view: exactly the 20% reading
+    /// cushion, with `bottomContentInset` as the floor for tiny or not-yet
+    /// measured viewports.
+    ///
+    /// The padding is NOT additive with the cushion. If it were, the document
+    /// would end below the reading line, the followed offset would differ from
+    /// `maxOffset`, and the raw `isAtBottom` check would report "not pinned"
+    /// while the chat is actually following — auto-scroll would stop after the
+    /// first chunk. Keeping the two equal makes the reading-line offset the
+    /// real bottom offset (owner report 2026-12-03: 36 pt reserve instead of
+    /// the required 20%).
+    static func bottomContentPadding(viewportHeight: CGFloat) -> CGFloat {
+        max(bottomReadingCushion(viewportHeight: viewportHeight), bottomContentInset)
     }
 
     /// The bottom sentinel counts as visible when it reaches the viewport's
@@ -45,15 +67,6 @@ enum ChatScrollLogic {
     /// scroll, so reading older messages is never yanked back to the bottom
     /// while the pin state (measured from layout preferences) is still
     /// catching up.
-    static let userScrollSuppression: TimeInterval = 0.5
-
-    /// While the user is actively scrolling UP (reading older content), the
-    /// auto-scroll must not fight them at all — even after the short
-    /// suppression window, because a streaming answer grows below and a
-    /// forced bottom-jump would yank the reader out of the text they are
-    /// reading. This is the time window during which an upward-reading user
-    /// is protected from auto-scroll.
-    static let upwardReadingProtection: TimeInterval = 4.0
 
     /// Direction of the user's last wheel gesture.
     enum WheelDirection: String, Equatable {
@@ -61,26 +74,30 @@ enum ChatScrollLogic {
         case down
     }
 
-    /// True when the user has recently scrolled UP (protecting their reading
-    /// position) and the auto-scroll should therefore not jump to the bottom.
-    static func shouldSuppressAutoScroll(
-        lastWheelAt: Date,
-        lastWheelDirection: WheelDirection?,
-        now: Date = Date(),
-        protection: TimeInterval = upwardReadingProtection
-    ) -> Bool {
-        guard lastWheelDirection == .up else { return false }
-        return now.timeIntervalSince(lastWheelAt) < protection
+    /// Direction of a wheel gesture from AppKit's `scrollingDeltaY`.
+    ///
+    /// `NSScrollView` decreases its offset when the user scrolls up, and
+    /// `NSEvent.scrollingDeltaY` is negative for that movement. The old inline
+    /// ternary treated a positive delta as "up", so the upward-reading
+    /// protection never engaged and streaming yanked the reader back down
+    /// (owner report 2026-12-03).
+    static func wheelDirection(scrollingDeltaY: CGFloat) -> WheelDirection? {
+        guard abs(scrollingDeltaY) > 0.001 else { return nil }
+        return scrollingDeltaY < 0 ? .up : .down
     }
 
-    /// Minimum gap between two auto-scrolls. Streaming updates the revision
-    /// on every token; throttling coalesces a burst into one scroll per chunk
-    /// instead of one scroll per token (which makes the chat dart around).
-    static let minScrollInterval: TimeInterval = 0.05
+    /// Signed `CGEvent` wheel value for a requested content direction.
+    ///
+    /// Positive `wheel1` scrolls the content down (offset grows); scrolling up
+    /// needs a negative value. The diagnostics API used the opposite sign, so
+    /// `direction: "up"` actually scrolled down.
+    static func wheelEventDelta(direction: WheelDirection, pixels: Int32) -> Int32 {
+        direction == .up ? -abs(pixels) : abs(pixels)
+    }
 
-    /// Schedule coalescing: after a revision, wait a beat so the layout has
-    /// the newest frames before deciding whether to scroll.
-    static let coalesceNanoseconds: UInt64 = 16_000_000
+
+
+
 
     /// The bottom anchor is considered "glued" to the viewport when its bottom
     /// edge sits within `slack` points of the viewport's bottom edge. When
@@ -109,18 +126,9 @@ enum ChatScrollLogic {
         )
     }
 
-    static func shouldAutoScroll(wasAtBottom: Bool) -> Bool {
-        wasAtBottom
-    }
 
     /// A freshly appended message is a hard reason to follow: the user asked
-    /// for the latest state. The glued-anchor check can lag a layout pass, so
-    /// the newest message id is more reliable than the anchor frame.
-    ///
-    /// Growth alone is not enough: loading older messages prepends to the
-    /// feed, so the count grows while the newest message stays the same. That
-    /// is a history read, not a new answer — scrolling to the bottom would
-    /// yank the user away from what they just opened (user directive).
+    /// for the latest state (used to open a chat / switch to it).
     static func shouldScrollAfterNewMessage(
         oldCount: Int,
         newCount: Int,
@@ -130,6 +138,7 @@ enum ChatScrollLogic {
         guard newCount > oldCount else { return false }
         return newLastMessageID != oldLastMessageID
     }
+
 
     static func shouldScrollOnSessionChange(oldSessionID: String?, newSessionID: String?) -> Bool {
         guard let newSessionID, !newSessionID.isEmpty else { return false }

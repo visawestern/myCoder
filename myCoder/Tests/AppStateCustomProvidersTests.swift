@@ -93,7 +93,7 @@ struct AppStateCustomProvidersTests {
         state.selectedModel = "gpt-4o"
 
         state.renameCustomModel(providerID: "c1", modelID: "gpt-4o", to: "gpt-4.1")
-        let provider = try? #require(state.customProviders.first)
+        let provider = state.customProviders.first
         #expect(provider?.models.contains("gpt-4.1") == true)
         #expect(provider?.models.contains("gpt-4o") == false)
         #expect(provider?.hiddenModels.contains("gpt-4o") == true)

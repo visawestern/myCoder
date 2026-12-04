@@ -4,11 +4,23 @@ import SQLite
 
 /// Bridge-слой для интеграции DatabaseManager с существующим AppState
 /// Автоматическая синхронизация между памятью и БД
-class DatabaseBridge: ObservableObject {
+///
+/// Потокобезопасность: мост — тонкая обёртка над менеджером SQLite и уже
+/// используется из разных потоков (main actor приложения, фоновые задачи
+/// сабагентов, HTTP-хендлеры API-сервера). Конformance помечен `@unchecked`,
+/// чтобы мост можно было передавать за пределы главного актора без
+/// изменения этого, уже существующего, поведения.
+class DatabaseBridge: ObservableObject, @unchecked Sendable {
     static let shared = DatabaseBridge()
     
-    let db = DatabaseManager.shared
+    let db: DatabaseManager
     private let apiKeyStore = ProviderAPIKeyStore.shared
+
+    /// Production uses the process-wide store; tests can inject an independent
+    /// in-memory manager without resetting global state.
+    init(db: DatabaseManager = .shared) {
+        self.db = db
+    }
     
     private var cancellables = Set<AnyCancellable>()
 

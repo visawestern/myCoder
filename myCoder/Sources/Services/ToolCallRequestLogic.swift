@@ -62,7 +62,11 @@ enum ToolCallRequestLogic {
         for step: ToolCallInspectorStep,
         results: [String: String]
     ) -> String? {
-        step.result ?? results[storageKey(for: step)]
+        let raw = step.result ?? results[storageKey(for: step)]
+        // Служебные токены протокола вызова не должны попадать в результат:
+        // модель иногда возвращает вызов текстом (owner report 2026-12-03).
+        guard let raw, ToolProtocolStripping.containsSpecialTokenProtocol(raw) else { return raw }
+        return ToolProtocolStripping.removeSpecialTokenBlocks(raw)
     }
 
     /// Шаг ожидает загрузки: результат существует в хранилище

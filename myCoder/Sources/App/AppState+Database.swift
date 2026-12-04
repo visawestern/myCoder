@@ -7,7 +7,7 @@ extension AppState {
     
     /// Получить доступ к DatabaseBridge
     var db: DatabaseBridge {
-        DatabaseBridge.shared
+        databaseBridge
     }
     
     /// Инициализация базы данных
@@ -19,7 +19,7 @@ extension AppState {
         //    table) and archived, so no side registry survives.
         ProjectRegistryStore.importLegacyJSON(homeDirectory: registryHomeDirectory)
         // 1. Выполнить maintenance + авто-архивация
-        DatabaseManager.shared.performMaintenanceIfNeeded()
+        databaseBridge.db.performMaintenanceIfNeeded()
         MyCoderAPIServer.appendLog("🧭 initializeDatabase: maintenance kicked off")
 
         // 2. Загрузить проекты из БД

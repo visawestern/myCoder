@@ -92,25 +92,25 @@ struct GitHubCLIRunnerTests {
 
     @Test("createPullRequest: тело добавляется в аргументы, успех")
     func createPRWithBody() async throws {
-        var capturedArgs: [String] = []
+        let capturedArgs = SendableBox<[String]>([])
         let scripted: GitHubCLIService.CommandRunner = { _, args, _, _, _ in
-            capturedArgs = args
+            capturedArgs.set(args)
             return GitHubCLIService.CommandResult(exitCode: 0, output: "https://github.com/x/pull/1")
         }
         let out = try await GitHubCLIService.createPullRequest(
             ghPath: "/usr/bin/gh", title: "Title", body: "  Body text  ",
             workspacePath: "/tmp", runner: scripted)
         #expect(out.contains("pull/1"))
-        #expect(capturedArgs.contains("Title"))
-        #expect(capturedArgs.contains("Body text"))
-        #expect(!capturedArgs.contains("  Body text  "))
+        #expect(capturedArgs.value.contains("Title"))
+        #expect(capturedArgs.value.contains("Body text"))
+        #expect(!capturedArgs.value.contains("  Body text  "))
     }
 
     @Test("createPullRequest: пустое тело не добавляет --body, exit != 0 → commandFailed")
     func createPREmptyBodyFailure() async {
-        var capturedArgs: [String] = []
+        let capturedArgs = SendableBox<[String]>([])
         let scripted: GitHubCLIService.CommandRunner = { _, args, _, _, _ in
-            capturedArgs = args
+            capturedArgs.set(args)
             return GitHubCLIService.CommandResult(exitCode: 2, output: "no remote")
         }
         do {
@@ -124,7 +124,7 @@ struct GitHubCLIRunnerTests {
                 return
             }
             #expect(msg == "no remote")
-            #expect(!capturedArgs.contains("--body"))
+            #expect(!capturedArgs.value.contains("--body"))
         } catch {
             Issue.record("wrong type: \(error)")
         }

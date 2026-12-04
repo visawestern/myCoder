@@ -214,8 +214,6 @@ extension ChatPanelView {
 
     @MainActor
     func finishWebTurn() {
-        serveTimeoutTask?.cancel()
-        serveTimeoutTask = nil
         appState.isLoading = false
         appState.isStreaming = false
         streamingText = ""

@@ -8,8 +8,7 @@ enum TurnContextPlanningService {
                                     records: [FileIndexRecord],
                                     priorTurns: [ChatHistoryBuilder.Turn],
                                     ledger: TaskLedger?,
-                                    budget: TimeInterval = InternalContextPlanner.defaultBudget,
-                                    complete: (@Sendable ([DirectChatMessage]) async throws -> String)? = nil) async -> LocalQueryPlanResult {
+                                                                        complete: (@Sendable ([DirectChatMessage]) async throws -> String)? = nil) async -> LocalQueryPlanResult {
         let skillsRoot = MyCoderPaths.skillsDir(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
         let catalog = TurnEvidence.skillCatalog(directory: skillsRoot)
         let recent = TurnContextCompiler.historySection(priorTurns).body
@@ -28,9 +27,9 @@ enum TurnContextPlanningService {
         // keeps the default internal-model completion. Passthrough only — the
         // fallback semantics (catch → .fallback(reason:)) stay in the planner.
         if let complete {
-            return await InternalContextPlanner.plan(message: message, context: context, budget: budget, complete: complete)
+            return await InternalContextPlanner.plan(message: message, context: context, complete: complete)
         }
-        return await InternalContextPlanner.plan(message: message, context: context, budget: budget)
+        return await InternalContextPlanner.plan(message: message, context: context)
     }
     /// Reserve room for every source so a long transcript cannot evict rules or memory.
     static func taskEvidence(history: String, ledger: String, facts: String, rules: String, skills: String) -> String {

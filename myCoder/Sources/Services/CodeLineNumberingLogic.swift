@@ -57,3 +57,37 @@ enum CodeLineNumberingLogic {
         return embeddedLineNumbers(in: code) == nil
     }
 }
+
+/// Перенос длинных служебных блоков в чате (owner directive 2026-12-03).
+///
+/// Вызов инструмента и его результат приходят одной длинной строкой JSON.
+/// Раньше такой блок шёл через gutter + горизонтальный ScrollView: номера
+/// строк не совпадали с логическими строками, JSON уезжал за границу панели
+/// и появлялся горизонтальный скроллбар. Для служебных языков перенос по
+/// словам включается всегда и независимо от настроек превью кода — читать
+/// вызов важнее, чем настроение gutter'а.
+enum CodeBlockWrapping {
+    /// Языки-обёртки вызова инструмента.
+    static let wrappingLanguages: Set<String> = ["tool", "tool_result"]
+
+    /// Нужен ли перенос по словам вместо горизонтальной прокрутки.
+    ///
+    /// - Parameters:
+    ///   - language: язык блока из fence.
+    ///   - code: содержимое блока.
+    ///   - wrapLongLines: настройка превью кода.
+    ///   - showLineNumbers: настройка номеров строк.
+    static func shouldWrap(language: String,
+                           code: String,
+                           wrapLongLines: Bool,
+                           showLineNumbers: Bool) -> Bool {
+        let normalized = language.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if wrappingLanguages.contains(normalized) { return true }
+        // Номера строк совпадают только с логическими строками: перенос
+        // сдвинул бы их, поэтому нумерованный блок остаётся с прокруткой.
+        if CodeLineNumberingLogic.shouldShowGutter(code: code, showLineNumbers: showLineNumbers) {
+            return false
+        }
+        return wrapLongLines
+    }
+}

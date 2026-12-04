@@ -34,7 +34,12 @@ enum RollbackCoordinator {
         )
 
         let auditorStage: RollbackStage?
-        if let auditor {
+        // Аудитор — модель, то есть секунды ожидания. Когда откат полностью
+        // обратим (нет необратимых действий), детерминированного плана
+        // достаточно: иначе кнопка «Откатить» выглядит зависшей (owner report
+        // 2026-12-03 — откат «тупит»).
+        let needsAuditor = !context.irreversibleActions.isEmpty
+        if let auditor, needsAuditor {
             auditorStage = await runAuditor(auditor, context: context)
         } else {
             auditorStage = RollbackStage(

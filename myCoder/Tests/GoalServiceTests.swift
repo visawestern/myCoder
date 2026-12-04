@@ -34,7 +34,7 @@ struct GoalServiceTests {
     @Test("Start без плана возвращает промпт готовности")
     func startWithoutPlan() throws {
         let h = home(); defer { try? FileManager.default.removeItem(at: h) }
-        try GoalService.apply(.create(title: "Цель"), homeDirectory: h, language: .russian)
+        _ = try GoalService.apply(.create(title: "Цель"), homeDirectory: h, language: .russian)
         let started = try GoalService.apply(.start, homeDirectory: h, language: .russian)
         #expect(started.goals.first?.state == .active)
         #expect(started.reply.contains("Продолжай по плану"))
@@ -43,7 +43,7 @@ struct GoalServiceTests {
     @Test("Пауза и возобновление")
     func pauseResume() throws {
         let h = home(); defer { try? FileManager.default.removeItem(at: h) }
-        try GoalService.apply(.create(title: "Цель"), homeDirectory: h, language: .russian)
+        _ = try GoalService.apply(.create(title: "Цель"), homeDirectory: h, language: .russian)
         _ = try GoalService.apply(.start, homeDirectory: h, language: .russian)
         let paused = try GoalService.apply(.pause, homeDirectory: h, language: .russian)
         #expect(paused.goals.first?.state == .paused)
@@ -54,7 +54,7 @@ struct GoalServiceTests {
     @Test("Удаление")
     func delete() throws {
         let h = home(); defer { try? FileManager.default.removeItem(at: h) }
-        try GoalService.apply(.create(title: "Цель"), homeDirectory: h, language: .russian)
+        _ = try GoalService.apply(.create(title: "Цель"), homeDirectory: h, language: .russian)
         let deleted = try GoalService.apply(.delete(index: nil), homeDirectory: h, language: .russian)
         #expect(deleted.goals.isEmpty)
     }

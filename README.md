@@ -50,16 +50,26 @@ macOS for the final runtime regression; a Linux-only sandbox cannot compile Swif
 
 ## Build And Test
 
+Automatic tests are deterministic and hermetic; they run separately from the app build:
+
 ```bash
-swift build
-swift test
+./scripts/run-tests-only.sh          # target myCoderTests only
+./scripts/run-manual-tests.sh        # opt-in system/live tests (myCoderManualTests)
 ```
+
+`myCoderManualTests` covers tests that touch real system resources: the live
+`NSPasteboard.general`, real `python3`/`sourcekit-lsp` processes, running
+servers, or a running myCoder.app. They never run automatically; see the
+script header for the required environment variables.
 
 Build the application bundle with:
 
 ```bash
-./build-app.sh
+./build-app.sh                       # build only (tests are not run)
+./build-app.sh --with-tests          # explicit automatic-test run + build
 ```
+
+`--skip-tests` remains accepted as a backward-compatible no-op.
 
 ## Project Layout
 
@@ -71,7 +81,8 @@ myCoder/
     Services/         Providers, storage, Git, indexing, tools, and safety gates
     Views/            SwiftUI screens and reusable components
     Resources/        App resources and bundled catalogs
-  Tests/              Logic, storage, provider, safety, and integration tests
+  Tests/              Automatic logic, storage, provider, safety, and integration tests
+  ManualTests/        Opt-in system/live tests (real pasteboard, processes, servers, app)
 TECHNICAL_SPECIFICATION.md   Canonical product specification by activity
   docs/activity-checklists/    Manual code-based checklist for every activity
   docs/FEATURE_SPREADSHEET.csv Canonical user-story/status registry

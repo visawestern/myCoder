@@ -190,6 +190,11 @@ struct DirectChatStreamAccumulator {
 }
 
 enum DirectChatStreamer {
+    /// Медленная модель может не отдавать ни байта 20+ минут. Соединение
+    /// закрывает сервер или пользователь кнопкой Stop, а не наш таймаут
+    /// (owner directive 2026-12-03).
+    static let defaultTimeout: TimeInterval = ChatNetworkTimeouts.noTimeout
+
     /// Stream a chat completion. The callback receives throttled, cumulative
     /// text so the message can be redrawn while tokens arrive; the returned
     /// result is the complete answer for the turn.
@@ -199,7 +204,7 @@ enum DirectChatStreamer {
         model: String,
         messages: [DirectChatMessage],
         parameters: ModelCallParameters = ModelCallParameters(),
-        timeout: TimeInterval = 300,
+        timeout: TimeInterval = DirectChatStreamer.defaultTimeout,
         updateInterval: TimeInterval = 0.12,
         quotaGate: QuotaGate? = QuotaGate.shared,
         quotaProviders: [CustomProvider] = CustomProviderCatalogStore.load(),

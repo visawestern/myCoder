@@ -30,9 +30,10 @@ struct WebQuestionCenterTests {
         center.register(makeRequest())
         #expect(center.current?.requestID == "q-1")
 
-        let waiting = Task.detached {
-            await center.awaitAnswer(timeoutSeconds: 30)
+        let waiting = Task { @MainActor in
+            await center.awaitAnswer(requestID: "q-1", timeoutSeconds: 30)
         }
+        await Task.yield()
         center.resolve(requestID: "q-1", answers: [["Амазонка"]])
 
         #expect(await waiting.value == [["Амазонка"]])
@@ -49,7 +50,7 @@ struct WebQuestionCenterTests {
         #expect(center.answer(for: "q-1") == nil)
 
         let waiting = Task.detached {
-            await center.awaitAnswer(timeoutSeconds: 30)
+            await center.awaitAnswer(requestID: "q-1", timeoutSeconds: 30)
         }
         center.resolve(requestID: "q-1", answers: [["Риф"]])
         #expect(await waiting.value == [["Риф"]])
@@ -59,8 +60,55 @@ struct WebQuestionCenterTests {
     func timeoutReturnsNil() async {
         let center = WebQuestionCenter()
         center.register(makeRequest())
-        let result = await center.awaitAnswer(timeoutSeconds: 0)
+        let result = await center.awaitAnswer(requestID: "q-1", timeoutSeconds: 0)
         #expect(result == nil)
         #expect(center.current?.requestID == "q-1")
+    }
+
+    @Test("Ответ, данный до ожидания, возвращается без блокировки")
+    func resolveBeforeAwaitReturnsStoredAnswer() async {
+        let center = WebQuestionCenter()
+        center.register(makeRequest())
+        center.resolve(requestID: "q-1", answers: [["Готово"]])
+
+        let result = await center.awaitAnswer(requestID: "q-1", timeoutSeconds: 30)
+
+        #expect(result == [["Готово"]])
+    }
+
+    @Test("Новый вопрос завершает старое ожидание и не смешивает ответы")
+    func answerIsScopedToRequestID() async {
+        let center = WebQuestionCenter()
+        center.register(makeRequest(id: "q-1"))
+        let oldWait = Task {
+            await center.awaitAnswer(requestID: "q-1", timeoutSeconds: 30)
+        }
+        await Task.yield()
+
+        center.register(makeRequest(id: "q-2"))
+        #expect(await oldWait.value == nil)
+
+        let newWait = Task {
+            await center.awaitAnswer(requestID: "q-2", timeoutSeconds: 30)
+        }
+        await Task.yield()
+        center.resolve(requestID: "q-2", answers: [["Новый"]])
+        #expect(await newWait.value == [["Новый"]])
+    }
+
+    @Test("Отмена ожидания завершается без семафора и тайм-аута")
+    func cancellationReleasesAwaiter() async {
+        let center = WebQuestionCenter()
+        center.register(makeRequest())
+        let waiting = Task {
+            await center.awaitAnswer(requestID: "q-1", timeoutSeconds: 3_600)
+        }
+        await Task.yield()
+
+        waiting.cancel()
+
+        #expect(await waiting.value == nil)
+        center.resolve(requestID: "q-1", answers: [["После отмены"]])
+        #expect(center.answer(for: "q-1") == [["После отмены"]])
     }
 }

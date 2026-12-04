@@ -79,7 +79,7 @@ struct AppStateSessionsTests {
     @Test("sessionForNavigation: в памяти и неизвестная")
     func sessionForNavigation() {
         let state = makeState()
-        _ = state.registerSessionFromServer(
+        state.registerSessionFromServer(
             id: "nav-1", title: "Chat", directory: "/tmp/a", select: false)
 
         let found = state.sessionForNavigation(id: "nav-1")

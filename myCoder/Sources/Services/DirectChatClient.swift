@@ -384,9 +384,14 @@ enum DirectChatError: Error, Equatable, LocalizedError {
 /// and the completion handler resumes the continuation exactly once.
 struct URLSessionDirectChatTransport: DirectChatTransport {
     let session: URLSession
-    init(timeout: TimeInterval = 120) {
+    init(timeout: TimeInterval = ChatNetworkTimeouts.noTimeout) {
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = timeout
+        // No timeout: keep waiting until the model answers or the connection
+        // itself fails (user directive 2026-12-03). URLSession reports an
+        // unreachable host on its own; a finite value would cut a slow model
+        // mid-turn.
+        cfg.timeoutIntervalForRequest = timeout.isFinite ? timeout : ChatNetworkTimeouts.noTimeout
+        cfg.timeoutIntervalForResource = timeout.isFinite ? timeout : ChatNetworkTimeouts.noTimeout
         self.session = URLSession(configuration: cfg)
     }
 

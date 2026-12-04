@@ -136,6 +136,7 @@ struct ChatFileClickablePathsTests {
         try "note".write(to: file, atomically: true, encoding: .utf8)
 
         let coordinator = FileOpenMenuCoordinator()
+        coordinator.localize = { LocalizationRuntime.t($0, language: .english) }
         var capturedMenu: NSMenu?
         var capturedPoint: NSPoint?
         coordinator.menuPresenter = { menu, point in
@@ -149,12 +150,35 @@ struct ChatFileClickablePathsTests {
 
         #expect(capturedPoint == point)
         let titles = capturedMenu?.items.map(\.title) ?? []
-        #expect(titles.contains { $0.contains("Open with") })
-        #expect(titles.contains { $0.contains("Reveal in Finder") })
+        #expect(titles == ["Open with — Default application", "Reveal in Finder"])
 
         coordinator.presentOpenWithMenu(for: root.path, at: point)
         let dirTitles = capturedMenu?.items.map(\.title) ?? []
-        #expect(dirTitles.contains { $0.contains("Finder") })
+        #expect(dirTitles == ["Open in Finder", "Reveal in Finder"])
+    }
+
+    @Test("меню файла использует переданную русскую локализацию без глобального языка")
+    func fileMenuUsesExplicitRussianLocalization() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mimo-file-menu-ru-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("note.txt")
+        try "note".write(to: file, atomically: true, encoding: .utf8)
+
+        let coordinator = FileOpenMenuCoordinator()
+        coordinator.localize = { LocalizationRuntime.t($0, language: .russian) }
+        coordinator.applicationCandidates = { _ in (default: nil, others: []) }
+        var capturedMenu: NSMenu?
+        coordinator.menuPresenter = { menu, _ in capturedMenu = menu }
+
+        coordinator.presentOpenWithMenu(for: file.path, at: .zero)
+        #expect(capturedMenu?.items.map(\.title) == [
+            "Открыть в — Приложение по умолчанию", "Показать в Finder"
+        ])
+
+        coordinator.presentOpenWithMenu(for: root.path, at: .zero)
+        #expect(capturedMenu?.items.map(\.title) == ["Открыть в Finder", "Показать в Finder"])
     }
 
     @Test("Разрешённый путь визуально подчёркнут (ссылка видна)")

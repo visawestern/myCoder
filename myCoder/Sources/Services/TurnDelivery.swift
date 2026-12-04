@@ -41,11 +41,16 @@ enum TurnDelivery {
                 // Interactive questions, legacy-migration consent and product
                 // planning — compact form for web, matching the native block.
                 + "\n\n" + HarnessPromptQuality.compactInteractiveQuestionsGuardrail
+                // Research phase before any non-trivial task — compact form
+                // for web, matching the native block.
+                + "\n\n" + HarnessPromptQuality.compactResearchPhase
         default:
             // Blended: OpenCode-style collaboration core + Claude Code evidence
             // discipline, on top of the native tool contract.
             base = """
             \(HarnessPromptQuality.collaborationCore)
+
+            \(HarnessPromptQuality.researchPhase)
 
             \(HarnessPromptQuality.humanProblemSolvingGuidance)
 

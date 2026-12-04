@@ -25,6 +25,21 @@ struct RollbackCoreTests {
         IrreversibleAgentAction(messageID: messageID, toolName: tool)
     }
 
+
+    // MARK: - No-op адаптеры для координатора
+
+    private struct NoopSnapshotRestorer: RollbackSnapshotRestoring {
+        func restoreFromSnapshot(snapshotId: String) throws {}
+    }
+
+    private struct NoopTrashStore: RollbackTrashStoring {
+        func storeCopy(ofFileAt path: String, scope: String) throws -> String? { nil }
+    }
+
+    private struct NoopUndoMarker: RollbackUndoMarking {
+        func markUndoEntryUsed(id: String) throws {}
+    }
+
     // MARK: - План: полный откат
 
     @Test("Полный откат: без блокеров все undo-шаги done, диалог урезается до запроса")
@@ -296,5 +311,34 @@ struct RollbackCoreTests {
         #expect(encoded.hasPrefix(RollbackChipCodec.marker))
         #expect(RollbackChipCodec.decode(from: encoded) == chip)
         #expect(RollbackChipCodec.decode(from: "обычный текст") == nil)
+    }
+
+    @Test("Обратимый откат не ждёт аудитора-модель")
+    func reversibleRollbackSkipsAuditor() async throws {
+        // owner report 2026-12-03: откат «тупит» — аудитор это полноценныё ход
+        // модели. Без необратимых действий план детерминированный, и модель
+        // не зовётся вовсе.
+        let messages = [message("q1", at: 1), message("a1", at: 2, role: "assistant")]
+        let context = RollbackCoordinatorContext(
+            targetMessageID: "q1",
+            messages: messages,
+            undoEntries: [],
+            irreversibleActions: [],
+            snapshotRestoring: NoopSnapshotRestorer(),
+            trashStoring: NoopTrashStore(),
+            undoMarking: NoopUndoMarker()
+        )
+        var auditorCalls = 0
+        let chip = await RollbackCoordinator.run(context: context) { _, _ in
+            auditorCalls += 1
+            return "{\"canRollback\": true}"
+        }
+        // Модель не звалась вовсе — значит откат не зависал на её ходе.
+        #expect(auditorCalls == 0)
+        // Единственная возможная стадия аудитора — честная записи о том, что
+        // применён детерминированный план.
+        for stage in chip.report.stages where stage.title == "Аудитор" {
+            #expect(stage.detail.contains("детерминированный план"))
+        }
     }
 }

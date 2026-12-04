@@ -74,8 +74,8 @@ struct TopBarView: View {
             // Подпись «myCoder» без открытого проекта больше не рисуется здесь:
             // она всегда видна в нативном заголовке окна (NativeTitlebarTabs).
 
-            // Вкладки проектов живут в строке заголовка окна (см.
-            // TitlebarTabsToolbar) — сразу за «светофором».
+            // Вкладки чатов живут выше этой строки в контенте окна
+            // (NativeTitlebarTabsContent) — сразу за «светофором».
             // Task board for the selected project (spec-wizard projects keep
             // their tasks after setup, so this must stay reachable).
             if let workspace = appState.selectedWorkspace,

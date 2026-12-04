@@ -101,10 +101,8 @@ struct RenderedTextViewPoolTests {
     func evictionCapsPoolSize() {
         let limit = RenderedTextViewPool.maxCachedViews
         // Заполняем пул до лимита разными ключами.
-        var firstView: PathClickTextView?
         for i in 0..<limit {
             let view = PathClickTextView()
-            if i == 0 { firstView = view }
             RenderedTextViewPool.shared.enqueue(view, key: key(text: "k\(i)"))
         }
         // Ещё один возврат — должен вытеснить самый старый view.

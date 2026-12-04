@@ -38,8 +38,9 @@ struct ChatTitleLogicTests {
     }
 
     @Test func duplicatesNumbered() {
-        #expect(ChatTitleLogic.title(for: "fix bug", existingTitles: ["fix bug"]) == "fix bug 2")
-        #expect(ChatTitleLogic.title(for: "fix bug", existingTitles: ["fix bug", "fix bug 2"]) == "fix bug 3")
+        // Номер впереди (owner directive 2026-12-03).
+        #expect(ChatTitleLogic.title(for: "fix bug", existingTitles: ["fix bug"]) == "2. fix bug")
+        #expect(ChatTitleLogic.title(for: "fix bug", existingTitles: ["fix bug", "2. fix bug"]) == "3. fix bug")
     }
 
     @Test func russianTextKeptAsIs() {
@@ -55,13 +56,14 @@ struct ChatTitleLogicTests {
         #expect(ChatTitleLogic.tokenize("###") == [])
     }
 
-    @Test func duplicateSuffixStaysWithinBudget() {
+    @Test("Дубль остаётся в бюджете: номер впереди, а не хвост")
+    func duplicatePrefixStaysWithinBudget() {
         let long = String(repeating: "word ", count: 30).trimmingCharacters(in: .whitespaces)
         let base = ChatTitleLogic.title(for: long)
         let second = ChatTitleLogic.title(for: long, existingTitles: [base])
-        #expect(second.hasSuffix(" 2"))
+        #expect(second.hasPrefix("2. "))
         #expect(second.count <= ChatTitleLogic.maxLength + 4)
-        #expect(second.hasPrefix(String(base.prefix(ChatTitleLogic.maxLength))))
+        #expect(second.contains(String(base.prefix(ChatTitleLogic.maxLength - 3))))
     }
 
     @Test func manyWordsCapped() {

@@ -34,12 +34,12 @@ struct InternalModelRunnerEdgeTests {
 
     @Test("complete: маршрут не найден → NoModelError, completer не вызывается")
     func noRouteSkipsAll() async {
-        var called = false
+        let called = SendableBox(false)
         do {
             _ = try await InternalModelRunner.complete(
                 messages: [DirectChatMessage(role: "user", content: "hi")],
                 store: store([InternalModelRef(providerID: "p", modelID: "m")]),
-                completer: { _ in called = true; return "ok" },
+                completer: { _ in called.set(true); return "ok" },
                 routeResolver: { _ in nil })
             Issue.record("expected NoModelError")
         } catch is InternalModelRunner.NoModelError {
@@ -47,7 +47,7 @@ struct InternalModelRunnerEdgeTests {
         } catch {
             Issue.record("wrong error: \(error)")
         }
-        #expect(called == false)
+        #expect(called.value == false)
     }
 
     @Test("complete: успех первой модели возвращает ответ")
@@ -63,7 +63,7 @@ struct InternalModelRunnerEdgeTests {
     @Test("complete: ошибка первой модели → вторая модель, последняя ошибка пробрасывается")
     func fallsThroughToNextAndSurfacesLastError() async {
         enum TestError: Error { case first, second }
-        var attempts = 0
+        let attempts = SendableBox(0)
         let refs = [
             InternalModelRef(providerID: "p1", modelID: "m1"),
             InternalModelRef(providerID: "p2", modelID: "m2")
@@ -73,14 +73,14 @@ struct InternalModelRunnerEdgeTests {
                 messages: [DirectChatMessage(role: "user", content: "hi")],
                 store: store(refs),
                 completer: { _ in
-                    attempts += 1
-                    throw attempts == 1 ? TestError.first : TestError.second
+                    let n = attempts.update { $0 += 1; return $0 }
+                    throw n == 1 ? TestError.first : TestError.second
                 },
                 routeResolver: { self.route($0) })
             Issue.record("expected last error")
         } catch let error as TestError {
             #expect(error == .second)
-            #expect(attempts == 2)
+            #expect(attempts.value == 2)
         } catch {
             Issue.record("wrong error: \(error)")
         }

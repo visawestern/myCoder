@@ -8,7 +8,7 @@ extension MyCoderAPIServer {
     /// proves the stages, the tabs, the system instruction and the harness
     /// questions are actually assembled — no GUI automation needed.
     func handleContextPreview(body: String) async -> String {
-        guard await Self.mainRead({ __myCoderAppState != nil }) else {
+        guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
         }
         guard let data = body.data(using: .utf8),
@@ -25,7 +25,7 @@ extension MyCoderAPIServer {
         let requestedProject = (object["projectPath"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let request = await Self.mainRead { () -> ContextPreviewService.Request in
-            let appState = __myCoderAppState!
+            let appState = currentAppState()!
             let projectPath = requestedProject.isEmpty
                 ? (appState.selectedWorkspace?.path ?? "")
                 : requestedProject
@@ -64,7 +64,7 @@ extension MyCoderAPIServer {
         let windowModel: String = await Self.mainRead {
             let requested = (object["modelId"] as? String) ?? ""
             if !requested.isEmpty { return requested }
-            return __myCoderAppState?.effectiveSelectedModel() ?? ""
+            return currentAppState()?.effectiveSelectedModel() ?? ""
         }
         payload["contextWindow"] = ContextWindowCatalog.limit(for: windowModel)
         payload["selectedModel"] = windowModel

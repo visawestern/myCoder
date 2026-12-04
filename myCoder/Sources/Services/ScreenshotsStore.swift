@@ -91,10 +91,16 @@ struct ScreenshotsStore {
     }
 
     /// Open the screenshots folder in Finder.
-    static func reveal(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
+    ///
+    /// `open` is injectable so tests can verify the directory is created and
+    /// the right URL is opened without launching Finder.
+    static func reveal(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        open: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    ) {
         let dir = directory(homeDirectory: homeDirectory)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        NSWorkspace.shared.open(dir)
+        open(dir)
     }
 
     private static func isoStamp(from date: Date = Date()) -> String {

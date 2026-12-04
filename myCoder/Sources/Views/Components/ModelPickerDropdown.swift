@@ -7,7 +7,11 @@ struct ModelPickerDropdown: View {
     @EnvironmentObject var appState: AppState
     @ObservedObject private var internalStore = InternalModelStore.shared
     @State private var isOpen = false
-    @State private var collapsedGroups: Set<String> = []
+    /// Пустые наборы = все категории и семейства свёрнуты. Это состояние
+    /// сбрасывается при каждом открытии: пользователь всегда видит сначала
+    /// только родительские категории (owner directive 2026-12-03).
+    @State private var expandedGroups: Set<String> = []
+    @State private var expandedFamilies: Set<String> = []
 
     private var models: [String] {
         appState.modelsForSelectedProvider
@@ -15,6 +19,18 @@ struct ModelPickerDropdown: View {
 
     private var groups: [(prefix: String?, models: [String])] {
         ModelGroupingLogic.groupedModels(models)
+    }
+
+    /// Flat list of headers and rows for the dropdown. A single flat list keeps
+    /// EVERY row individually lazy: a nested `VStack` per group built all rows
+    /// of that group at once, which froze the composer on large catalogs.
+    private var dropdownItems: [ModelDropdownItem] {
+        ModelDropdownItemsLogic.items(
+            groups: groups,
+            providerID: appState.selectedProviderID,
+            expandedGroups: expandedGroups,
+            expandedFamilies: expandedFamilies
+        )
     }
 
     private var displayName: String? {
@@ -36,6 +52,11 @@ struct ModelPickerDropdown: View {
 
     var body: some View {
         Button {
+            if !isOpen {
+                // Каждое открытие — с чистого листа: все спойлеры закрыты.
+                expandedGroups.removeAll()
+                expandedFamilies.removeAll()
+            }
             isOpen.toggle()
         } label: {
             HStack(spacing: 4) {
@@ -58,7 +79,7 @@ struct ModelPickerDropdown: View {
             .help(displayName ?? "")
         }
         .buttonStyle(HandCursorButtonStyle())
-        // Не давать HStack сжимать метку: иначе 40 символов режутся даже при
+        // Не давать HStack сжимать метку: иначе 20 символов режутся даже при
         // правильном лимите длины. Остальные селекты уступают место через Spacer.
         .fixedSize()
         .layoutPriority(1)
@@ -82,9 +103,16 @@ struct ModelPickerDropdown: View {
             } else {
                 let rowMeta = buildRowMetadata(for: models)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(groups.indices, id: \.self) { index in
-                            groupSection(groups[index], rowMeta)
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(dropdownItems) { item in
+                            switch item {
+                            case .groupHeader(let key, let prefix, let count):
+                                groupHeader(key: key, prefix: prefix, count: count)
+                            case .familyHeader(let key, let family, let count):
+                                familyHeader(key: key, family: family, count: count)
+                            case .model(let modelID):
+                                modelRow(modelID, rowMeta[modelID] ?? ModelPickerRowMetadata())
+                            }
                         }
                     }
                     .padding(8)
@@ -111,55 +139,84 @@ struct ModelPickerDropdown: View {
                 .buttonStyle(HandCursorButtonStyle())
             }
         }
-        .frame(width: 330)
+        .frame(width: 430)
         .background(Color.mimo.background)
     }
 
-    private func groupSection(_ group: (prefix: String?, models: [String]), _ rowMeta: [String: ModelPickerRowMetadata]) -> some View {
-        let key = ModelGroupingLogic.groupKey(prefix: group.prefix, providerID: appState.selectedProviderID)
-        let isCollapsed = collapsedGroups.contains(key)
-        return VStack(alignment: .leading, spacing: 3) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    if isCollapsed {
-                        collapsedGroups.remove(key)
-                    } else {
-                        collapsedGroups.insert(key)
-                    }
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: isCollapsed ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
-                        .interfaceFont(size: 10, weight: .semibold)
-                        .foregroundColor(Color.mimo.brand)
-                    Image(systemName: "cube.fill")
-                        .interfaceFont(size: 9)
-                        .foregroundColor(Color.mimo.textMuted)
-                    Text(group.prefix ?? L.t(AppLocalizationKey.locAllModels))
-                        .interfaceFont(size: 10, weight: .semibold, design: .monospaced)
-                        .foregroundColor(Color.mimo.textSecondary)
-                    Text(L.t(AppLocalizationKey.locModelsCount, group.models.count))
-                        .interfaceFont(size: 9)
-                        .foregroundColor(Color.mimo.textMuted)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 5)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.mimo.backgroundAlt)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(HandCursorButtonStyle())
-
-            if !isCollapsed {
-                LazyVStack(spacing: 2) {
-                    ForEach(group.models, id: \.self) { modelID in
-                        modelRow(modelID, rowMeta[modelID] ?? ModelPickerRowMetadata())
-                    }
+    private func groupHeader(key: String, prefix: String?, count: Int) -> some View {
+        let isExpanded = expandedGroups.contains(key)
+        return Button {
+            withAnimation(.easeInOut(duration: 0.16)) {
+                if isExpanded {
+                    expandedGroups.remove(key)
+                } else {
+                    expandedGroups.insert(key)
                 }
             }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    .interfaceFont(size: 9, weight: .bold)
+                    .foregroundColor(Color.mimo.brand)
+                    .frame(width: 10)
+                Image(systemName: "cube.fill")
+                    .interfaceFont(size: 9)
+                    .foregroundColor(Color.mimo.textMuted)
+                Text(prefix ?? L.t(AppLocalizationKey.locAllModels))
+                    .interfaceFont(size: 10, weight: .semibold, design: .monospaced)
+                    .foregroundColor(Color.mimo.textSecondary)
+                Text(L.t(AppLocalizationKey.locModelsCount, count))
+                    .interfaceFont(size: 9)
+                    .foregroundColor(Color.mimo.textMuted)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.mimo.backgroundAlt)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(HandCursorButtonStyle())
+    }
+
+    /// Второй уровень: семейство моделей внутри категории провайдера.
+    /// По умолчанию закрыто — открытие родителя не раскрывает семейства.
+    private func familyHeader(key: String, family: String, count: Int) -> some View {
+        let isExpanded = expandedFamilies.contains(key)
+        return Button {
+            withAnimation(.easeInOut(duration: 0.16)) {
+                if isExpanded {
+                    expandedFamilies.remove(key)
+                } else {
+                    expandedFamilies.insert(key)
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    .interfaceFont(size: 8, weight: .bold)
+                    .foregroundColor(Color.mimo.textMuted)
+                    .frame(width: 9)
+                Text(family)
+                    .interfaceFont(size: 10, weight: .medium, design: .monospaced)
+                    .foregroundColor(Color.mimo.textSecondary)
+                Text("\(count)")
+                    .interfaceFont(size: 8, weight: .medium, design: .monospaced)
+                    .foregroundColor(Color.mimo.textMuted)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(Color.mimo.surface)
+                    .clipShape(Capsule())
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 6)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HandCursorButtonStyle())
     }
 
     private func modelRow(_ modelID: String, _ meta: ModelPickerRowMetadata) -> some View {
@@ -178,7 +235,7 @@ struct ModelPickerDropdown: View {
                         Text(ModelGroupingLogic.splitModelID(modelID).name)
                             .interfaceFont(size: 11, weight: meta.isSelected ? .semibold : .regular, design: .monospaced)
                             .foregroundColor(meta.isSelected ? Color.mimo.brand : Color.mimo.textPrimary)
-                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
                         if meta.isInternal || !meta.badges.isEmpty || meta.context != nil {
                             HStack(spacing: 4) {
                                 if meta.isInternal {
@@ -292,5 +349,22 @@ struct ModelPickerDropdown: View {
             .background(Color.mimo.textMuted.opacity(0.12))
             .clipShape(RoundedRectangle(cornerRadius: 3))
             .help(badge.label)
+    }
+}
+
+/// One flat, lazily rendered line of the dropdown: either a group header or a
+/// model row. Keeping headers and rows in the same `LazyVStack` is what makes
+/// every row an independent lazy item.
+enum ModelDropdownItem: Identifiable, Equatable {
+    case groupHeader(key: String, prefix: String?, count: Int)
+    case familyHeader(key: String, family: String, count: Int)
+    case model(String)
+
+    var id: String {
+        switch self {
+        case .groupHeader(let key, _, _): return "header::\(key)"
+        case .familyHeader(let key, _, _): return "family::\(key)"
+        case .model(let modelID): return "model::\(modelID)"
+        }
     }
 }

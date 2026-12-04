@@ -69,17 +69,35 @@ final class CompletionSoundPlayer {
     private var lastPlayedAt: Date?
     /// Минимальный интервал между звуками, чтобы дубли одного хода не
     /// проигрывались дважды.
-    private let minInterval: TimeInterval = 2
+    private let minInterval: TimeInterval
+    /// Инъекция времени и звука: тесты проверяют дедупликацию, не издавая
+    /// реальных звуков и не завися от системных часов.
+    private let now: () -> Date
+    private let playSound: () -> Void
 
-    func playIfNeeded() {
+    init(
+        minInterval: TimeInterval = 2,
+        now: @escaping () -> Date = Date.init,
+        playSound: @escaping () -> Void = { NSSound(named: "Glass")?.play() }
+    ) {
+        self.minInterval = minInterval
+        self.now = now
+        self.playSound = playSound
+    }
+
+    /// Проигрывает звук, если с прошлого раза прошло не меньше `minInterval`.
+    /// Возвращает `true`, если звук действительно проигран.
+    @discardableResult
+    func playIfNeeded() -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        let now = Date()
-        if let last = lastPlayedAt, now.timeIntervalSince(last) < minInterval {
-            return
+        let current = now()
+        if let last = lastPlayedAt, current.timeIntervalSince(last) < minInterval {
+            return false
         }
-        lastPlayedAt = now
-        NSSound(named: "Glass")?.play()
+        lastPlayedAt = current
+        playSound()
+        return true
     }
 
     /// Сброс дедупликации (для тестов и перезапуска сессии).

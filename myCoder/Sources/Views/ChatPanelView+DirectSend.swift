@@ -386,7 +386,6 @@ extension ChatPanelView {
                 self.messageStore.update(id: assistantID) { msg in
                     msg.content = SendStatusText.thinkingPlaceholder(modelID: self.appState.effectiveSelectedModel())
                 }
-                self.startServeTimeout(assistantID: assistantID)
             }
             guard let sessionID = sendSessionID
                     ?? messageStore.currentSessionID
@@ -532,8 +531,6 @@ extension ChatPanelView {
                 }
 
                 if !waitingForQuestion {
-                    self.serveTimeoutTask?.cancel()
-                    self.serveTimeoutTask = nil
                     self.sseClient.disconnect()
                 }
 

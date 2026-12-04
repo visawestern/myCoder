@@ -3,80 +3,157 @@ import Foundation
 /// Одноместный почтовый ящик интерактивного вопроса. Драйвер агента
 /// регистрирует вопрос (`register`), UI показывает карточку
 /// (`PlanQuestionCardView`), пользователь отвечает — `resolve` отпускает
-/// ожидание драйвера. Паттерн такой же, как у `WebToolApprovalBox`
-/// (одно место, потокобезопасно, устаревшие id игнорируются).
+/// ожидание драйвера. Ожидание реализовано continuation'ами и не блокирует
+/// cooperative thread или MainActor.
 final class WebQuestionCenter: @unchecked Sendable {
     static let shared = WebQuestionCenter()
 
+    private struct Waiter {
+        let requestID: String
+        let token: UUID
+        let continuation: CheckedContinuation<[[String]]?, Never>
+        var timeoutTask: Task<Void, Never>?
+    }
+
     private let lock = NSLock()
-    private let answerSemaphore = DispatchSemaphore(value: 0)
     private var pending: PendingQuestionRequest?
     private var answers: [[String]]?
     private var answeredID: String?
+    private var waiter: Waiter?
 
-    /// Зарегистрировать активный вопрос (перед показом карточки).
-    ///
-    /// Вход: запрос с вопросами. Выход: нет.
-    /// Зависимости: нет.
-    func register(_ request: PendingQuestionRequest) {
+    private func locked<T>(_ body: () -> T) -> T {
         lock.lock()
-        pending = request
-        answers = nil
-        answeredID = nil
-        lock.unlock()
+        defer { lock.unlock() }
+        return body()
     }
 
-    /// Ответ пользователя на активный вопрос.
-    ///
-    /// Вход: requestID и массив ответов (по одному на вопрос).
-    /// Выход: нет; устаревший id игнорируется.
-    /// Зависимости: нет.
-    func resolve(requestID: String, answers: [[String]]) {
-        lock.lock()
-        guard pending?.requestID == requestID, self.answers == nil else {
-            lock.unlock()
-            return
+    private func resume(_ waiter: Waiter?, with answers: [[String]]?) {
+        waiter?.timeoutTask?.cancel()
+        waiter?.continuation.resume(returning: answers)
+    }
+
+    /// Зарегистрировать активный вопрос (перед показом карточки).
+    /// Замена вопроса завершает прежнее ожидание с nil, чтобы старый драйвер
+    /// не остался заблокированным и не получил ответ на новый вопрос.
+    func register(_ request: PendingQuestionRequest) {
+        let previous = locked { () -> Waiter? in
+            let previous = waiter
+            waiter = nil
+            pending = request
+            answers = nil
+            answeredID = nil
+            return previous
         }
-        self.answers = answers
-        self.answeredID = requestID
-        pending = nil
-        lock.unlock()
-        answerSemaphore.signal()
+        resume(previous, with: nil)
+    }
+
+    /// Ответ пользователя на активный вопрос. Устаревший id игнорируется.
+    func resolve(requestID: String, answers: [[String]]) {
+        let result = locked { () -> (waiter: Waiter?, answers: [[String]]?)? in
+            guard pending?.requestID == requestID, self.answers == nil else {
+                return nil
+            }
+            self.answers = answers
+            answeredID = requestID
+            pending = nil
+            guard waiter?.requestID == requestID else { return (nil, nil) }
+            let current = waiter
+            waiter = nil
+            return (current, answers)
+        }
+        guard let result else { return }
+        resume(result.waiter, with: result.answers)
     }
 
     /// Текущий активный вопрос (для восстановления UI после перерисовки).
     var current: PendingQuestionRequest? {
-        lock.lock()
-        defer { lock.unlock() }
-        return pending
+        locked { pending }
     }
 
     /// Ответ на уже разрешённый вопрос, или nil.
     func answer(for requestID: String) -> [[String]]? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard answeredID == requestID else { return nil }
-        return answers
+        locked {
+            guard answeredID == requestID else { return nil }
+            return answers
+        }
     }
 
-    /// Ограниченное ожидание ответа пользователя; nil при тайм-ауте.
-    ///
-    /// Вход: лимит секунд. Выход: массив ответов или nil.
-    /// Зависимости: нет.
-    func awaitAnswer(timeoutSeconds: Int = 3600) -> [[String]]? {
-        let result = answerSemaphore.wait(timeout: .now() + TimeInterval(timeoutSeconds))
-        if result == .timedOut { return nil }
-        lock.lock()
-        defer { lock.unlock() }
-        return answers
+    /// Ждёт ответ именно на `requestID`, не блокируя поток. Тайм-аут и отмена
+    /// возвращают nil; уже сохранённый ответ возвращается немедленно.
+    func awaitAnswer(requestID: String, timeoutSeconds: Int = 3600) async -> [[String]]? {
+        let token = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let registration = locked { () -> (shouldWait: Bool, answers: [[String]]?, previous: Waiter?) in
+                    if answeredID == requestID, let answers {
+                        return (false, answers, nil)
+                    }
+                    guard timeoutSeconds > 0, pending?.requestID == requestID else {
+                        return (false, nil, nil)
+                    }
+                    let previous = waiter
+                    waiter = Waiter(
+                        requestID: requestID,
+                        token: token,
+                        continuation: continuation
+                    )
+                    return (true, nil, previous)
+                }
+                guard registration.shouldWait else {
+                    continuation.resume(returning: registration.answers)
+                    return
+                }
+                resume(registration.previous, with: nil)
+
+                let timeout = Task { [weak self] in
+                    do {
+                        try await Task.sleep(nanoseconds: UInt64(timeoutSeconds) * 1_000_000_000)
+                    } catch {
+                        return
+                    }
+                    self?.finishWait(requestID: requestID, token: token)
+                }
+                let stillWaiting = locked { () -> Bool in
+                    guard waiter?.token == token else { return false }
+                    waiter?.timeoutTask = timeout
+                    return true
+                }
+                if stillWaiting {
+                    if Task.isCancelled {
+                        finishWait(requestID: requestID, token: token)
+                    }
+                } else {
+                    timeout.cancel()
+                }
+            }
+        } onCancel: {
+            finishWait(requestID: requestID, token: token)
+        }
     }
 
-    /// Сброс состояния (для тестов).
+    private func finishWait(requestID: String, token: UUID) {
+        let current = locked { () -> Waiter? in
+            guard waiter?.requestID == requestID, waiter?.token == token else {
+                return nil
+            }
+            let current = waiter
+            waiter = nil
+            return current
+        }
+        resume(current, with: nil)
+    }
+
+    /// Сброс состояния (для тестов). Ожидание завершается, а не остаётся
+    /// висеть после очистки почтового ящика.
     func resetForTesting() {
-        lock.lock()
-        pending = nil
-        answers = nil
-        answeredID = nil
-        lock.unlock()
+        let previous = locked { () -> Waiter? in
+            let previous = waiter
+            waiter = nil
+            pending = nil
+            answers = nil
+            answeredID = nil
+            return previous
+        }
+        resume(previous, with: nil)
     }
 }

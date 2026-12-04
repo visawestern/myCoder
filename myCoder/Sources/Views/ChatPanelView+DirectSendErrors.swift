@@ -73,8 +73,6 @@ extension ChatPanelView {
                 ? ServeTransportFailureLogic.disconnectedMessage
                 : "Error: \(error.localizedDescription)"
             await MainActor.run {
-                self.serveTimeoutTask?.cancel()
-                self.serveTimeoutTask = nil
                 self.appState.isLoading = false
                 self.appState.isStreaming = false
                 self.sseClient.disconnect()

@@ -23,11 +23,34 @@ enum MessageContentSegment: Identifiable {
         }
     }
 
+    /// Рисует ли часть хоть что-то. Пустой текст и step-маркеры не рисуют
+    /// ничего, поэтому не имеют права разрывать группу вызовов.
+    private static func rendersNothing(_ part: MessagePartContent) -> Bool {
+        switch part {
+        case .stepStart, .stepFinish:
+            return true
+        case .text(let text):
+            return MessageContentSanitizerLogic.sanitizedTextPart(text) == nil
+        default:
+            return false
+        }
+    }
+
     static func build(
         from parts: [MessagePartContent],
         approvals: [PendingToolApproval] = [],
         toolResultMeta: [String: ToolResultMeta] = [:]
     ) -> [MessageContentSegment] {
+        // Страховка на источнике: любой текст, который попадёт в сегмент,
+        // уже не содержит служебных токенов протокола вызова (owner report
+        // 2026-12-03). Дублет санитайзинга дешевле утечки в пузырь.
+        let cleanedParts = parts.map { part -> MessagePartContent in
+            if case .text(let text) = part,
+               ToolProtocolStripping.containsSpecialTokenProtocol(text) {
+                return .text(ToolProtocolStripping.removeSpecialTokenBlocks(text))
+            }
+            return part
+        }
         var segments: [MessageContentSegment] = []
         var calls: [ToolCallInspectorStep] = []
         var reasoning: [String] = []
@@ -45,7 +68,7 @@ enum MessageContentSegment: Identifiable {
             reasoning = []
         }
 
-        for part in parts {
+        for part in cleanedParts {
             if case .routeInfo = part {
                 // Route chips render in the header, not in the content flow.
                 continue
@@ -79,6 +102,13 @@ enum MessageContentSegment: Identifiable {
                 } else {
                     calls.append(step)
                 }
+            } else if rendersNothing(part) {
+                // Часть, которая не рисует ничего: пустой текст (round-trip
+                // через БД оставляет такие между вызовами) и step-маркеры.
+                // Раньше она разрывала группу вызовов, и после перезагрузки
+                // чата тулы, слитые в один спойлер во время стриминга,
+                // показывались отдельными панелями (owner report 2026-12-03).
+                continue
             } else {
                 flushReasoning()
                 flushCalls()

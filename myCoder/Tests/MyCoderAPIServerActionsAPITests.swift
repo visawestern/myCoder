@@ -156,7 +156,9 @@ extension MyCoderAPIServerBrowserAPITests {
     func messagesInfoPaths() async throws {
         let state = actionsState()
         let session = state.createStandaloneSession(title: "Messages chat")
-        DatabaseBridge.shared.saveMessage(
+        // БД состояния изолирована (см. BrowserAPIHarness.makeAppState) —
+        // пишем в неё же, иначе сообщение не попадёт в выборку сессии.
+        state.databaseBridge.saveMessage(
             Message(id: "act-m1", role: .assistant, content: "ответ", isFinished: true),
             sessionId: session.id)
         state.selectedSession = session
@@ -204,6 +206,26 @@ extension MyCoderAPIServerBrowserAPITests {
     }
 
     // MARK: - resolveSendTargets
+
+    @Test("actions: изолированный сервер не видит и не мутирует глобальный AppState")
+    func isolatedServerDoesNotTouchGlobalState() async throws {
+        let globalState = BrowserAPIHarness.makeAppState()
+        __myCoderAppState = globalState
+        defer { __myCoderAppState = nil }
+        let sessionsBefore = globalState.sessions.map(\.id)
+
+        // Сервер с собственным источником состояния не должен ни увидеть
+        // глобальный AppState, ни создать в нём сессию: параллельная suite
+        // (HTTP-маршруты) ставит свой state в глобал, и POST /api/send
+        // мутировал бы чужое состояние (флап `actions: select`, 2026-12-02).
+        let isolated = MyCoderAPIServer()
+        isolated.appStateProvider = { nil }
+
+        let payload = json(await isolated.handleSend(body: #"{"message":"hi"}"#))
+        #expect(payload["error"] as? String == "app not ready")
+        #expect(globalState.sessions.map(\.id) == sessionsBefore)
+        #expect(globalState.selectedSession == nil)
+    }
 
     @Test("actions: resolveSendTargets — chatId материализует сессию из БД")
     func resolveByChatID() throws {

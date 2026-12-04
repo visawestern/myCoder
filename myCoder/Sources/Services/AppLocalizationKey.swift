@@ -68,7 +68,7 @@ enum AppLocalizationKey: String, CaseIterable {
     case locArchivedProjects1, locAutoarchive, locAutomaticallyIndexAnyNewFoldersWithFewerThan500, locAutomaticallyIndexRepositoriesSpeedGrepSearches
     case locBack, locBaseUrl, locBrowseTheLibraryAndInstallMcpServersOneClickCon, locBrowseTheLibraryAndInstallSkillsOneClickManageL
     case locCannotPreviewImage, locChanges, locChanges1, locCleanup
-    case locClearAll, locClose, locCodeFontSize, locCodePreview
+    case locClearAll, locClose, locCloseAllChatTabs, locCloseOtherChatTabs, locCloseTab, locCloseTabsToRight, locGoToChat, locCodeFontSize, locCodePreview
     case locCodebase, locCommands, locCommandsSubtitle, locBuiltInCommands
     case locCustomCommands, locNewCommand, locAddCommand, locEditCommand
     case locCommandName, locCommandTemplate, locCommandPlaceholdersHint, locCommandBodyEmptyWarning
@@ -82,7 +82,7 @@ enum AppLocalizationKey: String, CaseIterable {
     case locDisplayLineNumbersCodePreviews, locEdit, locEnableAgentCoderProtocol, locEnableAgentCoderProtocolForAutonomousCodingTask
     case locEnableDisableInstalledPluginsPluginsBundleSkill, locEnableFunctiontoolCallingSupport, locEnableFunctiontoolCallingSupportForThisProvider, locEscClose
     case locExistingChromeCookies, locFavoriteModel, locFolder, locHttpProxy
-    case locImagePreview, locInactiveChatsAreAutomaticallyArchivedAfterTheSe, locIndexNewFolders, locIndexRepositoriesForInstantGrepBeta
+    case locImagePreview, locInactiveChatsAreAutomaticallyArchivedAfterTheSe, locIndexNewFolders, locIndexRepositoriesForInstantGrep
     case locIndexing, locKeep, locLibrary, locLightCodeTheme
     case locLoadingChat, locLoadingMessages, locLoadingOlderMessages, locLocalProviders
     case locManageCustomModelProvidersAndViewServerconnecte, locManageMycoderAgentCommandFilesCommandsCanInvoke, locManagedBrowser, locMcpServers
@@ -163,7 +163,7 @@ enum AppLocalizationKey: String, CaseIterable {
     case locPickerText, locUseAsModelSelector, locTosViolation, locModelsCount
     case locActiveCount, locArchivedCount, locMessageCount, locWebNoModels
     case locGenerationStopped, locTaskCompletedMessage, locResult, locArguments
-    case locCompleted, locRunning, locResend, locCopied, locLoadingResult, locResultUnavailable
+    case locCompleted, locRunning, locResend, locResendConfirm, locResendTitle, locCopied, locLoadingResult, locResultUnavailable
     case locLines, locNewTaskSidebar, locMarkAllRead, locSelectFolder
     case locConfigured, locLogin, locConnecting, locChooseFolder
     case locMyProject, locShortSummary, locWhatChanged, locBranchName

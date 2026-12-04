@@ -208,6 +208,34 @@ struct MyCoderAPIServerBrowserAPITests {
         #expect(payload["result"] as? String == "<null>")
     }
 
+    @Test("harness: start перенастраивает вкладки на свой движок поверх чужого")
+    func harnessStartOverridesForeignEngine() async throws {
+        let first = try FakeAPIServerEngine.makeEngine()
+        await BrowserAPIHarness.start(first)
+        first.set(state: ["evaluate": "first"])
+
+        // Чужой движок остаётся живым (isReady == true) — так его оставила бы
+        // параллельная suite. Второй start обязан переключить мосты на СВОЙ
+        // движок, а не переиспользовать чужой (в полном прогоне тесты уходили
+        // в реальный Chromium, 2026-12-02).
+        let second = try FakeAPIServerEngine.makeEngine()
+        await BrowserAPIHarness.start(second)
+        second.set(state: ["evaluate": "second"])
+
+        BrowserAPIHarness.seedProviders([kimiConfig()])
+        let payload = json(await BrowserAPIHarness.withAppState {
+            await server.handleEvaluate(body: body(["webview": "web:p1", "script": "x"]))
+        })
+        #expect(payload["result"] as? String == "second")
+
+        // Убираем оба движка: stop(second) снимает свой, чужой добиваем по
+        // его порту (процесс первого harness больше не отслеживает).
+        BrowserAPIHarness.stop(second)
+        BrowserProcess.terminateAnyRunningEngine(apiPort: first.port)
+        EngineStatusCenter.shared.stop()
+        EngineStatusCenter.shared.resetTabConfigurationForTesting()
+    }
+
     @Test("evaluate: без мостка (движок не поднят) — result null")
     func evaluateWithoutEngine() async throws {
         let payload = json(await BrowserAPIHarness.withAppState { await server.handleEvaluate(body: body(["script": "x"])) })

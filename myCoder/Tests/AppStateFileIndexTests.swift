@@ -81,6 +81,8 @@ struct AppStateFileIndexTests {
         let project = try tempProject()
         defer { try? FileManager.default.removeItem(at: project) }
         let state = AppState(defaults: UserDefaults(suiteName: "fidx-\(UUID().uuidString)")!)
+        // Индексация включена явно: watcher запускается только при indexRepositories.
+        state.settings.indexRepositories = true
         state.selectedWorkspace = workspace(project)
 
         state.updateProjectFileIndexWatcher(for: state.selectedWorkspace)
@@ -96,6 +98,7 @@ struct AppStateFileIndexTests {
         let project = try tempProject()
         defer { try? FileManager.default.removeItem(at: project) }
         let state = AppState(defaults: UserDefaults(suiteName: "fidx-\(UUID().uuidString)")!)
+        state.settings.indexRepositories = true
         state.selectedWorkspace = workspace(project)
         state.updateProjectFileIndexWatcher(for: state.selectedWorkspace)
         let baseline = try await waitForIndex(project: project)
@@ -126,6 +129,7 @@ struct AppStateFileIndexTests {
     @Test("searchProjectFiles: без workspace — пусто; с сидом — находки")
     func searchProjectFiles() async throws {
         let state = AppState(defaults: UserDefaults(suiteName: "fidx-\(UUID().uuidString)")!)
+        state.settings.indexRepositories = true
         #expect(state.searchProjectFiles(query: "anything").isEmpty)
 
         let project = try tempProject()
@@ -152,6 +156,7 @@ struct AppStateFileIndexTests {
     @Test("inputDropdownContext: команды есть всегда, fileNames — из индекса")
     func inputDropdownContext() async throws {
         let state = AppState(defaults: UserDefaults(suiteName: "fidx-\(UUID().uuidString)")!)
+        state.settings.indexRepositories = true
         let withoutWorkspace = state.inputDropdownContext()
         #expect(!withoutWorkspace.commands.isEmpty)
         #expect(withoutWorkspace.fileNames.isEmpty)

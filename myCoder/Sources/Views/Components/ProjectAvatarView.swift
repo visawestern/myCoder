@@ -11,12 +11,13 @@ enum ProjectIconLoader {
         let key = projectPath as NSString
         if let cached = cache.object(forKey: key) { return cached }
 
-        let image = await Task.detached(priority: .utility) { () -> NSImage? in
+        let box = await Task.detached(priority: .utility) { () -> AppImageSendableBox in
             guard let url = ProjectIconDiscovery.iconURL(forProjectAt: projectPath) else {
-                return nil
+                return AppImageSendableBox(nil)
             }
-            return NSImage(contentsOf: url)
+            return AppImageSendableBox(NSImage(contentsOf: url))
         }.value
+        let image = box.image
 
         if let image {
             cache.setObject(image, forKey: key)

@@ -218,7 +218,7 @@ extension ChatPanelView {
                 }
                 // Goal finalization must obey the same idle rule as every
                 // other completed turn: no click while another goal runs.
-                await playCompletionSoundIfIdle()
+                playCompletionSoundIfIdle()
             }
             return
         }

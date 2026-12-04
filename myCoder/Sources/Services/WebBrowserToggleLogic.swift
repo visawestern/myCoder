@@ -19,6 +19,20 @@ enum WebBrowserToggleAction: Equatable {
 ///
 /// Dependencies: `WebProviderConnectivity` for the `web:` option prefix and
 /// the connected check. No UI, no AppState, no disk — fully movable/testable.
+/// Провайдер-заглушка для живой сессии AntiBrowser без настроенных
+/// веб-провайдеров: имя и идентификатор нужны только UI кнопки «Браузер».
+/// Провайдер-заглушка для живой сессии AntiBrowser без настроенных
+/// веб-провайдеров: имя и идентификатор нужны только UI кнопки «Браузер».
+/// Реальный `WebProviderConfig` — чтобы вызывающий код не разветвлялся.
+enum AntiBrowserSessionProvider {
+    static let id = "anti-browser"
+    static let displayName = "AntiBrowser"
+
+    static var placeholder: WebProviderConfig {
+        WebProviderConfig(id: id, vendor: .custom, displayName: displayName)
+    }
+}
+
 enum WebBrowserToggleLogic {
 
     /// Pick the web provider the button should open.
@@ -35,12 +49,21 @@ enum WebBrowserToggleLogic {
     ///     or a local provider id.
     ///   - activeProviderID: last web provider whose panel was visible.
     ///   - configs: all configured web providers in storage order.
+    ///   - hasLiveBrowserSession: a live AntiBrowser session exists
+    ///     (e.g. `browser_fetch`), even with no web providers configured.
     /// - Returns: the matching provider, or nil when none is configured.
     static func provider(
         selectedProviderOptionID: String,
         activeProviderID: String?,
-        configs: [WebProviderConfig]
+        configs: [WebProviderConfig],
+        hasLiveBrowserSession: Bool = false
     ) -> WebProviderConfig? {
+        if configs.isEmpty, hasLiveBrowserSession {
+            // Сессия AntiBrowser без веб-провайдеров: кнопка «Браузер»
+            // обязана работать, иначе трансляцию не показать (owner
+            // directive 2026-12-03).
+            return AntiBrowserSessionProvider.placeholder
+        }
         if let selectedID = WebProviderConnectivity.configID(
             fromOptionID: selectedProviderOptionID
         ), let selected = configs.first(where: { $0.id == selectedID }) {
@@ -80,7 +103,8 @@ enum WebBrowserToggleLogic {
         activeProviderID: String?,
         configs: [WebProviderConfig],
         projectID: String,
-        chatID: String
+        chatID: String,
+        hasLiveBrowserSession: Bool = false
     ) -> WebBrowserToggleAction? {
         if panelConfig != nil {
             return .hide
@@ -88,7 +112,8 @@ enum WebBrowserToggleLogic {
         guard let provider = provider(
             selectedProviderOptionID: selectedProviderOptionID,
             activeProviderID: activeProviderID,
-            configs: configs
+            configs: configs,
+            hasLiveBrowserSession: hasLiveBrowserSession
         ) else { return nil }
         return .show(WebBrowserPanelConfig(
             providerID: provider.id,

@@ -74,11 +74,7 @@ enum ContextPreviewService {
                                                                                                                 builtAt: Date()),
                                                               memories: memories,
                                                               records: records,
-                                                              priorTurns: [], ledger: nil,
-                                                              budget: ContextCollectionBudget.stageBudget(
-                                                                ownLimit: InternalContextPlanner.defaultBudget,
-                                                                startedAt: collectionStartedAt
-                                                              ))
+                                                              priorTurns: [], ledger: nil)
         }
         var impact: ImpactReport?
         if !request.projectPath.isEmpty {

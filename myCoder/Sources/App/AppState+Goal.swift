@@ -24,7 +24,7 @@ extension AppState {
             ? selectedSession?.id
             : sessionID
         let directory = resolvedID.flatMap {
-            DatabaseBridge.shared.sessionDirectory(forSessionID: $0)
+            databaseBridge.sessionDirectory(forSessionID: $0)
         } ?? selectedSession?.directory
         return GoalContextLogic.context(
             chatID: resolvedID,
@@ -96,6 +96,6 @@ extension AppState {
         if let idx = sessions.firstIndex(where: { $0.id == session.id }) {
             sessions[idx].sessionGoal = value
         }
-        DatabaseBridge.shared.setSessionGoal(sessionId: session.id, goal: value)
+        databaseBridge.setSessionGoal(sessionId: session.id, goal: value)
     }
 }

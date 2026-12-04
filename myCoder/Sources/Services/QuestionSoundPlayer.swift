@@ -8,16 +8,23 @@ enum QuestionSoundPlayer {
 
     /// Проиграть звук (если прошло достаточно времени с прошлого раза).
     ///
-    /// Вход: нет. Выход: нет (side effect: звук).
-    /// Зависимости: `NSSound`.
-    static func play() {
-        let now = Date()
-        if let last = lastPlayedAt, now.timeIntervalSince(last) < 2 { return }
+    /// Вход: текущее время и проигрыватель звука (инъекция — тесты не должны
+    /// издавать звуки). Выход: `true`, если звук действительно проигран.
+    /// Зависимости: по умолчанию `NSSound`.
+    @discardableResult
+    static func play(
+        now: Date = Date(),
+        playSound: (String) -> Void = { name in
+            // Tink — короткий высокий «мультяшный» сигнал вопрошания; Pop —
+            // запасной.
+            let sound = NSSound(named: name) ?? NSSound(named: "Pop")
+            sound?.play()
+        }
+    ) -> Bool {
+        if let last = lastPlayedAt, now.timeIntervalSince(last) < 2 { return false }
         lastPlayedAt = now
-        // Tink — короткий высокий «мультяшный» сигнал вопрошания; Pop —
-        // запасной.
-        let sound = NSSound(named: "Tink") ?? NSSound(named: "Pop")
-        sound?.play()
+        playSound("Tink")
+        return true
     }
 
     /// Тест-сеам (конвенция проекта — как `resetTabConfigurationForTesting`):

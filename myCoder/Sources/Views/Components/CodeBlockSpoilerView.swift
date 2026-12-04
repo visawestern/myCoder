@@ -140,7 +140,20 @@ struct CodeBlockSpoilerView: View {
 
     @ViewBuilder
     private var codeBody: some View {
-        if showsGutter {
+        // Служебные тул-блоки всегда переносим по словам: JSON вызова одной
+        // строкой с gutter уезжал за границу панели (owner directive
+        // 2026-12-03). Для них gutter не рисуется — номера не совпадут с
+        // перенесёнными строками.
+        if CodeBlockWrapping.shouldWrap(
+            language: language, code: code,
+            wrapLongLines: settings.wrapLongLines,
+            showLineNumbers: settings.showLineNumbers
+        ) {
+            codeText
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+        } else if showsGutter {
             // Line numbers only line up with logical lines, so a numbered
             // block scrolls horizontally instead of soft-wrapping.
             // The scroll view is pinned to its content height: a chat row can

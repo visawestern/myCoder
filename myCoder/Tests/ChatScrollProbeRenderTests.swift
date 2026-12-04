@@ -13,7 +13,7 @@ import Testing
 struct ChatScrollProbeRenderTests {
 
     private func makeState() -> AppState {
-        var state = AppState(defaults: UserDefaults(suiteName: "probe-\(UUID().uuidString)")!)
+        let state = AppState(defaults: UserDefaults(suiteName: "probe-\(UUID().uuidString)")!)
         state.selectedWorkspace = Workspace(id: "w1", name: "MyCoder", path: "/tmp/a")
         return state
     }

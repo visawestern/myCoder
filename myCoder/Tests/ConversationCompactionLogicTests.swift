@@ -112,19 +112,53 @@ struct ConversationCompactionLogicTests {
         #expect(summary == "- summary line")
     }
 
-    @Test("Бюджет транскрипта помещается в окно целевой модели")
+    @Test("Точечный контекст отключает автоматическую компакцию")
+    func pointContextDisablesAutoCompaction() {
+        let over = ContextUsage(usedTokens: 99_000, limitTokens: 100_000)
+        #expect(ConversationCompactionLogic.shouldAutoCompact(
+            isPointContextEnabled: false, usage: over))
+        #expect(!ConversationCompactionLogic.shouldAutoCompact(
+            isPointContextEnabled: true, usage: over))
+
+        let under = ContextUsage(usedTokens: 50_000, limitTokens: 100_000)
+        #expect(!ConversationCompactionLogic.shouldAutoCompact(
+            isPointContextEnabled: false, usage: under))
+    }
+
+    @Test("Бюджет транскрипта растёт вместе с окном целевой модели")
     func summaryTranscriptBudgetFitsTheTargetWindow() {
         // An 8k model must not receive the default 48k-character transcript:
         // the request would not fit its window at all.
-        let small = ConversationCompactionLogic.summaryTranscriptBudget(contextWindowTokens: 8_192)
-        #expect(small < 48_000)
-        #expect(small >= 2_000)
+        let small = ConversationCompactionLogic.summaryTranscriptTokenBudget(
+            contextWindowTokens: 8_192)
+        #expect(small < 12_000)
+        #expect(small >= 500)
 
         // An unknown window keeps the default budget.
-        #expect(ConversationCompactionLogic.summaryTranscriptBudget(contextWindowTokens: 0) == 48_000)
+        #expect(ConversationCompactionLogic.summaryTranscriptTokenBudget(
+            contextWindowTokens: 0) == 12_000)
 
-        // A huge window does not inflate the budget past the default.
-        #expect(ConversationCompactionLogic.summaryTranscriptBudget(contextWindowTokens: 1_000_000) == 48_000)
+        // A huge window gets a huge transcript budget: a 425k-token history
+        // must not be silently reduced to the newest 48k characters.
+        let huge = ConversationCompactionLogic.summaryTranscriptTokenBudget(
+            contextWindowTokens: 1_000_000)
+        #expect(huge > 48_000 / 4)
+        #expect(huge == 500_000)
+    }
+
+    @Test("Транскрипт честно сообщает, сколько сообщений попало в бюджет")
+    func transcriptSelectionReportsCoverage() {
+        let messages = (0..<40).map { index in
+            message(index % 2 == 0 ? .user : .assistant,
+                    String(repeating: "x", count: 400) + " turn \(index) payload")
+        }
+        let selection = ConversationCompactionLogic.transcriptSelection(
+            messages: messages, maxTokens: 120)
+        #expect(selection.includedCount + selection.omittedCount == messages.count)
+        #expect(selection.includedCount > 0)
+        #expect(selection.omittedCount > 0)
+        #expect(selection.text.contains("turn 39 payload"))
+        #expect(!selection.text.contains("turn 0 payload"))
     }
 
     @Test("Суммаризатор режет транскрипт по заданному бюджету")

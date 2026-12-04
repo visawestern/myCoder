@@ -7,7 +7,7 @@ extension MyCoderAPIServer {
     /// button). `add-account` clones an existing config; this endpoint covers
     /// the bootstrap case so the debug API can provision every vendor alone.
     func handleAddVendor(body: String) async -> String {
-        guard await Self.mainRead({ __myCoderAppState != nil }) else {
+        guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
         }
         guard let data = body.data(using: .utf8),
@@ -45,7 +45,7 @@ extension MyCoderAPIServer {
     /// reports whether the stored session is authenticated. When `login` is
     /// false the caller must log in manually in the app UI.
     func handleWebLoginCheck(body: String) async -> String {
-        guard await Self.mainRead({ __myCoderAppState != nil }) else {
+        guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
         }
         guard let data = body.data(using: .utf8),
@@ -74,7 +74,7 @@ extension MyCoderAPIServer {
 
     /// Aggregated login/connectivity state for every configured web provider.
     func handleWebLoginStatus() async -> String {
-        guard await Self.mainRead({ __myCoderAppState != nil }) else {
+        guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
         }
         var result: [[String: Any]] = []
@@ -95,7 +95,7 @@ extension MyCoderAPIServer {
     /// can log in manually. Returns immediately with the opened state; the
     /// caller polls /api/web-login-check or /api/webviews afterwards.
     func handleOpenLogin(body: String) async -> String {
-        guard await Self.mainRead({ __myCoderAppState != nil }) else {
+        guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
         }
         guard let data = body.data(using: .utf8),
@@ -133,7 +133,7 @@ extension MyCoderAPIServer {
     /// non-CN accounts, or a vendor region change) without recreating the
     /// config and losing the saved session/models.
     func handleUpdateProviderURL(body: String) async -> String {
-        guard await Self.mainRead({ __myCoderAppState != nil }) else {
+        guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
         }
         guard let data = body.data(using: .utf8),
@@ -162,7 +162,7 @@ extension MyCoderAPIServer {
     /// without the settings UI). The model must be in the provider's known
     /// list, otherwise the send flow would block on injection.
     func handleSetWebModel(body: String) async -> String {
-        guard await Self.mainRead({ __myCoderAppState != nil }) else {
+        guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
         }
         guard let data = body.data(using: .utf8),

@@ -182,10 +182,11 @@ extension ChatPanelView {
                 ownLimit: ImpactBudget.defaultBudget,
                 startedAt: contextCollectionStartedAt
             )
+            let recordsForContext = pointContextRecords
             let board: ContextBoard? = await ImpactBudget.runSync(budget: .seconds(boardBudget)) {
                 ContextBoardBuilder.build(
                     projectPath: pointContextProjectRoot,
-                    records: pointContextRecords
+                    records: recordsForContext
                 )
             }
             preparedBoard = board
@@ -205,12 +206,6 @@ extension ChatPanelView {
                     sessionID: sendSessionID
                 )
             }
-            // The planner spends from the shared budget too: its own 20 s and
-            // the five-minute ceiling, whichever is smaller.
-            let planningBudget = ContextCollectionBudget.stageBudget(
-                ownLimit: InternalContextPlanner.defaultBudget,
-                startedAt: contextCollectionStartedAt
-            )
             // M1: in per-role routing mode the planner runs on the .planning
             // role's model (nil in single mode keeps the internal model).
             let planningComplete = routedPlanningComplete(agentMode: agentMode, sessionID: sendSessionID)
@@ -221,10 +216,9 @@ extension ChatPanelView {
                                                  entries: [],
                                                  builtAt: Date()),
                     memories: projectMemories,
-                    records: pointContextRecords,
+                    records: recordsForContext,
                     priorTurns: priorTurnsForContext,
                     ledger: taskLedger,
-                    budget: planningBudget,
                     complete: planningComplete
                 )
             }.value

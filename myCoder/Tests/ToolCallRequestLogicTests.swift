@@ -95,4 +95,36 @@ struct ToolCallRequestLogicTests {
             results: [:]
         ))
     }
+
+    @Test("Результат тула не содержит служебных токенов протокола вызова")
+    func resultDropsSpecialTokens() {
+        let step = ToolCallInspectorStep(
+            id: "s1", name: "browserfetch",
+            args: "{}",
+            result: #"<|messagemodel|>browserfetch<|contentinvoketooljson|> {"url":"https://reefbay.com"}"#,
+            callID: nil, hasStoredResult: false
+        )
+        let display = ToolCallRequestLogic.displayResult(for: step, results: [:])
+        #expect(display != nil)
+        #expect(!(display ?? "").contains("<|"))
+        #expect(!(display ?? "").contains("reefbay.com"))
+    }
+
+    @Test("Сегменты сообщения чистятся от служебных токенов на источнике")
+    func segmentsStripSpecialTokens() {
+        let segments = MessageContentSegment.build(from: [
+            .text("Готово.<|messagemodel|>todiread<|contentinvoketooljson|> {\"name\": \"todiread\"}"),
+            .text("Второй абзац.")
+        ])
+        let texts = segments.compactMap { segment -> String? in
+            if case .part(let part) = segment, case .text(let text) = part { return text }
+            return nil
+        }
+        #expect(texts.count == 2)
+        for text in texts {
+            #expect(!text.contains("<|"))
+            #expect(!text.contains("todiread"))
+        }
+        #expect(texts.contains("Готово."))
+    }
 }

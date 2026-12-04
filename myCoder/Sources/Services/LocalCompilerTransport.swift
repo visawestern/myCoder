@@ -10,7 +10,7 @@ protocol LocalCompilerTransporting {
 struct LiveLocalCompilerTransport: LocalCompilerTransporting {
     let timeout: TimeInterval
 
-    init(timeout: TimeInterval = 300) {
+    init(timeout: TimeInterval = ChatNetworkTimeouts.noTimeout) {
         self.timeout = timeout
     }
 

@@ -27,6 +27,11 @@ let package = Package(
             name: "myCoderTests",
             dependencies: ["myCoder"],
             path: "myCoder/Tests"
+        ),
+        .testTarget(
+            name: "myCoderManualTests",
+            dependencies: ["myCoder"],
+            path: "myCoder/ManualTests"
         )
     ]
 )

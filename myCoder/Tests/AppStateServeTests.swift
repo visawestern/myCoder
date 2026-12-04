@@ -17,7 +17,7 @@ import Testing
 @Suite("AppState — режим встроенного сервера", .serialized)
 struct AppStateServeTests {
 
-    private final class FakeMimoServer {
+    private final class FakeMimoServer: @unchecked Sendable {
         private var listener: NWListener?
         private let semaphore = DispatchSemaphore(value: 0)
         private var actualPort = 0

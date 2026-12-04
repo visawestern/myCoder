@@ -33,7 +33,7 @@ struct TurnRouteGraphTests {
         return TurnRouteRunner(configuration: cfg, primary: assignment(), graph: graph)
     }
 
-    private func performOk(role: ModelRole, _ a: ModelAssignment, _ input: String) async throws -> ModelRoleResult {
+    @Sendable nonisolated private static func performOk(role: ModelRole, _ a: ModelAssignment, _ input: String) async throws -> ModelRoleResult {
         ModelRoleResult(text: "result-for-\(role.rawValue)")
     }
 
@@ -98,7 +98,7 @@ struct TurnRouteGraphTests {
     func runCollectingSuccess() async {
         let runner = makeRunner(graph: TurnRouteGraph.build(agentMode: .plan))
         let outcome = await runner.runCollecting(
-            sessionID: "s1", request: "build x", perform: performOk)
+            sessionID: "s1", request: "build x", perform: Self.performOk)
         #expect(outcome.error == nil)
         #expect(outcome.report.outcome == .completed)
         #expect(outcome.report.finalText == "result-for-finalResponse")
@@ -110,7 +110,7 @@ struct TurnRouteGraphTests {
     @Test("run: бросает ошибку, когда прогон упал")
     func runThrowsOnFailure() async {
         let runner = makeRunner(graph: TurnRouteGraph.build(agentMode: .build))
-        let perform: TurnRouteRunner.Perform = { role, _, _ in
+        let perform: TurnRouteRunner.Perform = { @Sendable role, _, _ in
             if role == .execution { throw TurnRouteTestError.failure }
             return ModelRoleResult(text: "ok")
         }
@@ -127,7 +127,7 @@ struct TurnRouteGraphTests {
     @Test("runCollecting: ошибка исполнения → failed, журнал содержит узел с error")
     func runCollectingFailureJournals() async {
         let runner = makeRunner(graph: TurnRouteGraph.build(agentMode: .compose))
-        let perform: TurnRouteRunner.Perform = { role, _, _ in
+        let perform: TurnRouteRunner.Perform = { @Sendable role, _, _ in
             if role == .execution { throw TurnRouteTestError.failure }
             return ModelRoleResult(text: "ok")
         }
@@ -145,32 +145,32 @@ struct TurnRouteGraphTests {
     @Test("runCollecting: ревью без замечаний → completed без correction")
     func reviewCleanCompletes() async {
         let runner = makeRunner(graph: TurnRouteGraph.build(agentMode: .build))
-        var calls: [ModelRole] = []
-        let perform: TurnRouteRunner.Perform = { role, _, _ in
-            calls.append(role)
+        let calls = SendableBox<[ModelRole]>([])
+        let perform: TurnRouteRunner.Perform = { @Sendable role, _, _ in
+            calls.mutate { $0.append(role) }
             if role == .review { return ModelRoleResult(text: #"{"issues":[],"complete":true}"#) }
             return ModelRoleResult(text: "ok")
         }
         let outcome = await runner.runCollecting(sessionID: nil, request: "r", perform: perform)
         #expect(outcome.report.outcome == .completed)
-        #expect(!calls.contains(.correction))
+        #expect(!calls.value.contains(.correction))
     }
 
     @Test("runCollecting: ревью с замечаниями → correction, затем финал")
     func reviewIssuesTriggerCorrection() async {
         let runner = makeRunner(graph: TurnRouteGraph.build(agentMode: .build))
-        var reviewCalls = 0
-        let perform: TurnRouteRunner.Perform = { role, _, _ in
+        let reviewCalls = SendableBox(0)
+        let perform: TurnRouteRunner.Perform = { @Sendable role, _, _ in
             if role == .review {
-                reviewCalls += 1
-                if reviewCalls == 1 { return ModelRoleResult(text: #"{"issues":["fix naming"]}"#) }
+                let n = reviewCalls.update { $0 += 1; return $0 }
+                if n == 1 { return ModelRoleResult(text: #"{"issues":["fix naming"]}"#) }
                 return ModelRoleResult(text: #"{"issues":[],"complete":true}"#)
             }
             return ModelRoleResult(text: "ok")
         }
         let outcome = await runner.runCollecting(sessionID: nil, request: "r", perform: perform)
         #expect(outcome.report.outcome == .completed)
-        #expect(reviewCalls == 2)
+        #expect(reviewCalls.value == 2)
         #expect(outcome.report.entries.map(\.role).contains(.correction))
     }
 
@@ -178,10 +178,10 @@ struct TurnRouteGraphTests {
     func reviewLimitReached() async {
         let runner = makeRunner(
             graph: TurnRouteGraph.build(agentMode: .build, maxReviewCycles: 2))
-        var reviewCalls = 0
-        let perform: TurnRouteRunner.Perform = { role, _, _ in
+        let reviewCalls = SendableBox(0)
+        let perform: TurnRouteRunner.Perform = { @Sendable role, _, _ in
             if role == .review {
-                reviewCalls += 1
+                reviewCalls.mutate { $0 += 1 }
                 return ModelRoleResult(text: #"{"issues":["always"]}"#)
             }
             return ModelRoleResult(text: "ok")
@@ -189,7 +189,7 @@ struct TurnRouteGraphTests {
         let outcome = await runner.runCollecting(sessionID: nil, request: "r", perform: perform)
         let outcomeValue = outcome.report.outcome
         #expect(outcomeValue == .reviewLimitReached)
-        #expect(reviewCalls == 2, "ровно maxReviewCycles ревью-прогонов")
+        #expect(reviewCalls.value == 2, "ровно maxReviewCycles ревью-прогонов")
         #expect(outcome.report.finalText == nil)
     }
 
@@ -200,7 +200,7 @@ struct TurnRouteGraphTests {
             primary: ModelAssignment(providerID: "", modelID: ""),
             graph: TurnRouteGraph.build(agentMode: .plan)
         )
-        let outcome = await runner.runCollecting(sessionID: nil, request: "r", perform: performOk)
+        let outcome = await runner.runCollecting(sessionID: nil, request: "r", perform: Self.performOk)
         #expect(outcome.error != nil)
         let outcomeValue = outcome.report.outcome
         #expect(outcomeValue == .failed)
@@ -209,7 +209,7 @@ struct TurnRouteGraphTests {
     @Test("runCollecting: отмена роли → failed")
     func cancelledRoleFails() async {
         let runner = makeRunner(graph: TurnRouteGraph.build(agentMode: .plan))
-        let perform: TurnRouteRunner.Perform = { _, _, _ in
+        let perform: TurnRouteRunner.Perform = { @Sendable _, _, _ in
             throw CancellationError()
         }
         let outcome = await runner.runCollecting(sessionID: nil, request: "r", perform: perform)

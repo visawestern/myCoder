@@ -54,13 +54,64 @@ extension ChatPanelView {
         }
     }
 
+    /// «Повторить отправку»: переспрашивает запрос, на который дан этот
+    /// ответ. Перед отправкой — вопрос пользователю, и отправка идёт через
+    /// ОЧЕРЕДЬ (owner directive 2026-12-03): повтор не должен начинать ход,
+    /// пока идёт другой.
     func retryAssistantMessage(messageID: String) {
         guard let index = messageStore.messages.firstIndex(where: { $0.id == messageID }) else { return }
-        for i in (0..<index).reversed() {
-            if messageStore.messages[i].role == .user {
-                resendMessage(messageStore.messages[i])
-                return
-            }
+        for i in (0..<index).reversed() where messageStore.messages[i].role == .user {
+            let prompt = messageStore.messages[i]
+            // Подтверждение перед отправкой: повтор тратит ход модели, а
+            // случайный клик не должен этого делать.
+            let preview = MessageEditLogic.draft(from: prompt)
+            guard MessageSendValidation.canSend(
+                text: preview.text,
+                images: preview.images,
+                files: preview.files
+            ) else { return }
+            retryConfirmation = RetryConfirmation(
+                messageID: prompt.id,
+                prompt: preview.text,
+                files: preview.files,
+                images: preview.images
+            )
+            return
+        }
+    }
+
+    /// Подтверждённый повтор: отправляем запрос через очередь, а не мимо.
+    @MainActor
+    func confirmRetrySend() {
+        guard let confirmation = retryConfirmation else { return }
+        retryConfirmation = nil
+        let prompt = RetryPrompt(
+            text: confirmation.prompt,
+            files: confirmation.files,
+            images: confirmation.images,
+            type: MessageType(from: appState.agentMode),
+            sessionID: messageStore.currentSessionID ?? appState.selectedSession?.id
+        )
+        if appState.isLoading {
+            // В очереди: повторить, не оборвав текущий ход, — это и есть
+            // уважение очереди (owner directive 2026-12-03).
+            messageQueue.enqueue(
+                text: prompt.text,
+                files: prompt.files,
+                images: prompt.images,
+                type: prompt.type,
+                sessionID: prompt.sessionID
+            )
+            return
+        }
+        let targetSessionID = messageStore.currentSessionID ?? appState.selectedSession?.id
+        currentTask = Task.detached(priority: .userInitiated) {
+            await sendDirectly(
+                text: prompt.text,
+                files: prompt.files,
+                images: prompt.images,
+                sessionID: targetSessionID
+            )
         }
     }
     
@@ -233,8 +284,6 @@ extension ChatPanelView {
         // A question pauses only its own chat. Another chat's question must not
         // keep this turn marked as streaming forever.
         guard appState.pendingQuestionRequest?.sessionID != turnSessionID else { return }
-        serveTimeoutTask?.cancel()
-        serveTimeoutTask = nil
         appState.isLoading = false
         appState.isStreaming = false
         sseClient.disconnect()
@@ -280,4 +329,22 @@ extension ChatPanelView {
         // нет работающей цели (запрос 2026-11-13).
         playCompletionSoundIfIdle(endedWithError: isEmptyCompletion)
     }
+}
+
+/// Запрос повтора, ожидающий подтверждения пользователя.
+struct RetryConfirmation: Identifiable {
+    let messageID: String
+    let prompt: String
+    let files: [FileInfo]
+    let images: [ClipboardImage]
+    var id: String { messageID }
+}
+
+/// Готовый к отправке запрос повтора.
+struct RetryPrompt {
+    let text: String
+    let files: [FileInfo]
+    let images: [ClipboardImage]
+    let type: MessageType
+    let sessionID: String?
 }

@@ -13,12 +13,21 @@ final class BrowserProcess {
         var profileDir: URL = defaultProfileDir
         var apiPort: Int = 5390
         var engine: AntiBrowserEngineInfo
+        /// Безоконный режим движка (owner directive 2026-12-03): рабочие
+        /// сессии `browser_fetch` идут headless, а окно поднимается только по
+        /// явному «Войти» — иначе логин негде вводить.
+        var headless: Bool = false
 
         var apiBase: String { "http://127.0.0.1:\(apiPort)" }
 
-        /// The engine's only command-line option is the persistent profile.
-        /// Window behavior belongs to engine code and profile preferences.
-        var launchArguments: [String] { ["--user-data-dir=\(profileDir.path)"] }
+        /// Постоянный профиль всегда; `--headless=new` — только для рабочих
+        /// сессий. Профиль общий, поэтому вход и cookies сохраняются в любом
+        /// режиме.
+        var launchArguments: [String] {
+            var args = ["--user-data-dir=\(profileDir.path)"]
+            if headless { args.append(BrowserLaunchModeLogic.headlessFlag) }
+            return args
+        }
     }
 
     private(set) var config: Config
@@ -317,7 +326,7 @@ final class BrowserProcess {
         guard let handle = try? FileHandle(forWritingTo: url) else {
             return nil
         }
-        try? handle.seekToEnd()
+        _ = try? handle.seekToEnd()
         engineLogHandle?.closeFile()
         engineLogHandle = handle
         return handle
@@ -367,5 +376,20 @@ enum BrowserProcessError: LocalizedError {
         case .exitedEarly:
             return "Браузер завершился сразу после запуска."
         }
+    }
+}
+
+/// Режим запуска движка AntiBrowser (owner directive 2026-12-03, вариант B):
+/// headless для рабочих сессий, видимое окно только для явного «Войти».
+enum BrowserLaunchModeLogic {
+    /// Флаг безоконного режима Chromium.
+    static let headlessFlag = "--headless=new"
+
+    /// Нужен ли безоконный режим.
+    ///
+    /// - Parameter isLoginRequest: запуск ради явного входа пользователя.
+    ///   Тогда движок обязан быть видимым — иначе вводить логин негде.
+    static func isHeadless(isLoginRequest: Bool) -> Bool {
+        !isLoginRequest
     }
 }

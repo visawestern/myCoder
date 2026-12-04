@@ -49,7 +49,7 @@ struct RoleModelTransportMimoRealTests {
         let client = MimoServeClient(host: "test.mimo.test", port: 8765, session: session)
 
         let server = MimoProviderResponse(id: "srv-mimo", name: "Srv", models: [:])
-        var context = RoleTransportContext(
+        let context = RoleTransportContext(
             customProviders: [], localProviders: [], serverProviders: [server],
             serverConnected: true, webProviderIDs: [], serverPort: 8765, agentMode: .build
         )

@@ -56,12 +56,8 @@ struct MCPServersSettingsView: View {
             TextField(L.t(AppLocalizationKey.locSearchMCPServers), text: $searchQuery)
                 .zcodeTextFieldStyle()
 
-            AgentResourceLibraryView(
-                mode: .mcpServers,
-                searchQuery: searchQuery,
-                onInstalled: reloadServers
-            )
-
+            // Сначала уже добавленные серверы (как LSP/плагины/команды),
+            // затем библиотека для добавления новых (директива 2026-12-01).
             Text("\(L.t(AppLocalizationKey.locConfigured)) \(filtered.count)")
                 .interfaceFont(size: 12, weight: .semibold)
                 .foregroundColor(Color.mimo.textMuted)
@@ -73,6 +69,12 @@ struct MCPServersSettingsView: View {
                     InstalledMCPRow(server: server, onChanged: reloadServers)
                 }
             }
+
+            AgentResourceLibraryView(
+                mode: .mcpServers,
+                searchQuery: searchQuery,
+                onInstalled: reloadServers
+            )
         }
         .onAppear(perform: reloadServers)
     }

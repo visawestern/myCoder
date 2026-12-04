@@ -23,7 +23,7 @@ extension AppActionRouterStateTests {
         }
 
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "app.flag.set", params: ["name": "nope", "value": true], appState: state)
             Issue.record("unexpected success for app.flag.set")
         } catch let error as AppActionError {
@@ -61,7 +61,7 @@ extension AppActionRouterStateTests {
 
         let models = try await AppActionRouter.shared.perform(
             action: "model.list", params: [:], appState: state)
-        #expect(models["models"] as? [String] is [String])
+        #expect(models["models"] as? [String] != nil)
         #expect(models["selectedModel"] is String)
 
         let selectedProvider = try await AppActionRouter.shared.perform(
@@ -135,7 +135,7 @@ extension AppActionRouterStateTests {
         let state = makeState()
 
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "app.language.set", params: ["language": "klingon"], appState: state)
             Issue.record("unexpected success for app.language.set")
         } catch let error as AppActionError {
@@ -144,7 +144,7 @@ extension AppActionRouterStateTests {
             Issue.record("wrong error type for app.language.set")
         }
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "app.language.set", params: [:], appState: state)
             Issue.record("unexpected success for app.language.set")
         } catch let error as AppActionError {
@@ -153,7 +153,7 @@ extension AppActionRouterStateTests {
             Issue.record("wrong error type for app.language.set")
         }
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "app.agentMode.set", params: ["mode": "Fly"], appState: state)
             Issue.record("unexpected success for app.agentMode.set")
         } catch let error as AppActionError {
@@ -162,7 +162,7 @@ extension AppActionRouterStateTests {
             Issue.record("wrong error type for app.agentMode.set")
         }
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "app.accessLevel.set", params: ["level": "Root"], appState: state)
             Issue.record("unexpected success for app.accessLevel.set")
         } catch let error as AppActionError {
@@ -172,7 +172,7 @@ extension AppActionRouterStateTests {
         }
 
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "session.select", params: ["id": "missing"], appState: state)
             Issue.record("unexpected success for session.select")
         } catch let error as AppActionError {
@@ -181,7 +181,7 @@ extension AppActionRouterStateTests {
             Issue.record("wrong error type for session.select")
         }
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "session.export", params: ["id": "missing"], appState: state)
             Issue.record("unexpected success for session.export")
         } catch let error as AppActionError {
@@ -190,7 +190,7 @@ extension AppActionRouterStateTests {
             Issue.record("wrong error type for session.export")
         }
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "wizard.state", params: [:], appState: state)
             Issue.record("unexpected success for wizard.state")
         } catch let error as AppActionError {
@@ -206,7 +206,7 @@ extension AppActionRouterStateTests {
         state.activeSpecWizardProjectPath = project.path
 
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "wizard.answer", params: [:], appState: state)
             Issue.record("unexpected success for wizard.answer")
         } catch let error as AppActionError {
@@ -215,7 +215,7 @@ extension AppActionRouterStateTests {
             Issue.record("wrong error type for wizard.answer")
         }
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "wizard.spec.edit", params: [:], appState: state)
             Issue.record("unexpected success for wizard.spec.edit")
         } catch let error as AppActionError {
@@ -225,7 +225,7 @@ extension AppActionRouterStateTests {
         }
         // Узел резолвится до чтения `status`, поэтому пустые параметры дают notFound.
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "wizard.node.status", params: [:], appState: state)
             Issue.record("unexpected success for wizard.node.status")
         } catch let error as AppActionError {
@@ -234,7 +234,7 @@ extension AppActionRouterStateTests {
             Issue.record("wrong error type for wizard.node.status")
         }
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "wizard.node.status", params: ["nodeId": "n1", "status": "wrong"], appState: state)
             Issue.record("unexpected success for wizard.node.status")
         } catch let error as AppActionError {
@@ -245,7 +245,7 @@ extension AppActionRouterStateTests {
         // Мост accessibility требует инициализированного NSApplication.
         _ = NSApplication.shared
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "ui.setValue", params: [:], appState: state)
             Issue.record("unexpected success for ui.setValue")
         } catch let error as AppActionError {
@@ -260,7 +260,7 @@ extension AppActionRouterStateTests {
         let state = makeState()
 
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "wizard.state", params: ["path": "/nope"], appState: state)
             Issue.record("unexpected success for wizard.state")
         } catch let error as AppActionError {
@@ -275,7 +275,7 @@ extension AppActionRouterStateTests {
         state.activeSpecWizardProjectPath = project.path
 
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "wizard.node.status",
                 params: ["nodeId": "n1", "status": "done"],
                 appState: state)
@@ -286,7 +286,7 @@ extension AppActionRouterStateTests {
             Issue.record("wrong error type for wizard.node.status")
         }
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "wizard.node.start", params: ["nodeId": "n1"], appState: state)
             Issue.record("unexpected success for wizard.node.start")
         } catch let error as AppActionError {
@@ -295,7 +295,7 @@ extension AppActionRouterStateTests {
             Issue.record("wrong error type for wizard.node.start")
         }
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "wizard.node.linkSession",
                 params: ["nodeId": "n1", "sessionId": "s1"],
                 appState: state)
@@ -306,7 +306,7 @@ extension AppActionRouterStateTests {
             Issue.record("wrong error type for wizard.node.linkSession")
         }
         do {
-            try await AppActionRouter.shared.perform(
+            _ = try await AppActionRouter.shared.perform(
                 action: "wizard.interview.start", params: [:], appState: state)
             Issue.record("unexpected success for wizard.interview.start")
         } catch let error as AppActionError {

@@ -62,10 +62,16 @@ struct ChatScrollMathTests {
 
     // MARK: - followedOffset
 
-    @Test("followedOffset: центрирует низ последнего сообщения")
-    func followedCenters() {
-        // низ = 400, вьюпорт 200 → центр = 400 - 100 = 300
-        #expect(ChatScrollMath.followedOffset(latestContentBottom: 400, viewportHeight: 200, maxOffset: 1000) == 300)
+    @Test("followedOffset: низ последнего сообщения на линии 80%")
+    func followedKeepsReadingLine() {
+        // низ = 400, вьюпорт 200 → 400 - 0.8*200 = 240.
+        let offset = ChatScrollMath.followedOffset(
+            latestContentBottom: 400, viewportHeight: 200, maxOffset: 1000)
+        #expect(offset == 240)
+        // На экране низ текста стоит на 160 pt (80% от 200), снизу свободно 40 pt.
+        let screenBottom = 400 - offset
+        #expect(screenBottom == 160)
+        #expect(200 - screenBottom == 40)
     }
 
     @Test("followedOffset: не уходит в минус и не за maxOffset")
@@ -73,6 +79,72 @@ struct ChatScrollMathTests {
         #expect(ChatScrollMath.followedOffset(latestContentBottom: 50, viewportHeight: 300, maxOffset: 1000) == 0)
         #expect(ChatScrollMath.followedOffset(latestContentBottom: 5000, viewportHeight: 300, maxOffset: 1000) == 1000)
         #expect(ChatScrollMath.followedOffset(latestContentBottom: 400, viewportHeight: 200, maxOffset: -5) == 0)
+    }
+
+    // MARK: - isFollowingLatest
+
+    @Test("isFollowingLatest: линия 80% и настоящий низ — оба pinned")
+    func followingLatestAtReadingLineAndTrueBottom() {
+        // latest 2000, viewport 600 → линия 1520.
+        #expect(ChatScrollMath.isFollowingLatest(
+            offsetY: 1520, latestContentBottom: 2000, viewportHeight: 600, maxOffset: 1520))
+        // Пользователь долистал до абсолютного низа (ниже линии) — всё ещё
+        // следует за последним сообщением.
+        #expect(ChatScrollMath.isFollowingLatest(
+            offsetY: 1544, latestContentBottom: 2000, viewportHeight: 600, maxOffset: 1544))
+        // Поднялся выше линии — уже читает историю.
+        #expect(!ChatScrollMath.isFollowingLatest(
+            offsetY: 1510, latestContentBottom: 2000, viewportHeight: 600, maxOffset: 1544))
+    }
+
+    @Test("isFollowingLatest: индикатор «Генерация…» под сообщением не снимает pin")
+    func trailingIndicatorKeepsFollowing() {
+        // Пока идёт стриминг, под последним сообщением есть индикатор (24 pt):
+        // maxOffset = 1520 + 24, но followed-оффсет по-прежнему 1520.
+        let maxOffset: CGFloat = 1544
+        #expect(!ChatScrollMath.isAtBottom(offset: 1520, maxOffset: maxOffset, slack: 1))
+        #expect(ChatScrollMath.isFollowingLatest(
+            offsetY: 1520, latestContentBottom: 2000, viewportHeight: 600, maxOffset: maxOffset))
+    }
+
+    // MARK: - pin из живой геометрии (не устаревшего замера строки)
+
+    @Test("pin из live-геометрии: читатель около верха документа не прижат")
+    func livePinIgnoresStaleRowMeasurement() {
+        // Длинный чат: документ 13818, вьюпорт 622.5 → maxOffset 13196.
+        // LazyVStack разматериалила последнюю строку: последний ИЗВЕСТНЫЙ низ
+        // строки (1112) — это 2-е сообщение, а не конец документа.
+        let viewport: CGFloat = 622.5
+        let maxOffset: CGFloat = 13196
+        let documentHeight: CGFloat = 13818.5
+        // Читатель сидит около второго сообщения (offset 614): устаревший
+        // замер строки говорит «это низ последнего сообщения → прижат», и
+        // чат стягивал читателя обратно (owner report 2026-12-03).
+        #expect(ChatScrollMath.isFollowingLatest(
+            offsetY: 614, latestContentBottom: 1112, viewportHeight: viewport, maxOffset: maxOffset))
+        #expect(!ChatScrollMath.isFollowingDocumentBottom(
+            offsetY: 600, documentHeight: documentHeight, viewportHeight: viewport, maxOffset: maxOffset))
+        // У настоящего низа документа — прижат.
+        #expect(ChatScrollMath.isFollowingDocumentBottom(
+            offsetY: maxOffset, documentHeight: documentHeight, viewportHeight: viewport, maxOffset: maxOffset))
+        // На линии 80% от низа документа — тоже прижат.
+        #expect(ChatScrollMath.isFollowingDocumentBottom(
+            offsetY: maxOffset - 1, documentHeight: documentHeight, viewportHeight: viewport, maxOffset: maxOffset))
+    }
+
+    @Test("followed-оффсет из высоты документа совпадает с настоящим низом")
+    func documentBottomFollowEqualsRealBottom() {
+        // Нижний запас — ровно 20% вьюпорта, поэтому followed-offset по высоте
+        // документа равен maxOffset: индикатор «Генерация…» больше не создаёт
+        // расхождения, по которому pin ложно снимался или ложно ставился.
+        let viewport: CGFloat = 622.5
+        let documentHeight: CGFloat = 13818.5
+        let maxOffset = ChatScrollMath.maxOffset(contentHeight: documentHeight, viewportHeight: viewport)
+        #expect(ChatScrollMath.followedOffset(
+            documentHeight: documentHeight, viewportHeight: viewport, maxOffset: maxOffset) == maxOffset)
+        // Хвост под сообщением (индикатор 24 pt) не должен тащить ниже низа.
+        #expect(ChatScrollMath.followedOffset(
+            documentHeight: documentHeight, viewportHeight: viewport, maxOffset: maxOffset) <= maxOffset)
     }
 
     // MARK: - shouldReanchorFollowedContent

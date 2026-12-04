@@ -55,18 +55,41 @@ enum ToolCallInspectorLogic {
         !steps.isEmpty && steps.allSatisfy { $0.result != nil || $0.hasStoredResult }
     }
 
+    /// Активный стриминговый тул: сообщение ещё пишется и хотя бы один шаг
+    /// не завершён. Такой спойлер обязан быть раскрыт на полную — иначе
+    /// аргументы «прячутся» ровно в тот момент, когда пользователь хочет
+    /// видеть, что делает модель (owner report 2026-12-03).
+    static func isActive(isMessageStreaming: Bool,
+                         steps: [ToolCallInspectorStep]) -> Bool {
+        isMessageStreaming && !isComplete(steps)
+    }
     static func copyText(for steps: [ToolCallInspectorStep]) -> String {
         steps.enumerated().map { index, step in
             var chunks = [
                 "\(index + 1). \(step.name)",
                 "Arguments:",
-                step.args,
+                ToolCallPresentationLogic.presentableArguments(step.args),
             ]
             if let result = step.result, !result.isEmpty {
                 chunks.append(contentsOf: ["Result:", result])
             }
             return chunks.joined(separator: "\n")
         }.joined(separator: "\n\n")
+    }
+}
+
+/// Правило раскрытия спойлера вызова инструмента (owner directive 2026-12-03):
+/// раскрыт либо потому что пользователь раскрыл его сам (и это запомнено),
+/// либо потому что внутри прямо сейчас идёт работа. Как только работа ушла
+/// дальше, «автоматическое» раскрытие снимается — спойлер снова свёрнут.
+enum ToolSpoilerStateLogic {
+    /// Итоговое состояние раскрытия.
+    ///
+    /// - `userExpanded` — пользователь раскрыл спойлер вручную (запомнено).
+    /// - `isActive` — внутри шага идёт работа (сообщение пишется, шаг не
+    ///   завершён).
+    static func isExpanded(userExpanded: Bool, isActive: Bool) -> Bool {
+        userExpanded || isActive
     }
 }
 
@@ -129,11 +152,32 @@ enum ToolCallPresentationLogic {
         }
     }
 
+    /// Аргументы вызова в нормальном виде: декодированные `\U`-эскейпы и,
+    /// если возможно, pretty JSON (включая легаси-OpenStep `todos=(…)`).
+    ///
+    /// Вход: сырая строка аргументов. Выход: текст для показа/копирования.
+    /// Зависимости: `ToolArgumentNormalizer`, `UnicodeEscapeDecoder`.
+    static func presentableArguments(_ arguments: String) -> String {
+        let presentable = ToolArgumentNormalizer.normalizedJSON(arguments)
+            ?? UnicodeEscapeDecoder.decode(arguments)
+        // Модель иногда печатает сам вызов текстом — вместе со служебными
+        // токенами. Такой текст утекал в спойлер тула и выглядел как мусор с
+        // кликабельной ссылкой (owner report 2026-12-03). Валидный JSON при
+        // этом не трогаем.
+        guard ToolProtocolStripping.containsSpecialTokenProtocol(presentable)
+            || ToolProtocolStripping.containsInlineToolCall(presentable) else {
+            return presentable
+        }
+        var cleaned = ToolProtocolStripping.removeSpecialTokenBlocks(presentable)
+        cleaned = ToolProtocolStripping.removeInlineToolCalls(cleaned)
+        return cleaned
+    }
+
     static func argumentSections(from arguments: String) -> [ToolCallArgumentSection] {
-        guard let data = arguments.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data),
+        let presentable = presentableArguments(arguments)
+        guard let object = ToolArgumentNormalizer.jsonObject(presentable),
               let dictionary = object as? [String: Any] else {
-            return [ToolCallArgumentSection(key: "value", value: arguments)]
+            return [ToolCallArgumentSection(key: "value", value: presentable)]
         }
 
         let keys = dictionary.keys.sorted { lhs, rhs in
@@ -151,8 +195,8 @@ enum ToolCallPresentationLogic {
     /// Вход: JSON-строка аргументов. Выход: массив словарей-элементов.
     /// Зависимости: `JSONSerialization`.
     private static func planItems(from args: String) -> [[String: Any]] {
-        guard let data = args.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) else {
+        let normalized = presentableArguments(args)
+        guard let json = ToolArgumentNormalizer.jsonObject(normalized) else {
             return []
         }
         if let array = json as? [[String: Any]] { return array }
@@ -173,8 +217,8 @@ enum ToolCallPresentationLogic {
     /// Keys are matched case-insensitively; numbers are stringified so a
     /// numeric step id still shows in the header.
     private static func planArgument(_ args: String, keys: [String]) -> String? {
-        guard let data = args.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data),
+        let normalized = presentableArguments(args)
+        guard let json = ToolArgumentNormalizer.jsonObject(normalized),
               let dict = json as? [String: Any] else {
             return nil
         }
@@ -186,7 +230,7 @@ enum ToolCallPresentationLogic {
         for key in keys {
             if let string = lowered[key] as? String,
                !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return string
+                return UnicodeEscapeDecoder.decode(string)
             }
             if let number = lowered[key] as? NSNumber {
                 return number.stringValue
@@ -280,29 +324,24 @@ enum ToolCallPresentationLogic {
 
     private static func displayValue(_ value: Any) -> String {
         if let string = value as? String {
-            guard let nestedData = string.data(using: .utf8),
-                  let nested = try? JSONSerialization.jsonObject(with: nestedData),
-                  JSONSerialization.isValidJSONObject(nested),
-                  let formatted = try? JSONSerialization.data(
-                    withJSONObject: nested,
-                    options: [.prettyPrinted, .sortedKeys]
-                  ) else {
-                return string
+            let decoded = UnicodeEscapeDecoder.decode(string)
+            if let nested = ToolArgumentNormalizer.jsonObject(decoded),
+               let formatted = ToolArgumentNormalizer.prettyJSON(
+                   ToolArgumentNormalizer.decodingStrings(in: nested)
+               ) {
+                return formatted
             }
-            return String(data: formatted, encoding: .utf8) ?? string
+            return decoded
         }
 
-        if JSONSerialization.isValidJSONObject(value),
-           let data = try? JSONSerialization.data(
-               withJSONObject: value,
-               options: [.prettyPrinted, .sortedKeys]
-           ) {
-            return String(data: data, encoding: .utf8) ?? String(describing: value)
+        let decodedValue = ToolArgumentNormalizer.decodingStrings(in: value)
+        if let text = ToolArgumentNormalizer.prettyJSON(decodedValue) {
+            return text
         }
         if value is NSNull {
             return "null"
         }
-        return String(describing: value)
+        return UnicodeEscapeDecoder.decode(String(describing: value))
     }
 
     private static func firstValue(
@@ -324,6 +363,29 @@ enum ToolCallPresentationLogic {
             return 1
         default:
             return 2
+        }
+    }
+}
+
+/// Запомненное раскрытие спойлеров: одно состояние на сообщение, чтобы
+/// пересоздание вью (навигация, ленивая раскладка, перезапуск) не теряло
+/// выбор пользователя.
+enum ToolSpoilerState {
+    /// Хранилище с внедряемым `UserDefaults` (тесты изолированы).
+    final class Store {
+        private let defaults: UserDefaults
+        init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+        static func key(_ messageID: String) -> String {
+            "com.mycoder.toolInspector.expanded.\(messageID)"
+        }
+
+        func isExpanded(_ messageID: String) -> Bool {
+            defaults.bool(forKey: Self.key(messageID))
+        }
+
+        func setExpanded(_ expanded: Bool, _ messageID: String) {
+            defaults.set(expanded, forKey: Self.key(messageID))
         }
     }
 }

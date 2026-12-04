@@ -276,7 +276,7 @@ struct AppActionRouterProjectTests {
             projectPath: project.path, projectName: "Notes", appState: state)
         session.draft.goal = "Offline notes app"
         session.draft.stack = "SwiftUI"
-        #expect(try session.saveDraft())
+        #expect(session.saveDraft())
 
         // Редактирование спеки создаёт первую ревизию (saveSpecificationEdits).
         _ = try await AppActionRouter.shared.perform(

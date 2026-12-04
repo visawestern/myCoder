@@ -24,8 +24,10 @@ final class ACPClient {
             self.session = session
         } else {
             let config = URLSessionConfiguration.default
-            config.timeoutIntervalForRequest = 300
-            config.timeoutIntervalForResource = 300
+            // ACP-ход — это тоже ответ модели: не обрываем его по времени,
+            // ждём сервер (owner directive 2026-12-03).
+            config.timeoutIntervalForRequest = ChatNetworkTimeouts.noTimeout
+            config.timeoutIntervalForResource = ChatNetworkTimeouts.noTimeout
             self.session = URLSession(configuration: config)
         }
         self.decoder = JSONDecoder()

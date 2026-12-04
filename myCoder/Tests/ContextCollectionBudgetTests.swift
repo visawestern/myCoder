@@ -79,11 +79,17 @@ struct ContextCollectionBudgetTests {
     /// The preview endpoint waits for the whole pipeline plus the response.
     /// Its own HTTP deadline must cover the shared collection budget (plus the
     /// room to answer) and must not silently become a second, larger ceiling.
+    ///
+    /// The preview endpoint waits for the whole pipeline plus the response.
+    /// Its own HTTP deadline must cover the shared collection budget (plus the
+    /// room to answer) and must not silently become a second, larger ceiling.
+    /// The point planner itself has no timeout (user directive 2026-12-03),
+    /// so this deadline is not a proxy for a planner budget.
     @Test("Дедлайн предпросмотра покрывает общий бюджет сбора")
     func previewDeadlineCoversSharedBudget() throws {
         #expect(MyCoderAPIServer.contextPreviewDeadline >= ContextCollectionBudget.total,
                 "дедлайн предпросмотра меньше общего бюджета сбора")
         #expect(MyCoderAPIServer.contextPreviewDeadline <= ContextCollectionBudget.total + 60,
-                "дедлайн предпросмотра \(MyCoderAPIServer.contextPreviewDeadline) с — сбор контекста должен укладываться в 300 с")
+                "дедлайн предпросмотра \(MyCoderAPIServer.contextPreviewDeadline) с")
     }
 }

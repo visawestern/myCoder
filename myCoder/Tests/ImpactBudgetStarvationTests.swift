@@ -8,6 +8,10 @@ import Foundation
 /// thread, so the "hanging" work wins the race (`"late"` after 5.0 s instead
 /// of nil after 0.3 s) — the exact stall ImpactBudget exists to prevent.
 /// This pins the failure deterministically without a whole-suite load.
+nonisolated private func blockSleep(forTimeInterval seconds: TimeInterval) {
+    Thread.sleep(forTimeInterval: seconds)
+}
+
 @MainActor
 @Suite("Дедлайн бюджета не зависит от cooperative pool")
 struct ImpactBudgetStarvationTests {
@@ -19,7 +23,7 @@ struct ImpactBudgetStarvationTests {
         // deadline is unambiguously the winner that must be observed.
         for _ in 0..<16 {
             Task.detached(priority: .utility) {
-                Thread.sleep(forTimeInterval: 0.8)
+                blockSleep(forTimeInterval: 0.8)
             }
         }
         // Let the blockers actually take their threads.

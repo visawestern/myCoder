@@ -29,6 +29,22 @@ enum MyCoderPaths {
         projectDataDir(projectPath: projectPath).appendingPathComponent("todos.json")
     }
 
+    /// Checklist of a chat that has NO project folder.
+    ///
+    /// A project-less chat works in the home directory, so keying its checklist
+    /// by the project path put every "Chats" conversation into the same
+    /// `~/.mycoder/todos.json`: a brand-new empty chat then inherited another
+    /// chat's checklist (owner report 2026-12-03 — `todo_read` in an empty chat
+    /// returned «Рыбы/Трава/Камни/Вода»). The checklist of a project-less chat
+    /// is therefore keyed by the session id.
+    static func sessionTodosURL(sessionId: String,
+                                homeDirectory: URL) -> URL {
+        appDir(homeDirectory: homeDirectory)
+            .appendingPathComponent("sessions", isDirectory: true)
+            .appendingPathComponent(sessionId, isDirectory: true)
+            .appendingPathComponent("todos.json")
+    }
+
     static func backupsDir(projectPath: String) -> URL {
         projectDataDir(projectPath: projectPath).appendingPathComponent("backups", isDirectory: true)
     }

@@ -124,7 +124,7 @@ struct WebToolCallRegistryTests {
 
     // MARK: - Model repair (stage 2 — only for ambiguous/malformed blocks)
 
-    @Test func repairRecoversAmbiguousBlockViaModel() async {
+    @Test func repairRecoversAmbiguousBlockViaModel() async throws {
         // No deterministic parser understands this block: JSON with a non
         // canonical key shape. The repair path must produce a valid call.
         let bad = "```tool\n{\"input\":\"list_dir\",\"params\":{\"path\":\".\"}}\n```"
@@ -135,10 +135,10 @@ struct WebToolCallRegistryTests {
             ```
             """
         }
-        let calls = try? #require(repaired)
-        #expect(calls?.count == 1)
-        #expect(calls?.first?.name == "list_dir")
-        #expect(calls?.first?.arguments["path"] == ".")
+        let calls = try #require(repaired)
+        #expect(calls.count == 1)
+        #expect(calls.first?.name == "list_dir")
+        #expect(calls.first?.arguments["path"] == ".")
     }
 
     @Test func repairSkipsWhenDeterministicParsingSucceeded() async {

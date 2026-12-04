@@ -19,32 +19,55 @@ struct AppAccessibilityBridgeTests {
 
     @Test("activate: headless не падает (NSApp-guard)")
     func activateHeadlessSafe() {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
         // До фикса 2026-11-19 роняло процесс: NSApp == nil.
+        // Тест проходит, если вызов не уронил раннер.
         AppAccessibilityBridge.activate()
-        #expect(true)
     }
 
     @Test("tree: без AX-разрешения — честный trusted:false с подсказкой")
     func treeWithoutPermission() {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
+        let oldTrusted = AppAccessibilityBridge.isTrusted
+        defer { AppAccessibilityBridge.isTrusted = oldTrusted }
+        // Детерминированно: не зависим от того, выдан ли раннеру AX-доступ.
+        AppAccessibilityBridge.isTrusted = { false }
+
         let tree = AppAccessibilityBridge.tree(maxDepth: 5, limit: 50)
-        #expect(tree["trusted"] is Bool)
+        #expect(tree["trusted"] as? Bool == false)
         #expect(tree["nodes"] is [Any])
-        let trusted = tree["trusted"] as? Bool
-        if trusted == false {
-            // Разрешения нет (норма для SwiftPM-процесса): ошибка называет
-            // точную панель System Settings.
-            #expect((tree["error"] as? String ?? "").contains("Accessibility permission is not granted"))
-            #expect((tree["hint"] as? String ?? "").contains("System Settings"))
-            #expect((tree["nodes"] as? [Any])?.isEmpty == true)
-        } else {
-            // Разрешение выдано раннеру — в headless нет key window.
-            #expect(tree["error"] as? String == "No key window")
-            #expect((tree["nodes"] as? [Any])?.isEmpty == true)
+        // Разрешения нет (норма для SwiftPM-процесса): ошибка называет
+        // точную панель System Settings.
+        #expect((tree["error"] as? String ?? "").contains("Accessibility permission is not granted"))
+        #expect((tree["hint"] as? String ?? "").contains("System Settings"))
+        #expect((tree["nodes"] as? [Any])?.isEmpty == true)
+    }
+
+    @Test("tree: доверенный раннер без key window — честный No key window")
+    func treeWithoutKeyWindow() {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
+        let oldTrusted = AppAccessibilityBridge.isTrusted
+        let oldWindow = AppAccessibilityBridge.keyWindowProvider
+        defer {
+            AppAccessibilityBridge.isTrusted = oldTrusted
+            AppAccessibilityBridge.keyWindowProvider = oldWindow
         }
+        AppAccessibilityBridge.isTrusted = { true }
+        AppAccessibilityBridge.keyWindowProvider = { nil }
+
+        let tree = AppAccessibilityBridge.tree(maxDepth: 5, limit: 50)
+        #expect(tree["trusted"] as? Bool == true)
+        #expect(tree["error"] as? String == "No key window")
+        #expect((tree["nodes"] as? [Any])?.isEmpty == true)
     }
 
     @Test("tree: пессимистичные depth/limit не ломают сбор")
     func treeEdgeDepths() {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
         for (depth, limit) in [(0, 1), (1, 0), (12, 2000)] {
             let tree = AppAccessibilityBridge.tree(maxDepth: depth, limit: limit)
             #expect(tree["trusted"] is Bool)
@@ -54,39 +77,55 @@ struct AppAccessibilityBridgeTests {
 
     @Test("click: без разрешения — AppActionError с текстом про Accessibility")
     func clickWithoutPermission() {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
+        let oldTrusted = AppAccessibilityBridge.isTrusted
+        defer { AppAccessibilityBridge.isTrusted = oldTrusted }
+        AppAccessibilityBridge.isTrusted = { false }
+
         do {
             _ = try AppAccessibilityBridge.click(params: ["title": "Send"])
-            // Если раннер ВДРУГ доверенный — только тогда доходим до окна.
-            #expect(true, "AX trusted: click дошёл до стадии окна — тоже допустимый путь")
+            Issue.record("Ожидали отказ без AX-разрешения")
         } catch let error as AppActionError {
-            #expect(error.errorDescription?.contains("Accessibility permission is not granted") == true
-                    || error.errorDescription?.contains("No key window") == true)
+            #expect(error.errorDescription?.contains("Accessibility permission is not granted") == true)
         } catch {
-            #expect(true, "error type: \(error)")
+            Issue.record("Ожидали AppActionError, получили \(error)")
         }
     }
 
     @Test("setValue: без разрешения — та же честная ошибка (проверка до value)")
     func setValueWithoutPermission() {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
+        let oldTrusted = AppAccessibilityBridge.isTrusted
+        defer { AppAccessibilityBridge.isTrusted = oldTrusted }
+        AppAccessibilityBridge.isTrusted = { false }
+
         do {
             _ = try AppAccessibilityBridge.setValue(params: ["title": "Composer", "value": "hi"])
-            #expect(true, "AX trusted: setValue дошёл до стадии окна — тоже допустимый путь")
+            Issue.record("Ожидали отказ без AX-разрешения")
         } catch let error as AppActionError {
-            #expect(error.errorDescription?.contains("Accessibility permission is not granted") == true
-                    || error.errorDescription?.contains("No key window") == true)
+            #expect(error.errorDescription?.contains("Accessibility permission is not granted") == true)
         } catch {
-            #expect(true, "error type: \(error)")
+            Issue.record("Ожидали AppActionError, получили \(error)")
         }
     }
 
     @Test("click: пустые параметры — запрос всё равно guarded ( нет падения )")
     func clickEmptyParams() {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
+        let oldTrusted = AppAccessibilityBridge.isTrusted
+        defer { AppAccessibilityBridge.isTrusted = oldTrusted }
+        AppAccessibilityBridge.isTrusted = { false }
+
         do {
             _ = try AppAccessibilityBridge.click(params: [:])
-            #expect(true, "AX trusted: пустой click дошёл до стадии окна — тоже допустимый путь")
+            Issue.record("Ожидали отказ без AX-разрешения")
+        } catch let error as AppActionError {
+            #expect(error.errorDescription?.contains("Accessibility permission is not granted") == true)
         } catch {
-            // Любая ошибка на этом пути — честная (permission или notFound).
-            #expect(true)
+            Issue.record("Ожидали AppActionError, получили \(error)")
         }
     }
 
@@ -114,6 +153,26 @@ struct AppAccessibilityBridgeTests {
         }
     }
 
+    @Test("setValue: параметр проверяется до системного trust-guard")
+    func setValueValidationPrecedesTrustGuard() {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
+        let oldTrusted = AppAccessibilityBridge.isTrusted
+        AppAccessibilityBridge.isTrusted = { false }
+        defer { AppAccessibilityBridge.isTrusted = oldTrusted }
+
+        for params in [["title": "Composer"], ["value": 42]] as [[String: Any]] {
+            do {
+                _ = try AppAccessibilityBridge.setValue(params: params)
+                Issue.record("Ожидали missingParameter: value")
+            } catch let error as AppActionError {
+                #expect(error.errorDescription == "Missing parameter: value")
+            } catch {
+                Issue.record("Ожидали AppActionError.missingParameter, получили \(error)")
+            }
+        }
+    }
+
     @Test("AX-хелперы: на элементе приложения раннера атрибуты не читаются — честные nil/[]")
     func helpersOnRunnerAppElement() {
         // Детерминированно в SwiftPM-процессе: копирование атрибутов у
@@ -128,6 +187,8 @@ struct AppAccessibilityBridgeTests {
 
     @Test("tree: depth/limit в нулях — ответ остаётся словарём с nodes")
     func treeZeroBudget() {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
         let tree = AppAccessibilityBridge.tree(maxDepth: 0, limit: 0)
         #expect(tree["nodes"] is [Any])
         #expect(tree["trusted"] is Bool)

@@ -343,7 +343,7 @@ enum QuotaPreflight {
             contextBytes: contextBytes,
             maxOutputTokens: parameters.maxTokens
         )
-        var effectiveKey = primaryKey
+        let effectiveKey = primaryKey
         var waited = 0
         while true {
             let step = await attempt(

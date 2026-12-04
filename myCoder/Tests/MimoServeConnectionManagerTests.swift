@@ -16,7 +16,7 @@ import Testing
 @Suite("MimoServeConnectionManager — связь с сервером", .serialized)
 struct MimoServeConnectionManagerTests {
 
-    private final class FakeServe {
+    private final class FakeServe: @unchecked Sendable {
         private var listener: NWListener?
         private let semaphore = DispatchSemaphore(value: 0)
         private var actualPort = 0

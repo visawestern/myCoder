@@ -39,14 +39,14 @@ struct DatabaseBridgeNavigatorTests {
 
     @Test("loadNavigatorIndex: нумерация user-сообщений всей сессии")
     func navigatorIndex() {
-        let (sessionID, ids) = seedSession(count: 6)
+        let (sessionID, _) = seedSession(count: 6)
         let entries = DatabaseBridge.shared.loadNavigatorIndex(sessionId: sessionID)
         // 6 сообщений, user-роль у каждого второго (0,2,4).
         #expect(entries.count == 3)
         // Ordinal — номер user-сообщения по порядку.
         #expect(entries.map(\.ordinal) == [1, 2, 3])
         // Preview — начало текста (лёгкий индекс).
-        #expect((entries.first?.preview ?? "").contains("сообщение 0"))
+        #expect(entries.first?.preview.contains("сообщение 0") == true)
         // Неизвестная сессия — пусто.
         #expect(DatabaseBridge.shared.loadNavigatorIndex(sessionId: "unknown").isEmpty)
     }

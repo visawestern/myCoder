@@ -15,6 +15,7 @@ enum InteractiveQuestionRouter {
     static func routeIfQuestion(
         call: WebToolCall,
         sessionID: String = "",
+        center: WebQuestionCenter = .shared,
         present: @escaping (PendingQuestionRequest?) -> Void
     ) async -> String? {
         guard PlanQuestionLogic.isQuestionTool(call.name) else { return nil }
@@ -29,9 +30,12 @@ enum InteractiveQuestionRouter {
             sessionID: sessionID,
             questions: questions
         )
-        WebQuestionCenter.shared.register(pending)
+        center.register(pending)
         await MainActor.run { present(pending) }
-        let answers = await WebQuestionCenter.shared.awaitAnswer(timeoutSeconds: 3600) ?? []
+        let answers = await center.awaitAnswer(
+            requestID: pending.requestID,
+            timeoutSeconds: 3600
+        ) ?? []
         await MainActor.run { present(nil) }
         return formatResult(answers)
     }

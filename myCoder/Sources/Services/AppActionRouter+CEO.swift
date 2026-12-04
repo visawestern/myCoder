@@ -1,6 +1,7 @@
 import Foundation
 
 /// DI-шов для REST-действий CEO: прод — общий контроллер, тесты — свой.
+@MainActor
 enum CEORouterRuntime {
     static var controller: CEOModeController = .shared
 }

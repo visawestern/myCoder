@@ -190,13 +190,13 @@ struct MimoServeErrorTests {
 
     // MARK: Timeout / retry constants
 
-    @Test("MimoServeClient default timeout is 300 seconds")
+    @Test("MimoServeClient ждёт ход модели без собственного cutoff")
     func clientDefaultTimeout() {
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 300
-        config.timeoutIntervalForResource = 300
-        #expect(config.timeoutIntervalForRequest == 300)
-        #expect(config.timeoutIntervalForResource == 300)
+        // Раньше тест конструировал URLSessionConfiguration сам и проверял
+        // Apple-дефолт, ничего не говоря о клиенте. Теперь читаем реальную
+        // долгоживущую сессию клиента (owner directive 2026-12-03).
+        let client = MimoServeClient(host: "127.0.0.1", port: 8080)
+        #expect(client.modelTurnTimeout == ChatNetworkTimeouts.noTimeout)
     }
 
     @Test("testProvider uses 10 second timeout")

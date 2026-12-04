@@ -7,7 +7,12 @@ extension NetworkInterceptor {
         message: String
     ) -> URLRequest {
         guard let url = URL(string: endpoint.url) else {
-            return URLRequest(url: URL(string: "about:blank")!)
+            var fallback = URLRequest(url: URL(string: "about:blank")!)
+            // Даже fallback-запрос не должен нести дефолтный 60-секундный
+            // таймаут: политика ожидания одна для всех путей (owner directive
+            // 2026-12-03).
+            fallback.timeoutInterval = ChatNetworkTimeouts.noTimeout
+            return fallback
         }
 
         var request = URLRequest(url: url)
@@ -79,8 +84,9 @@ extension NetworkInterceptor {
         
         request.httpBody = body.data(using: .utf8)
 
-        // Set timeout
-        request.timeoutInterval = 60
+        // Web-модель тоже может отвечать минутами: не обрываем запрос
+        // собственным таймаутом (owner directive 2026-12-03).
+        request.timeoutInterval = ChatNetworkTimeouts.noTimeout
 
         return request
     }

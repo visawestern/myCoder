@@ -152,3 +152,50 @@ final class CodeBlockSpoilerLayoutTests: XCTestCase {
         )
     }
 }
+
+import Testing
+import Foundation
+@testable import myCoder
+
+@Suite("Код-блоки: перенос служебных тул-блоков")
+struct CodeBlockWrappingTests {
+    // MARK: - Перенос служебных тул-блоков (owner directive 2026-12-03)
+
+        @Test("Тул-блок переносится по словам, горизонтального скролла нет")
+        func toolBlocksWrap() {
+            // Вызов инструмента приходит одной длинной строкой JSON — с gutter и
+            // horizontal ScrollView он уезжал за границу панели.
+            #expect(CodeBlockWrapping.shouldWrap(
+                language: "tool", code: #"{"name": "write_file"}"#,
+                wrapLongLines: false, showLineNumbers: true))
+            #expect(CodeBlockWrapping.shouldWrap(
+                language: "tool_result", code: "ok",
+                wrapLongLines: false, showLineNumbers: false))
+        }
+
+        @Test("Обычный код подчиняется настройкам, а не правилу тулов")
+        func regularCodeKeepsSettings() {
+            let code = "let a = 1"
+            // Перенос включён настройкой.
+            #expect(CodeBlockWrapping.shouldWrap(
+                language: "swift", code: code, wrapLongLines: true, showLineNumbers: false))
+            // Выключен настройкой.
+            #expect(!CodeBlockWrapping.shouldWrap(
+                language: "swift", code: code, wrapLongLines: false, showLineNumbers: false))
+        }
+
+        @Test("Блок со своим gutter идёт по прежнему пути — перенос не ломает номера")
+        func gutterBlockKeepsItsPath() {
+            // Непронумерованный код при включённых номерах получает gutter:
+            // перенос сдвинул бы номера, поэтому такой блок остаётся с прокруткой.
+            #expect(!CodeBlockWrapping.shouldWrap(
+                language: "swift", code: "let a = 1\nlet b = 2",
+                wrapLongLines: true, showLineNumbers: true))
+            // Уже встроенная нумерация (42 | код) — gutter не рисуется, и блок
+            // снова подчиняется настройке переноса.
+            #expect(CodeBlockWrapping.shouldWrap(
+                language: "swift", code: "1 | let a = 1\n2 | let b = 2",
+                wrapLongLines: true, showLineNumbers: true))
+        }
+    }
+

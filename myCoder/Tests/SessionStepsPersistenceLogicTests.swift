@@ -46,7 +46,7 @@ struct SessionStepsPersistenceLogicTests {
             title: "steps test",
             directory: ChatSession.standaloneProjectKey
         )
-        defer { try? db.deleteSession(id: sessionID) }
+        defer { _ = try? db.deleteSession(id: sessionID) }
 
         let steps = [
             TaskStep(title: "шаг A", status: .completed),
@@ -73,7 +73,7 @@ struct SessionStepsPersistenceLogicTests {
             title: "steps overwrite test",
             directory: ChatSession.standaloneProjectKey
         )
-        defer { try? db.deleteSession(id: sessionID) }
+        defer { _ = try? db.deleteSession(id: sessionID) }
 
         try db.setSessionSteps(
             sessionId: sessionID,

@@ -39,6 +39,25 @@ struct ModelSwitchCompactionLogicTests {
         #expect(!decision.required)
     }
 
+    @Test("Точечный контекст не требует сжатия при смене модели")
+    func pointContextNeverRequiresCompaction() {
+        #expect(!ModelSwitchCompactionLogic.requiresCompaction(
+            previousModel: "old",
+            usedTokens: 500_000,
+            limitTokens: 100_000,
+            isPointContextEnabled: true
+        ))
+        #expect(ModelSwitchCompactionLogic.notice(
+            previousModel: "old",
+            newModel: "new",
+            usedTokens: 500_000,
+            limitTokens: 100_000,
+            candidates: [],
+            sessionID: "s",
+            isPointContextEnabled: true
+        ) == nil)
+    }
+
     @Test("Модели с окном поменьше текущего контекста не подходят")
     func onlyModelsThatFitAreOffered() {
         let candidates = [

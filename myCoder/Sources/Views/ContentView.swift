@@ -25,6 +25,12 @@ struct ContentView: View {
             }
 
             VStack(spacing: 0) {
+                // Полоса вкладок чатов: в контенте окна, а не в тулбаре
+                // (owner report 2026-12-03: в unifiedCompact-тулбаре элемент
+                // в два ряда прятался системой, и вкладки исчезали при 15
+                // штуках). Здесь ряды ничем не ограничены.
+                NativeTitlebarTabsContent()
+
                 TopBarView()
 
                 // Визард виден, только пока выбран его чат (или экран, над
@@ -65,9 +71,6 @@ struct ContentView: View {
             }
         }
         .background(Color.mimo.background)
-        // Вкладки проектов — во всю строку заголовка окна сразу за «светофором»
-        // (toolbar `unifiedCompact` без системной надписи, см. MyCoderApp).
-        .modifier(TitlebarTabsToolbar())
         .environment(\.interfaceFontScale, appState.settings.zoom.fontScale)
         // Code blocks in chat/reasoning/spec follow Settings → Code Preview.
         .environment(\.codeDisplaySettings, CodeDisplaySettings(settings: appState.settings))

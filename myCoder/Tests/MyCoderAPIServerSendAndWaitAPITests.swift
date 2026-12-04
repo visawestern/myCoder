@@ -29,17 +29,20 @@ extension MyCoderAPIServerBrowserAPITests {
     }
 
     /// Чистая сессия в изолированной тестовой БД + seed сообщений.
-    /// Возвращает id сессии (он же chatId в теле запроса).
+    /// Возвращает состояние и id сессии (он же chatId в теле запроса).
+    /// Состояние обязано быть тем же, что попадёт в `__myCoderAppState`:
+    /// у каждого AppState своя изолированная БД.
     @discardableResult
-    private func seedSession(messages: [(id: String, role: MessageRole, content: String, finished: Bool)]) throws -> String {
+    private func seedSession(messages: [(id: String, role: MessageRole, content: String, finished: Bool)]) throws -> (state: AppState, chatId: String) {
         let state = BrowserAPIHarness.makeAppState()
         let session = state.createStandaloneSession(title: "send-and-wait \(UUID().uuidString)")
         for m in messages {
             var msg = Message(id: m.id, role: m.role, content: m.content)
             msg.isFinished = m.finished
-            DatabaseBridge.shared.saveMessage(msg, sessionId: session.id)
+            // БД состояния изолирована (см. BrowserAPIHarness.makeAppState).
+            state.databaseBridge.saveMessage(msg, sessionId: session.id)
         }
-        return session.id
+        return (state, session.id)
     }
 
     // MARK: - guards
@@ -62,19 +65,19 @@ extension MyCoderAPIServerBrowserAPITests {
 
     @Test("sendAndWait: готовый реальный ответ — status answered + tail")
     func sendAndWaitAnswered() async throws {
-        let chatId = try seedSession(messages: [
+        let seeded = try seedSession(messages: [
             ("sw-u1", .user, "привет", true),
             ("sw-a1", .assistant, "Понял задачу, начинаю.", true),
             ("sw-a2", .assistant, "Готово: файл переписан.", true)
         ])
-        let state = BrowserAPIHarness.makeAppState()
+        let state = seeded.state
         __myCoderAppState = state
         let payload = json(await sendWaitServer.handleSendAndWait(
-            body: sendWaitBody(["message": "перейди на App.swift", "chatId": chatId, "timeoutSec": 10]))
+            body: sendWaitBody(["message": "перейди на App.swift", "chatId": seeded.chatId, "timeoutSec": 10]))
         )
         #expect(payload["error"] == nil)
         #expect(payload["status"] as? String == "answered")
-        #expect(payload["chatId"] as? String == chatId)
+        #expect(payload["chatId"] as? String == seeded.chatId)
         // tail — последние 4 сообщения, контент урезан 2000 символов.
         let tail = payload["messages"] as? [[String: Any]]
         #expect(tail?.count == 3)
@@ -86,14 +89,14 @@ extension MyCoderAPIServerBrowserAPITests {
 
     @Test("sendAndWait: непустой НЕ готовый ответ — ждём таймаута (isFinished=false)")
     func sendAndWaitUnfinishedIsNotAnswer() async throws {
-        let chatId = try seedSession(messages: [
+        let seeded = try seedSession(messages: [
             ("sw-u2", .user, "сделай", true),
             ("sw-part", .assistant, "еще думаю…", false)
         ])
-        let state = BrowserAPIHarness.makeAppState()
+        let state = seeded.state
         __myCoderAppState = state
         let payload = json(await sendWaitServer.handleSendAndWait(
-            body: sendWaitBody(["message": "делай", "chatId": chatId, "timeoutSec": 1]))
+            body: sendWaitBody(["message": "делай", "chatId": seeded.chatId, "timeoutSec": 1]))
         )
         #expect(payload["status"] as? String == "timeout")
         #expect((payload["note"] as? String ?? "").contains("no finished assistant message"))
@@ -101,14 +104,14 @@ extension MyCoderAPIServerBrowserAPITests {
 
     @Test("sendAndWait: статус-маркер вместо ответа — isRealAnswer=false → таймаут")
     func sendAndWaitStatusMarkerIsNotAnswer() async throws {
-        let chatId = try seedSession(messages: [
+        let seeded = try seedSession(messages: [
             ("sw-u3", .user, "иди", true),
             ("sw-think", .assistant, "Thinking… (analyzing the codebase)", true) // маркер статуса, не ответ
         ])
-        let state = BrowserAPIHarness.makeAppState()
+        let state = seeded.state
         __myCoderAppState = state
         let payload = json(await sendWaitServer.handleSendAndWait(
-            body: sendWaitBody(["message": "иди", "chatId": chatId, "timeoutSec": 1]))
+            body: sendWaitBody(["message": "иди", "chatId": seeded.chatId, "timeoutSec": 1]))
         )
         #expect(payload["status"] as? String == "timeout")
     }
@@ -117,14 +120,14 @@ extension MyCoderAPIServerBrowserAPITests {
 
     @Test("sendAndWait: видимая ошибка вендора — status error + текст")
     func sendAndWaitVendorError() async throws {
-        let chatId = try seedSession(messages: [
+        let seeded = try seedSession(messages: [
             ("sw-u4", .user, "спроси", true),
             ("sw-err", .assistant, "OpenCode Zen error: rate limited", true)
         ])
-        let state = BrowserAPIHarness.makeAppState()
+        let state = seeded.state
         __myCoderAppState = state
         let payload = json(await sendWaitServer.handleSendAndWait(
-            body: sendWaitBody(["message": "спроси", "chatId": chatId, "timeoutSec": 10]))
+            body: sendWaitBody(["message": "спроси", "chatId": seeded.chatId, "timeoutSec": 10]))
         )
         #expect(payload["status"] as? String == "error")
         #expect((payload["error"] as? String ?? "") == "OpenCode Zen error: rate limited")
@@ -139,14 +142,14 @@ extension MyCoderAPIServerBrowserAPITests {
             ("Web chat was not sent", "Web chat was not sent: no tab"),
             ("Web provider error:", "Web provider error: 502")
         ] {
-            let chatId = try seedSession(messages: [
+            let seeded = try seedSession(messages: [
                 ("sw-u-\(prefix.hashValue)", .user, "спроси", true),
                 ("sw-e-\(prefix.hashValue)", .assistant, content, true)
             ])
-            let state = BrowserAPIHarness.makeAppState()
+            let state = seeded.state
             __myCoderAppState = state
             let payload = json(await sendWaitServer.handleSendAndWait(
-                body: sendWaitBody(["message": "спроси", "chatId": chatId, "timeoutSec": 10]))
+                body: sendWaitBody(["message": "спроси", "chatId": seeded.chatId, "timeoutSec": 10]))
             )
             #expect(payload["status"] as? String == "error")
             #expect((payload["error"] as? String ?? "").hasPrefix(prefix))

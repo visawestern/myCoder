@@ -35,6 +35,14 @@ enum ToolProtocolStripping {
         out = removeBlocks(out, open: "<ernie:tool_call\\b[^>]*>", close: "</ernie:tool_call\\s*>")
         out = removeBlocks(out, open: "<invoke\\b[^>]*>", close: "</invoke\\s*>")
 
+        // Спец-токены протокола вызова (owner report 2026-12-03):
+        // inkling-класс моделей печатает вызов прямо в текст ответа —
+        // `<|messagemodel|>browserfetch<|contentinvoketooljson|>{json}<|end_message|>`.
+        // Такой блок дублирует tool-call спойлер и выглядит как мусор в чате.
+        out = removeSpecialTokenBlocks(out)
+        out = removeUnclosedToolFence(out)
+        out = removeInlineToolCalls(out)
+
         // ```tool fences — тем же правилом, что и раньше.
         out = WebToolProtocolEmulator.strippingToolFences(from: out)
 
@@ -62,7 +70,132 @@ enum ToolProtocolStripping {
         return regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
     }
 
-    // MARK: - Status lines
+    // MARK: - Inline tool calls without tokens
+
+    /// Голый вызов инструмента в тексте: `listdir{"name": "listdir", ...}`.
+    ///
+    /// Некоторые модели печатают вызов без спец-токенов и без fence —
+    /// просто `имя{json}`, иногда несколько подряд (owner report
+    /// 2026-12-03). Такой текст дублирует tool-call спойлер и выглядит как
+    /// мусор в ответе. Узнаём по паре «идентификатор + JSON с ключом
+    /// "name"»: в проде такого не бывает, а скобки в обычном коде всегда
+    /// отделены пробелом или именем функции с телом.
+    private static let inlineToolCallPattern = #"(?<![A-Za-z0-9_"])([a-z][a-z0-9_]*)\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*"name"\s*:\s*"[^"]*"(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}"#
+
+    /// Незакрытый ```` ```tool ```` fence: стрим оборвался посередине, и
+    /// fence остался без закрывающей тройки. Такой блок `MarkdownCodeSegmentLogic`
+    /// рисует как код («Tool» + сырой JSON) —owner report 2026-12-03.
+    ///
+    /// Закрытый fence сюда не попадает: ``` после содержимого означает,
+    /// что дальше идёт обычный prose, и съедать его нельзя (регрессия
+    /// 2026-12-03: ответ «```tool…```\nОтвет.» терял абзац «Ответ.»).
+    private static let unclosedToolFencePattern = #"```tool\s*\n(?:(?!```)[\s\S])*$"#
+
+    /// Есть ли незакрытый ```tool fence.
+    static func containsUnclosedToolFence(_ text: String) -> Bool {
+        firstMatch(of: unclosedToolFencePattern, in: text) != nil
+    }
+
+    /// Убрать незакрытый ```tool fence (до конца текста).
+    static func removeUnclosedToolFence(_ text: String) -> String {
+        guard containsUnclosedToolFence(text) else { return text }
+        guard let regex = try? NSRegularExpression(pattern: unclosedToolFencePattern, options: []) else {
+            return text
+        }
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        return collapseBlankLines(
+            regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+        )
+    }
+
+    /// Есть ли в тексте голый вызов инструмента.
+    static func containsInlineToolCall(_ text: String) -> Bool {
+        guard text.contains("{"), text.contains("\"") else { return false }
+        return firstMatch(of: inlineToolCallPattern, in: text) != nil
+    }
+
+    /// Убрать голые вызовы, сохранив prose вокруг них.
+    static func removeInlineToolCalls(_ text: String) -> String {
+        guard containsInlineToolCall(text) else { return text }
+        guard let regex = try? NSRegularExpression(pattern: inlineToolCallPattern, options: []) else {
+            return text
+        }
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        let stripped = regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+        return collapseBlankLines(stripped)
+    }
+
+    // MARK: - Special-token protocol blocks
+
+    /// Спец-токены протокола вызова. Число труб у модели плавающее
+    /// (`<|messagemodel|>`, `<|messagemodel||>`, `<|message_model|>`), поэтому
+    /// матчим по имени и допускаем любые `|` перед закрывающей скобкой.
+    private static let tokenNames = [
+        "messagemodel", "message_model",
+        "contentinvoketooljson", "content_invoke_tool_json",
+        "invoketooljson", "invoke_tool_json",
+        "end_message", "endmessage", "tooljson", "tool_json",
+    ]
+    private static var tokenPattern: String {
+        "<\\|(?:" + tokenNames.joined(separator: "|") + ")\\|+>"
+    }
+
+    private static func firstMatch(of pattern: String, in text: String) -> NSTextCheckingResult? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        return regex.firstMatch(in: text, options: [], range: range)
+    }
+
+    /// Есть ли в тексте спец-токены протокола вызова.
+    static func containsSpecialTokenProtocol(_ text: String) -> Bool {
+        guard text.contains("<|") else { return false }
+        return firstMatch(of: tokenPattern, in: text) != nil
+    }
+
+    /// Целиком убирает блок `<|messagemodel…|> … <|…|>` (включая JSON внутри),
+    /// затем подтирает оставшиеся одиночные спец-токены. Незакрытый
+    /// `<|messagemodel…|>` — оборванный стримом вызов: после него прозы нет.
+    /// Проза вокруг токенов не трогается.
+    static func removeSpecialTokenBlocks(_ text: String) -> String {
+        guard text.contains("<|") else { return text }
+        var out = text
+        let openToken = "<\\|messagemodel\\|+>"
+        // Блок без токена-терминатора: вызов обрезан стримом, и после
+        // `messagemodel` прозы нет — всё остальное полезная нагрузка вызова
+        // (имя + JSON). Убираем до конца текста, иначе JSON вызова остаётся
+        // в пузыре (owner report 2026-12-03: `…<|contentinvoketooljson|>
+        // {"url": …}` без `<|end_message|>`).
+        let hasTerminator = firstMatch(
+            of: "<\\|(?:end_message|endmessage)\\|+>", in: text) != nil
+        let blockPattern = hasTerminator
+            // Полный блок: от messagemodel до следующего спец-токена.
+            // Жадный захват: вызов может содержать несколько токенов
+            // (имя + JSON + терминатор), и обрывать нужно на ПОСЛЕДНЕМ,
+            // иначе JSON остаётся в пузыре.
+            ? "\(openToken)[\\s\\S]*(?:\(tokenPattern))"
+            // Незакрытый блок: messagemodel без терминатора до конца текста.
+            : "\(openToken)[\\s\\S]*$"
+        if let regex = try? NSRegularExpression(pattern: blockPattern, options: []) {
+            let range = NSRange(location: 0, length: (out as NSString).length)
+            out = regex.stringByReplacingMatches(in: out, range: range, withTemplate: "")
+        }
+        // Незакрытый блок: messagemodel без пары до конца текста.
+        if let regex = try? NSRegularExpression(
+            pattern: "\(openToken)[\\s\\S]*$",
+            options: []
+        ) {
+            let range = NSRange(location: 0, length: (out as NSString).length)
+            out = regex.stringByReplacingMatches(in: out, range: range, withTemplate: "")
+        }
+        // Одинокие токены: проза остаётся, токены уходят.
+        if let regex = try? NSRegularExpression(pattern: tokenPattern, options: []) {
+            let range = NSRange(location: 0, length: (out as NSString).length)
+            out = regex.stringByReplacingMatches(in: out, range: range, withTemplate: "")
+        }
+        return out
+    }
+
+// MARK: - Status lines
 
     /// Служебные строки, которые не являются ответом модели: «⏳ Running
     /// tools...», «Waiting for X to respond…», «Thinking… (model)»,

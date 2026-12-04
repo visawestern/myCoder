@@ -33,7 +33,7 @@ struct SendUserMessageAppendLogicTests {
                 steps.append("show")
                 return "bubble-1"
             },
-            waitForPreviousTurn: { steps.append("wait") },
+            abortPreviousTurn: { steps.append("wait") },
             send: { id in steps.append("send:\(id ?? "nil")") }
         )
         #expect(steps == ["show", "wait", "send:bubble-1"])

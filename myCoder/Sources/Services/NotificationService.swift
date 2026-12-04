@@ -108,7 +108,7 @@ final class NotificationService: ObservableObject {
     private let maxNotifications = 50
     private var pruneTimer: Timer?
     /// Read notifications live for one hour, then drop out of the list.
-    static let readLifetime: TimeInterval = 3600
+    nonisolated static let readLifetime: TimeInterval = 3600
     
     init() {
         startPruneTimer()

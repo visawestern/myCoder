@@ -1,10 +1,27 @@
 import Foundation
 
+extension Notification.Name {
+    /// Браузерная сессия AntiBrowser реально пошла в работу: миниокно
+    /// браузера (CHROMECAST) должно появиться сразу.
+    static let antiBrowserSessionDidStart = Notification.Name("MyCoderAntiBrowserSessionDidStart")
+}
+
 extension ProjectWebToolExecutor {
     // MARK: - Todo persistence (plan Раздел 12 — real tool ops, not stubs)
 
+    /// Where the session checklist lives.
+    ///
+    /// A project chat shares one checklist inside its project folder (existing
+    /// contract). A project-less chat has no folder: it works in HOME, so
+    /// keying by the project path put EVERY "Chats" conversation into the same
+    /// `~/.mycoder/todos.json` and a new empty chat inherited another chat's
+    /// checklist (owner report 2026-12-03). A project-less chat with a known
+    /// session id therefore keeps its checklist under that session id.
     func todoFileURL() -> URL {
-        MyCoderPaths.todosURL(projectPath: projectRoot)
+        if isProjectless, let sessionId, !sessionId.isEmpty {
+            return MyCoderPaths.sessionTodosURL(sessionId: sessionId, homeDirectory: homeDirectory)
+        }
+        return MyCoderPaths.todosURL(projectPath: projectRoot)
     }
 
     /// Read the current checklist AND the active execution plan.
@@ -63,14 +80,24 @@ extension ProjectWebToolExecutor {
             return "error: expected a JSON array or {\"todos\": [...]} object, например:\n"
                 + Self.todoWriteExample
         }
-        // Validate each todo has required fields.
+        // Validate + normalize each todo. Required: non-empty `id` and
+        // `content`. `status` is normalized to pending/in_progress/completed
+        // (model spellings accepted); a missing/unknown status becomes
+        // `pending`. Model-sent status must not silently corrupt the list.
+        var normalized: [[String: Any]] = []
         for item in todos {
             guard let id = item["id"] as? String, !id.isEmpty,
                   let content = item["content"] as? String, !content.isEmpty else {
-                return "error: each todo must have non-empty 'id' and 'content' strings"
+                return "error: each todo must have non-empty 'id' and 'content' strings. "
+                    + "status is optional (pending|in_progress|completed), e.g.\n" + Self.todoWriteExample
             }
+            var entry = item
+            entry["id"] = id
+            entry["content"] = content
+            entry["status"] = Self.normalizedTaskStatus(item["status"] as? String) ?? "pending"
+            normalized.append(entry)
         }
-        return saveTodoItems(todos, operation: "todo_write")
+        return saveTodoItems(normalized, operation: "todo_write")
     }
 
     /// Persist validated todo items (bare array) through undo + history.
@@ -278,6 +305,11 @@ extension ProjectWebToolExecutor {
             guard let bridge else {
                 return "error: browser_fetch requires an active browser session (bridge not available)"
             }
+            // Миниокно браузера появляется сразу, как только сессия реально
+            // работает: картинка идёт через CHROMECAST, а ждать её показа до
+            // конца вызова значит показывать пустоту (owner directive
+            // 2026-12-03).
+            NotificationCenter.default.post(name: .antiBrowserSessionDidStart, object: nil)
             do {
                 try await bridge.navigate(to: plan.url)
                 if let selector = plan.clickSelector {

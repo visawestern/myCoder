@@ -98,11 +98,15 @@ enum ModelSwitchCompactionLogic {
     ///
     /// An empty `previousModel` means there was no model to switch FROM (the
     /// app restored its selection at launch) — that is not a switch, so the
-    /// chat must not be compacted behind the user's back.
+    /// chat must not be compacted behind the user's back. Point context also
+    /// disables this: the next turn recompiles a pack that fits the new
+    /// window, so replacing the visible history with a summary would be a
+    /// pure loss (owner report 2026-12-03).
     static func requiresCompaction(previousModel: String,
                                    usedTokens: Int,
-                                   limitTokens: Int) -> Bool {
-        guard !previousModel.isEmpty else { return false }
+                                   limitTokens: Int,
+                                   isPointContextEnabled: Bool = false) -> Bool {
+        guard !previousModel.isEmpty, !isPointContextEnabled else { return false }
         return decision(usedTokens: usedTokens, limitTokens: limitTokens).required
     }
 
@@ -113,11 +117,13 @@ enum ModelSwitchCompactionLogic {
                        usedTokens: Int,
                        limitTokens: Int,
                        candidates: [Candidate],
-                       sessionID: String?) -> ModelSwitchCompactionNotice? {
+                       sessionID: String?,
+                       isPointContextEnabled: Bool = false) -> ModelSwitchCompactionNotice? {
         guard requiresCompaction(
             previousModel: previousModel,
             usedTokens: usedTokens,
-            limitTokens: limitTokens
+            limitTokens: limitTokens,
+            isPointContextEnabled: isPointContextEnabled
         ) else { return nil }
         return ModelSwitchCompactionNotice(
             previousModel: previousModel,

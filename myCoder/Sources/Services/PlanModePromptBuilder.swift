@@ -17,7 +17,7 @@ enum PlanModePromptBuilder {
     /// plan-режиме модель должна вести план через todo_read/task_list/
     /// task_create/task_update, а не прятать его в диалоге.
     static func systemReminder(planDirectory: String? = nil) -> String {
-        var text = """
+        let text = """
         You are in Plan mode. Discuss the plan with the user directly in the conversation. Do not create or update plan files unless the user explicitly asks you to; when they do, write them only in:
         \(planDirectory ?? ".opencode/plan")
 

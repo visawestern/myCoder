@@ -53,10 +53,14 @@ struct AppActionRouterDispatchEdgeTests {
     @Test("toolApproval.resolve: уведомление и ответ")
     func toolApprovalResolve() async throws {
         let state = makeState()
-        var received: [AnyHashable: Any]?
+        let receivedApprovalID = SendableBox<String?>(nil)
+        let receivedApproved = SendableBox<Bool?>(nil)
         let observer = NotificationCenter.default.addObserver(
             forName: .localToolApprovalResolved, object: nil, queue: nil
-        ) { received = $0.userInfo }
+        ) { note in
+            receivedApprovalID.set(note.userInfo?["approvalID"] as? String)
+            receivedApproved.set(note.userInfo?["approved"] as? Bool)
+        }
         defer { NotificationCenter.default.removeObserver(observer) }
 
         let result = try await AppActionRouter.shared.perform(
@@ -67,6 +71,7 @@ struct AppActionRouterDispatchEdgeTests {
         #expect(result["status"] as? String == "resolved")
         #expect(result["approvalID"] as? String == "ap-1")
         #expect(result["approved"] as? Bool == true)
-        #expect(received?["approvalID"] as? String == "ap-1")
+        #expect(receivedApprovalID.value == "ap-1")
+        #expect(receivedApproved.value == true)
     }
 }

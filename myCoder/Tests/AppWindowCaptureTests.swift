@@ -52,7 +52,8 @@ struct AppWindowCaptureTests {
         // В SwiftPM-процессе NSApp появляется после NSApplication.shared,
         // но окон приложения нет — frontWindow отдаёт nil вместо краша.
         let front = AppWindowCapture.frontWindow()
-        #expect(front == nil || front is NSWindow)
+        // Headless → nil; если окно есть (параллельный AppKit-тест), оно видимо.
+        #expect(front == nil || front?.isVisible == true)
     }
 
     @Test("capture: без окна и с крошечным видом — nil")

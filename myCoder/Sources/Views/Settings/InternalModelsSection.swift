@@ -6,6 +6,13 @@ import SwiftUI
 struct InternalModelsSection: View {
     @EnvironmentObject var appState: AppState
     @ObservedObject private var store = InternalModelStore.shared
+    /// Уровни иерархии меню добавления (owner directive 2026-12-03):
+    /// провайдер → семейство → модель. Свёрнуты по умолчанию, сбрасываются при
+    /// каждом открытии — как в селекте композера. `expandedGroups` здесь
+    /// держит и ключи провайдеров, и ключи категорий (`ModelDropdownItemsLogic`).
+    @State private var expandedGroups: Set<String> = []
+    @State private var expandedFamilies: Set<String> = []
+    @State private var isAddPopoverOpen = false
 
     private var customProviders: [CustomProvider] {
         appState.customProviders
@@ -86,23 +93,13 @@ struct InternalModelsSection: View {
     }
 
     private var addMenu: some View {
-        Menu {
-            let groups = groupedUnselected()
-            if groups.isEmpty {
-                Text(L.t(AppLocalizationKey.locAllModelsAssigned))
-            } else {
-                ForEach(groups, id: \.title) { group in
-                    Section(group.title) {
-                        ForEach(group.refs, id: \.id) { ref in
-                            Button {
-                                store.add(ref)
-                            } label: {
-                                Text(ref.modelID)
-                            }
-                        }
-                    }
-                }
+        Button {
+            // Каждое открытие — с чистого листа: все уровни свёрнуты.
+            if !isAddPopoverOpen {
+                expandedGroups.removeAll()
+                expandedFamilies.removeAll()
             }
+            isAddPopoverOpen.toggle()
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "plus")
@@ -111,30 +108,207 @@ struct InternalModelsSection: View {
             .interfaceFont(size: 12, weight: .medium)
             .foregroundColor(Color.mimo.brand)
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
         .buttonStyle(HandCursorButtonStyle())
         .help(L.t(AppLocalizationKey.locAddInternalModel))
+        .popover(isPresented: $isAddPopoverOpen, arrowEdge: .bottom) {
+            addPopover
+        }
     }
 
-    private func groupedUnselected() -> [(title: String, refs: [InternalModelRef])] {
-        let refs = unselectedRefs
-        var order: [String] = []
-        var byTitle: [String: [InternalModelRef]] = [:]
-        for ref in refs {
-            let title = InternalModelResolver.displayName(
-                for: ref,
-                customProviders: customProviders,
-                localProviders: localProviders,
-                serverProviders: serverProviders
-            )
-            if byTitle[title] == nil {
-                order.append(title)
-                byTitle[title] = []
+    /// Иерархическое меню добавления: провайдер → семейство → модель.
+    ///
+    /// ЕДИНЫЙ модуль списка моделей (owner directive 2026-12-03): группировка
+    /// и плоские предметы берутся из тех же `ModelGroupingLogic` /
+    /// `ModelDropdownItemsLogic`, что рисуют селект в карточке чата и колонку
+    /// «Модели» настроек провайдеров. Своей копии этой логики здесь нет и быть
+    /// не должно.
+    private var addPopover: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if unselectedRefs.isEmpty {
+                Text(L.t(AppLocalizationKey.locAllModelsAssigned))
+                    .interfaceFont(size: 11)
+                    .foregroundColor(Color.mimo.textMuted)
+                    .padding(12)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(providerIDs, id: \.self) { providerID in
+                            let models = unselectedRefs
+                                .filter { $0.providerID == providerID }
+                                .map(\.modelID)
+                            let groups = ModelGroupingLogic.groupedModels(models)
+                            let items = ModelDropdownItemsLogic.items(
+                                groups: groups,
+                                providerID: providerID,
+                                expandedGroups: expandedGroups,
+                                expandedFamilies: expandedFamilies
+                            )
+                            // Заголовок провайдера — уровень 1 иерархии. Свёрнут по умолчанию:
+                            // его категории рисуются только когда провайдер
+                            // раскрыт (owner directive 2026-12-03).
+                            providerHeader(providerID: providerID, count: models.count)
+                            ForEach(InternalModelsSection.providerRows(
+                                providerID: providerID,
+                                items: items,
+                                expandedGroups: expandedGroups
+                            )) { item in
+                                switch item {
+                                case .groupHeader(let key, let prefix, let count):
+                                    internalGroupHeader(key: key, prefix: prefix, count: count)
+                                case .familyHeader(let key, let family, let count):
+                                    internalFamilyHeader(key: key, family: family, count: count)
+                                case .model(let modelID):
+                                    internalModelRow(providerID: providerID, modelID: modelID)
+                                }
+                            }
+                        }
+                    }
+                    .padding(8)
+                }
+                .frame(maxHeight: 360)
             }
-            byTitle[title, default: []].append(ref)
         }
-        return order.map { ($0, byTitle[$0, default: []]) }
+        .frame(width: 380)
+        .background(Color.mimo.background)
+    }
+
+    /// Провайдеры, у которых есть неназначенные модели: порядок как в их
+    /// настройках (кастомные → локальные → серверные).
+    private var providerIDs: [String] {
+        var order: [String] = []
+        for ref in unselectedRefs where !order.contains(ref.providerID) {
+            order.append(ref.providerID)
+        }
+        return order
+    }
+
+    private func providerHeader(providerID: String, count: Int) -> some View {
+        let key = InternalModelsSection.providerKey(providerID)
+        let isExpanded = expandedGroups.contains(key)
+        return Button {
+            withAnimation(.easeInOut(duration: 0.16)) {
+                if isExpanded { expandedGroups.remove(key) } else { expandedGroups.insert(key) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    .interfaceFont(size: 9, weight: .bold)
+                    .foregroundColor(Color.mimo.brand)
+                    .frame(width: 10)
+                Image(systemName: "cube.fill")
+                    .interfaceFont(size: 9)
+                    .foregroundColor(Color.mimo.textMuted)
+                Text(providerTitle(for: providerID) ?? providerID)
+                    .interfaceFont(size: 10, weight: .semibold, design: .monospaced)
+                    .foregroundColor(Color.mimo.textSecondary)
+                Text(L.t(AppLocalizationKey.locModelsCount, count))
+                    .interfaceFont(size: 9)
+                    .foregroundColor(Color.mimo.textMuted)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.mimo.backgroundAlt)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HandCursorButtonStyle())
+    }
+
+    /// Категория (префикс) провайдера — уровень 2, те же `groupKey`, что в
+    /// селекте композера.
+    private func internalGroupHeader(key: String, prefix: String?, count: Int) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.16)) {
+                if expandedGroups.contains(key) { expandedGroups.remove(key) }
+                else { expandedGroups.insert(key) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: expandedGroups.contains(key) ? "chevron.down" : "chevron.right")
+                    .interfaceFont(size: 9, weight: .bold)
+                    .foregroundColor(Color.mimo.brand)
+                    .frame(width: 10)
+                Text(prefix ?? L.t(AppLocalizationKey.locAllModels))
+                    .interfaceFont(size: 10, weight: .semibold, design: .monospaced)
+                    .foregroundColor(Color.mimo.textSecondary)
+                Text(L.t(AppLocalizationKey.locModelsCount, count))
+                    .interfaceFont(size: 9)
+                    .foregroundColor(Color.mimo.textMuted)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 12)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HandCursorButtonStyle())
+    }
+
+    /// Семейство модели внутри категории — уровень 3, те же `familyGroupKey`.
+    private func internalFamilyHeader(key: String, family: String, count: Int) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.16)) {
+                if expandedFamilies.contains(key) { expandedFamilies.remove(key) }
+                else { expandedFamilies.insert(key) }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: expandedFamilies.contains(key) ? "chevron.down" : "chevron.right")
+                    .interfaceFont(size: 8, weight: .bold)
+                    .foregroundColor(Color.mimo.textMuted)
+                    .frame(width: 9)
+                Text(family)
+                    .interfaceFont(size: 10, weight: .medium, design: .monospaced)
+                    .foregroundColor(Color.mimo.textSecondary)
+                Text("\(count)")
+                    .interfaceFont(size: 8, weight: .medium, design: .monospaced)
+                    .foregroundColor(Color.mimo.textMuted)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(Color.mimo.surface)
+                    .clipShape(Capsule())
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 26)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HandCursorButtonStyle())
+    }
+
+    private func internalModelRow(providerID: String, modelID: String) -> some View {
+        Button {
+            store.add(InternalModelRef(providerID: providerID, modelID: modelID))
+            // Модель добавлена — она исчезает из списка доступных, поэтому
+            // иерархия остаётся закрытой и не показывает пустые уровни.
+            expandedGroups.remove(InternalModelsSection.providerKey(providerID))
+            expandedFamilies = expandedFamilies.filter { !$0.hasPrefix(providerID + "::") }
+        } label: {
+            Text(ModelGroupingLogic.splitModelID(modelID).name)
+                .interfaceFont(size: 11, design: .monospaced)
+                .foregroundColor(Color.mimo.textPrimary)
+                .lineLimit(1)
+                .padding(.leading, 44)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(HandCursorButtonStyle())
+    }
+
+    private func providerTitle(for providerID: String) -> String? {
+        InternalModelResolver.displayName(
+            for: InternalModelRef(providerID: providerID, modelID: ""),
+            customProviders: customProviders,
+            localProviders: localProviders,
+            serverProviders: serverProviders
+        )
     }
 
     private func modelRow(_ ref: InternalModelRef, index: Int) -> some View {
@@ -228,5 +402,34 @@ struct InternalModelsSection: View {
         if filtered.count != store.models.count {
             store.replaceAll(filtered)
         }
+    }
+}
+
+// MARK: - Уровни иерархии меню (чистая логика, покрыт тестами)
+
+extension InternalModelsSection {
+    /// Ключ уровня 1 — провайдера. Единая точка правды: её же снимает
+    /// `providerHeader`, поэтому заголовок и содержимое не могут разойтись.
+    static func providerKey(_ providerID: String) -> String {
+        "provider::" + providerID
+    }
+
+    /// Строки провайдера для отрисовки: пока провайдер свёрнут — пусто.
+    ///
+    /// - Input: `providerID` — провайдер; `items` — плоские строки его
+    ///   категорий/семейств/моделей из `ModelDropdownItemsLogic`;
+    ///   `expandedGroups` — раскрытые ключи.
+    /// - Output: те же строки, если провайдер раскрыт, иначе пустой массив.
+    /// - What: без этого гейта категории провайдера рисовались всегда, и
+    ///   «свёрнутый по умолчанию» провайдер выглядел раскрытым (owner
+    ///   report 2026-12-03).
+    /// - Dependencies: `providerKey` (чистая функция).
+    static func providerRows(
+        providerID: String,
+        items: [ModelDropdownItem],
+        expandedGroups: Set<String>
+    ) -> [ModelDropdownItem] {
+        guard expandedGroups.contains(providerKey(providerID)) else { return [] }
+        return items
     }
 }

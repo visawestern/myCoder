@@ -29,13 +29,54 @@ enum ChatScrollMath {
 
     /// Offset for following the latest answer. Input is the latest message's
     /// bottom in content coordinates, viewport size and the real scroll range;
-    /// output keeps that bottom at viewport centre whenever enough following
-    /// space exists, otherwise clamps to the document. Depends on no UI state.
+    /// output keeps that bottom on the 80% reading line (20% of the viewport
+    /// stays free below it), otherwise clamps to the document. Depends on no
+    /// UI state.
     static func followedOffset(latestContentBottom: CGFloat,
                                viewportHeight: CGFloat,
-                               maxOffset: CGFloat) -> CGFloat {
-        let centered = latestContentBottom - viewportHeight / 2
-        return min(max(0, centered), max(0, maxOffset))
+                               maxOffset: CGFloat,
+                               readingLineRatio: CGFloat = 0.8) -> CGFloat {
+        let line = latestContentBottom - viewportHeight * readingLineRatio
+        return min(max(0, line), max(0, maxOffset))
+    }
+
+    /// Followed offset derived from the LIVE document height instead of a
+    /// remembered row frame.
+    ///
+    /// The row-frame variant goes stale the moment `LazyVStack` unmaterializes
+    /// the last row (the reader scrolled away): the remembered bottom then
+    /// points at an old message, and the chat treats the region around it as
+    /// "pinned to the newest content" and yanks the reader back (owner report
+    /// 2026-12-03: cannot scroll up past the second message at all). The
+    /// document height is always fresh, and because the bottom padding is
+    /// exactly the 20% reading cushion the line coincides with the real bottom
+    /// offset.
+    static func followedOffset(documentHeight: CGFloat,
+                               viewportHeight: CGFloat,
+                               maxOffset: CGFloat,
+                               readingLineRatio: CGFloat = 0.8) -> CGFloat {
+        guard documentHeight > 0, viewportHeight > 0 else { return max(0, maxOffset) }
+        return followedOffset(
+            latestContentBottom: documentHeight,
+            viewportHeight: viewportHeight,
+            maxOffset: maxOffset,
+            readingLineRatio: readingLineRatio
+        )
+    }
+
+    /// Whether the viewport is pinned, decided on live geometry only.
+    static func isFollowingDocumentBottom(offsetY: CGFloat,
+                                          documentHeight: CGFloat,
+                                          viewportHeight: CGFloat,
+                                          maxOffset: CGFloat,
+                                          slack: CGFloat = 1) -> Bool {
+        guard documentHeight > 0, viewportHeight > 0 else { return false }
+        let target = followedOffset(
+            documentHeight: documentHeight,
+            viewportHeight: viewportHeight,
+            maxOffset: maxOffset
+        )
+        return offsetY >= target - slack
     }
 
     /// Whether a changed document height needs a fresh follow offset. Input is
@@ -45,6 +86,27 @@ enum ChatScrollMath {
                                                oldMaxOffset: CGFloat,
                                                newMaxOffset: CGFloat) -> Bool {
         wasPinned && abs(newMaxOffset - oldMaxOffset) > 1
+    }
+
+    /// Whether the viewport is pinned to the newest content.
+    ///
+    /// Raw `isAtBottom` is not enough: the chat keeps trailing views below the
+    /// last message (the "Generating…" indicator, the bottom anchor, the scroll
+    /// probe), so `maxOffset` sits below the followed offset while an answer
+    /// streams. Checking against the reading line keeps the pin true through a
+    /// whole stream, while any upward move past it clears the pin immediately.
+    static func isFollowingLatest(offsetY: CGFloat,
+                                  latestContentBottom: CGFloat,
+                                  viewportHeight: CGFloat,
+                                  maxOffset: CGFloat,
+                                  slack: CGFloat = 1) -> Bool {
+        guard latestContentBottom > 0, viewportHeight > 0 else { return false }
+        let target = followedOffset(
+            latestContentBottom: latestContentBottom,
+            viewportHeight: viewportHeight,
+            maxOffset: maxOffset
+        )
+        return offsetY >= target - slack
     }
 }
 

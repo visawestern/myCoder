@@ -294,7 +294,7 @@ struct InputsGoalsModelsViewSmokeTests {
                                              models: ["m1"], acpEnabled: false)],
             localProviders: [],
             defaults: defaults)
-        let group = groups[0]
+        #expect(!groups.isEmpty)
         ViewSmokeHarness.render(
             SpecModelPicker(title: "Модель", hint: "Выберите",
                             groups: groups,

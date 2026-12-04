@@ -14,7 +14,7 @@ import Testing
 struct LocalProviderRowRenderTests {
 
     private func makeState() -> AppState {
-        var state = AppState(defaults: UserDefaults(suiteName: "local-row-\(UUID().uuidString)")!)
+        let state = AppState(defaults: UserDefaults(suiteName: "local-row-\(UUID().uuidString)")!)
         state.selectedProviderID = "l1"
         state.selectedModel = "qwen3"
         return state
@@ -67,7 +67,7 @@ struct LocalProviderRowRenderTests {
 
     @Test("LocalProviderRow: не выбранный провайдер — иная ветка")
     func unselectedRow() {
-        var state = makeState()
+        let state = makeState()
         state.selectedProviderID = "other"
         renderRow(config(), state: state)
     }

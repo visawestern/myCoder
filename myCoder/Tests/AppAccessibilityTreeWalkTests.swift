@@ -38,6 +38,8 @@ struct AppAccessibilityTreeWalkTests {
 
     @Test("tree: фейковое дерево с детьми даёт nodes с путями")
     func treeWithFakeChildren() {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
         let oldR = AppAccessibilityBridge.attributeReader
         let oldT = AppAccessibilityBridge.isTrusted
         let oldW = AppAccessibilityBridge.keyWindowProvider
@@ -68,6 +70,8 @@ struct AppAccessibilityTreeWalkTests {
 
     @Test("click/setValue: resolve по path и guard-ветви")
     func clickSetValueBranches() {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
         let oldR = AppAccessibilityBridge.attributeReader
         let oldT = AppAccessibilityBridge.isTrusted
         let oldW = AppAccessibilityBridge.keyWindowProvider
@@ -110,6 +114,8 @@ struct AppAccessibilityTreeWalkTests {
 
     @Test("click/setValue: успешное AX-действие возвращает payload")
     func successfulActions() throws {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
         let oldR = AppAccessibilityBridge.attributeReader
         let oldT = AppAccessibilityBridge.isTrusted
         let oldW = AppAccessibilityBridge.keyWindowProvider
@@ -142,6 +148,8 @@ struct AppAccessibilityTreeWalkTests {
 
     @Test("tree: maxDepth=0 и limit=1 ограничивают обход")
     func treeBounds() {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
         let oldR = AppAccessibilityBridge.attributeReader
         let oldT = AppAccessibilityBridge.isTrusted
         let oldW = AppAccessibilityBridge.keyWindowProvider

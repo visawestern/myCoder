@@ -110,6 +110,17 @@ extension WebToolProtocolEmulator {
         if let num = v as? NSNumber, CFGetTypeID(num) == CFBooleanGetTypeID() {
             return num.boolValue ? "true" : "false"
         }
+        // A scalar `NSNumber` (int/double) stringifies plainly. But a
+        // NON-scalar (array/object) must become JSON, NOT OpenStep plist:
+        // `"\(v)"` produced `(...)`/`{ k = v; }`, which myCoder's own
+        // `todo_write` (and any other JSON-expecting tool) then rejected as
+        // invalid JSON. `todos` is an array of objects — keep it JSON.
+        if v is NSArray || v is NSDictionary {
+            if let data = try? JSONSerialization.data(withJSONObject: v, options: []),
+               let json = String(data: data, encoding: .utf8) {
+                return json
+            }
+        }
         return "\(v)"
     }
 

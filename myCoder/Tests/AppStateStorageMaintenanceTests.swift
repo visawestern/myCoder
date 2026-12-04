@@ -151,7 +151,7 @@ struct AppStateStorageMaintenanceTests {
         #expect(bridge.messageCount(sessionId: session.id) == 0)
         #expect(bridge.userMessageCount(sessionId: session.id) == 0)
         #expect(bridge.loadMessageTailFull(sessionId: session.id, take: nil).isEmpty)
-        bridge.loadMessages(sessionId: session.id, limit: 10, offset: 0)
+        _ = bridge.loadMessages(sessionId: session.id, limit: 10, offset: 0)
         #expect(bridge.loadMessagesFull(sessionId: session.id, limit: 10, offset: 0).isEmpty)
     }
 

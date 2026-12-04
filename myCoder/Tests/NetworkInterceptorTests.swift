@@ -362,6 +362,6 @@ struct NetworkInterceptorTests {
             endpoint: endpoint, cookies: [], message: "Hello"
         )
 
-        #expect(request.timeoutInterval == 60)
+        #expect(request.timeoutInterval == ChatNetworkTimeouts.noTimeout)
     }
 }

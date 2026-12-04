@@ -238,7 +238,7 @@ extension MyCoderAPIServer {
             var result: [String: Any]
             if let performer = runtime.actionPerformer {
                 result = try await performer(action, params)
-            } else if let appState = await Self.mainRead({ __myCoderAppState }) {
+            } else if let appState = await Self.mainRead({ currentAppState() }) {
                 result = try await AppActionRouter.shared.perform(
                     action: action, params: params, appState: appState)
             } else {

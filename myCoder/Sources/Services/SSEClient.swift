@@ -6,8 +6,11 @@ class SSEClient {
     private var buffer = ""
     private static let sharedSession: URLSession = {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 300
-        config.timeoutIntervalForResource = 600
+        // Модель может молчать 5–20 минут: SSE-поток не обрываем по своему
+        // таймауту, ждём закрытия соединения сервером (owner directive
+        // 2026-12-03).
+        config.timeoutIntervalForRequest = ChatNetworkTimeouts.noTimeout
+        config.timeoutIntervalForResource = ChatNetworkTimeouts.noTimeout
         return URLSession(configuration: config)
     }()
     

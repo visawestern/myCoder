@@ -16,7 +16,10 @@ import Testing
 struct AppActionRouterSessionActionsTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "action-session-\(UUID().uuidString)")!)
+        AppState(
+            defaults: UserDefaults(suiteName: "action-session-\(UUID().uuidString)")!,
+            databaseBridge: DatabaseBridge(db: .createInMemory())
+        )
     }
 
     private func expectAppError(
@@ -70,6 +73,25 @@ struct AppActionRouterSessionActionsTests {
             action: "session.delete", params: ["id": sessionID], appState: state)
         #expect(deleted["deleted"] as? String == sessionID)
         #expect(!state.sessions.contains { $0.id == sessionID })
+    }
+
+    @Test("session.list: независимые AppState не делят standalone-чаты")
+    func standaloneSessionListsAreIndependentAcrossStates() async throws {
+        let first = makeState()
+        let second = makeState()
+        _ = first.createStandaloneSession(title: "Foreign chat")
+
+        let created = try await AppActionRouter.shared.perform(
+            action: "session.new", params: ["title": "Owned chat"], appState: second)
+        let ownedID = created["id"] as? String ?? ""
+        let listed = try await AppActionRouter.shared.perform(
+            action: "session.list", params: [:], appState: second)
+        let rows = listed["sessions"] as? [[String: Any]] ?? []
+
+        #expect(rows.count == 1)
+        #expect(rows.first?["id"] as? String == ownedID)
+        #expect(first.sessions.count == 1)
+        #expect(first.sessions.first?.title == "Foreign chat")
     }
 
     @Test("session.new/rename: отсутствующие параметры")

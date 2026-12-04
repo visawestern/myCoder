@@ -60,12 +60,12 @@ struct PureLogicEdgeTests {
                         authLocation: nil, authToken: nil)
     }
 
-    @Test("RequestBuilder: невалидный URL → about:blank, timeout 60")
+    @Test("RequestBuilder: невалидный URL → about:blank, без таймаута")
     func requestInvalidURL() {
         let req = NetworkInterceptor.buildDirectRequest(
             endpoint: endpoint(url: "://bad url"), cookies: [], message: "x")
         #expect(req.url?.absoluteString == "about:blank")
-        #expect(req.timeoutInterval == 60)
+        #expect(req.timeoutInterval == ChatNetworkTimeouts.noTimeout)
     }
 
     @Test("RequestBuilder: ConnectRPC (kimi.gateway.chat) — connect+json заголовки и тело")

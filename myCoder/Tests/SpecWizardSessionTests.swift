@@ -185,7 +185,7 @@ struct SpecWizardSessionTests {
             #expect(gate.isBlocked, "planner must be reached; otherwise the gate loop would hang")
             #expect(!session.isQuestionCardVisible)
             gate.open()
-            await answer.value
+            _ = await answer.value
             #expect(session.currentQuestion?.question == "Which storage?")
             #expect(session.isQuestionCardVisible)
         }

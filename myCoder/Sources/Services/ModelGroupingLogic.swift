@@ -36,6 +36,13 @@ enum ModelGroupingLogic {
         "\(providerID)::\(prefix ?? "__all__")"
     }
 
+    /// Stable key for the nested family disclosure inside a prefix category.
+    /// Prefix and provider stay in the key so expanding a family in one
+    /// provider can never leak into another provider's list.
+    static func familyGroupKey(prefix: String?, family: String, providerID: String) -> String {
+        "\(groupKey(prefix: prefix, providerID: providerID))::family::\(family)"
+    }
+
     // MARK: - Family grouping
 
     /// Tokens that describe a role, a format or a precision — never the model

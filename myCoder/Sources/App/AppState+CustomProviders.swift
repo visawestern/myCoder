@@ -18,7 +18,7 @@ extension AppState {
     func addCustomProvider(_ provider: CustomProvider) {
         // Save API key to UserDefaults and clear plain storage before saving to UserDefaults
         if !provider.apiKey.isEmpty {
-            DatabaseBridge.shared.saveProviderAPIKey(providerId: provider.id, apiKey: provider.apiKey)
+            databaseBridge.saveProviderAPIKey(providerId: provider.id, apiKey: provider.apiKey)
         }
         var cleanProvider = provider
         // In-memory copy keeps the working key (restored from UserDefaults) so
@@ -27,7 +27,7 @@ extension AppState {
         // freshly added/edited provider blocks sending with "requires an API
         // key" until the app restarts (audit ARCH-04).
         cleanProvider.apiKey = provider.apiKey.isEmpty
-            ? (DatabaseBridge.shared.getProviderAPIKey(providerId: provider.id) ?? "")
+            ? (databaseBridge.getProviderAPIKey(providerId: provider.id) ?? "")
             : provider.apiKey
         if let index = customProviders.firstIndex(where: { $0.id == provider.id }) {
             customProviders[index] = cleanProvider
@@ -41,7 +41,7 @@ extension AppState {
     }
 
     func removeCustomProvider(_ provider: CustomProvider) {
-        DatabaseBridge.shared.deleteProviderAPIKey(providerId: provider.id)
+        databaseBridge.deleteProviderAPIKey(providerId: provider.id)
         ProviderAPIKeyPoolStore.remove(providerID: provider.id, defaults: defaults)
         ProviderEnablementStore.clear(providerID: provider.id, defaults: defaults)
         customProviders.removeAll { $0.id == provider.id }
@@ -53,14 +53,14 @@ extension AppState {
         guard let index = customProviders.firstIndex(where: { $0.id == updated.id }) else { return }
         // Save API key to UserDefaults and clear plain storage
         if !updated.apiKey.isEmpty {
-            DatabaseBridge.shared.saveProviderAPIKey(providerId: updated.id, apiKey: updated.apiKey)
+            databaseBridge.saveProviderAPIKey(providerId: updated.id, apiKey: updated.apiKey)
         }
         var cleanProvider = updated
         // Same ARCH-04 fix as addCustomProvider: the in-memory copy must
         // reflect the UserDefaults-resident key so readiness checks pass and the
         // OpenAI-compatible send route can resolve it without a restart.
         cleanProvider.apiKey = updated.apiKey.isEmpty
-            ? (DatabaseBridge.shared.getProviderAPIKey(providerId: updated.id) ?? "")
+            ? (databaseBridge.getProviderAPIKey(providerId: updated.id) ?? "")
             : updated.apiKey
         customProviders[index] = cleanProvider
         saveCustomProviders()

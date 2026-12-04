@@ -8,6 +8,10 @@ extension AppState {
         projectFileIndexGeneration &+= 1
         projectFileIndexWatcher?.stop()
         projectFileIndexWatcher = nil
+        // «Index repositories for instant grep» — реальный переключатель:
+        // выключенный индекс не строится и не обновляется (FSEvents watcher
+        // не запускается). Раньше настройка сохранялась, но нигде не читалась.
+        guard settings.indexRepositories else { return }
         guard let workspace, !workspace.path.isEmpty else { return }
 
         let path = workspace.path
@@ -81,7 +85,9 @@ extension AppState {
     @MainActor
     func searchProjectFiles(query: String) -> [FileIndexRecord] {
         let path = selectedWorkspace?.path ?? ""
-        guard !path.isEmpty else { return [] }
+        // С выключенной индексацией репозиториев instant-grep не работает:
+        // честно отдаём пустой результат вместо устаревшего индекса.
+        guard settings.indexRepositories, !path.isEmpty else { return [] }
         // Read the maintained index. Scanning here ran synchronously on the
         // main thread on every search-palette redraw (and rewrote the whole
         // index), freezing the UI on large repos.
@@ -98,7 +104,9 @@ extension AppState {
         let path = selectedWorkspace?.path ?? ""
         // Real project files for `@` from the maintained index. The old
         // main-thread scan blocked the dropdown for seconds on a large repo.
-        let fileNames = path.isEmpty
+        // С выключенной индексацией репозиториев список пуст — без устаревших
+        // записей из先前 сохранённого индекса.
+        let fileNames = (path.isEmpty || !settings.indexRepositories)
             ? []
             : ProjectFileIndexStore.load(projectPath: path).map(\.path)
         return InputDropdownDataSource.Context(

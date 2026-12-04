@@ -48,7 +48,8 @@ struct LiveSpecCompletionProvider: SpecCompletionProviding {
     /// Дефолт nil сохраняет прод-поведение (реальный сетевой транспорт).
     let transport: (any DirectChatTransport)?
 
-    init(timeout: TimeInterval = 600, transport: (any DirectChatTransport)? = nil) {
+    init(timeout: TimeInterval = ChatNetworkTimeouts.noTimeout,
+         transport: (any DirectChatTransport)? = nil) {
         self.timeout = timeout
         self.transport = transport
     }

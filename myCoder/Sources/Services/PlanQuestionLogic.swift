@@ -45,6 +45,15 @@ struct OpenCodeToolPartParseResult: Equatable {
 }
 
 enum PlanQuestionLogic {
+    /// Decode `\UXXXX` / `\uXXXX` escape sequences into real characters.
+    ///
+    /// Values that travelled through `NSArray`/`NSDictionary` `description`
+    /// (OpenStep notation) carry literal `\U043a` text instead of «к» — the
+    /// question card then showed `\U043a\U043e\U0439...` instead of Russian
+    /// options (owner report 2026-12-03). Pure and unit-tested.
+    static func decodeEscapes(_ text: String) -> String {
+        UnicodeEscapeDecoder.decode(text)
+    }
     static func isQuestionTool(_ name: String) -> Bool {
         let normalized = name.lowercased()
             .replacingOccurrences(of: "-", with: "_")
@@ -113,7 +122,8 @@ enum PlanQuestionLogic {
     }
 
     static func parseQuestions(from argsJSON: String) -> [PlanQuestion] {
-        guard let data = argsJSON.data(using: .utf8),
+        let decoded = decodeEscapes(argsJSON)
+        guard let data = decoded.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) else {
             return []
         }
@@ -168,12 +178,17 @@ enum PlanQuestionLogic {
     /// Вход: JSON-строка или CSV-строка. Выход: опции.
     /// Зависимости: нет.
     static func parseOptions(_ raw: String) -> [PlanQuestionOption] {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = decodeEscapes(raw)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         if let data = trimmed.data(using: .utf8),
            let list = try? JSONSerialization.jsonObject(with: data) as? [String] {
             return list.enumerated().map { index, label in
                 PlanQuestionOption(id: "o-\(index)", label: label, description: "")
             }
+        }
+        if trimmed.hasPrefix("(") || trimmed.hasPrefix("{"),
+           let plist = ToolArgumentNormalizer.openStepObject(trimmed) {
+            return parseOptions(plist)
         }
         return trimmed.split(separator: ",").map(String.init)
             .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -189,10 +204,10 @@ enum PlanQuestionLogic {
 
     static func parseQuestionsArray(_ rawQuestions: [[String: Any]]) -> [PlanQuestion] {
         rawQuestions.enumerated().compactMap { index, item in
-            let prompt = (item["question"] as? String) ?? (item["prompt"] as? String) ?? ""
+            let prompt = decodeEscapes((item["question"] as? String) ?? (item["prompt"] as? String) ?? "")
             guard !prompt.isEmpty else { return nil }
 
-            let header = (item["header"] as? String) ?? "Question \(index + 1)"
+            let header = decodeEscapes((item["header"] as? String) ?? "Question \(index + 1)")
             let allowsMultiple = (item["multiple"] as? Bool)
                 ?? (item["multiSelect"] as? Bool)
                 ?? false
@@ -286,18 +301,18 @@ enum PlanQuestionLogic {
     /// Вход: JSON-значение `options` (массив словарей или массив строк).
     /// Выход: опции (пусто, если форма не распознана).
     /// Зависимости: нет.
-    private static func parseOptions(_ raw: Any?) -> [PlanQuestionOption] {
+    static func parseOptions(_ raw: Any?) -> [PlanQuestionOption] {
         if let options = raw as? [[String: Any]] {
             return options.enumerated().compactMap { index, option in
-                let label = (option["label"] as? String) ?? (option["title"] as? String) ?? ""
+                let label = decodeEscapes((option["label"] as? String) ?? (option["title"] as? String) ?? "")
                 guard !label.isEmpty else { return nil }
-                let description = (option["description"] as? String) ?? ""
+                let description = decodeEscapes((option["description"] as? String) ?? "")
                 return PlanQuestionOption(id: "opt-\(index)", label: label, description: description)
             }
         }
         if let labels = raw as? [String] {
             return labels.enumerated().map { index, label in
-                PlanQuestionOption(id: "opt-\(index)", label: label, description: "")
+                PlanQuestionOption(id: "opt-\(index)", label: decodeEscapes(label), description: "")
             }
         }
         return []

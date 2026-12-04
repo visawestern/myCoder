@@ -45,6 +45,7 @@ enum HarnessPromptQuality {
     - Work test-first (TDD): write or update a failing test, watch it fail, implement the smallest change, then make it pass. Every test must assert the actual result against the expected result — a test that only runs code without an assertion is not a test. Cover the changed logic with all reasonable tests; run the relevant test suites before finishing.
     - Keep every source file under 600 lines; split larger files instead of growing them.
     - Write a short comment above every function stating its contract — input, output, what it does, and its dependencies. A function without a clear contract is not finished.
+    - Before adding a module, search existing modules for whole/partial reuse; prefer composition/extension over duplication. If none fits, state what you checked and why.
     - Decompose the task into small, atomic functions BEFORE writing them. Each function does exactly one thing, has no hidden side effects, can be understood alone, and is modular enough to be debugged in isolation and reused in another module without friction.
     - Build only from self-contained, modular units, so any module can be compiled, tested, and debugged independently of the rest of the program.
     - Verify as you go: compile and test each unit the moment it is written, not after the whole program exists. Never write a large chunk and then dig through it to find errors.
@@ -150,6 +151,8 @@ enum HarnessPromptQuality {
 
     \(todoWorkflow)
 
+    \(compactTargetedTestingWorkflow)
+
     # Git safety (non-read-only commands)
     - Commands that write, roll back, or change HEAD or history — commit, push (especially `--force`), reset, checkout, rebase, cherry-pick, revert, `clean -f`, `branch -D`, stash-drop, etc. — are destructive and irreversible if the working tree is not safe.
     - BEFORE running any such command, FIRST verify that all current changes are committed and pushed and the branch is clean (git status shows nothing to commit, and the local branch is in sync with its remote). If that pre-check passes, the command is safe.
@@ -187,6 +190,26 @@ enum HarnessPromptQuality {
 
     // MARK: - Human-like problem solving (least-resistance path + uncertainty)
 
+    /// Обязательная фаза исследования перед любой задачей крупнее мелкой
+    /// правки (owner directive 2026-12-04). Полный блок для нативных роутов;
+    /// `compactResearchPhase` несёт те же требования одним абзацем для
+    /// эмулируемых web/OpenAI-роутов, где промпт упирается в бюджеты.
+    static let researchPhase = """
+    # Research phase — mandatory before any task larger than a small fix
+    - Before any task that is not a point fix, run a research phase and write it down BEFORE implementing.
+    - Break the task into assumptions — everything that must be true for the approach to work (hardware, software, model limits, data, environment).
+    - Give EVERY assumption a source: a measurement, project code/docs, external docs or a web search; an assumption without a source is a RISK, not a fact.
+    - Verify the approach by measurement or a small prototype before integrating it.
+    - Write the research document: goal, breakdown, verified assumptions with sources, rejected alternatives and why, risks, plan with a verification point per step.
+    - Show it to the user and start implementing only after the user's confirmation.
+    - If the research shows the approach is wrong or dangerous — say so and propose alternatives; never start implementing "just in case".
+    - During research the honesty rules are strongest: unverified is openly a risk, contradictory data is listed not bent, errors are corrected explicitly with new confirmation.
+    """
+
+    /// Один абзац фазы исследования для эмулируемых web/OpenAI-compatible
+    /// роутов: все требования полного блока сохраняются, бюджет — нет.
+    static let compactResearchPhase = "Research phase, mandatory before any task larger than a small one-command fix: break the task into assumptions (hardware, software, model limits, data, environment); for EACH assumption find a source — a measurement, project code/docs, external docs or a web search — and mark assumptions without a source as RISKS, not facts; verify the approach by measurement or a small prototype before integrating it; write a research document (goal, breakdown, verified assumptions with sources, rejected alternatives and why, risks, plan with a verification point per step); show it to the user and start implementing only after the user's confirmation; if the research shows the approach is wrong or dangerous, say so and propose alternatives instead of implementing; during research be maximally honest — unverified is openly a risk, contradictory data is listed not bent, errors are corrected explicitly with a new confirmation."
+
     /// Universal guidance: act like a human searching for the lowest-resistance
     /// path, buy from already-available solutions before building from scratch,
     /// and ask the user when uncertain. This is route-agnostic so every prompt
@@ -218,7 +241,7 @@ enum HarnessPromptQuality {
     /// a strict superset of the previous compact summary contract (it still
     /// demands "do not invent", "files", and "next steps") but adds the
     /// checkpoints that make a long session resumable by another model.
-    static func structuralSummaryPrompt(messages: [Message], maxCharacters: Int = 48_000) -> String {
+    static func structuralSummaryPrompt(messages: [Message], maxTokens: Int) -> String {
         """
         You are compacting a coding-assistant conversation so it can continue \
         within a smaller context window. Preserve the working state another \
@@ -249,11 +272,37 @@ enum HarnessPromptQuality {
         - Output only the checkpoint text, nothing else.
 
         Conversation:
-        \(ConversationCompactionLogic.transcript(messages: messages, maxCharacters: maxCharacters))
+        \(ConversationCompactionLogic.transcriptSelection(messages: messages, maxTokens: maxTokens).text)
         """
     }
 
+    /// Character-budget wrapper kept for existing callers/tests.
+    static func structuralSummaryPrompt(messages: [Message],
+                                        maxCharacters: Int = 48_000) -> String {
+        structuralSummaryPrompt(
+            messages: messages,
+            maxTokens: ContextUsageLogic.estimateTokens(characters: maxCharacters)
+        )
+    }
+
     // MARK: - Claude Code-style sub-agent role framing
+
+    /// Правило прогона тестов (owner directive 2026-12-03): гонять только
+    /// тесты, затронутые текущим изменением; полный прогон — один раз, когда
+    /// все правки сделаны и перед сдачей. Одинаково для всех маршрутов:
+    /// нативный получает его в `collaborationCore`, веб/OpenAI — в
+    /// `ToolInstructionGuide`.
+    static let targetedTestingWorkflow = """
+    # Tests — run only what changed
+    - After each change, run ONLY the tests that cover what you touched (the suites/files of the changed logic). Name them explicitly, e.g. `--filter <SuiteName>`; do not re-run the whole suite for every edit.
+    - Run the FULL test suite exactly ONCE, when all planned changes are finished — right before reporting the work as done.
+    - A test written for a change must FAIL before the change (red), then PASS after it (green). Do not skip this cycle.
+    - Build/test output with no errors or warnings is a precondition of "done"; tests must not emit sounds or open windows.
+    """
+
+    /// Compact form: one line inside `collaborationCore` (native budget is
+    /// capped at 12 300 bytes) AND the web/OpenAI compact guardrails.
+    static let compactTargetedTestingWorkflow = "Run ONLY the tests covering what you changed after each edit; run the FULL suite once when all changes are done; every change goes red → green."
 
     /// A sub-agent system prompt in the spirit of Claude Code's Task tool: an
     /// autonomous, read-only role with a self-contained report contract. The

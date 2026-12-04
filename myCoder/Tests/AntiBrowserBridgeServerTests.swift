@@ -221,7 +221,9 @@ struct AntiBrowserBridgeServerTests {
             try await bridge.navigate(to: "http://broken.example")
             Issue.record("broken navigation unexpectedly succeeded")
         } catch {
-            #expect(error is NSError)
+            let nsError = error as NSError
+            #expect(nsError.domain == "AntiBrowserBridge")
+            #expect(nsError.code == 13)
         }
     }
 
@@ -235,7 +237,9 @@ struct AntiBrowserBridgeServerTests {
             try await bridge.navigate(to: "https://kimi.moonshot.cn/")
             Issue.record("bad tab key unexpectedly accepted")
         } catch {
-            #expect(error is NSError)
+            let nsError = error as NSError
+            #expect(nsError.domain == "AntiBrowserBridge")
+            #expect(nsError.code == 2)
         }
     }
 
@@ -279,7 +283,9 @@ struct AntiBrowserBridgeServerTests {
             try await bridge.click(selector: "button[data-disabled]")
             Issue.record("disabled button unexpectedly clicked")
         } catch {
-            #expect(error is NSError)
+            let nsError = error as NSError
+            #expect(nsError.domain == "AntiBrowserBridge")
+            #expect(nsError.code == 16)
         }
 
         // clickByText: сервер отвечает координатами → true (клик по x/y).
@@ -295,7 +301,9 @@ struct AntiBrowserBridgeServerTests {
             try await missingBridge.click(selector: ".missing")
             Issue.record("missing element unexpectedly clicked")
         } catch {
-            #expect(error is NSError)
+            let nsError = error as NSError
+            #expect(nsError.domain == "AntiBrowserBridge")
+            #expect(nsError.code == 12)
         }
 
         // Совпадение → true (клик по x/y).
@@ -493,9 +501,9 @@ struct AntiBrowserBridgeServerTests {
         withToken.configure(apiPort: server.port, profileDir: profileDir)
         #expect(Bool(true))
 
-        let withoutProfile = AntiBrowserAutomationBridge(
+        // Без профиля токен пуст — конструктор обязан отработать без падения.
+        _ = AntiBrowserAutomationBridge(
             tabKey: "chat-1", apiPort: server.port, profileDir: nil)
-        #expect(Bool(true))
     }
 
     @Test("ensureEngineStartedIfNeeded: фейковый bootstrap и профиль")

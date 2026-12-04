@@ -134,4 +134,32 @@ struct MessageContentSegmentTests {
         #expect(!calls[0].hasStoredResult)
         #expect(calls[0].callID == "c1")
     }
+
+    @Test("Пустая текстовая часть между вызовами не разрывает группу")
+    func emptyTextDoesNotBreakToolGroup() {
+        // После перезагрузки чата между вызовами может оказаться пустая
+        // текстовая часть (round-trip через БД). В стриминге такой группе
+        // достаточно, чтобы ничего не было между вызовами — и после
+        // перезагрузки поведение должно быть тем же (owner report
+        // 2026-12-03).
+        let parts: [MessagePartContent] = [
+            tool("listdir"),
+            .text("   "),
+            tool("todoread"),
+            .text(""),
+            tool("grep")
+        ]
+        #expect(kinds(MessageContentSegment.build(from: parts)) == ["tools(3)"])
+    }
+
+    @Test("Осмысленный текст между вызовами по-прежнему разделяет группы")
+    func realTextStillSplitsToolGroup() {
+        let parts: [MessagePartContent] = [
+            tool("listdir"),
+            .text("Собрал список."),
+            tool("grep")
+        ]
+        #expect(kinds(MessageContentSegment.build(from: parts))
+                == ["tools(1)", "text", "tools(1)"])
+    }
 }

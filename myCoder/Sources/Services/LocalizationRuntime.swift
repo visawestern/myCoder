@@ -287,6 +287,7 @@ enum LocalizationRuntime {
         "Show fewer models": "Показать меньше моделей",
         "Free tier": "Бесплатный тариф",
         "Open with": "Открыть в",
+        "Open in Finder": "Открыть в Finder",
         "Default application": "Приложение по умолчанию",
         "Reveal in Finder": "Показать в Finder",
         "Subagent": "Субагент",
@@ -333,11 +334,16 @@ enum LocalizationRuntime {
     ]
 
     static func t(_ key: String) -> String {
+        t(key, language: currentLanguage)
+    }
+
+    /// Explicit-language variant for pure formatters and isolated tests.
+    static func t(_ key: String, language: AppLanguage) -> String {
         if let localizationKey = AppLocalizationKey(rawValue: key) {
-            return AppLocalization.string(localizationKey, language: currentLanguage)
+            return AppLocalization.string(localizationKey, language: language)
         }
-        let localized = AppLocalization.string(forEnglish: key, language: currentLanguage)
-        if localized != key || currentLanguage != .russian {
+        let localized = AppLocalization.string(forEnglish: key, language: language)
+        if localized != key || language != .russian {
             return localized
         }
         return russian[key] ?? key

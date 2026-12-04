@@ -69,8 +69,10 @@ struct WebProvidersSection: View {
 
     private func beginLogin(for cfg: WebProviderConfig) {
         // Вход в веб-провайдер — реальное использование браузерного движка:
-        // поднимаем его здесь (лениво), а не при старте приложения.
-        Task { await EngineStatusCenter.shared.start() }
+        // поднимаем его здесь (лениво), а не при старте приложения. При
+        // явном входе движок обязан быть ВИДИМЫМ: экран логина нужен
+        // пользователю (owner directive 2026-12-03, вариант B).
+        Task { await EngineStatusCenter.shared.startForLogin() }
         loginConfig = cfg
     }
 

@@ -131,7 +131,7 @@ import Testing
 @Suite("AppState+Server — подключение и каталоги", .serialized)
 struct AppStateServerConnectionTests {
 
-    private final class FakeServe {
+    private final class FakeServe: @unchecked Sendable {
         private var listener: NWListener?
         private let semaphore = DispatchSemaphore(value: 0)
         private(set) var actualPort = 0
@@ -287,7 +287,7 @@ struct AppStateServerConnectionTests {
 
     @Test("connectToServer: healthy fake → connected + syncAccessLevel")
     func connectHealthy() async throws {
-        let server = try FakeServe()
+        let server = FakeServe()
         try server.start()
         defer { server.stop() }
         let state = makeState()
@@ -304,7 +304,7 @@ struct AppStateServerConnectionTests {
 
     @Test("connectToServer: unhealthy fake → false")
     func connectUnhealthy() async throws {
-        let server = try FakeServe()
+        let server = FakeServe()
         server.healthy = false
         try server.start()
         defer { server.stop() }
@@ -367,7 +367,7 @@ struct AppStateServerConnectionTests {
 
     @Test("loadModelsFromServer: healthy → провайдеры в память и defaults")
     func loadModelsHappy() async throws {
-        let server = try FakeServe()
+        let server = FakeServe()
         try server.start()
         defer { server.stop() }
         let state = makeState()

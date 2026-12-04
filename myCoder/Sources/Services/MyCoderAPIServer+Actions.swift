@@ -18,7 +18,7 @@ extension MyCoderAPIServer {
     }
 
     func handleState() async -> String {
-        guard let appState = await Self.mainRead({ __myCoderAppState }) else {
+        guard let appState = await Self.mainRead({ currentAppState() }) else {
             return jsonResponse(["error": "app not ready"])
         }
         let state = await Self.mainRead {
@@ -28,7 +28,7 @@ extension MyCoderAPIServer {
     }
 
     func handleAction(body: String) async -> String {
-        guard let appState = await Self.mainRead({ __myCoderAppState }) else {
+        guard let appState = await Self.mainRead({ currentAppState() }) else {
             return jsonResponse(["error": "app not ready"])
         }
         guard let data = body.data(using: .utf8),
@@ -52,7 +52,7 @@ extension MyCoderAPIServer {
     func providersInfo() async -> [String: Any] {
         // Один mainRead вместо отдельной проверки: под нагрузкой полного
         // прогона каждый лишний переход на main actor добавляет секунды.
-        guard await Self.mainRead({ __myCoderAppState != nil }) else {
+        guard await Self.mainRead({ currentAppState() != nil }) else {
             return ["error": "app not ready"]
         }
         var providers: [[String: Any]] = []
@@ -77,7 +77,7 @@ extension MyCoderAPIServer {
         // Один переход на main actor вместо двух: под нагрузкой полного
         // прогона каждый await mainRead может ждать секунды.
         return await Self.mainRead {
-            guard let appState = __myCoderAppState else {
+            guard let appState = currentAppState() else {
                 return ["error": "app not ready"]
             }
             let sessions = appState.sessions.map { session in
@@ -107,7 +107,7 @@ extension MyCoderAPIServer {
             return jsonResponse(["error": "message is required"])
         }
         
-        guard let appState = await Self.mainRead({ __myCoderAppState }) else {
+        guard let appState = await Self.mainRead({ currentAppState() }) else {
             return jsonResponse(["error": "app not ready"])
         }
         
@@ -217,14 +217,18 @@ extension MyCoderAPIServer {
     func messagesInfo() async -> [String: Any] {
         // Один mainRead: под нагрузкой полного прогона второй переход на
         // перегруженный main actor добавлял секунды к ответу HTTP.
+        // БД берётся у СОСТОЯНИЯ (в проде это `.shared`), а не у глобального
+        // синглтона: состояние с изолированной БД должно отдавать свои
+        // сообщения, а не чужие из общей базы.
         let state = await Self.mainRead { (
-            ready: __myCoderAppState != nil,
-            sessionID: __myCoderAppState?.selectedSession?.id
+            ready: currentAppState() != nil,
+            sessionID: currentAppState()?.selectedSession?.id,
+            bridge: currentAppState()?.databaseBridge
         ) }
         guard state.ready else { return ["error": "app not ready"] }
         guard let sessionID = state.sessionID else { return ["messages": []] }
 
-        let messages = DatabaseBridge.shared.loadMessages(sessionId: sessionID)
+        let messages = state.bridge?.loadMessages(sessionId: sessionID) ?? []
         let result = messages.map { msg -> [String: Any] in
             var row = MessageAPIRowLogic.row(for: msg)
             // Route metadata chips (web-provider turns): header info the UI
@@ -269,7 +273,7 @@ extension MyCoderAPIServer {
     func handleSelect(body: String) async -> String {
         guard let data = body.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let appState = await Self.mainRead({ __myCoderAppState }) else {
+              let appState = await Self.mainRead({ currentAppState() }) else {
             return jsonResponse(["error": "invalid body or app not ready"])
         }
         

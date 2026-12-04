@@ -11,7 +11,7 @@ extension AppState {
             // Restore apiKey from UserDefaults for any provider that has been migrated
             for i in customProviders.indices {
                 if customProviders[i].apiKey.isEmpty {
-                    if let apiKeyStoreKey = DatabaseBridge.shared.getProviderAPIKey(providerId: customProviders[i].id) {
+                    if let apiKeyStoreKey = databaseBridge.getProviderAPIKey(providerId: customProviders[i].id) {
                         customProviders[i].apiKey = apiKeyStoreKey
                     }
                 }
@@ -19,7 +19,7 @@ extension AppState {
             let deduplicated = ProviderDuplicationLogic.removingDuplicates(customProviders)
             if deduplicated.count != customProviders.count {
                 for removed in customProviders where !deduplicated.contains(where: { $0.id == removed.id }) {
-                    DatabaseBridge.shared.deleteProviderAPIKey(providerId: removed.id)
+                    databaseBridge.deleteProviderAPIKey(providerId: removed.id)
                 }
                 customProviders = deduplicated
                 saveCustomProviders()

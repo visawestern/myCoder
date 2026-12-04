@@ -38,7 +38,7 @@ struct ContextPreviewCollectsContextTests {
             path: "UserStore.swift", hash: "h", size: text.utf8.count,
             lastModified: 1_700_000_000, language: "swift", searchableText: text
         )
-        try ProjectFileIndexStore.save(projectPath: root.path, records: [record])
+        ProjectFileIndexStore.save(projectPath: root.path, records: [record])
 
         let request = ContextPreviewService.Request(
             message: "как работает UserStore.load",
@@ -70,7 +70,7 @@ struct ContextPreviewCollectsContextTests {
             path: "UserStore.swift", hash: "h", size: text.utf8.count,
             lastModified: 1_700_000_000, language: "swift", searchableText: text
         )
-        try ProjectFileIndexStore.save(projectPath: root.path, records: [record])
+        ProjectFileIndexStore.save(projectPath: root.path, records: [record])
 
         let request = ContextPreviewService.Request(
             message: "совершенно несвязанный запрос теории струн",

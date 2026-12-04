@@ -57,7 +57,6 @@ struct LocalPlannerSettingsTests {
         let result = await InternalContextPlanner.plan(
             message: "вопрос",
             context: LocalPlannerContext(entities: [], memoryTags: []),
-            budget: 0.05,
             complete: { _ in
                 try await Task.sleep(nanoseconds: 2_000_000_000)
                 return "{}"

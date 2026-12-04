@@ -30,7 +30,7 @@ struct ChatSendPersistenceSourceTests {
     func bootstrapUsesProjectDatabase() throws {
         let appSource = try RepoRoot.appStateSourceText
         #expect(appSource.contains("func prepareLocalSessionForSend(title: String) -> String?"))
-        #expect(appSource.contains("DatabaseBridge.shared.createSession("))
+        #expect(appSource.contains("databaseBridge.createSession("))
         #expect(appSource.contains("return sessionID"))
     }
 }

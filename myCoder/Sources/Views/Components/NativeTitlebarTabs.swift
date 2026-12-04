@@ -13,15 +13,27 @@ enum TitlebarTabsLogic {
     static let maxTabWidth: CGFloat = 230
     /// Место под «светофор» и левый отступ строки заголовка.
     static let trafficLightsInset: CGFloat = 92
-    /// Кнопка «+» и правый отступ.
-    static let trailingReserve: CGFloat = 44
+    /// Закреплённая кнопка «+» в НАЧАЛЕ полосы (owner directive 2026-12-03:
+    /// вкладки прокручиваются, кнопка стоит на месте).
+    static let controlsReserve: CGFloat = 28
 
     /// - Input: ширина окна.
-    /// - Output: ширина, доступная полосе вкладок (без «+»).
-    /// - What: вычитает «светофор» и место под «+»; не меньше одной вкладки.
+    /// - Output: ширина, доступная полосе вкладок целиком.
+    /// - What: вычитает только «светофор» — закреплённые кнопки и прокрутка
+    ///   делят остаток сами.
     /// - Dependencies: нет.
     static func stripWidth(windowWidth: CGFloat) -> CGFloat {
-        max(minTabWidth, windowWidth - trafficLightsInset - trailingReserve)
+        max(controlsReserve + minTabWidth, windowWidth - trafficLightsInset)
+    }
+
+    /// - Input: ширина, доступная полосе (`stripWidth`).
+    /// - Output: ширина прокручиваемой части (вкладок), без закреплённых
+    ///   кнопок в начале панели.
+    /// - What: место под «+» и «⋯» закреплено, прокрутка вкладок его не
+    ///   занимает — кнопки не уезжают при любой прокрутке.
+    /// - Dependencies: нет.
+    static func tabsViewportWidth(available: CGFloat) -> CGFloat {
+        max(minTabWidth, available - controlsReserve)
     }
 
     /// - Input: доступная ширина и число вкладок.
@@ -32,6 +44,35 @@ enum TitlebarTabsLogic {
     static func tabWidth(available: CGFloat, count: Int) -> CGFloat {
         guard count > 0 else { return maxTabWidth }
         return min(maxTabWidth, max(minTabWidth, available / CGFloat(count)))
+    }
+
+    /// Сколько вкладок помещается в одном ряду при минимальной ширине
+    /// (owner directive 2026-12-03): больше — переносим вторым рядом, а не
+    /// ужимаем вкладки в нечитаемую полоску.
+    static let tabsPerRowLimit: Int = 10
+
+    /// Раскладка полосы вкладок: ряды и ширина вкладки в ряду.
+    ///
+    /// - Parameters:
+    ///   - available: ширина, доступная полосе.
+    ///   - count: число вкладок.
+    /// - Returns: ряды (числа вкладок в каждом) и ширину одной вкладки.
+    /// - What: вкладки делят ряд поровну, но не уже `minTabWidth` и не шире
+    ///   `maxTabWidth`. Когда в ряд перестаёт помещаться `tabsPerRowLimit`
+    /// вкладок минимальной ширины, остаток уходит во второй ряд.
+    static func layout(available: CGFloat, count: Int) -> (rows: [Int], width: CGFloat) {
+        guard count > 0 else { return ([], maxTabWidth) }
+        let maxPerRow = max(1, min(tabsPerRowLimit, Int(available / minTabWidth)))
+        var rows: [Int] = []
+        var remaining = count
+        while remaining > 0 {
+            let take = min(maxPerRow, remaining)
+            rows.append(take)
+            remaining -= take
+        }
+        let widestRow = rows.max() ?? count
+        let width = min(maxTabWidth, max(minTabWidth, available / CGFloat(widestRow)))
+        return (rows, width)
     }
 
     /// - Input: имя проекта.
@@ -62,14 +103,47 @@ enum TitlebarTabsLogic {
         guard index >= 0, index < count - 1 else { return false }
         return index != selectedIndex && index + 1 != selectedIndex
     }
+
+    /// Состав действий контекстного меню вкладки (owner directive 2026-12-04:
+    /// набор как у вкладок браузера — правый клик по вкладке).
+    ///
+    /// - Input: `openTabCount` — сколько вкладок открыто; `index` — позиция
+    ///   вкладки, по которой открыто меню.
+    /// - Output: какие действия доступны: закрыть эту вкладку, закрыть
+    ///   остальные, закрыть вкладки справа, закрыть все.
+    /// - What: «остальные» — при двух и более вкладках; «справа» — только
+    ///   если вкладка не последняя; при пустой полосе нечего закрывать вовсе.
+    /// - Dependencies: нет (чистая функция).
+    static func contextMenuActions(openTabCount: Int, index: Int) -> (
+        closeTab: Bool, closeOthers: Bool, closeToRight: Bool, closeAll: Bool
+    ) {
+        let count = max(0, openTabCount)
+        let position = min(max(0, index), max(0, count - 1))
+        return (
+            closeTab: count > 0,
+            closeOthers: count > 1,
+            closeToRight: count > 0 && position < count - 1,
+            closeAll: count > 0
+        )
+    }
 }
 
 
 /// Полоса вкладок ЧАТОВ в строке заголовка окна (toolbar `unifiedCompact`).
+///
+/// Один ряд: видно максимум 10 вкладок (`tabsPerRowLimit`), остальные
+/// прокручиваются по горизонтали — как вкладки браузера. Закреплённые
+/// кнопки «+» и «⋯» стоят в НАЧАЛЕ панели и не прокручиваются (owner
+/// directive 2026-12-03). Многострочности в тулбаре нет: система прячет
+/// элемент выше фиксированной высоты тулбара — при 15 вкладках полоса
+/// исчезала совсем.
 /// Имя оставлено прежним: на него ссылается диагностика `ui.titlebar`.
 struct NativeTitlebarTabsContent: View {
     @EnvironmentObject var appState: AppState
-    let windowWidth: CGFloat
+    /// Ширина окна из AppKit (`WindowWidthProbe`): background-GeometryReader
+    /// в тулбаре измерял ширину самого тулбар-ITEM, получал ~200pt и раскладывал
+    /// «по одной вкладке в ряд».
+    @State private var windowWidth: CGFloat = 0
 
     static let palette: [Color] = [
         Color(red: 0.16, green: 0.55, blue: 0.62),
@@ -82,38 +156,24 @@ struct NativeTitlebarTabsContent: View {
 
     var body: some View {
         let tabs = appState.openChatTabs
+        // До первого замера окна ряд держим минимальной ширины: пустая полоса
+        // не должна прыгать на пол-окна.
         let available = TitlebarTabsLogic.stripWidth(windowWidth: windowWidth)
-        let width = TitlebarTabsLogic.tabWidth(available: available, count: tabs.count)
+        let viewport = TitlebarTabsLogic.tabsViewportWidth(available: available)
+        let layout = TitlebarTabsLogic.layout(available: viewport, count: tabs.count)
+        // Видно максимум 10 вкладок: остальные уезжают в горизонтальную
+        // прокрутку (owner directive 2026-12-03).
+        let visibleCount = min(layout.rows.first ?? 0, tabs.count)
+        let scrollWidth = min(viewport, CGFloat(visibleCount) * (layout.width + 1))
+        // Состав действий контекстного меню вкладки — одна точка правды:
+        // вкладка не решает сама, что показывать в правом клике.
         let selectedIndex = tabs.firstIndex { $0.id == appState.selectedSession?.id }
+        let actions = TitlebarTabsLogic.contextMenuActions(
+            openTabCount: tabs.count, index: selectedIndex ?? 0)
 
         HStack(spacing: 4) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
-                    ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
-                        let project = ChatTabStripLogic.project(
-                            forDirectory: tab.directory, in: appState.workspaces)
-                        TitlebarChatTabChip(
-                            title: ChatTabStripLogic.displayTitle(
-                                tab, liveTitle: appState.liveSession(forChatTab: tab.id)?.title),
-                            project: project,
-                            wizardUnfinished: appState.isWizardChat(id: tab.id),
-                            isSelected: index == selectedIndex,
-                            color: Self.palette[TitlebarTabsLogic.colorIndex(
-                                for: project?.id ?? tab.directory, paletteCount: Self.palette.count)],
-                            width: width,
-                            onSelect: { appState.selectChatTab(id: tab.id) },
-                            onClose: { appState.closeChatTab(id: tab.id) })
-                        Rectangle()
-                            .fill(Color.mimo.border)
-                            .frame(width: 1, height: 14)
-                            .opacity(TitlebarTabsLogic.showsSeparator(
-                                after: index, selectedIndex: selectedIndex,
-                                count: tabs.count) ? 1 : 0)
-                    }
-                }
-            }
-            .frame(width: min(available, CGFloat(tabs.count) * (width + 1)))
-
+            // Закреплённые кнопки в НАЧАЛЕ панели: прокрутка вкладок их не
+            // уносит (owner directive 2026-12-03).
             Button { appState.newChatFromTitlebar() } label: {
                 Image(systemName: "plus")
                     .interfaceFont(size: 13)
@@ -123,13 +183,73 @@ struct NativeTitlebarTabsContent: View {
             }
             .buttonStyle(HandCursorButtonStyle())
             .help(L.t(AppLocalizationKey.locNewTask))
+
+            // Прокручиваемая часть: один ряд вкладок минимум
+            // `minTabWidth`; активная вкладка всегда доводится до видимой.
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                            let project = ChatTabStripLogic.project(
+                                forDirectory: tab.directory, in: appState.workspaces)
+                            TitlebarChatTabChip(
+                                id: tab.id,
+                                openTabCount: tabs.count,
+                                actions: actions,
+                                title: ChatTabStripLogic.displayTitle(
+                                    tab, liveTitle: appState.liveSession(forChatTab: tab.id)?.title),
+                                project: project,
+                                wizardUnfinished: appState.isWizardChat(id: tab.id),
+                                isSelected: index == selectedIndex,
+                                color: Self.palette[TitlebarTabsLogic.colorIndex(
+                                    for: project?.id ?? tab.directory, paletteCount: Self.palette.count)],
+                                width: layout.width,
+                                onSelect: { appState.selectChatTab(id: tab.id) },
+                                onClose: { appState.closeChatTab(id: tab.id) },
+                                onCloseOthers: { appState.closeOtherChatTabs(keepID: tab.id) },
+                                onCloseToRight: { appState.closeTabsToTheRight(id: tab.id) },
+                                onCloseAll: { appState.closeAllChatTabs() })
+                            .id(tab.id)
+                            Rectangle()
+                                .fill(Color.mimo.border)
+                                .frame(width: 1, height: 14)
+                                .opacity(TitlebarTabsLogic.showsSeparator(
+                                    after: index, selectedIndex: selectedIndex,
+                                    count: tabs.count) ? 1 : 0)
+                        }
+                    }
+                    .padding(.trailing, 4)
+                }
+                .frame(width: scrollWidth)
+                .onChange(of: appState.selectedSession?.id) { id in
+                    // Активная вкладка видна даже за пределами первых 10.
+                    if let id { withAnimation(.easeInOut(duration: 0.16)) { proxy.scrollTo(id, anchor: .center) } }
+                }
+            }
         }
         .frame(height: TitlebarTabsLogic.tabHeight)
+        .background(WindowWidthProbe(width: $windowWidth))
+        .onAppear {
+            if let session = appState.selectedSession { appState.registerChatTab(for: session) }
+        }
+        .onChange(of: appState.selectedSession?.id) { _ in
+            if let session = appState.selectedSession { appState.registerChatTab(for: session) }
+        }
+        .onChange(of: appState.selectedSession?.title) { _ in
+            if let session = appState.selectedSession { appState.registerChatTab(for: session) }
+        }
     }
 }
 
-/// Одна вкладка чата: логотип проекта (или буква), заголовок чата, крестик.
+/// Одна вкладка чата: логотип проекта (или буква), заголовок чата, крестик
+/// и контекстное меню правой кнопки — набор действий как у вкладок браузера.
 private struct TitlebarChatTabChip: View {
+    /// id чата вкладки — имей закрываются «остальные».
+    let id: String
+    /// Сколько вкладок открыто и какие действия меню доступны: одна точка
+    /// правды на полосу, поэтому вкладка не решает сама, что показывать.
+    let openTabCount: Int
+    let actions: (closeTab: Bool, closeOthers: Bool, closeToRight: Bool, closeAll: Bool)
     let title: String
     let project: Workspace?
     /// Визард проекта не окончен — на вкладке пометка.
@@ -139,6 +259,12 @@ private struct TitlebarChatTabChip: View {
     let width: CGFloat
     let onSelect: () -> Void
     let onClose: () -> Void
+    /// Закрыть все вкладки, кроме этой.
+    let onCloseOthers: () -> Void
+    /// Закрыть все вкладки справа от этой.
+    let onCloseToRight: () -> Void
+    /// Закрыть все вкладки чатов.
+    let onCloseAll: () -> Void
     @State private var hovering = false
     @State private var logo: NSImage?
 
@@ -147,7 +273,7 @@ private struct TitlebarChatTabChip: View {
             avatar.frame(width: 18, height: 18)
 
             Text(title)
-                .interfaceFont(size: 13)
+                .interfaceFont(size: 13, weight: isSelected ? .semibold : .regular)
                 .foregroundColor(isSelected ? Color.mimo.textPrimary : Color.mimo.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -180,9 +306,61 @@ private struct TitlebarChatTabChip: View {
                 .fill(isSelected ? Color.mimo.surfaceHover
                       : (hovering ? Color.mimo.surface.opacity(0.6) : Color.clear))
         )
+        // Текущая вкладка выделена рамкой: один только фон на нескольких
+        // соседних вкладках читался плохо (owner directive 2026-12-03).
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(isSelected ? Color.mimo.brand : Color.clear,
+                        lineWidth: isSelected ? 1.5 : 0)
+        )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(perform: onSelect)
+        // Меню правой кнопки — как у вкладок браузера (owner directive
+        // 2026-12-03): закрыть эту, закрыть остальные, закрыть все.
+        // Меню правой кнопки — набор как у вкладок браузера (owner directive
+        // 2026-12-04): перейти к чату, закрыть эту, закрыть остальные,
+        // закрыть вкладки справа, закрыть все. Состав берётся из
+        // `contextMenuActions`, поэтому неактивный пункт не появляется.
+        .contextMenu {
+            Button {
+                onSelect()
+            } label: {
+                Label(L.t(AppLocalizationKey.locGoToChat), systemImage: "arrow.right.circle")
+            }
+
+            Divider()
+
+            Button {
+                onClose()
+            } label: {
+                Label(L.t(AppLocalizationKey.locCloseTab), systemImage: "xmark")
+            }
+            .disabled(!actions.closeTab)
+
+            Button {
+                onCloseOthers()
+            } label: {
+                Label(L.t(AppLocalizationKey.locCloseOtherChatTabs), systemImage: "square.on.square")
+            }
+            .disabled(!actions.closeOthers)
+
+            Button {
+                onCloseToRight()
+            } label: {
+                Label(L.t(AppLocalizationKey.locCloseTabsToRight), systemImage: "arrow.right.to.line")
+            }
+            .disabled(!actions.closeToRight)
+
+            Divider()
+
+            Button {
+                onCloseAll()
+            } label: {
+                Label(L.t(AppLocalizationKey.locCloseAllChatTabs), systemImage: "xmark.square")
+            }
+            .disabled(!actions.closeAll)
+        }
         .help(project.map { "\($0.name) · \(title)" } ?? title)
         .accessibilityIdentifier("titlebar-chat-tab")
         // Логотип проекта (favicon/logo, Xcode AppIcon, dist/build, .app) —
@@ -218,38 +396,62 @@ private struct TitlebarChatTabChip: View {
     }
 }
 
+/// Зонд ширины окна: отдаёт в SwiftUI ширину настоящего NSWindow.
+///
+/// Зачем не GeometryReader: полоса вкладок живёт в тулбаре, а тулбар-ITEM
+/// имеет свою узкую ширину (~200pt). GeometryReader в `background` такого
+/// элемента измерял именно его — и полоса считала, что в ряд влезает одна
+/// вкладка. Окно AppKit'а-wide всегда: читаем его frame и слушаем ресайз.
+private struct WindowWidthProbe: NSViewRepresentable {
+    @Binding var width: CGFloat
+
+    func makeNSView(context: Context) -> NSView {
+        let view = WindowWidthProbeView(onWidthChange: { width = $0 })
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+/// NSView-хост зонда: подписан на ресайз своего окна и отдаёт его ширину.
+private final class WindowWidthProbeView: NSView {
+    private let onWidthChange: (CGFloat) -> Void
+
+    init(onWidthChange: @escaping (CGFloat) -> Void) {
+        self.onWidthChange = onWidthChange
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) не используется") }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(windowDidResize(_:)),
+            name: NSWindow.didResizeNotification, object: window)
+        onWidthChange(window.frame.width)
+    }
+
+    @objc private func windowDidResize(_ note: Notification) {
+        guard let window = note.object as? NSWindow ?? self.window else { return }
+        onWidthChange(window.frame.width)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+}
+
 /// Ставит полосу вкладок чатов в строку заголовка окна сразу за «светофором»
 /// и открывает вкладку для каждого чата, который становится текущим.
 /// Стиль окна (`unifiedCompact` без системной надписи) задаётся в `MyCoderApp`.
 struct TitlebarTabsToolbar: ViewModifier {
     @EnvironmentObject var appState: AppState
-    @State private var windowWidth: CGFloat = 1200
 
-    /// Подмешивает полосу вкладок в строку заголовка окна.
-    ///
-    /// - Input: `content` — исходное содержимое окна.
-    /// - Output: модифицированный вид.
-    /// - What: следит за шириной окна, регистрирует вкладку при появлении окна,
-    ///   смене выбранного чата и смене его названия; ставит полосу вкладок в
-    ///   тулбар и красит строку заголовка в `backgroundAlt` со схемой темы.
-    /// - Dependencies: `AppState` (environment), `registerChatTab`,
-    ///   `NativeTitlebarTabsContent`, `Color.mimo`.
     func body(content: Content) -> some View {
         content
-            .background(GeometryReader { proxy in
-                Color.clear
-                    .onAppear { windowWidth = proxy.size.width }
-                    .onChange(of: proxy.size.width) { windowWidth = $0 }
-            })
-            .onChange(of: appState.selectedSession?.id) { _ in
-                if let session = appState.selectedSession { appState.registerChatTab(for: session) }
-            }
-            .onChange(of: appState.selectedSession?.title) { _ in
-                if let session = appState.selectedSession { appState.registerChatTab(for: session) }
-            }
-            .onAppear {
-                if let session = appState.selectedSession { appState.registerChatTab(for: session) }
-            }
             .toolbar { tabsToolbarItem }
             // Строка заголовка в цвет темы (продолжение сайдбара): без этого
             // она берёт системный материал и остаётся тёмной в светлой теме.
@@ -261,16 +463,15 @@ struct TitlebarTabsToolbar: ViewModifier {
     /// - Output: элемент тулбара с полосой вкладок.
     /// - What: на macOS 26 система оборачивает элементы тулбара в общую
     ///   «стеклянную» капсулу — у вкладок свой фон, капсулу отключаем.
-    /// - Dependencies: `NativeTitlebarTabsContent`, `windowWidth`.
     @ToolbarContentBuilder private var tabsToolbarItem: some ToolbarContent {
         if #available(macOS 26.0, *) {
             ToolbarItem(placement: .navigation) {
-                NativeTitlebarTabsContent(windowWidth: windowWidth)
+                NativeTitlebarTabsContent()
             }
             .sharedBackgroundVisibility(.hidden)
         } else {
             ToolbarItem(placement: .navigation) {
-                NativeTitlebarTabsContent(windowWidth: windowWidth)
+                NativeTitlebarTabsContent()
             }
         }
     }

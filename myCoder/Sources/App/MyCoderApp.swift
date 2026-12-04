@@ -39,8 +39,9 @@ struct MyCoderApp: App {
                 .background(Color.mimo.background)
         }
         .defaultSize(width: 1200, height: 750)
-        // Компактная строка заголовка без системной надписи: в ней живут
-        // вкладки проектов сразу за «светофором» (TitlebarTabsToolbar).
+        // Компактная строка заголовка без системной надписи: вкладки чатов живут
+        // в контенте окна сразу под ней (NativeTitlebarTabsContent) — в
+        // фиксированной высоте тулбара два ряда вкладок система прятала.
         .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .commands {
             CommandGroup(replacing: .pasteboard) {

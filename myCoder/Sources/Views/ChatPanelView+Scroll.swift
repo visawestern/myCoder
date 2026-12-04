@@ -2,67 +2,22 @@ import SwiftUI
 import AppKit
 
 extension ChatPanelView {
-    func autoScrollIfPinned() {
-        let messageCount = displayMessages.count
-        let lastMessageID = displayMessages.last?.id
-        let hasNewMessage = ChatScrollLogic.shouldScrollAfterNewMessage(
-            oldCount: lastKnownMessageCount,
-            newCount: messageCount,
-            oldLastMessageID: lastKnownLastMessageID,
-            newLastMessageID: lastMessageID
-        )
-        if lastKnownMessageCount != messageCount {
-            lastKnownMessageCount = messageCount
-        }
-        if lastKnownLastMessageID != lastMessageID {
-            lastKnownLastMessageID = lastMessageID
-        }
-        guard hasNewMessage || ChatScrollLogic.shouldAutoScroll(wasAtBottom: isChatBottomVisible) else { return }
-        guard Date().timeIntervalSince(lastUserScrollAt) >= ChatScrollLogic.userScrollSuppression else { return }
-        // The user is reading older content (recent wheel-up): never yank
-        // them down while the answer is still growing below (user report
-        // 2026-11-01: jumpy "chunk" scrolling during streaming).
-        guard !ChatScrollLogic.shouldSuppressAutoScroll(
-            lastWheelAt: lastUserScrollAt,
-            lastWheelDirection: lastUserWheelDirection
-        ) else { return }
-        guard Date().timeIntervalSince(lastAutoScrollAt) >= ChatScrollLogic.minScrollInterval else { return }
-        guard pendingAutoScrollTask == nil else { return }
+    /// Прокрутка чата: только явные переходы к нужному сообщению.
+    ///
+    /// Раньше здесь жило авто-прикрепление («pin к низу»): ответ модели,
+    /// стриминговые чанки и рост документа тянули ленту назад, и пользователь
+    /// не мог уехать колесом вверх — чат возвращал позицию раз за разом
+    /// (owner report 2026-12-03: «едет вверх, но откатывает назад», «со
+    /// второго сообщения вверх не подняться никак»). Любая авто-прокрутка
+    /// удалена: положение меняется только по явному запросу — открытие чата,
+    /// переход к сообщению из навигатора, кнопка «вниз», фокус из уведомления.
+    /// Поле `isChatBottomVisible` осталось as read-only состоянием для кнопки
+    /// и для прунинга в `MessageStore`, но на позицию скролла больше не влияет.
 
-        pendingAutoScrollTask = Task { @MainActor in
-            defer { pendingAutoScrollTask = nil }
-            try? await Task.sleep(nanoseconds: ChatScrollLogic.coalesceNanoseconds)
-            guard !Task.isCancelled else { return }
-            guard Date().timeIntervalSince(lastUserScrollAt) >= ChatScrollLogic.userScrollSuppression else { return }
-            guard !ChatScrollLogic.shouldSuppressAutoScroll(
-                lastWheelAt: lastUserScrollAt,
-                lastWheelDirection: lastUserWheelDirection
-            ) else { return }
-            // Новое сообщение — жёсткий повод следовать за лентой (пользователь
-            // только что отправил запрос). Стриминговые чанки следуют, только
-            // если читатель уже внизу.
-            if !hasNewMessage {
-                guard isChatBottomVisible else { return }
-            }
-            lastAutoScrollAt = Date()
-            followLatestContent()
-        }
-    }
-
-    /// Applies the current latest-message anchor to the real AppKit scroll
-    /// view. Input is measured view state; output is a clamped centered offset.
-    /// Depends on ChatScrollBridge and the latest-row frame preference.
-    func followLatestContent() {
-        let snapshot = ChatScrollBridge.shared.currentSnapshot()
-        guard snapshot.viewportHeight > 0, latestContentBottom > 0 else { return }
-        let target = ChatScrollMath.followedOffset(
-            latestContentBottom: latestContentBottom,
-            viewportHeight: snapshot.viewportHeight,
-            maxOffset: snapshot.maxOffsetY
-        )
-        ChatScrollBridge.shared.setOffset(target)
-    }
-
+    /// Applies a scroll snapshot to the view state. Never moves the scroll
+    /// position: it only refreshes derived state (at-bottom flag, the visible
+    /// user message) and triggers pagination prefetch.
+    ///
     /// Позиция скролла приходит одним AppKit-наблюдателем. В состоянии
     /// обновляем только изменившиеся производные значения — иначе каждое
     /// колесо перестраивало бы весь чат (прежние GeometryReader-preferences
@@ -71,28 +26,12 @@ extension ChatPanelView {
                                      proxy: ScrollViewProxy) {
         guard snapshot.viewportHeight > 0 else { return }
         chatViewportHeight = snapshot.viewportHeight
-        let wasAtBottom = isChatBottomVisible
-        let heightChanged = ChatScrollMath.shouldReanchorFollowedContent(
-            wasPinned: wasAtBottom,
-            oldMaxOffset: lastKnownMaxOffset,
-            newMaxOffset: snapshot.maxOffsetY
-        )
-        if abs(snapshot.maxOffsetY - lastKnownMaxOffset) > 1 {
-            lastKnownMaxOffset = snapshot.maxOffsetY
-        }
+        // «Прижат» — только для кнопки «вниз» и прунинга в `MessageStore`.
+        // На позицию скролла этот флаг больше не влияет: авто-прикрепления
+        // удалены (owner directive 2026-12-03).
         if isChatBottomVisible != snapshot.isAtBottom {
             isChatBottomVisible = snapshot.isAtBottom
             messageStore.isPinnedToBottom = snapshot.isAtBottom
-        }
-        // Ленивая раскладка или замена streamed-текста тулзой изменили высоту:
-        // в обоих направлениях пересчитываем позицию от последнего текста,
-        // иначе после сокращения остаётся пустой хвост и резкий скачок.
-        if heightChanged, wasAtBottom,
-           !ChatScrollLogic.shouldSuppressAutoScroll(
-               lastWheelAt: lastUserScrollAt,
-               lastWheelDirection: lastUserWheelDirection
-           ) {
-            followLatestContent()
         }
         updateCurrentVisibleUserMessage(snapshot: snapshot)
         // Подгрузка начинается заранее, за экран до верха: к моменту, когда
@@ -140,6 +79,10 @@ extension ChatPanelView {
                 shift = ChatNavigatorLayoutLogic.shift(from: chatRowFrames, reported: value)
             }
             if let shift {
+                // Компенсация вставки страницы истории: без неё вьюпорт
+                // прыгает, потому что все строки сдвинулись вниз. Это не
+                // авто-прикрепление к низу — позиция остаётся там, где читал
+                // пользователь, просто ей возвращается тот же якорь.
                 chatRowFrames = ChatNavigatorLayoutLogic.shifted(chatRowFrames, by: shift)
                 let snapshot = ChatScrollBridge.shared.currentSnapshot()
                 let target = ChatPaginationLogic.preservedOffset(
@@ -163,30 +106,29 @@ extension ChatPanelView {
             chatRowFrames = merged
         }
 
+        // Замер последней строки нужен только навигатору (кадры строк).
+        // Прокрутка считает цель по ЖИВОЙ высоте документа: этот замер
+        // устаревает, когда LazyVStack разматериаловывает дальние строки, и
+        // тогда `latestContentBottom` указывает на старое сообщение — чат
+        // считал читателя «прижатым» у него и стягивал обратно вниз (owner
+        // report 2026-12-03: колесом вверх не уйти ни на пиксель).
+        // Замер последней строки нужен только навигатору (кадры строк). Рост
+        // контента НЕ двигает скролл: авто-прикрепление удалено полностью
+        // (owner directive 2026-12-03).
         if let latestID = displayMessages.last?.id, let frame = value[latestID] {
             latestContentBottom = frame.maxY
-            if isChatBottomVisible, pendingPaginationAnchor == nil,
-               !ChatScrollLogic.shouldSuppressAutoScroll(
-                   lastWheelAt: lastUserScrollAt,
-                   lastWheelDirection: lastUserWheelDirection
-               ) {
-                followLatestContent()
-            }
         }
         updateCurrentVisibleUserMessage()
     }
 
-    /// Watches the user's wheel scrolling in this window. The timestamp is
-    /// used to suppress auto-scroll for a beat after the user scrolls, so
-    /// browsing older messages never gets yanked to the bottom.
+    /// Watches the user's wheel scrolling in this window. The events are only
+    /// counted for the diagnostics API (`wheelEventsObserved`) — the chat no
+    /// longer auto-scrolls, so there is no auto-follow to suppress anymore
+    /// (owner directive 2026-12-03: remove all auto-attachment from the chat).
     func installScrollWheelMonitor() {
         guard scrollEventMonitor == nil else { return }
-        scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [self] event in
+        scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
             ChatScrollBridge.shared.noteWheelEvent()
-            if event.window != nil, NSApp.keyWindow === event.window {
-                lastUserScrollAt = Date()
-                lastUserWheelDirection = event.scrollingDeltaY >= 0 ? .up : .down
-            }
             return event
         }
         ChatScrollBridge.shared.noteScrollMonitorInstalled()
@@ -210,11 +152,14 @@ extension ChatPanelView {
         // Frames belong to the previous chat's content. Keeping them would
         // resolve a highlight against the wrong rows for one layout pass.
         chatRowFrames = [:]
+        // Замеры низа/диапазона тоже относятся к прошлому чату: со старым
+        // latestContentBottom первый снапшот новой сессии считал pin по чужой
+        // геометрии и мог прокрутить ленту в случайное место.
+        latestContentBottom = 0
         currentUserMessageID = nil
         DispatchQueue.main.async {
             proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
         }
-        settleAtBottom()
         loadDraft(for: newID)
     }
 
@@ -239,23 +184,8 @@ extension ChatPanelView {
         DispatchQueue.main.async {
             proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
         }
-        settleAtBottom()
     }
 
-    /// После открытия чата ленивая раскладка досчитывает высоты строк уже
-    /// ПОСЛЕ первого `scrollTo`, поэтому лента останавливается на десятки
-    /// точек выше низа. Доводим позицию прямым offset'ом несколько раз, пока
-    /// раскладка устояется, и только если пользователь ещё не читает вверх.
-    func settleAtBottom() {
-        for delay in [0.05, 0.15, 0.35, 0.7] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                guard Date().timeIntervalSince(lastUserScrollAt) >= ChatScrollLogic.userScrollSuppression else {
-                    return
-                }
-                ChatScrollBridge.shared.pinToBottom()
-            }
-        }
-    }
 
     // MARK: - Notification focus (open the exact tool-call message)
 

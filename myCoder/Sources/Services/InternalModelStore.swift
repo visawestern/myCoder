@@ -188,9 +188,14 @@ enum InternalModelRunner {
     /// реальный `InternalModelResolver.route` (прод-поведение не меняется).
     typealias RouteResolver = @Sendable (InternalModelRef) -> SpecPlannerRoute?
 
+    /// `timeout` bounds a single call. `nil` removes the per-call timeout —
+    /// used by the point planner, which applies only an OVERALL budget
+    /// (`InternalContextPlanner.defaultBudget`) and retries a failed part
+    /// instead of silently skipping it. Default `600` preserves prior behavior
+    /// for other callers.
     static func complete(messages: [DirectChatMessage],
                          store: InternalModelStore = .shared,
-                         timeout: TimeInterval = 600,
+                         timeout: TimeInterval? = 600,
                          completer: Completer? = nil,
                          routeResolver: RouteResolver? = nil) async throws -> String {
         let refs = store.models
@@ -203,7 +208,11 @@ enum InternalModelRunner {
                 if let completer {
                     return try await completer(SpecCompletionRequest(route: route, messages: messages))
                 }
-                return try await LiveSpecCompletionProvider(timeout: timeout).complete(
+                // nil means NO timeout: the transport waits until the model
+                // answers or the connection itself fails (user directive
+                // 2026-12-03). Any finite value bounds a single call.
+                let effective = timeout ?? TimeInterval.infinity
+                return try await LiveSpecCompletionProvider(timeout: effective).complete(
                     SpecCompletionRequest(route: route, messages: messages)
                 )
             } catch {

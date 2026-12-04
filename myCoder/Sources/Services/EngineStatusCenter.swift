@@ -67,10 +67,16 @@ final class EngineStatusCenter: ObservableObject {
         await start(config: nil)
     }
 
+    /// Явный вход: движок поднимается с ВИДИМЫМ окном — экран логина нужен
+    /// пользователю (owner directive 2026-12-03, вариант B).
+    func startForLogin() async {
+        await start(isLoginRequest: true)
+    }
+
     /// Поднимает движок: поиск → запуск → готовность → конфигурация вкладок.
     /// `config` инъецируется для тестов: иначе `start()` запускал бы движок
     /// с профилем по умолчанию и писал бы в реальный профиль пользователя.
-    func start(config: BrowserProcess.Config? = nil) async {
+    func start(isLoginRequest: Bool = false, config: BrowserProcess.Config? = nil) async {
         guard !isReady else { return }
 
         phase = .locating
@@ -83,6 +89,8 @@ final class EngineStatusCenter: ObservableObject {
                 return
             }
             effectiveConfig = BrowserProcess.Config(engine: engine)
+            effectiveConfig.headless = BrowserLaunchModeLogic.isHeadless(
+                isLoginRequest: isLoginRequest)
             if let apiPort = UserDefaults.standard.object(forKey: "engine.apiPort") as? Int {
                 effectiveConfig.apiPort = apiPort
             }

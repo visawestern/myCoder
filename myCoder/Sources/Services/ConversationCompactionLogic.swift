@@ -51,7 +51,19 @@ enum ConversationCompactionLogic {
     /// Plain transcript for the summarizer. Keeps the NEWEST lines when the
     /// budget is exceeded (recent context matters more) and says so explicitly
     /// so the model does not assume the omitted part was empty.
-    static func transcript(messages: [Message], maxCharacters: Int = 48_000) -> String {
+    ///
+    /// The budget is measured in TOKENS with the same estimator the context
+    /// badge uses. The old character budget capped every model at 48k
+    /// characters, so a 1M-window model summarized a 425k-token chat from the
+    /// newest ~12k tokens and lost the rest (owner report 2026-12-03).
+    struct TranscriptSelection: Equatable {
+        let text: String
+        let includedCount: Int
+        let omittedCount: Int
+    }
+
+    static func transcriptSelection(messages: [Message],
+                                    maxTokens: Int) -> TranscriptSelection {
         var lines: [String] = []
         for message in messages {
             let role: String
@@ -68,49 +80,92 @@ enum ConversationCompactionLogic {
         var selected: [String] = []
         var total = 0
         for line in lines.reversed() {
-            let cost = line.count + 1
-            if total + cost > maxCharacters, !selected.isEmpty { break }
+            let cost = ContextUsageLogic.estimateTokens(line) + 1
+            if total + cost > maxTokens, !selected.isEmpty { break }
             selected.append(line)
             total += cost
         }
         selected.reverse()
         let omitted = lines.count - selected.count
         let prefix = omitted > 0 ? "[... \(omitted) earlier messages omitted for length]\n" : ""
-        return prefix + selected.joined(separator: "\n")
+        return TranscriptSelection(
+            text: prefix + selected.joined(separator: "\n"),
+            includedCount: selected.count,
+            omittedCount: omitted
+        )
+    }
+
+    /// Character-budget wrapper for callers/tests that still measure in
+    /// characters. Production uses `transcriptSelection(maxTokens:)`.
+    static func transcript(messages: [Message], maxCharacters: Int = 48_000) -> String {
+        transcriptSelection(
+            messages: messages,
+            maxTokens: ContextUsageLogic.estimateTokens(characters: maxCharacters)
+        ).text
+    }
+
+    static func summaryPrompt(messages: [Message], maxTokens: Int) -> String {
+        HarnessPromptQuality.structuralSummaryPrompt(messages: messages, maxTokens: maxTokens)
     }
 
     static func summaryPrompt(messages: [Message], maxCharacters: Int = 48_000) -> String {
-        HarnessPromptQuality.structuralSummaryPrompt(messages: messages, maxCharacters: maxCharacters)
+        summaryPrompt(
+            messages: messages,
+            maxTokens: ContextUsageLogic.estimateTokens(characters: maxCharacters)
+        )
     }
 
     /// Smallest transcript worth sending — below this the summary request
     /// cannot carry any real context.
-    static let minimumSummaryTranscriptCharacters = 2_000
+    static let minimumSummaryTranscriptTokens = 500
+
+    /// Transcript budget when the model window is unknown.
+    static let defaultSummaryTranscriptTokens = 12_000
+
+    /// Upper bound for one summary request. Even a 1M-window model does not
+    /// need more than half a million transcript tokens: the summary answer
+    /// and the prompt still have to fit, and beyond this the request becomes
+    /// slower than the compaction is worth.
+    static let maximumSummaryTranscriptTokens = 500_000
 
     /// Time budget for one summarization request.
     ///
-    /// The transcript is large (tens of thousands of characters), so the
-    /// default 120 s of the chat transport is not enough — the request was
-    /// killed before the model answered (verified live). The compaction is a
-    /// background action the user watches and can stop, so it may take longer.
-    static let summaryRequestTimeout: TimeInterval = 300
+    /// The transcript is large (tens of thousands of characters), so a finite
+    /// chat timeout is not enough — the request was killed before the model
+    /// answered (verified live). The compaction is a background action the
+    /// user watches and can stop, so it waits for the server too.
+    static let summaryRequestTimeout: TimeInterval = ChatNetworkTimeouts.noTimeout
 
-    /// How many characters of transcript fit into a model window.
+    /// How many TOKENS of transcript fit into a model window.
     ///
     /// The summary request goes to the model that will continue the chat, so
-    /// the transcript must fit into ITS window: a fixed 48k-character
-    /// transcript does not fit an 8k model at all. The budget assumes the
-    /// worst case (wide characters cost ~1 token each, Latin text ~1/4), and
-    /// gives half of the window to the transcript — the rest is the prompt,
-    /// the answer and the provider's own overhead.
+    /// the transcript must fit into ITS window. Half of the window is reserved
+    /// for the transcript; the rest is the prompt, the answer and the
+    /// provider's own overhead. The budget scales with the window instead of
+    /// being capped at 48k characters — a large model must see the whole chat
+    /// it is compacting (owner report 2026-12-03).
     ///
     /// An unknown window (0) keeps the default budget.
-    static func summaryTranscriptBudget(contextWindowTokens: Int,
-                                        defaultCharacters: Int = 48_000) -> Int {
-        guard contextWindowTokens > 0 else { return defaultCharacters }
-        let transcriptTokens = contextWindowTokens / 2
-        let characters = transcriptTokens * 2
-        return max(minimumSummaryTranscriptCharacters, min(defaultCharacters, characters))
+    static func summaryTranscriptTokenBudget(
+        contextWindowTokens: Int,
+        defaultTokens: Int = defaultSummaryTranscriptTokens
+    ) -> Int {
+        guard contextWindowTokens > 0 else { return defaultTokens }
+        let tokens = contextWindowTokens / 2
+        return max(minimumSummaryTranscriptTokens,
+                   min(maximumSummaryTranscriptTokens, tokens))
+    }
+
+    /// Whether the automatic compaction should run before a send.
+    ///
+    /// Point context compiles a fresh, task-scoped pack for every turn and
+    /// never drags the raw chat transcript along. There is nothing to compact
+    /// in that mode — running the summarizer would replace the full visible
+    /// history with a lossy summary for no reason (owner report 2026-12-03).
+    static func shouldAutoCompact(isPointContextEnabled: Bool,
+                                  usage: ContextUsage) -> Bool {
+        guard !isPointContextEnabled else { return false }
+        return ContextUsageLogic.shouldCompact(usage)
     }
 }
 
@@ -163,10 +218,10 @@ struct ConversationSummarizer {
 
     /// Summarize the conversation.
     ///
-    /// `maxCharacters` bounds the transcript that goes into the request: the
+    /// `maxTokens` bounds the transcript that goes into the request: the
     /// caller knows the window of the model that will continue the chat, and
     /// a transcript that does not fit that window would be rejected.
-    func summarize(messages: [Message], maxCharacters: Int = 48_000) async throws -> String {
+    func summarize(messages: [Message], maxTokens: Int) async throws -> String {
         // A compaction the user stopped must never produce a summary: the
         // history has to stay exactly as it was.
         try Task.checkCancellation()
@@ -175,7 +230,7 @@ struct ConversationSummarizer {
         }
         let prompt = ConversationCompactionLogic.summaryPrompt(
             messages: plan.toSummarize,
-            maxCharacters: maxCharacters
+            maxTokens: maxTokens
         )
         let raw: String
         do {
@@ -191,5 +246,13 @@ struct ConversationSummarizer {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw ConversationSummarizerError.emptySummary }
         return trimmed
+    }
+
+    /// Character-budget wrapper kept for existing callers/tests.
+    func summarize(messages: [Message], maxCharacters: Int = 48_000) async throws -> String {
+        try await summarize(
+            messages: messages,
+            maxTokens: ContextUsageLogic.estimateTokens(characters: maxCharacters)
+        )
     }
 }

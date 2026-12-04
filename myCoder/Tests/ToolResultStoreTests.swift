@@ -37,7 +37,7 @@ struct ToolResultStoreTests {
     @Test("reset очищает данные и счётчики")
     func resetClearsEverything() {
         ToolResultStore.shared.insert(["a": "1"])
-        ToolResultStore.shared.get("a")
+        _ = ToolResultStore.shared.get("a")
         ToolResultStore.shared.reset()
         #expect(ToolResultStore.shared.results.isEmpty)
         #expect(ToolResultStore.shared.hits == 0)

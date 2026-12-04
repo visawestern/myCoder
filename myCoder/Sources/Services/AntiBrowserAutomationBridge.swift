@@ -2,7 +2,8 @@ import Foundation
 
 /// Ленивый старт движка: мосты запрашивают его через этот протокол, чтобы
 /// юнит-тесты могли подменить реальный EngineStatusCenter фейком.
-protocol EngineBootstrapping {
+@MainActor
+protocol EngineBootstrapping: Sendable {
     var isReady: Bool { get }
     func start() async
 }
@@ -21,8 +22,13 @@ final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     private var apiPort: Int
     private var profileDir: URL?
     private var apiToken: String
-    /// Источник запуска движка (инъекция для тестов).
-    var engineBootstrap: EngineBootstrapping? = EngineStatusCenter.shared
+    /// Источник запуска движка (инъекция для тестов). Nil-override означает
+    /// явное отключение запуска; если свойство не менялось — используется
+    /// `EngineStatusCenter.shared` на MainActor.
+    private var usesDefaultBootstrap = true
+    var engineBootstrap: EngineBootstrapping? {
+        didSet { usesDefaultBootstrap = false }
+    }
 
     init(tabKey: String,
          apiPort: Int = 5390,
@@ -108,9 +114,16 @@ final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     /// юнит-тестах без профиля (profileDir == nil) ничего не запускаем.
     func ensureEngineStartedIfNeeded() async {
         guard profileDir != nil else { return }
-        guard let engineBootstrap else { return }
-        if apiToken.isEmpty || !engineBootstrap.isReady {
-            await engineBootstrap.start()
+        let bootstrap: EngineBootstrapping?
+        if usesDefaultBootstrap {
+            bootstrap = await MainActor.run { EngineStatusCenter.shared }
+        } else {
+            bootstrap = engineBootstrap
+        }
+        guard let bootstrap else { return }
+        let isReady = await MainActor.run { bootstrap.isReady }
+        if apiToken.isEmpty || !isReady {
+            await bootstrap.start()
             if let profileDir {
                 apiToken = Self.readToken(profileDir: profileDir)
             }

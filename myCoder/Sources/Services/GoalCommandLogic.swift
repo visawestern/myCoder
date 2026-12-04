@@ -33,7 +33,7 @@ enum GoalCommandLogic {
     static func parse(_ line: String) -> GoalCommand {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard isGoalCommand(trimmed) else { return .none }
-        var rest = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+        let rest = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
 
         // A subcommand is the first word (if any).
         let words = rest.split(separator: " ", omittingEmptySubsequences: true).map(String.init)

@@ -112,14 +112,20 @@ extension ChatPanelView {
         let summarizer = ConversationSummarizer(transport: summaryTransport(for: route, sessionID: targetSessionID))
         do {
             // The summary request goes to the model that will continue the
-            // chat, so the transcript must fit into ITS window: a 48k
-            // character transcript does not fit an 8k model.
-            let transcriptBudget = ConversationCompactionLogic.summaryTranscriptBudget(
+            // chat, so the transcript must fit into ITS window. The budget
+            // scales with that window: a 1M-token model must see the whole
+            // chat instead of the newest 48k characters (owner report
+            // 2026-12-03).
+            let transcriptBudget = ConversationCompactionLogic.summaryTranscriptTokenBudget(
                 contextWindowTokens: selectedContextLimit
+            )
+            let selection = ConversationCompactionLogic.transcriptSelection(
+                messages: history,
+                maxTokens: transcriptBudget
             )
             let summary = try await summarizer.summarize(
                 messages: history,
-                maxCharacters: transcriptBudget
+                maxTokens: transcriptBudget
             )
             // The user may have stopped the compaction while the summary was
             // being produced: nothing may be appended then.
@@ -127,9 +133,13 @@ extension ChatPanelView {
             let summaryMessage = ConversationCompactionLogic.summaryMessage(summary: summary)
             messageStore.append(summaryMessage, to: targetSessionID)
             let afterTokens = ContextUsageLogic.estimateTokens(summary)
+            let coverage = selection.omittedCount == 0
+                ? "\(selection.includedCount) messages summarized"
+                : "\(selection.includedCount) of \(history.count) messages summarized "
+                    + "(\(selection.omittedCount) older messages were outside the summarizer budget)"
             let note = Message(
                 role: .assistant,
-                content: "Context compacted (\(reason)): \(history.count) messages summarized, ~\(ContextUsageLogic.formatTokens(beforeTokens)) → ~\(ContextUsageLogic.formatTokens(afterTokens)) tokens. The full chat stays visible; the model now continues from the summary.",
+                content: "Context compacted (\(reason)): \(coverage), ~\(ContextUsageLogic.formatTokens(beforeTokens)) → ~\(ContextUsageLogic.formatTokens(afterTokens)) tokens. The full chat stays visible; the model now continues from the summary.",
                 isFinished: true
             )
             messageStore.append(note, to: targetSessionID)
@@ -186,6 +196,10 @@ extension ChatPanelView {
 
     /// Auto-compaction trigger (plan: 90% of the window). Runs before the
     /// outgoing history is built; failures never block the send.
+    ///
+    /// Point context compiles a fresh task-scoped pack every turn and never
+    /// sends the raw transcript, so there is nothing to compact in that mode
+    /// (owner report 2026-12-03).
     @MainActor
     func autoCompactIfNeeded(route: SendRoute, sessionID: String?) async {
         guard supportsLocalHistoryCompaction(route) else { return }
@@ -194,7 +208,10 @@ extension ChatPanelView {
         )
         guard !history.isEmpty else { return }
         let usage = ContextBudgetLogic.usage(messages: history, limitTokens: selectedContextLimit)
-        guard ContextUsageLogic.shouldCompact(usage) else { return }
+        guard ConversationCompactionLogic.shouldAutoCompact(
+            isPointContextEnabled: appState.isPointContextEnabled,
+            usage: usage
+        ) else { return }
         await compactConversation(reason: "auto at \(usage.percent)%", sessionID: sessionID)
     }
 
@@ -225,7 +242,8 @@ extension ChatPanelView {
         let candidates = ModelSwitchCompactionLogic.requiresCompaction(
             previousModel: previousModel,
             usedTokens: usedTokens,
-            limitTokens: limitTokens
+            limitTokens: limitTokens,
+            isPointContextEnabled: appState.isPointContextEnabled
         ) ? appState.modelSwitchCompactionCandidates : []
         guard let notice = ModelSwitchCompactionLogic.notice(
             previousModel: previousModel,
@@ -233,7 +251,8 @@ extension ChatPanelView {
             usedTokens: usedTokens,
             limitTokens: limitTokens,
             candidates: candidates,
-            sessionID: sessionID
+            sessionID: sessionID,
+            isPointContextEnabled: appState.isPointContextEnabled
         ) else {
             // The chat fits into the new window: nothing has to be compacted.
             stopRunningModelSwitchCompaction(clearNotice: true)

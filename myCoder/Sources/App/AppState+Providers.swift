@@ -52,8 +52,11 @@ extension AppState {
             includeDisabled: includeDisabled
         )
         // Connected web providers (only after a confirmed browser login) — plan Раздел 13 п.4.
+        // The configs come from the state's OWN defaults domain (the same domain
+        // `effectiveSelectedModel`/`updateWebProvider` use) — the standard
+        // domain is process-wide and leaked foreign providers into this state.
         options += WebProviderConnectivity.providerOptions(
-            WebProviderStore.load()
+            WebProviderStore.load(defaults: defaults)
         ).filter { includeDisabled || !ProviderEnablementStore.isDisabled($0.id, defaults: defaults) }
         return options
     }

@@ -146,14 +146,15 @@ struct ScreenshotsStoreTests {
 
     // MARK: - reveal
 
-    @Test("reveal: каталог создаётся и открывается (Finder на temp-папке)")
+    @Test("reveal: каталог создаётся и открывается переданным opener")
     func revealCreatesDirectory() throws {
         let home = try tempHome()
         defer { try? FileManager.default.removeItem(at: home) }
-        #expect(FileManager.default.fileExists(
-            atPath: ScreenshotsStore.directory(homeDirectory: home).path) == false)
-        ScreenshotsStore.reveal(homeDirectory: home)
-        #expect(FileManager.default.fileExists(
-            atPath: ScreenshotsStore.directory(homeDirectory: home).path) == true)
+        let dir = ScreenshotsStore.directory(homeDirectory: home)
+        #expect(FileManager.default.fileExists(atPath: dir.path) == false)
+        var opened: URL?
+        ScreenshotsStore.reveal(homeDirectory: home) { opened = $0 }
+        #expect(FileManager.default.fileExists(atPath: dir.path) == true)
+        #expect(opened?.path == dir.path)
     }
 }

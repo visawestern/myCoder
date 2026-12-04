@@ -97,7 +97,7 @@ struct DirectChatClientPureTests {
 
     @Test("requestBody: parameters fragment добавляется (кроме system)")
     func requestBodyParameters() {
-        var p = ModelCallParameters()
+        let p = ModelCallParameters()
         // set temperature if available via initializer? Use default + requestFragment check indirectly.
         let body = DirectChatClient.requestBody(model: "m", messages: [], parameters: p)
         // system key must never appear at top level
@@ -490,7 +490,6 @@ struct DirectChatClientPureTests {
 
     @Test("send: URL construction with trailing slash")
     func sendURLTrailingSlash() async throws {
-        let body = json(#"{"choices":[{"message":{"role":"assistant","content":"ok"}}]}"#)
         // capture url via custom transport
         final class URLCapture: DirectChatTransport {
             var lastURL: String?
@@ -509,7 +508,6 @@ struct DirectChatClientPureTests {
 
     @Test("send: URL construction without trailing slash")
     func sendURLNoTrailingSlash() async throws {
-        let body = json(#"{"choices":[{"message":{"role":"assistant","content":"ok"}}]}"#)
         final class URLCapture: DirectChatTransport {
             var lastURL: String?
             func post(url: String, headers: [String: String], body: Data) async -> (Int, Data)? {
@@ -527,7 +525,6 @@ struct DirectChatClientPureTests {
 
     @Test("send: Authorization header when apiKey provided")
     func sendAuthHeader() async throws {
-        let body = json(#"{"choices":[{"message":{"role":"assistant","content":"ok"}}]}"#)
         final class HeaderCapture: DirectChatTransport {
             var headers: [String: String]?
             func post(url: String, headers: [String: String], body: Data) async -> (Int, Data)? {
@@ -545,7 +542,6 @@ struct DirectChatClientPureTests {
 
     @Test("send: no Authorization header when apiKey nil")
     func sendNoAuthHeader() async throws {
-        let body = json(#"{"choices":[{"message":{"role":"assistant","content":"ok"}}]}"#)
         final class HeaderCapture: DirectChatTransport {
             var headers: [String: String]?
             func post(url: String, headers: [String: String], body: Data) async -> (Int, Data)? {

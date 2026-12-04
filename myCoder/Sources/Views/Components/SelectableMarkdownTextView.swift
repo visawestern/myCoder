@@ -268,6 +268,9 @@ final class FileOpenMenuCoordinator: NSObject {
     /// который в headless-контексте блокирует главный поток. Дефолт nil —
     /// реальные `ChatFileOpenLogic.defaultApplication/applicationsThatCanOpen`.
     var applicationCandidates: ((URL) -> (default: URL?, others: [URL]))?
+    /// Per-instance localization keeps menu construction independent of the
+    /// process-wide language while preserving the production default.
+    var localize: (String) -> String = { L.t($0) }
 
     /// Builds and shows the "Open with / Reveal in Finder" menu for a path.
     ///
@@ -285,7 +288,7 @@ final class FileOpenMenuCoordinator: NSObject {
             // Папка: открыть её в Finder (или в приложении по умолчанию).
             let menu = NSMenu()
             let openInFinder = NSMenuItem(
-                title: L.t("Открыть в Finder"),
+                title: localize("Open in Finder"),
                 action: #selector(openInFinder(_:)),
                 keyEquivalent: ""
             )
@@ -293,7 +296,7 @@ final class FileOpenMenuCoordinator: NSObject {
             openInFinder.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
             menu.addItem(openInFinder)
             let reveal = NSMenuItem(
-                title: L.t("Reveal in Finder"),
+                title: localize("Reveal in Finder"),
                 action: #selector(revealInFinder(_:)),
                 keyEquivalent: ""
             )
@@ -316,7 +319,7 @@ final class FileOpenMenuCoordinator: NSObject {
 
         let menu = NSMenu()
         let defaultItem = NSMenuItem(
-            title: L.t("Open with") + " — " + (defaultApp.map { ChatFileOpenLogic.applicationName(at: $0) } ?? L.t("Default application")),
+            title: localize("Open with") + " — " + (defaultApp.map { ChatFileOpenLogic.applicationName(at: $0) } ?? localize("Default application")),
             action: #selector(openWithDefault(_:)),
             keyEquivalent: ""
         )
@@ -339,7 +342,7 @@ final class FileOpenMenuCoordinator: NSObject {
             menu.addItem(.separator())
         }
         let finderItem = NSMenuItem(
-            title: L.t("Reveal in Finder"),
+            title: localize("Reveal in Finder"),
             action: #selector(revealInFinder(_:)),
             keyEquivalent: ""
         )

@@ -77,6 +77,10 @@ extension ToolInstructionGuide {
         // exact same TDD / ≤600-line / function-contract / modularity rules as
         // the native route (single source: `HarnessPromptQuality.codeDiscipline`).
         parts.append(HarnessPromptQuality.codeDiscipline)
+        // Правило прогона тестов (owner directive 2026-12-03): только
+        // затронутые тесты после каждой правки, полный прогон — один раз в
+        // конце. Тот же источник, что и у нативного маршрута.
+        parts.append(HarnessPromptQuality.targetedTestingWorkflow)
         if agentMode == .build || agentMode == .plan {
             parts.append(HarnessPromptQuality.todoWorkflow)
         }

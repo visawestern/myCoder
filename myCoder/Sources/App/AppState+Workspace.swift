@@ -37,7 +37,7 @@ extension AppState {
         // standalone rows synchronously instead.
         if workspace.id == ChatSession.standaloneProjectKey {
             selectedSession = nil
-            sessions = DatabaseBridge.shared.loadStandaloneSessions()
+            sessions = databaseBridge.loadStandaloneSessions()
             return
         }
         guard reloadSessions,
@@ -64,7 +64,7 @@ extension AppState {
         // the API, another window, or an older build). Selecting such a row
         // used to open a permanently empty chat; drop the row instead.
         let isInMemory = sessions.contains { $0.id == session.id }
-        let existsInStore = isInMemory || DatabaseBridge.shared.sessionExists(id: session.id)
+        let existsInStore = isInMemory || databaseBridge.sessionExists(id: session.id)
         if SessionSelectionGuardLogic.decision(
             sessionIsInMemory: isInMemory,
             sessionExistsInStore: existsInStore
@@ -100,7 +100,7 @@ extension AppState {
         
         // Unarchive session if it was archived (so user can resume chatting)
         Task {
-            try? DatabaseManager.shared.unarchiveSession(id: session.id)
+            try? databaseBridge.db.unarchiveSession(id: session.id)
         }
     }
 
@@ -117,7 +117,7 @@ extension AppState {
         }
         let projectKey = selectedWorkspace?.id ?? ChatSession.standaloneProjectKey
         subagentParentSession = SubagentListLogic.parentSession(for: session, in: sessions)
-        subagentSessions = DatabaseBridge.shared.loadChildSessions(
+        subagentSessions = databaseBridge.loadChildSessions(
             parentID: SubagentListLogic.childrenParentID(for: session),
             projectKey: projectKey
         )

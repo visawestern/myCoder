@@ -48,13 +48,31 @@ enum ToolInstructionGuide {
         case .todoRead:
             return "No arguments. Read current task/checklist state before replacing or changing it."
         case .todoWrite:
-            return "todos is the complete replacement array of id, content and status entries. Preserve unrelated tasks when updating; statuses are pending, in_progress or completed."
+            return "todos is the COMPLETE replacement list passed as a real JSON array (not key=value plist form). Each object needs non-empty string \"id\" and \"content\"; optional \"status\" is exactly \"pending\", \"in_progress\" or \"completed\". Preserve unrelated tasks when updating; output only valid JSON. Example: {\"todos\": [{\"id\": \"1\", \"content\": \"сделать X\", \"status\": \"pending\"}]}."
         case .task:
             return "description labels the task and prompt supplies the full delegated objective and constraints. subagentType names the requested role; actual runner availability and behavior depend on the active transport. Use the returned result as evidence."
         case .webFetch:
             return "url must use http/https. limit optionally bounds returned characters. This retrieves text over HTTP; use browser_fetch for DOM interaction or a browser screenshot."
         case .browserFetch:
-            return "url must use http/https and navigates on every call. click runs before reading: click is a CSS selector for a page element. selector chooses an element's text; script is a JavaScript expression evaluated in the page; selector and script are mutually exclusive. With neither, return page text. limit bounds returned text for page/selector reads, not the serialized script result or image. screenshot=true requests a PNG returned as ATTACHED_IMAGE:image/png:<base64>; if that marker is absent, do not claim a screenshot was obtained. Browser/session availability is required. Example:\n```tool\n{\"name\": \"browser_fetch\", \"args\": {\"url\": \"https://example.com\", \"click\": \"button.details\", \"selector\": \"main\", \"screenshot\": \"true\", \"limit\": \"4000\"}}\n```"
+            return """
+            url must use http/https and navigates on every call. click runs before reading: click is a CSS selector for a page element. selector chooses an element's text; script is a JavaScript expression evaluated in the page; selector and script are mutually exclusive. With neither, return page text. limit bounds returned text for page/selector reads, not the serialized script result or image. screenshot=true requests a PNG returned as ATTACHED_IMAGE:image/png:<base64>; if that marker is absent, do not claim a screenshot was obtained. Browser/session availability is required.
+
+            The tool talks to the local AntiBrowser engine over its REST API on 127.0.0.1:5390 — one call covers navigation, DOM interaction, script evaluation and screenshots:
+            - navigation: url (http/https only, every call re-navigates);
+            - interaction: click (CSS selector, runs BEFORE reading);
+            - reading: selector (element text) or script (JavaScript expression evaluated in the page), never both;
+            - evidence: screenshot=true returns a PNG as ATTACHED_IMAGE:image/png:<base64>;
+            - size control: limit bounds returned text for page/selector reads (not the serialized script result, not the image).
+
+            Runtime contract (owner directive 2026-12-03): the engine runs headless and its live picture is streamed into the app's browser mini-window (CHROMECAST), which appears as soon as a session starts. So a screenshot is always available without a visible window — use screenshot=true as evidence and verify what it actually shows instead of describing what you expect to be rendered.
+
+            Emit calls strictly as the JSON tool block below. Do not print tool calls, engine URLs or JSON payloads as plain prose: they render as their own spoiler and anything else in the answer is duplicated markup.
+
+            Example:
+            ```tool
+            {"name": "browser_fetch", "args": {"url": "https://example.com", "click": "button.details", "selector": "main", "screenshot": "true", "limit": "4000"}}
+            ```
+            """
         case .webSearch:
             return "query is the internet search text. Returns result titles, URLs and snippets. Use for current information instead of guessing; do not invent sources that are not in the result list."
         case .skill:

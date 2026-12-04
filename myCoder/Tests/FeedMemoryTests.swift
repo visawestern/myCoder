@@ -66,9 +66,13 @@ struct FeedMemoryTests {
         let source = try RepoRoot.chatPanelSourceText
         // Current contract: the NSScrollView bridge reports the real offset
         // (one AppKit observer, not per-frame geometry preferences), and the
-        // at-bottom result is pushed into the store's pin state.
+        // at-bottom result is pushed into the store. The flag only feeds the
+        // scroll-to-bottom button and pruning — auto-attachment was removed
+        // from the chat entirely (owner directive 2026-12-03), so the pin
+        // never moves the scroll position anymore.
         #expect(source.contains("applyScrollSnapshot"))
         #expect(source.contains("messageStore.isPinnedToBottom = snapshot.isAtBottom"))
+        #expect(!source.contains("followLatestContent"))
     }
 
     private func sourceText(_ relativePath: String) throws -> String {

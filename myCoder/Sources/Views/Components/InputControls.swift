@@ -54,14 +54,18 @@ struct AccessLevelMenu: View {
             HStack(spacing: 4) {
                 Image(systemName: appState.accessLevel.icon)
                     .interfaceFont(size: 11)
-                Text(appState.accessLevel.displayName)
+                Text(ComposerSelectorLabelLogic.truncate(appState.accessLevel.displayName))
                     .interfaceFont(size: 11)
                     .lineLimit(1)
+                    .truncationMode(.middle)
             }
+            .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
+            .clipped()
             .foregroundColor(Color.mimo.textSecondary)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
+        .help(appState.accessLevel.displayName)
     }
 }
 
@@ -96,14 +100,18 @@ struct AgentModeMenu: View {
             HStack(spacing: 4) {
                 Image(systemName: appState.agentMode.icon)
                     .interfaceFont(size: 11)
-                Text(appState.agentMode.displayName)
+                Text(ComposerSelectorLabelLogic.truncate(appState.agentMode.displayName))
                     .interfaceFont(size: 11)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
+            .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
+            .clipped()
             .foregroundColor(Color.mimo.textSecondary)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help(canSelectPlan ? "" : (ProviderCapabilityGates.planAgentDisabledReason(
+        .help(canSelectPlan ? appState.agentMode.displayName : (ProviderCapabilityGates.planAgentDisabledReason(
             modelID: appState.effectiveSelectedModel(),
             providerID: appState.selectedProviderID.isEmpty ? nil : appState.selectedProviderID,
             providers: appState.serverProviders,

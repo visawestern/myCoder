@@ -134,6 +134,32 @@ struct ToolProtocolStrippingTests {
         #expect(message.toolCallCount == 2)
     }
 
+    // MARK: - Спец-токены протокола вызова (owner report 2026-12-03)
+
+    @Test("messagemodel-обёртка с browserfetch не попадает в пузырь")
+    func stripsSpecialTokenToolBlock() {
+        // inkling-2-small печатает такой «вызов» прямо в текст ответа:
+        // он дублирует tool-call спойлер и выглядит как мусор в чате.
+        let leak = """
+        The page loaded but the 3D scene appears nearly black — likely the \
+        screenshot was taken before the first frame rendered.<|messagemodel|>browserfetch<|contentinvoketooljson|>{"name": "browserfetch", "args": {"url": "http://localhost:8123/aquarium.html", "screenshot": "true", "limit": "100"}}<|end_message|>
+        """
+        let visible = ToolProtocolStripping.visibleText(from: leak)
+        #expect(!visible.contains("browserfetch"))
+        #expect(!visible.contains("<|messagemodel|>"))
+        #expect(!visible.contains("<|end_message|>"))
+        #expect(visible.contains("The page loaded but the 3D scene appears nearly black"))
+    }
+
+    @Test("Одинокие спец-токены протокола удаляются, обрыв блока — тоже")
+    func stripsOrphanSpecialTokens() {
+        // Проза до открытия токена остаётся.
+        #expect(ToolProtocolStripping.visibleText(from: "Готово.<|contentinvoketooljson|>Ещё.") == "Готово.Ещё.")
+        // Незакрытый <|messagemodel|> — это оборванный стримом вызов: после
+        // него нет прозы, всё остальное — полезная нагрузка вызова.
+        #expect(ToolProtocolStripping.visibleText(from: "Готово.<|messagemodel|>\nЕщё текст.<|contentinvoketooljson|>") == "Готово.")
+    }
+
     @Test("formatToolResults собирает несколько результатов в один блок")
     func formatsSingleResultsBlock() {
         let block = WebToolProtocolEmulator.formatToolResults([
@@ -143,5 +169,102 @@ struct ToolProtocolStrippingTests {
         #expect(block.components(separatedBy: "```tool_result").count == 3)
         #expect(block.contains("\"name\": \"read_file\""))
         #expect(block.contains("\"name\": \"grep\""))
+    }
+
+    @Test("Токен-терминатор message_model (с подчёркиванием) тоже вычищается")
+    func stripsUnderscoreTerminator() throws {
+        // Реальный вид утечки (owner screenshot 2026-12-03): модель
+        // закрывает вызов токеном <|message_model|>, а не <|end_message|>.
+        let leak = """
+        Собрал референсы. Теперь покажу визуальные варианты.<|messagemodel|>browserfetch<|contentinvoketooljson|> {"name": "browserfetch", "args": {"url":"https://reefbay.com/blog/reef-tank-aquascaping-7-styles","screenshot":"true","limit":1500}}<|message_model|>
+        """
+        let visible = ToolProtocolStripping.visibleText(from: leak)
+        #expect(!visible.contains("messagemodel"))
+        #expect(!visible.contains("browserfetch"))
+        #expect(!visible.contains("message_model"))
+        #expect(!visible.contains("reefbay.com"))
+        #expect(visible.contains("Собрал референсы."))
+    }
+
+    @Test("Варианты токенов с лишними трубами тоже вычищаются")
+    func stripsTokenPipeVariants() {
+        // Owner screenshot 2026-12-03: модель печатает <|messagemodel||> и
+        // <|contentinvoketooljson|>, а закрывает <|message_model|>.
+        let leak = """
+        Проект пуст.<|messagemodel||>todiread<|contentinvoketooljson|> {"name": "todiread", "args": {}}<|message_model|>
+        """
+        let visible = ToolProtocolStripping.visibleText(from: leak)
+        #expect(!visible.contains("<|"))
+        #expect(!visible.contains("messagemodel"))
+        #expect(!visible.contains("todiread"))
+        #expect(visible.contains("Проект пуст."))
+    }
+
+    @Test("Любой спец-токен вида <|name|> удаляется, проза остаётся")
+    func stripsAnySpecialTokenShape() {
+        #expect(ToolProtocolStripping.visibleText(from: "Готово.<|contentinvoketooljson|>Дальше.") == "Готово.Дальше.")
+        #expect(ToolProtocolStripping.visibleText(from: "Готово.<|messagemodel||>Дальше.") == "Готово.")
+    }
+
+    @Test("Аргументы тула с вариантом токена не показывают мусор")
+    func argumentsHandlePipeVariants() {
+        let leak = #"<|messagemodel||>todiread<|contentinvoketooljson|> {"name": "todiread", "args": {}}"#
+        #expect(!ToolCallPresentationLogic.presentableArguments(leak).contains("<|"))
+    }
+
+    @Test("Голые вызовы tool{json} без спец-токенов убираются")
+    func stripsInlineToolCalls() {
+        // Owner screenshot 2026-12-03: модель печатает вызовы просто как
+        // `listdir{"name": "listdir", "args": {...}}todoread{...}` — без
+        // спец-токенов и без fence. Раньше это вычищалось.
+        let leak = #"listdir{"name": "listdir", "args": {"path": "."}}todoread{"name": "todoread", "args": {}}"#
+        #expect(ToolProtocolStripping.visibleText(from: leak) == "")
+    }
+
+    @Test("Голый вызов среди прозы убирается, проза остаётся")
+    func stripsInlineToolCallAmongProse() {
+        let text = #"Проект пуст. listdir{"name": "listdir", "args": {"path": "."}} Дальше иду."#
+        let visible = ToolProtocolStripping.visibleText(from: text)
+        #expect(!visible.contains("listdir"))
+        #expect(!visible.contains("\"name\""))
+        #expect(visible.contains("Проект пуст."))
+        #expect(visible.contains("Дальше иду."))
+    }
+
+    @Test("Вложенные args в голом вызове тоже убираются")
+    func stripsNestedInlineToolCall() {
+        let text = #"askuser{"name": "askuser", "args": {"questions": [{"question": "Q?", "options": ["a", "b"]}]}}"#
+        #expect(ToolProtocolStripping.visibleText(from: text) == "")
+    }
+
+    @Test("Обычный код с фигурными скобками не трогается")
+    func regularBracesSurvive() {
+        let code = """
+        func f() { return 1 }
+        let dict = ["a": 1]
+        """
+        #expect(ToolProtocolStripping.visibleText(from: code) == code)
+    }
+
+    @Test("Аргументы тула с голым вызовом не показывают мусор")
+    func argumentsDropInlineToolCall() {
+        let leak = #"listdir{"name": "listdir", "args": {"path": "."}}"#
+        #expect(!ToolCallPresentationLogic.presentableArguments(leak).contains("listdir"))
+    }
+
+    @Test("Незакрытый ```tool fence не рендерится код-блоком")
+    func stripsUnclosedToolFence() {
+        // Owner screenshot 2026-12-03: в сохранённом сообщении остался
+        // незакрытый fence (стрим оборвался / чат сжат), и он рисовался
+        // код-блоком «Tool» с сырым JSON внутри.
+        let leak = """
+        Отвечаю пользователю.
+        ```tool
+        {"name": "ask_user", "args": {"question": "Q?", "options": ["a", "b"]}}
+        """
+        let visible = ToolProtocolStripping.visibleText(from: leak)
+        #expect(!visible.contains("```tool"))
+        #expect(!visible.contains("ask_user"))
+        #expect(visible.contains("Отвечаю пользователю."))
     }
 }

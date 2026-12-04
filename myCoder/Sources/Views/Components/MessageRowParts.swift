@@ -154,6 +154,9 @@ struct SplitToolInspectorView: View {
     let steps: [ToolCallInspectorStep]
     let messageID: String
     let isMessageStreaming: Bool
+    /// Выбор пользователя: он сам раскрыл спойлер. Запоминается на сообщение,
+    /// поэтому пересоздание вью не теряет его (owner directive 2026-12-03).
+    @State private var userExpanded: Bool
     @State private var isExpanded: Bool
     @State private var selectedStepID: String?
     /// Подгруженные результаты тулов (память → БД). Шаги, у которых
@@ -172,7 +175,17 @@ struct SplitToolInspectorView: View {
         self.steps = steps
         self.messageID = messageID
         self.isMessageStreaming = isMessageStreaming
-        _isExpanded = State(initialValue: initiallyExpanded)
+        let remembered = ToolSpoilerState.Store().isExpanded(messageID)
+        _userExpanded = State(initialValue: remembered)
+        // Раскрыт, если пользователь раскрывал сам ИЛИ пока внутри идёт
+        // работа; как работа ушла дальше — автоматическое раскрытие снимается.
+        _isExpanded = State(initialValue: ToolSpoilerStateLogic.isExpanded(
+            userExpanded: remembered,
+            isActive: ToolCallInspectorLogic.isActive(
+                isMessageStreaming: isMessageStreaming,
+                steps: steps
+            )
+        ))
     }
 
     /// Шаги с подмешанными подгруженными результатами.
@@ -186,6 +199,16 @@ struct SplitToolInspectorView: View {
 
     private var isComplete: Bool {
         ToolCallInspectorLogic.isComplete(steps)
+    }
+
+    /// Активный тул: сообщение пишется и хотя бы один шаг ещё не завершён.
+    /// Такой спойлер раскрыт на полную и не сворачивается, пока модель
+    /// работает (owner report 2026-12-03).
+    private var isActive: Bool {
+        ToolCallInspectorLogic.isActive(
+            isMessageStreaming: isMessageStreaming,
+            steps: steps
+        )
     }
 
     /// Ленивая дозагрузка результатов: только недостающие ключи, один
@@ -204,7 +227,16 @@ struct SplitToolInspectorView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Button(action: { isExpanded.toggle() }) {
+                Button(action: {
+                    // Пока внутри идёт работа, спойлер держится раскрытым:
+                    // закрыть его в этот момент значило бы спрятать
+                    // аргументы именно тогда, когда модель работает.
+                    guard !isActive else { return }
+                    userExpanded.toggle()
+                    isExpanded = ToolSpoilerStateLogic.isExpanded(
+                        userExpanded: userExpanded, isActive: isActive)
+                    ToolSpoilerState.Store().setExpanded(userExpanded, messageID)
+                }) {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.right")
                             .interfaceFont(size: 10, weight: .semibold)
@@ -275,75 +307,35 @@ struct SplitToolInspectorView: View {
                 Divider()
 
                 HStack(alignment: .top, spacing: 0) {
-                    // The step list is its own vertical scroll surface so many
-                    // steps never get clipped — and a bottom padding keeps the
-                    // last row from touching the footer (user directive
-                    // 2026-10-29: "список действий налазиет на нижний спойлер").
-                    ScrollView(.vertical, showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                                Button {
-                                    selectedStepID = step.id
-                                } label: {
-                                    inspectorStepRow(
-                                        number: index + 1,
-                                        step: step,
-                                        isSelected: step.id == selectedStep.id
-                                    )
-                                }
-                                .buttonStyle(HandCursorButtonStyle())
+                    // Список шагов — отдельная вертикальная поверхность,
+                    // чтобы много шагов не обрезалось. Но у АКТИВНОГО тула
+                    // вложенного скролла нет: он перехватывал колесо и не
+                    // давал чату прокручиваться, пока модель работает.
+                    Group {
+                        if isActive {
+                            stepList(selected: selectedStep)
+                        } else {
+                            ScrollView(.vertical, showsIndicators: false) {
+                                stepList(selected: selectedStep)
                             }
                         }
-                        .padding(.bottom, 10)
                     }
                     .frame(width: inspectorSidebarWidth, alignment: .top)
-                    .frame(minHeight: 120, maxHeight: 320, alignment: .top)
+                    .frame(minHeight: 120, maxHeight: isActive ? nil : 320, alignment: .top)
                     .background(Color.mimo.surface.opacity(0.55))
 
                     ColumnResizeHandle(width: $inspectorSidebarWidth)
 
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            detailBlock(
-                                label: L.t(AppLocalizationKey.locArguments),
-                                value: argumentsText(for: selectedStep)
-                            )
-
-                            // Результат: уже загруженный или подгруженный
-                            // лениво; в ожидании — честный индикатор, при
-                            // отсутствии — сообщение о недоступности.
-                            if let result = ToolCallRequestLogic.displayResult(
-                                for: selectedStep,
-                                results: loadedResults
-                            ), !result.isEmpty {
-                                Divider()
-                                detailBlock(
-                                    label: L.t(AppLocalizationKey.locResult),
-                                    value: ToolCallPresentationLogic.formattedResult(result)
-                                )
-                            } else if ToolCallRequestLogic.isPending(selectedStep, results: loadedResults) {
-                                Divider()
-                                HStack(spacing: 6) {
-                                    ProgressView().controlSize(.small).scaleEffect(0.7)
-                                    Text(L.t(AppLocalizationKey.locLoadingResult))
-                                        .interfaceFont(size: 11)
-                                        .foregroundColor(Color.mimo.textMuted)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(12)
-                            } else if ToolCallRequestLogic.isUnavailable(selectedStep, results: loadedResults) {
-                                Divider()
-                                Text(L.t(AppLocalizationKey.locResultUnavailable))
-                                    .interfaceFont(size: 11)
-                                    .foregroundColor(Color.mimo.textMuted)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(12)
+                    Group {
+                        if isActive {
+                            inspectorDetail(for: selectedStep)
+                        } else {
+                            ScrollView {
+                                inspectorDetail(for: selectedStep)
                             }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 320)
+                    .frame(maxWidth: .infinity, minHeight: 120, maxHeight: isActive ? nil : 320)
                 }
 
                 Divider()
@@ -403,6 +395,75 @@ struct SplitToolInspectorView: View {
         .onChange(of: isExpanded) { expanded in
             if expanded { loadMissingResults() }
         }
+        .onChange(of: isActive) { active in
+            // Работа началась — раскрыть на полную. Работа ушла дальше —
+            // свернуть снова, если пользователь сам не раскрывал спойлер
+            // (owner directive 2026-12-03).
+            isExpanded = ToolSpoilerStateLogic.isExpanded(
+                userExpanded: userExpanded, isActive: active)
+        }
+    }
+
+    /// Список шагов без собственной прокрутки — используется, когда тул
+    /// активен: вложенный скролл перехватывал колесо у чата.
+    private func stepList(selected: ToolCallInspectorStep) -> some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+                Button {
+                    selectedStepID = step.id
+                } label: {
+                    inspectorStepRow(
+                        number: index + 1,
+                        step: step,
+                        isSelected: step.id == selected.id
+                    )
+                }
+                .buttonStyle(HandCursorButtonStyle())
+            }
+        }
+        .padding(.bottom, 10)
+    }
+
+    /// Содержимое правой панели: аргументы и результат выбранного шага.
+    private func inspectorDetail(for step: ToolCallInspectorStep) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            detailBlock(
+                label: L.t(AppLocalizationKey.locArguments),
+                value: argumentsText(for: step)
+            )
+
+            // Результат: уже загруженный или подгруженный лениво; в ожидании —
+            // честный индикатор, при отсутствии — сообщение о недоступности.
+            if let result = ToolCallRequestLogic.displayResult(
+                for: step,
+                results: loadedResults
+            ), !result.isEmpty {
+                Divider()
+                detailBlock(
+                    label: L.t(AppLocalizationKey.locResult),
+                    value: ToolCallPresentationLogic.formattedResult(result)
+                )
+            } else if ToolCallRequestLogic.isPending(step, results: loadedResults) {
+                Divider()
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small).scaleEffect(0.7)
+                    Text(L.t(AppLocalizationKey.locLoadingResult))
+                        .interfaceFont(size: 11)
+                        .foregroundColor(Color.mimo.textMuted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+            } else if ToolCallRequestLogic.isUnavailable(step, results: loadedResults) {
+                Divider()
+                Text(L.t(AppLocalizationKey.locResultUnavailable))
+                    .interfaceFont(size: 11)
+                    .foregroundColor(Color.mimo.textMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
     }
 
     private func argumentsText(for step: ToolCallInspectorStep) -> String {
@@ -447,15 +508,15 @@ struct SplitToolInspectorView: View {
                 .interfaceFont(size: 11, weight: .semibold)
                 .foregroundColor(Color.mimo.textMuted)
 
-            ScrollView(.horizontal) {
-                Text(value)
-                    .interfaceFont(size: 11, design: .monospaced)
-                    .foregroundColor(Color.mimo.textSecondary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: true, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Перенос по словам внутри ширины спойлера. Горизонтальный
+            // ScrollView + fixedSize(horizontal: true) печатали длинный JSON
+            // одной строкой за границей панели (owner report 2026-12-03).
+            Text(value)
+                .interfaceFont(size: 11, design: .monospaced)
+                .foregroundColor(Color.mimo.textSecondary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
