@@ -19,6 +19,14 @@ enum TitlebarTabsLogic {
     /// Видно максимум столько вкладок, остальные уезжают в горизонтальную
     /// прокрутку — как вкладки браузера (owner directive 2026-12-03).
     static let tabsPerRowLimit: Int = 10
+    /// Ширина одной стрелки карусели. Стрелки стоят по краям вьюпорта и
+    /// занимают место только при реальном переполнении.
+    static let carouselArrowWidth: CGFloat = 18
+    /// Разделитель между вкладками: входит в ширину ячейки, чтобы сумма
+    /// вкладок никогда не превышала вьюпорт из-за незаметного 1pt.
+    static let tabSeparatorWidth: CGFloat = 1
+    /// Рамка выделенной вкладки.
+    static let selectionBorderWidth: CGFloat = 1.5
 
     /// - Input: ширина окна.
     /// - Output: полная ширина полосы вкладок от «светофора» до края.
@@ -47,6 +55,134 @@ enum TitlebarTabsLogic {
         guard count > 0 else { return maxTabWidth }
         let visible = min(count, tabsPerRowLimit)
         return min(maxTabWidth, max(minTabWidth, available / CGFloat(visible)))
+    }
+
+    /// Окно карусели: какие вкладки видимы при текущем сдвиге.
+    ///
+    /// - Input: `count` — всего вкладок; `limit` — сколько видно; `start` —
+    ///   индекс первой видимой.
+    /// - Output: полуинтервал `[start, end)` видимых вкладок.
+    /// - What: сдвиг зажат в `[0, count-limit]`, поэтому окно всегда полное,
+    ///   пока вкладок больше лимита; пустая полоса даёт `(0, 0)`.
+    /// - Dependencies: нет (чистая функция).
+    static func carouselWindow(count: Int, limit: Int, start: Int) -> (start: Int, end: Int) {
+        let lim = max(1, limit)
+        let maxStart = max(0, count - lim)
+        let s = min(max(0, start), maxStart)
+        return (s, min(count, s + lim))
+    }
+
+    /// Сдвиг окна, при котором выбранная вкладка оказывается видимой.
+    ///
+    /// - Input: `selected` — индекс выбранной; `count`, `limit`, `currentStart`.
+    /// - Output: новый сдвиг; если выбранная уже видна — сдвиг не меняется.
+    /// - What: выбранная слева от окна → окно начинается с неё; справа —
+    ///   окно заканчивается ею. Меньше вкладок, чем лимит — всегда с 0.
+    /// - Dependencies: нет (чистая функция).
+    static func carouselStartToReveal(selected: Int, count: Int, limit: Int, currentStart: Int) -> Int {
+        guard count > limit else { return 0 }
+        if selected < currentStart { return max(0, selected) }
+        if selected >= currentStart + limit { return max(0, selected - limit + 1) }
+        return currentStart
+    }
+
+    /// Можно ли прокрутить карусель влево/вправо.
+    static func carouselCanPageBack(start: Int) -> Bool { start > 0 }
+    static func carouselCanPageForward(start: Int, count: Int, limit: Int) -> Bool {
+        start + limit < count
+    }
+
+    /// Готовая раскладка карусели: всё, что нужно виду, чтобы нарисовать
+    /// полосу ровно в отведённой строке заголовка.
+    ///
+    /// `totalWidth` — это ширина, которую полоса запрашивает у тулбара.
+    /// Она НИКОГДА не больше `stripWidth`: если содержимое не помещается,
+    /// AppKit выбрасывает toolbar item в overflow-меню — именно так полоса
+    /// «исчезала» при большом числе вкладок.
+    struct CarouselLayout: Equatable {
+        /// Полная ширина строки заголовка за «светофором».
+        let stripWidth: CGFloat
+        /// Ширина, которую занимает полоса (≤ `stripWidth`).
+        let totalWidth: CGFloat
+        /// «+» и, при переполнении, две стрелки.
+        let controlsWidth: CGFloat
+        /// Место под сами вкладки между контролами.
+        let viewportWidth: CGFloat
+        /// Ширина одной вкладки (≥ `minTabWidth`).
+        let tabWidth: CGFloat
+        /// Сколько вкладок реально помещается и видно.
+        let visibleCount: Int
+        /// Есть вкладки за пределами видимого окна.
+        let hasOverflow: Bool
+        /// Стрелки показаны (переполнение есть и место под них есть).
+        let showsArrows: Bool
+        /// Всего вкладок.
+        let count: Int
+        /// Первая видимая вкладка.
+        let start: Int
+        /// Полуинтервал видимых вкладок `[start, end)`.
+        let end: Int
+        /// Шаг стрелок: листаем почти на страницу, оставляя одну вкладку
+        /// для контекста — как в браузерах.
+        var pageStep: Int { max(1, visibleCount - 1) }
+        var canPageBack: Bool { start > 0 }
+        var canPageForward: Bool { end < count }
+    }
+
+    /// Собирает раскладку карусели из ширины окна, числа вкладок и сдвига.
+    ///
+    /// - Input: `windowWidth` — ширина окна; `count` — всего вкладок;
+    ///   `start` — желаемый индекс первой видимой.
+    /// - Output: раскладка с гарантией `totalWidth ≤ stripWidth`.
+    /// - What: сначала считает, сколько вкладок помещается без стрелок;
+    ///   если все не влезают — резервирует место под две стрелки и
+    ///   пересчитывает вместимость. Ширина вкладки не опускается ниже
+    ///   `minTabWidth`; когда даже одна минимальная вкладка не влезает
+    ///   (совсем узкое окно), стрелки не рисуются, чтобы не вытолкнуть
+    ///   содержимое за край.
+    /// - Dependencies: `stripWidth`, `carouselWindow` (чистые функции).
+    static func carouselLayout(windowWidth: CGFloat, count: Int, start: Int) -> CarouselLayout {
+        let total = max(0, count)
+        let strip = stripWidth(windowWidth: windowWidth)
+        let cellMin = minTabWidth + tabSeparatorWidth
+
+        /// Сколько целых ячеек «вкладка + разделитель» влезает во вьюпорт.
+        func capacity(_ viewport: CGFloat) -> Int {
+            max(0, Int(viewport / cellMin))
+        }
+
+        let plainViewport = max(0, strip - controlsReserve)
+        let plainCapacity = min(tabsPerRowLimit, capacity(plainViewport))
+        let arrowViewport = max(0, strip - controlsReserve - carouselArrowWidth * 2)
+        let arrowCapacity = min(tabsPerRowLimit, capacity(arrowViewport))
+
+        let needsPaging = total > plainCapacity
+        let showsArrows = needsPaging && arrowCapacity > 0
+        let visible = needsPaging
+            ? max(1, min(total, arrowCapacity))
+            : min(total, plainCapacity)
+
+        let controls = controlsReserve + (showsArrows ? carouselArrowWidth * 2 : 0)
+        let viewport = max(0, strip - controls)
+        // Делим вьюпорт на равные ячейки; разделитель входит в ячейку.
+        let width: CGFloat = visible > 0
+            ? min(maxTabWidth, max(minTabWidth, viewport / CGFloat(visible) - tabSeparatorWidth))
+            : maxTabWidth
+        let content = CGFloat(visible) * (width + tabSeparatorWidth)
+        let window = carouselWindow(count: total, limit: max(visible, 1), start: start)
+
+        return CarouselLayout(
+            stripWidth: strip,
+            totalWidth: min(strip, controls + content),
+            controlsWidth: controls,
+            viewportWidth: viewport,
+            tabWidth: width,
+            visibleCount: visible,
+            hasOverflow: total > visible,
+            showsArrows: showsArrows,
+            count: total,
+            start: window.start,
+            end: window.end)
     }
 
     /// Состав действий контекстного меню вкладки (owner directive 2026-12-04:
@@ -108,6 +244,8 @@ enum TitlebarTabsLogic {
 struct NativeTitlebarTabsContent: View {
     @EnvironmentObject var appState: AppState
     let windowWidth: CGFloat
+    /// Сдвиг карусели: индекс первой видимой вкладки.
+    @State private var carouselStart = 0
 
     static let palette: [Color] = [
         Color(red: 0.16, green: 0.55, blue: 0.62),
@@ -120,18 +258,15 @@ struct NativeTitlebarTabsContent: View {
 
     var body: some View {
         let tabs = appState.openChatTabs
-        let available = TitlebarTabsLogic.stripWidth(windowWidth: windowWidth)
-        let viewport = TitlebarTabsLogic.tabsViewportWidth(available: available)
-        let width = TitlebarTabsLogic.tabWidth(available: viewport, count: tabs.count)
+        // Вся геометрия — из одной чистой функции: ширина полосы никогда не
+        // превышает строку заголовка, поэтому AppKit не выбрасывает toolbar
+        // item в overflow-меню (именно так полоса «исчезала»).
+        let layout = TitlebarTabsLogic.carouselLayout(
+            windowWidth: windowWidth, count: tabs.count, start: carouselStart)
         let selectedIndex = tabs.firstIndex { $0.id == appState.selectedSession?.id }
-        // Видно максимум `tabsPerRowLimit` вкладок: остальные уезжают в
-        // горизонтальную прокрутку (owner directive 2026-12-03).
-        let visibleCount = min(tabs.count, TitlebarTabsLogic.tabsPerRowLimit)
-        let scrollWidth = min(viewport, CGFloat(visibleCount) * (width + 1))
 
-        HStack(spacing: 4) {
-            // Закреплённая «+» в НАЧАЛЕ панели: прокрутка вкладок её не
-            // уносит (owner directive 2026-12-03).
+        HStack(spacing: 0) {
+            // Закреплённая «+» в НАЧАЛЕ панели (owner directive 2026-12-03).
             Button { appState.newChatFromTitlebar() } label: {
                 Image(systemName: "plus")
                     .interfaceFont(size: 13)
@@ -139,53 +274,101 @@ struct NativeTitlebarTabsContent: View {
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
+            .frame(width: TitlebarTabsLogic.controlsReserve, height: 24)
             .buttonStyle(HandCursorButtonStyle())
             .help(L.t(AppLocalizationKey.locNewTask))
 
-            // Прокручиваемая часть: один ряд вкладок, активная вкладка
-            // всегда доводится до видимой.
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 0) {
-                        ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
-                            let project = ChatTabStripLogic.project(
-                                forDirectory: tab.directory, in: appState.workspaces)
-                            TitlebarChatTabChip(
-                                id: tab.id,
-                                index: index,
-                                openTabCount: tabs.count,
-                                title: ChatTabStripLogic.displayTitle(
-                                    tab, liveTitle: appState.liveSession(forChatTab: tab.id)?.title),
-                                project: project,
-                                wizardUnfinished: appState.isWizardChat(id: tab.id),
-                                isSelected: index == selectedIndex,
-                                color: Self.palette[TitlebarTabsLogic.colorIndex(
-                                    for: project?.id ?? tab.directory, paletteCount: Self.palette.count)],
-                                width: width,
-                                onSelect: { appState.selectChatTab(id: tab.id) },
-                                onClose: { appState.closeChatTab(id: tab.id) },
-                                onCloseOthers: { appState.closeOtherChatTabs(keepID: tab.id) },
-                                onCloseToRight: { appState.closeTabsToTheRight(id: tab.id) },
-                                onCloseAll: { appState.closeAllChatTabs() })
-                                .id(tab.id)
-                            Rectangle()
-                                .fill(Color.mimo.border)
-                                .frame(width: 1, height: 14)
-                                .opacity(TitlebarTabsLogic.showsSeparator(
-                                    after: index, selectedIndex: selectedIndex,
-                                    count: tabs.count) ? 1 : 0)
-                        }
-                    }
-                    .padding(.trailing, 4)
+            if layout.showsArrows {
+                carouselArrow(systemName: "chevron.left", enabled: layout.canPageBack) {
+                    carouselStart = max(0, layout.start - layout.pageStep)
                 }
-                .frame(width: scrollWidth)
-                .onChange(of: appState.selectedSession?.id) { id in
-                    // Активная вкладка видна даже за пределами первых 10.
-                    if let id { withAnimation(.easeInOut(duration: 0.16)) { proxy.scrollTo(id, anchor: .center) } }
+            }
+
+            // Видимое окно карусели: ровно `visibleCount` вкладок.
+            HStack(spacing: 0) {
+                ForEach(layout.start..<layout.end, id: \.self) { index in
+                    let tab = tabs[index]
+                    let project = ChatTabStripLogic.project(
+                        forDirectory: tab.directory, in: appState.workspaces)
+                    TitlebarChatTabChip(
+                        id: tab.id,
+                        index: index,
+                        openTabCount: tabs.count,
+                        title: ChatTabStripLogic.displayTitle(
+                            tab, liveTitle: appState.liveSession(forChatTab: tab.id)?.title),
+                        project: project,
+                        wizardUnfinished: appState.isWizardChat(id: tab.id),
+                        isSelected: index == selectedIndex,
+                        color: Self.palette[TitlebarTabsLogic.colorIndex(
+                            for: project?.id ?? tab.directory, paletteCount: Self.palette.count)],
+                        width: layout.tabWidth,
+                        onSelect: { appState.selectChatTab(id: tab.id) },
+                        onClose: { appState.closeChatTab(id: tab.id) },
+                        onCloseOthers: { appState.closeOtherChatTabs(keepID: tab.id) },
+                        onCloseToRight: { appState.closeTabsToTheRight(id: tab.id) },
+                        onCloseAll: { appState.closeAllChatTabs() })
+                        .id(tab.id)
+                    Rectangle()
+                        .fill(Color.mimo.border)
+                        .frame(width: TitlebarTabsLogic.tabSeparatorWidth, height: 14)
+                        .opacity(TitlebarTabsLogic.showsSeparator(
+                            after: index, selectedIndex: selectedIndex,
+                            count: tabs.count) ? 1 : 0)
+                }
+            }
+            .frame(width: layout.viewportWidth, alignment: .leading)
+            .clipped()
+
+            if layout.showsArrows {
+                carouselArrow(systemName: "chevron.right", enabled: layout.canPageForward) {
+                    carouselStart = min(max(0, tabs.count - layout.visibleCount),
+                                        layout.start + layout.pageStep)
                 }
             }
         }
-        .frame(height: TitlebarTabsLogic.tabHeight)
+        // Фиксированная ширина полосы: ровно столько, сколько даёт строка
+        // заголовка. Внутренний вьюпорт подрезан, а не расширяет окно.
+        .frame(width: layout.totalWidth, height: TitlebarTabsLogic.tabHeight,
+               alignment: .leading)
+        .clipped()
+        .onAppear { revealSelected(tabs: tabs) }
+        .onChange(of: appState.selectedSession?.id) { _ in revealSelected(tabs: tabs) }
+        .onChange(of: tabs.count) { newCount in
+            // Вкладки закрыли/открыли: сдвиг не должен указывать за пределы.
+            let updated = TitlebarTabsLogic.carouselLayout(
+                windowWidth: windowWidth, count: newCount, start: carouselStart)
+            carouselStart = updated.start
+        }
+        .onChange(of: windowWidth) { _ in
+            // Окно сузили — видимых вкладок стало меньше, сдвиг зажимаем.
+            let updated = TitlebarTabsLogic.carouselLayout(
+                windowWidth: windowWidth, count: tabs.count, start: carouselStart)
+            carouselStart = updated.start
+        }
+    }
+
+    /// Доводит выбранную вкладку до видимой, сдвигая окно карусели.
+    private func revealSelected(tabs: [ChatTab]) {
+        guard let selected = tabs.firstIndex(where: { $0.id == appState.selectedSession?.id }) else { return }
+        let layout = TitlebarTabsLogic.carouselLayout(
+            windowWidth: windowWidth, count: tabs.count, start: carouselStart)
+        carouselStart = TitlebarTabsLogic.carouselStartToReveal(
+            selected: selected, count: tabs.count,
+            limit: layout.visibleCount, currentStart: carouselStart)
+    }
+
+    /// Стрелка прокрутки карусели.
+    private func carouselArrow(systemName: String, enabled: Bool,
+                               action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(enabled ? Color.mimo.textSecondary : Color.mimo.textMuted)
+                .frame(width: 18, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(HandCursorButtonStyle())
+        .disabled(!enabled)
     }
 }
 
@@ -222,7 +405,7 @@ private struct TitlebarChatTabChip: View {
             avatar.frame(width: 18, height: 18)
 
             Text(title)
-                .interfaceFont(size: 13)
+                .interfaceFont(size: 13, weight: isSelected ? .semibold : .regular)
                 .foregroundColor(isSelected ? Color.mimo.textPrimary : Color.mimo.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -254,6 +437,15 @@ private struct TitlebarChatTabChip: View {
             RoundedRectangle(cornerRadius: 8)
                 .fill(isSelected ? Color.mimo.surfaceHover
                       : (hovering ? Color.mimo.surface.opacity(0.6) : Color.clear))
+        )
+        // Текущая вкладка читается не только фоном: у соседних вкладок один
+        // фон сливается, поэтому выделенная получает рамку цветом бренда
+        // (owner directive 2026-12-03: «выделяй более чётко текущую вкладку»).
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Color.mimo.brand,
+                              lineWidth: TitlebarTabsLogic.selectionBorderWidth)
+                .opacity(isSelected ? 1 : 0)
         )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }

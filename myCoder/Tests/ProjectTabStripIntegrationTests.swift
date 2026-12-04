@@ -30,6 +30,11 @@ struct ProjectTabStripIntegrationTests {
         #expect(snapshot["hasToolbar"] as? Bool != nil)
         #expect(snapshot["chatTabs"] as? [[String: Any]] != nil)
         #expect(snapshot["windowTitle"] as? String != nil)
+        // Диагностика карусели: видно первые 10, остальные — в прокрутке.
+        #expect(snapshot["stripTabsPerRowLimit"] as? Int == TitlebarTabsLogic.tabsPerRowLimit)
+        #expect(snapshot["stripVisibleCount"] as? Int != nil)
+        #expect(snapshot["stripViewportWidth"] as? Double != nil)
+        #expect(snapshot["stripContentWidth"] as? Double != nil)
     }
 
     @Test func openSelectCloseAndSnapshot() async throws {

@@ -101,6 +101,38 @@ struct ChatTabStripLogicTests {
         #expect(last.closeTab && last.closeOthers && !last.closeToRight && last.closeAll)
     }
 
+    @Test("карусель: окно видимых вкладок зажато и листается")
+    func carouselWindowPaging() {
+        // 20 вкладок, лимит 10: окна листаются, сдвиг не уходит за границы.
+        #expect(TitlebarTabsLogic.carouselWindow(count: 20, limit: 10, start: 0) == (0, 10))
+        #expect(TitlebarTabsLogic.carouselWindow(count: 20, limit: 10, start: 5) == (5, 15))
+        // Сдвиг за правый край зажимается к последнему полному окну.
+        #expect(TitlebarTabsLogic.carouselWindow(count: 20, limit: 10, start: 99) == (10, 20))
+        // Отрицательный сдвиг — к началу.
+        #expect(TitlebarTabsLogic.carouselWindow(count: 20, limit: 10, start: -3) == (0, 10))
+        // Меньше вкладок, чем лимит — всё видно, стрелки не нужны.
+        #expect(TitlebarTabsLogic.carouselWindow(count: 4, limit: 10, start: 0) == (0, 4))
+        #expect(TitlebarTabsLogic.carouselWindow(count: 0, limit: 10, start: 0) == (0, 0))
+        // Стрелки: в начале нельзя назад, в конце — вперёд.
+        #expect(!TitlebarTabsLogic.carouselCanPageBack(start: 0))
+        #expect(TitlebarTabsLogic.carouselCanPageBack(start: 3))
+        #expect(TitlebarTabsLogic.carouselCanPageForward(start: 0, count: 20, limit: 10))
+        #expect(!TitlebarTabsLogic.carouselCanPageForward(start: 10, count: 20, limit: 10))
+        #expect(!TitlebarTabsLogic.carouselCanPageForward(start: 0, count: 5, limit: 10))
+    }
+
+    @Test("карусель: выбранная вкладка доводится до видимой")
+    func carouselRevealSelected() {
+        // Выбранная уже видна — сдвиг не трогаем.
+        #expect(TitlebarTabsLogic.carouselStartToReveal(selected: 3, count: 20, limit: 10, currentStart: 0) == 0)
+        // Выбранная справа за окном — окно заканчивается ею.
+        #expect(TitlebarTabsLogic.carouselStartToReveal(selected: 12, count: 20, limit: 10, currentStart: 0) == 3)
+        // Выбранная слева за окном — окно начинается с неё.
+        #expect(TitlebarTabsLogic.carouselStartToReveal(selected: 2, count: 20, limit: 10, currentStart: 8) == 2)
+        // Меньше вкладок, чем лимит — всегда с начала.
+        #expect(TitlebarTabsLogic.carouselStartToReveal(selected: 2, count: 4, limit: 10, currentStart: 0) == 0)
+    }
+
     @Test("карусель: видно максимум 10 вкладок, остальное — прокрутка")
     func carouselViewport() {
         // Полоса 1400pt, закреплённая «+» — 28pt.
