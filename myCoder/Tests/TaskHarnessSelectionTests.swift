@@ -450,4 +450,40 @@ struct TaskHarnessSelectionTests {
         #expect(sources.contains("func turnSystemPreamble() -> String"))
         #expect(sources.components(separatedBy: "let preamble = turnSystemPreamble()").count - 1 == 3)
     }
+
+    // MARK: - Общие императивы («сделай», «напиши»)
+
+    @Test("Ревью — чтение: «сделай ревью» не превращается в правку кода")
+    func reviewStaysReadOnlyDespiteGenericImperative() {
+        let message = "сделай ревью изменений в ветке"
+        let decision = TaskInstructionCatalog.harness(message: message)
+        #expect(decision.intent == .review)
+        #expect(!decision.changesCode)
+        #expect(decision.modules.contains(.analysis))
+        #expect(!decision.tools.contains(.editFile))
+        #expect(!decision.tools.contains(.runCommand))
+
+        let prompt = TurnDelivery.systemInstruction(
+            route: nativeRoute, userRules: "", projectRoot: "/project",
+            isProject: true, agentMode: .build, message: message)
+        let lower = prompt.lowercased()
+        #expect(!lower.contains("code work pipeline"))
+        #expect(lower.contains("read-only analysis workflow"))
+    }
+
+    @Test("Общее «сделай» даёт правки только вместе с конкретным артефактом")
+    func genericImperativeNeedsConcreteArtifact() {
+        // «Объясни и напиши вывод» — всё ещё чтение: объекта для правки нет.
+        #expect(!TaskInstructionCatalog.harness(
+            message: "объясни как работает отправка и напиши вывод").changesCode)
+        // «…и сделай такую же функцию» — смешанный запрос с правками.
+        #expect(TaskInstructionCatalog.harness(
+            message: "объясни как работает отправка и сделай такую же функцию").changesCode)
+        // Артефакт интерфейса тоже считается: «сделай такую же панель».
+        #expect(TaskInstructionCatalog.harness(
+            message: "объясни экран настроек и сделай такую же панель").changesCode)
+        // Конкретный глагол правки не нуждается в артефакте.
+        #expect(TaskHarnessCues(message: "почини").implementation)
+        #expect(!TaskHarnessCues(message: "сделай").implementation)
+    }
 }

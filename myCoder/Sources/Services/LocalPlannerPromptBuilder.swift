@@ -15,6 +15,7 @@ enum LocalPlannerPromptBuilder {
     You help a code assistant find context. You never write code.
     Answer with ONE JSON object and nothing else:
     {"intent": "fix|add|explain|test|refactor|research|review|other",
+     "modules": ["code_change|analysis|research|interface|media|web"],
      "terms": ["ranking words"],
      "symbols": ["exact symbol names from the list"],
      "files": ["exact file paths from the list"],
@@ -47,6 +48,16 @@ enum LocalPlannerPromptBuilder {
     research: state the assumptions, name a source for each, compare the
     alternatives, and mark every unsourced claim as a risk;
     review: report findings by severity, each with file and line evidence.
+    "modules" is the harness for THIS request: the rule sets the main model
+    needs. Use only these names. code_change: the request asks to edit files
+    or run commands, or mixes an edit into another kind of task. analysis:
+    explanation, investigation, review or research with no edits. research:
+    the task is larger than a point fix (a new feature, a refactor, several
+    steps). interface: screens, panels, buttons, views. media: 2D/3D objects,
+    games, images, video. web: sources, pages or references are needed.
+    Include code_change OR analysis in every answer, never both. Classify by
+    the meaning of the request, not by a single word: "do a review" is
+    analysis without code_change.
     For storage-to-memory migration, verify ownership and lifetime, error
     behavior, remaining export uses, persisted path settings, and obsolete UI
     before recommending removals. Start code changes with failing tests when

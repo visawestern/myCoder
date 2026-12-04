@@ -172,14 +172,18 @@ enum TaskInstructionCatalog {
     ///   предыдущий запрос пользователя в этом чате (для «продолжай»);
     ///   `isMyCoderProject` — работа идёт в репозитории самого myCoder.
     /// - Output: `HarnessDecision` для этого хода.
-    /// - What: план внутренней модели главнее каталога. Положительно
-    ///   распознанный запрос (fix/add/test/refactor/explain/research/review)
-    ///   получает усечённый harness; всё нераспознанное — общий полный набор,
-    ///   потому что сужать нечего, а терять инструменты нельзя. «Продолжай»
-    ///   наследует форму предыдущего запроса (правки или только чтение), но
-    ///   внутри правок остаётся широким: в продолжении могут быть любые шаги.
+    /// - What: задачу классифицирует внутренняя модель (owner 2026-12-04):
+    ///   её план называет вид задачи и состав модулей harness. Хост сверяет
+    ///   набор со словарём, добавляет обязательные правила и собирает ход
+    ///   (`HarnessDecisionLogic.shape`). План отсутствует или не назвал
+    ///   модулей — работает каталог по словам запроса. Положительно
+    ///   распознанный запрос получает усечённый harness; всё нераспознанное —
+    ///   общий полный набор, потому что сужать нечего, а терять инструменты
+    ///   нельзя. «Продолжай» наследует форму предыдущего запроса (правки или
+    ///   только чтение), но внутри правок остаётся широким: в продолжении
+    ///   могут быть любые шаги.
     /// - Dependencies: `intent(for:)`, `instructions(for:message:)`,
-    ///   `TaskHarnessCues` (чистые функции).
+    ///   `TaskHarnessCues`, `HarnessDecisionLogic.shape` (чистые функции).
     static func harness(message: String,
                         localPlan: LocalQueryPlanResult? = nil,
                         previousRequest: String? = nil,
@@ -202,50 +206,12 @@ enum TaskInstructionCatalog {
         let cues = TaskHarnessCues(message: subject)
         let plannerInstructions = plan?.instructions ?? []
         let usesPlannerInstructions = !plannerInstructions.isEmpty
-        var modules: Set<TaskHarnessModule> = []
-        let implementation = HarnessDecisionLogic.isImplementation(intent) || cues.implementation
-        modules.insert(implementation ? .codeChange : .analysis)
-
-        var notes: [String] = []
-        switch intent {
-        case .refactor, .add, .research:
-            // Директива 2026-12-04: фаза исследования обязательна перед любой
-            // задачей крупнее точечной правки. Новая функция и рефакторинг —
-            // не точечная правка.
-            modules.insert(.research)
-            notes.append("research phase: the task is larger than a point fix")
-        case .fix, .test:
-            if cues.nonTrivial {
-                modules.insert(.research)
-                notes.append("research phase: the request spans more than one step")
-            } else {
-                notes.append("no research phase: looks like a point fix")
-            }
-        default:
-            break
-        }
-        if continuation, implementation {
-            // Продолжение многошаговой работы: без исследования можно
-            // потерять то, что было решено раньше.
-            modules.insert(.research)
-            notes.append("continuation of a code task")
-        }
-        if implementation, cues.interface {
-            modules.insert(.interface)
-            notes.append("UI pipeline: the request names interface parts")
-        }
-        if cues.media {
-            modules.insert(.media)
-            notes.append("media pipeline: a 2D/3D object or game is requested")
-        }
-        if cues.web || intent == .research || modules.contains(.media) {
-            modules.insert(.web)
-            notes.append("web tools: sources, pages or references are needed")
-        }
-        if isMyCoderProject, implementation || intent == .refactor {
-            modules.insert(.myCoderStorage)
-            notes.append("shared-database rule: this is the myCoder repository")
-        }
+        let shape = HarnessDecisionLogic.shape(
+            intent: intent, classified: plan?.modules ?? [], cues: cues,
+            continuation: continuation, isMyCoderProject: isMyCoderProject)
+        let modules = shape.modules
+        let implementation = shape.implementation
+        let notes = shape.notes
 
         let tools = implementation
             ? HarnessDecisionLogic.codeTools(
@@ -339,6 +305,21 @@ enum TaskHarnessModule: String, CaseIterable, Equatable, Sendable {
         case .myCoderStorage: return "myCoder storage"
         }
     }
+
+    /// Имя модуля в ответе внутренней модели.
+    ///
+    /// - Input: строка из поля `modules`.
+    /// - Output: модуль словаря или nil для незнакомого имени.
+    /// - What: регистр и разделители не важны (`code_change`, `codeChange`,
+    ///   `code-change`). `myCoderStorage` модель выбрать не может: правило
+    ///   зависит от репозитория, а не от задачи, и хост добавляет его сам.
+    /// - Dependencies: нет (чистая функция).
+    static func named(_ raw: String) -> TaskHarnessModule? {
+        let key = raw.lowercased().filter(\.isLetter)
+        return TaskHarnessModule.allCases.first {
+            $0 != .myCoderStorage && $0.rawValue.lowercased().filter(\.isLetter) == key
+        }
+    }
 }
 
 /// Кто определил вид задачи в этом ходе.
@@ -398,6 +379,99 @@ enum HarnessDecisionLogic {
         case .fix, .add, .test, .refactor: return true
         case .explain, .research, .review, .other: return false
         }
+    }
+
+    /// Форма хода после классификации: модули правил и разрешены ли правки.
+    struct Shape: Equatable, Sendable {
+        let modules: Set<TaskHarnessModule>
+        let implementation: Bool
+        let notes: [String]
+    }
+
+    /// Сводит классификацию модели, интент и признаки запроса в форму хода.
+    ///
+    /// - Input: `intent` — вид задачи; `classified` — модули, названные
+    ///   внутренней моделью (пусто — она состав не называла); `cues` —
+    ///   признаки текста запроса; `continuation` — «продолжай»;
+    ///   `isMyCoderProject` — репозиторий самого myCoder.
+    /// - Output: модули хода, флаг правок и пояснения для строки причины.
+    /// - What: классификация модели — основа; ключевые слова лишь дополняют
+    ///   её (модель могла не назвать интерфейс или веб). Хост правит набор:
+    ///   интент правки нельзя превратить в чтение, правка поглощает чтение,
+    ///   новая функция и рефакторинг получают фазу исследования (директива
+    ///   2026-12-04), медиа — веб, а правило единой базы зависит от
+    ///   репозитория, не от задачи.
+    /// - Dependencies: `isImplementation`.
+    static func shape(intent: LocalQueryIntent,
+                      classified: [TaskHarnessModule],
+                      cues: TaskHarnessCues,
+                      continuation: Bool,
+                      isMyCoderProject: Bool) -> Shape {
+        var modules = Set(classified)
+        var notes: [String] = []
+        if classified.isEmpty {
+            notes.append("the planner did not classify the harness modules; they are derived from the request")
+        } else {
+            notes.append("harness modules classified by the internal planner")
+        }
+
+        // Без классификации модели смешанный запрос («объясни и почини»)
+        // узнаёт по императиву правки в тексте.
+        let implementation = isImplementation(intent) || modules.contains(.codeChange)
+            || (classified.isEmpty && cues.implementation)
+        if implementation {
+            modules.remove(.analysis)
+            modules.insert(.codeChange)
+        } else {
+            modules.remove(.codeChange)
+            modules.insert(.analysis)
+        }
+
+        switch intent {
+        case .refactor, .add:
+            // Директива 2026-12-04: фаза исследования обязательна перед любой
+            // задачей крупнее точечной правки. Новая функция и рефакторинг —
+            // не точечная правка.
+            modules.insert(.research)
+            notes.append("research phase: the task is larger than a point fix")
+        case .research:
+            modules.insert(.research)
+            notes.append("research phase: the request is a research task")
+        case .fix, .test:
+            if modules.contains(.research) {
+                notes.append("research phase: named for this task or it spans more than one step")
+            } else if cues.nonTrivial {
+                modules.insert(.research)
+                notes.append("research phase: the request spans more than one step")
+            } else {
+                notes.append("no research phase: looks like a point fix")
+            }
+        default:
+            break
+        }
+        if continuation, implementation {
+            // Продолжение многошаговой работы: без исследования можно
+            // потерять то, что было решено раньше.
+            modules.insert(.research)
+            notes.append("continuation of a code task")
+        }
+        if implementation, cues.interface || modules.contains(.interface) {
+            modules.insert(.interface)
+            notes.append("UI pipeline: the request touches the interface")
+        }
+        if cues.media || modules.contains(.media) {
+            modules.insert(.media)
+            notes.append("media pipeline: a 2D/3D object or game is requested")
+        }
+        if cues.web || intent == .research || modules.contains(.media) {
+            modules.insert(.web)
+            notes.append("web tools: sources, pages or references are needed")
+        }
+        if isMyCoderProject, implementation || intent == .refactor {
+            modules.insert(.myCoderStorage)
+            notes.append("shared-database rule: this is the myCoder repository")
+        }
+        return Shape(modules: modules, implementation: implementation, notes: notes)
     }
 
     /// - Input: модуль правила.

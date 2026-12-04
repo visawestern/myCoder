@@ -99,12 +99,14 @@ enum InternalContextPlanner {
         ]
         do {
             let raw = try await completeWithRetry(complete, messages: messages, attempts: maxAttemptsPerPart)
-            let parsed = try LocalQueryPlanParser.parse(raw)
-            let resolved = LocalQueryPlanParser.resolve(parsed, context: context)
+            let parsed = try LocalQueryPlanParser.parseDetailed(raw)
+            let resolved = LocalQueryPlanParser.resolve(parsed.plan, context: context)
+            // Незнакомые имена модулей — промахи классификации: в протокол хода.
+            let dropped = resolved.dropped + parsed.unknownModules.map { "module:\($0)" }
             guard !resolved.plan.isEmpty else {
-                return .init(plan: nil, status: .fallback(reason: "empty internal plan"), dropped: resolved.dropped)
+                return .init(plan: nil, status: .fallback(reason: "empty internal plan"), dropped: dropped)
             }
-            return .init(plan: resolved.plan, status: .local(model: "внутренняя модель"), dropped: resolved.dropped)
+            return .init(plan: resolved.plan, status: .local(model: "внутренняя модель"), dropped: dropped)
         } catch is InternalModelRunner.NoModelError {
             // Named explicitly: "no internal model assigned" is a setup fact
             // the user can fix, not a transport failure to guess about.

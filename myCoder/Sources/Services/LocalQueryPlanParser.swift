@@ -46,6 +46,19 @@ enum LocalQueryPlanParser {
     ]
 
     static func parse(_ raw: String) throws -> LocalQueryPlan {
+        try parseDetailed(raw).plan
+    }
+
+    /// То же, что `parse`, и отдельно — имена модулей, которых нет в словаре.
+    ///
+    /// - Input: сырой ответ модели.
+    /// - Output: план и список незнакомых имён модулей.
+    /// - What: незнакомое имя модуля — не нарушение контракта, а промах
+    ///   классификации: оно отбрасывается и попадает в протокол хода
+    ///   (`dropped`), как неизвестный навык или файл. Тип поля проверяется
+    ///   строго — массив не-строк отвергает план целиком.
+    /// - Dependencies: `TaskHarnessModule.named`.
+    static func parseDetailed(_ raw: String) throws -> (plan: LocalQueryPlan, unknownModules: [String]) {
         guard let json = extractJSONObject(from: raw) else {
             throw LocalQueryPlanError.notJSON
         }
@@ -62,8 +75,19 @@ enum LocalQueryPlanParser {
         let questions = try strings(object, keys: ["questions"], field: "questions")
         let skills = try strings(object, keys: ["skills"], field: "skills")
         let instructions = try strings(object, keys: ["instructions"], field: "instructions")
+        let rawModules = try strings(object, keys: ["modules"], field: "modules")
 
-        return LocalQueryPlan(
+        var modules: [TaskHarnessModule] = []
+        var unknownModules: [String] = []
+        for name in rawModules {
+            if let module = TaskHarnessModule.named(name) {
+                if !modules.contains(module) { modules.append(module) }
+            } else if !unknownModules.contains(name) {
+                unknownModules.append(name)
+            }
+        }
+
+        let plan = LocalQueryPlan(
             intent: intent,
             terms: dedupe(terms.map { $0.lowercased() }),
             symbols: dedupe(symbols),
@@ -71,8 +95,10 @@ enum LocalQueryPlanParser {
             memoryTags: dedupe(tags.map { $0.lowercased() }),
             questions: dedupe(questions),
             skills: dedupe(skills),
-            instructions: dedupe(instructions)
+            instructions: dedupe(instructions),
+            modules: modules
         )
+        return (plan, unknownModules)
     }
 
     /// Keeps only entities that really exist in the bounded context. Unknown
@@ -121,7 +147,8 @@ enum LocalQueryPlanParser {
             memoryTags: tags,
             questions: plan.questions,
             skills: dedupe(skills),
-            instructions: plan.instructions
+            instructions: plan.instructions,
+            modules: plan.modules
         )
         for miss in dropped {
             logger.debug("planner dropped unknown entity: \(miss, privacy: .public)")

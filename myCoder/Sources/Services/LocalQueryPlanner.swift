@@ -21,10 +21,16 @@ struct LocalQueryPlan: Equatable, Sendable {
     /// Task-specific guidance on HOW to work: a bounded procedure selected
     /// by the internal model, subordinate to the user and project rules.
     let instructions: [String]
+    /// Состав harness под эту задачу — какие модули правил нужны ходу.
+    /// Выбирает внутренняя модель (owner 2026-12-04) словами из словаря
+    /// `TaskHarnessModule`; хост сверяет набор, добавляет обязательные
+    /// правила и собирает ход. Пустой набор значит, что модель состав не
+    /// назвала, и хост выводит его сам по каталогу задачи.
+    let modules: [TaskHarnessModule]
 
     init(intent: LocalQueryIntent, terms: [String], symbols: [String], files: [String],
          memoryTags: [String], questions: [String] = [], skills: [String] = [],
-         instructions: [String] = []) {
+         instructions: [String] = [], modules: [TaskHarnessModule] = []) {
         self.intent = intent
         self.terms = terms
         self.symbols = symbols
@@ -33,11 +39,13 @@ struct LocalQueryPlan: Equatable, Sendable {
         self.questions = questions
         self.skills = skills
         self.instructions = instructions
+        self.modules = modules
     }
 
     var isEmpty: Bool {
         terms.isEmpty && symbols.isEmpty && files.isEmpty && memoryTags.isEmpty
             && questions.isEmpty && skills.isEmpty && instructions.isEmpty
+            && modules.isEmpty
     }
 }
 
@@ -284,8 +292,11 @@ struct LocalQueryPlanner {
         }
 
         let parsed: LocalQueryPlan
+        var unknownModules: [String] = []
         do {
-            parsed = try LocalQueryPlanParser.parse(outcome.text)
+            let detailed = try LocalQueryPlanParser.parseDetailed(outcome.text)
+            parsed = detailed.plan
+            unknownModules = detailed.unknownModules
         } catch {
             let reason = error.localizedDescription
             Logger(subsystem: "com.mycoder", category: "LocalQueryPlanner")
@@ -298,7 +309,7 @@ struct LocalQueryPlanner {
         return LocalQueryPlanResult(
             plan: resolved.plan,
             status: .local(model: outcome.candidate.model),
-            dropped: resolved.dropped
+            dropped: resolved.dropped + unknownModules.map { "module:\($0)" }
         )
     }
 
