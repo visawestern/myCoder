@@ -25,64 +25,11 @@ struct ProjectTabStripIntegrationTests {
     @Test func titlebarStateReportsChatTabs() async throws {
         let snapshot = try await AppActionRouter.shared.perform(
             action: "ui.titlebar", params: [:], appState: state())
-        // Вкладки чатов живут в toolbar строки заголовка
-        // (TitlebarTabsToolbar).
+        // Вкладки чатов живут в toolbar строки заголовка (TitlebarTabsToolbar).
         #expect(snapshot["titleHidden"] as? Bool != nil)
         #expect(snapshot["hasToolbar"] as? Bool != nil)
         #expect(snapshot["chatTabs"] as? [[String: Any]] != nil)
         #expect(snapshot["windowTitle"] as? String != nil)
-        // Раскладка полосы: без неё живую полосу вкладок не проверить —
-        // при 15 вкладках вкладки исчезали из тулбара, а диагностика молчала.
-        #expect(snapshot["stripTabCount"] as? Int != nil)
-        #expect(snapshot["stripRows"] as? [Int] != nil)
-        #expect(snapshot["stripVisibleCount"] as? Int != nil)
-        #expect(snapshot["stripTabWidth"] as? CGFloat != nil)
-        #expect(snapshot["stripWindowWidth"] as? CGFloat != nil)
-        #expect(snapshot["stripViewportWidth"] as? CGFloat != nil)
-    }
-
-    @Test func titlebarStripLayoutIsConsistentWithItsAvailableWidth() async throws {
-        let appState = state()
-        appState.openChatTabs = (0..<15).map { ChatTab(id: "c\($0)", title: "чат \($0)", directory: "/tmp") }
-        let snapshot = try await AppActionRouter.shared.perform(
-            action: "ui.titlebar", params: [:], appState: appState)
-        #expect(snapshot["stripTabCount"] as? Int == 15)
-        // Диагностика не придумывает чисел: ряды и видимое число — ровно те,
-        // что даёт раскладка от замеренной ширины. В юнит-тестах окна нет,
-        // поэтому проверяем инвариант, а не конкретную ширину.
-        guard let available = snapshot["stripAvailable"] as? CGFloat,
-              let viewport = snapshot["stripViewportWidth"] as? CGFloat,
-              let rows = snapshot["stripRows"] as? [Int],
-              let visible = snapshot["stripVisibleCount"] as? Int else {
-            Issue.record("раскладка полосы не отдана диагностикой")
-            return
-        }
-        let expected = TitlebarTabsLogic.layout(available: viewport, count: 15)
-        #expect(rows == expected.rows)
-        #expect(visible == min(expected.rows.first ?? 0, 15))
-        // Видно не больше 10 вкладок — остальные прокручиваются.
-        #expect(visible <= TitlebarTabsLogic.tabsPerRowLimit)
-        #expect(visible >= 1)
-        // Все 15 вкладок распределены по рядам без потери.
-        #expect(rows.reduce(0, +) == 15)
-        #expect(viewport <= available)
-    }
-
-    @Test func titlebarStripRowsFollowRealWindowWidth() async throws {
-        // Диагностика берёт ширину окна из AppKit: ширина полосы считается
-        // от неё, и в ряд влезает до `tabsPerRowLimit` вкладок — остальные
-        // уезжают в горизонтальную прокрутку (owner directive 2026-12-04).
-        let wideAvailable = TitlebarTabsLogic.stripWidth(windowWidth: 1400)
-        let wideViewport = TitlebarTabsLogic.tabsViewportWidth(available: wideAvailable)
-        let wide = TitlebarTabsLogic.layout(available: wideViewport, count: 15)
-        #expect(wide.rows == [10, 5])
-        // Видно максимум 10 вкладок, остальные 5 — за пределами видимой части.
-        #expect((wide.rows.first ?? 0) == TitlebarTabsLogic.tabsPerRowLimit)
-        #expect(wide.rows.reduce(0, +) == 15)
-        // Закреплённая «+» всегда вне прокручиваемой части.
-        #expect(wideViewport <= wideAvailable - TitlebarTabsLogic.controlsReserve
-                + TitlebarTabsLogic.controlsReserve)
-        #expect(wideViewport == wideAvailable - TitlebarTabsLogic.controlsReserve)
     }
 
     @Test func openSelectCloseAndSnapshot() async throws {

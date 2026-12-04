@@ -107,7 +107,7 @@ struct ChatTabDeletedChatTests {
         #expect(saved.map(\.id) == [alive.id])
     }
 
-    @Test("закрыть вкладки справа: сам чат остаётся, остальные уходят и сохраняются")
+    @Test("закрыть вкладки справа: чат остаётся, правые уходят и сохраняются")
     func closeTabsToTheRightViaAppState() {
         let (state, defaults) = makeState()
         let keep = state.createStandaloneSession(title: "keep")
@@ -120,6 +120,23 @@ struct ChatTabDeletedChatTests {
         ]
 
         state.closeTabsToTheRight(id: keep.id)
+
+        #expect(state.openChatTabs.map(\.id) == [keep.id])
+        let saved = ChatTabStripLogic.decode(defaults.data(forKey: ChatTabStripLogic.defaultsKey))
+        #expect(saved.map(\.id) == [keep.id])
+    }
+
+    @Test("закрыть остальные: остаётся только указанная и сохраняется")
+    func closeOthersViaAppState() {
+        let (state, defaults) = makeState()
+        let keep = state.createStandaloneSession(title: "keep")
+        let other = state.createStandaloneSession(title: "other")
+        state.openChatTabs = [
+            ChatTab(id: keep.id, title: "keep", directory: "standalone"),
+            ChatTab(id: other.id, title: "other", directory: "standalone")
+        ]
+
+        state.closeOtherChatTabs(keepID: keep.id)
 
         #expect(state.openChatTabs.map(\.id) == [keep.id])
         let saved = ChatTabStripLogic.decode(defaults.data(forKey: ChatTabStripLogic.defaultsKey))

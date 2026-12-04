@@ -9,10 +9,10 @@ struct NativeTitlebarTabsTests {
         let actual = TitlebarTabsLogic.stripWidth(windowWidth: 1200)
         let expected: CGFloat = 1200 - TitlebarTabsLogic.trafficLightsInset
         #expect(actual == expected)
-        // Очень узкое окно: хотя бы одна вкладка и закреплённая кнопка.
+        // Очень узкое окно: хотя бы одна вкладка и закреплённая «+».
         #expect(TitlebarTabsLogic.stripWidth(windowWidth: 100)
                 == TitlebarTabsLogic.controlsReserve + TitlebarTabsLogic.minTabWidth)
-        // Прокручиваемая часть всегда меньше полосы на величину кнопки.
+        // Прокручиваемая часть всегда меньше полосы на величину «+».
         #expect(TitlebarTabsLogic.tabsViewportWidth(available: actual)
                 == actual - TitlebarTabsLogic.controlsReserve)
     }
@@ -24,6 +24,11 @@ struct NativeTitlebarTabsTests {
         // Много вкладок — не сжимаются ниже минимума, полоса прокручивается.
         #expect(TitlebarTabsLogic.tabWidth(available: 900, count: 30) == TitlebarTabsLogic.minTabWidth)
         #expect(TitlebarTabsLogic.tabWidth(available: 900, count: 0) == TitlebarTabsLogic.maxTabWidth)
+        // Ширина считается максимум по 10 видимым вкладкам: 11-я и дальше
+        // не ужимают первые десять, а уезжают в прокрутку.
+        let tenWide = TitlebarTabsLogic.tabWidth(available: 1400, count: 10)
+        let fifteenWide = TitlebarTabsLogic.tabWidth(available: 1400, count: 15)
+        #expect(tenWide == fifteenWide)
     }
 
     @Test("буква аватара: первая буква/цифра, заглавная; пустое имя — точка")

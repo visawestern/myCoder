@@ -45,6 +45,24 @@ enum ChatTabStripLogic {
         return (result, result[min(index, result.count - 1)].id)
     }
 
+    /// - Input: вкладки и id вкладки, справа от которой закрываем.
+    /// - Output: вкладки без всех, что стоят правее.
+    /// - What: сама вкладка и всё левее остаются на месте; если id нет —
+    ///   список не меняется (чужой правый клик ничего не ломает).
+    /// - Dependencies: нет (чистая функция).
+    static func closeTabsToTheRight(_ tabs: [ChatTab], id: String) -> [ChatTab] {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return tabs }
+        return Array(tabs.prefix(through: index))
+    }
+
+    /// - Input: вкладки и id вкладки, которую оставляем.
+    /// - Output: ровно одна вкладка — указанная (или пусто, если её нет).
+    /// - What: «закрыть остальные» в контекстном меню.
+    /// - Dependencies: нет (чистая функция).
+    static func closeAllExcept(_ tabs: [ChatTab], id: String) -> [ChatTab] {
+        tabs.filter { $0.id == id }
+    }
+
     /// - Input: вкладка и живой заголовок чата (если чат загружен).
     /// - Output: текст вкладки.
     /// - What: живой заголовок важнее сохранённого; пустой → «New chat».
@@ -90,57 +108,5 @@ enum ChatTabStripLogic {
         guard let data, let tabs = try? JSONDecoder().decode([ChatTab].self, from: data) else { return [] }
         var seen = Set<String>()
         return tabs.filter { seen.insert($0.id).inserted }
-    }
-}
-
-/// Уникализация имени нового чата (owner directive 2026-12-03): если чат с
-/// таким именем уже есть, новому присваивается номер ПЕРЕД именем, поэтому
-/// в списке не возникает двух неразличимых «New chat».
-enum ChatSessionNameLogic {
-
-    /// Имя для нового чата при уже существующем `base`.
-    ///
-    /// - Parameters:
-    ///   - base: желаемое имя («New chat»).
-    ///   - existing: имена уже существующих чатов.
-    /// - Returns: `base`, если свободно, иначе `"2. base"`, `"3. base"`… с
-    ///   первым свободным номером.
-    static func uniqueTitle(_ base: String, among existing: [String]) -> String {
-        let trimmedBase = base.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = trimmedBase.isEmpty ? "New chat" : trimmedBase
-        let taken = Set(existing)
-        if !taken.contains(name) { return name }
-        var number = 2
-        while taken.contains("\(number). \(name)") { number += 1 }
-        return "\(number). \(name)"
-    }
-}
-
-extension ChatTabStripLogic {
-    /// Закрыть все вкладки кроме указанной (owner directive 2026-12-03:
-    /// набор действий как у вкладок браузера).
-    static func closeAllExcept(_ tabs: [ChatTab], keepID: String) -> [ChatTab] {
-        tabs.filter { $0.id == keepID }
-    }
-
-    /// Закрыть вкладки СПРАВА от указанной — как в контекстном меню вкладок
-    /// браузера (owner directive 2026-12-04).
-    ///
-    /// - Input: `tabs` — вкладки в порядке открытия; `id` — вкладка меню.
-    /// - Output: вкладки до указанной включительно; неизвестный id не меняет
-    ///   набор (лучше ничего не сделать, чем закрыть лишнее).
-    /// - What: сам чат вкладки не закрывается — закрываются только следующие
-    ///   за ней. Без ключа выбора: закрытие невыбранной вкладки не трогает
-    ///   выбор, а выбранная слева остаётся валидной.
-    /// - Dependencies: нет (чистая функция).
-    static func closeTabsToTheRight(_ tabs: [ChatTab], id: String) -> [ChatTab] {
-        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return tabs }
-        return Array(tabs.prefix(index + 1))
-    }
-
-    /// Есть ли в открытых вкладках дубликат этого чата. Защита от дубликатов:
-    /// повторное открытие уже открытого чата не добавляет вторую вкладку.
-    static func contains(_ tabs: [ChatTab], id: String) -> Bool {
-        tabs.contains { $0.id == id }
     }
 }
