@@ -13,6 +13,9 @@ enum TitlebarTabsLogic {
     static let maxTabWidth: CGFloat = 230
     /// Место под «светофор» и левый отступ строки заголовка.
     static let trafficLightsInset: CGFloat = 92
+    /// Правое поле, без которого toolbar item не помещается в строку заголовка
+    /// даже при «идеальной» ширине: AppKit выносит его целиком в overflow.
+    static let toolbarTrailingInset: CGFloat = 48
     /// Закреплённая кнопка «+» в НАЧАЛЕ полосы (owner directive 2026-12-03:
     /// вкладки прокручиваются, кнопка стоит на месте).
     static let controlsReserve: CGFloat = 28
@@ -29,12 +32,14 @@ enum TitlebarTabsLogic {
     static let selectionBorderWidth: CGFloat = 1.5
 
     /// - Input: ширина окна.
-    /// - Output: полная ширина полосы вкладок от «светофора» до края.
-    /// - What: вычитает только «светофор»; закреплённая «+» делит остаток
-    ///   вместе с прокручиваемой частью.
+    /// - Output: полная ширина полосы вкладок за «светофором».
+    /// - What: вычитает «светофор» и обязательное правое поле toolbar:
+    ///   иначе элемент не помещается в строку заголовка и AppKit скрывает
+    ///   его во всплывающее overflow-меню.
     /// - Dependencies: нет.
     static func stripWidth(windowWidth: CGFloat) -> CGFloat {
-        max(controlsReserve + minTabWidth, windowWidth - trafficLightsInset)
+        max(controlsReserve + minTabWidth,
+            windowWidth - trafficLightsInset - toolbarTrailingInset)
     }
 
     /// - Input: полная ширина полосы (`stripWidth`).

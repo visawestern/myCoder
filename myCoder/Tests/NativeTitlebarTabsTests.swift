@@ -8,6 +8,7 @@ struct NativeTitlebarTabsTests {
     func stripWidth() {
         let actual = TitlebarTabsLogic.stripWidth(windowWidth: 1200)
         let expected: CGFloat = 1200 - TitlebarTabsLogic.trafficLightsInset
+            - TitlebarTabsLogic.toolbarTrailingInset
         #expect(actual == expected)
         // Очень узкое окно: хотя бы одна вкладка и закреплённая «+».
         #expect(TitlebarTabsLogic.stripWidth(windowWidth: 100)
