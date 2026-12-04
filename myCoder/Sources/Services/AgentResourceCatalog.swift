@@ -79,8 +79,10 @@ enum AgentResourceCatalog {
     /// module bundle), NOT directly in `Bundle.main` — so searching only
     /// `.main` yielded "catalog missing" in the packaged .app (plan Раздел 13 п.9).
     /// We probe the preferred bundle, all loaded bundles, and any nested
-    /// `.bundle` under their resource dirs, including a `Catalog/` subdirectory.
-    static func locateResource(named name: String, ext: String, preferred: Bundle) -> URL? {
+    /// `.bundle` under their resource dirs, including a resource subdirectory
+    /// (`Catalog/` for the catalogs, `PromptArchive/` for the prompt archive).
+    static func locateResource(named name: String, ext: String, preferred: Bundle,
+                               subdirectory: String = "Catalog") -> URL? {
         var candidates: [Bundle] = [preferred, .main]
         candidates.append(contentsOf: Bundle.allBundles)
         candidates.append(contentsOf: Bundle.allFrameworks)
@@ -102,7 +104,7 @@ enum AgentResourceCatalog {
             if seen.contains(key) { continue }
             seen.insert(key)
             if let url = b.url(forResource: name, withExtension: ext)
-                ?? b.url(forResource: name, withExtension: ext, subdirectory: "Catalog") {
+                ?? b.url(forResource: name, withExtension: ext, subdirectory: subdirectory) {
                 return url
             }
         }

@@ -1,0 +1,19 @@
+{
+  "categories": {
+    "agent-prompt": 104,
+    "data": 365,
+    "skill": 109,
+    "system-prompt": 218,
+    "system-reminder": 299,
+    "tool-description": 275,
+    "tool-parameter": 36
+  },
+  "commit": "6315dfa0b58cf141b9a8d06fa965b622b274e701",
+  "fetched_at": "2026-12-04",
+  "fragment_count": 1406,
+  "jsonl_bytes": 2743620,
+  "jsonl_sha256": "1e081eae9283ab6d0ebb573233b749ee3d2866a6a5c78ee8a2a3b9c6a6dfea19",
+  "license": "MIT",
+  "license_notice": "Copyright (c) 2025 Piebald LLC",
+  "source": "https://github.com/Piebald-AI/claude-code-system-prompts"
+}
