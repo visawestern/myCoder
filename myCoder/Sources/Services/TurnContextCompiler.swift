@@ -290,9 +290,10 @@ enum TurnContextCompiler {
             instructionSource = "каталог задач"
         }
         if !instructions.isEmpty {
+            // Тот же текст, что в «Active task instructions» system prompt:
+            // побайтовое совпадение позволяет дедупликации убрать повтор.
             sections.append(ContextSection(title: "Инструкции задачи", body:
-                "Рекомендации (\(instructionSource)) по выполнению текущего запроса. Они не отменяют запрос пользователя и правила проекта; проверяй применимость по коду.\n"
-                + instructions.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")))
+                TaskInstructionCatalog.instructionsText(instructions, source: instructionSource)))
         }
         // Real graph evidence: symbols plus their edges. The flat board knows
         // names but no relations, so this is the only place a caller sees what
@@ -423,9 +424,10 @@ enum TurnContextCompiler {
         }
 
         // Финальная дедупликация: одинаковые файлы (кандидат + зависимость),
-        // точные повторы и смысловые дубли из истории/памяти. Бюджет уже
-        // применён, поэтому дедуп только уменьшает пакет.
-        let deduped = ContextDeduplication.deduplicate(sections)
+        // точные повторы и смысловые дубли из истории/памяти, а также повторы
+        // системной инструкции этого хода. Бюджет уже применён, поэтому
+        // дедуп только уменьшает пакет.
+        let deduped = ContextDeduplication.deduplicate(sections, systemPrompt: systemPrompt)
         sections = deduped.sections
         dropped.append(contentsOf: deduped.dropped)
         let keptPaths = Set(sections.compactMap { ContextDeduplication.filePath(in: $0) })

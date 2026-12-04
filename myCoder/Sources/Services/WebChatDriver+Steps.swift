@@ -165,18 +165,34 @@ extension WebChatDriver {
         return (try? await bridge.evaluateJS(js)) as? String ?? ""
     }
 
+    /// Системная преамбула текущего хода — одна точка для запуска хода и для
+    /// обоих перезапусков сессии.
+    ///
+    /// - Input: нет (состояние драйвера).
+    /// - Output: активный harness хода (`preparedSystemPrompt`); если ход его
+    ///   не принёс — полная преамбула конфигурации.
+    /// - What: раньше перезапуск сессии собирал общий промпт и молча
+    ///   подменял harness задачи. Каждый ход самодостаточен, поэтому и после
+    ///   рестарта модель получает тот же harness (owner design 2026-12-04).
+    /// - Dependencies: `preparedSystemPrompt`, `config`, `projectRoot`,
+    ///   `WebToolProtocolEmulator.systemPreamble`, `GitRepository`.
+    func turnSystemPreamble() -> String {
+        if let preparedSystemPrompt { return preparedSystemPrompt }
+        return WebToolProtocolEmulator.systemPreamble(
+            userSystemPrompt: config.systemPrompt,
+            projectRoot: projectRoot,
+            directory: projectRoot,
+            isGitRepo: (try? GitRepository.repositoryRoot(for: projectRoot)) != nil
+        )
+    }
+
     /// Restart the web session after a length-limit response, seeding a fresh
     /// chat with the tool preamble + goal + a compact recent summary so work
     /// continues instead of failing (plan Раздел 12 extension).
     func restartSessionWithCarryOver(lastResponse: String, emit: (WebChatEvent) -> Void) async throws -> ResponseBaseline {
         try await bridge.navigate(to: config.chatURL)
         await bridge.wait(ms: max(config.toolCallDelayMs, 500))
-        let preamble = WebToolProtocolEmulator.systemPreamble(
-            userSystemPrompt: config.systemPrompt,
-            projectRoot: projectRoot,
-            directory: projectRoot,
-            isGitRepo: (try? GitRepository.repositoryRoot(for: projectRoot)) != nil
-        )
+        let preamble = turnSystemPreamble()
         // Recent summary = the last response minus the limit notice; the caller's
         // system prompt / goal carry the durable intent. No fabricated content.
         let recent = WebSessionLimitLogic.limitMarkers.reduce(lastResponse) { acc, marker in
@@ -205,12 +221,7 @@ extension WebChatDriver {
                                            taskGoal: String? = nil) async throws -> ResponseBaseline {
         try await bridge.navigate(to: config.chatURL)
         await bridge.wait(ms: max(config.toolCallDelayMs, 500))
-        let preamble = WebToolProtocolEmulator.systemPreamble(
-            userSystemPrompt: config.systemPrompt,
-            projectRoot: projectRoot,
-            directory: projectRoot,
-            isGitRepo: (try? GitRepository.repositoryRoot(for: projectRoot)) != nil
-        )
+        let preamble = turnSystemPreamble()
         // The goal slot carries the ACTUAL task (the turn's user request),
         // never the system prompt: the preamble already contains it, and
         // duplicating ~2.5KB of instructions is exactly the dumb stuffing

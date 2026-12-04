@@ -39,19 +39,30 @@ extension MyCoderAPIServer {
             let webRules: String
             if case .web(let id) = route { webRules = WebProviderStore.load().first(where: { $0.id == id })?.systemPrompt ?? "" }
             else { webRules = "" }
-            let systemPrompt = TurnDelivery.systemInstruction(route: route,
-                userRules: [webRules, params.systemPrompt ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"),
-                projectRoot: toolRoot, isProject: !projectPath.isEmpty, agentMode: appState.agentMode)
+            let rules = [webRules, params.systemPrompt ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            // Точка parity с отправкой: превью выбирает harness по тому же
+            // «сообщение + план внутренней модели», что и реальный ход.
+            // Черновая инструкция — до планирования; после него сборщик
+            // вызывается снова и превью показывает настоящий harness.
+            let agentMode = appState.agentMode
+            let isProject = !projectPath.isEmpty
+            let buildInstruction = { (plan: LocalQueryPlanResult?) -> String in
+                TurnDelivery.systemInstruction(
+                    route: route, userRules: rules, projectRoot: toolRoot,
+                    isProject: isProject, agentMode: agentMode,
+                    message: message, localPlan: plan)
+            }
             return ContextPreviewService.Request(
                 message: message,
                 projectPath: projectPath,
                 isEnabled: appState.isPointContextEnabled,
                 isPlannerEnabled: appState.isLocalQueryPlannerEnabled,
-                systemPrompt: systemPrompt,
+                systemPrompt: buildInstruction(nil),
                 skillsDirectory: MyCoderPaths.skillsDir(
                     homeDirectory: FileManager.default.homeDirectoryForCurrentUser
                 ),
-                isPlanMode: appState.agentMode == .plan
+                isPlanMode: agentMode == .plan,
+                systemPromptForPlan: buildInstruction
             )
         }
         var payload = await ContextPreviewService.run(request)

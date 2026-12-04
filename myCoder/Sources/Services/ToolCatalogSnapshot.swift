@@ -72,20 +72,18 @@ extension ToolInstructionGuide {
         Host permissions: at askBeforeChanges, file writes, checklist mutations, Git mutations and sub-agent requests require approval. At editAutomatically, every file edit and the whole todo/task checklist run without approval inside the project folder; a path outside the project folder asks the user first. Read-only tools and recognized read-only shell commands are allowed by the current gate. Other run_command calls require approval below fullAccess. Permission does not guarantee that a provider, browser session, skill, repository or external service is configured.
         """
         var parts = [protocolGuide]
-        // M1/refactor: the canonical coding-discipline contract rides EVERY
-        // emulated route too, so web / OpenAI-compatible transports enforce the
-        // exact same TDD / ≤600-line / function-contract / modularity rules as
-        // the native route (single source: `HarnessPromptQuality.codeDiscipline`).
-        parts.append(HarnessPromptQuality.codeDiscipline)
-        // Правило прогона тестов (owner directive 2026-12-03): только
-        // затронутые тесты после каждой правки, полный прогон — один раз в
-        // конце. Тот же источник, что и у нативного маршрута.
-        parts.append(HarnessPromptQuality.targetedTestingWorkflow)
-        if agentMode == .build || agentMode == .plan {
+        // Правила кода (TDD, ≤600 строк, качество) больше не едут с каждым
+        // контрактом инструментов: `TurnDelivery` подключает их модулем по
+        // `HarnessDecision` хода — только когда разрешены правки. Порядок
+        // работы с чек-листом остаётся здесь: это документация инструментов
+        // чек-листа и нужна, только когда они в контракте.
+        if allowed.contains(.todoWrite) {
             parts.append(HarnessPromptQuality.todoWorkflow)
         }
         if !onRequest.isEmpty {
-            parts.append("Not in this profile/mode (available on request only if host policy changes): \(onRequest)")
+            // Честно: схем для них в этом ходе нет и «догрузки по запросу»
+            // не существует. Инструменты подбираются заново под каждый запрос.
+            parts.append("Not in this turn's contract: \(onRequest)")
         }
         parts.append(contentsOf: allowed.map { tool in
             "### \(tool.rawValue)\n\(tool.description)\nArguments: \(tool.argumentSchema)\n\(notes(for: tool))"

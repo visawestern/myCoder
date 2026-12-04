@@ -1,79 +1,161 @@
 import Foundation
 
 /// Text-only transports carry the same per-turn instruction as role-based APIs.
+///
+/// Каждая отправка собирает самодостаточный harness под конкретный запрос
+/// (owner design 2026-12-04): стабильное ядро плюс условные модули и
+/// инструменты из `HarnessDecision`. На прошлые сообщения расчёта нет — чего
+/// нет в этом ходе, модель не увидит.
 enum TurnDelivery {
     static let projectWorkflow = "Project workflow: inspect contracts and graph dependencies; write a failing test first; update the mechanism, callers, UI/settings, persistence and tests; remove obsolete flows only with evidence; verify behavior and state remaining gaps."
 
-    static func systemInstruction(route: SendRoute, userRules: String, projectRoot: String,
-                                  isProject: Bool, agentMode: AgentMode,
-                                  profile: HarnessProfile? = nil,
-                                  homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> String {
-        let rules = [userRules, isProject ? projectWorkflow : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    /// Готовая инструкция хода: текст для модели и разметка для зрителя контекста.
+    struct Instruction {
+        let text: String
+        let decision: HarnessDecision
+        /// Блоки в порядке следования: имя, текст и размер.
+        let blocks: [HarnessPromptQuality.NamedBlock]
+    }
+
+    /// Собирает системную инструкцию хода.
+    ///
+    /// - Input: `route` — транспорт; `userRules` — правила провайдера и
+    ///   параметры модели; `projectRoot`/`isProject` — проект; `agentMode` —
+    ///   Build/Plan/Compose; `profile` — необязательная верхняя граница
+    ///   инструментов; `homeDirectory` — откуда читать скиллы и MCP;
+    ///   `message` и `localPlan` — запрос и план внутренней модели, по которым
+    ///   выбирается harness; `harness` — готовое решение (иначе считается
+    ///   здесь); `previousRequest` — прошлый запрос чата для «продолжай»;
+    ///   `isMyCoderProject` — nil значит «определить по маркерам репозитория».
+    /// - Output: `Instruction` с полным текстом и разбивкой на блоки.
+    /// - What: решение о harness одно для всех маршрутов. Эмулированные
+    ///   маршруты получают компактное ядро и контракты инструментов,
+    ///   нативные — полное ядро и свой контракт рантайма. Правила проекта
+    ///   (`projectWorkflow`) уходят только ходам с правками кода.
+    /// - Dependencies: `TaskInstructionCatalog.harness`, `HarnessPromptQuality`,
+    ///   `WebToolProtocolEmulator.systemPreamble`, `ToolInstructionGuide.build`,
+    ///   `ToolCatalogSnapshot`, `PlanModeToolPolicy`, `PlanModePromptBuilder`,
+    ///   `AgentResourcesLoader`, `GitRepository`.
+    static func build(route: SendRoute, userRules: String, projectRoot: String,
+                      isProject: Bool, agentMode: AgentMode,
+                      profile: HarnessProfile? = nil,
+                      homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+                      message: String = "",
+                      localPlan: LocalQueryPlanResult? = nil,
+                      harness: HarnessDecision? = nil,
+                      previousRequest: String? = nil,
+                      isMyCoderProject: Bool? = nil) -> Instruction {
+        let inMyCoder = isMyCoderProject
+            ?? TaskInstructionCatalog.isMyCoderRepository(projectRoot: projectRoot)
+        let decision = harness ?? TaskInstructionCatalog.harness(
+            message: message, localPlan: localPlan,
+            previousRequest: previousRequest, isMyCoderProject: inMyCoder)
+        var tools = decision.tools
+        if let profile {
+            let bound = Set(profile.tools)
+            tools = tools.filter { bound.contains($0) }
+        }
+        let advertised = tools.filter {
+            PlanModeToolPolicy.decision(
+                for: WebToolCall(name: $0.rawValue, arguments: [:]), mode: agentMode
+            ) == .execute
+        }
+        let rules = [
+            userRules,
+            isProject && decision.changesCode ? projectWorkflow : ""
+        ].filter { !$0.isEmpty }.joined(separator: "\n\n")
         let skillIDs = AgentResourcesLoader.loadSkills(homeDirectory: homeDirectory).map(\.id)
         let mcpServerIDs = AgentResourcesLoader.loadMCPServers(homeDirectory: homeDirectory)
             .filter(\.isEnabled).map(\.id)
-        let base: String
+
+        var parts: [NamedBlock]
         switch route {
         case .openAICompatible, .web:
-            let tools = profile?.tools ?? WebEmulatedTool.allCases
-            let allowed = tools.filter {
-                PlanModeToolPolicy.decision(
-                    for: WebToolCall(name: $0.rawValue, arguments: [:]), mode: agentMode
-                ) == .execute
-            }
-            base = WebToolProtocolEmulator.systemPreamble(tools: allowed, userSystemPrompt: rules, projectRoot: projectRoot,
-                isGitRepo: (try? GitRepository.repositoryRoot(for: projectRoot)) != nil)
-                + "\n\n" + ToolInstructionGuide.build(
-                    tools: tools, agentMode: agentMode,
-                    skillIDs: skillIDs, mcpServerIDs: mcpServerIDs
-                )
-                // Fable-style conduct on one line: the full block would push
-                // emulated web pastes over vendor budgets (Kimi ~4000B).
-                + "\n\n" + HarnessPromptQuality.compactConductLine
-                // The 0.1 uncertainty contract must reach web routes too.
-                + "\n\n" + HarnessPromptQuality.compactUncertaintyLine
-                // Safety guardrail (restores/rollbacks/DB/GitHub/irreversible
-                // deletions) reaches every route — compact form for web.
-                + "\n\n" + HarnessPromptQuality.compactSafetyGuardrail
-                // Media creation rule (2D/3D objects and games) — compact form
-                // for web, matching the native block.
-                + "\n\n" + HarnessPromptQuality.compactMediaReferenceGuardrail
-                // Interactive questions, legacy-migration consent and product
-                // planning — compact form for web, matching the native block.
-                + "\n\n" + HarnessPromptQuality.compactInteractiveQuestionsGuardrail
-                // Research phase before any non-trivial task — compact form
-                // for web, matching the native block.
-                + "\n\n" + HarnessPromptQuality.compactResearchPhase
+            // Fable-style conduct on one line: the full block would push
+            // emulated web pastes over vendor budgets (Kimi ~4000B). The 0.1
+            // uncertainty contract and the safety guardrail must reach web
+            // routes too — compact form.
+            parts = [NamedBlock(title: "Tool preamble", text: WebToolProtocolEmulator.systemPreamble(
+                tools: advertised, userSystemPrompt: rules, projectRoot: projectRoot,
+                isGitRepo: (try? GitRepository.repositoryRoot(for: projectRoot)) != nil))]
+            parts.append(NamedBlock(title: "Tool guide", text: ToolInstructionGuide.build(
+                tools: tools, agentMode: agentMode,
+                skillIDs: skillIDs, mcpServerIDs: mcpServerIDs)))
+            parts.append(NamedBlock(title: "Response conduct", text: HarnessPromptQuality.compactConductLine))
+            parts.append(NamedBlock(title: "Uncertainty contract", text: HarnessPromptQuality.compactUncertaintyLine))
+            parts.append(NamedBlock(title: "Safety", text: HarnessPromptQuality.compactSafetyGuardrail))
+            parts.append(NamedBlock(title: "Interactive questions & planning",
+                                    text: HarnessPromptQuality.compactInteractiveQuestionsGuardrail))
+            parts.append(HarnessPromptQuality.activeHarnessBlock(
+                decision, tools: advertised, native: false))
+            parts.append(contentsOf: HarnessPromptQuality.webBlocks(for: decision))
         default:
             // Blended: OpenCode-style collaboration core + Claude Code evidence
             // discipline, on top of the native tool contract.
-            base = """
-            \(HarnessPromptQuality.collaborationCore)
-
-            \(HarnessPromptQuality.researchPhase)
-
-            \(HarnessPromptQuality.humanProblemSolvingGuidance)
-
-            \(HarnessPromptQuality.mediaReferenceGuardrail)
-
-            \(HarnessPromptQuality.interactiveQuestionsGuardrail)
-
-            The runtime provides native tools and their argument schemas. Use the
-            native tool interface; textual tool fences are not executed by this transport.
+            parts = [
+                NamedBlock(title: "Collaboration core", text: HarnessPromptQuality.collaborationCore),
+                NamedBlock(title: "Problem solving", text: HarnessPromptQuality.humanProblemSolvingGuidance),
+                NamedBlock(title: "Interactive questions & planning",
+                           text: HarnessPromptQuality.interactiveQuestionsGuardrail),
+                HarnessPromptQuality.activeHarnessBlock(decision, tools: advertised, native: true)
+            ]
+            parts.append(contentsOf: HarnessPromptQuality.nativeBlocks(
+                for: decision, agentMode: agentMode))
+            parts.append(NamedBlock(title: "Native tool contract", text: """
+            The runtime provides native tools and their argument schemas. Use the native tool interface; textual tool fences are not executed by this transport.
             Never claim a tool ran or a file changed before you see its result.
-            Only claim actions after their tool results. Respect tool permissions and
-            report evidence and remaining gaps.
+            Only claim actions after their tool results. Respect tool permissions and report evidence and remaining gaps.
             cwd: \(projectRoot)
-
-            \(ToolCatalogSnapshot(
+            """))
+            parts.append(NamedBlock(title: "Catalog", text: ToolCatalogSnapshot(
                 tools: [], agentMode: agentMode,
                 skillIDs: skillIDs, mcpServerIDs: mcpServerIDs
-            ).text)
-
-            \(rules)
-            """
+            ).text))
+            if !rules.isEmpty {
+                parts.append(NamedBlock(title: "Rules", text: rules))
+            }
         }
-        return PlanModePromptBuilder.resolve(agentMode: agentMode, baseSystemPrompt: base)
+        let base = parts.map(\.text).joined(separator: "\n\n")
+        let text = PlanModePromptBuilder.resolve(agentMode: agentMode, baseSystemPrompt: base)
+        return Instruction(text: text, decision: decision, blocks: parts)
+    }
+
+    /// Текст системной инструкции хода — тот же результат, что `build`.
+    ///
+    /// - Input: параметры сборки, идентичные `build`.
+    /// - Output: полный текст инструкции с напоминанием режима.
+    /// - Dependencies: `build`.
+    static func systemInstruction(route: SendRoute, userRules: String, projectRoot: String,
+                                  isProject: Bool, agentMode: AgentMode,
+                                  profile: HarnessProfile? = nil,
+                                  homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+                                  message: String = "",
+                                  localPlan: LocalQueryPlanResult? = nil,
+                                  harness: HarnessDecision? = nil,
+                                  previousRequest: String? = nil,
+                                  isMyCoderProject: Bool? = nil) -> String {
+        build(route: route, userRules: userRules, projectRoot: projectRoot,
+              isProject: isProject, agentMode: agentMode, profile: profile,
+              homeDirectory: homeDirectory, message: message, localPlan: localPlan,
+              harness: harness, previousRequest: previousRequest,
+              isMyCoderProject: isMyCoderProject).text
+    }
+
+    /// Строка журнала сборки контекста: какой harness выбран и из каких блоков
+    /// сложилась инструкция.
+    ///
+    /// - Input: собранная инструкция хода.
+    /// - Output: первая строка — размер и harness, дальше — каждый блок с
+    ///   размером в байтах.
+    /// - What: зритель контекста видит выбор хоста (intent, профиль, модули,
+    ///   источник) и стоимость каждого блока без чтения всего промпта.
+    /// - Dependencies: `HarnessDecision.summary`.
+    static func journalSummary(_ instruction: Instruction) -> String {
+        var lines = ["Инструкция: \(instruction.text.utf8.count) Б · \(instruction.decision.summary)"]
+        for block in instruction.blocks {
+            lines.append("· \(block.title): \(block.bytes) Б")
+        }
+        return lines.joined(separator: "\n")
     }
 
     static func embedded(system: String, context: String, request: String) -> String {
@@ -84,4 +166,6 @@ enum TurnDelivery {
         guard !system.isEmpty else { return modelText }
         return "## Системная инструкция\n\(system)\n\n\(modelText)"
     }
+
+    private typealias NamedBlock = HarnessPromptQuality.NamedBlock
 }

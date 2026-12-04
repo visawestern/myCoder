@@ -87,9 +87,23 @@ struct SendSystemPromptWiringTests {
     @Test("Пакет строится после системной инструкции, а не до неё")
     func systemPromptIsBuiltBeforePreparation() throws {
         let source = try RepoRoot.chatPanelSourceText
-        let sysIndex = try #require(source.range(of: "let sysPrompt = TurnDelivery.systemInstruction("))
+        let sysIndex = try #require(source.range(of: "let instruction = ChatPanelView.turnInstruction("))
+        let textIndex = try #require(source.range(of: "let sysPrompt = instruction.text"))
         let prepIndex = try #require(source.range(of: "SendContextPreparationLogic.prepareAsync("))
         #expect(sysIndex.lowerBound < prepIndex.lowerBound)
+        #expect(textIndex.lowerBound < prepIndex.lowerBound)
+    }
+
+    @Test("Harness выбирается по запросу, плану планировщика и истории чата")
+    func harnessReceivesMessagePlanAndHistory() throws {
+        let source = try RepoRoot.chatPanelSourceText
+        let call = try #require(source.range(of: "ChatPanelView.turnInstruction("))
+        let tail = String(source[call.upperBound...].prefix(700))
+        #expect(tail.contains("message: text,"))
+        #expect(tail.contains("localPlan: localPlan,"))
+        #expect(tail.contains("priorTurns: priorTurnsForContext"))
+        // В самой сборке «продолжай» опирается на предыдущий запрос.
+        #expect(source.contains("previousRequest: HarnessDecisionLogic.previousRequest("))
     }
 
     @Test("Вкладки контекста показывают системную инструкцию")

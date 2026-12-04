@@ -173,4 +173,47 @@ struct ContextDeduplicationTests {
         let result = ContextDeduplication.deduplicate(sections)
         #expect(result.sections.map(\.title) == ["Sources/A.swift", "История чата", "Скилл"])
     }
+
+    @Test("System prompt и point context не повторяют одни и те же правила")
+    func systemPromptDuplicatesAreRemoved() {
+        let shared = "1. Сначала воспроизведи ошибку отдельным тестом с проверкой фактического результата."
+        let unique = "2. Сохрани отдельное доказательство из графа вызовов, которого нет в system prompt."
+        let sections = [
+            ContextSection(
+                title: "Инструкции задачи",
+                body: "Рекомендации по текущему запросу:\n\(shared)\n\(unique)"
+            )
+        ]
+        let result = ContextDeduplication.deduplicate(
+            sections,
+            systemPrompt: "# Active task instructions\n\(shared)"
+        )
+
+        let body = result.sections.first?.body ?? ""
+        #expect(!body.contains(shared))
+        #expect(body.contains(unique))
+        #expect(body.contains("Рекомендации по текущему запросу"))
+    }
+
+    @Test("Секция, полностью уже присутствующая в system, удаляется из pack")
+    func fullyDuplicateSystemSectionIsDropped() {
+        let body = "Рекомендации по текущему запросу с достаточно длинным текстом правила."
+        let result = ContextDeduplication.deduplicate(
+            [ContextSection(title: "Инструкции задачи", body: body)],
+            systemPrompt: "PREFIX\n\(body)\nSUFFIX"
+        )
+
+        #expect(result.sections.isEmpty)
+        #expect(result.dropped.contains { $0.reason.contains("system") })
+    }
+
+    @Test("Запрос сохраняется даже при дословном совпадении с system")
+    func requestSurvivesSystemDeduplication() {
+        let result = ContextDeduplication.deduplicate(
+            [ContextSection(title: "Запрос", body: "сделай атомарную задачу")],
+            systemPrompt: "сделай атомарную задачу"
+        )
+        #expect(result.sections.count == 1)
+        #expect(result.dropped.isEmpty)
+    }
 }

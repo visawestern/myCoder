@@ -89,19 +89,23 @@ extension ChatPanelView {
                 sessionID: sendSessionID
             )
         }
-        let sysPrompt = TurnDelivery.systemInstruction(
+        // Harness выбирается под этот запрос: текст + план внутренней модели
+        // (он готов выше) + предыдущий запрос чата для «продолжай».
+        let instruction = ChatPanelView.turnInstruction(
             route: route,
             userRules: [webUserRules, turnParams.systemPrompt ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"),
-            projectRoot: turnProjectRoot,
+            toolRoot: turnProjectRoot,
             isProject: !capturedProjectRoot.isEmpty,
-            agentMode: agentMode
+            agentMode: agentMode,
+            message: text,
+            localPlan: localPlan,
+            priorTurns: priorTurnsForContext
         )
+        let sysPrompt = instruction.text
         await MainActor.run {
             appState.finishContextAction(
                 key: ContextAssemblyLogLogic.systemKey,
-                result: sysPrompt.isEmpty
-                    ? "Системная инструкция пуста."
-                    : "Инструкция: \(sysPrompt.utf8.count) Б.",
+                result: TurnDelivery.journalSummary(instruction),
                 status: sysPrompt.isEmpty ? .warning : .done,
                 sessionID: sendSessionID
             )

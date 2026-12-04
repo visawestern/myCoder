@@ -14,7 +14,7 @@ enum LocalPlannerPromptBuilder {
     static let system = """
     You help a code assistant find context. You never write code.
     Answer with ONE JSON object and nothing else:
-    {"intent": "fix|add|explain|test|refactor|other",
+    {"intent": "fix|add|explain|test|refactor|research|review|other",
      "terms": ["ranking words"],
      "symbols": ["exact symbol names from the list"],
      "files": ["exact file paths from the list"],
@@ -43,6 +43,10 @@ enum LocalPlannerPromptBuilder {
     add: define the behavior and compatibility contract, then integrate it;
     test: derive observable behaviors and edge cases, then run focused checks;
     explain: trace the real call/data path and cite source evidence.
+    Research and review have their own workflows and never include edits:
+    research: state the assumptions, name a source for each, compare the
+    alternatives, and mark every unsourced claim as a risk;
+    review: report findings by severity, each with file and line evidence.
     For storage-to-memory migration, verify ownership and lifetime, error
     behavior, remaining export uses, persisted path settings, and obsolete UI
     before recommending removals. Start code changes with failing tests when

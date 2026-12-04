@@ -17,11 +17,25 @@ enum ContextDeduplication {
     /// даже если совпали с чем-то ещё.
     static let protectedTitles: Set<String> = ["Запрос"]
 
-    static func deduplicate(_ sections: [ContextSection]) -> Result {
+    /// Короче такой строка не считается правилом: короткие обрывки
+    /// («1.», «— Да») совпадают случайно и из пакета не удаляются.
+    static let systemLineMinimum = 30
+
+    /// - Input: секции пакета; `systemPrompt` — системная инструкция этого
+    ///   хода, если она уже собрана.
+    /// - Output: секции без повторов и список выброшенного с причинами.
+    /// - What: (0) повтор системной инструкции — секция целиком или построчно
+    ///   удаляется, если тот же текст уже ушёл в system prompt (инструкции
+    ///   задачи, правила проекта, скиллы); дальше — прежние правила: строки из
+    ///   файловых блоков не повторяются в истории, точные и смысловые дубли
+    ///   сходятся, один блок на файл. Секция «Запрос» неприкосновенна.
+    /// - Dependencies: нет (чистая функция).
+    static func deduplicate(_ sections: [ContextSection], systemPrompt: String? = nil) -> Result {
         var kept: [ContextSection] = []
         var keptBodies: [String] = []
         var keptPaths: Set<String> = []
         var dropped: [DroppedSource] = []
+        let system = SystemPromptIndex(systemPrompt)
 
         // Строки кода, уже вошедшие в файловые блоки: повествовательные
         // секции (история, память) не должны повторять их ещё раз.
@@ -50,6 +64,30 @@ enum ContextDeduplication {
 
             var body = section.body
             let title = section.title
+
+            // 0. Повтор системной инструкции: правило, уже отправленное в
+            //    system prompt, не должно ехать ещё раз секцией пакета.
+            if filePath(in: section) == nil, !system.isEmpty {
+                let normalizedBody = normalize(body)
+                let reason = "дубликат system prompt: уже есть в системной инструкции"
+                if !normalizedBody.isEmpty, system.contains(normalizedBody) {
+                    dropped.append(DroppedSource(path: title, reason: reason))
+                    continue
+                }
+                let uniqueLines = body.components(separatedBy: "\n").filter { line in
+                    let normalized = normalize(line)
+                    guard normalized.count >= systemLineMinimum else { return true }
+                    return !system.containsLine(normalized)
+                }
+                let cleaned = uniqueLines.joined(separator: "\n")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if cleaned.isEmpty, !normalizedBody.isEmpty {
+                    dropped.append(DroppedSource(path: title, reason: reason))
+                    continue
+                }
+                body = cleaned
+            }
+
             if filePath(in: section) == nil, !fileLines.isEmpty {
                 // Убираем из повествования строки, которые дословно уже есть
                 // в файловых блоках: это тот самый дубль «из диалога и из файлов».
@@ -120,6 +158,76 @@ enum ContextDeduplication {
         text.lowercased()
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Снимает маркер списка («12. », «4) », «- », «* », «• ») с
+    /// нормализованной строки.
+    ///
+    /// - Input: нормализованная строка.
+    /// - Output: строка без маркера; nil — маркера нет или после него пусто.
+    /// - What: одна и та же инструкция в system prompt идёт с номером, а в
+    ///   секции пакета могла бы идти буллетом (или наоборот).
+    /// - Dependencies: нет (чистая функция).
+    static func stripListMarker(_ normalized: String) -> String? {
+        let stripped: Substring
+        if normalized.hasPrefix("- ") || normalized.hasPrefix("* ") || normalized.hasPrefix("• ") {
+            stripped = normalized.dropFirst(2)
+        } else {
+            let digits = normalized.prefix { $0.isNumber }
+            let rest = normalized.dropFirst(digits.count)
+            guard !digits.isEmpty, rest.hasPrefix(". ") || rest.hasPrefix(") ") else { return nil }
+            stripped = rest.dropFirst(2)
+        }
+        let trimmed = stripped.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Индекс системной инструкции: нормализованный текст целиком и все
+    /// достаточно длинные строки — с маркером списка и без.
+    struct SystemPromptIndex {
+        private let whole: String
+        private let lines: Set<String>
+
+        /// - Input: системная инструкция хода (nil — индекс пуст).
+        /// - Output: индекс для сверки секций пакета с system prompt.
+        /// - What: строки короче `systemLineMinimum` не индексируются —
+        ///   короткие обрывки совпадают случайно.
+        /// - Dependencies: `normalize`, `stripListMarker`.
+        init(_ systemPrompt: String?) {
+            let text = systemPrompt ?? ""
+            whole = ContextDeduplication.normalize(text)
+            var index = Set<String>()
+            for raw in text.components(separatedBy: "\n") {
+                let normalized = ContextDeduplication.normalize(raw)
+                guard normalized.count >= ContextDeduplication.systemLineMinimum else { continue }
+                index.insert(normalized)
+                if let unlisted = ContextDeduplication.stripListMarker(normalized) {
+                    index.insert(unlisted)
+                }
+            }
+            lines = index
+        }
+
+        /// - Input: нет.
+        /// - Output: true, когда системной инструкции нет.
+        /// - Dependencies: нет.
+        var isEmpty: Bool { whole.isEmpty }
+
+        /// - Input: нормализованный текст.
+        /// - Output: входит ли он целиком в системную инструкцию.
+        /// - Dependencies: нет.
+        func contains(_ normalized: String) -> Bool {
+            !normalized.isEmpty && whole.contains(normalized)
+        }
+
+        /// - Input: нормализованная строка секции.
+        /// - Output: есть ли она в системной инструкции — с маркером списка
+        ///   или без.
+        /// - Dependencies: `stripListMarker`.
+        func containsLine(_ normalized: String) -> Bool {
+            lines.contains(normalized)
+                || stripListMarker(normalized).map { lines.contains($0) } ?? false
+        }
     }
 
     /// Снимает префикс «123 | » с нормализованной строки кода. Возвращает nil,

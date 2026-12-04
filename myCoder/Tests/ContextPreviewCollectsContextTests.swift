@@ -87,4 +87,34 @@ struct ContextPreviewCollectsContextTests {
         // Either way the surface must be honest and never empty.
         #expect(payload["summary"] as? String != nil)
     }
+
+    @Test("Preview использует harness, пересобранный после planning")
+    func previewUsesPlannerAwareHarness() async throws {
+        let root = try makeProject()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let text = try String(contentsOf: root.appendingPathComponent("UserStore.swift"), encoding: .utf8)
+        let record = FileIndexRecord(
+            path: "UserStore.swift", hash: "h", size: text.utf8.count,
+            lastModified: 1_700_000_000, language: "swift", searchableText: text
+        )
+        ProjectFileIndexStore.save(projectPath: root.path, records: [record])
+        let active = "ACTIVE_PLANNER_AWARE_HARNESS"
+
+        let request = ContextPreviewService.Request(
+            message: "объясни UserStore.load",
+            projectPath: root.path,
+            isEnabled: true,
+            isPlannerEnabled: false,
+            systemPrompt: "STALE_FALLBACK_HARNESS",
+            skillsDirectory: nil,
+            isPlanMode: false,
+            systemPromptForPlan: { _ in active }
+        )
+        let payload = await ContextPreviewService.run(request)
+        let audit = payload["auditText"] as? String ?? ""
+
+        #expect(audit.contains(active))
+        #expect(!audit.contains("STALE_FALLBACK_HARNESS"))
+        #expect(payload["systemPromptBytes"] as? Int == active.utf8.count)
+    }
 }

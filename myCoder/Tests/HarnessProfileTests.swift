@@ -30,7 +30,11 @@ struct HarnessProfileTests {
         #expect(minimal.utf8.count < full.utf8.count)
         #expect(minimal.contains("- read_file args:"))
         #expect(!minimal.contains("- git_push args:"))
-        #expect(minimal.contains("available on request"))
+        // Инструменты вне профиля названы честно — без обещания прислать схему
+        // по запросу: такого механизма в хосте нет.
+        #expect(minimal.contains("Not in this turn's contract"))
+        #expect(!minimal.contains("available on request"))
+        #expect(!minimal.contains("schema follows"))
         #expect(minimal.contains("git_push"))
         #expect(minimal.contains("```tool"))
     }

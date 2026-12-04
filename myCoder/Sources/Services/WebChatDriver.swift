@@ -138,11 +138,7 @@ struct WebChatDriver {
 
             // Every user turn carries the complete instruction. SmartSend uses
             // the identical text and skipSend prevents duplicate submission.
-            let preamble = preparedSystemPrompt ?? WebToolProtocolEmulator.systemPreamble(
-                userSystemPrompt: config.systemPrompt, projectRoot: projectRoot,
-                directory: projectRoot,
-                isGitRepo: (try? GitRepository.repositoryRoot(for: projectRoot)) != nil
-            )
+            let preamble = turnSystemPreamble()
             let message = TurnDelivery.withSystem(preamble, modelText: userMessage)
 
             // If skipSend is true, SmartSend already typed and clicked.

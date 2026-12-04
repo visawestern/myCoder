@@ -185,7 +185,8 @@ enum WebToolProtocolEmulator {
     ///
     /// Harness-tax C2: `profile` selects how many tools ship inline —
     /// `.minimal` lists only the 5 core tools and names the rest on one
-    /// "available on request" line (their schemas follow when asked).
+    /// "not in this turn's contract" line (no schema is promised for them:
+    /// the host has no on-request schema delivery).
     /// `nil` (default) preserves the legacy full-list behavior exactly.
     /// `budgetBytes` caps the total size by truncating the tail of
     /// `userSystemPrompt` (marked); the wire format is never cut.
@@ -297,7 +298,10 @@ enum WebToolProtocolEmulator {
             lines.append("- \(tool.rawValue) args: \(tool.argumentSchema)")
         }
         if !onRequest.isEmpty {
-            lines.append("Further tools available on request (name one and its schema follows): \(onRequest.map(\.rawValue).joined(separator: ", ")).")
+            // Без ложного обещания «назови инструмент — пришлём схему»: такого
+            // механизма в хосте нет. Инструменты подбираются заново под каждый
+            // запрос, поэтому не вошедшие в этот ход просто названы.
+            lines.append("Not in this turn's contract: \(onRequest.map(\.rawValue).joined(separator: ", ")).")
         }
         return lines
     }

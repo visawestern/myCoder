@@ -18,7 +18,9 @@ struct TurnDeliveryTests {
         let minimal = ToolInstructionGuide.build(tools: HarnessProfile.minimal.tools, agentMode: .build)
         #expect(minimal.contains("### read_file"))
         #expect(!minimal.contains("### browser_fetch"))
-        #expect(minimal.contains("available on request"))
+        // Инструменты вне контракта названы честно — без обещания прислать схему.
+        #expect(minimal.contains("Not in this turn's contract"))
+        #expect(!minimal.contains("available on request"))
 
         let plan = ToolInstructionGuide.build(tools: HarnessProfile.full.tools, agentMode: .plan)
         #expect(plan.contains("### task_create"))

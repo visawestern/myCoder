@@ -16,6 +16,10 @@ enum ContextPreviewService {
         let systemPrompt: String
         let skillsDirectory: URL?
         let isPlanMode: Bool
+        /// Пересобирает инструкцию после планирования: реальная отправка
+        /// выбирает harness по «сообщение + план внутренней модели», и превью
+        /// обязано показать тот же harness, а не черновик до планирования.
+        var systemPromptForPlan: ((LocalQueryPlanResult?) -> String)?
     }
 
     /// Thread-safe stage log: the compiler reports from a detached task while
@@ -76,6 +80,9 @@ enum ContextPreviewService {
                                                               records: records,
                                                               priorTurns: [], ledger: nil)
         }
+        // Точка parity с отправкой: инструкция собирается после планирования,
+        // когда план уже известен.
+        let systemPrompt = request.systemPromptForPlan?(localPlan) ?? request.systemPrompt
         var impact: ImpactReport?
         if !request.projectPath.isEmpty {
             let query = {
@@ -126,7 +133,7 @@ enum ContextPreviewService {
             board: board,
             priorTurns: [],
             isPlanMode: request.isPlanMode,
-            systemPrompt: request.systemPrompt,
+            systemPrompt: systemPrompt,
             skillsDirectory: request.skillsDirectory,
             impact: impact,
             onStage: { collector.append($0) }
@@ -135,7 +142,7 @@ enum ContextPreviewService {
             message: trimmed,
             preparation: preparation,
             stages: collector.stages,
-            systemPrompt: request.systemPrompt
+            systemPrompt: systemPrompt
         )
         payload["projectPath"] = request.projectPath
         payload["indexedFiles"] = records.count

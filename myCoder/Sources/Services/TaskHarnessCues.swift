@@ -1,0 +1,137 @@
+import Foundation
+
+/// Признаки задачи в тексте запроса — то, по чему хост решает, какие модули
+/// harness нужны ходу. Чистая функция от текста: без диска, без модели.
+struct TaskHarnessCues: Equatable, Sendable {
+    /// Запрос называет части интерфейса (экран, кнопка, панель, тип `-View`).
+    let interface: Bool
+    /// Просят 2D/3D-объект или игру.
+    let media: Bool
+    /// Нужны веб-страницы, браузер или поиск.
+    let web: Bool
+    /// Явно названы действия, меняющие историю git (коммит, пуш, ветка).
+    let gitMutation: Bool
+    /// Запрос крупнее точечной правки (несколько шагов или широкий охват).
+    let nonTrivial: Bool
+    /// В запросе есть прямой императив что-то сделать — для смешанных
+    /// запросов вроде «объясни и почини».
+    let implementation: Bool
+
+    /// - Input: текст запроса.
+    /// - Output: набор признаков.
+    /// - What: корни слов ищутся подстрокой; короткие слова (`ui`, `view`,
+    ///   `web`, `3d`) — только целиком, иначе «build» выглядит как «ui», а
+    ///   «review» как «view». Имена интерфейсных типов ловятся по суффиксу
+    ///   CamelCase (`ChatPanelView`, `TitlebarChatTabChip`).
+    /// - Dependencies: нет (чистая функция).
+    init(message: String) {
+        let text = message.lowercased()
+        func has(_ roots: [String]) -> Bool { roots.contains { text.contains($0) } }
+        func hasWord(_ words: [String]) -> Bool {
+            words.contains { TaskHarnessCues.containsWord($0, in: text) }
+        }
+
+        interface = has([
+            "интерфейс", "экран", "кнопк", "панел", "сайдбар", "sidebar", "меню",
+            "окно", "окна", "диалог", "dialog", "форма", "форме", "форму",
+            "макет", "layout", "верстк", "вёрстк", "иконк", "frontend",
+            "фронтенд", "страниц", "компонент"
+        ]) || hasWord([
+            "ui", "view", "views", "screen", "button", "menu", "window", "card",
+            "sheet", "label", "field"
+        ]) || TaskHarnessCues.namesInterfaceType(message)
+
+        media = has([
+            "game", "аквариум", "aquarium", "спрайт", "sprite", "модель для печати",
+            "текстур", "low-poly", "lowpoly", "полигон"
+        ]) || hasWord(["3d", "2d"])
+            || TaskHarnessCues.matches(#"\bигр"#, in: text)
+
+        web = has([
+            "браузер", "browser", "сайт", "страниц", "скриншот", "screenshot",
+            "http", "css", "html", "домен"
+        ]) || hasWord(["web", "url"])
+
+        gitMutation = has([
+            "коммит", "commit", "пуш", "запуш", "ветк", "ветке", "branch",
+            "pull request", "пул-реквест", "merge", "rebase", "checkout", "cherry-pick"
+        ])
+
+        nonTrivial = message.count >= TaskHarnessCues.nonTrivialLength || has([
+            "затем", "потом", "после этого", "также", "и ещё", "ещё ", "сначала",
+            " then ", "after that", "also ", "архитектур", "architect", "миграц",
+            "migrat", "harness", "системн", "system prompt", "перепис", "rewrite",
+            "pipeline", "конвейер", "всех", "кажд", "полност", "нескольк", "модул",
+            "базу данных", "database", "схем", "security", "безопасност",
+            "performance", "производител", "thread", "гонк", "async", "state",
+            "рефактор", "refactor", "передела"
+        ])
+
+        implementation = has([
+            "исправь", "почини", "реализуй", "добавь", "создай", "сделай", "напиши",
+            "перепиши", "замени", "переделай", "измени", "отрефактор", "рефактори",
+            "улучши", "внедри", "implement", "and fix", "and add ", "then build",
+            "then write", "then make"
+        ])
+    }
+
+    /// Запрос короче этой длины без признаков охвата считается точечной правкой.
+    static let nonTrivialLength = 140
+
+    /// Это чистое продолжение работы («продолжай», «дальше», «continue»), а не
+    /// новая задача.
+    ///
+    /// - Input: текст запроса.
+    /// - Output: true, когда короткое сообщение состоит из слова продолжения.
+    /// - What: длинное сообщение продолжением не считается: в нём обычно
+    ///   описана новая задача. Вариант `ghjljk` — то же «продолжай» в
+    ///   неправильной раскладке.
+    /// - Dependencies: нет (чистая функция).
+    static func isContinuation(_ message: String) -> Bool {
+        let text = message.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= 40 else { return false }
+        let cues = [
+            "продолж", "дальше", "далее", "доделай", "додел", "доведи",
+            "continue", "go on", "proceed", "ghjljk"
+        ]
+        return cues.contains { text.contains($0) }
+    }
+
+    /// - Input: слово и текст (оба в нижнем регистре).
+    /// - Output: true, когда слово входит в текст целиком — соседние символы
+    ///   не буквы.
+    /// - What: `range(of:)` без опций ищет точную подстроку; границы
+    ///   проверяются вручную, чтобы не зависеть от `\b` и юникодных букв.
+    /// - Dependencies: нет (чистая функция).
+    static func containsWord(_ word: String, in text: String) -> Bool {
+        var start = text.startIndex
+        while let range = text.range(of: word, range: start..<text.endIndex) {
+            let before = range.lowerBound == text.startIndex
+                || !text[text.index(before: range.lowerBound)].isLetter
+            let after = range.upperBound == text.endIndex
+                || !text[range.upperBound].isLetter
+            if before && after { return true }
+            start = range.upperBound
+        }
+        return false
+    }
+
+    /// - Input: исходный текст запроса (регистр важен).
+    /// - Output: true, когда в нём есть имя типа с интерфейсным суффиксом.
+    /// - What: шаблон `[A-Z][a-z]+(View|Panel|…)` без учёта флагов.
+    /// - Dependencies: `NSRegularExpression`.
+    private static func namesInterfaceType(_ message: String) -> Bool {
+        matches("[A-Z][a-z]+(View|Panel|Screen|Button|Menu|Window|Row|Label|Field|Bar|Chip|Card|Sheet|Dialog|Control|Page)s?\\b",
+                in: message)
+    }
+
+    /// - Input: регулярное выражение и текст.
+    /// - Output: true, когда есть хотя бы одно совпадение.
+    /// - What: битый шаблон считается «нет совпадений» — детектор признаков
+    ///   не имеет права уронить сборку промпта.
+    /// - Dependencies: `NSRegularExpression`.
+    private static func matches(_ pattern: String, in text: String) -> Bool {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return false }
+        return regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+}

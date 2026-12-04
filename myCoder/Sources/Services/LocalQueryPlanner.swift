@@ -49,6 +49,11 @@ enum LocalQueryIntent: String, CaseIterable, Equatable, Sendable {
     case explain
     case test
     case refactor
+    /// Исследование или сравнение подходов: результат — документ
+    /// исследования с источниками, правок кода нет.
+    case research
+    /// Ревью/аудит: находки по доказательствам с файлом и строкой, правок нет.
+    case review
     case other
 
     static func normalized(_ raw: String) -> LocalQueryIntent {
