@@ -11,7 +11,10 @@ extension AppState {
     @MainActor
     func registerChatTab(for session: ChatSession) {
         guard session.parentSessionID == nil else { return }
-        let tab = ChatTab(id: session.id, title: session.title, directory: session.directory)
+        let existing = openChatTabs.first { $0.id == session.id }
+        let tab = ChatTab(id: session.id, title: session.title,
+                          directory: session.directory,
+                          isPinned: existing?.isPinned ?? false)
         let updated = ChatTabStripLogic.open(openChatTabs, tab)
         guard updated != openChatTabs else { return }
         openChatTabs = updated
@@ -53,9 +56,15 @@ extension AppState {
 
     /// Закрывает вкладку; если она была текущей — открывает соседнюю,
     /// а без соседей возвращает стартовый экран текущего проекта.
+    ///
+    /// Закрытая вкладка попадает в стек «недавно закрытых» — меню вкладки
+    /// может вернуть её (как ⇧⌘T в браузере).
     @MainActor
     func closeChatTab(id: String) {
         let wasSelected = selectedSession?.id == id
+        if let tab = openChatTabs.first(where: { $0.id == id }) {
+            pushRecentlyClosed(tab)
+        }
         let result = ChatTabStripLogic.close(openChatTabs, id: id, selectedID: selectedSession?.id)
         openChatTabs = result.tabs
         persistChatTabs()
@@ -66,55 +75,114 @@ extension AppState {
         }
     }
 
-    /// Закрывает все вкладки, кроме указанной.
+    /// Закрывает все НЕзакреплённые вкладки, кроме указанной.
     ///
-    /// - Input: `keepID` — вкладка, которая остаётся.
+    /// - Input: `keepID` — вкладка, которая остаётся (закреплённые выживают
+    ///   в любом случае).
     /// - Output: нет; список вкладок сохраняется, если изменился.
-    /// - What: если выбранной была другая вкладка — выбор переходит на
-    ///   оставшуюся; если уже выбрана она — выбор не трогаем.
-    /// - Dependencies: `ChatTabStripLogic.closeAllExcept`, `persistChatTabs`,
+    /// - What: если выбранной была закрытая вкладка — выбор переходит на
+    ///   ближайшую выжившую (справа, потом слева); если выжила выбранная —
+    ///   выбор не трогаем; если не выжило ничего — стартовый экран проекта.
+    /// - Dependencies: `ChatTabStripLogic.closeOthers`, `persistChatTabs`,
     ///   `selectChatTab`.
     @MainActor
     func closeOtherChatTabs(keepID: String) {
-        let updated = ChatTabStripLogic.closeAllExcept(openChatTabs, id: keepID)
-        guard updated != openChatTabs else { return }
-        let selectedWasOther = selectedSession.map { $0.id != keepID } ?? false
-        openChatTabs = updated
-        persistChatTabs()
-        if selectedWasOther { selectChatTab(id: keepID) }
+        let result = ChatTabStripLogic.closeOthers(openChatTabs, keepID: keepID,
+                                                    selectedID: selectedSession?.id)
+        applyBulkClose(result)
     }
 
-    /// Закрывает все вкладки чатов.
-    ///
-    /// - Input: нет.
-    /// - Output: нет; список вкладок сохраняется.
-    /// - What: если текущий чат был среди закрытых — открывается стартовый
-    ///   экран текущего проекта.
-    /// - Dependencies: `persistChatTabs`, `startNewTask`.
+    /// Закрывает все НЕзакреплённые вкладки слева от указанной.
     @MainActor
-    func closeAllChatTabs() {
-        guard !openChatTabs.isEmpty else { return }
-        let selectedWasOpen = selectedSession.map { session in
-            openChatTabs.contains { $0.id == session.id }
-        } ?? false
-        openChatTabs = []
-        persistChatTabs()
-        if selectedWasOpen { startNewTask(in: selectedWorkspace) }
+    func closeChatTabsToTheLeft(id: String) {
+        let result = ChatTabStripLogic.closeToLeft(openChatTabs, id: id,
+                                                    selectedID: selectedSession?.id)
+        applyBulkClose(result)
     }
 
-    /// Закрывает все вкладки справа от указанной (сама остаётся).
+    /// Закрывает все вкладки СПРАВА от указанной; закреплённые справа выживают.
     ///
     /// - Input: `id` — вкладка, правее которой всё закрывается.
     /// - Output: нет; список вкладок сохраняется, если изменился.
-    /// - What: текущая вкладка не меняется: если она была среди закрытых,
-    ///   `closeChatTab` уже выбрал бы соседку — здесь такого нет.
-    /// - Dependencies: `ChatTabStripLogic.closeTabsToTheRight`, `persistChatTabs`.
+    /// - What: если выбранная вкладка попала под закрытие — выбор переходит
+    ///   на ближайшую выжившую (справа некому → влево), иначе не трогается.
+    /// - Dependencies: `ChatTabStripLogic.closeToRight`, `persistChatTabs`.
     @MainActor
     func closeTabsToTheRight(id: String) {
-        let updated = ChatTabStripLogic.closeTabsToTheRight(openChatTabs, id: id)
+        let result = ChatTabStripLogic.closeToRight(openChatTabs, id: id,
+                                                     selectedID: selectedSession?.id)
+        applyBulkClose(result)
+    }
+
+    /// Закрывает все незакреплённые вкладки. Закреплённые остаются.
+    ///
+    /// - Input: нет.
+    /// - Output: нет; список вкладок сохраняется, если изменился.
+    /// - What: если текущий чат был среди закрытых — выбор переходит на
+    ///   закреплённую/ближайшую выжившую, либо на стартовый экран проекта.
+    /// - Dependencies: `ChatTabStripLogic.closeUnpinned`, `persistChatTabs`.
+    @MainActor
+    func closeAllChatTabs() {
+        let result = ChatTabStripLogic.closeUnpinned(openChatTabs, selectedID: selectedSession?.id)
+        applyBulkClose(result)
+    }
+
+    /// Общий хвост для массовых закрытий: закрытые уходят в стек «недавно
+    /// закрытых», список сохраняется, выбор переносится на выжившую вкладку.
+    private func applyBulkClose(_ result: (tabs: [ChatTab], nextSelectedID: String?)) {
+        guard result.tabs != openChatTabs else { return }
+        let survivingIDs = Set(result.tabs.map(\.id))
+        let closed = openChatTabs.filter { !survivingIDs.contains($0.id) }
+        pushRecentlyClosed(contentsOf: closed)
+        openChatTabs = result.tabs
+        persistChatTabs()
+        applySelectionAfterBulkClose(result.nextSelectedID)
+    }
+
+    /// Закрепляет/открепляет вкладку. Закреплённые висят слева, первыми.
+    @MainActor
+    func toggleChatTabPin(id: String) {
+        let updated = ChatTabStripLogic.togglePin(openChatTabs, id: id)
         guard updated != openChatTabs else { return }
         openChatTabs = updated
         persistChatTabs()
+    }
+
+    /// Возвращает последнюю закрытую вкладку (меню «Вернуть закрытую вкладку»).
+    ///
+    /// - What: пропускает записи на чат, который уже открыт или которого
+    ///   больше нет в базе; возвращает первую восстанавливаемую. Если таких
+    ///   нет — сообщает об этом и очищает стек от мёртвых записей.
+    /// - Dependencies: `ChatTabStripLogic.inserting`, `DatabaseBridge.sessionExists`,
+    ///   `selectChatTab`.
+    @MainActor
+    func reopenClosedChatTab() {
+        var stack = recentlyClosedChatTabs
+        while let entry = stack.popLast() {
+            // Уже открыт — просто выбираем его; запись выбрасываем.
+            if openChatTabs.contains(where: { $0.id == entry.id }) {
+                recentlyClosedChatTabs = stack
+                persistRecentlyClosed()
+                selectChatTab(id: entry.id)
+                return
+            }
+            let exists = liveSession(forChatTab: entry.id) != nil
+                || DatabaseBridge.shared.sessionExists(id: entry.id)
+            // Мёртвая запись: молча выбрасывается, пробуем следующую.
+            guard exists else { continue }
+            openChatTabs = ChatTabStripLogic.inserting(openChatTabs, entry,
+                                                        at: openChatTabs.count)
+            recentlyClosedChatTabs = stack
+            persistChatTabs()
+            persistRecentlyClosed()
+            selectChatTab(id: entry.id)
+            return
+        }
+        // Ничего не восстановилось: стек пуст или состоял из мёртвых записей.
+        recentlyClosedChatTabs = []
+        persistRecentlyClosed()
+        shellActionNotice = L.t("No closed tabs to restore.")
+        shellActionNoticeTone = .warning
     }
 
     /// Убирает вкладку удалённого/архивированного чата, не трогая выбор.
@@ -122,7 +190,8 @@ extension AppState {
     /// - Input: `id` — номер чата.
     /// - Output: нет; список вкладок сохраняется, если изменился.
     /// - What: выбор следующего чата остаётся за кодом удаления — здесь только
-    ///   вкладка, чтобы она не висела до клика.
+    ///   вкладка, чтобы она не висела до клика. Удалённая вкладка в стек
+    ///   «недавно закрытых» не попадает: возвращать её нечего.
     /// - Dependencies: `persistChatTabs`.
     @MainActor
     func dropChatTab(id: String) {
@@ -151,6 +220,19 @@ extension AppState {
         persistChatTabs()
     }
 
+    /// То же для стека «недавно закрытых»: мёртвые записи не должны
+    /// воскреснуть после рестарта.
+    @MainActor
+    func pruneRecentlyClosedTabs() {
+        let pruned = recentlyClosedChatTabs.filter { tab in
+            liveSession(forChatTab: tab.id) != nil
+                || DatabaseBridge.shared.sessionExistence(id: tab.id) != false
+        }
+        guard pruned != recentlyClosedChatTabs else { return }
+        recentlyClosedChatTabs = pruned
+        persistRecentlyClosed()
+    }
+
     /// Сразу после создания проекта открывает для него чат со своей вкладкой.
     ///
     /// - Input: `path` — папка нового проекта; `mode` — пустой проект или визард.
@@ -177,13 +259,43 @@ extension AppState {
         startNewTask(in: selectedWorkspace)
     }
 
+    /// Кладёт закрытую вкладку в стек «недавно закрытых» (сверх лимита старые
+    /// вытесняются) и сохраняет его. Позиция в полосе не запоминается:
+    /// вернувшаяся вкладка встаёт в конец (закреплённая — в закреплённый блок).
+    @MainActor
+    private func pushRecentlyClosed(_ tab: ChatTab) {
+        recentlyClosedChatTabs = ChatTabStripLogic.pushRecentlyClosed(recentlyClosedChatTabs, tab)
+        persistRecentlyClosed()
+    }
+
+    private func pushRecentlyClosed(contentsOf tabs: [ChatTab]) {
+        for tab in tabs { pushRecentlyClosed(tab) }
+    }
+
+    /// Общий хвост для массовых закрытий: выбор следует за `nextSelectedID`
+    /// либо сбрасывается на стартовый экран проекта.
+    private func applySelectionAfterBulkClose(_ nextSelectedID: String?) {
+        let selectedGone = selectedSession.map { sel in !openChatTabs.contains { $0.id == sel.id } } ?? false
+        if let next = nextSelectedID {
+            selectChatTab(id: next)
+        } else if selectedGone {
+            startNewTask(in: selectedWorkspace)
+        }
+    }
+
     /// Сохраняет список открытых вкладок чатов в UserDefaults.
     ///
     /// - Input: нет
     /// - Output: нет
     /// - What: Кодирует openChatTabs через ChatTabStripLogic.encode и пишет по ключу ChatTabStripLogic.defaultsKey.
     /// - Dependencies: UserDefaults, ChatTabStripLogic
-    private func persistChatTabs() {
+    func persistChatTabs() {
         defaults.set(ChatTabStripLogic.encode(openChatTabs), forKey: ChatTabStripLogic.defaultsKey)
+    }
+
+    /// Сохраняет стек «недавно закрытых» вкладок (до 10 записей).
+    private func persistRecentlyClosed() {
+        defaults.set(ChatTabStripLogic.encode(recentlyClosedChatTabs),
+                     forKey: ChatTabStripLogic.recentlyClosedDefaultsKey)
     }
 }

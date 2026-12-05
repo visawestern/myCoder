@@ -192,25 +192,39 @@ enum TitlebarTabsLogic {
 
     /// Состав действий контекстного меню вкладки (owner directive 2026-12-04:
     /// набор как у вкладок браузера — правый клик по вкладке).
-    ///
-    /// - Input: `openTabCount` — сколько вкладок открыто; `index` — позиция
-    ///   вкладки, по которой открыто меню.
-    /// - Output: какие действия доступны: закрыть эту вкладку, закрыть
-    ///   остальные, закрыть вкладки справа, закрыть все.
-    /// - What: «остальные» — при двух и более вкладках; «справа» — только
-    ///   если вкладка не последняя; при пустой полосе нечего закрывать вовсе.
-    /// - Dependencies: нет (чистая функция).
-    static func contextMenuActions(openTabCount: Int, index: Int) -> (
-        closeTab: Bool, closeOthers: Bool, closeToRight: Bool, closeAll: Bool
-    ) {
-        let count = max(0, openTabCount)
-        let position = min(max(0, index), max(0, count - 1))
-        return (
-            closeTab: count > 0,
-            closeOthers: count > 1,
-            closeToRight: count > 0 && position < count - 1,
-            closeAll: count > 0
-        )
+    struct TabContextMenuActions: Equatable {
+        let closeTab: Bool
+        let closeOthers: Bool
+        let closeToLeft: Bool
+        let closeToRight: Bool
+        let closeAllUnpinned: Bool
+    }
+
+    /// - Input: `tabs` — вкладки в порядке полосы; `index` — позиция вкладки,
+    ///   по которой открыто меню.
+    /// - Output: какие массовые действия доступны. Закреплённые вкладки
+    ///   массовыми закрытиями не закрываются, поэтому доступность считается
+    ///   по незакреплённым. «Закрыть эту» доступна всегда (явное действие),
+    ///   даже на закреплённой вкладке.
+    /// - Dependencies: `ChatTab.isPinned` (чистая функция).
+    static func contextMenuActions(tabs: [ChatTab], index: Int) -> TabContextMenuActions {
+        let count = tabs.count
+        guard count > 0 else {
+            return TabContextMenuActions(closeTab: false, closeOthers: false,
+                                         closeToLeft: false, closeToRight: false,
+                                         closeAllUnpinned: false)
+        }
+        let position = min(max(0, index), count - 1)
+        func closable(_ predicate: (Int, ChatTab) -> Bool) -> Bool {
+            tabs.enumerated().contains { i, tab in !tab.isPinned && predicate(i, tab) }
+        }
+        let unpinnedTotal = tabs.filter { !$0.isPinned }.count
+        return TabContextMenuActions(
+            closeTab: true,
+            closeOthers: closable { i, _ in i != position },
+            closeToLeft: closable { i, _ in i < position },
+            closeToRight: closable { i, _ in i > position },
+            closeAllUnpinned: unpinnedTotal > 0)
     }
 
     /// - Input: имя проекта.
@@ -296,9 +310,9 @@ struct NativeTitlebarTabsContent: View {
                     let project = ChatTabStripLogic.project(
                         forDirectory: tab.directory, in: appState.workspaces)
                     TitlebarChatTabChip(
-                        id: tab.id,
-                        index: index,
-                        openTabCount: tabs.count,
+                        tab: tab,
+                        actions: TitlebarTabsLogic.contextMenuActions(tabs: tabs, index: index),
+                        canReopenClosed: !appState.recentlyClosedChatTabs.isEmpty,
                         title: ChatTabStripLogic.displayTitle(
                             tab, liveTitle: appState.liveSession(forChatTab: tab.id)?.title),
                         project: project,
@@ -306,12 +320,7 @@ struct NativeTitlebarTabsContent: View {
                         isSelected: index == selectedIndex,
                         color: Self.palette[TitlebarTabsLogic.colorIndex(
                             for: project?.id ?? tab.directory, paletteCount: Self.palette.count)],
-                        width: layout.tabWidth,
-                        onSelect: { appState.selectChatTab(id: tab.id) },
-                        onClose: { appState.closeChatTab(id: tab.id) },
-                        onCloseOthers: { appState.closeOtherChatTabs(keepID: tab.id) },
-                        onCloseToRight: { appState.closeTabsToTheRight(id: tab.id) },
-                        onCloseAll: { appState.closeAllChatTabs() })
+                        width: layout.tabWidth)
                         .id(tab.id)
                     Rectangle()
                         .fill(Color.mimo.border)
@@ -374,162 +383,6 @@ struct NativeTitlebarTabsContent: View {
         }
         .buttonStyle(HandCursorButtonStyle())
         .disabled(!enabled)
-    }
-}
-
-/// Одна вкладка чата: логотип проекта (или буква), заголовок чата, крестик.
-private struct TitlebarChatTabChip: View {
-    /// id чата вкладки — им закрываются «остальные» и «справа».
-    let id: String
-    /// Позиция вкладки в полосе: по ней считается состав меню.
-    let index: Int
-    /// Сколько вкладок открыто.
-    let openTabCount: Int
-    let title: String
-    let project: Workspace?
-    /// Визард проекта не окончен — на вкладке пометка.
-    var wizardUnfinished = false
-    let isSelected: Bool
-    let color: Color
-    let width: CGFloat
-    let onSelect: () -> Void
-    let onClose: () -> Void
-    /// Закрыть все вкладки, кроме этой.
-    let onCloseOthers: () -> Void
-    /// Закрыть все вкладки справа от этой.
-    let onCloseToRight: () -> Void
-    /// Закрыть все вкладки чатов.
-    let onCloseAll: () -> Void
-    @State private var hovering = false
-    @State private var logo: NSImage?
-
-    var body: some View {
-        let actions = TitlebarTabsLogic.contextMenuActions(
-            openTabCount: openTabCount, index: index)
-        return HStack(spacing: 8) {
-            avatar.frame(width: 18, height: 18)
-
-            Text(title)
-                .interfaceFont(size: 13, weight: isSelected ? .semibold : .regular)
-                .foregroundColor(isSelected ? Color.mimo.textPrimary : Color.mimo.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            if wizardUnfinished {
-                // Пометка: визард проекта ещё не окончен.
-                Image(systemName: "wand.and.stars")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(Color.mimo.warning)
-                    .help(L.t("Wizard not finished"))
-                    .accessibilityLabel(L.t("Wizard not finished"))
-            }
-
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundColor(Color.mimo.textSecondary)
-                    .frame(width: 16, height: 16)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(HandCursorButtonStyle())
-            .opacity(hovering || isSelected ? 1 : 0)
-            .help(L.t(AppLocalizationKey.locClose))
-        }
-        .padding(.horizontal, 10)
-        .frame(width: width, height: TitlebarTabsLogic.tabHeight)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(isSelected ? Color.mimo.surfaceHover
-                      : (hovering ? Color.mimo.surface.opacity(0.6) : Color.clear))
-        )
-        // Текущая вкладка читается не только фоном: у соседних вкладок один
-        // фон сливается, поэтому выделенная получает рамку цветом бренда
-        // (owner directive 2026-12-03: «выделяй более чётко текущую вкладку»).
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(Color.mimo.brand,
-                              lineWidth: TitlebarTabsLogic.selectionBorderWidth)
-                .opacity(isSelected ? 1 : 0)
-        )
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .onTapGesture(perform: onSelect)
-        // Меню правой кнопки — набор как у вкладок браузера (owner directive
-        // 2026-12-04): перейти к чату, закрыть эту, закрыть остальные,
-        // закрыть вкладки справа, закрыть все. Состав берётся из
-        // `contextMenuActions` по индексу ИМЕННО этой вкладки.
-        .contextMenu {
-            Button {
-                onSelect()
-            } label: {
-                Label(L.t(AppLocalizationKey.locGoToChat), systemImage: "arrow.right.circle")
-            }
-
-            Divider()
-
-            Button {
-                onClose()
-            } label: {
-                Label(L.t(AppLocalizationKey.locCloseTab), systemImage: "xmark")
-            }
-            .disabled(!actions.closeTab)
-
-            Button {
-                onCloseOthers()
-            } label: {
-                Label(L.t(AppLocalizationKey.locCloseOtherChatTabs), systemImage: "square.on.square")
-            }
-            .disabled(!actions.closeOthers)
-
-            Button {
-                onCloseToRight()
-            } label: {
-                Label(L.t(AppLocalizationKey.locCloseTabsToRight), systemImage: "arrow.right.to.line")
-            }
-            .disabled(!actions.closeToRight)
-
-            Divider()
-
-            Button {
-                onCloseAll()
-            } label: {
-                Label(L.t(AppLocalizationKey.locCloseAllChatTabs), systemImage: "xmark.square")
-            }
-            .disabled(!actions.closeAll)
-        }
-        .help(project.map { "\($0.name) · \(title)" } ?? title)
-        .accessibilityIdentifier("titlebar-chat-tab")
-        // Логотип проекта (favicon/logo, Xcode AppIcon, dist/build, .app) —
-        // та же находка, что в сайдбаре; без него — цветная буква.
-        .task(id: project?.path ?? "") {
-            guard let path = project?.path else { logo = nil; return }
-            logo = await ProjectIconLoader.loadIcon(for: path)
-        }
-    }
-
-    @ViewBuilder private var avatar: some View {
-        if let logo {
-            Image(nsImage: logo)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .clipShape(RoundedRectangle(cornerRadius: 5))
-        } else if let project {
-            ZStack {
-                RoundedRectangle(cornerRadius: 5).fill(color)
-                Text(TitlebarTabsLogic.initial(of: project.name))
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.white)
-            }
-        } else {
-            ZStack {
-                RoundedRectangle(cornerRadius: 5).fill(Color.mimo.textMuted)
-                Image(systemName: "bubble.left")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundColor(.white)
-            }
-        }
     }
 }
 

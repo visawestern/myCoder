@@ -9,25 +9,99 @@ struct ChatTab: Codable, Equatable, Identifiable {
     let id: String
     var title: String
     var directory: String
+    /// Закреплённая вкладка: держится в начале полосы (после последней
+    /// закреплённой) и не закрывается массовыми командами «закрыть остальные /
+    /// слева / справа / все». Явное «Закрыть вкладку» работает и на ней.
+    var isPinned: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, directory, isPinned
+    }
+
+    init(id: String, title: String, directory: String, isPinned: Bool = false) {
+        self.id = id
+        self.title = title
+        self.directory = directory
+        self.isPinned = isPinned
+    }
+
+    /// Старые сохранённые вкладки без `isPinned` читаются как незакреплённые.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        directory = try container.decode(String.self, forKey: .directory)
+        isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
+    }
 }
 
 /// Чистая логика вкладок чатов: открытие, закрытие, выбор соседа, подписи.
 enum ChatTabStripLogic {
     static let defaultsKey = "com.mycoder.openChatTabs"
 
+    /// Число закреплённых вкладок в НАЧАЛЕ списка.
+    ///
+    /// Инвариант списка: все закреплённые идут подряд с начала полосы.
+    /// Поддерживается операциями `open` / `togglePin` / `inserting`.
+    static func pinnedCount(_ tabs: [ChatTab]) -> Int {
+        tabs.prefix { $0.isPinned }.count
+    }
+
+    /// Стабильно поднимает закреплённые вкладки в начало; внутри каждой
+    /// группы исходный порядок сохраняется.
+    static func normalizedPinned(_ tabs: [ChatTab]) -> [ChatTab] {
+        tabs.filter(\.isPinned) + tabs.filter { !$0.isPinned }
+    }
+
     /// - Input: текущие вкладки и открываемый чат.
     /// - Output: вкладки, где чат есть ровно один раз.
-    /// - What: новый чат добавляется в конец; уже открытый остаётся на месте,
+    /// - What: новый незакреплённый чат добавляется в конец (закреплённый —
+    ///   сразу после последней закреплённой); уже открытый остаётся на месте,
     ///   но получает свежие заголовок и папку (чат переименовали).
-    /// - Dependencies: нет.
+    /// - Dependencies: `pinnedCount`, `normalizedPinned`.
     static func open(_ tabs: [ChatTab], _ tab: ChatTab) -> [ChatTab] {
         var result = tabs
         if let index = result.firstIndex(where: { $0.id == tab.id }) {
             result[index] = tab
-        } else {
-            result.append(tab)
+            return normalizedPinned(result)
         }
+        if tab.isPinned {
+            result.insert(tab, at: pinnedCount(result))
+            return result
+        }
+        result.append(tab)
         return result
+    }
+
+    /// Закрепляет/открепляет вкладку.
+    ///
+    /// - Input: вкладки и id вкладки.
+    /// - Output: вкладки с переключённым `isPinned`, закреплённые стоят первыми.
+    /// - What: закрепление двигает вкладку сразу за последней закреплённой;
+    ///   открепление — в начало незакреплённых. Относительный порядок
+    ///   остальных вкладок не меняется; чужой id список не меняет.
+    /// - Dependencies: `pinnedCount`.
+    static func togglePin(_ tabs: [ChatTab], id: String) -> [ChatTab] {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return tabs }
+        var tab = tabs[index]
+        tab.isPinned.toggle()
+        var rest = tabs
+        rest.remove(at: index)
+        rest.insert(tab, at: pinnedCount(rest))
+        return rest
+    }
+
+    /// Вставка ранее закрытой вкладки (меню «Вернуть закрытую вкладку»).
+    ///
+    /// - Input: `index` — позиция, на которой вкладка была закрыта; зажимается
+    ///   в границы списка. Закреплённая вкладка оказывается внутри
+    ///   закреплённого префикса.
+    /// - Dependencies: `normalizedPinned`.
+    static func inserting(_ tabs: [ChatTab], _ tab: ChatTab, at index: Int) -> [ChatTab] {
+        var result = tabs
+        let clamped = max(0, min(index, result.count))
+        result.insert(tab, at: clamped)
+        return normalizedPinned(result)
     }
 
     /// - Input: вкладки, закрываемый id и id выбранного чата.
@@ -45,22 +119,125 @@ enum ChatTabStripLogic {
         return (result, result[min(index, result.count - 1)].id)
     }
 
+    /// Закрытие по предикату с выбором следующей активной вкладки.
+    ///
+    /// - Input: `keep` решает судьбу каждой вкладки по индексу.
+    /// - Output: оставшиеся вкладки и id, который надо выбрать следующим
+    ///   (`nil` — выбор не менялся, либо выживших не осталось).
+    /// - What: если выбранная вкладка выжила — выбор не трогаем; иначе
+    ///   ближайшая выжившая — сначала правая, потом левая (как в `close`).
+    /// - Dependencies: `nearestSurviving`.
+    static func closeKeeping(_ tabs: [ChatTab],
+                             selectedID: String?,
+                             keep: (Int, ChatTab) -> Bool) -> (tabs: [ChatTab], nextSelectedID: String?) {
+        let surviving = tabs.enumerated().filter { keep($0.offset, $0.element) }.map(\.element)
+        guard let selectedID, let selectedIndex = tabs.firstIndex(where: { $0.id == selectedID }) else {
+            return (surviving, nil)
+        }
+        if surviving.contains(where: { $0.id == selectedID }) {
+            return (surviving, nil)
+        }
+        return (surviving, nearestSurviving(tabs, surviving: surviving, from: selectedIndex))
+    }
+
+    /// Ближайшая к `index` выжившая вкладка: сначала справа, потом слева.
+    static func nearestSurviving(_ before: [ChatTab], surviving: [ChatTab], from index: Int) -> String? {
+        guard !surviving.isEmpty else { return nil }
+        let alive = Set(surviving.map(\.id))
+        if index + 1 < before.count {
+            for i in (index + 1)..<before.count where alive.contains(before[i].id) {
+                return before[i].id
+            }
+        }
+        if index > 0 {
+            for i in stride(from: index - 1, through: 0, by: -1) where alive.contains(before[i].id) {
+                return before[i].id
+            }
+        }
+        return surviving.first?.id
+    }
+
     /// - Input: вкладки и id вкладки, справа от которой закрываем.
-    /// - Output: вкладки без всех, что стоят правее.
-    /// - What: сама вкладка и всё левее остаются на месте; если id нет —
-    ///   список не меняется (чужой правый клик ничего не ломает).
+    /// - Output: вкладки без всех незакреплённых правее неё.
+    /// - What: сама вкладка, всё левее и все закреплённые остаются; если id
+    ///   нет — список не меняется (чужой правый клик ничего не ломает).
     /// - Dependencies: нет (чистая функция).
     static func closeTabsToTheRight(_ tabs: [ChatTab], id: String) -> [ChatTab] {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return tabs }
-        return Array(tabs.prefix(through: index))
+        return tabs.enumerated().filter { $0.offset <= index || $0.element.isPinned }.map(\.element)
+    }
+
+    /// То же с выбором следующей активной вкладки (меню «Закрыть справа»).
+    static func closeToRight(_ tabs: [ChatTab], id: String,
+                             selectedID: String?) -> (tabs: [ChatTab], nextSelectedID: String?) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return (tabs, nil) }
+        return closeKeeping(tabs, selectedID: selectedID) { i, tab in
+            tab.isPinned || i <= index
+        }
+    }
+
+    /// - Input: вкладки и id вкладки, слева от которой закрываем.
+    /// - Output: вкладки без всех НЕЗАКРЕПЛЁННЫХ левее неё.
+    /// - What: сама вкладка, всё правее и все закреплённые остаются; если id
+    ///   нет — список не меняется.
+    /// - Dependencies: нет (чистая функция).
+    static func closeTabsToTheLeft(_ tabs: [ChatTab], id: String) -> [ChatTab] {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return tabs }
+        return tabs.enumerated().filter { $0.offset >= index || $0.element.isPinned }.map(\.element)
+    }
+
+    /// То же с выбором следующей активной вкладки (меню «Закрыть слева»).
+    static func closeToLeft(_ tabs: [ChatTab], id: String,
+                            selectedID: String?) -> (tabs: [ChatTab], nextSelectedID: String?) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return (tabs, nil) }
+        return closeKeeping(tabs, selectedID: selectedID) { i, tab in
+            tab.isPinned || i >= index
+        }
     }
 
     /// - Input: вкладки и id вкладки, которую оставляем.
-    /// - Output: ровно одна вкладка — указанная (или пусто, если её нет).
-    /// - What: «закрыть остальные» в контекстном меню.
+    /// - Output: оставшаяся вкладка + все закреплённые (или пусто, если её нет
+    ///   и нет закреплённых).
+    /// - What: «закрыть остальные» в контекстном меню; закреплённые выживают.
     /// - Dependencies: нет (чистая функция).
     static func closeAllExcept(_ tabs: [ChatTab], id: String) -> [ChatTab] {
-        tabs.filter { $0.id == id }
+        tabs.filter { $0.id == id || $0.isPinned }
+    }
+
+    /// «Закрыть остальные» с выбором следующей активной вкладки.
+    static func closeOthers(_ tabs: [ChatTab], keepID: String,
+                            selectedID: String?) -> (tabs: [ChatTab], nextSelectedID: String?) {
+        closeKeeping(tabs, selectedID: selectedID) { _, tab in
+            tab.isPinned || tab.id == keepID
+        }
+    }
+
+    /// «Закрыть все вкладки»: выживают только закреплённые.
+    static func closeUnpinned(_ tabs: [ChatTab]) -> [ChatTab] {
+        tabs.filter(\.isPinned)
+    }
+
+    /// То же с выбором следующей активной вкладки.
+    static func closeUnpinned(_ tabs: [ChatTab], selectedID: String?)
+        -> (tabs: [ChatTab], nextSelectedID: String?) {
+        closeKeeping(tabs, selectedID: selectedID) { _, tab in tab.isPinned }
+    }
+
+    /// Верхний предел стека «недавно закрытых» — больше держать незачем.
+    static let maxRecentlyClosed = 10
+    /// Ключ UserDefaults для стека «недавно закрытых» вкладок.
+    static let recentlyClosedDefaultsKey = "com.mycoder.recentlyClosedChatTabs"
+
+    /// Кладёт закрытую вкладку в стек «недавно закрытых».
+    ///
+    /// - What: дубликаты по id вытесняются (свежая копия важнее), сверху —
+    ///   последняя закрытая; стек не растёт бесконечно.
+    static func pushRecentlyClosed(_ stack: [ChatTab], _ tab: ChatTab,
+                                   limit: Int = maxRecentlyClosed) -> [ChatTab] {
+        var next = stack.filter { $0.id != tab.id }
+        next.append(tab)
+        if next.count > limit { next.removeFirst(next.count - limit) }
+        return next
     }
 
     /// - Input: вкладка и живой заголовок чата (если чат загружен).

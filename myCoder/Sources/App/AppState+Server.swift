@@ -89,6 +89,7 @@ extension AppState {
         // другом окне, вычищаются сразу при входе, а не при клике по ним.
         await MainActor.run {
             self.pruneDeletedChatTabs()
+            self.pruneRecentlyClosedTabs()
             self.refreshUnfinishedWizards()
         }
     }

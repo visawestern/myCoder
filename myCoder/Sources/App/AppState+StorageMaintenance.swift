@@ -58,6 +58,7 @@ extension AppState {
             }
             // Чаты, удалённые пачкой, не оставляют висящих вкладок.
             pruneDeletedChatTabs()
+            pruneRecentlyClosedTabs()
         }
     }
 
@@ -272,9 +273,9 @@ extension AppState {
 
     // MARK: - Session row actions (rename / share / export / delete)
 
-    /// Rename a chat from the sidebar. Updates the owning store first and the
-    /// in-memory list only after the DB write succeeds, so the UI can never
-    /// show a title that was not persisted.
+    /// Rename a chat from the sidebar or a tab's context menu. Updates the
+    /// owning store first and every in-memory cache only after the DB write
+    /// succeeds, so the UI can never show a title that was not persisted.
     @MainActor
     func renameSessionInDatabaseUI(id: String, title: String) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -289,6 +290,17 @@ extension AppState {
         }
         if selectedSession?.id == id {
             selectedSession?.title = trimmed
+        }
+        // Заголовок виден и вне текущего проекта: сайдбар держит свои кэши,
+        // а вкладки в строке заголовка — свои копии заголовка.
+        sidebarProjectSessions = SidebarSessionRenameLogic.renaming(
+            id: id, title: trimmed, in: sidebarProjectSessions)
+        sidebarProjectlessSessions = SidebarSessionRenameLogic.renaming(
+            id: id, title: trimmed, in: sidebarProjectlessSessions)
+        if let index = openChatTabs.firstIndex(where: { $0.id == id }),
+           openChatTabs[index].title != trimmed {
+            openChatTabs[index].title = trimmed
+            persistChatTabs()
         }
     }
 
@@ -311,25 +323,44 @@ extension AppState {
         }
     }
 
+    /// Title for a chat that may live outside the currently loaded project:
+    /// in-memory list first, then the sidebar caches, then nil.
+    private func transcriptTitle(for sessionId: String) -> String? {
+        if let session = sessions.first(where: { $0.id == sessionId }) { return session.title }
+        if let session = sidebarKnownSessions.first(where: { $0.id == sessionId }) { return session.title }
+        return nil
+    }
+
     /// Full transcript (Markdown) for Share/Export, read from the store that
     /// owns the session. Uses the FULL message load (with tool results), so
     /// exported transcripts contain complete tool outputs.
-    func sessionTranscriptMarkdown(sessionId: String) -> String? {
-        guard let session = sessions.first(where: { $0.id == sessionId }) else { return nil }
+    ///
+    /// Чаты из других проектов, которых нет в памяти, тоже экспортируются:
+    /// заголовок берётся из кэшей сайдбара либо из сохранённого заголовка
+    /// вкладки (`fallbackTitle`).
+    func sessionTranscriptMarkdown(sessionId: String, fallbackTitle: String? = nil) -> String? {
+        let knownTitle = transcriptTitle(for: sessionId)
+            ?? fallbackTitle
+            ?? openChatTabs.first(where: { $0.id == sessionId })?.title
         let messages = databaseBridge.loadMessageTailFull(sessionId: sessionId, take: nil)
-        return SessionTranscriptLogic.markdown(title: session.title, messages: messages)
+        // Чат не найден ни в одном кэше и сообщений нет — экспортировать нечего.
+        if knownTitle == nil && messages.isEmpty { return nil }
+        return SessionTranscriptLogic.markdown(title: knownTitle ?? "Chat", messages: messages)
     }
 
     /// Save the transcript through a real save panel. Returns nil when the
     /// user cancels or the write fails.
     @MainActor
     @discardableResult
-    func exportSessionTranscript(sessionId: String) -> URL? {
-        guard let markdown = sessionTranscriptMarkdown(sessionId: sessionId),
-              let session = sessions.first(where: { $0.id == sessionId }) else { return nil }
+    func exportSessionTranscript(sessionId: String, fallbackTitle: String? = nil) -> URL? {
+        guard let markdown = sessionTranscriptMarkdown(sessionId: sessionId, fallbackTitle: fallbackTitle) else { return nil }
+        let title = transcriptTitle(for: sessionId)
+            ?? fallbackTitle
+            ?? openChatTabs.first(where: { $0.id == sessionId })?.title
+            ?? "Chat"
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
-        panel.nameFieldStringValue = SessionTranscriptLogic.fileName(title: session.title)
+        panel.nameFieldStringValue = SessionTranscriptLogic.fileName(title: title)
         panel.canCreateDirectories = true
         panel.prompt = L.t("Export")
         guard panel.runModal() == .OK, let url = panel.url else { return nil }

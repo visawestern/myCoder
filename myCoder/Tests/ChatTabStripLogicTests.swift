@@ -8,6 +8,12 @@ struct ChatTabStripLogicTests {
         ChatTab(id: id, title: title, directory: dir)
     }
 
+    private func pinned(_ tab: ChatTab) -> ChatTab {
+        var copy = tab
+        copy.isPinned = true
+        return copy
+    }
+
     @Test("открытие: новый чат в конец, уже открытый не дублируется, но обновляется")
     func open() {
         var tabs = ChatTabStripLogic.open([], tab("a"))
@@ -87,18 +93,31 @@ struct ChatTabStripLogicTests {
     @Test("Контекстное меню вкладки: состав действий как в браузере")
     func contextMenuActions() {
         // Нет вкладок — нечего закрывать.
-        let none = TitlebarTabsLogic.contextMenuActions(openTabCount: 0, index: 0)
-        #expect(!none.closeTab && !none.closeOthers && !none.closeToRight && !none.closeAll)
-        // Одна вкладка: закрыть себя и все — можно, «другие» и «справа» некому.
-        let one = TitlebarTabsLogic.contextMenuActions(openTabCount: 1, index: 0)
-        #expect(one.closeTab && !one.closeOthers && !one.closeToRight && one.closeAll)
-        // Средняя из трёх: справа есть кого закрывать.
-        let middle = TitlebarTabsLogic.contextMenuActions(openTabCount: 3, index: 1)
-        #expect(middle.closeTab && middle.closeOthers && middle.closeToRight && middle.closeAll)
-        // Последняя: справа никого. Меню считается по индексу вкладки под
-        // правым кликом, а не по выбранной.
-        let last = TitlebarTabsLogic.contextMenuActions(openTabCount: 3, index: 2)
-        #expect(last.closeTab && last.closeOthers && !last.closeToRight && last.closeAll)
+        let none = TitlebarTabsLogic.contextMenuActions(tabs: [], index: 0)
+        #expect(!none.closeTab && !none.closeOthers && !none.closeToRight && !none.closeToLeft && !none.closeAllUnpinned)
+        // Одна вкладка: закрыть себя и «все незакреплённые» — можно,
+        // «другие», «слева» и «справа» некому закрывать.
+        let one = TitlebarTabsLogic.contextMenuActions(tabs: [tab("a")], index: 0)
+        #expect(one.closeTab && !one.closeOthers && !one.closeToRight && !one.closeToLeft && one.closeAllUnpinned)
+        // Средняя из трёх: справа и слева есть кого закрывать.
+        let middle = TitlebarTabsLogic.contextMenuActions(tabs: [tab("a"), tab("b"), tab("c")], index: 1)
+        #expect(middle.closeTab && middle.closeOthers && middle.closeToRight && middle.closeToLeft && middle.closeAllUnpinned)
+        // Последняя: справа никого.
+        let last = TitlebarTabsLogic.contextMenuActions(tabs: [tab("a"), tab("b"), tab("c")], index: 2)
+        #expect(last.closeTab && last.closeOthers && !last.closeToRight && last.closeToLeft && last.closeAllUnpinned)
+    }
+
+    @Test("контекстное меню: закреплённые не закрываются массово")
+    func contextMenuActionsPinnedAware() {
+        let tabs = [pinned(tab("p")), tab("a"), tab("b")]
+        // Клик по «a» (индекс 1): «слева» закреплена — нечего закрывать,
+        // «другие» можно (там «b»), «все незакреплённые» можно (a и b).
+        let actions = TitlebarTabsLogic.contextMenuActions(tabs: tabs, index: 1)
+        #expect(actions.closeTab && actions.closeOthers && !actions.closeToLeft && actions.closeToRight && actions.closeAllUnpinned)
+        // Одна закреплённая вкладка: массовые действия недоступны, «закрыть» — да.
+        let onlyPinned = TitlebarTabsLogic.contextMenuActions(tabs: [pinned(tab("p"))], index: 0)
+        #expect(onlyPinned.closeTab && !onlyPinned.closeOthers && !onlyPinned.closeToLeft
+                && !onlyPinned.closeToRight && !onlyPinned.closeAllUnpinned)
     }
 
     @Test("карусель: окно видимых вкладок зажато и листается")
@@ -147,5 +166,145 @@ struct ChatTabStripLogicTests {
         let scrollWidth = min(viewport, CGFloat(visible) * (width + 1))
         #expect(scrollWidth <= viewport)
         #expect(width >= TitlebarTabsLogic.minTabWidth)
+    }
+}
+
+@Suite("Закреплённые вкладки")
+struct ChatTabPinLogicTests {
+    private func tab(_ id: String, pinned: Bool = false) -> ChatTab {
+        ChatTab(id: id, title: id, directory: "/p/\(id)", isPinned: pinned)
+    }
+
+    @Test("закрепление переносит вкладку за последнюю закреплённую")
+    func pinMovesTab() {
+        var tabs = [tab("a"), tab("b"), tab("c"), tab("d")]
+        tabs = tabs.withToggledPin("c")
+        #expect(tabs.map(\.id) == ["c", "a", "b", "d"])
+        #expect(tabs[0].isPinned)
+        // Второе закрепление встаёт ПОСЛЕ первой, а не перед ней.
+        tabs = tabs.withToggledPin("d")
+        #expect(tabs.map(\.id) == ["c", "d", "a", "b"])
+        // Открепление: вкладка встаёт первой из незакреплённых.
+        tabs = tabs.withToggledPin("c")
+        #expect(tabs.map(\.id) == ["d", "c", "a", "b"])
+        #expect(!tabs[1].isPinned)
+        // Чужой id ничего не меняет.
+        #expect(tabs.withToggledPin("zzz").map(\.id) == tabs.map(\.id))
+    }
+
+    @Test("open() вставляет новую закреплённую за закреплёнными, а не в конец")
+    func openPinnedInsertion() {
+        var tabs = [tab("p", pinned: true), tab("a")]
+        tabs = ChatTabStripLogic.open(tabs, tab("q", pinned: true))
+        #expect(tabs.map(\.id) == ["p", "q", "a"])
+        // Открытие уже открытой вкладки не дублирует и не двигает без нужды.
+        let again = ChatTabStripLogic.open(tabs, tab("q", pinned: true))
+        #expect(again.map(\.id) == ["p", "q", "a"])
+    }
+
+    @Test("закрыть справа/слева не трогает закреплённые и возвращает соседку")
+    func closeSidesRespectPins() {
+        let tabs = [tab("p", pinned: true), tab("a"), tab("b"), tab("c")]
+        // Слева от b — закреплённая p и незакреплённая a; p выживает.
+        #expect(ChatTabStripLogic.closeTabsToTheLeft(tabs, id: "b").map(\.id) == ["p", "b", "c"])
+        // Справа от a — b; закреплённой справа нет.
+        #expect(ChatTabStripLogic.closeTabsToTheRight(tabs, id: "b").map(\.id) == ["p", "a", "b"])
+        // Закрыть слева от первой — ничего не меняется.
+        #expect(ChatTabStripLogic.closeTabsToTheLeft(tabs, id: "p").map(\.id) == ["p", "a", "b", "c"])
+        // С выбором: выбранная «a» закрыта — следующая выжившая справа («b»).
+        let result = ChatTabStripLogic.closeToLeft(tabs, id: "b", selectedID: "a")
+        #expect(result.tabs.map(\.id) == ["p", "b", "c"])
+        #expect(result.nextSelectedID == "b")
+    }
+
+    @Test("«закрыть остальные» и «закрыть все» сохраняют закреплённые")
+    func bulkCloseKeepsPinned() {
+        let tabs = [tab("p1", pinned: true), tab("a"), tab("p2", pinned: true), tab("b"), tab("c")]
+        // Нормализованный вид сначала: закреплённые подряд.
+        let normalized = ChatTabStripLogic.normalizedPinned(tabs)
+        #expect(normalized.map(\.id) == ["p1", "p2", "a", "b", "c"])
+        // Закрыть остальные кроме «b»: остаются p1, p2 и b.
+        #expect(ChatTabStripLogic.closeAllExcept(normalized, id: "b").map(\.id) == ["p1", "p2", "b"])
+        // Закрыть все: остаются только закреплённые.
+        #expect(ChatTabStripLogic.closeUnpinned(normalized).map(\.id) == ["p1", "p2"])
+    }
+
+    @Test("закрытие массово переносит выбор на ближайшую выжившую")
+    func bulkCloseSelection() {
+        let tabs = [tab("p", pinned: true), tab("a"), tab("b"), tab("c")]
+        // Закрыли все незакреплённые; выбрана «b» → переход на закреплённую.
+        let closed = ChatTabStripLogic.closeUnpinned(tabs, selectedID: "b")
+        #expect(closed.tabs.map(\.id) == ["p"])
+        #expect(closed.nextSelectedID == "p")
+        // Выбранная выживает («a» не выбрана; выбираем «p» — она выживает).
+        let kept = ChatTabStripLogic.closeUnpinned(tabs, selectedID: "p")
+        #expect(kept.nextSelectedID == nil)
+        // Выживших нет вовсе (закреплённых нет) → nil — выбор сбрасывается выше по коду.
+        let none = ChatTabStripLogic.closeUnpinned([tab("a")], selectedID: "a")
+        #expect(none.tabs.isEmpty)
+        #expect(none.nextSelectedID == nil)
+    }
+
+    @Test("«закрыть остальные» возвращает следующую активную, если выбранная ушла")
+    func closeOthersSelection() {
+        let tabs = [tab("p", pinned: true), tab("a"), tab("b"), tab("c")]
+        // Оставляем «a»; выбранная «c» закрывается → ближайшая выжившая — «a».
+        let result = ChatTabStripLogic.closeOthers(tabs, keepID: "a", selectedID: "c")
+        #expect(result.tabs.map(\.id) == ["p", "a"])
+        #expect(result.nextSelectedID == "a")
+        // Оставляем «c»; выбранная «a» закрывается → справа ближайшая выжившая — «c».
+        let result2 = ChatTabStripLogic.closeOthers(tabs, keepID: "c", selectedID: "a")
+        #expect(result2.tabs.map(\.id) == ["p", "c"])
+        #expect(result2.nextSelectedID == "c")
+    }
+
+    @Test("ближайшая выжившая: сначала справа, потом слева")
+    func nearestSurvivingOrder() {
+        let before = [tab("a"), tab("b"), tab("c"), tab("d"), tab("e")]
+        let surviving = [tab("a"), tab("d")]
+        // Индекс b (1): справа первым выживает d.
+        #expect(ChatTabStripLogic.nearestSurviving(before, surviving: surviving, from: 1) == "d")
+        // Удаляем d тоже: справа никого, слева — a.
+        #expect(ChatTabStripLogic.nearestSurviving(before, surviving: [tab("a")], from: 3) == "a")
+        // Ничего не выжило → nil.
+        #expect(ChatTabStripLogic.nearestSurviving(before, surviving: [], from: 2) == nil)
+    }
+
+    @Test("стек недавно закрытых: дедупликация, потолок, порядок")
+    func recentlyClosedStack() {
+        var stack: [ChatTab] = []
+        for i in 0..<12 { stack = ChatTabStripLogic.pushRecentlyClosed(stack, tab("t\(i)")) }
+        #expect(stack.count == ChatTabStripLogic.maxRecentlyClosed)
+        #expect(stack.first?.id == "t2")   // старые вытеснены
+        #expect(stack.last?.id == "t11")
+        // Повторное закрытие того же id поднимает его наверх без дублей.
+        stack = ChatTabStripLogic.pushRecentlyClosed(stack, tab("t5"))
+        #expect(stack.last?.id == "t5")
+        #expect(stack.filter { $0.id == "t5" }.count == 1)
+    }
+
+    @Test("кодирование «недавно закрытых» и закрепления: round-trip и старый формат")
+    func pinPersistenceRoundTrip() throws {
+        let pinnedTab = tab("p", pinned: true)
+        let data = try #require(ChatTabStripLogic.encode([pinnedTab]))
+        let decoded = ChatTabStripLogic.decode(data)
+        #expect(decoded.count == 1)
+        #expect(decoded[0].isPinned)
+        // Старый формат без isPinned читается как незакреплённый.
+        let legacy = Data(#"[{"id":"a","title":"A","directory":"/p"}]"#.utf8)
+        let legacyDecoded = ChatTabStripLogic.decode(legacy)
+        #expect(legacyDecoded == [ChatTab(id: "a", title: "A", directory: "/p", isPinned: false)])
+        // Вставка вернувшейся вкладки: позиция зажата, закреплённая — в префикс.
+        let base = [tab("p", pinned: true), tab("a"), tab("b")]
+        #expect(ChatTabStripLogic.inserting(base, tab("x"), at: 99).map(\.id) == ["p", "a", "b", "x"])
+        let repin = ChatTabStripLogic.inserting(base, tab("x", pinned: true), at: 2)
+        #expect(repin.map(\.id) == ["p", "x", "a", "b"])
+    }
+}
+
+private extension Array where Element == ChatTab {
+    /// Удобство для тестов: переключить закрепление по id.
+    func withToggledPin(_ id: String) -> [ChatTab] {
+        ChatTabStripLogic.togglePin(self, id: id)
     }
 }

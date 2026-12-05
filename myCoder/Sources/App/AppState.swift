@@ -250,6 +250,9 @@ class AppState: ObservableObject {
     @Published var recentProjectTabIDs: [String] = []
     /// Открытые вкладки ЧАТОВ в строке заголовка окна (порядок слева направо).
     @Published var openChatTabs: [ChatTab] = []
+    /// Стек недавно закрытых вкладок для меню «Вернуть закрытую вкладку»
+    /// (не больше ChatTabStripLogic.maxRecentlyClosed записей).
+    @Published var recentlyClosedChatTabs: [ChatTab] = []
     @Published var settingsTab: SettingsTab = .general
     /// Execution steps per chat (C2). The header badge and the right panel
     /// read the SELECTED chat's steps, so a plan from chat A never appears in
@@ -423,6 +426,8 @@ class AppState: ObservableObject {
         openProjectTabIDs = defaults.stringArray(forKey: "com.mycoder.openProjectTabs") ?? []
         recentProjectTabIDs = defaults.stringArray(forKey: "com.mycoder.recentProjectTabs") ?? []
         openChatTabs = ChatTabStripLogic.decode(defaults.data(forKey: ChatTabStripLogic.defaultsKey))
+        recentlyClosedChatTabs = ChatTabStripLogic.decode(
+            defaults.data(forKey: ChatTabStripLogic.recentlyClosedDefaultsKey))
         // settings is already loaded by its own didSet-based persistence
         // Sync LocalizationRuntime with the loaded language
         LocalizationRuntime.currentLanguage = appLanguage
