@@ -7,7 +7,9 @@ let package = Package(
         .macOS(.v13)
     ],
     products: [
-        .executable(name: "myCoder", targets: ["myCoder"])
+        .executable(name: "myCoder", targets: ["myCoder"]),
+        // Enforced Coding Standards: project linter, `swift run mycoder-lint`.
+        .executable(name: "mycoder-lint", targets: ["MyCoderLint"])
     ],
     dependencies: [
         .package(url: "https://github.com/stephencelis/SQLite.swift.git", from: "0.15.0")
@@ -23,9 +25,13 @@ let package = Package(
                 .process("Resources")
             ]
         ),
+        .executableTarget(
+            name: "MyCoderLint",
+            path: "myCoder/Lint"
+        ),
         .testTarget(
             name: "myCoderTests",
-            dependencies: ["myCoder"],
+            dependencies: ["myCoder", "MyCoderLint"],
             path: "myCoder/Tests"
         ),
         .testTarget(

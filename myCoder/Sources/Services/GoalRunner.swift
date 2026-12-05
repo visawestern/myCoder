@@ -82,6 +82,9 @@ enum GoalLauncher {
         _ = try? GoalStore.setState(id: goal.id, state: .active, homeDirectory: homeDirectory)
         let message = GoalRunner.launchMessage(goal: goal, language: language)
         var userInfo: [AnyHashable: Any] = ["message": message]
+        // Пометка запуска цели: обработчик откладывает её до пустой очереди
+        // (директива 2026-12-05), а не встаёт в очередь поверх текущей работы.
+        userInfo["goalLaunch"] = true
         if let chatID {
             userInfo["chatId"] = chatID
         }

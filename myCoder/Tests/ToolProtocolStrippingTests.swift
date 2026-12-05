@@ -267,4 +267,57 @@ struct ToolProtocolStrippingTests {
         #expect(!visible.contains("ask_user"))
         #expect(visible.contains("Отвечаю пользователю."))
     }
+
+    // MARK: - <tool_call> (owner screenshot 2026-12-05)
+
+    @Test("Закрытый <tool_call> с JSON удаляется")
+    func stripsClosedToolCallJSON() {
+        let text = """
+        Сейчас посмотрю проект.
+        <tool_call>
+        {"name": "list_dir", "args": {"path": "."}}
+        {"name": "web_fetch", "args": {"url": "https://example.com/a", "limit": "12000"}}
+        </tool_call>
+        """
+        #expect(ToolProtocolStripping.visibleText(from: text) == "Сейчас посмотрю проект.")
+    }
+
+    @Test("Закрытый <tool_call> с XML-аргументами удаляется")
+    func stripsClosedToolCallXML() {
+        let text = "Читаю.\n<tool_call>execute_command<arg_key>command</arg_key><arg_value>pwd</arg_value></tool_call>"
+        #expect(ToolProtocolStripping.visibleText(from: text) == "Читаю.")
+    }
+
+    @Test("Незакрытый <tool_call> с несколькими JSON не остаётся в пузыре")
+    func stripsUnclosedToolCallJSON() {
+        // Реальный вид утечки (owner screenshot 2026-12-05): модель не
+        // закрыла <tool_call>, JSON-вызовы исполнились отдельными спойлерами,
+        // а сырой блок остался в тексте ответа.
+        let leak = """
+        Изучу сначала наш проект, затем перейду к новостям. Начну с обоих параллельно.<tool_call>
+        {"name": "list_dir", "args": {"path": "."}}
+        {"name": "web_fetch", "args": {"url": "https://thehackernews.com/2026/11/threatsday-250-rogue-extensions-10m.html", "limit": "12000"}}
+        Wait for the result.
+        """
+        let visible = ToolProtocolStripping.visibleText(from: leak)
+        #expect(!visible.contains("<tool_call>"))
+        #expect(!visible.contains("\"name\""))
+        #expect(!visible.contains("thehackernews.com"))
+        #expect(visible.contains("Изучу сначала наш проект"))
+    }
+
+    @Test("Незакрытый <tool_call> с XML-аргументами удаляется")
+    func stripsUnclosedToolCallXML() {
+        let leak = "Запускаю.<tool_call>execute_command<arg_key>command</arg_key><arg_value>pwd</arg_value>"
+        let visible = ToolProtocolStripping.visibleText(from: leak)
+        #expect(!visible.contains("execute_command"))
+        #expect(!visible.contains("arg_value"))
+        #expect(visible.contains("Запускаю."))
+    }
+
+    @Test("Обычный текст без <tool_call> не меняется")
+    func keepsProseWithoutToolCallTag() {
+        let text = "Функция возвращает {\"name\": \"значение\"} без вызова."
+        #expect(ToolProtocolStripping.visibleText(from: text) == text)
+    }
 }

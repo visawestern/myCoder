@@ -248,16 +248,23 @@ enum AnswerQualityGateRunner {
         let verdict: QualityGateVerdict?
     }
 
+    /// - Input: `reviewWithoutPlan` — оркестратор: разбирать ответ и без
+    ///   пунктов плана (проверяется само задание, а не чек-лист).
     static func evaluate(request: String,
                          answer: String,
                          planItems: [PlanTodoItem],
                          noStopOrdered: Bool,
+                         reviewWithoutPlan: Bool = false,
                          complete: ([DirectChatMessage]) async throws -> String = { messages in
                              try await InternalModelRunner.complete(messages: messages)
                          }) async -> Outcome {
-        // A finished plan has nothing to demand: no model call is spent.
-        guard !AnswerQualityGate.planIsComplete(items: planItems) else {
-            return Outcome(decision: .accept(reason: "план выполнен — гейт не требуется"), verdict: nil)
+        // A finished plan has nothing to demand: no model call is spent. In
+        // orchestrator mode an EMPTY plan is not "finished" — the request
+        // itself is reviewed instead.
+        if !reviewWithoutPlan || !planItems.isEmpty {
+            guard !AnswerQualityGate.planIsComplete(items: planItems) else {
+                return Outcome(decision: .accept(reason: "план выполнен — гейт не требуется"), verdict: nil)
+            }
         }
         let planText = planItems.map(PlanTodoBridge.planLine(for:)).joined(separator: "\n")
         let raw: String

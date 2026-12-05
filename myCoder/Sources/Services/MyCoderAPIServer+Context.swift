@@ -46,11 +46,13 @@ extension MyCoderAPIServer {
             // вызывается снова и превью показывает настоящий harness.
             let agentMode = appState.agentMode
             let isProject = !projectPath.isEmpty
+            let isGoalTurn = appState.selectedSession?.sessionGoal != nil
             let buildInstruction = { (plan: LocalQueryPlanResult?) -> String in
                 TurnDelivery.systemInstruction(
                     route: route, userRules: rules, projectRoot: toolRoot,
                     isProject: isProject, agentMode: agentMode,
-                    message: message, localPlan: plan)
+                    message: message, localPlan: plan,
+                    isGoalTurn: isGoalTurn)
             }
             return ContextPreviewService.Request(
                 message: message,

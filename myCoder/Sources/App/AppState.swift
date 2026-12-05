@@ -93,22 +93,57 @@ class AppState: ObservableObject {
     /// compaction, roll it back, or pick a model with a larger window
     /// (user directive 2026-11-08).
     @Published var modelSwitchCompactionNotice: ModelSwitchCompactionNotice?
-    /// Whether the point context is compiled before every send. On by default:
-    /// compilation is deterministic and local, and without it the send carries
-    /// no evidence at all.
-    @Published var isPointContextEnabled: Bool = true {
+    /// Режим контекста (директива 2026-12-05): обычный, точечный, оркестратор.
+    /// Это единственный источник истины; прежние два независимых переключателя
+    /// («точечный контекст» и «планировщик») стали вычисляемыми проекциями,
+    /// потому что точечный режим сам включает внутреннюю модель.
+    @Published var contextMode: ContextMode = .normal {
         didSet {
-            defaults.set(isPointContextEnabled, forKey: "com.mycoder.pointContextEnabled")
+            defaults.set(contextMode.rawValue, forKey: ContextMode.storageKey)
         }
     }
-    /// Whether the optional local model plans the query before the host
-    /// compiles the context. Off by default: the local model may be slow or
-    /// absent, while the deterministic plan always works.
-    @Published var isLocalQueryPlannerEnabled: Bool = LocalPlannerSettings.defaultEnabled {
-        didSet {
-            defaults.set(isLocalQueryPlannerEnabled, forKey: LocalPlannerSettings.storageKey)
+
+    /// Режим, который реально применяется к ходу. Без назначенной внутренней
+    /// модели точечный и оркестратор не работают (собирать контекст некому),
+    /// поэтому ход идёт как обычный, а UI требует назначить модель.
+    var effectiveContextMode: ContextMode {
+        ContextModeLogic.effectiveMode(
+            selected: contextMode,
+            hasInternalModel: !InternalModelStore.shared.models.isEmpty)
+    }
+
+    /// Сбор точечного контекста перед отправкой. Чтение — из эффективного
+    /// режима; запись оставлена для старых вызовов/тестов и переводится в
+    /// режим (`false` → обычный, `true` → точечный).
+    var isPointContextEnabled: Bool {
+        get { ContextModeLogic.collectsPointContext(effectiveContextMode) }
+        set {
+            if !newValue {
+                contextMode = .normal
+            } else if contextMode == .normal {
+                contextMode = .pointContext
+            }
         }
     }
+
+    /// Внутренняя модель планирует запрос. Больше не отдельный переключатель:
+    /// точечный режим и оркестратор включают её сами.
+    var isLocalQueryPlannerEnabled: Bool {
+        get { ContextModeLogic.usesInternalPlanner(effectiveContextMode) }
+        set {
+            if !newValue {
+                contextMode = .normal
+            } else if contextMode == .normal {
+                contextMode = .pointContext
+            }
+        }
+    }
+
+    /// Разбор «адвоката дьявола» после каждого ответа — только оркестратор.
+    var runsDevilsAdvocate: Bool {
+        ContextModeLogic.runsDevilsAdvocate(effectiveContextMode)
+    }
+
     @Published var selectedModel = ""
     @Published var selectedProviderID = ""
     @Published var providerConnectivity: [String: Bool] = [:]
@@ -400,8 +435,10 @@ class AppState: ObservableObject {
         // Load persisted values from the injected defaults domain
         selectedModel = defaults.string(forKey: "com.mycoder.selectedModel") ?? ""
         selectedProviderID = defaults.string(forKey: "com.mycoder.selectedProviderID") ?? ""
-        isPointContextEnabled = defaults.object(forKey: "com.mycoder.pointContextEnabled") as? Bool ?? true
-        isLocalQueryPlannerEnabled = LocalPlannerSettings.isEnabled(in: defaults)
+        // Миграция двух старых переключателей в один режим контекста.
+        contextMode = ContextModeLogic.migrated(
+            stored: defaults.string(forKey: ContextMode.storageKey),
+            legacyPointContext: defaults.object(forKey: "com.mycoder.pointContextEnabled") as? Bool ?? true)
         showGoal = defaults.bool(forKey: "com.mycoder.showGoal")
         selectedVariant = {
             if let saved = defaults.string(forKey: "com.mycoder.selectedVariant"), !saved.isEmpty {

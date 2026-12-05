@@ -205,11 +205,11 @@ extension MessageStore {
             }
         }
         // A server tail refresh means the feed is pinned to the newest rows
-        // again; any previous middle-window state is no longer valid.
-        let totalCount = dbBridge.messageCount(sessionId: visibleKey)
-        feed.windowStart = totalCount > 0
-            ? max(0, totalCount - feed.messages.count)
-            : nil
+        // again; any previous middle-window state is no longer valid. The
+        // local index cannot prove there is nothing older (the server may hold
+        // rows this client never persisted), so visibility falls back to the
+        // server pagination flag until a local page establishes the index.
+        feed.windowStart = nil
         feed.hasNewerMessages = false
         feed.navigatorIndex = UserMessageIndexLogic.merging(
             messages: feed.messages,

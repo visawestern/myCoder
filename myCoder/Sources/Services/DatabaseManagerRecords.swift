@@ -7,6 +7,9 @@ enum DatabaseError: Error {
     case recordNotFound
     case invalidData
     case duplicateEntry
+    /// Копия БД перед миграцией не создалась — миграция остановлена, схема
+    /// остаётся прежней. `path` — куда планировали скопировать.
+    case migrationBackupFailed(path: String, reason: String)
 }
 
 // MARK: - Record Types

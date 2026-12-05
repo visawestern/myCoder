@@ -30,8 +30,63 @@ extension ChatPanelView {
             existingUserMessageID: existingUserMessageID,
             sessionID: explicitSessionID
         )
+        // В оркестраторе цель ставит сама внутренняя модель: если явной цели
+        // пользователя нет, создаём её из задачи ДО разбора ответа, чтобы
+        // план шагов существовал уже для первого раунда.
+        await ensureOrchestratorGoal(sessionID: gateSessionID, request: text)
         await runAnswerQualityGate(sessionID: gateSessionID, request: text, depth: qualityGateDepth)
         await runGoalVerification(sessionID: gateSessionID, noProgressCount: goalVerifyDepth)
+    }
+
+    /// Создаёт цель оркестратора, если её ещё нет.
+    ///
+    /// - Input: `sessionID` — чат хода; `request` — текст задачи.
+    /// - Output: нет — при условиях создаёт активную цель, привязанную к
+    ///   этому чату и проекту, и пишет строку в чат.
+    /// - What: работает только в режиме оркестратора; явная цель пользователя
+    ///   (активная в этом чате) не перезаписывается. Декомпозиция — порт
+    ///   `OrchestratorGoalPlanner`.
+    /// - Dependencies: `OrchestratorGoalLogic.shouldAutoCreate`,
+    ///   `GoalStore`, `GoalContextLogic`.
+    func ensureOrchestratorGoal(sessionID: String?, request: String) async {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let decision = await MainActor.run { () -> (mode: ContextMode, context: GoalContext, hasActive: Bool)? in
+            guard let sessionID, !sessionID.isEmpty else { return nil }
+            let session = appState.sessions.first(where: { $0.id == sessionID })
+            let context = GoalContextLogic.context(
+                chatID: sessionID,
+                sessionDirectory: session?.directory,
+                selectedWorkspacePath: appState.selectedWorkspace?.path)
+            let visible = GoalContextLogic.visibleGoals(
+                GoalStore.load(homeDirectory: home), context: context)
+            let hasActive = visible.contains { $0.state == .active }
+            return (appState.effectiveContextMode, context, hasActive)
+        }
+        guard let decision,
+              OrchestratorGoalLogic.shouldAutoCreate(
+                  mode: decision.mode, hasActiveGoal: decision.hasActive, request: request)
+        else { return }
+
+        let plan = await OrchestratorGoalPlanner.planSteps(
+            request: request, language: appState.appLanguage)
+        guard !plan.isEmpty else { return }
+        let goal = UserGoal(
+            title: OrchestratorGoalLogic.title(for: request),
+            plan: plan,
+            state: .active,
+            projectPath: decision.context.projectPath,
+            chatID: decision.context.chatID)
+        guard (try? GoalStore.upsert(goal, homeDirectory: home)) != nil else { return }
+        GoalService.notifyChanged()
+        if let sessionID {
+            await MainActor.run {
+                messageStore.append(
+                    Message(id: UUID().uuidString, role: .system,
+                            content: "🎯 Оркестратор поставил цель: \(goal.title) (\(plan.count) шаг(ов))",
+                            isFinished: true),
+                    to: sessionID)
+            }
+        }
     }
 
     /// The post-turn devil's-advocate review. Honest by construction: an
@@ -53,13 +108,22 @@ extension ChatPanelView {
         }
         guard let turn else { return }
         let planItems = turn.projectRoot.map { PlanTodoBridge.planItems(projectPath: $0) } ?? []
-        guard !AnswerQualityGate.planIsComplete(items: planItems) else { return }
+        // Оркестратор (режим контекста 2026-12-05) разбирает КАЖДЫЙ ответ,
+        // даже когда плана в проекте нет: проверять надо само задание, а не
+        // только пункты чек-листа. Обычный ход по-прежнему пропускает гейт
+        // при закрытом/пустом плане.
+        let orchestrated = await MainActor.run { appState.runsDevilsAdvocate }
+        guard orchestrated || !AnswerQualityGate.planIsComplete(items: planItems) else { return }
 
+        // В оркестраторе внутренняя модель сама ведёт ход до выполнения
+        // задания: отдельной команды «не останавливайся» не требуется.
+        let noStopOrdered = NoStopOrderStore.isOrdered(sessionID: sessionID) || orchestrated
         let outcome = await AnswerQualityGateRunner.evaluate(
             request: request,
             answer: turn.answer,
             planItems: planItems,
-            noStopOrdered: NoStopOrderStore.isOrdered(sessionID: sessionID)
+            noStopOrdered: noStopOrdered,
+            reviewWithoutPlan: orchestrated
         )
         if let verdict = outcome.verdict {
             let note = AnswerQualityGate.note(for: verdict, decision: outcome.decision)

@@ -7,7 +7,7 @@ class DatabaseManager {
     static let shared = DatabaseManager()
     
     /// Current schema version — increment when tables change
-    static let schemaVersion: Int = 6
+    static let schemaVersion: Int = 7
     
     var db: Connection?
     let dbPath: String

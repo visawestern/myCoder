@@ -93,6 +93,85 @@ struct HarnessPromptQualityTests {
                 "ход только для чтения не получает конвейер правок кода")
     }
 
+    // MARK: - Linter and enforced coding standards (owner directive 2026-12-05)
+
+    @Test func codeDisciplineRequiresLinterAndEnforcedConventions() {
+        let discipline = HarnessPromptQuality.codeDiscipline.lowercased()
+        // Линтер обязателен для каждого проекта, а не только для новых.
+        #expect(discipline.contains("every project"), "правило про каждый проект")
+        #expect(discipline.contains("code-quality linter"), "линтер контроля качества обязателен")
+        #expect(discipline.contains("swiftlint") && discipline.contains("eslint")
+                && discipline.contains("ruff") && discipline.contains("golangci-lint")
+                && discipline.contains("clippy"),
+                "стековые линтеры названы для всех типов проектов")
+        #expect(discipline.contains("check/build/ci"), "линтер подключён к проверке/сборке/CI")
+        // Стандарты не только описаны, но и принудительно проверяются.
+        #expect(discipline.contains("enforce coding standards"), "стандарты принудительно проверяются")
+        #expect(discipline.contains("machine-checkable"), "правила живут в проверяемом конфиге")
+        #expect(discipline.contains("architecture") && discipline.contains("documentation"),
+                "архитектурные и документальные стандарты")
+        #expect(discipline.contains("never replace or weaken it silently"),
+                "существующий линтер не ослабляется молча")
+        #expect(discipline.contains("every project type"), "правило для всех типов проектов")
+        #expect(discipline.contains("markdownlint"), "docs-only проект тоже получает проверку")
+    }
+
+    @Test func linterAndConventionRulesReachEveryRoute() {
+        for route in [
+            SendRoute.mimoServe,
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
+            SendRoute.web(configID: "cfg")
+        ] {
+            let prompt = TurnDelivery.systemInstruction(
+                route: route, userRules: "", projectRoot: "/project",
+                isProject: true, agentMode: .build, message: "исправь ошибку сериализации")
+            let lower = prompt.lowercased()
+            #expect(lower.contains("code-quality linter"), "route \(route): линтер")
+            #expect(lower.contains("enforce coding standards"), "route \(route): стандарты")
+            #expect(lower.contains("architecture") && lower.contains("documentation"),
+                    "route \(route): архитектура и документация")
+            #expect(lower.components(separatedBy: "code-quality linter").count == 2,
+                    "route \(route): правило линтера не задублировано")
+        }
+    }
+
+    // MARK: - Atomic modules isolated in separate subagent chats (owner directive 2026-12-05)
+
+    @Test func atomicModulesUseDedicatedSubagentsAndHostileValidation() {
+        let decomposition = HarnessPromptQuality.atomicTaskDecomposition.lowercased()
+        #expect(decomposition.contains("own dedicated subagent"), "каждый атом — отдельный субагент")
+        #expect(decomposition.contains("separate chat/session"), "отдельный чат/сессия на модуль")
+        #expect(decomposition.contains("only its assigned module"), "работа только над своим модулем")
+        #expect(decomposition.contains("must not edit neighbouring modules"), "чужие модули не трогаем")
+        #expect(decomposition.contains("must not depend on their internal implementation"),
+                "без привязки к внутренностям соседних модулей")
+        #expect(decomposition.contains("only through the declared interface"),
+                "интеграция только через объявленный интерфейс")
+        #expect(decomposition.contains("letters in a phone-number field"),
+                "защита от дурака: текст в поле телефона")
+        #expect(decomposition.contains("wrongly typed input"), "ошибочные типы входа")
+        #expect(decomposition.contains("rejected or safely normalized"), "невалидный вход отклоняется безопасно")
+        #expect(decomposition.contains("never silently coerced"), "без молчаливого приведения типов")
+    }
+
+    @Test func atomicIsolationRulesReachEveryCodeRouteOnce() {
+        for route in [
+            SendRoute.mimoServe,
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
+            SendRoute.web(configID: "cfg")
+        ] {
+            let prompt = TurnDelivery.systemInstruction(
+                route: route, userRules: "", projectRoot: "/project",
+                isProject: true, agentMode: .build, message: "исправь ошибку сериализации")
+            let lower = prompt.lowercased()
+            #expect(lower.contains("own dedicated subagent"), "route \(route): отдельный субагент")
+            #expect(lower.contains("separate chat/session"), "route \(route): отдельный чат")
+            #expect(lower.contains("letters in a phone-number field"), "route \(route): hostile validation")
+            #expect(lower.components(separatedBy: "own dedicated subagent").count == 2,
+                    "route \(route): правило изоляции не задублировано")
+        }
+    }
+
     // MARK: - User-interface pipeline (approved 2026-11-13)
 
     @Test func codeDisciplineCarriesTheInterfacePipelineVerbatim() {
@@ -434,42 +513,37 @@ struct HarnessPromptQualityTests {
         #expect(lower.contains("parent"))
     }
 
-    // MARK: - Compactness guards
+    // MARK: - Size diagnostics (owner directive 2026-12-05: no byte budgets)
 
-    @Test("Нативный базовый промпт остаётся в разумном бюджете")
-    func nativeBaseStaysCompact() {
-        let native = TurnDelivery.systemInstruction(
-            route: .mimoServe, userRules: "", projectRoot: "/project",
-            isProject: false, agentMode: .build)
-        // Байтовый лимит 12 600 был внутренней привычкой проекта, а не
-        // требованием владельца, и начинал спорить с обязательными директивами
-        // (директива 2026-12-04 добавила фазу исследования). Владелец явно
-        // указал, что для моделей этого класса системный промпт — десятки
-        // тысяч токенов: референс ~30 000 токенов. Поэтому граница переведена
-        // в токены: 10 000 токенов (~40 000 байт) — почти втрое выше текущего
-        // промпта, и при этом ловит настоящий распух: правило, продублированное
-        // десяток раз, бюджет пробивает сразу.
-        #expect(native.utf8.count <= 40_000,
-                "нативный базовый системный промпт раздулся: \(native.utf8.count) байт")
-    }
-
-    @Test("Минимальный профиль веб-промпта остаётся компактным")
-    func minimalProfileStaysCompact() {
-        let prompt = TurnDelivery.systemInstruction(
-            route: .openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            userRules: "", projectRoot: "/project",
-            isProject: false, agentMode: .build, profile: .minimal)
-        #expect(prompt.utf8.count <= 18_000,
-                "минимальный профиль слишком большой: \(prompt.utf8.count)")
-    }
-
-    @Test("Полный веб-промпт существенно меньше целевых 65 000")
-    func fullWebPromptStaysUnderBudget() {
-        let prompt = TurnDelivery.systemInstruction(
-            route: .openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
-            userRules: "", projectRoot: "/project",
-            isProject: false, agentMode: .build)
-        #expect(prompt.utf8.count <= 42_000,
-                "полный системный промпт превысил бюджет: \(prompt.utf8.count)")
+    /// Статический базовый промпт (без диалога, файлов проекта и прочего
+    /// динамического контекста) измеряется, а не урезается. Владелец прямо
+    /// запретил байтовые бюджеты harness: «пусть делает такой, который надо».
+    /// Единственный стоп — немыслимый предел 64 000 ТОКЕНОВ статической базы:
+    /// при его превышении нужна аргументированная ошибка и решение владельца,
+    /// а не молчаливая обрезка правил. Современные модели держат 200 000+,
+    /// поэтому до потолка здесь больше чем десятикратный запас.
+    @Test("Статическая база промпта измерена и далека от предела 64 000 токенов")
+    func staticBaseIsMeasuredAndFarBelowHardCeiling() {
+        let profiles: [(String, String)] = [
+            ("native-base", TurnDelivery.systemInstruction(
+                route: .mimoServe, userRules: "", projectRoot: "/project",
+                isProject: false, agentMode: .build)),
+            ("native-project", TurnDelivery.systemInstruction(
+                route: .mimoServe, userRules: "", projectRoot: "/project",
+                isProject: true, agentMode: .build)),
+            ("web-minimal", TurnDelivery.systemInstruction(
+                route: .openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
+                userRules: "", projectRoot: "/project",
+                isProject: false, agentMode: .build, profile: .minimal)),
+            ("web-full", TurnDelivery.systemInstruction(
+                route: .openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
+                userRules: "", projectRoot: "/project",
+                isProject: false, agentMode: .build))
+        ]
+        for (name, prompt) in profiles {
+            let tokens = ContextUsageLogic.estimateTokens(prompt)
+            #expect(tokens < 64_000,
+                    "\(name): статическая база \(tokens) токенов — предел 64 000")
+        }
     }
 }

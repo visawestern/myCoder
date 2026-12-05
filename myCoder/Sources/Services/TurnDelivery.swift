@@ -17,6 +17,16 @@ enum TurnDelivery {
         let blocks: [HarnessPromptQuality.NamedBlock]
     }
 
+    /// Как поступить с архивом фрагментов для этого хода (для тестов).
+    enum ArchiveInjection {
+        /// Боевой путь: `PromptArchiveService.shared` (nil, если импорт не удался).
+        case automatic
+        /// Не подмешивать.
+        case disabled
+        /// Подложить готовый выбор (проверка сборки промпта без БД).
+        case selection(PromptArchiveSelector.Selection)
+    }
+
     /// Собирает системную инструкцию хода.
     ///
     /// - Input: `route` — транспорт; `userRules` — правила провайдера и
@@ -26,16 +36,20 @@ enum TurnDelivery {
     ///   `message` и `localPlan` — запрос и план внутренней модели, по которым
     ///   выбирается harness; `harness` — готовое решение (иначе считается
     ///   здесь); `previousRequest` — прошлый запрос чата для «продолжай»;
-    ///   `isMyCoderProject` — nil значит «определить по маркерам репозитория».
+    ///   `isMyCoderProject` — nil значит «определить по маркерам репозитория»;
+    ///   `isGoalTurn` — ход внутри автономной цели (определяет набор
+    ///   подмешиваемых фрагментов); `archive` — как подмешивать архив.
     /// - Output: `Instruction` с полным текстом и разбивкой на блоки.
     /// - What: решение о harness одно для всех маршрутов. Эмулированные
     ///   маршруты получают компактное ядро и контракты инструментов,
     ///   нативные — полное ядро и свой контракт рантайма. Правила проекта
-    ///   (`projectWorkflow`) уходят только ходам с правками кода.
+    ///   (`projectWorkflow`) уходят только ходам с правками кода. Архив
+    ///   фрагментов добавляет блок «Reference guidance» по решению выбора
+    ///   (белый список + бюджет), только когда есть что добавить.
     /// - Dependencies: `TaskInstructionCatalog.harness`, `HarnessPromptQuality`,
     ///   `WebToolProtocolEmulator.systemPreamble`, `ToolInstructionGuide.build`,
     ///   `ToolCatalogSnapshot`, `PlanModeToolPolicy`, `PlanModePromptBuilder`,
-    ///   `AgentResourcesLoader`, `GitRepository`.
+    ///   `AgentResourcesLoader`, `GitRepository`, `PromptArchiveService`.
     static func build(route: SendRoute, userRules: String, projectRoot: String,
                       isProject: Bool, agentMode: AgentMode,
                       profile: HarnessProfile? = nil,
@@ -44,7 +58,9 @@ enum TurnDelivery {
                       localPlan: LocalQueryPlanResult? = nil,
                       harness: HarnessDecision? = nil,
                       previousRequest: String? = nil,
-                      isMyCoderProject: Bool? = nil) -> Instruction {
+                      isMyCoderProject: Bool? = nil,
+                      isGoalTurn: Bool = false,
+                      archive: ArchiveInjection = .automatic) -> Instruction {
         let inMyCoder = isMyCoderProject
             ?? TaskInstructionCatalog.isMyCoderRepository(projectRoot: projectRoot)
         let decision = harness ?? TaskInstructionCatalog.harness(
@@ -115,6 +131,26 @@ enum TurnDelivery {
                 parts.append(NamedBlock(title: "Rules", text: rules))
             }
         }
+        // Архив: только релевантные ходу фрагменты из белого списка,
+        // с бюджетом; ход без подходящих ничего не получает.
+        let trimmedPrevious = previousRequest?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let isContinuation = TaskHarnessCues.isContinuation(message) && !trimmedPrevious.isEmpty
+        let selection: PromptArchiveSelector.Selection?
+        switch archive {
+        case .automatic:
+            selection = PromptArchiveService.shared.selection(
+                decision: decision, message: message,
+                isContinuation: isContinuation, isGoalTurn: isGoalTurn,
+                plannerPicks: localPlan?.plan?.fragments ?? [])
+        case .disabled:
+            selection = nil
+        case .selection(let fixed):
+            selection = fixed
+        }
+        if let selection, !selection.fragments.isEmpty {
+            parts.append(NamedBlock(title: "Reference guidance",
+                                     text: PromptArchiveSelector.render(selection)))
+        }
         let base = parts.map(\.text).joined(separator: "\n\n")
         let text = PlanModePromptBuilder.resolve(agentMode: agentMode, baseSystemPrompt: base)
         return Instruction(text: text, decision: decision, blocks: parts)
@@ -133,12 +169,15 @@ enum TurnDelivery {
                                   localPlan: LocalQueryPlanResult? = nil,
                                   harness: HarnessDecision? = nil,
                                   previousRequest: String? = nil,
-                                  isMyCoderProject: Bool? = nil) -> String {
+                                  isMyCoderProject: Bool? = nil,
+                                  isGoalTurn: Bool = false,
+                                  archive: ArchiveInjection = .automatic) -> String {
         build(route: route, userRules: userRules, projectRoot: projectRoot,
               isProject: isProject, agentMode: agentMode, profile: profile,
               homeDirectory: homeDirectory, message: message, localPlan: localPlan,
               harness: harness, previousRequest: previousRequest,
-              isMyCoderProject: isMyCoderProject).text
+              isMyCoderProject: isMyCoderProject, isGoalTurn: isGoalTurn,
+              archive: archive).text
     }
 
     /// Строка журнала сборки контекста: какой harness выбран и из каких блоков

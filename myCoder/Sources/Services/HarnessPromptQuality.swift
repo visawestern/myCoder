@@ -197,6 +197,8 @@ enum HarnessPromptQuality {
     - Work test-first (TDD): write or update a failing test, watch it fail, implement the smallest change, then make it pass. Every test must assert the actual result against the expected result — a test that only runs code without an assertion is not a test. Cover the changed logic with all reasonable tests; run the relevant test suites before finishing.
     - Coverage is part of done (owner directive 2026-12-04): 100% of the changed pure-logic branches are exercised by tests that assert the actual result against the expected one, every user scenario of the change has a behavioral test that was seen red first, and line coverage of the changed code is at least 95%. Name any branch you could not cover and why instead of calling the work complete.
     - Keep every source file under 600 lines; split larger files instead of growing them.
+    - Every project — including a new one — ships a code-quality linter wired into its check/build/CI path, and that check must pass before the work is called done. Use the stack's standard tool: SwiftLint/SwiftFormat (Swift), ESLint/Prettier + tsc (TypeScript/JavaScript), Ruff + Black/mypy (Python), golangci-lint (Go), Clippy + rustfmt (Rust), etc. If the project already has a linter or config, extend it; never replace or weaken it silently. If none exists, add the minimal enforceable standard for the stack and document the exact command that runs it.
+    - Enforce coding standards and conventions instead of only describing them: put the project's architecture, naming, formatting, file layout and documentation rules into machine-checkable config (linter/formatter config, .editorconfig, CI check, or a project rules file) and make that check part of done. Architectural boundaries and public contracts are documented (README/architecture notes/contract comments) and kept in sync with the code; a change that violates a documented standard is fixed, or the standard is explicitly renegotiated with the user — never left as a silent exception. This applies to every project type where a check exists: docs-only and content projects use their ecosystem's check (e.g. markdownlint), and a project without tooling still gets the minimal enforceable standard for its stack.
     - Write a short comment above every function stating its contract — input, output, what it does, and its dependencies. A function without a clear contract is not finished.
     - Before adding a module, search existing modules for whole/partial reuse; prefer composition/extension over duplication. If none fits, state what you checked and why.
     - Decompose the task into small, atomic functions BEFORE writing them. Each function does exactly one thing, has no hidden side effects, can be understood alone, and is modular enough to be debugged in isolation and reused in another module without friction.
@@ -221,11 +223,14 @@ enum HarnessPromptQuality {
     """
 
     /// Обязательная атомарная декомпозиция (owner directive 2026-12-04:
-    /// «нужна декомпозиция обязательно … разбив на атомарные задачи»).
+    /// «нужна декомпозиция обязательно … разбив на атомарные задачи»; изоляция
+    /// атомов по отдельным чатам/субагентам — директива 2026-12-05).
     static let atomicTaskDecomposition = """
     # Atomic task decomposition
     - Before writing code for a task with more than one step, decompose it into atomic tasks — each one independently implementable, testable and verifiable — and record them with the todo tools before starting.
+    - Assign every decomposed, self-contained atomic module to its OWN dedicated subagent in a separate chat/session. Give that subagent only its module contract, acceptance criteria and the declared interfaces it may consume; it must implement and test only its assigned module, must not edit neighbouring modules, and must not depend on their internal implementation or hidden coupling. Integration happens only through the declared interface, and the parent session integrates and verifies the result.
     - Finish tasks one at a time: test → implement → verify → update the status; never pile up untested work.
+    - Each atomic module must be proven, not merely reported: test the happy path and hostile/foolproof cases — empty, malformed and wrongly typed input (for example letters in a phone-number field), oversized values, duplicates, boundary values, unauthorized input and, where applicable, repeated/parallel calls, races, denial and restart. Invalid input must be rejected or safely normalized with a clear error; never silently coerced, never allowed to crash the module. Every test compares actual with expected.
     - A single-step point fix needs no written plan, but still goes red → green.
     """
 

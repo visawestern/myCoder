@@ -321,13 +321,16 @@ struct LocalQueryPlannerTests {
     func switchIsWired() throws {
         #expect(LocalPlannerSettings.storageKey == "com.mycoder.localQueryPlannerEnabled")
         let appSource = try RepoRoot.appStateSourceText
-        #expect(appSource.contains("LocalPlannerSettings.isEnabled"))
-        #expect(appSource.contains("isLocalQueryPlannerEnabled"))
+        #expect(appSource.contains("ContextModeLogic.migrated"))
+        #expect(appSource.contains("var isLocalQueryPlannerEnabled: Bool"))
 
         let settingsSource = try RepoRoot.sourceText(
             "myCoder/Sources/Views/Settings/IndexingSettingsView.swift"
         )
-        #expect(settingsSource.contains("locLocalQueryPlanner"))
+        // Планировщик больше не отдельный переключатель: его включает режим
+        // контекста (точечный/оркестратор) — директива 2026-12-05.
+        #expect(settingsSource.contains("ContextMode.allCases"))
+        #expect(settingsSource.contains("binding(for: mode)"))
 
         let chatSource = try RepoRoot.chatPanelSourceText
         #expect(chatSource.contains("isLocalQueryPlannerEnabled"))

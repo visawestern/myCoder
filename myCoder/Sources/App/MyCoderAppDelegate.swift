@@ -28,6 +28,11 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
         // 2026-11-21: композер раздувал ширину, обрезались оба сайдбара).
         // Как только основное окно станет key — вжимаем его в видимую область.
         if let startWindowFitting { startWindowFitting(self) } else { windowFitter.start() }
+        // Архив промптов: импорт в фоне один раз (идемпотентен); отправка
+        // хода без импорта просто идёт без блока архива.
+        DispatchQueue.global(qos: .utility).async {
+            PromptArchiveService.shared.preloadIfNeeded()
+        }
     }
 
     /// Вызывается при обычном выходе (Cmd+Q, меню док-станции, osascript quit).

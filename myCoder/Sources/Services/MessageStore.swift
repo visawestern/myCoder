@@ -210,6 +210,19 @@ class MessageStore: ObservableObject {
         let key = sessionID ?? ""
         objectWillChange.send()
         var feed = feeds[key] ?? SessionFeed()
+        // Первая строка пустой ленты получает реальный глобальный индекс:
+        // всё, что уже сохранено в БД, лежит выше неё. В новом чате индекс 0,
+        // поэтому «Загрузка старых сообщений» над первым сообщением больше не
+        // появляется (owner bug 2026-12-05).
+        if feed.messages.isEmpty {
+            feed.windowStart = ChatHistoryWindowLogic.firstRowIndexAfterAppend(
+                storedCountBeforeAppend: dbBridge.messageCount(sessionId: key)
+            )
+            feed.hasMoreMessages = ChatHistoryWindowLogic.hasOlderMessages(
+                windowStart: feed.windowStart,
+                fallback: feed.hasMoreMessages
+            )
+        }
         feed.messages.append(message)
         // Keep the session-wide navigator list in sync without re-querying the
         // database on every streamed chunk.

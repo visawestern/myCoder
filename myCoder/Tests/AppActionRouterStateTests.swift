@@ -102,8 +102,12 @@ struct AppActionRouterStateTests {
         #expect((snapshot["providers"] as? [[String: Any]])?.isEmpty == true)
 
         let context = snapshot["context"] as? [String: Any]
-        #expect(context?["isPointContextEnabled"] as? Bool == true)
-        #expect(context?["isLocalQueryPlannerEnabled"] as? Bool == true)
+        // Fresh defaults migrate to the selected point-context mode, but with
+        // no internal model assigned (asserted below) the effective pipeline
+        // flags stay off: point context does not run without its model.
+        #expect(state.contextMode == .pointContext)
+        #expect(context?["isPointContextEnabled"] as? Bool == false)
+        #expect(context?["isLocalQueryPlannerEnabled"] as? Bool == false)
         #expect(context?["isCompiling"] as? Bool == false)
         #expect(context?["stage"] as? String == "")
         #expect(context?["indexedFileCount"] as? Int == 0)

@@ -86,6 +86,12 @@ struct ChatPanelView: View {
     /// Viewport measured once by the existing AppKit bridge; used only to size
     /// the streaming follow tail, not for per-frame SwiftUI preferences.
     @State var chatViewportHeight: CGFloat = 0
+    /// Высота всей панели чата. Нужна только для потолка роста поля ввода:
+    /// поле не должно включать внутреннюю прокрутку на пятой строке.
+    @State var panelHeight: CGFloat = 0
+    /// Отложенный запуск цели: чат был занят, поэтому стартовый промпт ждёт
+    /// пустой очереди. Одна запись — задвоения запуска не бывает.
+    @State var pendingGoalLaunch: (message: String, chatID: String?)? = nil
     /// Anchor captured before a history page is prepended. When the anchor row
     /// reports its new content-relative frame, the scroll offset is shifted by
     /// the same delta — the viewport stays visually still (messenger behaviour).
@@ -208,6 +214,7 @@ struct ChatPanelView: View {
                                     }.padding(.vertical, 8)
                                 } else if ChatOlderMessagesVisibilityLogic.shouldShow(
                                     hasMoreMessages: messageStore.hasMoreMessages,
+                                    windowStart: messageStore.windowStart,
                                     messageCount: messageStore.messages.count,
                                     hasSession: appState.selectedSession != nil) {
                                     Button(L.t(AppLocalizationKey.locLoadingOlderMessages)) {
@@ -422,6 +429,7 @@ struct ChatPanelView: View {
                         isCompilingContext: appState.isCompilingContext,
                         contextPreparationStage: appState.contextPreparationStage,
                         isLoadingMessages: messageStore.isLoadingMessages,
+                        maxTextHeight: ComposerHeightLogic.maxHeight(panelHeight: panelHeight),
                         onForceSendQueued: forceSendQueued,
                         onEditQueued: editQueuedMessage
                     )
@@ -429,6 +437,16 @@ struct ChatPanelView: View {
             }
         }
         .background(Color.mimo.background)
+        // Высота панели нужна только для потолка роста поля ввода
+        // (`ComposerHeightLogic`). Пробник живёт в background и не участвует
+        // в layout, поэтому не создаёт цикл «поле выросло → панель измерилась».
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { panelHeight = proxy.size.height }
+                    .onChange(of: proxy.size.height) { panelHeight = $0 }
+            }
+        )
         .overlay(alignment: .bottomTrailing) {
             // PiP занимает 20% ширины и высоты чата; тап открывает браузер
             // вкладкой на весь чат. Webview пула остаётся живым в обоих режимах.
@@ -492,6 +510,9 @@ struct ChatPanelView: View {
             if !loading {
                 messageQueue.processNext()
                 flushPendingSpecNodePrompt()
+                // Цель стартует только на пустой очереди (директива
+                // 2026-12-05) — не поверх только что завершённого хода.
+                flushPendingGoalLaunch()
             }
         }
         .onChange(of: messageStore.streamingSessionIDs) { _ in

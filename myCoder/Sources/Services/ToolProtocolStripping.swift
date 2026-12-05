@@ -35,6 +35,13 @@ enum ToolProtocolStripping {
         out = removeBlocks(out, open: "<ernie:tool_call\\b[^>]*>", close: "</ernie:tool_call\\s*>")
         out = removeBlocks(out, open: "<invoke\\b[^>]*>", close: "</invoke\\s*>")
 
+        // Общий формат <tool_call>…</tool_call>, включая незакрытый блок:
+        // модель печатает вызов JSON-объектами, исполнение уже сложилось в
+        // tool-call спойлеры, а сырой блок оставался в пузыре (owner
+        // screenshot 2026-12-05). Один парсер на все инструменты — правило
+        // не зависит от имени тула.
+        out = removeToolCallBlocks(out)
+
         // Спец-токены протокола вызова (owner report 2026-12-03):
         // inkling-класс моделей печатает вызов прямо в текст ответа —
         // `<|messagemodel|>browserfetch<|contentinvoketooljson|>{json}<|end_message|>`.
@@ -42,6 +49,10 @@ enum ToolProtocolStripping {
         out = removeSpecialTokenBlocks(out)
         out = removeUnclosedToolFence(out)
         out = removeInlineToolCalls(out)
+        // Босые JSON-вызовы без имени перед объектом — тот же класс утечки.
+        // После `removeInlineToolCalls`: имя+JSON убирается парой, иначе
+        // остаётся голое имя тула.
+        out = removeBareJSONToolCalls(out)
 
         // ```tool fences — тем же правилом, что и раньше.
         out = WebToolProtocolEmulator.strippingToolFences(from: out)
@@ -71,6 +82,118 @@ enum ToolProtocolStripping {
     }
 
     // MARK: - Inline tool calls without tokens
+
+    // MARK: - <tool_call> wrapper and bare JSON calls
+
+    /// Убирает `<tool_call>…</tool_call>` и незакрытые блоки этого формата.
+    ///
+    /// - Input: текст ответа модели.
+    /// - Output: текст без обёрток и их JSON/XML-полезной нагрузки; проза
+    ///   вокруг сохраняется.
+    /// - What: сначала парные блоки, затем оставшиеся открытые теги вместе с
+    ///   идущими сразу за ними вызовами. Закрывающий тег модели часто теряют
+    ///   (owner screenshot 2026-12-05), поэтому незакрытый вариант — не
+    ///   исключение, а штатная ветка.
+    static func removeToolCallBlocks(_ text: String) -> String {
+        guard text.contains("<tool_call") else { return text }
+        var out = removeBlocks(text, open: "<tool_call\\b[^>]*>", close: "</tool_call\\s*>")
+        out = removeUnclosedToolCallBlocks(out)
+        return out
+    }
+
+    /// Незакрытый `<tool_call>`: удаляем тег и сразу следующий за ним вызов
+    /// (JSON-объекты или `<arg_key>/<arg_value>`), не съедая прозу после.
+    private static func removeUnclosedToolCallBlocks(_ text: String) -> String {
+        guard text.contains("<tool_call") else { return text }
+        guard let regex = try? NSRegularExpression(
+            pattern: "<tool_call\\b[^>]*>", options: [.caseInsensitive]) else { return text }
+        let scanner = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: scanner.length))
+        guard !matches.isEmpty else { return text }
+        var out = text
+        // С конца: удаление не сдвигает диапазоны ещё не обработанных тегов.
+        for match in matches.reversed() {
+            guard let tagRange = Range(match.range, in: out) else { continue }
+            let payloadEnd = toolCallPayloadEnd(in: out, from: tagRange.upperBound)
+            out.replaceSubrange(tagRange.lowerBound..<payloadEnd, with: "")
+        }
+        return out
+    }
+
+    /// Конец полезной нагрузки вызова после открытого `<tool_call>`.
+    private static func toolCallPayloadEnd(in text: String, from start: String.Index) -> String.Index {
+        var index = start
+        func skipWhitespace() {
+            while index < text.endIndex, text[index].isWhitespace {
+                index = text.index(after: index)
+            }
+        }
+        skipWhitespace()
+        var end = start
+
+        // Один или несколько JSON-вызовов подряд.
+        while index < text.endIndex, text[index] == "{" {
+            guard let (object, next) = WebToolProtocolEmulator.balancedJSONObject(in: text, from: index),
+                  let call = WebToolProtocolEmulator.parseSingleCall(object),
+                  WebToolProtocolEmulator.canonicalToolName(call.name) != nil else { break }
+            index = next
+            end = next
+            skipWhitespace()
+        }
+        if end > start { return end }
+
+        // XML-вызов: имя инструмента и пары <arg_key>/<arg_value>.
+        guard let argKey = text.range(of: "<arg_key>", range: index..<text.endIndex) else {
+            return start
+        }
+        let name = text[index..<argKey.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name.isEmpty || WebToolProtocolEmulator.canonicalToolName(name) != nil else {
+            return start
+        }
+        guard let close = text.range(of: "</arg_value>", options: .backwards,
+                                     range: argKey.lowerBound..<text.endIndex) else {
+            return start
+        }
+        return close.upperBound
+    }
+
+    /// Босые JSON-объекты вызова без обёртки: `{"name": "list_dir", "args": …}`.
+    ///
+    /// Исполнение их уже понимает (`parseUnfencedJSONToolCalls`), поэтому в
+    /// тексте ответа они — дубликат спойлера. Удаляем только объекты с
+    /// известным именем инструмента и ключом аргументов, чтобы не задеть
+    /// обычный JSON в прозе.
+    static func removeBareJSONToolCalls(_ text: String) -> String {
+        guard text.contains("\"name\""),
+              text.contains("\"args\"") || text.contains("\"arguments\"") else {
+            return text
+        }
+        var ranges: [Range<String.Index>] = []
+        var index = text.startIndex
+        while index < text.endIndex {
+            guard text[index] == "{" else {
+                index = text.index(after: index)
+                continue
+            }
+            guard let (object, next) = WebToolProtocolEmulator.balancedJSONObject(in: text, from: index) else {
+                index = text.index(after: index)
+                continue
+            }
+            if object.contains("\"name\""),
+               object.contains("\"args\"") || object.contains("\"arguments\""),
+               let call = WebToolProtocolEmulator.parseSingleCall(object),
+               WebToolProtocolEmulator.canonicalToolName(call.name) != nil {
+                ranges.append(index..<next)
+            }
+            index = next
+        }
+        guard !ranges.isEmpty else { return text }
+        var out = text
+        for range in ranges.reversed() {
+            out.removeSubrange(range)
+        }
+        return out
+    }
 
     /// Голый вызов инструмента в тексте: `listdir{"name": "listdir", ...}`.
     ///

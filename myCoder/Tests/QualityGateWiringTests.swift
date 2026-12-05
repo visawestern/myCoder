@@ -42,10 +42,10 @@ struct QualityGateWiringTests {
 @Suite("Баннер «назначьте внутреннюю модель» в настройках индексации")
 struct InternalModelOnboardingWiringTests {
 
-    @Test("Баннер показывается при включённом планировщике и пустом списке моделей")
+    @Test("Баннер показывается при режиме с внутренней моделью и пустом списке моделей")
     func bannerAppearsWhenPlannerOnAndStoreEmpty() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/IndexingSettingsView.swift")
-        #expect(source.contains("appState.isLocalQueryPlannerEnabled && internalModelStore.models.isEmpty"))
+        #expect(source.contains("ContextModeLogic.requiresInternalModel(appState.contextMode) && internalModelStore.models.isEmpty"))
         #expect(source.contains("locPlannerNoInternalModelTitle"))
         #expect(source.contains("locPlannerNoInternalModelBody"))
     }

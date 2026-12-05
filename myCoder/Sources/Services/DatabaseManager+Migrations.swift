@@ -28,9 +28,77 @@ extension DatabaseManager {
         }
     }
     
+    /// Локальная копия БД перед миграцией, меняющей схему. Ошибка копирования
+    /// останавливает миграцию: лучше остаться на прежней версии, чем менять
+    /// схему без возможности отката. Копия делается один раз — первый бэкап
+    /// остаётся «до-миграционным», повторные запуски его не затирают.
+    func backupDatabaseBeforeMigrationIfPossible(label: String) throws {
+        guard !isInMemory, !dbPath.isEmpty, dbPath != ":memory:" else { return }
+        let source = URL(fileURLWithPath: dbPath)
+        guard FileManager.default.fileExists(atPath: source.path) else { return }
+        let backup = source.appendingPathExtension("pre-\(label)-backup")
+        guard !FileManager.default.fileExists(atPath: backup.path) else { return }
+        do {
+            try FileManager.default.copyItem(at: source, to: backup)
+        } catch {
+            throw DatabaseError.migrationBackupFailed(path: backup.path,
+                                                      reason: error.localizedDescription)
+        }
+    }
+
     func runMigration(_ version: Int) throws {
         guard let db = db else { return }
         switch version {
+        case 7:
+            // Архив промптов Claude Code (Piebald, MIT): таблица метаданных
+            // снапшота, таблица фрагментов и терм-индекс для поиска. Только
+            // новые таблицы, существующие не трогаются. Перед первой попыткой
+            // создаём локальную копию БД рядом с файлом: если миграция упадёт,
+            // восстановление = возврат к этой копии, а не «приложение больше
+            // не открывается». Копию делаем один раз на файл.
+            try backupDatabaseBeforeMigrationIfPossible(label: "v7")
+            try db.execute("""
+                CREATE TABLE IF NOT EXISTS prompt_archive_meta (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    source_url TEXT NOT NULL,
+                    commit_sha TEXT NOT NULL,
+                    bundle_sha256 TEXT NOT NULL,
+                    license TEXT NOT NULL,
+                    license_notice TEXT NOT NULL,
+                    fragment_count INTEGER NOT NULL,
+                    imported_at INTEGER NOT NULL
+                )
+                """)
+            try db.execute("""
+                CREATE TABLE IF NOT EXISTS prompt_fragment (
+                    id TEXT PRIMARY KEY,
+                    file TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    topic TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    cc_version TEXT NOT NULL,
+                    body TEXT NOT NULL,
+                    byte_size INTEGER NOT NULL,
+                    is_template INTEGER NOT NULL
+                )
+                """)
+            try db.execute("""
+                CREATE INDEX IF NOT EXISTS prompt_fragment_category
+                ON prompt_fragment(category)
+                """)
+            try db.execute("""
+                CREATE TABLE IF NOT EXISTS prompt_fragment_term (
+                    term TEXT NOT NULL,
+                    fragment_id TEXT NOT NULL REFERENCES prompt_fragment(id) ON DELETE CASCADE,
+                    weight INTEGER NOT NULL,
+                    PRIMARY KEY (term, fragment_id)
+                ) WITHOUT ROWID
+                """)
+            try db.execute("""
+                CREATE INDEX IF NOT EXISTS prompt_fragment_term_term
+                ON prompt_fragment_term(term)
+                """)
         case 1:
             // Initial schema — all tables created in createTables()
             break

@@ -120,7 +120,14 @@ enum PromptArchiveBundle {
     ///   задают `AgentResourceCatalog.catalogBundle = Bundle.module`).
     /// - Dependencies: `AgentResourceCatalog.locateResource`, `load(bundle:)`.
     static func load() throws -> PromptArchiveSnapshot {
-        try load(preferred: AgentResourceCatalog.catalogBundle)
+        do {
+            return try load(preferred: AgentResourceCatalog.catalogBundle)
+        } catch PromptArchiveBundleError.resourceMissing {
+            // Под `swift test` главный бандл — это xctest, а ресурс лежит в
+            // сгенерированном `Bundle.module`. В `.app` первый поиск находит
+            // ресурс, поэтому fallback нужен только тестовому раннеру.
+            return try load(preferred: .module)
+        }
     }
 
     /// Надёжный поиск от указанного бандла: он сам, главный бандл, загруженные

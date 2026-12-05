@@ -38,6 +38,8 @@ enum LocalQueryPlanParser {
     static let maxQuestionLength = 400
     static let maxInstructions = 8
     static let maxInstructionLength = 400
+    static let maxFragments = 4
+    static let maxFragmentIDLength = 120
 
     private static let lineReference = try? NSRegularExpression(pattern: #":\d{1,6}\b"#)
     /// Characters that do not belong in a name, a term or a tag.
@@ -87,6 +89,10 @@ enum LocalQueryPlanParser {
             }
         }
 
+        // Фрагменты архива: форма id проверяется здесь, принадлежность белому
+        // списку проверяет выборщик — мусор до него не доезжает.
+        let fragments = try fragments(object)
+
         let plan = LocalQueryPlan(
             intent: intent,
             terms: dedupe(terms.map { $0.lowercased() }),
@@ -96,9 +102,41 @@ enum LocalQueryPlanParser {
             questions: dedupe(questions),
             skills: dedupe(skills),
             instructions: dedupe(instructions),
-            modules: modules
+            modules: modules,
+            fragments: fragments
         )
         return (plan, unknownModules)
+    }
+
+    /// Id фрагментов архива из поля `fragments`. Отбрасывает всё, что не
+    /// похоже на слаг архива; список режется до `maxFragments`.
+    private static func fragments(_ object: [String: Any]) throws -> [String] {
+        guard let raw = object["fragments"] else { return [] }
+        let items: [Any]
+        if let list = raw as? [Any] {
+            items = list
+        } else if raw is String {
+            items = [raw]
+        } else {
+            throw LocalQueryPlanError.wrongType(field: "fragments")
+        }
+        guard items.count <= maxFragments else {
+            throw LocalQueryPlanError.tooManyItems(field: "fragments")
+        }
+        let pattern = #"^[a-z0-9][a-z0-9-]{0,118}[a-z0-9]$"#
+        var result: [String] = []
+        for item in items {
+            guard let value = item as? String else {
+                throw LocalQueryPlanError.wrongType(field: "fragments")
+            }
+            guard value.count <= maxFragmentIDLength,
+                  value.range(of: pattern, options: .regularExpression) != nil else {
+                // Не похоже на id — молча пропускаем: это не доверенные данные.
+                continue
+            }
+            if !result.contains(value) { result.append(value) }
+        }
+        return result
     }
 
     /// Keeps only entities that really exist in the bounded context. Unknown
@@ -148,7 +186,8 @@ enum LocalQueryPlanParser {
             questions: plan.questions,
             skills: dedupe(skills),
             instructions: plan.instructions,
-            modules: plan.modules
+            modules: plan.modules,
+            fragments: plan.fragments
         )
         for miss in dropped {
             logger.debug("planner dropped unknown entity: \(miss, privacy: .public)")

@@ -249,13 +249,16 @@ extension ChatPanelView {
                 attempts: attempts
             ) {
                 attempts += 1
+                let countBefore = messageStore.messages.count
                 _ = await messageStore.loadHistory(
                     sessionID: sessionID,
                     client: appState.mimoClient,
                     useServer: appState.serverConnected)
-                if !messageStore.hasMoreMessages {
-                    // Local/auto-free chats have no server history; page the
-                    // local store exactly like "Load earlier messages" does.
+                // Local/auto-free chats have no server history; page the local
+                // store exactly like "Load earlier messages" does. Решаем по
+                // приросту строк, иначе выход `loadHistory` без изменения
+                // флага оставлял поиск без локальной страницы.
+                if messageStore.messages.count == countBefore {
                     let loadedPage = messageStore.loadOlderFromDatabase(sessionId: sessionID)
                     if !loadedPage { break }
                 }

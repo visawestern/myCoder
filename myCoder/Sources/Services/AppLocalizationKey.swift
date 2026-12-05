@@ -89,6 +89,8 @@ enum AppLocalizationKey: String, CaseIterable {
     case locMessages, locMycoder, locModel, locModelDetails
     case locModelEffortAreChosenTheChatInputAfterConnecting, locModelSettings, locInternalModels, locInternalModelsDescription
     case locAddInternalModel, locNoInternalModels, locPlannerNoInternalModelTitle, locPlannerNoInternalModelBody
+    case locGoalNeedsInternalModel
+    case locContextModeNormal, locContextModeNormalDescription, locContextModeOrchestrator, locContextModeOrchestratorDescription
     case locInternalModelsHint, locInternalModelBadge, locInternalModelBadgeHelp, locMarkAsInternalModel
     case locUnmarkAsInternalModel, locInternalModelUnavailable, locMoveUp, locMoveDown
     case locFree, locModels, locModels1, locModelsForThisProvider

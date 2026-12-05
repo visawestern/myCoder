@@ -20,22 +20,47 @@ struct IndexingSettingsView: View {
         )
     }
 
-    /// Point context is a per-user switch, not a workspace setting: it changes
-    /// what every send attaches, regardless of which project is open.
-    private var pointContextBinding: Binding<Bool> {
+    /// - Input: `mode` — кандидат режима контекста.
+    /// - Output: привязка тумблера режима.
+    /// - What: включённая строка = активный режим; выключение точечного или
+    ///   оркестратора возвращает обычный режим. Запись без внутренней модели
+    ///   отклоняется `selectContextMode`.
+    /// - Dependencies: `ContextModeLogic`, `AppState`.
+    private func binding(for mode: ContextMode) -> Binding<Bool> {
         Binding(
-            get: { appState.isPointContextEnabled },
-            set: { newValue in appState.isPointContextEnabled = newValue }
+            get: { appState.contextMode == mode },
+            set: { isOn in
+                if isOn {
+                    _ = appState.selectContextMode(mode)
+                } else if appState.contextMode == mode {
+                    appState.contextMode = .normal
+                }
+            }
         )
     }
 
-    /// The local planner only makes sense with point context: without a
-    /// compiled pack there is nothing to plan.
-    private var localPlannerBinding: Binding<Bool> {
-        Binding(
-            get: { appState.isLocalQueryPlannerEnabled },
-            set: { newValue in appState.isLocalQueryPlannerEnabled = newValue }
-        )
+    /// - Input: `mode` — режим контекста.
+    /// - Output: подпись строки настроек на языке интерфейса.
+    /// - What: три режима из директивы владельца 2026-12-05.
+    /// - Dependencies: таблица локализации.
+    private func title(for mode: ContextMode) -> String {
+        switch mode {
+        case .normal: return L.t(AppLocalizationKey.locContextModeNormal)
+        case .pointContext: return L.t(AppLocalizationKey.locPointContext)
+        case .orchestrator: return L.t(AppLocalizationKey.locContextModeOrchestrator)
+        }
+    }
+
+    /// - Input: `mode` — режим контекста.
+    /// - Output: описание строки настроек.
+    /// - What: объясняет, кто собирает контекст и кто ведёт ход.
+    /// - Dependencies: таблица локализации.
+    private func description(for mode: ContextMode) -> String {
+        switch mode {
+        case .normal: return L.t(AppLocalizationKey.locContextModeNormalDescription)
+        case .pointContext: return L.t(AppLocalizationKey.locPointContextDescription)
+        case .orchestrator: return L.t(AppLocalizationKey.locContextModeOrchestratorDescription)
+        }
     }
     
     var body: some View {
@@ -60,15 +85,29 @@ struct IndexingSettingsView: View {
                 SettingsToggleRow(title: L.t(AppLocalizationKey.locIndexRepositoriesForInstantGrep), description: L.t(AppLocalizationKey.locAutomaticallyIndexRepositoriesSpeedGrepSearches), isOn: indexRepositoriesBinding)
                     .disabled(!IndexingSettingsLogic.automaticIndexingIsAvailable)
 
-                SettingsToggleRow(title: L.t(AppLocalizationKey.locPointContext), description: L.t(AppLocalizationKey.locPointContextDescription), isOn: pointContextBinding)
+                // Три режима контекста (директива 2026-12-05): обычный,
+                // точечный, оркестратор. Точечный сам включает внутреннюю
+                // модель, поэтому отдельного переключателя планировщика
+                // больше нет; без модели точечный и оркестратор недоступны.
+                ForEach(ContextMode.allCases, id: \.self) { mode in
+                    Toggle(isOn: binding(for: mode)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title(for: mode))
+                                .interfaceFont(size: 13, weight: .medium)
+                                .foregroundColor(Color.mimo.textPrimary)
+                            Text(description(for: mode))
+                                .interfaceFont(size: 11)
+                                .foregroundColor(Color.mimo.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .toggleStyle(.switch)
+                    .disabled(ContextModeLogic.requiresInternalModel(mode)
+                        && internalModelStore.models.isEmpty
+                        && appState.contextMode != mode)
+                }
 
-                SettingsToggleRow(title: L.t(AppLocalizationKey.locLocalQueryPlanner), description: L.t(AppLocalizationKey.locLocalQueryPlannerDescription), isOn: localPlannerBinding)
-                    .disabled(!appState.isPointContextEnabled)
-
-                // B3: a planner without an assigned internal model silently
-                // degrades to the deterministic plan — the banner says it out
-                // loud and jumps to the provider list in one click.
-                if appState.isLocalQueryPlannerEnabled && internalModelStore.models.isEmpty {
+                if ContextModeLogic.requiresInternalModel(appState.contextMode) && internalModelStore.models.isEmpty {
                     internalModelBanner
                 }
             }

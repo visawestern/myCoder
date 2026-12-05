@@ -15,7 +15,7 @@ struct MyCoderAPIServerRouteTests {
 
     @Test("read-only GET-роуты отвечают 200 JSON")
     func readOnlyGets() async {
-        for path in ["/api/providers", "/api/chats", "/api/messages", "/api/markdown-perf"] {
+        for path in ["/api/providers", "/api/chats", "/api/messages", "/api/markdown-perf", "/api/prompt-archive"] {
             let response = await server.routeRequest(method: "GET", path: path, body: "")
             #expect(status(response).contains("200"), "\(path) → \(status(response))")
         }
@@ -55,6 +55,7 @@ struct MyCoderAPIServerRouteTests {
             ("POST", "/api/send-and-wait"),
             ("POST", "/api/update-provider-url"),
             ("POST", "/api/set-web-model"),
+            ("GET", "/api/prompt-archive"),
             ("GET", "/api/scroll"),
             ("POST", "/api/scroll"),
             ("GET", "/api/screenshot"),

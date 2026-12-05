@@ -120,6 +120,21 @@ extension ChatPanelView {
             sessionDirectory: session?.directory,
             selectedWorkspacePath: appState.selectedWorkspace?.path
         )
+        // Цель без внутренней модели не ставится (директива 2026-12-05):
+        // оценивать выполнение пунктов адвокатом дьявола после каждого
+        // раунда некому. В оркестраторе исключение одно — цель ставит сама
+        // внутренняя модель из задачи, поэтому там проверка не нужна.
+        let orchestrated = appState.contextMode == .orchestrator
+        if !orchestrated,
+           !GoalActivationLogic.canSetGoal(
+               hasInternalModel: !InternalModelStore.shared.models.isEmpty) {
+            messageStore.append(Message(
+                role: .assistant,
+                content: L.t(AppLocalizationKey.locGoalNeedsInternalModel),
+                isFinished: true))
+            return
+        }
+
         let reply: String
         var launchedGoalID: UUID?
         do {

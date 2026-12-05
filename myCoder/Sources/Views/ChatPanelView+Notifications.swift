@@ -170,10 +170,42 @@ extension ChatPanelView {
 
     func handleAPISendRequest(_ notification: Notification) {
         guard let message = notification.userInfo?["message"] as? String, !message.isEmpty else { return }
-        if let chatId = notification.userInfo?["chatId"] as? String, !chatId.isEmpty {
+        let chatId = notification.userInfo?["chatId"] as? String
+        // Запуск цели: только на пустой очереди и никогда поверх текущего
+        // хода. Пока чат занят, запоминаем ровно один запуск — задвоения нет.
+        if notification.userInfo?["goalLaunch"] as? Bool == true,
+           !GoalActivationLogic.canActivate(
+               isLoading: appState.isLoading,
+               queuedCount: messageQueue.pendingMessages.count) {
+            pendingGoalLaunch = (message: message, chatID: chatId)
+            return
+        }
+        if let chatId, !chatId.isEmpty {
             messageStore.currentSessionID = chatId
         }
         messageText = message
+        sendMessage()
+    }
+
+    /// Отправляет отложенный запуск цели, когда очередь чата опустела.
+    ///
+    /// - Input: нет — читает `pendingGoalLaunch`, `appState.isLoading` и
+    ///   очередь сообщений.
+    /// - Output: нет — при готовности отправляет стартовый промпт цели тем же
+    ///   send-путём и очищает отложенный запуск.
+    /// - What: цель не прерывает работу и не задваивается (директива
+    ///   2026-12-05): ждёт пустой очереди, затем активируется один раз.
+    /// - Dependencies: `GoalActivationLogic.canActivate`, `sendMessage`.
+    func flushPendingGoalLaunch() {
+        guard let pending = pendingGoalLaunch else { return }
+        guard GoalActivationLogic.canActivate(
+            isLoading: appState.isLoading,
+            queuedCount: messageQueue.pendingMessages.count) else { return }
+        pendingGoalLaunch = nil
+        if let chatID = pending.chatID, !chatID.isEmpty {
+            messageStore.currentSessionID = chatID
+        }
+        messageText = pending.message
         sendMessage()
     }
 

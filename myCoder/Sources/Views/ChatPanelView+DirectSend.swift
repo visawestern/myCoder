@@ -99,7 +99,8 @@ extension ChatPanelView {
             agentMode: agentMode,
             message: text,
             localPlan: localPlan,
-            priorTurns: priorTurnsForContext
+            priorTurns: priorTurnsForContext,
+            isGoalTurn: appState.selectedSession?.sessionGoal != nil
         )
         let sysPrompt = instruction.text
         await MainActor.run {

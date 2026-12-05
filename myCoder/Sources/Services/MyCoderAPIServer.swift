@@ -390,6 +390,8 @@ final class MyCoderAPIServer {
         case ("POST", "/api/markdown-perf/reset"):
             MarkdownAttributedStringBuilder.resetStats()
             return jsonResponse(["ok": true])
+        case ("GET", "/api/prompt-archive"):
+            return await handlePromptArchive(query: query)
         case ("POST", "/api/context-preview"):
             return await handleContextPreview(body: body)
         default:

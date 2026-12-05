@@ -137,10 +137,14 @@ extension ChatPanelView {
                 sessionID: sessionID,
                 client: appState.mimoClient,
                 useServer: appState.serverConnected)
-            // Local/auto-free sessions have no server history — page the local
-            // DB when the server yielded nothing, otherwise older messages are
-            // unreachable after the initial tail load.
-            if !messageStore.hasMoreMessages {
+            // Сервер мог не дать страницу: локальный чат, обрыв, пустой ответ
+            // или `loadHistory` вышел сразу при отключённом сервере. Раньше
+            // локальная подкачка запускалась только при `hasMoreMessages ==
+            // false`, поэтому кнопка «Загрузка старых сообщений» залипала
+            // навсегда (owner bug 2026-12-05). Проверяем факт прироста строк,
+            // а не флаг.
+            let serverAdded = messageStore.messages.count > countBefore
+            if !serverAdded {
                 await MainActor.run { _ = messageStore.loadOlderFromDatabase(sessionId: sessionID) }
             }
             await MainActor.run {
@@ -266,11 +270,15 @@ extension ChatPanelView {
         while !messageStore.messages.contains(where: { $0.id == messageID }) {
             guard messageStore.hasMoreMessages, attempts < 200 else { return false }
             attempts += 1
+            let countBefore = messageStore.messages.count
             _ = await messageStore.loadHistory(
                 sessionID: sessionID,
-                client: appState.mimoClient
+                client: appState.mimoClient,
+                useServer: appState.serverConnected
             )
-            if !messageStore.hasMoreMessages {
+            // Страница не пришла (локальный чат/обрыв/пустой ответ) — идём в
+            // локальную БД по индексу первой строки, а не ждём флаг.
+            if messageStore.messages.count == countBefore {
                 let loaded = messageStore.loadOlderFromDatabase(sessionId: sessionID)
                 if !loaded { return false }
             }

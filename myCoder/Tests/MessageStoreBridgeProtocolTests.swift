@@ -34,6 +34,28 @@ struct MessageStoreBridgeProtocolTests {
         Message(id: id, role: .user, content: id, isStreaming: streaming, isFinished: true)
     }
 
+    @Test("append в пустой фид: индекс первой строки 0 → старых сообщений нет")
+    func appendSeedsWindowStartForNewChat() {
+        let bridge = FakeBridge()
+        bridge.totalCount = 0
+        let store = MessageStore(bridge: bridge)
+        store.currentSessionID = "new"
+        store.append(msg("u1"), to: "new")
+        #expect(store.windowStart == 0)
+        #expect(!store.hasMoreMessages, "в новом чате нечего грузить выше первого сообщения")
+    }
+
+    @Test("append поверх сохранённой истории: индекс > 0 → старые есть")
+    func appendAfterStoredHistoryKeepsPaging() {
+        let bridge = FakeBridge()
+        bridge.totalCount = 5
+        let store = MessageStore(bridge: bridge)
+        store.currentSessionID = "old"
+        store.append(msg("u6"), to: "old")
+        #expect(store.windowStart == 5)
+        #expect(store.hasMoreMessages)
+    }
+
     @Test("loadFromDatabase: пустой фид и refresh со стриминговой строкой")
     func loadFromDatabase() {
         let bridge = FakeBridge()

@@ -7,8 +7,6 @@ struct ZeroInsetTextField: NSViewRepresentable {
     let placeholder: String
     var multiline: Bool = false
     var fontSize: CGFloat = 14
-    var minHeight: CGFloat = 24
-    var maxHeight: CGFloat = 72
     var focusRequest: Int = 0
     var onSubmit: (() -> Void)?
 
@@ -37,7 +35,6 @@ struct ZeroInsetTextField: NSViewRepresentable {
         if multiline, let scrollView = nsView as? NSScrollView,
            let textView = scrollView.documentView as? ZeroInsetTextView {
             syncTextView(textView, context: context)
-            resizeMultilineScrollView(scrollView, textView: textView, proposedWidth: scrollView.bounds.width)
             applyFocusIfRequested(to: textView, context: context)
             return
         }
@@ -45,45 +42,6 @@ struct ZeroInsetTextField: NSViewRepresentable {
         if let field = nsView as? NSTextField {
             syncSingleLineField(field, context: context)
             applyFocusIfRequested(to: field, context: context)
-        }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
-        let width = proposal.width ?? 320
-        if multiline, let scrollView = nsView as? NSScrollView,
-           let textView = scrollView.documentView as? NSTextView {
-            let height = measuredMultilineHeight(textView: textView, width: width)
-            return CGSize(width: width, height: height)
-        }
-        return CGSize(width: width, height: minHeight)
-    }
-
-    static func clampedHeight(usedHeight: CGFloat, pointSize: CGFloat, minHeight: CGFloat, maxHeight: CGFloat) -> CGFloat {
-        let layoutHeight = max(usedHeight + 4, pointSize * 1.25)
-        return min(max(layoutHeight, minHeight), maxHeight)
-    }
-
-    private func measuredMultilineHeight(textView: NSTextView, width: CGFloat) -> CGFloat {
-        guard width > 0,
-              let textContainer = textView.textContainer,
-              let layoutManager = textView.layoutManager else {
-            return minHeight
-        }
-
-        textContainer.containerSize = NSSize(width: max(width, 1), height: .greatestFiniteMagnitude)
-        layoutManager.ensureLayout(for: textContainer)
-        let used = ceil(layoutManager.usedRect(for: textContainer).height)
-        let pointSize = textView.font?.pointSize ?? fontSize
-        return Self.clampedHeight(usedHeight: used, pointSize: pointSize, minHeight: minHeight, maxHeight: maxHeight)
-    }
-
-    private func resizeMultilineScrollView(_ scrollView: NSScrollView, textView: NSTextView, proposedWidth: CGFloat) {
-        let width = proposedWidth > 0 ? proposedWidth : scrollView.bounds.width
-        guard width > 0 else { return }
-        let height = measuredMultilineHeight(textView: textView, width: width)
-        if abs(scrollView.frame.height - height) > 0.5 {
-            scrollView.frame.size.height = height
-            textView.frame.size.height = max(height, textView.frame.height)
         }
     }
 
@@ -109,6 +67,9 @@ struct ZeroInsetTextField: NSViewRepresentable {
     private func makeScrollView(context: Context) -> NSScrollView {
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false
+        // Overlay-скроллер не отнимает ширину у текста: иначе появление
+        // полосы меняет перенос строк и высоту — поле дёргается.
+        scrollView.scrollerStyle = .overlay
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
@@ -129,6 +90,8 @@ struct ZeroInsetTextField: NSViewRepresentable {
         textView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.autoresizingMask = [.width]
         textView.delegate = context.coordinator
         textView.string = text
@@ -186,9 +149,6 @@ struct ZeroInsetTextField: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
             text.wrappedValue = textView.string
-            if let scrollView = textView.enclosingScrollView {
-                scrollView.invalidateIntrinsicContentSize()
-            }
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
@@ -266,6 +226,28 @@ final class ZeroInsetTextView: NSTextView {
 
     override var string: String {
         didSet { needsDisplay = true }
+    }
+
+    /// AppKit прокручивает поле к каретке на каждом изменении текста. Когда
+    /// текст целиком помещается, этот сдвиг не нужен — живой дефект
+    /// 2026-12-05: поле «само прокручивалось» на 2 pt даже на двух строках.
+    /// Ограничиваем прокрутку реальным диапазоном документа; при тексте выше
+    /// поля прокрутка к каретке остаётся, иначе она ушла бы из вида.
+    override func scrollRangeToVisible(_ range: NSRange) {
+        super.scrollRangeToVisible(range)
+        guard let scrollView = enclosingScrollView else { return }
+        let clip = scrollView.contentView
+        let usedHeight = textContainer.flatMap {
+            layoutManager?.usedRect(for: $0).height
+        } ?? 0
+        let target = PromptFieldScrollLogic.clampedOffset(
+            proposed: clip.bounds.origin.y,
+            documentHeight: max(frame.height, usedHeight),
+            clipHeight: clip.bounds.height
+        )
+        guard abs(clip.bounds.origin.y - target) > 0.01 else { return }
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: target))
+        scrollView.reflectScrolledClipView(clip)
     }
 
     override func keyDown(with event: NSEvent) {

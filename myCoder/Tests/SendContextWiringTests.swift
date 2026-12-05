@@ -28,17 +28,20 @@ struct SendContextWiringTests {
         #expect(source.contains("canSend: canSendNow"))
     }
 
-    @Test("В настройках есть переключатель точечного контекста")
+    @Test("В настройках есть переключатели трёх режимов контекста")
     func settingsExposeToggle() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/IndexingSettingsView.swift")
         #expect(source.contains("locPointContext"))
-        #expect(source.contains("pointContextBinding"))
+        #expect(source.contains("binding(for: mode)"))
+        #expect(source.contains("ContextMode.allCases"))
     }
 
-    @Test("Флаг включён по умолчанию и сохраняется между запусками")
+    @Test("Режим контекста сохраняется между запусками")
     func flagDefaultsOnAndPersists() throws {
         let source = try RepoRoot.appStateSourceText
-        #expect(source.contains("var isPointContextEnabled: Bool = true"))
+        #expect(source.contains("var contextMode: ContextMode = .normal"))
+        #expect(source.contains("ContextMode.storageKey"))
+        #expect(source.contains("var isPointContextEnabled: Bool"))
         #expect(source.contains("com.mycoder.pointContextEnabled"))
     }
 

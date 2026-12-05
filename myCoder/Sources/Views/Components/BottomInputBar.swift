@@ -18,6 +18,10 @@ struct BottomInputBar: View {
     /// session or an older-page fetch). Shown as a status line like the
     /// context-compiling line, so loading is never invisible.
     var isLoadingMessages: Bool = false
+    /// Потолок роста поля ввода. Приходит из высоты панели чата, чтобы поле
+    /// росло вместе с текстом и не включало внутреннюю прокрутку на пятой
+    /// строке (см. `ComposerHeightLogic`).
+    var maxTextHeight: CGFloat? = nil
     var onForceSendQueued: (QueuedMessage) -> Void = { _ in }
     var onEditQueued: (QueuedMessage) -> Void = { _ in }
     @EnvironmentObject var appState: AppState
@@ -115,7 +119,8 @@ struct BottomInputBar: View {
                     onSend()
                 },
                 compactSingleLine: messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                focusRequest: appState.inputFocusRequest
+                focusRequest: appState.inputFocusRequest,
+                maxHeightOverride: maxTextHeight
             )
             .padding(.vertical, 4)
             // Context ring lives in the top-right corner of the input card and
@@ -128,6 +133,13 @@ struct BottomInputBar: View {
                     ContextUsageIndicator(usage: contextUsage)
                         .padding(.trailing, 10)
                 }
+            }
+            .overlay(alignment: .topTrailing) {
+                // Двойной токен режима контекста (директива 2026-12-05: режим
+                // переключается прямо в чате). Слева от кольца контекста;
+                // кольцо скрыто в точечном режиме, поэтому конфликта нет.
+                ContextModePicker()
+                    .padding(.trailing, contextUsage == nil ? 10 : 52)
             }
             .overlay(alignment: .bottomLeading) {
                 if appState.inputDropdownEnabled {

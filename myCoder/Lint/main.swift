@@ -1,0 +1,89 @@
+import Foundation
+
+/// mycoder-lint — Enforced Coding Standards для myCoder.
+///
+/// Запуск: `swift run mycoder-lint` из корня репозитория.
+///   --all              отчёт по всем нарушениям, baseline игнорируется;
+///   --update-baseline  зафиксировать текущее состояние (явное действие).
+/// Выход: 0 — новых нарушений нет; 1 — есть что исправить.
+
+/// - Input: `root` — корень репозитория.
+/// - Output: отсортированные URL production Swift-исходников.
+/// - What: рекурсивно берёт `myCoder/Sources/**/*.swift`; тесты проверяет
+///   компилятор, линтер их не сканирует.
+/// - Dependencies: FileManager.
+func swiftSourceFiles(root: URL) -> [URL] {
+    let sources = root.appendingPathComponent("myCoder/Sources")
+    guard let enumerator = FileManager.default.enumerator(
+        at: sources, includingPropertiesForKeys: [.isRegularFileKey]) else { return [] }
+    var files: [URL] = []
+    for case let url as URL in enumerator {
+        if url.pathExtension == "swift" { files.append(url) }
+    }
+    return files.sorted { $0.path < $1.path }
+}
+
+/// - Input: `root` — корень репозитория.
+/// - Output: все нарушения всех правил.
+/// - What: размер файла, контракты функций, кириллица в UI (только Views/App),
+///   concurrency, архитектурные импорты, гигиена корня.
+/// - Dependencies: `LintRules`, `swiftSourceFiles`.
+func collectViolations(root: URL) -> [LintViolation] {
+    var violations: [LintViolation] = []
+    for url in swiftSourceFiles(root: root) {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+        let lines = text.components(separatedBy: .newlines)
+        let path = LintRules.relativePath(url.path, root: root.path)
+        violations += LintRules.fileLength(path: path, lines: lines)
+        violations += LintRules.functionContracts(path: path, lines: lines)
+        violations += LintRules.uncheckedSendable(path: path, lines: lines)
+        violations += LintRules.imports(path: path, lines: lines)
+        if path.hasPrefix("myCoder/Sources/Views/") || path.hasPrefix("myCoder/Sources/App/") {
+            violations += LintRules.uiCyrillic(path: path, lines: lines)
+        }
+    }
+    violations += LintRules.rootHygiene(root: root)
+    return violations
+}
+
+let arguments = CommandLine.arguments
+let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+let baselineURL = root.appendingPathComponent("scripts/lint-baseline.json")
+let violations = collectViolations(root: root)
+
+if arguments.contains("--update-baseline") {
+    do {
+        try LintBaseline.write(violations: violations, url: baselineURL)
+        print("Baseline updated: \(violations.count) known violations recorded.")
+        exit(0)
+    } catch {
+        print("❌ Cannot write baseline: \(error.localizedDescription)")
+        exit(1)
+    }
+}
+
+if arguments.contains("--all") {
+    for v in violations {
+        print("\(v.path):\(v.line): \(v.rule): \(v.message)")
+    }
+    print("Total: \(violations.count) violations (baseline ignored).")
+    exit(0)
+}
+
+let baseline = LintBaseline.load(url: baselineURL)
+let fresh = LintBaseline.newViolations(violations, baseline: baseline)
+for v in fresh {
+    print("\(v.path):\(v.line): \(v.rule): \(v.message)")
+}
+if fresh.isEmpty {
+    print("✅ Lint passed: 0 new violations "
+        + "(\(violations.count) legacy violations baselined; rules: file size, "
+        + "function contracts, localization, concurrency, architecture, root hygiene).")
+    exit(0)
+} else {
+    print("\n❌ \(fresh.count) NEW coding-standard violations "
+        + "(\(violations.count - fresh.count) legacy baselined).")
+    print("Fix them or explicitly renegotiate the standard; "
+        + "do NOT raise the baseline silently. See docs/CODING_STANDARDS.md.")
+    exit(1)
+}

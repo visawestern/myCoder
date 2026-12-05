@@ -27,10 +27,15 @@ struct LocalQueryPlan: Equatable, Sendable {
     /// правила и собирает ход. Пустой набор значит, что модель состав не
     /// назвала, и хост выводит его сам по каталогу задачи.
     let modules: [TaskHarnessModule]
+    /// Необязательные id фрагментов архива (белый список хоста), которые
+    /// внутренняя модель считает полезными для этого хода. Максимум два
+    /// уходят в ход; незнакомые id отбрасываются хостом молча.
+    let fragments: [String]
 
     init(intent: LocalQueryIntent, terms: [String], symbols: [String], files: [String],
          memoryTags: [String], questions: [String] = [], skills: [String] = [],
-         instructions: [String] = [], modules: [TaskHarnessModule] = []) {
+         instructions: [String] = [], modules: [TaskHarnessModule] = [],
+         fragments: [String] = []) {
         self.intent = intent
         self.terms = terms
         self.symbols = symbols
@@ -40,12 +45,13 @@ struct LocalQueryPlan: Equatable, Sendable {
         self.skills = skills
         self.instructions = instructions
         self.modules = modules
+        self.fragments = fragments
     }
 
     var isEmpty: Bool {
         terms.isEmpty && symbols.isEmpty && files.isEmpty && memoryTags.isEmpty
             && questions.isEmpty && skills.isEmpty && instructions.isEmpty
-            && modules.isEmpty
+            && modules.isEmpty && fragments.isEmpty
     }
 }
 

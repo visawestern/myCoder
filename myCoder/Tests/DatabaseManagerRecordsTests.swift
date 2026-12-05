@@ -130,8 +130,9 @@ struct DatabaseManagerRecordsTests {
     @Test("DatabaseError: все коды ошибок различимы")
     func databaseErrorsDistinct() {
         let all: [DatabaseError] = [.notInitialized, .recordNotFound,
-                                    .invalidData, .duplicateEntry]
-        // Матчинг покрывает каждый case (enum без associated values).
+                                    .invalidData, .duplicateEntry,
+                                    .migrationBackupFailed(path: "/tmp/x", reason: "disk full")]
+        // Матчинг покрывает каждый case (associated values — через паттерн).
         var matched = 0
         for error in all {
             switch error {
@@ -139,9 +140,10 @@ struct DatabaseManagerRecordsTests {
             case .recordNotFound: matched += 1
             case .invalidData: matched += 1
             case .duplicateEntry: matched += 1
+            case .migrationBackupFailed: matched += 1
             }
         }
-        #expect(matched == 4)
-        #expect(all.count == 4)
+        #expect(matched == 5)
+        #expect(all.count == 5)
     }
 }
