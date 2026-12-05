@@ -8,6 +8,11 @@ final class MessageAttachmentStore: ObservableObject {
     @Published var lastImportError: String?
     @Published private(set) var lastPasteDebugLine: String?
 
+    /// Немедленное уведомление об изменении вложений: владелец стора ставит
+    /// сюда сохранение черновика чата, чтобы картинка/файл не терялись при
+    /// аварии до отправки. Ставится композером; nil — поведение как раньше.
+    var onChange: (() -> Void)?
+
     static let emptyClipboardMessage = "No image or file in clipboard."
 
     func logPasteDebug(_ line: String) {
@@ -36,6 +41,7 @@ final class MessageAttachmentStore: ObservableObject {
         MessageAttachmentState.apply(result, images: &images, files: &files)
         attachedImages = images
         attachedFiles = files
+        onChange?()
     }
 
     func clear() {
@@ -43,6 +49,7 @@ final class MessageAttachmentStore: ObservableObject {
         attachedFiles = []
         lastImportError = nil
         lastPasteDebugLine = nil
+        onChange?()
     }
 
     func clearImportError() {
@@ -51,10 +58,12 @@ final class MessageAttachmentStore: ObservableObject {
 
     func replaceImages(_ images: [ClipboardImage]) {
         attachedImages = images
+        onChange?()
     }
 
     func replaceFiles(_ files: [FileInfo]) {
         attachedFiles = files
+        onChange?()
     }
 
     func appendFile(_ file: FileInfo) {
@@ -62,5 +71,6 @@ final class MessageAttachmentStore: ObservableObject {
             guard !attachedFiles.contains(where: { $0.path == path }) else { return }
         }
         attachedFiles.append(file)
+        onChange?()
     }
 }

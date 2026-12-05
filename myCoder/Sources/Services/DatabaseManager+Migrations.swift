@@ -136,6 +136,14 @@ extension DatabaseManager {
             try addColumnIfMissing(table: "projects", column: "archived_at", definition: "INTEGER")
             try addColumnIfMissing(table: "projects", column: "default_provider_id", definition: "TEXT")
             try addColumnIfMissing(table: "projects", column: "default_model_id", definition: "TEXT")
+        case 8:
+            // Черновик чата целиком (директива владельца 2026-12-05): текст
+            // уже хранится в draft_text, сюда добавляются вложения
+            // (картинки base64 + файлы) JSON-блобом, чтобы написанное в
+            // поле ввода переживало даже жёсткое завершение приложения.
+            // Локальная копия БД перед миграцией — как в v7.
+            try backupDatabaseBeforeMigrationIfPossible(label: "v8")
+            try addColumnIfMissing(table: "sessions", column: "draft_attachments", definition: "TEXT")
         default:
             break
         }

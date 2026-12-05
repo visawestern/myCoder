@@ -130,6 +130,44 @@ extension DatabaseManager {
         guard let row = try db.pluck(sessions.filter(sessionId == id)) else { return nil }
         return row[sessionDraftText]
     }
+
+    /// - Input: `id` — сессия; `text` — текст черновика (nil очищает);
+    ///   `attachmentsJSON` — JSON вложений от `ChatDraftPayload` (nil очищает).
+    /// - Output: нет — обе колонки обновляются одним UPDATE (атомарно).
+    /// - What: как `setSessionDraftText`, но текст и вложения пишутся вместе,
+    ///   поэтому авария между двумя записями не оставит рассогласованный
+    ///   черновик. Строка сессии создаётся при отсутствии (insert-or-replace).
+    /// - Dependencies: колонки `draft_text` (v3) и `draft_attachments` (v8).
+    func setSessionDraft(sessionId id: String, text: String?, attachmentsJSON: String?) throws {
+        guard let db = db else { throw DatabaseError.notInitialized }
+        let existing = try db.pluck(sessions.filter(sessionId == id))
+        if existing == nil {
+            try db.run(sessions.insert(or: .replace,
+                                       sessionId <- id,
+                                       sessionProjectId <- "",
+                                       sessionTitle <- "New Chat",
+                                       sessionCreatedAt <- Int64(Date().timeIntervalSince1970),
+                                       sessionUpdatedAt <- Int64(Date().timeIntervalSince1970),
+                                       sessionDirectory <- "",
+                                       sessionDraftText <- text,
+                                       sessionDraftAttachments <- attachmentsJSON))
+        } else {
+            try db.run(sessions.filter(sessionId == id).update(
+                sessionDraftText <- text,
+                sessionDraftAttachments <- attachmentsJSON))
+        }
+    }
+
+    /// - Input: `id` — сессия.
+    /// - Output: `(text, attachmentsJSON)` сохранённого черновика; оба nil,
+    ///   если строки или черновика нет.
+    /// - What: читает две колонки одной выборкой.
+    /// - Dependencies: колонки `draft_text` (v3) и `draft_attachments` (v8).
+    func getSessionDraft(sessionId id: String) throws -> (text: String?, attachmentsJSON: String?) {
+        guard let db = db else { throw DatabaseError.notInitialized }
+        guard let row = try db.pluck(sessions.filter(sessionId == id)) else { return (nil, nil) }
+        return (row[sessionDraftText], row[sessionDraftAttachments])
+    }
     
     func getSessionsByProject(projectId: String, includeArchived: Bool = false) throws -> [SessionRecord] {
         guard let db = db else { throw DatabaseError.notInitialized }

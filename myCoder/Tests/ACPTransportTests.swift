@@ -15,6 +15,11 @@ struct ACPTransportTests {
 
     private final class FakeACPServer {
         private var listener: NWListener?
+        // Dedicated queue, NOT .global(): in the full parallel run the global
+        // pool starves (tests block threads on semaphores), so the listener's
+        // .ready callback on .global() missed the old 5s start wait and the
+        // test died with CancellationError before any request was made.
+        private let queue = DispatchQueue(label: "ACPTransportTests.FakeACPServer", qos: .userInitiated)
         private let semaphore = DispatchSemaphore(value: 0)
         private var actualPort: Int = 0
         private let lock = NSLock()
@@ -43,15 +48,15 @@ struct ACPTransportTests {
                 }
                 if case .failed = state { self?.semaphore.signal() }
             }
-            listener.start(queue: .global())
+            listener.start(queue: queue)
             self.listener = listener
-            guard semaphore.wait(timeout: .now() + 5) == .success, actualPort > 0 else {
+            guard semaphore.wait(timeout: .now() + 30) == .success, actualPort > 0 else {
                 throw CancellationError()
             }
         }
 
         private func handle(_ connection: NWConnection) {
-            connection.start(queue: .global())
+            connection.start(queue: queue)
             connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, _, _ in
                 guard let self, let data, !data.isEmpty else {
                     connection.cancel(); return

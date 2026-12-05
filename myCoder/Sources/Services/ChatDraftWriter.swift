@@ -1,0 +1,101 @@
+import Foundation
+
+/// Немедленная персистентность черновика композера (директива владельца
+/// 2026-12-05: каждое нажатие — сразу в БД чата).
+///
+/// Прежний путь писал только текст и с дебаунсом 0.5 c — авария в этом окне
+/// теряла последние символы, а вложения не сохранялись вовсе. Теперь вызов
+/// `save` на каждое изменение ставит запись в последовательную очередь:
+/// никаких дебаунсов и отменённых тасков, каждая версия пишется целиком.
+/// Одинаковые подряд снапшоты (восстановление, повторные onChange) очередь
+/// не плодят — дедуп по последнему сохранённому значению на сессию.
+final class ChatDraftWriter {
+
+    static let shared = ChatDraftWriter()
+
+    /// Снапшот одной сессии: нормализованный текст + JSON вложений.
+    struct Snapshot: Equatable {
+        let text: String?
+        let attachmentsJSON: String?
+    }
+
+    private let queue = DispatchQueue(label: "com.mycoder.chat-draft-writer", qos: .utility)
+    private let lock = NSLock()
+    private var lastSaved: [String: Snapshot] = [:]
+
+    private init() {}
+
+    /// - Input: `sessionID`, сырой текст композера, текущие картинки и файлы.
+    /// - Output: нет — при изменившемся снапшоте запись уходит в очередь.
+    /// - What: пустой текст нормализуется в nil; вложения кодируются
+    ///   `ChatDraftPayload` (пустой набор — nil). Повтор того же снапшота
+    ///   пропускается, поэтому восстановление черновика не переписывает БД.
+    /// - Dependencies: `ChatDraftPayload.encode`, `DatabaseManager.setSessionDraft`.
+    func save(sessionID: String, text: String, images: [ClipboardImage], files: [FileInfo]) {
+        let snapshot = Self.makeSnapshot(text: text, images: images, files: files)
+        enqueueIfChanged(sessionID: sessionID, snapshot: snapshot)
+    }
+
+    /// - Input: `sessionID` — сессия, чей черновик очищается.
+    /// - Output: нет — в очередь уходит очистка обеих колонок.
+    /// - What: кэш сбрасывается синхронно, чтобы следующее изменение текста
+    ///   в этой сессии снова записалось, а не съелось дедупом.
+    /// - Dependencies: `DatabaseManager.setSessionDraft`.
+    func clear(sessionID: String) {
+        lock.lock()
+        lastSaved[sessionID] = Snapshot(text: nil, attachmentsJSON: nil)
+        lock.unlock()
+        queue.async {
+            try? DatabaseManager.shared.setSessionDraft(
+                sessionId: sessionID, text: nil, attachmentsJSON: nil)
+        }
+    }
+
+    /// - Input: `sessionID` — сессия для чтения.
+    /// - Output: сохранённые `(text, attachmentsJSON)`; оба nil при отсутствии.
+    /// - What: синхронное чтение из БД (вызывается из фонового Task загрузки
+    ///   сессии, не с главного потока рендера).
+    /// - Dependencies: `DatabaseManager.getSessionDraft`.
+    func load(sessionID: String) -> (text: String?, attachmentsJSON: String?) {
+        (try? DatabaseManager.shared.getSessionDraft(sessionId: sessionID)) ?? (nil, nil)
+    }
+
+    /// - Input: `sessionID` и снапшот, только что восстановленный из БД.
+    /// - Output: нет — запоминает снапшот как уже сохранённый.
+    /// - What: предотвращает лишнюю перезапись при onChange, который прилетает
+    ///   сразу после восстановления текста в композере.
+    /// - Dependencies: нет (только кэш).
+    func prime(sessionID: String, snapshot: Snapshot) {
+        lock.lock()
+        lastSaved[sessionID] = snapshot
+        lock.unlock()
+    }
+
+    /// - Input: `text` — сырой текст; `images`/`files` — текущие вложения.
+    /// - Output: нормализованный `Snapshot` (пустой текст → nil).
+    /// - What: единственное место нормализации, общее для save и prime.
+    /// - Dependencies: `ChatDraftPayload.encode`.
+    static func makeSnapshot(text: String, images: [ClipboardImage], files: [FileInfo]) -> Snapshot {
+        Snapshot(text: text.isEmpty ? nil : text,
+                 attachmentsJSON: ChatDraftPayload.encode(images: images, files: files))
+    }
+
+    /// - Input: `sessionID` и новый снапшот.
+    /// - Output: нет — ставит запись в очередь, только если снапшот изменился.
+    /// - What: сверка с кэшем под локом; сама запись — на последовательной
+    ///   очереди, поэтому порядок версий одной сессии сохраняется.
+    /// - Dependencies: `DatabaseManager.setSessionDraft`.
+    private func enqueueIfChanged(sessionID: String, snapshot: Snapshot) {
+        lock.lock()
+        let changed = lastSaved[sessionID] != snapshot
+        if changed { lastSaved[sessionID] = snapshot }
+        lock.unlock()
+        guard changed else { return }
+        queue.async {
+            try? DatabaseManager.shared.setSessionDraft(
+                sessionId: sessionID,
+                text: snapshot.text,
+                attachmentsJSON: snapshot.attachmentsJSON)
+        }
+    }
+}

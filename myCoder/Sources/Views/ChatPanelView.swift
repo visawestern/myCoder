@@ -113,7 +113,10 @@ struct ChatPanelView: View {
     @State var highlightedMessageID: String?
     @State var highlightClearTask: Task<Void, Never>?
     @State var focusLoadingTask: Task<Void, Never>?
-    @State var draftSaveTask: Task<Void, Never>?
+    /// Восстановление черновика из БД в ходу: пока флаг поднят, изменения
+    /// текста/вложений не считаются пользовательским вводом и не пишутся
+    /// обратно (иначе черновик прошлого чата уехал бы в новый).
+    @State var isRestoringDraft = false
     @State var isCompacting = false
     /// Task of the automatic compaction that follows a model switch into a
     /// smaller context window. It is kept here so the user can stop it and
@@ -333,10 +336,13 @@ struct ChatPanelView: View {
                         .onChange(of: messageStore.loadedSessionID) { _ in
                             applyPendingMessageFocus(proxy: proxy)
                         }
-                        .onChange(of: messageText) { newText in
-                            scheduleDraftSave(newText)
+                        .onChange(of: messageText) { _ in
+                            saveDraftImmediately()
                         }
                         .onAppear {
+                            // Вложения пишутся в черновик тем же путём, что и
+                            // текст: каждое изменение стора — сразу в БД.
+                            attachmentStore.onChange = { saveDraftImmediately() }
                             installScrollWheelMonitor()
                             scrollToBottomOnAppear(proxy: proxy)
                             applyPendingMessageFocus(proxy: proxy)
@@ -353,6 +359,7 @@ struct ChatPanelView: View {
                             applyScrollSnapshot(ChatScrollBridge.shared.currentSnapshot(), proxy: proxy)
                         }
                         .onDisappear {
+                            attachmentStore.onChange = nil
                             removeScrollWheelMonitor()
                             ChatScrollBridge.shared.onScroll = nil
                             ChatScrollBridge.shared.clearAnchorJumper()

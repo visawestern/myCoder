@@ -163,18 +163,6 @@ extension ChatPanelView {
         loadDraft(for: newID)
     }
 
-    /// Debounced draft persistence: typing must not write on every keystroke.
-    func scheduleDraftSave(_ newText: String) {
-        draftSaveTask?.cancel()
-        draftSaveTask = Task {
-            try? await Task.sleep(nanoseconds: 500_000_000) // 0.5s debounce
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                saveDraft(newText)
-            }
-        }
-    }
-
     func scrollToBottomOnAppear(proxy: ScrollViewProxy) {
         guard ChatScrollLogic.shouldScrollOnSessionChange(
             oldSessionID: scrolledSessionID,

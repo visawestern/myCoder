@@ -15,8 +15,12 @@ enum ContextStateSnapshotLogic {
                       stageLine: String,
                       internalModels: [InternalModelRef],
                       indexedFileCount: Int,
-                      log: ContextAssemblyLogLogic.Log = .empty) -> [String: Any] {
+                      log: ContextAssemblyLogLogic.Log = .empty,
+                      contextMode: String = "normal",
+                      effectiveContextMode: String = "normal") -> [String: Any] {
         let snapshot: [String: Any] = [
+            "contextMode": contextMode,
+            "effectiveContextMode": effectiveContextMode,
             "isPointContextEnabled": isPointContextEnabled,
             "isLocalQueryPlannerEnabled": isLocalQueryPlannerEnabled,
             "isCompiling": isCompiling,

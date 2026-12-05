@@ -16,21 +16,26 @@ import Testing
 struct MyCoderAPIServerBrowserAPITests {
 
     /// WebProviderStore сидит в STANDARD defaults (`com.mycoder.webProviders`),
-    /// а {save} персистит на диск. Прежние прогоны оставляли сиды ("p1" и
+    /// а {save} персистит на диск. Прежние прогоны оставляли сиды ("bapi1" и
     /// братья) между запусками, и чужие suite'ы, читающие providerOptions
-    /// через AppState() со standard-доменом, падали ("web:p1" в списке —
+    /// через AppState() со standard-доменом, падали ("web:bapi1" в списке —
     /// проверено 2026-11-19: AppStateCustomProvidersTests.renameCustomModel).
     /// Стартуем с чистого хранилища каждый прогон.
     init() {
         WebProviderStore.save([])
         UserDefaults.standard.removeObject(forKey: WebProviderStore.storageKey)
+        // Соседние suite'ы в параллели переводят общий EngineStatusCenter —
+        // без инъекции engineBridge() этой suite'ы мигал not-ready и тесты
+        // evaluate/inspect падали на purом прогоне. Готовность движка здесь
+        // задаёт фейк, а не глобальное состояние процесса.
+        server.isEngineReadyForBridge = { true }
     }
 
     private let server = MyCoderAPIServer.shared
 
     // MARK: - helpers
 
-    private func kimiConfig(id: String = "p1",
+    private func kimiConfig(id: String = "bapi1",
                             displayName: String = "Kimi",
                             models: [WebProviderModel] = []) -> WebProviderConfig {
         WebProviderConfig(id: id, vendor: .kimi, displayName: displayName,
@@ -118,7 +123,7 @@ struct MyCoderAPIServerBrowserAPITests {
         // suite'ы — инъецируем честный «движок не готов» вместо гонки.
         server.isEngineReadyForBridge = { false }
         defer { server.isEngineReadyForBridge = nil }
-        #expect(server.engineBridge(forProviderID: "web:p1") == nil)
+        #expect(server.engineBridge(forProviderID: "web:bapi1") == nil)
         #expect(server.engineBridge(forProviderID: nil, fallbackVendor: "kimi") == nil)
     }
 
@@ -128,7 +133,7 @@ struct MyCoderAPIServerBrowserAPITests {
         await BrowserAPIHarness.start(engine)
         defer { BrowserAPIHarness.stop(engine) }
         __myCoderAppState = nil
-        let payload = json(await BrowserAPIHarness.withoutAppState { await server.handleRefreshModels(body: body(["providerId": "web:p1"])) })
+        let payload = json(await BrowserAPIHarness.withoutAppState { await server.handleRefreshModels(body: body(["providerId": "web:bapi1"])) })
         #expect(payload["error"] as? String == "app not ready")
     }
 
@@ -159,8 +164,8 @@ struct MyCoderAPIServerBrowserAPITests {
         await BrowserAPIHarness.start(engine)
         defer { BrowserAPIHarness.stop(engine) }
         BrowserAPIHarness.seedProviders([kimiConfig()])
-        #expect(server.engineBridge(forProviderID: "web:p1") != nil)
-        #expect(server.engineBridge(forProviderID: "p1") != nil)
+        #expect(server.engineBridge(forProviderID: "web:bapi1") != nil)
+        #expect(server.engineBridge(forProviderID: "bapi1") != nil)
         #expect(server.engineBridge(forProviderID: nil, fallbackVendor: "kimi") != nil)
         BrowserAPIHarness.seedProviders([])
         #expect(server.engineBridge(forProviderID: nil, fallbackVendor: "kimi") == nil)
@@ -172,7 +177,7 @@ struct MyCoderAPIServerBrowserAPITests {
         let engine = try FakeAPIServerEngine.makeEngine()
         await BrowserAPIHarness.start(engine)
         defer { BrowserAPIHarness.stop(engine) }
-        let payload = json(await BrowserAPIHarness.withAppState { await server.handleEvaluate(body: body(["webview": "web:p1"])) })
+        let payload = json(await BrowserAPIHarness.withAppState { await server.handleEvaluate(body: body(["webview": "web:bapi1"])) })
         #expect(payload["error"] as? String == "script is required")
     }
 
@@ -183,7 +188,7 @@ struct MyCoderAPIServerBrowserAPITests {
         defer { BrowserAPIHarness.stop(engine) }
         BrowserAPIHarness.seedProviders([kimiConfig()])
         // webview — ключ провайдера: без него мост не находится (bridge nil).
-        let webview = ["webview": "web:p1", "script": "x"]
+        let webview = ["webview": "web:bapi1", "script": "x"]
 
         engine.set(state: ["evaluate": ["a": 1]])
         var payload = json(await BrowserAPIHarness.withAppState { await server.handleEvaluate(body: body(webview)) })
@@ -224,7 +229,7 @@ struct MyCoderAPIServerBrowserAPITests {
 
         BrowserAPIHarness.seedProviders([kimiConfig()])
         let payload = json(await BrowserAPIHarness.withAppState {
-            await server.handleEvaluate(body: body(["webview": "web:p1", "script": "x"]))
+            await server.handleEvaluate(body: body(["webview": "web:bapi1", "script": "x"]))
         })
         #expect(payload["result"] as? String == "second")
 
@@ -256,7 +261,7 @@ struct MyCoderAPIServerBrowserAPITests {
         await BrowserAPIHarness.start(engine)
         defer { BrowserAPIHarness.stop(engine) }
         engine.set(state: ["url": "https://kimi.moonshot.cn/chat/42"])
-        let key = AntiBrowserTabManager.makeKey(providerID: "p1", projectID: "global",
+        let key = AntiBrowserTabManager.makeKey(providerID: "bapi1", projectID: "global",
                                                 chatID: "provider-default")
         _ = AntiBrowserTabManager.shared.bridge(tabKey: key)
         let payload = json(await BrowserAPIHarness.withAppState { await server.handleWebviews() })
@@ -272,7 +277,7 @@ struct MyCoderAPIServerBrowserAPITests {
                 == "app not ready")
         BrowserAPIHarness.seedProviders([])
         #expect(errorText(await BrowserAPIHarness.withAppState { await server.handleSaveSession(
-            body: body(["providerId": "web:p1"])) }) == "provider not found")
+            body: body(["providerId": "web:bapi1"])) }) == "provider not found")
         BrowserAPIHarness.seedProviders([kimiConfig()])
         #expect(errorText(await BrowserAPIHarness.withAppState { await server.handleSaveSession(body: "{}") })
                 == "providerId required")
@@ -288,10 +293,10 @@ struct MyCoderAPIServerBrowserAPITests {
             "cookies": [["name": "kimi-auth", "value": "t", "domain": ".moonshot.cn"]],
             "text": "Добро пожаловать",
         ])
-        let payload = json(await BrowserAPIHarness.withAppState { await server.handleSaveSession(body: body(["providerId": "web:p1"])) })
+        let payload = json(await BrowserAPIHarness.withAppState { await server.handleSaveSession(body: body(["providerId": "web:bapi1"])) })
         #expect(payload["status"] as? String == "confirmed")
         #expect(payload["cookieCount"] as? Int == 1)
-        let stored = WebProviderStore.load().first(where: { $0.id == "p1" })
+        let stored = WebProviderStore.load().first(where: { $0.id == "bapi1" })
         #expect(stored?.loginConfirmedAt != nil)
     }
 
@@ -302,7 +307,7 @@ struct MyCoderAPIServerBrowserAPITests {
         defer { BrowserAPIHarness.stop(engine) }
         BrowserAPIHarness.seedProviders([kimiConfig()])
         engine.set(state: ["text": "Войдите в систему, чтобы продолжить"])
-        let payload = json(await BrowserAPIHarness.withAppState { await server.handleSaveSession(body: body(["providerId": "web:p1"])) })
+        let payload = json(await BrowserAPIHarness.withAppState { await server.handleSaveSession(body: body(["providerId": "web:bapi1"])) })
         #expect(payload["error"] as? String
                 == WebLoginVerificationLogic.message(for: .loginWall))
     }
@@ -314,7 +319,7 @@ struct MyCoderAPIServerBrowserAPITests {
         defer { BrowserAPIHarness.stop(engine) }
         BrowserAPIHarness.seedProviders([kimiConfig()])
         engine.set(state: ["cookies": [], "text": "Добро пожаловать"])
-        let payload = json(await BrowserAPIHarness.withAppState { await server.handleSaveSession(body: body(["providerId": "web:p1"])) })
+        let payload = json(await BrowserAPIHarness.withAppState { await server.handleSaveSession(body: body(["providerId": "web:bapi1"])) })
         #expect(payload["error"] as? String
                 == WebLoginVerificationLogic.message(for: .missingAuthCookie))
     }
@@ -340,7 +345,7 @@ struct MyCoderAPIServerBrowserAPITests {
             "url": "https://kimi.moonshot.cn/chat",
             "evaluate": #"{"url":"https://kimi.moonshot.cn/chat","title":"Kimi","modelItems":[]}"#,
         ])
-        let payload = json(await BrowserAPIHarness.withAppState { await server.handleInspect(body: body(["providerId": "p1"])) })
+        let payload = json(await BrowserAPIHarness.withAppState { await server.handleInspect(body: body(["providerId": "bapi1"])) })
         #expect(payload["title"] as? String == "Kimi")
         #expect(payload["modelItems"] is [Any])
     }
@@ -353,7 +358,7 @@ struct MyCoderAPIServerBrowserAPITests {
         BrowserAPIHarness.seedProviders([kimiConfig()])
         // canned-ответ inspect-скрипта переопределён на не-JSON.
         engine.set(state: ["inspect": "not-a-json"])
-        let payload = json(await BrowserAPIHarness.withAppState { await server.handleInspect(body: body(["providerId": "p1"])) })
+        let payload = json(await BrowserAPIHarness.withAppState { await server.handleInspect(body: body(["providerId": "bapi1"])) })
         #expect(payload["error"] as? String == "failed to inspect")
     }
 
@@ -411,7 +416,7 @@ struct MyCoderAPIServerBrowserAPITests {
 
     @Test("addAccount: клон конфига с именем «(Account 2)» и сохранением")
     func addAccountHappyPath() async throws {
-        BrowserAPIHarness.seedProviders([kimiConfig(id: "p1", displayName: "Kimi")])
+        BrowserAPIHarness.seedProviders([kimiConfig(id: "bapi1", displayName: "Kimi")])
         let payload = json(await BrowserAPIHarness.withAppState { await server.handleAddAccount(body: body(["vendor": "kimi"])) })
         #expect(payload["status"] as? String == "added")
         #expect((payload["name"] as? String ?? "").hasSuffix("(Account 2)"))
@@ -421,8 +426,8 @@ struct MyCoderAPIServerBrowserAPITests {
     @Test("addAccount: второй добавленный аккаунт нумеруется «(Account 3)»")
     func addAccountNumbering() async throws {
         BrowserAPIHarness.seedProviders([
-            kimiConfig(id: "p1", displayName: "Kimi"),
-            kimiConfig(id: "p2", displayName: "Kimi (Account 2)"),
+            kimiConfig(id: "bapi1", displayName: "Kimi"),
+            kimiConfig(id: "bapi2", displayName: "Kimi (Account 2)"),
         ])
         let payload = json(await BrowserAPIHarness.withAppState { await server.handleAddAccount(body: body(["vendor": "kimi"])) })
         #expect((payload["name"] as? String ?? "").hasSuffix("(Account 3)"))
@@ -442,7 +447,7 @@ struct MyCoderAPIServerBrowserAPITests {
             "text": "Добро пожаловать",
             "evaluate": #"{"models":[{"name":"k2","desc":"fast","checked":true}],"effort":"high"}"#,
         ])
-        let payload = json(await BrowserAPIHarness.withAppState { await server.handleRefreshModels(body: body(["providerId": "web:p1"])) })
+        let payload = json(await BrowserAPIHarness.withAppState { await server.handleRefreshModels(body: body(["providerId": "web:bapi1"])) })
         // Цепочка проходит навигацию, exists-петлю, login-wall, попытки
         // discovery и возвращает сводку (фейк не эмулирует dropdown вложенный
         // DOM — состав моделей в этом тесе не asserted, покрывается

@@ -49,7 +49,9 @@ extension AppActionRouter {
                 internalModels: InternalModelStore.shared.models,
                 indexedFileCount: appState.selectedWorkspace
                     .map { ProjectFileIndexStore.load(projectPath: $0.path).count } ?? 0,
-                log: appState.contextAssemblyLog
+                log: appState.contextAssemblyLog,
+                contextMode: appState.contextMode.rawValue,
+                effectiveContextMode: appState.effectiveContextMode.rawValue
             ),
             "modelSwitchCompaction": ModelSwitchCompactionSnapshotLogic.block(
                 appState.modelSwitchCompactionNotice

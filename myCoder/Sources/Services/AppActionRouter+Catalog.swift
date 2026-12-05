@@ -27,6 +27,9 @@ extension AppActionRouter {
             param("name", "string", true, "maxTokens|askBeforeChanges|inputDropdownEnabled"),
             param("value", "bool", true, nil)
         ]),
+        action("app.contextMode.set", "Set the context mode (normal|pointContext|orchestrator); point/orchestrator require an assigned internal model", [
+            param("mode", "string", true, "normal|pointContext|orchestrator")
+        ]),
 
         action("project.list", "List workspaces", []),
         action("project.state", "Return the selected project state", []),
@@ -109,6 +112,10 @@ extension AppActionRouter {
             param("modelId", "string", false, nil)
         ]),
         action("chat.stop", "Stop the current generation", []),
+        action("session.draft", "Read the chat composer draft; pass text to replace it (attachments preserved)", [
+            param("id", "string", false, "Session id (defaults to the selected chat)"),
+            param("text", "string", false, "New draft text; omit to only read")
+        ]),
         action("context.compaction.stop", "Stop the running model-switch compaction", []),
         action("context.compaction.rollback", "Roll back the model-switch compaction", []),
         action("context.compaction.retry", "Compact again after a stop, a failure or a rollback", []),
@@ -134,11 +141,25 @@ extension AppActionRouter {
         action("provider.select", "Select a provider", [param("id", "string", true, nil)]),
         action("model.select", "Select a model", [param("id", "string", true, nil)]),
         action("model.list", "List models for the selected provider", []),
+        action("internalModel.list", "List assigned internal (background-work) models", []),
+        action("internalModel.add", "Assign an internal model", [
+            param("providerId", "string", true, nil),
+            param("modelId", "string", true, nil)
+        ]),
+        action("internalModel.remove", "Unassign an internal model", [
+            param("providerId", "string", true, nil),
+            param("modelId", "string", true, nil)
+        ]),
 
         action("git.refresh", "Refresh git status for the selected session", []),
         action("git.commit", "Commit all changes", [param("message", "string", true, nil)]),
         action("git.push", "Push the current branch", []),
         action("git.branch.checkout", "Checkout a branch", [param("branch", "string", true, nil)]),
+        action("git.pr.create", "Create a pull request for the current branch via gh", [
+            param("title", "string", true, nil),
+            param("body", "string", false, nil),
+            param("path", "string", false, "Workspace path (defaults to the selected workspace)")
+        ]),
 
         action("ui.tree", "Dump the accessibility tree of the key window", [
             param("depth", "int", false, "Default 8"),
@@ -188,6 +209,7 @@ extension AppActionRouter {
         action("goal.pause", "Pause the active ЦЕЛЬ goal", []),
         action("goal.resume", "Resume a paused ЦЕЛЬ goal", []),
         action("goal.delete", "Delete a ЦЕЛЬ goal", [param("index", "int", false, "Defaults to the latest")]),
+        action("goal.edit", "Rename the active ЦЕЛЬ goal", [param("title", "string", true, nil)]),
         action("goal.verify", "Run the devil's-advocate verification on the active goal and report whether its plan is really done", [
             param("answer", "string", false, "The model's last assistant answer to check")
         ]),

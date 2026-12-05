@@ -75,12 +75,19 @@ struct ProviderAutoDetectorTests {
 
     // MARK: - detect
 
+    // Overall budgets below are generous (60s): these tests verify
+    // classification of an INSTANT fake probe, not timing. In the full
+    // parallel run the cooperative pool starves for tens of seconds, and a
+    // 5s budget expired before the probe task was even scheduled — the
+    // detector then honestly returned nil and the test failed on load, not
+    // on logic. Timing itself is covered by E23E24AutoDetectConfirmationTests.
+
     @Test("detect: класса Ollama по /api/tags")
     func detectOllama() async {
         var probe = FakeProbe()
         probe.responses["http://127.0.0.1:11434/api/tags"] = (200, body(#"{"models":[{"name":"llama3"}]}"#))
         let info = await ProviderAutoDetector.detect(
-            host: "127.0.0.1", port: 11434, probe: probe, overallTimeout: 5)
+            host: "127.0.0.1", port: 11434, probe: probe, overallTimeout: 60)
         #expect(info?.kind == .ollama)
         #expect(info?.models == ["llama3"])
         #expect(info?.baseURL == "http://127.0.0.1:11434")
@@ -92,7 +99,7 @@ struct ProviderAutoDetectorTests {
         probe.responses["http://127.0.0.1:4096/global/health"] = (200, body(#"{"ok":true}"#))
         probe.responses["http://127.0.0.1:4096/config/providers"] = (200, body(#"{"providers":[{"id":"opencode","models":{"oc":{}}}]}"#))
         let info = await ProviderAutoDetector.detect(
-            host: "127.0.0.1", port: 4096, probe: probe, overallTimeout: 5)
+            host: "127.0.0.1", port: 4096, probe: probe, overallTimeout: 60)
         #expect(info?.kind == .openCode)
         #expect(info?.models == ["oc"])
     }
@@ -102,7 +109,7 @@ struct ProviderAutoDetectorTests {
         var probe = FakeProbe()
         probe.responses["http://127.0.0.1:8399/v1/models"] = (200, body(#"{"data":[{"id":"strata-1"}]}"#))
         let info = await ProviderAutoDetector.detect(
-            host: "127.0.0.1", port: 8399, probe: probe, overallTimeout: 5)
+            host: "127.0.0.1", port: 8399, probe: probe, overallTimeout: 60)
         #expect(info?.kind == .strata)
         #expect(info?.models == ["strata-1"])
     }
@@ -123,7 +130,7 @@ struct ProviderAutoDetectorTests {
         probe.responses["http://127.0.0.1:4096/global/health"] = (401, body(#"{"error":"locked"}"#))
         probe.responses["http://127.0.0.1:4096/config/providers"] = (200, body(#"{"providers":[{"id":"opencode","models":{"oc":{}}}]}"#))
         let info = await ProviderAutoDetector.detect(
-            host: "127.0.0.1", port: 4096, probe: probe, overallTimeout: 5)
+            host: "127.0.0.1", port: 4096, probe: probe, overallTimeout: 60)
         #expect(info == nil)
     }
 
@@ -133,7 +140,7 @@ struct ProviderAutoDetectorTests {
         probe.responses["http://127.0.0.1:4096/global/health"] = (200, body(#"{"ok":true}"#))
         probe.responses["http://127.0.0.1:4096/config/providers"] = (200, body(#"{"providers":[{"id":"opencode","models":{}}]}"#))
         let info = await ProviderAutoDetector.detect(
-            host: "127.0.0.1", port: 4096, probe: probe, overallTimeout: 5)
+            host: "127.0.0.1", port: 4096, probe: probe, overallTimeout: 60)
         #expect(info == nil)
     }
 
@@ -142,7 +149,7 @@ struct ProviderAutoDetectorTests {
         var probe = FakeProbe()
         probe.responses["http://127.0.0.1:9999/v1/models"] = (200, body(#"{"data":[{"id":"strata-1"}]}"#))
         let info = await ProviderAutoDetector.detect(
-            host: "127.0.0.1", port: 9999, probe: probe, overallTimeout: 5)
+            host: "127.0.0.1", port: 9999, probe: probe, overallTimeout: 60)
         #expect(info == nil)
     }
 

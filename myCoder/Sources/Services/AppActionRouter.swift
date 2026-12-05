@@ -114,6 +114,17 @@ final class AppActionRouter {
             }
             return ["name": name, "value": value]
 
+        case "app.contextMode.set":
+            let raw = try requireString("mode", params)
+            guard let mode = ContextMode(rawValue: raw) else {
+                throw AppActionError.invalidParameter("mode", raw)
+            }
+            guard appState.selectContextMode(mode) else {
+                throw AppActionError.failed("internal model required for mode \(raw): assign one via internalModel.add")
+            }
+            return ["contextMode": appState.contextMode.rawValue,
+                    "effectiveContextMode": appState.effectiveContextMode.rawValue]
+
         case "project.list":
             return ["workspaces": appState.workspaces.map(workspaceRow)]
         case "project.state":
@@ -297,6 +308,8 @@ final class AppActionRouter {
         case "chat.stop":
             NotificationCenter.default.post(name: .stopGeneration, object: nil)
             return ["status": "stopping"]
+        case "session.draft":
+            return try sessionDraft(params: params, appState: appState)
 
         case "context.compaction.stop", "context.compaction.rollback", "context.compaction.retry":
             // The compaction lives in the chat panel (it owns the task and
@@ -351,6 +364,18 @@ final class AppActionRouter {
             return ["modelId": appState.selectedModel]
         case "model.list":
             return ["models": appState.availableModels, "selectedModel": appState.effectiveSelectedModel()]
+        case "internalModel.list":
+            return ["models": internalModelRows()]
+        case "internalModel.add":
+            let providerID = try requireString("providerId", params)
+            let modelID = try requireString("modelId", params)
+            InternalModelStore.shared.add(InternalModelRef(providerID: providerID, modelID: modelID))
+            return ["models": internalModelRows()]
+        case "internalModel.remove":
+            let providerID = try requireString("providerId", params)
+            let modelID = try requireString("modelId", params)
+            InternalModelStore.shared.remove(InternalModelRef(providerID: providerID, modelID: modelID))
+            return ["models": internalModelRows()]
 
         case "git.refresh":
             _ = await appState.refreshGitFromLocal()
@@ -366,6 +391,23 @@ final class AppActionRouter {
             let branch = try requireString("branch", params)
             await appState.checkoutGitBranch(branch)
             return ["branch": branch, "message": appState.gitStatusMessage ?? ""]
+        case "git.pr.create":
+            let title = try requireString("title", params)
+            let body = params["body"] as? String ?? ""
+            let workspacePath = (params["path"] as? String) ?? appState.selectedWorkspace?.path ?? ""
+            guard !workspacePath.isEmpty else {
+                throw AppActionError.missingParameter("path")
+            }
+            guard let ghPath = GitPublishFlowLogic.ghExecutablePath() else {
+                throw AppActionError.failed("gh CLI not found")
+            }
+            do {
+                let output = try await GitHubCLIService.createPullRequest(
+                    ghPath: ghPath, title: title, body: body, workspacePath: workspacePath)
+                return ["created": true, "output": output]
+            } catch {
+                throw AppActionError.failed(error.localizedDescription)
+            }
 
         case "toolApproval.resolve":
             let approvalID = try requireString("id", params)
