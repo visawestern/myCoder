@@ -44,10 +44,23 @@ enum MessageContentSegment: Identifiable {
         // Страховка на источнике: любой текст, который попадёт в сегмент,
         // уже не содержит служебных токенов протокола вызова (owner report
         // 2026-12-03). Дублет санитайзинга дешевле утечки в пузырь.
+        // Если у сообщения есть исполненные tool-вызовы, сырые fence-блоки
+        // вызовов в тексте — дубли уже показанных спойлеров: visibleText их
+        // убирает. Без tool-частей fence остаётся видимым (стрим/ошибка).
+        let hasToolCalls = parts.contains { part in
+            if case .toolCall = part { return true }
+            return false
+        }
         let cleanedParts = parts.map { part -> MessagePartContent in
             if case .text(let text) = part,
                ToolProtocolStripping.containsSpecialTokenProtocol(text) {
                 return .text(ToolProtocolStripping.removeSpecialTokenBlocks(text))
+            }
+            if hasToolCalls, case .text(let text) = part {
+                return .text(ToolProtocolStripping.visibleText(from: text))
+            }
+            if case .reasoning(let text) = part {
+                return .reasoning(SmartEscapeLogic.decodeOutsideFences(text))
             }
             return part
         }

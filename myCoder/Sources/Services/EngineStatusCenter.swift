@@ -105,7 +105,10 @@ final class EngineStatusCenter: ObservableObject {
             return
         }
 
-        if !didConfigureTabs {
+        // Явный конфиг (тестовый harness) перенастраивает вкладки всегда:
+        // параллельный ленивый start(nil) мог успеть выставить флаг с
+        // реальным портом, и фейковые мосты уезжали в настоящий AntiBrowser.
+        if !didConfigureTabs || config != nil {
             AntiBrowserTabManager.shared.configure(apiPort: effectiveConfig.apiPort,
                                                   profileDir: effectiveConfig.profileDir)
             didConfigureTabs = true

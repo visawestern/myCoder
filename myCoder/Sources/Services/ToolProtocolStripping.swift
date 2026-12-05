@@ -53,12 +53,29 @@ enum ToolProtocolStripping {
         // После `removeInlineToolCalls`: имя+JSON убирается парой, иначе
         // остаётся голое имя тула.
         out = removeBareJSONToolCalls(out)
+        out = removeEmptyFences(out)
 
         // ```tool fences — тем же правилом, что и раньше.
         out = WebToolProtocolEmulator.strippingToolFences(from: out)
 
         out = stripStatusLines(out)
         return collapseBlankLines(out)
+    }
+
+    /// - Input: текст после удаления вызовов.
+    /// - Output: текст без пустых fence-блоков (только язык/пробелы между ```).
+    /// - What: пустой спойлер CODE оставался после вырезания JSON-вызова
+    ///   из fence (директива владельца 2026-12-05); настоящие блоки кода
+    ///   с содержимым не трогаются.
+    /// - Dependencies: нет.
+    static func removeEmptyFences(_ text: String) -> String {
+        guard text.contains("```") else { return text }
+        guard let regex = try? NSRegularExpression(
+            pattern: "```[^\\n`]*\\n\\s*```", options: []) else { return text }
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        let stripped = regex.stringByReplacingMatches(
+            in: text, range: range, withTemplate: "")
+        return collapseBlankLines(stripped)
     }
 
     /// Есть ли в тексте хоть один блок вызова инструмента.

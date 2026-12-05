@@ -320,4 +320,34 @@ struct ToolProtocolStrippingTests {
         let text = "Функция возвращает {\"name\": \"значение\"} без вызова."
         #expect(ToolProtocolStripping.visibleText(from: text) == text)
     }
+
+    @Test("fence с JSON-вызовом не оставляет пустой CODE-блок")
+    func fencedBareJSONLeavesNoEmptyBlock() {
+        let leak = """
+        Сначала посмотрю каталог.
+        ```
+        {"name": "list_dir", "args": {"path": "."}}
+        ```
+        После результата продолжу.
+        """
+        let visible = ToolProtocolStripping.visibleText(from: leak)
+        #expect(!visible.contains("```"))
+        #expect(!visible.contains("\"name\""))
+        #expect(visible.contains("Сначала посмотрю каталог."))
+        #expect(visible.contains("После результата продолжу."))
+    }
+
+    @Test("настоящий код в fence сохраняется")
+    func realCodeFenceKept() {
+        let text = """
+        Пример:
+        ```swift
+        let x = 1
+        print(x)
+        ```
+        """
+        let visible = ToolProtocolStripping.visibleText(from: text)
+        #expect(visible.contains("```swift"))
+        #expect(visible.contains("let x = 1"))
+    }
 }

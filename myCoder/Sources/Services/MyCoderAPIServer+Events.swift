@@ -33,7 +33,13 @@ extension MyCoderAPIServer {
                 .map(AppEventPayloads.questionPayload) ?? NSNull()
             let goals = GoalStore.load(
                 homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
-            let activeGoal: Any = goals.first { $0.state == .active }
+            let scoped = currentAppState().map { state in
+                GoalContextLogic.visibleGoals(goals, context: GoalContextLogic.context(
+                    chatID: state.selectedSession?.id,
+                    sessionDirectory: state.selectedSession?.directory,
+                    selectedWorkspacePath: state.selectedWorkspace?.path))
+            } ?? goals
+            let activeGoal: Any = scoped.first { $0.state == .active }
                 .map(AppEventPayloads.goalSummary) ?? NSNull()
             return [
                 "pendingApprovals": approvals,

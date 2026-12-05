@@ -162,4 +162,31 @@ struct MessageContentSegmentTests {
         #expect(kinds(MessageContentSegment.build(from: parts))
                 == ["tools(1)", "text", "tools(1)"])
     }
+
+    @Test("Fence с исполненным вызовом не остаётся пустым CODE-блоком")
+    func executedToolFenceNotRenderedAsCode() {
+        let fence = "```\n{\"name\": \"list_dir\", \"args\": {\"path\": \".\"}}\n```"
+        let parts: [MessagePartContent] = [
+            .text(fence),
+            tool("list_dir")
+        ]
+        let built = MessageContentSegment.build(from: parts)
+        #expect(kinds(built) == ["tools(1)"])
+    }
+
+    @Test("Fence с bare-JSON не рисуется кодом и без tool-части (санитайзер)")
+    func unexecutedFenceStaysVisible() {
+        // Санитарizer режет bare-JSON вызовы всегда; пустые fence-маркеры
+        // после этого убирает removeEmptyFences — пустого CODE не остаётся
+        // ни в одном состоянии.
+        let fence = "```\n{\"name\": \"list_dir\", \"args\": {\"path\": \".\"}}\n```"
+        let parts: [MessagePartContent] = [.text(fence)]
+        let built = MessageContentSegment.build(from: parts)
+        let rendered = built.compactMap { segment -> String? in
+            if case .part(.text(let text)) = segment { return text }
+            return nil
+        }.joined(separator: "\n")
+        #expect(!rendered.contains("```"))
+        #expect(MessageContentSanitizerLogic.sanitizedTextPart(fence) == nil)
+    }
 }

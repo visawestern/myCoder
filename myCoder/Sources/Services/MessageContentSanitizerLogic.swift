@@ -15,7 +15,10 @@ enum MessageContentSanitizerLogic {
         // Сырые блоки вызовов (DSML/Anthropic/```tool) и служебные статусы
         // не должны попадать в пузырь: вызовы живут в tool-call частях.
         // Это же чистит уже сохранённые сообщения при отображении.
-        return ToolProtocolStripping.visibleText(from: thinkCleaned)
+        let visible = ToolProtocolStripping.visibleText(from: thinkCleaned)
+        // Литеральные \n из double-encoded ответов — в настоящие переводы
+        // строк; нераспознанные escape (пути) остаются печатными.
+        return SmartEscapeLogic.decodeOutsideFences(visible)
     }
 
     static func sanitizedTextPart(_ text: String) -> String? {

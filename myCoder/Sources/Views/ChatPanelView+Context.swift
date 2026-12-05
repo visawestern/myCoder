@@ -169,7 +169,7 @@ extension ChatPanelView {
             case .create:
                 launchedGoalID = result.createdGoalID
             case .start, .resume:
-                launchedGoalID = result.goals.first(where: { $0.state == .active })?.id
+                launchedGoalID = GoalContextLogic.target(in: result.goals, context: context)?.id
             default:
                 break
             }

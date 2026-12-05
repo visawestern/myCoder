@@ -43,7 +43,9 @@ extension AppActionRouter {
         case .create:
             launchedGoalID = outcome.createdGoalID
         case .start, .resume:
-            launchedGoalID = outcome.goals.first(where: { $0.state == .active })?.id
+            // Цель именно этого контекста: «первая активная» из всего стора
+            // могла принадлежать другому чату — её промпт уходил туда.
+            launchedGoalID = GoalContextLogic.target(in: outcome.goals, context: context)?.id
         default:
             launchedGoalID = nil
         }

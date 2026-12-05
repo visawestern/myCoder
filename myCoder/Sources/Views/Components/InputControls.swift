@@ -167,6 +167,7 @@ struct ProviderSelectorMenu: View {
                     .truncationMode(.middle)
             }
             .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
+            .fixedSize(horizontal: true, vertical: false)
             .clipped()
             .foregroundColor(appState.selectedProviderID.isEmpty ? Color.mimo.textMuted : Color.mimo.textSecondary)
             .help(selectedName)

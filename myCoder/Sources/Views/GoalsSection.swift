@@ -148,26 +148,39 @@ struct GoalsSection: View {
         let trimmed = newGoalTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let context = goalContext
+        // Цель из сайдбара — проектная (без чата): запуск привязывает её к
+        // собственному новому чату, а не к открытому в этот момент
+        // (директива 2026-12-05: чужие continuation сбивали чужую работу).
         let goal = UserGoal(
             title: trimmed,
             state: .pending,
             projectPath: context.projectPath,
-            chatID: context.chatID
+            chatID: nil
         )
         _ = try? GoalStore.upsert(goal, homeDirectory: home)
-        // Новая цель стартует сразу (директива 2026-11-13): не нужно
-        // отдельно нажимать «Старт» — полный промпт уходит в текущий чат.
-        _ = GoalLauncher.launch(
-            goalID: goal.id,
-            homeDirectory: home,
-            language: language,
-            fallbackChatID: appState.selectedSession?.id
-        )
+        // Новая цель стартует сразу — но в своём чате, не в текущем.
+        launchInDedicatedChat(goal)
         newGoalTitle = ""
         withAnimation(.easeOut(duration: 0.15)) {
             isCreating = false
             reload()
         }
+    }
+
+    /// - Input: `goal` — цель без чата (или любая цель для прямого запуска).
+    /// - Output: нет — создан чат цели, он выбран, цель запущена в нём.
+    /// - What: сайдбарный запуск никогда не пишет промпт цели в чужой
+    ///   открытый чат: сначала отдельный чат, затем launch с его id.
+    /// - Dependencies: `AppState.createStandaloneSession/selectSession`, `GoalLauncher`.
+    private func launchInDedicatedChat(_ goal: UserGoal) {
+        let session = appState.createStandaloneSession(title: goal.title)
+        appState.selectSession(session)
+        _ = GoalLauncher.launch(
+            goalID: goal.id,
+            homeDirectory: home,
+            language: language,
+            fallbackChatID: session.id
+        )
     }
 
     // MARK: - Empty state
@@ -214,25 +227,23 @@ struct GoalsSection: View {
 
     private func apply(_ action: GoalRow.Action, to goal: UserGoal) {
         switch action {
-        case .start:
-            // Старт цели = автономный запуск: цель помечается активной и её
-            // полный промпт уходит в чат как юзер (с контекстом), дальше —
-            // авто-проверка и продолжение до выполнения.
-            _ = GoalLauncher.launch(
-                goalID: goal.id,
-                homeDirectory: home,
-                language: language,
-                fallbackChatID: appState.selectedSession?.id
-            )
+        case .start, .resume:
+            // Старт/возобновление — в чате самой цели: привязанную цель
+            // открываем в её чате, непривязанную ведём в новый отдельный.
+            if let chatID = goal.chatID,
+               let session = appState.sessions.first(where: { $0.id == chatID }) {
+                appState.selectSession(session)
+                _ = GoalLauncher.launch(
+                    goalID: goal.id,
+                    homeDirectory: home,
+                    language: language,
+                    fallbackChatID: chatID
+                )
+            } else {
+                launchInDedicatedChat(goal)
+            }
         case .pause:
             _ = try? GoalStore.setState(id: goal.id, state: .paused, homeDirectory: home)
-        case .resume:
-            _ = GoalLauncher.launch(
-                goalID: goal.id,
-                homeDirectory: home,
-                language: language,
-                fallbackChatID: appState.selectedSession?.id
-            )
         case .delete:
             _ = try? GoalStore.remove(id: goal.id, homeDirectory: home)
         }

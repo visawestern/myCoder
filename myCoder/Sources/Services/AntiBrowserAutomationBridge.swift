@@ -116,6 +116,13 @@ final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         guard profileDir != nil else { return }
         let bootstrap: EngineBootstrapping?
         if usesDefaultBootstrap {
+            // Под тест-раннером глобальный движок поднимает только harness:
+            // ленивый старт через мост уводил бы все мосты в реальный
+            // AntiBrowser соседних suite'ов (флаки полного прогона).
+            if TestRunDetector.isRunningTests {
+                let ready = await MainActor.run { EngineStatusCenter.shared.isReady }
+                guard ready else { return }
+            }
             bootstrap = await MainActor.run { EngineStatusCenter.shared }
         } else {
             bootstrap = engineBootstrap

@@ -30,8 +30,11 @@ struct WebQuestionCenterTests {
         center.register(makeRequest())
         #expect(center.current?.requestID == "q-1")
 
+        // Бюджет с запасом: под полной параллельной нагрузкой MainActor-очередь
+        // задерживает и тест, и waiter на минуты — 30 с таймаута срабатывал
+        // до resolve (флак полного прогона 2026-12-06 на 142 с).
         let waiting = Task { @MainActor in
-            await center.awaitAnswer(requestID: "q-1", timeoutSeconds: 30)
+            await center.awaitAnswer(requestID: "q-1", timeoutSeconds: 600)
         }
         await Task.yield()
         center.resolve(requestID: "q-1", answers: [["Амазонка"]])
@@ -50,7 +53,7 @@ struct WebQuestionCenterTests {
         #expect(center.answer(for: "q-1") == nil)
 
         let waiting = Task.detached {
-            await center.awaitAnswer(requestID: "q-1", timeoutSeconds: 30)
+            await center.awaitAnswer(requestID: "q-1", timeoutSeconds: 600)
         }
         center.resolve(requestID: "q-1", answers: [["Риф"]])
         #expect(await waiting.value == [["Риф"]])
