@@ -264,6 +264,11 @@ extension MyCoderAPIServerBrowserAPITests {
 
     @Test("openLogin: без движка мост молчит — failed to open login page")
     func openLoginNoEngine() async throws {
+        // Глобальный движок трогаем без harness.start — тот же лок, что у
+        // движковых эпизодов соседних suite'ов, иначе параллельный старт
+        // чужого фейка перенастроит мосты посреди этого теста.
+        await BrowserAPIHarness.acquireEngineLock()
+        defer { BrowserAPIHarness.releaseEngineLock() }
         let key = AntiBrowserTabManager.makeKey(providerID: "p1", projectID: "global",
                                                 chatID: "provider-login")
         let bridge = AntiBrowserTabManager.shared.bridge(tabKey: key)

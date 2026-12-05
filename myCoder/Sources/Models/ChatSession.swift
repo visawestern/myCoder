@@ -28,6 +28,9 @@ struct ChatSession: Identifiable {
     var parentSessionID: String?
     /// Sub-agent lifecycle: "running" | "done" | "failed". nil for normal chats.
     var subagentStatus: String?
+    /// Режим контекста этого чата (`ContextMode.rawValue`); nil — глобальный
+    /// дефолт приложения. Каждый чат помнит свой режим (директива 2026-12-05).
+    var contextModeRaw: String?
 
     init(
         id: String = UUID().uuidString,
@@ -43,7 +46,8 @@ struct ChatSession: Identifiable {
         modelID: String? = nil,
         providerID: String? = nil,
         parentSessionID: String? = nil,
-        subagentStatus: String? = nil
+        subagentStatus: String? = nil,
+        contextModeRaw: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -59,6 +63,7 @@ struct ChatSession: Identifiable {
         self.providerID = providerID
         self.parentSessionID = parentSessionID
         self.subagentStatus = subagentStatus
+        self.contextModeRaw = contextModeRaw
     }
     
     var durationLabel: String {

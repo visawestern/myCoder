@@ -117,6 +117,8 @@ struct ChatPanelView: View {
     /// текста/вложений не считаются пользовательским вводом и не пишутся
     /// обратно (иначе черновик прошлого чата уехал бы в новый).
     @State var isRestoringDraft = false
+    /// Токен подписки `composerInputRequested` (см. ChatPanelView+Draft).
+    @State var composerInputObserverToken: NSObjectProtocol?
     @State var isCompacting = false
     /// Task of the automatic compaction that follows a model switch into a
     /// smaller context window. It is kept here so the user can stop it and
@@ -343,6 +345,7 @@ struct ChatPanelView: View {
                             // Вложения пишутся в черновик тем же путём, что и
                             // текст: каждое изменение стора — сразу в БД.
                             attachmentStore.onChange = { saveDraftImmediately() }
+                            installComposerInputObserver()
                             installScrollWheelMonitor()
                             scrollToBottomOnAppear(proxy: proxy)
                             applyPendingMessageFocus(proxy: proxy)
@@ -360,6 +363,7 @@ struct ChatPanelView: View {
                         }
                         .onDisappear {
                             attachmentStore.onChange = nil
+                            removeComposerInputObserver()
                             removeScrollWheelMonitor()
                             ChatScrollBridge.shared.onScroll = nil
                             ChatScrollBridge.shared.clearAnchorJumper()

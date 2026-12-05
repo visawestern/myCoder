@@ -40,6 +40,24 @@ extension ChatPanelView {
             onForceSendQueued: forceSendQueued,
             onEditQueued: editQueuedMessage
         )
+        // Centered-композер пустого чата живёт вне ScrollView-ветки, где
+        // стоят onChange/loadDraft: без этих модификаторов черновик НОВОГО
+        // чата не сохранялся и не восстанавливался вообще.
+        .onAppear {
+            attachmentStore.onChange = { saveDraftImmediately() }
+            installComposerInputObserver()
+            loadDraft(for: messageStore.currentSessionID)
+        }
+        .onDisappear {
+            attachmentStore.onChange = nil
+            removeComposerInputObserver()
+        }
+        .onChange(of: messageText) { _ in
+            saveDraftImmediately()
+        }
+        .onChange(of: messageStore.currentSessionID) { newID in
+            loadDraft(for: newID)
+        }
     }
 
     /// The send path must not depend on the user opening the @ picker first.

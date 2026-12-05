@@ -59,6 +59,7 @@ struct SessionRecord {
     let providerId: String?
     var parentSessionId: String? = nil
     var subagentStatus: String? = nil
+    var contextMode: String? = nil
 }
 
 struct MessageRecord {

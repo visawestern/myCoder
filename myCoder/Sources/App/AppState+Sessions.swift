@@ -109,12 +109,14 @@ extension AppState {
             modelId: selectedModel.isEmpty ? nil : selectedModel,
             providerId: selectedProviderID.isEmpty ? nil : selectedProviderID
         )
+        databaseBridge.setSessionContextMode(sessionId: sessionID, modeRaw: contextMode.rawValue)
         let session = ChatSession(
             id: sessionID,
             title: sessionTitle,
             directory: workspace.path,
             modelID: selectedModel.isEmpty ? nil : selectedModel,
-            providerID: selectedProviderID.isEmpty ? nil : selectedProviderID
+            providerID: selectedProviderID.isEmpty ? nil : selectedProviderID,
+            contextModeRaw: contextMode.rawValue
         )
         if !sessions.contains(where: { $0.id == sessionID }) {
             sessions.insert(session, at: 0)
@@ -144,12 +146,14 @@ extension AppState {
             modelId: selectedModel.isEmpty ? nil : selectedModel,
             providerId: selectedProviderID.isEmpty ? nil : selectedProviderID
         )
+        databaseBridge.setSessionContextMode(sessionId: sessionID, modeRaw: contextMode.rawValue)
         let session = ChatSession(
             id: sessionID,
             title: sessionTitle,
             directory: ChatSession.standaloneProjectKey,
             modelID: selectedModel.isEmpty ? nil : selectedModel,
-            providerID: selectedProviderID.isEmpty ? nil : selectedProviderID
+            providerID: selectedProviderID.isEmpty ? nil : selectedProviderID,
+            contextModeRaw: contextMode.rawValue
         )
         if !sessions.contains(where: { $0.id == sessionID }) {
             sessions.insert(session, at: 0)
@@ -303,13 +307,15 @@ extension AppState {
             modelId: selectedModel.isEmpty ? nil : selectedModel,
             providerId: selectedProviderID.isEmpty ? nil : selectedProviderID
         )
+        databaseBridge.setSessionContextMode(sessionId: sessionID, modeRaw: contextMode.rawValue)
         let session = ChatSession(
             id: sessionID,
             title: sessionTitle,
             directory: workspace.path,
             branch: workspace.branch,
             modelID: selectedModel.isEmpty ? nil : selectedModel,
-            providerID: selectedProviderID.isEmpty ? nil : selectedProviderID
+            providerID: selectedProviderID.isEmpty ? nil : selectedProviderID,
+            contextModeRaw: contextMode.rawValue
         )
         if !sessions.contains(where: { $0.id == sessionID }) {
             sessions.insert(session, at: 0)

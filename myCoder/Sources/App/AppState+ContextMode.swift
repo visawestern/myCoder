@@ -19,4 +19,40 @@ extension AppState {
         contextMode = mode
         return true
     }
+
+    /// - Input: нет — читает `selectedSession` и сохранённый глобальный дефолт.
+    /// - Output: нет — `contextMode` выставлен в режим сессии или дефолт.
+    /// - What: каждый чат помнит свой режим контекста (директива
+    ///   2026-12-05): при выборе чата применяется его сохранённый режим;
+    ///   без него — глобальный дефолт из UserDefaults (миграция легаси).
+    ///   Запись глобального дефолта при этом подавляется флагом.
+    /// - Dependencies: `ContextModeLogic.migrated`.
+    func applyContextModeForSelectedSession() {
+        let target: ContextMode
+        if let raw = selectedSession?.contextModeRaw, let mode = ContextMode(rawValue: raw) {
+            target = mode
+        } else {
+            target = ContextModeLogic.migrated(
+                stored: defaults.string(forKey: ContextMode.storageKey),
+                legacyPointContext: defaults.object(forKey: "com.mycoder.pointContextEnabled") as? Bool ?? true)
+        }
+        applyingContextModeFromSession = true
+        contextMode = target
+        applyingContextModeFromSession = false
+    }
+
+    /// - Input: нет — выбранная сессия и текущий `contextMode`.
+    /// - Output: нет — режим записан в копию сессии, массив и БД.
+    /// - What: вызывается из didSet `contextMode` при пользовательском
+    ///   изменении; зеркалит `setCurrentSessionGoal`.
+    /// - Dependencies: `DatabaseBridge.setSessionContextMode`.
+    func persistContextModeToSelectedSession() {
+        guard var session = selectedSession else { return }
+        session.contextModeRaw = contextMode.rawValue
+        selectedSession = session
+        if let idx = sessions.firstIndex(where: { $0.id == session.id }) {
+            sessions[idx].contextModeRaw = contextMode.rawValue
+        }
+        databaseBridge.setSessionContextMode(sessionId: session.id, modeRaw: contextMode.rawValue)
+    }
 }

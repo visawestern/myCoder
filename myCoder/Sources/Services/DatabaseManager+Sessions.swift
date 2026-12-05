@@ -101,6 +101,26 @@ extension DatabaseManager {
         guard let row = try db.pluck(sessions.filter(sessionId == id)) else { return nil }
         return row[sessionGoal]
     }
+
+    /// - Input: `id` — сессия; `modeRaw` — `ContextMode.rawValue` или nil (наследовать глобальный).
+    /// - Output: нет — колонка `context_mode` обновлена.
+    /// - What: режим контекста хранится на каждый чат отдельно (миграция v9);
+    ///   отсутствие строки сессии — no-op, как у goal.
+    /// - Dependencies: колонка `context_mode` (v9).
+    func setSessionContextMode(sessionId id: String, modeRaw: String?) throws {
+        guard let db = db else { throw DatabaseError.notInitialized }
+        try db.run(sessions.filter(sessionId == id).update(sessionContextMode <- modeRaw))
+    }
+
+    /// - Input: `id` — сессия.
+    /// - Output: сохранённый rawValue режима или nil (нет строки/значения).
+    /// - What: чтение для восстановления режима чата при его выборе.
+    /// - Dependencies: колонка `context_mode` (v9).
+    func getSessionContextMode(sessionId id: String) throws -> String? {
+        guard let db = db else { throw DatabaseError.notInitialized }
+        guard let row = try db.pluck(sessions.filter(sessionId == id)) else { return nil }
+        return row[sessionContextMode]
+    }
     
     /// Persist a session's draft text. nil clears it.
     /// Uses INSERT OR REPLACE so a draft can be saved even before the session
@@ -196,7 +216,8 @@ extension DatabaseManager {
                 modelId: row[sessionModelId],
                 providerId: row[sessionProviderId],
                 parentSessionId: row[sessionParentId],
-                subagentStatus: row[sessionSubagentStatus]
+                subagentStatus: row[sessionSubagentStatus],
+                contextMode: row[sessionContextMode]
             ))
         }
         return results
@@ -224,7 +245,8 @@ extension DatabaseManager {
                 modelId: row[sessionModelId],
                 providerId: row[sessionProviderId],
                 parentSessionId: row[sessionParentId],
-                subagentStatus: row[sessionSubagentStatus]
+                subagentStatus: row[sessionSubagentStatus],
+                contextMode: row[sessionContextMode]
             ))
         }
         return results
@@ -253,7 +275,8 @@ extension DatabaseManager {
                 modelId: row[sessionModelId],
                 providerId: row[sessionProviderId],
                 parentSessionId: row[sessionParentId],
-                subagentStatus: row[sessionSubagentStatus]
+                subagentStatus: row[sessionSubagentStatus],
+                contextMode: row[sessionContextMode]
             )
         }
     }

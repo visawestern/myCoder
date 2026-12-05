@@ -2,6 +2,10 @@ import Foundation
 
 extension Notification.Name {
     static let apiSendRequested = Notification.Name("apiSendRequested")
+    /// Ввод в композер через встроенный API (GUI-автоматизация без
+    /// Accessibility): userInfo["sessionId"/"text"/"mode"/"images"/"files"].
+    /// Обработчик живёт в ChatPanelView и пишет в настоящее поле ввода.
+    static let composerInputRequested = Notification.Name("composerInputRequested")
     /// Запрос отката диалога к сообщению: userInfo["messageId"] = id запроса.
     static let rollbackRequested = Notification.Name("rollbackRequested")
     /// Control of the model-switch compaction from outside the app: the

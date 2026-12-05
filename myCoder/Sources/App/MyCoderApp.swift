@@ -29,6 +29,7 @@ struct MyCoderApp: App {
                 .onAppear {
                     __myCoderAppState = appState
                     StuckCursorFix.install()
+                    AppEventBus.shared.install(appState: appState)
                     MyCoderAPIServer.shared.start()
                     // Движок AntiBrowser НЕ стартует при запуске приложения:
                     // он поднимается только по реальной надобности — вход в

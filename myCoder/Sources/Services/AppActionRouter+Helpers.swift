@@ -125,4 +125,115 @@ extension AppActionRouter {
         }
         return draftInfo(sessionID: sessionID)
     }
+
+    /// - Input: `params` действия `composer.input`; `appState`.
+    /// - Output: `["applied": true, "sessionId": ..., "mode": ...]`.
+    /// - What: выбирает целевой чат при необходимости и постит
+    ///   `composerInputRequested`; живой композер применяет текст/вложения
+    ///   в своё поле ввода, поэтому срабатывает тот же путь сохранения
+    ///   черновика, что и у ручного ввода с клавиатуры.
+    /// - Dependencies: `NotificationCenter`, `AppState.selectSession`.
+    func composerInput(params: [String: Any], appState: AppState) throws -> [String: Any] {
+        let text = params["text"] as? String
+        let images = params["images"] as? [[String: Any]] ?? []
+        let files = params["files"] as? [[String: Any]] ?? []
+        guard text != nil || !images.isEmpty || !files.isEmpty else {
+            throw AppActionError.missingParameter("text|images|files")
+        }
+        var sessionID = appState.selectedSession?.id ?? ""
+        if let target = params["sessionId"] as? String, !target.isEmpty, target != sessionID {
+            guard let session = appState.sessions.first(where: { $0.id == target })
+                    ?? appState.materializeSessionFromDatabase(id: target) else {
+                throw AppActionError.notFound("session \(target)")
+            }
+            appState.selectSession(session)
+            sessionID = target
+        }
+        guard !sessionID.isEmpty else { throw AppActionError.missingParameter("sessionId") }
+        let mode = (params["mode"] as? String) ?? "append"
+        var userInfo: [AnyHashable: Any] = ["sessionId": sessionID, "mode": mode]
+        if let text { userInfo["text"] = text }
+        if !images.isEmpty { userInfo["images"] = images }
+        if !files.isEmpty { userInfo["files"] = files }
+        NotificationCenter.default.post(name: .composerInputRequested, object: nil, userInfo: userInfo)
+        return ["applied": true, "sessionId": sessionID, "mode": mode]
+    }
+
+    /// - Input: `params` действия `subagent.spawn`; `appState`.
+    /// - Output: `SubagentRunner.Context` для запуска.
+    /// - What: транспорт — как у отправки чата (`SendRouteResolver`), в
+    ///   per-role режиме — через `SubagentTransportResolver`; родительский
+    ///   чат — из params или выбранный; корень проекта — из params или
+    ///   выбранного воркспейса.
+    /// - Dependencies: `SendRouteResolver`, `SubagentTransportResolver`, `AppState`.
+    func subagentContext(params: [String: Any], appState: AppState) -> SubagentRunner.Context {
+        let route = SendRouteResolver.route(
+            selectedProviderID: appState.selectedProviderID,
+            selectedModel: appState.effectiveSelectedModel(),
+            serverConnected: appState.serverConnected,
+            isACP: appState.isSelectedACPProvider,
+            customProviders: appState.customProviders,
+            localProviders: LocalProviderLogic.load(),
+            webProviderIDs: appState.webProviderIDs)
+        let fallback: SubagentRunner.Transport
+        switch route {
+        case .openAICompatible(let baseURL, let apiKey, let model):
+            fallback = .openAICompatible(
+                baseURL: URL(string: baseURL) ?? URL(fileURLWithPath: "/"),
+                apiKey: apiKey ?? "", model: model)
+        default:
+            fallback = .unsupported(
+                reason: "subagent.spawn requires a direct OpenAI-compatible route (current route: \(route))")
+        }
+        let transport = SubagentTransportResolver.transport(
+            configuration: appState.modelRoutingConfiguration,
+            primary: appState.primaryModelAssignment(),
+            context: appState.roleTransportContext(),
+            fallback: fallback)
+        return SubagentRunner.Context(
+            parentSessionID: (params["parentId"] as? String) ?? appState.selectedSession?.id ?? "",
+            projectKey: appState.selectedWorkspace?.id ?? ChatSession.standaloneProjectKey,
+            directory: appState.selectedWorkspace?.path ?? ChatSession.standaloneProjectKey,
+            projectRoot: (params["path"] as? String) ?? appState.selectedWorkspace?.path ?? "",
+            transport: transport)
+    }
+
+    /// - Input: `params` действия `subagent.spawn`; `appState`.
+    /// - Output: словарь `{sessionId, title, status}` (+ `text` при wait=true).
+    /// - What: создаёт дочернюю сессию сразу; без `wait` запуск уходит в
+    ///   фоновую задачу и возвращается running, с `wait` — дожидается финала.
+    /// - Dependencies: `subagentContext`, `SubagentRunner.makeChild`, `SubagentActionRuntime.runChild`.
+    func subagentSpawn(params: [String: Any], appState: AppState) async throws -> [String: Any] {
+        let prompt = try requireString("prompt", params)
+        let description = (params["description"] as? String) ?? prompt
+        let context = subagentContext(params: params, appState: appState)
+        if case .unsupported(let reason) = context.transport {
+            throw AppActionError.failed(reason)
+        }
+        let child = SubagentRunner.makeChild(description: description, prompt: prompt, context: context)
+        if bool(params["wait"]) ?? false {
+            let outcome = await SubagentActionRuntime.runChild(child, description, prompt, context)
+            return ["sessionId": child.id, "title": child.title, "text": outcome.text,
+                    "status": outcome.failed ? SubagentRunner.statusFailed : SubagentRunner.statusDone]
+        }
+        Task { _ = await SubagentActionRuntime.runChild(child, description, prompt, context) }
+        return ["sessionId": child.id, "title": child.title, "status": SubagentRunner.statusRunning]
+    }
+}
+
+/// Шов исполнения терминальных команд для роутера: прод — настоящий шелл
+/// (`ProjectShellRunner` с guard'ом от катастрофических команд), тесты
+/// подменяют замыкание и проверяют роутинг без настоящего процесса.
+enum TerminalActionRuntime {
+    static var run: (_ command: String, _ workingDirectory: String, _ timeout: TimeInterval) -> ProjectShellResult = { command, directory, timeout in
+        ProjectShellRunner.run(command: command, workingDirectory: directory, timeoutSeconds: timeout)
+    }
+}
+
+/// Шов запуска субагента для роутера: прод — фазы `SubagentRunner`, тесты
+/// подменяют только `runChild` (создание сессии остаётся настоящим).
+enum SubagentActionRuntime {
+    static var runChild: (_ child: ChatSession, _ description: String, _ prompt: String, _ context: SubagentRunner.Context) async -> (text: String, failed: Bool) = { child, description, prompt, context in
+        await SubagentRunner.runChild(child, description: description, prompt: prompt, context: context)
+    }
 }

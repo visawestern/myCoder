@@ -7,7 +7,7 @@ class DatabaseManager {
     static let shared = DatabaseManager()
     
     /// Current schema version — increment when tables change
-    static let schemaVersion: Int = 8
+    static let schemaVersion: Int = 9
     
     var db: Connection?
     let dbPath: String
@@ -65,6 +65,7 @@ class DatabaseManager {
     let sessionGoal = Expression<String?>("session_goal")
     let sessionDraftText = Expression<String?>("draft_text")
     let sessionDraftAttachments = Expression<String?>("draft_attachments")
+    let sessionContextMode = Expression<String?>("context_mode")
     let sessionSubagentStatus = Expression<String?>("subagent_status")
 
     // Session routes table — durable mapping "session id -> owning project

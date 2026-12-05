@@ -197,13 +197,70 @@ enum FakeAPIServerEngine {
     }
 }
 
+/// Асинхронный семафор на один «держатель» — сериализует движковые тесты
+/// разных suite'ов без блокировки потоков (MainActor-тесты чередуются
+/// только на await'ах, поэтому синхронный лок дал бы дедлок).
+actor EngineHarnessSemaphore {
+    private var locked = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    /// - Input: нет.
+    /// - Output: нет — возвращается, когда семафор свободен и захвачен.
+    /// - What: первый захват — сразу, остальные ждут своей очереди.
+    /// - Dependencies: нет.
+    func acquire() async {
+        if !locked {
+            locked = true
+            return
+        }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    /// - Input: нет.
+    /// - Output: нет — семафор отпущен или передан следующему ожидающему.
+    /// - What: парный к acquire; лишние release без захвата безвредны.
+    /// - Dependencies: нет.
+    func release() {
+        if waiters.isEmpty {
+            locked = false
+        } else {
+            waiters.removeFirst().resume()
+        }
+    }
+}
+
 /// Общий каркас suite: подъём/остановка фейкового движка, изоляция
 /// UserDefaults и глобального `__myCoderAppState`.
 @MainActor
 struct BrowserAPIHarness {
 
+    /// Глобальная сериализация движковых эпизодов между suite'ами:
+    /// EngineStatusCenter/AntiBrowserTabManager — процессные синглтоны,
+    /// параллельный старт/стоп чужой suite'ы уводил мосты в реальный
+    /// Chromium или мёртвый порт (падения полного прогона 2026-12-05).
+    static let engineLock = EngineHarnessSemaphore()
+
+    /// - Input: нет.
+    /// - Output: нет — движковый семафор захвачен.
+    /// - What: для тестов, трогающих глобальный движок без harness.start
+    ///   (напр. openLoginNoEngine): тот же лок, что у start/stop эпизодов.
+    /// - Dependencies: `engineLock`.
+    static func acquireEngineLock() async {
+        await engineLock.acquire()
+    }
+
+    /// - Input: нет.
+    /// - Output: нет — семафор отпущен (следующий эпизод разбудится).
+    /// - What: парный к acquireEngineLock; освобождение — фоновой таской,
+    ///   вызывающий поток не блокируется.
+    /// - Dependencies: `engineLock`.
+    static func releaseEngineLock() {
+        Task { await engineLock.release() }
+    }
+
     /// Стартует фейковый движок и возвращает его + прежние значения defaults.
     static func start(_ engine: FakeAPIServerEngine.Engine) async {
+        await engineLock.acquire()
         UserDefaults.standard.set(engine.app.path, forKey: "engine.path")
         // Процессный `EngineStatusCenter`/`AntiBrowserTabManager` разделяются
         // параллельными suite'ами. Если центр уже `ready` (чужой движок),
@@ -222,6 +279,7 @@ struct BrowserAPIHarness {
     /// Полная зачистка: стоп движка, убийство слушателя порта, мосты,
     /// провайдеры, глобальный AppState, временные каталоги.
     static func stop(_ engine: FakeAPIServerEngine.Engine) {
+        Task { await engineLock.release() }
         EngineStatusCenter.shared.stop()
         EngineStatusCenter.shared.resetTabConfigurationForTesting()
         BrowserProcess.terminateAnyRunningEngine(apiPort: engine.port)

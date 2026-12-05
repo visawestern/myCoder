@@ -65,8 +65,89 @@ struct AppActionRouterModeDraftTests {
     func catalogCoversNewActions() {
         let names = Set(AppActionRouter.catalog.compactMap { $0["name"] as? String })
         for expected in ["app.contextMode.set", "internalModel.list", "internalModel.add",
-                         "internalModel.remove", "git.pr.create", "goal.edit", "session.draft"] {
+                         "internalModel.remove", "git.pr.create", "goal.edit", "session.draft",
+                         "composer.input", "approval.list", "question.answer"] {
             #expect(names.contains(expected), "каталог: нет \(expected)")
         }
+    }
+
+    @Test("composer.input постит уведомление живому композеру с текстом и вложениями")
+    func composerInputPostsNotification() async throws {
+        let state = makeState()
+        let session = state.createStandaloneSession(title: "Composer probe")
+        state.selectSession(session)
+
+        final class Box: @unchecked Sendable {
+            var info: [AnyHashable: Any]?
+            let lock = NSLock()
+        }
+        let box = Box()
+        let token = NotificationCenter.default.addObserver(
+            forName: .composerInputRequested, object: nil, queue: nil) { note in
+            box.lock.lock(); box.info = note.userInfo; box.lock.unlock()
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        let result = try await AppActionRouter.shared.perform(
+            action: "composer.input",
+            params: [
+                "text": "привет",
+                "images": [["base64": "AQI=", "mimeType": "image/png"]],
+                "files": [["name": "a.swift", "type": "SWIFT", "path": "/tmp/a.swift"]]
+            ],
+            appState: state)
+        #expect(result["applied"] as? Bool == true)
+        #expect(result["sessionId"] as? String == session.id)
+        box.lock.lock(); let info = box.info; box.lock.unlock()
+        #expect(info?["text"] as? String == "привет")
+        #expect(info?["mode"] as? String == "append")
+        #expect((info?["images"] as? [[String: Any]])?.count == 1)
+        #expect((info?["files"] as? [[String: Any]])?.count == 1)
+    }
+
+    @Test("composer.input без текста и вложений отклоняется")
+    func composerInputRequiresContent() async {
+        let state = makeState()
+        let session = state.createStandaloneSession(title: "Composer empty")
+        state.selectSession(session)
+        do {
+            _ = try await AppActionRouter.shared.perform(
+                action: "composer.input", params: [:], appState: state)
+            Issue.record("пустой composer.input должен отклоняться")
+        } catch {
+            #expect(error.localizedDescription.contains("text"))
+        }
+    }
+
+    @Test("question.answer постит ответы живому обработчику вопросов")
+    func questionAnswerPostsNotification() async throws {
+        let state = makeState()
+        final class Box: @unchecked Sendable {
+            var answers: [[String]]?
+            let lock = NSLock()
+        }
+        let box = Box()
+        let token = NotificationCenter.default.addObserver(
+            forName: .submitPlanQuestionAnswers, object: nil, queue: nil) { note in
+            box.lock.lock(); box.answers = note.userInfo?["answers"] as? [[String]]; box.lock.unlock()
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        let result = try await AppActionRouter.shared.perform(
+            action: "question.answer",
+            params: ["answers": [["opt-a"], ["opt-b", "opt-c"]]],
+            appState: state)
+        #expect(result["submitted"] as? Bool == true)
+        #expect(result["count"] as? Int == 2)
+        box.lock.lock(); let answers = box.answers; box.lock.unlock()
+        #expect(answers == [["opt-a"], ["opt-b", "opt-c"]])
+    }
+
+    @Test("ChatPanelView обрабатывает composerInputRequested в живом композере")
+    func chatPanelHandlesComposerInput() throws {
+        let source = try RepoRoot.chatPanelSourceText
+        #expect(source.contains("composerInputRequested"))
+        #expect(source.contains("handleComposerInput"))
+        #expect(source.contains("messageText += text"))
     }
 }

@@ -52,6 +52,78 @@ extension ChatPanelView {
             files: attachmentStore.attachedFiles)
     }
 
+    /// - Input: уведомление `composerInputRequested` от API-действия
+    ///   `composer.input` (userInfo: sessionId/text/mode/images/files).
+    /// - Output: нет — текст и вложения применяются к живому композеру.
+    /// - What: GUI-автоматизация средствами встроенного API (без
+    ///   Accessibility): текст пишется в тот же `@State`, что и ручной ввод,
+    ///   картинки/файлы идут через `importResult` стора — дальше срабатывает
+    ///   обычный немедленный путь сохранения черновика в БД.
+    /// - Dependencies: `messageText`, `MessageAttachmentStore`, `ChatDraftWriter`.
+    func handleComposerInput(_ notification: Notification) {
+        let info = notification.userInfo ?? [:]
+        MyCoderAPIServer.appendLog(
+            "composer.input received session=\(info["sessionId"] as? String ?? "nil") current=\(messageStore.currentSessionID ?? "nil") textLen=\((info["text"] as? String)?.count ?? 0)")
+        if let sessionID = info["sessionId"] as? String, !sessionID.isEmpty,
+           sessionID != messageStore.currentSessionID { return }
+        if let text = info["text"] as? String {
+            if (info["mode"] as? String) == "replace" {
+                messageText = text
+            } else {
+                messageText += text
+            }
+        }
+        var result = ClipboardPasteResult()
+        if let rawImages = info["images"] as? [[String: Any]] {
+            result.images = rawImages.compactMap { item -> ClipboardImage? in
+                guard let base64 = item["base64"] as? String, !base64.isEmpty else { return nil }
+                return ClipboardImage(
+                    base64: base64,
+                    mimeType: item["mimeType"] as? String ?? "image/png")
+            }
+        }
+        if let rawFiles = info["files"] as? [[String: Any]] {
+            result.files = rawFiles.compactMap { item -> FileInfo? in
+                guard let name = item["name"] as? String, !name.isEmpty else { return nil }
+                let type = FileType(rawValue: item["type"] as? String ?? "") ?? .unknown
+                return FileInfo(name: name, type: type, path: item["path"] as? String)
+            }
+        }
+        if !result.isEmpty {
+            attachmentStore.importResult(result, showErrorOnEmpty: false)
+        }
+        // Явное сохранение: в centered-ветке (пустой чат) onChange текста
+        // может отсутствовать в иерархии — путь черновика не должен от
+        // неё зависеть. Дедуп writer'а режет двойные записи.
+        saveDraftImmediately()
+        appState.inputFocusRequest += 1
+    }
+
+    /// - Input: нет.
+    /// - Output: нет — подписка на `composerInputRequested` стоит.
+    /// - What: ставится из onAppear вместо модификатора в гигантской
+    ///   цепочке body (ещё один .onReceive переполнял type-check View).
+    /// - Dependencies: `handleComposerInput`, NotificationCenter.
+    func installComposerInputObserver() {
+        guard composerInputObserverToken == nil else { return }
+        composerInputObserverToken = NotificationCenter.default.addObserver(
+            forName: .composerInputRequested, object: nil, queue: .main
+        ) { notification in
+            handleComposerInput(notification)
+        }
+    }
+
+    /// - Input: нет.
+    /// - Output: нет — подписка снята.
+    /// - What: пара к `installComposerInputObserver` для onDisappear.
+    /// - Dependencies: NotificationCenter.
+    func removeComposerInputObserver() {
+        if let composerInputObserverToken {
+            NotificationCenter.default.removeObserver(composerInputObserverToken)
+            self.composerInputObserverToken = nil
+        }
+    }
+
     /// - Input: нет — текущая сессия.
     /// - Output: нет — черновик сессии очищается (текст и вложения).
     /// - What: вызывается после отправки; писатель ставит очистку в ту же

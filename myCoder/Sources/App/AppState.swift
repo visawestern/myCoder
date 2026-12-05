@@ -39,6 +39,8 @@ class AppState: ObservableObject {
         didSet {
             // Любая смена чата убирает визард, открытый над другим чатом.
             if oldValue?.id != selectedSession?.id { hideSpecWizardIfHostLeft() }
+            // Режим контекста — на каждый чат: применяем сохранённый режим сессии.
+            applyContextModeForSelectedSession()
         }
     }
     @Published var showTerminal = false
@@ -93,15 +95,17 @@ class AppState: ObservableObject {
     /// compaction, roll it back, or pick a model with a larger window
     /// (user directive 2026-11-08).
     @Published var modelSwitchCompactionNotice: ModelSwitchCompactionNotice?
-    /// Режим контекста (директива 2026-12-05): обычный, точечный, оркестратор.
-    /// Это единственный источник истины; прежние два независимых переключателя
-    /// («точечный контекст» и «планировщик») стали вычисляемыми проекциями,
-    /// потому что точечный режим сам включает внутреннюю модель.
+    /// Режим контекста текущего чата (директива 2026-12-05): обычный/точечный/
+    /// оркестратор; прежние переключатели — проекции (см. AppState+ContextMode).
     @Published var contextMode: ContextMode = .normal {
         didSet {
+            guard !applyingContextModeFromSession else { return } // применение из сессии не персистится
             defaults.set(contextMode.rawValue, forKey: ContextMode.storageKey)
+            persistContextModeToSelectedSession()
         }
     }
+
+    var applyingContextModeFromSession = false
 
     /// Режим, который реально применяется к ходу. Без назначенной внутренней
     /// модели точечный и оркестратор не работают (собирать контекст некому),

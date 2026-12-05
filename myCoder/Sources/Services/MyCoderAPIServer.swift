@@ -392,6 +392,8 @@ final class MyCoderAPIServer {
             return jsonResponse(["ok": true])
         case ("GET", "/api/prompt-archive"):
             return await handlePromptArchive(query: query)
+        case ("GET", "/api/events"):
+            return await handleEvents(query: query)
         case ("POST", "/api/context-preview"):
             return await handleContextPreview(body: body)
         default:

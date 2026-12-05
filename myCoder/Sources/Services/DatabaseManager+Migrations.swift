@@ -144,6 +144,11 @@ extension DatabaseManager {
             // Локальная копия БД перед миграцией — как в v7.
             try backupDatabaseBeforeMigrationIfPossible(label: "v8")
             try addColumnIfMissing(table: "sessions", column: "draft_attachments", definition: "TEXT")
+        case 9:
+            // Режим контекста на каждый чат (директива владельца 2026-12-05):
+            // нормальный/точечный/оркестратор запоминается в строке сессии.
+            try backupDatabaseBeforeMigrationIfPossible(label: "v9")
+            try addColumnIfMissing(table: "sessions", column: "context_mode", definition: "TEXT")
         default:
             break
         }

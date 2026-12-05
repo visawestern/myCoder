@@ -332,10 +332,11 @@ struct MessageInputToolbar: View {
 
             Spacer(minLength: 8)
 
+            // M1: per-role routing selector (single model vs role routes) —
+            // перед провайдером (директива владельца 2026-12-05).
+            ModelRoutingMenu()
             ProviderSelectorMenu()
             ModelPickerDropdown()
-            // M1: per-role routing selector (single model vs role routes).
-            ModelRoutingMenu()
             // Model call-parameters popover (plan Раздел 13 п.14).
             if ModelSelectionPresentationLogic.shouldShowParameters(
                 selectedModel: appState.selectedModel,

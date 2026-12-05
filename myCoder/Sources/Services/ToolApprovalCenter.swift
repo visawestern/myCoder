@@ -39,6 +39,9 @@ final class ToolApprovalCenter {
             assistantID: assistantID
         )
         SidebarAttentionNotification.post()
+        AppEventBus.shared.publish(
+            "tool.approval.pending",
+            payload: AppEventPayloads.approvalPayload(approval, sessionID: sessionID, assistantID: assistantID))
     }
 
     /// Suspends until the user resolves this approval. If a verdict was
@@ -62,7 +65,11 @@ final class ToolApprovalCenter {
     /// yet is buffered; later `awaitVerdict(id:)` consumes it.
     func resolve(id: String, approved: Bool) {
         guard registrations[id] != nil || waiters[id] != nil else { return }
+        let sessionID = registrations[id]?.sessionID ?? ""
         registrations.removeValue(forKey: id)
+        AppEventBus.shared.publish(
+            "tool.approval.resolved",
+            payload: ["id": id, "approved": approved, "sessionId": sessionID])
         if let waiter = waiters.removeValue(forKey: id) {
             waiter.resume(returning: approved)
         } else {
@@ -80,6 +87,17 @@ final class ToolApprovalCenter {
         for id in ids {
             resolve(id: id, approved: false)
         }
+    }
+
+    /// - Input: нет.
+    /// - Output: все ожидающие разрешения (запрос, сессия, сообщение) по времени создания.
+    /// - What: снимок для событийного API (`GET /api/events`, `approval.list`):
+    ///   клиент видит, что именно ждёт решения, и отвечает `toolApproval.resolve`.
+    /// - Dependencies: нет.
+    func allPendingApprovals() -> [(approval: PendingToolApproval, sessionID: String, assistantID: String)] {
+        registrations.values
+            .map { ($0.approval, $0.sessionID, $0.assistantID) }
+            .sorted { $0.approval.createdAt < $1.approval.createdAt }
     }
 
     func pendingApprovals(in sessionID: String) -> [PendingToolApproval] {

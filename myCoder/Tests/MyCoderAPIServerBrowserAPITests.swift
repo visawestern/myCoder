@@ -222,7 +222,9 @@ struct MyCoderAPIServerBrowserAPITests {
         // Чужой движок остаётся живым (isReady == true) — так его оставила бы
         // параллельная suite. Второй start обязан переключить мосты на СВОЙ
         // движок, а не переиспользовать чужой (в полном прогоне тесты уходили
-        // в реальный Chromium, 2026-12-02).
+        // в реальный Chromium, 2026-12-02). Harness теперь сериализует
+        // движковые эпизоды семафором, поэтому первый движок гасится явно.
+        BrowserAPIHarness.stop(first)
         let second = try FakeAPIServerEngine.makeEngine()
         await BrowserAPIHarness.start(second)
         second.set(state: ["evaluate": "second"])

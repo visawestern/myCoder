@@ -52,7 +52,14 @@ enum SubagentRunner {
         return readOnlyTools.contains(canonical)
     }
 
-    static func launch(description: String, prompt: String, context: Context) async -> String {
+    /// - Input: `description` — назначение субагента; `prompt` — задание;
+    ///   `context` — родительский чат/проект/транспорт.
+    /// - Output: созданный дочерний `ChatSession` со статусом running.
+    /// - What: фаза создания для API `subagent.spawn`: сессия и первое
+    ///   сообщение пользователя пишутся сразу, запуск модели — отдельно
+    ///   (`runChild`), чтобы вызывающий мог вернуть id до завершения работы.
+    /// - Dependencies: `DatabaseBridge.createSubagentSession/saveMessage`, `title(for:)`.
+    static func makeChild(description: String, prompt: String, context: Context) -> ChatSession {
         let child = DatabaseBridge.shared.createSubagentSession(
             parentSessionID: context.parentSessionID,
             projectKey: context.projectKey,
@@ -60,12 +67,19 @@ enum SubagentRunner {
             title: title(for: description)
         )
         NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
-
         DatabaseBridge.shared.saveMessage(
             Message(role: .user, content: prompt),
             sessionId: child.id
         )
+        return child
+    }
 
+    /// - Input: `child` — сессия из `makeChild`; описание, prompt и контекст.
+    /// - Output: `(text, failed)` — финальный текст и флаг сбоя транспорта.
+    /// - What: фаза запуска: цикл «модель → read-only инструменты» до финала
+    ///   или лимита итераций; статус сессии обновляется done/failed.
+    /// - Dependencies: `callModel`, `ProjectWebToolExecutor`, `DatabaseBridge`.
+    static func runChild(_ child: ChatSession, description: String, prompt: String, context: Context) async -> (text: String, failed: Bool) {
         let systemPrompt = HarnessPromptQuality.subagentSystem(description: description)
 
         var conversation: [Message] = [
@@ -120,7 +134,17 @@ enum SubagentRunner {
             status: failed ? SubagentRunner.statusFailed : SubagentRunner.statusDone
         )
         NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
-        return finalText
+        return (finalText, failed)
+    }
+
+    /// - Input: `description`, `prompt`, `context` — как у `makeChild/runChild`.
+    /// - Output: финальный текст субагента.
+    /// - What: прежний синхронный путь (`makeChild` + `runChild`), поведение
+    ///   для существующих вызывающих не меняется.
+    /// - Dependencies: `makeChild`, `runChild`.
+    static func launch(description: String, prompt: String, context: Context) async -> String {
+        let child = makeChild(description: description, prompt: prompt, context: context)
+        return await runChild(child, description: description, prompt: prompt, context: context).text
     }
 
     static func roleName(_ role: MessageRole) -> String {

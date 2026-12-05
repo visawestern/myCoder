@@ -310,6 +310,18 @@ final class AppActionRouter {
             return ["status": "stopping"]
         case "session.draft":
             return try sessionDraft(params: params, appState: appState)
+        case "composer.input":
+            return try composerInput(params: params, appState: appState)
+        case "terminal.run":
+            let command = try requireString("command", params)
+            let directory = (params["path"] as? String) ?? appState.selectedWorkspace?.path ?? ""
+            let timeout = min(max(int(params["timeout"]) ?? 30, 1), 600)
+            let result = await Task.detached {
+                TerminalActionRuntime.run(command, directory, TimeInterval(timeout))
+            }.value
+            return ["output": result.output, "exitCode": Int(result.exitCode)]
+        case "subagent.spawn":
+            return try await subagentSpawn(params: params, appState: appState)
 
         case "context.compaction.stop", "context.compaction.rollback", "context.compaction.retry":
             // The compaction lives in the chat panel (it owns the task and
@@ -408,6 +420,20 @@ final class AppActionRouter {
             } catch {
                 throw AppActionError.failed(error.localizedDescription)
             }
+
+        case "approval.list":
+            return ["approvals": ToolApprovalCenter.shared.allPendingApprovals().map { entry in
+                AppEventPayloads.approvalPayload(
+                    entry.approval, sessionID: entry.sessionID, assistantID: entry.assistantID)
+            }]
+        case "question.answer":
+            guard let answers = params["answers"] as? [[String]] else {
+                throw AppActionError.missingParameter("answers")
+            }
+            NotificationCenter.default.post(
+                name: .submitPlanQuestionAnswers, object: nil,
+                userInfo: ["answers": answers])
+            return ["submitted": true, "count": answers.count]
 
         case "toolApproval.resolve":
             let approvalID = try requireString("id", params)

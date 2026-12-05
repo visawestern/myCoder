@@ -142,7 +142,7 @@ class DatabaseBridge: ObservableObject, @unchecked Sendable {
                     modelID: record.modelId,
                     providerID: record.providerId,
                     parentSessionID: record.parentSessionId,
-                    subagentStatus: record.subagentStatus
+                    subagentStatus: record.subagentStatus, contextModeRaw: record.contextMode
                 )
             }
         } catch {
@@ -209,7 +209,7 @@ class DatabaseBridge: ObservableObject, @unchecked Sendable {
                 modelID: record.modelId,
                 providerID: record.providerId,
                 parentSessionID: record.parentSessionId,
-                subagentStatus: record.subagentStatus
+                subagentStatus: record.subagentStatus, contextModeRaw: record.contextMode
             )
         }
     }
@@ -235,7 +235,7 @@ class DatabaseBridge: ObservableObject, @unchecked Sendable {
                     modelID: record.modelId,
                     providerID: record.providerId,
                     parentSessionID: record.parentSessionId,
-                    subagentStatus: record.subagentStatus
+                    subagentStatus: record.subagentStatus, contextModeRaw: record.contextMode
                 )
             }
     }

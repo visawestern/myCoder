@@ -116,6 +116,25 @@ extension AppActionRouter {
             param("id", "string", false, "Session id (defaults to the selected chat)"),
             param("text", "string", false, "New draft text; omit to only read")
         ]),
+        action("composer.input", "Type into the live composer (GUI automation via built-in API): appends/replaces text and attaches images/files; every call persists the draft", [
+            param("text", "string", false, "Text to type"),
+            param("mode", "string", false, "append (default) | replace"),
+            param("sessionId", "string", false, "Target chat (defaults to the selected chat; selects it first)"),
+            param("images", "array", false, "Images: [{base64, mimeType}]"),
+            param("files", "array", false, "Files: [{name, type, path}]")
+        ]),
+        action("terminal.run", "Run a shell command in the workspace and return captured output (catastrophic commands are blocked)", [
+            param("command", "string", true, nil),
+            param("path", "string", false, "Working directory (defaults to the selected workspace)"),
+            param("timeout", "int", false, "Seconds, clamped to 1...600 (default 30)")
+        ]),
+        action("subagent.spawn", "Spawn a sub-agent chat with a prompt; returns immediately running unless wait=true", [
+            param("prompt", "string", true, nil),
+            param("description", "string", false, "Defaults to the prompt"),
+            param("parentId", "string", false, "Parent chat id (defaults to the selected chat)"),
+            param("path", "string", false, "Project root (defaults to the selected workspace)"),
+            param("wait", "bool", false, "Wait for the final text instead of returning running")
+        ]),
         action("context.compaction.stop", "Stop the running model-switch compaction", []),
         action("context.compaction.rollback", "Roll back the model-switch compaction", []),
         action("context.compaction.retry", "Compact again after a stop, a failure or a rollback", []),
@@ -126,6 +145,10 @@ extension AppActionRouter {
         action("toolApproval.resolve", "Allow or deny a pending local tool approval", [
             param("id", "string", true, "Approval id from the app log"),
             param("approved", "bool", true, "true = Allow once, false = Deny")
+        ]),
+        action("approval.list", "List pending tool approvals awaiting a verdict", []),
+        action("question.answer", "Answer the pending user question (plan card)", [
+            param("answers", "array", true, "Answers per question: [[String]] option ids/labels")
         ]),
 
         action("browser.fetch", "Run browser_fetch through the app-owned AntiBrowser engine", [

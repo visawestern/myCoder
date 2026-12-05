@@ -43,8 +43,11 @@ extension MyCoderAPIServer {
                 params: params,
                 appState: appState
             )
+            AppEventBus.shared.publish("api.action", payload: ["action": action, "ok": true])
             return jsonResponse(["ok": true, "action": action, "result": result])
         } catch {
+            AppEventBus.shared.publish("api.action", payload: [
+                "action": action, "ok": false, "error": error.localizedDescription])
             return jsonResponse(["ok": false, "action": action, "error": error.localizedDescription])
         }
     }
