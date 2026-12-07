@@ -32,6 +32,14 @@ struct SpecPlannerServiceTests {
         coderModel: "coder"
     )
 
+    @Test("Дефолтный таймаут планировщика конечен: визард не висит вечно на мёртвом стриме")
+    func plannerDefaultTimeoutIsFinite() {
+        let provider = LiveSpecCompletionProvider()
+        #expect(provider.timeout == ChatNetworkTimeouts.plannerTimeout)
+        #expect(provider.timeout < ChatNetworkTimeouts.noTimeout)
+        #expect(provider.timeout >= 600, "щедрый запас: успешные ходы визарда занимали минуты")
+    }
+
     @Test("Supported send routes map to planner routes")
     func routeMapping() {
         #expect(SpecPlannerRoute(sendRoute: .openAICompatible(

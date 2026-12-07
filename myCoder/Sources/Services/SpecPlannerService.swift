@@ -42,13 +42,14 @@ protocol SpecCompletionProviding {
 struct LiveSpecCompletionProvider: SpecCompletionProviding {
     /// Local planner models regularly need more than the two-minute chat
     /// default once the interview grows. The planner is a background call,
-    /// so a longer window is safe and avoids losing a turn to a timeout.
+    /// so a longer window is safe — but finite: a stalled provider stream
+    /// must surface a retryable error instead of an endless spinner.
     let timeout: TimeInterval
     /// DI-шов для тестов: подстановка транспорта вместо реального URLSession.
     /// Дефолт nil сохраняет прод-поведение (реальный сетевой транспорт).
     let transport: (any DirectChatTransport)?
 
-    init(timeout: TimeInterval = ChatNetworkTimeouts.noTimeout,
+    init(timeout: TimeInterval = ChatNetworkTimeouts.plannerTimeout,
          transport: (any DirectChatTransport)? = nil) {
         self.timeout = timeout
         self.transport = transport
