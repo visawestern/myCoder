@@ -13,6 +13,7 @@ import {
   carouselMaxX,
   clampCarouselX,
   nearestPanelIndex,
+  snapForwardOnly,
 } from './navigation.js';
 
 test('PAGES lists every tab including home', () => {
@@ -67,6 +68,20 @@ test('clampCarouselX keeps the track inside its ends', () => {
   assert.equal(clampCarouselX(-50, 4000), 0);
   assert.equal(clampCarouselX(99999, 4000), 4000);
   assert.equal(clampCarouselX(1500, 4000), 1500);
+});
+
+test('snapForwardOnly never rolls back: short drags stay where left', () => {
+  // origin 0, panel width 1000, 9 panels
+  assert.equal(snapForwardOnly(200, 0, 1000, 9), 200);
+  assert.equal(snapForwardOnly(499, 0, 1000, 9), 499);
+  // past halfway: completes to the next panel
+  assert.equal(snapForwardOnly(700, 0, 1000, 9), 1000);
+  assert.equal(snapForwardOnly(1700, 1000, 1000, 9), 2000);
+  // dragged back past halfway from origin: completes to previous panel
+  assert.equal(snapForwardOnly(400, 1000, 1000, 9), 0);
+  assert.equal(snapForwardOnly(600, 1000, 1000, 9), 600);
+  // clamped at the last panel
+  assert.equal(snapForwardOnly(8500, 8000, 1000, 9), 8000);
 });
 
 test('nearestPanelIndex snaps to the closest panel', () => {

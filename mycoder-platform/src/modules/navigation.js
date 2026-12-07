@@ -82,9 +82,9 @@ export function nearestPanelIndex(x, viewportWidth, panelCount) {
 
 /* ------------------------------------------------------------------ *
  * Home carousel — horizontal panels only on the landing. Vertical
- * wheel input drives the track right-to-left (with scroll chaining
- * into each panel's own vertical overflow first), touch swipes and
- * arrow keys turn panels, and the track snaps to the nearest panel.
+ * wheel input drives the track right-to-left proportionally (never
+ * rolling back), touch swipes and arrow keys turn panels, and past
+ * the halfway point the panel completes to the next slide.
  * Header tab pages are untouched: plain vertical scrolling there.
  * ------------------------------------------------------------------ */
 let carouselTargetX = 0;
@@ -196,11 +196,17 @@ export function initCarousel() {
   const onHome = () => document.body.dataset.route === 'home';
 
   let snapTimer = null;
-  const scheduleSnap = () => {
+  let wheelOrigin = null;
+  const scheduleSnap = (origin) => {
     window.clearTimeout(snapTimer);
     snapTimer = window.setTimeout(() => {
-      const idx = nearestPanelIndex(carouselTargetX, window.innerWidth, panels().length || 1);
-      carouselTargetX = idx * window.innerWidth;
+      carouselTargetX = snapForwardOnly(
+        carouselTargetX,
+        origin,
+        window.innerWidth,
+        panels().length || 1
+      );
+      wheelOrigin = null;
     }, 140);
   };
 
@@ -238,9 +244,9 @@ export function initCarousel() {
   document.fonts?.ready.then(() => splitTallPanels());
   window.addEventListener('load', () => splitTallPanels());
 
-  /* The wheel drags the track proportionally, line for line. When the
-     gesture ends past the halfway point, the snap completes the move
-     to the next panel; short of halfway it settles back. */
+  /* The wheel drags the track proportionally, line for line. Past the
+     halfway point the next panel is pulled in fully; short of it the
+     track simply stays where the gesture left it — no rollback. */
   main.addEventListener(
     'wheel',
     (event) => {
@@ -248,8 +254,9 @@ export function initCarousel() {
       if (event.target.closest?.('input, select, textarea, pre, .nv-pg__stream')) return;
       event.preventDefault();
       const dy = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+      if (wheelOrigin === null) wheelOrigin = carouselTargetX;
       carouselTargetX = clampCarouselX(carouselTargetX + dy, maxX());
-      scheduleSnap();
+      scheduleSnap(wheelOrigin);
     },
     { passive: false }
   );
@@ -296,10 +303,27 @@ export function initCarousel() {
   );
   main.addEventListener('touchend', () => {
     if (touchStart) {
-      scheduleSnap();
+      scheduleSnap(touchStart.target);
       touchStart = null;
     }
   });
+}
+
+/**
+ * Pure: settled track position after a drag that started at `origin`.
+ * Past halfway from the origin it completes to the next panel in the
+ * drag direction; short of halfway it stays exactly where left
+ * (never rolls back).
+ */
+export function snapForwardOnly(pos, origin, viewportWidth, panelCount) {
+  const vw = Number(viewportWidth) || 0;
+  if (!vw) return Number(pos) || 0;
+  const x = Number(pos) || 0;
+  const o = Number(origin) || 0;
+  let result = x;
+  if (x > o + vw / 2) result = (Math.floor(x / vw) + 1) * vw;
+  else if (x < o - vw / 2) result = Math.floor(x / vw) * vw;
+  return Math.min(Math.max(result, 0), carouselMaxX(panelCount, vw));
 }
 
 export function initRouter() {
