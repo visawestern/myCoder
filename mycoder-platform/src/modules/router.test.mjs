@@ -13,7 +13,6 @@ import {
   carouselMaxX,
   clampCarouselX,
   nearestPanelIndex,
-  stepPanelIndex,
 } from './navigation.js';
 
 test('PAGES lists every tab including home', () => {
@@ -68,14 +67,6 @@ test('clampCarouselX keeps the track inside its ends', () => {
   assert.equal(clampCarouselX(-50, 4000), 0);
   assert.equal(clampCarouselX(99999, 4000), 4000);
   assert.equal(clampCarouselX(1500, 4000), 1500);
-});
-
-test('stepPanelIndex moves exactly one panel per scroll step', () => {
-  assert.equal(stepPanelIndex(0, 120, 9), 1);
-  assert.equal(stepPanelIndex(3, 120, 9), 4);
-  assert.equal(stepPanelIndex(3, -120, 9), 2);
-  assert.equal(stepPanelIndex(0, -120, 9), 0); // clamped at first
-  assert.equal(stepPanelIndex(8, 120, 9), 8); // clamped at last
 });
 
 test('nearestPanelIndex snaps to the closest panel', () => {

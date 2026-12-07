@@ -147,6 +147,9 @@ function splitTallPanels() {
           next = panel.cloneNode(false);
           next.classList.add('nv-clone-panel');
           next.removeAttribute('id');
+          /* Clones are landing-only continuations; tab pages keep the
+             original unsplit sections. */
+          next.dataset.pages = 'home';
           next.appendChild(shell.cloneNode(false));
           panel.after(next);
         }
@@ -235,11 +238,9 @@ export function initCarousel() {
   document.fonts?.ready.then(() => splitTallPanels());
   window.addEventListener('load', () => splitTallPanels());
 
-  /* One mouse-wheel step shifts the page exactly one panel left off
-     screen (or right back). Small deltas accumulate briefly so a single
-     physical notch registers once; ticks during the glide are ignored. */
-  let wheelAccum = 0;
-  let wheelResetTimer = null;
+  /* The wheel drags the track proportionally, line for line. When the
+     gesture ends past the halfway point, the snap completes the move
+     to the next panel; short of halfway it settles back. */
   main.addEventListener(
     'wheel',
     (event) => {
@@ -247,20 +248,8 @@ export function initCarousel() {
       if (event.target.closest?.('input, select, textarea, pre, .nv-pg__stream')) return;
       event.preventDefault();
       const dy = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
-      wheelAccum += dy;
-      window.clearTimeout(wheelResetTimer);
-      wheelResetTimer = window.setTimeout(() => {
-        wheelAccum = 0;
-      }, 180);
-      if (Math.abs(wheelAccum) < 40) return;
-      if (Math.abs(carouselTargetX - carouselCurrentX) > 4) {
-        wheelAccum = 0;
-        return;
-      }
-      const count = panels().length || 1;
-      const idx = nearestPanelIndex(carouselTargetX, window.innerWidth, count);
-      carouselTargetX = stepPanelIndex(idx, wheelAccum, count) * window.innerWidth;
-      wheelAccum = 0;
+      carouselTargetX = clampCarouselX(carouselTargetX + dy, maxX());
+      scheduleSnap();
     },
     { passive: false }
   );
@@ -311,14 +300,6 @@ export function initCarousel() {
       touchStart = null;
     }
   });
-}
-
-/** Pure: panel index after one scroll step from `currentIndex`. */
-export function stepPanelIndex(currentIndex, deltaY, panelCount) {
-  const count = Math.max(1, Number(panelCount) || 1);
-  const idx = Math.min(count - 1, Math.max(0, Number(currentIndex) || 0));
-  if (!deltaY) return idx;
-  return Math.min(count - 1, Math.max(0, idx + (deltaY > 0 ? 1 : -1)));
 }
 
 export function initRouter() {
