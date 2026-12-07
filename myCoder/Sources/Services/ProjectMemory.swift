@@ -135,6 +135,7 @@ enum ProjectMemoryExtraction {
                            maxCandidates: Int = 20,
                            now: Int64 = Int64(Date().timeIntervalSince1970)) -> [ProjectMemoryChunk] {
         var seen = existingIDs
+        var usedAnswerIDs = Set<String>()
         var result: [ProjectMemoryChunk] = []
 
         /// - Input: текст, вид, id источника
@@ -142,6 +143,10 @@ enum ProjectMemoryExtraction {
         /// - What: строит чанк и добавляет, если id ещё не виден
         /// - Dependencies: `chunk(text:…)`
         func appendChunk(text: String, kind: String?, sourceID: String) {
+            // Секреты в переписке не уходят в долгую память (D13 аудита).
+            let lowered = text.lowercased()
+            guard !["api_key", "api-key", "password", "пароль", "secret_key", "sk-"]
+                .contains(where: { lowered.contains($0) }) else { return }
             guard let base = chunk(text: text, projectPath: projectPath,
                                    sourceMessageID: sourceID, now: now) else { return }
             let candidate = ProjectMemoryChunk(
@@ -174,9 +179,10 @@ enum ProjectMemoryExtraction {
                     continue
                 }
                 if trimmed.contains("?"), trimmed.count <= 800,
-                   let answer = firstAnswer(after: index, in: messages) {
+                   let answer = firstAnswer(after: index, in: messages, excludingIDs: usedAnswerIDs) {
+                    usedAnswerIDs.insert(answer.id)
                     appendChunk(
-                        text: "Вопрос: \(truncated(trimmed, limit: 500))\nОтвет: \(truncated(answer, limit: 1_200))",
+                        text: "Вопрос: \(truncated(trimmed, limit: 500))\nОтвет: \(truncated(answer.text, limit: 1_200))",
                         kind: "fact",
                         sourceID: message.id
                     )
@@ -209,13 +215,21 @@ enum ProjectMemoryExtraction {
         return rest.isEmpty ? nil : rest
     }
 
-    /// Первый завершённый настоящий ответ ассистента после индекса `index`.
-    private static func firstAnswer(after index: Int, in messages: [SourceMessage]) -> String? {
+    /// - Input: индекс вопроса; лента; id уже использованных ответов.
+    /// - Output: первый настоящий ответ до следующего пользовательского хода.
+    /// - What: останавливается на следующем user-сообщении — чужой ответ
+    ///   не приписывается неотвеченному вопросу и не переиспользуется.
+    /// - Dependencies: `SendWaitAnswerLogic.isRealAnswer`.
+    private static func firstAnswer(after index: Int, in messages: [SourceMessage],
+                                    excludingIDs: Set<String>) -> (id: String, text: String)? {
         guard index + 1 < messages.count else { return nil }
-        for message in messages[(index + 1)...] where message.role == "assistant" && message.isFinished {
+        for message in messages[(index + 1)...] {
+            if message.role == "user" { break }
+            guard message.role == "assistant", message.isFinished,
+                  !excludingIDs.contains(message.id) else { continue }
             let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if text.count >= 20, SendWaitAnswerLogic.isRealAnswer(text) {
-                return text
+                return (message.id, text)
             }
         }
         return nil
@@ -293,17 +307,19 @@ enum ProjectMemoryRanker {
             }
             return $0.chunk.id < $1.chunk.id
         }
-        if scored.isEmpty {
-            // Директивы владельца актуальны для любого хода: пустой
-            // лексический матч не должен прятать «никогда не удаляй docs/»
-            // (owner 2026-12-08). Свежие decision/preference первыми.
+        var ranked = scored.prefix(limit).map(\.chunk)
+        if ranked.count < limit {
+            // Директивы владельца актуальны для любого хода: добиваем ими
+            // свободные слоты, чтобы «никогда не удаляй docs/» не пряталось
+            // за слабым лексическим матчем (owner 2026-12-08).
+            let rankedIDs = Set(ranked.map(\.id))
             let directives = chunks
-                .filter { $0.kind == "decision" || $0.kind == "preference" }
+                .filter { ($0.kind == "decision" || $0.kind == "preference") && !rankedIDs.contains($0.id) }
                 .sorted {
                     $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id
                 }
-            return Array(directives.prefix(limit))
+            ranked.append(contentsOf: directives.prefix(limit - ranked.count))
         }
-        return scored.prefix(limit).map(\.chunk)
+        return ranked
     }
 }

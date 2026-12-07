@@ -32,6 +32,15 @@ struct StageSelectionAuditTests {
         #expect(source.contains("status: (taskLedger?.summaryText.isEmpty ?? true) ? .warning : .done"))
     }
 
+    @Test("Строка запроса стадии обрезана: гигантский ход не дампится в лог")
+    func requestStageCapsLongMessage() {
+        let log = ContextAssemblyLogLogic.begin(
+            message: String(repeating: "x", count: 5_000), projectRoot: "/tmp/p")
+        let entry = log.entries.first
+        #expect((entry?.request.count ?? 0) <= 640)
+        #expect(entry?.request.contains("символов") == true)
+    }
+
     @Test("Сборка майнит память из ленты перед компиляцией")
     func sendPathMinesMemory() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+DirectSendContext.swift")

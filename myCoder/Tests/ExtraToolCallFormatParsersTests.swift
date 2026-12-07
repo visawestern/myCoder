@@ -204,6 +204,85 @@ struct ExtraToolCallFormatParsersTests {
         #expect(args(calls[0], "pattern") == "pocs_page")
     }
 
+    // MARK: - Аудит 2026-12-08: устойчивость парсеров к битому входу
+
+    @Test("Gemma: битый массив [}] не зацикливается")
+    func gemmaMalformedArrayTerminates() {
+        let text = #"<start_function_call>call:read_file{items:[}]}<end_function_call>"#
+        let calls = ExtraToolCallFormatParsers.parseAll(from: text)
+        #expect(calls.first?.name == "read_file")
+    }
+
+    @Test("Gemma: глубокая вложенность не роняет стек")
+    func gemmaDeepNestingTerminates() {
+        let depth = 200
+        let text = "<start_function_call>call:read_file{a:" + String(repeating: "[", count: depth)
+            + String(repeating: "]", count: depth) + "}<end_function_call>"
+        let calls = ExtraToolCallFormatParsers.parseAll(from: text)
+        #expect(calls.first?.name == "read_file")
+    }
+
+    @Test("GLM: содержимое write_file сохраняет отступы строк")
+    func glmContentKeepsIndentation() {
+        let text = """
+        <tool_call>
+        <function=write_file>
+        <parameter=path>
+        docs/out.md
+        </parameter>
+        <parameter=content>
+            let x = 1
+            let y = 2
+        </parameter>
+        </function>
+        </tool_call>
+        """
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(args(calls[0], "content")?.contains("    let x = 1") == true)
+    }
+
+    @Test("Marker-вызовы идут в порядке документа, а не по типу маркера")
+    func markerCallsKeepDocumentOrder() {
+        let text = #"<|python_tag|>{"name": "list_dir", "arguments": {"path": "."}} затем [TOOL_CALLS][{"name": "grep", "arguments": {"pattern": "x"}}]"#
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.map(\.name) == ["list_dir", "grep"])
+    }
+
+    @Test("Marker-массив с не-словарным элементом не теряет остальные")
+    func markerArraySkipsNonDictionaries() {
+        let text = #"[TOOL_CALLS][{"name": "list_dir", "arguments": {"path": "."}}, 42, {"name": "grep", "arguments": {"pattern": "x"}}]"#
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.map(\.name) == ["list_dir", "grep"])
+    }
+
+    @Test("DeepSeek: вызов без аргументов не наследует JSON следующего")
+    func deepSeekCallWithoutArgsIsSkipped() {
+        let text = """
+        <｜tool▁call▁begin｜>function<｜tool▁sep｜>list_dir
+        <｜tool▁call▁begin｜>function<｜tool▁sep｜>read_file
+        ```json
+        {"path": "a.md"}
+        ```
+        """
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.map(\.name) == ["read_file"])
+    }
+
+    @Test("Атрибутная форма в верхнем регистре тоже парсится")
+    func attributeUppercaseTag() {
+        let text = #"<TOOL_CALL name="list_dir">{"path": "."}</TOOL_CALL>"#
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.first?.name == "list_dir")
+    }
+
+    @Test("Hermes с пробелом в <name >")
+    func hermesNameWithSpace() {
+        let text = #"<tool_call><name >read_file</name><args>{"path": "a.md"}</args></tool_call>"#
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.first?.name == "read_file")
+        #expect(args(calls[0], "path") == "a.md")
+    }
+
     // MARK: - Чистота: не-DSML/не-инструментные теги не трогаем
 
     @Test("HTML-теги и проза не дают ложных вызовов")

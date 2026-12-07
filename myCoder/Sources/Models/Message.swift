@@ -315,8 +315,9 @@ enum MessagePartContent: Identifiable {
             // The compiled context is a 1+ MB payload shown only behind the
             // «Контекст» button — it never affects row layout. Hashing the
             // whole body here made every row-equality check scan megabytes
-            // (live freeze 2026-12-07). Length is enough to notice a rebuild.
-            return "compiled-context-\(text.count)"
+            // (live freeze 2026-12-07). Fingerprint = size + head/tail:
+            // same-length replacements are noticed, cost stays O(256).
+            return "compiled-context-\(text.count)-\(text.prefix(128))-\(text.suffix(128))"
         }
     }
 }

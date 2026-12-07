@@ -85,7 +85,7 @@ struct ProjectMemoryStore {
     func mineAndPersist(sourceMessages: [ProjectMemoryExtraction.SourceMessage],
                         projectPath: String,
                         maxCandidates: Int = 20) throws -> [ProjectMemoryChunk] {
-        let existingIDs = Set(try all(limit: 500).map(\.id))
+        let existingIDs = Set(try all(limit: 5_000).map(\.id))
         let candidates = ProjectMemoryExtraction.candidates(
             from: sourceMessages,
             existingIDs: existingIDs,

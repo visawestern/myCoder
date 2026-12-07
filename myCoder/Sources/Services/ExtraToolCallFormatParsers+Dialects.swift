@@ -17,8 +17,8 @@ extension ExtraToolCallFormatParsers {
     /// - What: body is JSON, `<arg_key>` pairs, or `k=v` pairs.
     /// - Dependencies: `canonicalToolName`, `decodeJSONObjectString`, `parseKVPairs`.
     static func parseHermesNameArgsCalls(from text: String) -> [WebToolCall] {
-        guard text.contains("<name>") || text.contains("<name>\n") || text.contains("<name> ") else { return [] }
-        let pattern = "(?:<tool_call>\\s*)?<name>\\s*([A-Za-z_][A-Za-z0-9_.-]*)\\s*</name>\\s*<(?:args|arguments)>([\\s\\S]*?)</(?:args|arguments)>\\s*(?:</tool_call>)?"
+        guard text.contains("<name") else { return [] }
+        let pattern = "(?:<tool_call>\\s*)?<name\\s*>\\s*([A-Za-z_][A-Za-z0-9_.-]*)\\s*</name\\s*>\\s*<(?:args|arguments)>([\\s\\S]*?)</(?:args|arguments)>\\s*(?:</tool_call>)?"
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let scanner = text as NSString
         var calls: [WebToolCall] = []
@@ -124,8 +124,12 @@ extension ExtraToolCallFormatParsers {
         for match in regex.matches(in: body, range: NSRange(location: 0, length: scanner.length))
         where match.numberOfRanges >= 3 {
             let key = scanner.substring(with: match.range(at: 1))
-            let value = scanner.substring(with: match.range(at: 2))
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawValue = scanner.substring(with: match.range(at: 2))
+            let newlineTrimmed = rawValue.trimmingCharacters(in: CharacterSet(charactersIn: "\r\n"))
+            // Многострочное значение (код) сохраняет отступы; однострочное — триммится полностью.
+            let value = newlineTrimmed.contains("\n")
+                ? newlineTrimmed
+                : newlineTrimmed.trimmingCharacters(in: .whitespaces)
             args[key] = value
         }
         return args
@@ -142,7 +146,7 @@ extension ExtraToolCallFormatParsers {
     /// - Dependencies: `balancedJSONValue`, `decodeCallObject`.
     static func parseMarkerJSONCalls(from text: String) -> [WebToolCall] {
         let markers = ["[TOOL_CALLS]", "<|python_tag|>"]
-        var calls: [WebToolCall] = []
+        var indexed: [(offset: Int, call: WebToolCall)] = []
         for marker in markers {
             var searchStart = text.startIndex
             while let markerRange = text.range(of: marker, range: searchStart..<text.endIndex) {
@@ -151,14 +155,19 @@ extension ExtraToolCallFormatParsers {
                       let jsonText = balancedJSONValue(in: text, from: open),
                       let data = jsonText.data(using: .utf8),
                       let parsed = try? JSONSerialization.jsonObject(with: data) else { continue }
+                let offset = text.distance(from: text.startIndex, to: markerRange.lowerBound)
                 if let dict = parsed as? [String: Any] {
-                    if let call = decodeCallObject(dict) { calls.append(call) }
-                } else if let array = parsed as? [[String: Any]] {
-                    calls.append(contentsOf: array.compactMap(decodeCallObject))
+                    if let call = decodeCallObject(dict) { indexed.append((offset, call)) }
+                } else if let array = parsed as? [Any] {
+                    for element in array {
+                        if let dict = element as? [String: Any], let call = decodeCallObject(dict) {
+                            indexed.append((offset, call))
+                        }
+                    }
                 }
             }
         }
-        return calls
+        return indexed.sorted { $0.offset < $1.offset }.map(\.call)
     }
 
     /// Сбалансированное JSON-значение (объект или массив) начиная с `start`.
@@ -261,8 +270,13 @@ extension ExtraToolCallFormatParsers {
         where match.numberOfRanges >= 2 {
             let rawName = scanner.substring(with: match.range(at: 1))
             guard let canonical = WebToolProtocolEmulator.canonicalToolName(rawName),
-                  let nameRange = Range(match.range(at: 1), in: text),
-                  let openBrace = text[nameRange.upperBound...].firstIndex(of: "{"),
+                  let nameRange = Range(match.range(at: 1), in: text) else { continue }
+            // JSON только внутри этого вызова: не дальше 4000 символов и не за
+            // границей следующего — иначе безаргументный вызов унаследует чужой JSON.
+            let regionEnd = text.index(nameRange.upperBound, offsetBy: 4_000, limitedBy: text.endIndex) ?? text.endIndex
+            let region = text[nameRange.upperBound..<regionEnd]
+            let regionLimit = region.range(of: "tool▁call▁begin")?.lowerBound ?? region.endIndex
+            guard let openBrace = region[..<regionLimit].firstIndex(of: "{"),
                   let jsonText = balancedJSONValue(in: text, from: openBrace) else { continue }
             calls.append(WebToolCall(name: canonical, arguments: decodeJSONObjectString(jsonText)))
         }
@@ -279,7 +293,8 @@ extension ExtraToolCallFormatParsers {
     /// - What: имя из атрибута, аргументы из тела или атрибутов args/arguments.
     /// - Dependencies: `canonicalToolName`, `attributeValue`, `decodeHermesArgsBody`.
     static func parseAttributeToolCallCalls(from text: String) -> [WebToolCall] {
-        guard text.contains("<tool_call ") || text.contains("<tool-call ") || text.contains("<tool_call\t") else { return [] }
+        let lowered = text.lowercased()
+        guard lowered.contains("<tool_call ") || lowered.contains("<tool-call ") || lowered.contains("<tool_call\t") else { return [] }
         guard let regex = try? NSRegularExpression(
             pattern: "<tool[_-]call\\s+([^>]*)>([\\s\\S]*?)</tool[_-]call\\s*>",
             options: [.caseInsensitive]) else { return [] }
@@ -330,7 +345,7 @@ extension ExtraToolCallFormatParsers {
             parseGemmaWhitespace(tokens, &index)
             guard index < tokens.count, tokens[index] == "{" else { continue }
             index += 1
-            let arguments = parseGemmaObject(tokens, &index)
+            let arguments = parseGemmaObject(tokens, &index, depth: 0)
             calls.append(WebToolCall(name: canonical, arguments: arguments))
         }
         return calls
@@ -342,7 +357,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: словарь аргументов объекта.
     /// - What: цикл пар с вложенными значениями через `parseGemmaValue`.
     /// - Dependencies: `parseGemmaValue`, `parseGemmaIdentifier`.
-    private static func parseGemmaObject(_ tokens: [Character], _ index: inout Int) -> [String: String] {
+    private static func parseGemmaObject(_ tokens: [Character], _ index: inout Int, depth: Int) -> [String: String] {
         var args: [String: String] = [:]
         while index < tokens.count {
             parseGemmaWhitespace(tokens, &index)
@@ -355,7 +370,7 @@ extension ExtraToolCallFormatParsers {
             parseGemmaWhitespace(tokens, &index)
             guard index < tokens.count, tokens[index] == ":" else { break }
             index += 1
-            let value = parseGemmaValue(tokens, &index)
+            let value = parseGemmaValue(tokens, &index, depth: depth + 1)
             if !key.isEmpty {
                 args[key] = value
             }
@@ -373,9 +388,15 @@ extension ExtraToolCallFormatParsers {
     /// - Output: значение строкой (объекты/массивы — JSON-текстом).
     /// - What: диспетчеризация по первому значимому символу.
     /// - Dependencies: `parseGemmaObject`, `parseGemmaWhitespace`.
-    private static func parseGemmaValue(_ tokens: [Character], _ index: inout Int) -> String {
+    private static func parseGemmaValue(_ tokens: [Character], _ index: inout Int, depth: Int) -> String {
         parseGemmaWhitespace(tokens, &index)
         guard index < tokens.count else { return "" }
+        // Предел глубины: модельный текст контролирует вход, рекурсия по нему
+        // обязана быть ограничена (иначе stack overflow на `[[[[…`).
+        guard depth <= 16 else {
+            index += 1
+            return ""
+        }
         if gemmaHasPrefix(tokens, index, "<|\"|>") {
             index += 5
             var value = ""
@@ -388,7 +409,7 @@ extension ExtraToolCallFormatParsers {
         }
         if tokens[index] == "{" {
             index += 1
-            let object = parseGemmaObject(tokens, &index)
+            let object = parseGemmaObject(tokens, &index, depth: depth + 1)
             return gemmaJSONString(object)
         }
         if tokens[index] == "[" {
@@ -401,7 +422,11 @@ extension ExtraToolCallFormatParsers {
                     index += 1
                     break
                 }
-                elements.append(parseGemmaValue(tokens, &index))
+                let before = index
+                elements.append(parseGemmaValue(tokens, &index, depth: depth + 1))
+                // Гарантия прогресса: значение на `}`/`]` не потребляется —
+                // без этого шага массив `[}]` крутился бесконечно.
+                if index == before { index += 1 }
                 parseGemmaWhitespace(tokens, &index)
                 if index < tokens.count, tokens[index] == "," {
                     index += 1

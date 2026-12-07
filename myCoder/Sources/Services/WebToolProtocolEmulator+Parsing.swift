@@ -163,8 +163,22 @@ extension WebToolProtocolEmulator {
                 // call's `"name"`/`"command"` into this call's arguments (the
                 // red incompleteJSON spam). Stop at the next `"name":`.
                 var segment = rest
-                if let nextName = rest.range(of: "\"name\"") {
-                    segment = String(rest[..<nextName.lowerBound])
+                var scanStart = rest.startIndex
+                while let candidate = rest.range(of: "\"name\"", range: scanStart..<rest.endIndex) {
+                    // Граница вызова — `"name"`, которому предшествует `{` или `,`:
+                    // литерал внутри строкового значения границей не считается.
+                    var probe = candidate.lowerBound
+                    while probe > rest.startIndex {
+                        let prev = rest.index(before: probe)
+                        if rest[prev].isWhitespace { probe = prev; continue }
+                        break
+                    }
+                    let prevChar: Character? = probe > rest.startIndex ? rest[rest.index(before: probe)] : nil
+                    if prevChar == "{" || prevChar == "," {
+                        segment = String(rest[..<candidate.lowerBound])
+                        break
+                    }
+                    scanStart = candidate.upperBound
                 }
                 if segment.contains("}") { continue }
                 var args = truncatedCallArguments(from: segment)

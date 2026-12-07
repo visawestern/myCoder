@@ -328,9 +328,21 @@ extension MessageStore {
         ) else { return false }
 
         let repairedMessages = InterruptedTurnRepairLogic.repaired(window.messages)
+        // Живой стрим не хороним DB-копией: как в loadFromDatabase, in-memory
+        // стримящие строки поверх отремонтированного хвоста.
+        let liveByID = Dictionary(
+            uniqueKeysWithValues: (feeds[sessionId]?.messages ?? [])
+                .filter(\.isStreaming).map { ($0.id, $0) }
+        )
+        var mergedMessages = repairedMessages
+        for index in mergedMessages.indices {
+            if let live = liveByID[mergedMessages[index].id] {
+                mergedMessages[index] = live
+            }
+        }
         objectWillChange.send()
         var feed = feeds[sessionId] ?? SessionFeed()
-        feed.messages = repairedMessages
+        feed.messages = mergedMessages
         feed.windowStart = window.startIndex
         feed.hasMoreMessages = window.hasOlder
         feed.hasNewerMessages = window.hasNewer
@@ -406,9 +418,21 @@ extension MessageStore {
         for message in repairedMessages where repairedIDs.contains(message.id) {
             dbBridge.saveMessage(message, sessionId: sessionId)
         }
+        // Живой стрим не хороним DB-копией: in-memory стримящие строки
+        // поверх отремонтированного хвоста, как в loadFromDatabase.
+        let liveByID = Dictionary(
+            uniqueKeysWithValues: (feeds[sessionId]?.messages ?? [])
+                .filter(\.isStreaming).map { ($0.id, $0) }
+        )
+        var mergedMessages = repairedMessages
+        for index in mergedMessages.indices {
+            if let live = liveByID[mergedMessages[index].id] {
+                mergedMessages[index] = live
+            }
+        }
         objectWillChange.send()
         var feed = feeds[sessionId] ?? SessionFeed()
-        feed.messages = repairedMessages
+        feed.messages = mergedMessages
         let totalCount = dbBridge.messageCount(sessionId: sessionId)
         let start = max(0, totalCount - feed.messages.count)
         feed.windowStart = start

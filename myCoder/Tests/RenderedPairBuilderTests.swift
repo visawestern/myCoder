@@ -121,15 +121,18 @@ struct RenderedPairBuilderTests {
         #expect(rowA.inlineImagePaths != rowB.inlineImagePaths)
     }
 
-    @Test("compiledContext не хэшируется целиком: id зависит от размера, не от тела")
+    @Test("compiledContext id: размер + голова/хвост, без полного хэша тела")
     func compiledContextIDIsCheap() {
         let a = MessagePartContent.compiledContext(String(repeating: "a", count: 1_000_000))
-        let b = MessagePartContent.compiledContext(
-            String(repeating: "a", count: 500_000) + String(repeating: "b", count: 500_000)
-        )
+        let headDiffers = MessagePartContent.compiledContext(String(repeating: "b", count: 1_000_000))
         // Тело контекста не влияет на раскладку строки (только кнопка
-        // «Контекст» и её лист), поэтому id не должен перечитывать мегабайты.
-        #expect(a.id == b.id)
+        // «Контекст» и её лист), поэтому id не перечитывает мегабайты —
+        // но замена тела той же длины обязана замечаться (голова/хвост).
+        #expect(a.id != headDiffers.id)
+        let middleDiffers = MessagePartContent.compiledContext(
+            String(repeating: "a", count: 500_000) + "b" + String(repeating: "a", count: 499_999)
+        )
+        #expect(a.id == middleDiffers.id, "середина за пределами головы/хвоста — принятый компромисс цены")
         let c = MessagePartContent.compiledContext(String(repeating: "a", count: 1_000_001))
         #expect(a.id != c.id)
     }
@@ -153,7 +156,8 @@ struct RenderedPairBuilderTests {
             parts: [.compiledContext(base + "!")],
             isFinished: true
         )
-        #expect(RenderedPairBuilder.contentHash(message: a) == RenderedPairBuilder.contentHash(message: b))
+        #expect(RenderedPairBuilder.contentHash(message: a) != RenderedPairBuilder.contentHash(message: b),
+                "та же длина, другое тело (голова) — хэш обязан различаться")
         #expect(RenderedPairBuilder.contentHash(message: a) != RenderedPairBuilder.contentHash(message: c))
 
         let empty = Message(role: .assistant, content: "ответ", isFinished: true)

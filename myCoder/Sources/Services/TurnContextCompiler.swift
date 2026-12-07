@@ -238,7 +238,7 @@ enum TurnContextCompiler {
         // the same query as the code, and each line keeps its source, so a
         // stale memory can be traced back and removed. Tags the planner
         // recognised widen the memory query without inventing facts.
-        var memoryQuery = message
+        var memoryQuery = boundedQuery.searchText
         if let tags = localPlan?.plan?.memoryTags, !tags.isEmpty {
             memoryQuery += " " + tags.joined(separator: " ")
         }

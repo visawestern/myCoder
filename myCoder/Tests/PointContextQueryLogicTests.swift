@@ -100,6 +100,64 @@ struct PointContextQueryLogicTests {
         #expect(!summary.contains("Продолжай по плану"))
     }
 
+    @Test("Пустой план цели: активный текст — только заголовок, без последнего ответа")
+    func emptyPlanGoalFallsBackToTitle() {
+        let prompt = """
+        Цель: тестовая цель xyzzy
+
+        План:
+        (план пуст)
+
+        Продолжение:
+        Продолжай
+
+        Последний ответ модели:
+        мусорный ответ hostsHtml с хвостом logf_f
+        """
+        let active = PointContextQueryLogic.activeText(from: prompt)
+        #expect(active.contains("тестовая цель xyzzy"))
+        #expect(!active.contains("hostsHtml"))
+    }
+
+    @Test("Английский goal-промпт: текущий шаг без последнего ответа")
+    func englishGoalPrompt() {
+        let prompt = """
+        Goal: build scanner matrix
+
+        Plan:
+        1. [in_progress] Inspect pocs_page in web.rs
+        2. [todo] Write matrix.html
+
+        Continuation:
+        Continue with the plan
+
+        Model's last answer:
+        junk_token_here should_not_leak
+        """
+        let active = PointContextQueryLogic.activeText(from: prompt)
+        #expect(active.contains("pocs_page"))
+        #expect(!active.contains("junk_token_here"))
+    }
+
+    @Test("Текущее подзадание: соседние подзадачи берутся, следующий шаг — нет")
+    func subtaskCurrentIncludesSiblings() {
+        let prompt = """
+        Цель: тестовая цель
+
+        План:
+        1. [todo] Шаг один alpha_one
+        2. [todo] Шаг два beta_two
+           2.1. [in_progress] Подзадача gamma_three
+           2.2. [todo] Подзадача delta_four
+        3. [todo] Шаг три epsilon_five
+        """
+        let active = PointContextQueryLogic.activeText(from: prompt)
+        #expect(active.contains("gamma_three"))
+        #expect(active.contains("delta_four"))
+        #expect(!active.contains("epsilon_five"))
+        #expect(!active.contains("alpha_one"))
+    }
+
     @Test("Компилятор и стадии лога используют bounded-запрос, а не склейку всего плана")
     func pipelineUsesBoundedQuery() throws {
         let compiler = try RepoRoot.sourceText("myCoder/Sources/Services/TurnContextCompiler.swift")

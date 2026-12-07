@@ -118,4 +118,32 @@ struct MessageStoreBridgeProtocolTests {
         bridge.window = MessageWindow(messages: [msg("m")], startIndex: 0, totalCount: 2)
         #expect(store.jumpToMessage(sessionId: "s1", messageID: "m"))
     }
+
+    @Test("resetToTail не хоронит живой стрим DB-копией с отремонтированным хвостом")
+    func resetToTailKeepsLiveStream() {
+        let bridge = FakeBridge()
+        bridge.tail = [msg("b")]
+        bridge.totalCount = 1
+        let store = MessageStore(bridge: bridge)
+        store.loadFromDatabase(sessionId: "s1")
+        store.currentSessionID = "s1"
+        store.append(
+            Message(id: "live", role: .assistant, content: "стрим идёт",
+                    isStreaming: true, isFinished: false),
+            to: "s1"
+        )
+
+        bridge.tail = [
+            msg("b"),
+            Message(id: "live", role: .assistant, content: "Waiting for provider…",
+                    isStreaming: false, isFinished: false),
+        ]
+        bridge.totalCount = 2
+        store.resetToTail(sessionId: "s1")
+
+        let live = store.messages.first { $0.id == "live" }
+        #expect(live?.isStreaming == true)
+        #expect(live?.isFinished == false)
+        #expect(live?.content == "стрим идёт")
+    }
 }

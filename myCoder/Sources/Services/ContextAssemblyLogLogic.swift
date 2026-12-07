@@ -104,7 +104,16 @@ enum ContextAssemblyLogLogic {
 
     static func begin(message: String, projectRoot: String, now: Date = Date()) -> Log {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        let request = trimmed.isEmpty ? "(пустой запрос)" : trimmed
+        // Запрос стадии — не дамп всего хода: goal-промпт целиком в логе
+        // не читается. Полный текст — в самом чате и в пакете.
+        let request: String
+        if trimmed.isEmpty {
+            request = "(пустой запрос)"
+        } else if trimmed.count > 600 {
+            request = String(trimmed.prefix(600)) + "… (\(trimmed.count) символов)"
+        } else {
+            request = trimmed
+        }
         let processing = projectRoot.isEmpty
             ? "Фиксирую запрос и историю чата (проект не открыт)"
             : "Фиксирую запрос, историю чата и границы проекта: \(projectRoot)"

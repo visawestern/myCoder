@@ -109,24 +109,24 @@ enum PointContextQueryLogic {
 
         struct StepLine {
             let index: Int
-            let number: Int
             let indent: Int
             let status: String
+            let isSubtask: Bool
         }
         var steps: [StepLine] = []
         for (offset, line) in planLines.enumerated() {
             guard let match = stepMatch(in: line),
-                  match.numberOfRanges >= 3 else { continue }
+                  match.numberOfRanges >= 4 else { continue }
             let ns = line as NSString
             let indent = line.prefix(while: { $0 == " " }).count
             steps.append(StepLine(
                 index: offset,
-                number: Int(ns.substring(with: match.range(at: 1))) ?? 0,
                 indent: indent,
-                status: ns.substring(with: match.range(at: 2)).lowercased()
+                status: ns.substring(with: match.range(at: 3)).lowercased(),
+                isSubtask: match.range(at: 2).location != NSNotFound
             ))
         }
-        guard !steps.isEmpty else { return nil }
+        guard !steps.isEmpty else { return goalLine }
 
         let current = steps.first { $0.status.contains("progress") }
             ?? steps.first { !$0.status.contains("done") && !$0.status.contains("completed") }
@@ -136,8 +136,13 @@ enum PointContextQueryLogic {
         var collected = [goalLine, planLines[current.index]]
         for line in planLines[(current.index + 1)...] {
             let indent = line.prefix(while: { $0 == " " }).count
-            if stepMatch(in: line) != nil, indent <= current.indent {
-                break
+            if let match = stepMatch(in: line) {
+                let matchIsSubtask = match.range(at: 2).location != NSNotFound
+                let isParentStep = indent < current.indent
+                let isSiblingTopLevel = indent == current.indent && !(current.isSubtask && matchIsSubtask)
+                if isParentStep || isSiblingTopLevel {
+                    break
+                }
             }
             collected.append(line)
         }
@@ -150,7 +155,7 @@ enum PointContextQueryLogic {
     /// - What: номер и статус шага одной регуляркой
     /// - Dependencies: нет
     private static func stepMatch(in line: String) -> NSTextCheckingResult? {
-        guard let regex = try? NSRegularExpression(pattern: #"^\s*(\d+)(?:\.\d+)?\.\s*\[([^\]]+)\]"#) else { return nil }
+        guard let regex = try? NSRegularExpression(pattern: #"^\s*(\d+)(?:\.(\d+))?\.\s*\[([^\]]+)\]"#) else { return nil }
         return regex.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length))
     }
 

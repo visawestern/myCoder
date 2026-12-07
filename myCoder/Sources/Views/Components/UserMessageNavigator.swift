@@ -56,45 +56,7 @@ struct UserMessageNavigator: View {
                 }
                 .accessibilityLabel(L.t("Previous message"))
                 .padding(.bottom, 10)
-                    ScrollView(.vertical, showsIndicators: false) {
-                        // Оконный список: рендерим только записи вокруг активной
-                        // (см. UserMessageNavigatorLogic.windowRange). Активная
-                        // запись СУЩЕСТВУЕТ в дереве всегда, поэтому
-                        // `scrollTo(id, anchor: .center)` центрирует её
-                        // гарантированно — в отличие от LazyVStack, где
-                        // далёкие id не материализуются и следование молча
-                        // не работало. Пропущенные записи заменяются
-                        // прозрачными вставками нужной высоты.
-                        VStack(spacing: 5) {
-                            Color.clear
-                                .frame(height: UserMessageNavigatorLogic.topInsetHeight(
-                                    windowStart: window.lowerBound
-                                ))
-                            ForEach(windowEntries) { entry in
-                                navigatorButton(entry: entry)
-                            }
-                            Color.clear
-                                .frame(height: UserMessageNavigatorLogic.bottomInsetHeight(
-                                    windowEnd: window.upperBound,
-                                    total: entries.count
-                                ))
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .onHover { hovering in
-                        isHoveringList = hovering
-                        if !hovering {
-                            scheduleCenter(using: scrollProxy)
-                        }
-                    }
-                    // Держим текущий номер по центру списка навигатора:
-                    // активная запись всегда в окне, поэтому scrollTo находит её.
-                    .onChange(of: currentMessageID) { _ in
-                        scheduleCenter(using: scrollProxy)
-                    }
-                    .onAppear {
-                        scheduleCenter(using: scrollProxy)
-                    }
+                navigatorList(scrollProxy: scrollProxy)
                 stepButton(icon: "chevron.down",
                            enabled: effectiveIndex != nil && effectiveIndex != entries.count - 1) {
                     moveCursor(direction: .down, using: scrollProxy)
@@ -134,6 +96,64 @@ struct UserMessageNavigator: View {
         }
     }
 
+    /// Оконный список кружков со скролл-машинерией. Вынесен из `body`:
+    /// цельное выражение тела пагинатора не влезало в типчекер SwiftUI.
+    ///
+    /// - Input: `scrollProxy` — прокси списка навигатора.
+    /// - Output: представление оконного списка с центровкой и хуверами.
+    /// - What: рендерит окно вокруг эффективного индекса с прозрачными вставками.
+    /// - Dependencies: `UserMessageNavigatorLogic`, `scheduleCenter`.
+    private func navigatorList(scrollProxy: ScrollViewProxy) -> some View {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        // Оконный список: рендерим только записи вокруг активной
+                        // (см. UserMessageNavigatorLogic.windowRange). Активная
+                        // запись СУЩЕСТВУЕТ в дереве всегда, поэтому
+                        // `scrollTo(id, anchor: .center)` центрирует её
+                        // гарантированно — в отличие от LazyVStack, где
+                        // далёкие id не материализуются и следование молча
+                        // не работало. Пропущенные записи заменяются
+                        // прозрачными вставками нужной высоты.
+                        VStack(spacing: 5) {
+                            Color.clear
+                                .frame(height: UserMessageNavigatorLogic.topInsetHeight(
+                                    windowStart: window.lowerBound
+                                ))
+                            ForEach(windowEntries) { entry in
+                                navigatorButton(entry: entry)
+                            }
+                            Color.clear
+                                .frame(height: UserMessageNavigatorLogic.bottomInsetHeight(
+                                    windowEnd: window.upperBound,
+                                    total: entries.count
+                                ))
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .onHover { hovering in
+                        isHoveringList = hovering
+                        if !hovering {
+                            scheduleCenter(using: scrollProxy)
+                        }
+                    }
+                    // Держим текущий номер по центру списка навигатора:
+                    // активная запись всегда в окне, поэтому scrollTo находит её.
+                    .onChange(of: currentMessageID) { newID in
+                        // Ручной скролл чата сбрасывает курсор выбора: дальше
+                        // пагинатор снова следует за текущим сообщением.
+                        if let selected = cursorID, selected != newID {
+                            cursorID = nil
+                        }
+                        scheduleCenter(using: scrollProxy)
+                    }
+                    .onChange(of: entries.first?.id) { _ in
+                        // Новый чат — курсор прежнего чата недействителен.
+                        cursorID = nil
+                    }
+                    .onAppear {
+                        scheduleCenter(using: scrollProxy)
+                    }
+    }
+
     /// Записи, которые реально рендерится: окно вокруг активного индекса.
     private var window: Range<Int> {
         UserMessageNavigatorLogic.windowRange(
@@ -149,7 +169,10 @@ struct UserMessageNavigator: View {
 
     /// Debounced, non-animated centering of the active number.
     ///
-    /// - Parameter proxy: navigator list scroll proxy.
+    /// - Input: `proxy` — прокси списка навигатора.
+    /// - Output: нет (планирует центровку курсора/текущего номера).
+    /// - What: отменяет прошлую задачу и после паузы центрирует запись.
+    /// - Dependencies: нет.
     private func scheduleCenter(using proxy: ScrollViewProxy) {
         centerTask?.cancel()
         guard let id = cursorID ?? currentMessageID, !isHoveringList else { return }
@@ -186,8 +209,8 @@ struct UserMessageNavigator: View {
         let id = entries[target].id
         cursorID = id
         // Окно перестраивается вокруг курсора следующим проходом раскладки —
-        // скроллим на следующем тике, как в `scheduleCenter`.
-        DispatchQueue.main.async {
+        // ждём, как `scheduleCenter`, иначе целевой записи ещё нет в дереве.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
             withAnimation(.easeOut(duration: 0.2)) {
                 proxy.scrollTo(id, anchor: .center)
             }
@@ -213,46 +236,7 @@ struct UserMessageNavigator: View {
             cursorID = entry.id
             onSelect(entry.id)
         } label: {
-            Text("\(entry.ordinal)")
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
-                .foregroundColor(
-                    isCurrent
-                        ? Color.white
-                        : (isCursor || hoveredID == entry.id
-                            ? Color.mimo.textPrimary
-                            : Color.mimo.textSecondary)
-                )
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .frame(width: 18, height: 18)
-                .background(
-                    Circle().fill(
-                        isCurrent
-                            ? Color.mimo.brand
-                            : (hoveredID == entry.id
-                                ? Color.mimo.brand.opacity(0.35)
-                                : Color.mimo.surface.opacity(0.9))
-                    )
-                )
-                .overlay(
-                    Circle().stroke(
-                        isCurrent ? Color.mimo.brand : Color.mimo.border.opacity(0.65),
-                        lineWidth: isCurrent ? 1.5 : 0.5
-                    )
-                )
-                .overlay {
-                    if isCursor {
-                        Circle().strokeBorder(
-                            Color.mimo.brand,
-                            style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])
-                        )
-                    }
-                }
-                .shadow(
-                    color: isCurrent ? Color.mimo.brand.opacity(0.55) : .clear,
-                    radius: isCurrent ? 5 : 0
-                )
-                .contentShape(Circle())
+            navigatorLabel(entry: entry, isCurrent: isCurrent, isCursor: isCursor)
         }
         .buttonStyle(HandCursorButtonStyle())
         .onHover { hovering in
@@ -268,6 +252,42 @@ struct UserMessageNavigator: View {
         ) { [entry.id: $0] }
         .accessibilityLabel(L.t("Your message %d", entry.ordinal))
         .accessibilityValue(entry.preview)
+    }
+
+    /// Кружок номера: тело вынесено отдельно, иначе типчекер SwiftUI
+    /// не справляется с вложенными тернарниками и двумя overlay в одном выражении.
+    private func navigatorLabel(entry: UserMessageIndexEntry, isCurrent: Bool, isCursor: Bool) -> some View {
+        let isHovered = hoveredID == entry.id
+        let foreground: Color = isCurrent
+            ? Color.white
+            : (isCursor || isHovered ? Color.mimo.textPrimary : Color.mimo.textSecondary)
+        let fill: Color = isCurrent
+            ? Color.mimo.brand
+            : (isHovered ? Color.mimo.brand.opacity(0.35) : Color.mimo.surface.opacity(0.9))
+        return Text("\(entry.ordinal)")
+            .font(.system(size: 9, weight: .semibold, design: .rounded))
+            .foregroundColor(foreground)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(width: 18, height: 18)
+            .background(Circle().fill(fill))
+            .overlay(
+                Circle().stroke(
+                    isCurrent ? Color.mimo.brand : Color.mimo.border.opacity(0.65),
+                    lineWidth: isCurrent ? 1.5 : 0.5
+                )
+            )
+            .overlay(
+                Circle().strokeBorder(
+                    Color.mimo.brand.opacity(isCursor ? 0.9 : 0),
+                    style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])
+                )
+            )
+            .shadow(
+                color: isCurrent ? Color.mimo.brand.opacity(0.55) : .clear,
+                radius: isCurrent ? 5 : 0
+            )
+            .contentShape(Circle())
     }
 
     private func tooltip(for entry: UserMessageIndexEntry) -> some View {

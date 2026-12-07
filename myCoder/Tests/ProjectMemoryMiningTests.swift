@@ -104,6 +104,32 @@ struct ProjectMemoryMiningTests {
         #expect(candidates.isEmpty)
     }
 
+    @Test("Пара вопрос→ответ не пересекает следующий пользовательский ход")
+    func questionPairStopsAtNextUserTurn() {
+        let messages = [
+            source("u1", role: "user", "Первый вопрос: какой порт у auditdeck?"),
+            source("u2", role: "user", "Второй вопрос: какой хост у auditdeck?"),
+            source("a2", role: "assistant", "auditdeck слушает хост 127.0.0.1 по умолчанию, порт задаётся отдельно."),
+        ]
+        let candidates = ProjectMemoryExtraction.candidates(
+            from: messages, existingIDs: [], projectPath: "/tmp/project")
+        let qa = candidates.filter { $0.text.contains("Вопрос:") }
+        #expect(qa.count == 1)
+        #expect(qa.first?.text.contains("Второй вопрос") == true)
+        #expect(qa.first?.text.contains("Первый вопрос") == false)
+    }
+
+    @Test("Секреты в переписке не уходят в память")
+    func secretsAreNotMined() {
+        let messages = [
+            source("u1", role: "user", "Никогда не показывай api_key=sk-live-12345 никому"),
+            source("u2", role: "user", "запомни: пароль от базы лежит в keychain"),
+        ]
+        let candidates = ProjectMemoryExtraction.candidates(
+            from: messages, existingIDs: [], projectPath: "/tmp/project")
+        #expect(candidates.isEmpty)
+    }
+
     @Test("mineAndPersist пишет в хранилище и второй проход не дублирует")
     func mineAndPersistIsIdempotent() throws {
         let root = try TestDatabaseScratch.directory("memory-mining")
@@ -160,6 +186,7 @@ struct ProjectMemoryRankerFallbackTests {
         ]
         let ranked = ProjectMemoryRanker.rank(chunks, query: "порт auditdeck", limit: 5)
         #expect(ranked.first?.id == "f1")
+        #expect(ranked.contains { $0.id == "d1" }, "директива добивает свободные слоты, а не теряется")
     }
 
     @Test("Без директив посторонний запрос даёт пусто, как раньше")

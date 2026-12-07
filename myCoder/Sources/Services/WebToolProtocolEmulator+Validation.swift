@@ -150,7 +150,11 @@ extension WebToolProtocolEmulator {
         var calls: [WebToolCall] = []
         var searchStart = start.lowerBound
         while let openRange = normalized.range(of: "{", range: searchStart..<normalized.endIndex) {
-            guard let (object, next) = balancedJSONObject(in: normalized, from: openRange.lowerBound) else { break }
+            // Несбалансированная прозаическая `{` не должна хоронить позже идущие вызовы.
+            guard let (object, next) = balancedJSONObject(in: normalized, from: openRange.lowerBound) else {
+                searchStart = normalized.index(after: openRange.lowerBound)
+                continue
+            }
             if let call = parseSingleCall(object) {
                 calls.append(call)
             }

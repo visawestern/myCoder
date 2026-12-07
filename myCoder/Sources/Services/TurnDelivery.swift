@@ -40,7 +40,8 @@ enum TurnDelivery {
     ///   `isGoalTurn` — ход внутри автономной цели (определяет набор
     ///   подмешиваемых фрагментов); `archive` — как подмешивать архив.
     /// - Output: `Instruction` с полным текстом и разбивкой на блоки.
-    /// - What: решение о harness одно для всех маршрутов. Эмулированные
+    /// - What: решение о harness одно для всех маршрутов; goal-ходы
+    ///   получают code-инструменты до профильной верхней границы. Эмулированные
     ///   маршруты получают компактное ядро и контракты инструментов,
     ///   нативные — полное ядро и свой контракт рантайма. Правила проекта
     ///   (`projectWorkflow`) уходят только ходам с правками кода. Архив
@@ -67,19 +68,20 @@ enum TurnDelivery {
             message: message, localPlan: localPlan,
             previousRequest: previousRequest, isMyCoderProject: inMyCoder)
         var tools = decision.tools
-        if let profile {
-            let bound = Set(profile.tools)
-            tools = tools.filter { bound.contains($0) }
-        }
         // Goal-ход — автономное исполнение плана: шаг может классифицироваться
         // как «исследование», но план целиком включает правки. Без записи
         // модель физически не учили писать код (owner 2026-12-08).
+        // Профильная верхняя граница применяется ПОСЛЕ апгрейда и не нарушается.
         if isGoalTurn, !tools.contains(.writeFile) {
             tools = HarnessDecisionLogic.codeTools(
                 modules: decision.modules,
                 allowGitMutation: false,
                 allowSubagents: false
             )
+        }
+        if let profile {
+            let bound = Set(profile.tools)
+            tools = tools.filter { bound.contains($0) }
         }
         let advertised = tools.filter {
             PlanModeToolPolicy.decision(
@@ -88,7 +90,7 @@ enum TurnDelivery {
         }
         let rules = [
             userRules,
-            isProject && decision.changesCode ? projectWorkflow : ""
+            isProject && (decision.changesCode || tools.contains(.writeFile)) ? projectWorkflow : ""
         ].filter { !$0.isEmpty }.joined(separator: "\n\n")
         let skillIDs = AgentResourcesLoader.loadSkills(homeDirectory: homeDirectory).map(\.id)
         let mcpServerIDs = AgentResourcesLoader.loadMCPServers(homeDirectory: homeDirectory)

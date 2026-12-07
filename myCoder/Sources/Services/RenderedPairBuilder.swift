@@ -33,9 +33,12 @@ enum RenderedPairBuilder {
                 // The compiled context is a 1+ MB payload rendered as one
                 // static capsule; its body is never laid out in the row.
                 // Hashing it per row made the feed re-read the whole chat
-                // (live freeze 2026-12-07). Size + presence is enough.
+                // (live freeze 2026-12-07). Fingerprint = size + head/tail:
+                // a same-length replacement changes the hash, cost is O(256).
                 hasher.combine("compiled-context")
                 hasher.combine(text.count)
+                hasher.combine(text.prefix(128))
+                hasher.combine(text.suffix(128))
             default:
                 hasher.combine(part.id)
             }
