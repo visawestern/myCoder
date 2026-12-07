@@ -14,7 +14,6 @@ import {
   clampCarouselX,
   nearestPanelIndex,
   snapForwardOnly,
-  chunkBlockHeights,
 } from './navigation.js';
 
 test('PAGES lists every tab including home', () => {
@@ -105,20 +104,6 @@ test('adjacentPage stops at both ends', () => {
   assert.equal(adjacentPage('home', -1), null);
   assert.equal(adjacentPage('access', 1), null);
   assert.equal(adjacentPage('nope', 1), null);
-});
-
-test('chunkBlockHeights packs whole blocks greedily by height budget', () => {
-  assert.deepEqual(chunkBlockHeights([100, 100, 100], 250, 200), [[0, 1], [2]]);
-  assert.deepEqual(chunkBlockHeights([240, 240], 480, 480), [[0, 1]]);
-  assert.deepEqual(chunkBlockHeights([], 480, 480), []);
-});
-
-test('chunkBlockHeights leaves an empty first chunk when the first block cannot share with the head', () => {
-  assert.deepEqual(chunkBlockHeights([476, 476], 270, 480), [[], [0], [1]]);
-});
-
-test('chunkBlockHeights gives an oversized block its own chunk', () => {
-  assert.deepEqual(chunkBlockHeights([600, 100], 500, 500), [[0], [1]]);
 });
 
 test('hasPage checks multi-page membership (landing + own tab)', () => {

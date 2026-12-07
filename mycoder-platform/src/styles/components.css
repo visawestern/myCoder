@@ -740,6 +740,12 @@ body.nv-menu-open .nv-drawer {
   transform: rotate(180deg);
 }
 
+/* Hierarchy: child model rows step in from the left by half a logo
+   tile (tile is 2.6rem wide, so +1.3rem before the child logo). */
+.nv-vgroup .nv-vitem__head {
+  padding-left: calc(1.25rem + 1.3rem);
+}
+
 /* Info icon buttons + dropdown explanation card */
 .nv-info-btn {
   display: inline-flex;
