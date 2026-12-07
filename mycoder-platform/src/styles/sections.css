@@ -877,7 +877,7 @@ body[data-route="home"] [data-pages].is-page-active {
   flex: 0 0 100vw;
   height: 100%;
   /* One block = one screen: no internal vertical scrolling on home.
-     Shells are scale-fitted to the panel height by fitHomePanels(). */
+     Tall sections are split into neighbouring panels by splitTallPanels(). */
   overflow: hidden;
   scrollbar-width: none;
 }

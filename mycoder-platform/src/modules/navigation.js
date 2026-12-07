@@ -90,64 +90,75 @@ export function nearestPanelIndex(x, viewportWidth, panelCount) {
 let carouselTargetX = 0;
 let carouselCurrentX = 0;
 
-/** Pure: scale needed for content of `contentHeight` to fit one screen. */
-export function fitScale(contentHeight, panelHeight) {
-  const content = Number(contentHeight) || 0;
-  const panel = Number(panelHeight) || 0;
-  if (!content || !panel || content <= panel) return 1;
-  return panel / content;
+/* Tall home panels are split across neighbouring carousel panels:
+   overflowing elements move into the next panel instead of shrinking
+   the whole block. Natural sizes stay untouched. */
+function panelAvailH(panel) {
+  const cs = getComputedStyle(panel);
+  return (
+    panel.clientHeight -
+    (parseFloat(cs.paddingTop) || 0) -
+    (parseFloat(cs.paddingBottom) || 0)
+  );
 }
 
-function clearPanelFits() {
-  document
-    .querySelectorAll('.nv-section > .nv-shell, .nv-hero > .nv-shell')
-    .forEach((shell) => {
-      shell.style.transform = '';
-      shell.style.width = '';
-      shell.style.maxWidth = '';
-      shell.style.marginInline = '';
-      shell.style.transformOrigin = '';
-    });
+const MOVABLE_UNIT_TAGS = new Set(['ARTICLE', 'FORM', 'PRE', 'TABLE', 'UL', 'OL', 'DL']);
+
+/* Deepest last movable element inside a shell (never the chapter head).
+   Structural units (cards, forms, code blocks, lists) move whole; only
+   plain layout wrappers are descended into. */
+function findMovable(node, isShell) {
+  const kids = Array.from(node.children);
+  for (let i = kids.length - 1; i >= 0; i--) {
+    const k = kids[i];
+    if (k.getClientRects().length === 0) continue;
+    if (k.namespaceURI && k.namespaceURI.includes('svg')) continue;
+    if (isShell && i === 0 && k.classList.contains('nv-section-head')) continue;
+    const className = typeof k.className === 'string' ? k.className : '';
+    const isUnit = MOVABLE_UNIT_TAGS.has(k.tagName) || className.includes('__item');
+    if (!isUnit) {
+      const deeper = findMovable(k, false);
+      if (deeper) return deeper;
+    }
+    if (isShell && i === 0) continue;
+    if (kids.length > 1) return k;
+  }
+  return null;
 }
 
-/* Scale each home panel's shell so the whole block fits one screen
-   vertically — panels never scroll internally on the landing. */
-function fitHomePanels() {
+function splitTallPanels() {
   if (document.body.dataset.route !== 'home') return;
-  document
-    .querySelectorAll('.nv-section > .nv-shell, .nv-hero > .nv-shell')
-    .forEach((shell) => {
-      const panel = shell.closest('[data-pages]');
-      if (!panel) return;
-      shell.style.transform = '';
-      shell.style.width = '';
-      shell.style.maxWidth = '';
-      shell.style.marginInline = '';
-      shell.style.transformOrigin = '';
-      const panelW = panel.clientWidth;
-      const panelH = panel.clientHeight;
-      if (!panelW || !panelH) return;
-      const panelStyle = getComputedStyle(panel);
-      const availH =
-        panelH - (parseFloat(panelStyle.paddingTop) || 0) - (parseFloat(panelStyle.paddingBottom) || 0);
-      if (availH <= 0) return;
-
-      let scale = fitScale(shell.scrollHeight, availH);
-      if (scale < 1) {
-        shell.style.width = `${panelW / scale}px`;
-        shell.style.maxWidth = 'none';
-        shell.style.marginInline = '0';
-        shell.style.transformOrigin = 'top left';
-        shell.style.transform = `scale(${scale})`;
-        /* Wider layout wraps text differently — one refinement pass. */
-        const refined = fitScale(shell.scrollHeight, availH);
-        if (refined < 1 && Math.abs(refined - scale) > 0.01) {
-          scale = refined;
-          shell.style.width = `${panelW / scale}px`;
-          shell.style.transform = `scale(${scale})`;
+  const panels = Array.from(document.querySelectorAll('[data-pages]')).filter((s) =>
+    hasPage(s.dataset.pages, 'home')
+  );
+  panels.forEach((initialPanel) => {
+    /* Walk the chain: fill this panel until it fits, then continue
+       splitting the overflow panel the same way, onward. */
+    let panel = initialPanel;
+    let guard = 0;
+    while (panel && guard++ < 60) {
+      const shell = panel.querySelector(':scope > .nv-shell');
+      if (!shell) return;
+      while (shell.scrollHeight > panelAvailH(panel) + 4 && guard++ < 120) {
+        const movable = findMovable(shell, true);
+        if (!movable) break;
+        let next = panel.nextElementSibling;
+        if (!next || !next.classList.contains('nv-clone-panel')) {
+          next = panel.cloneNode(false);
+          next.classList.add('nv-clone-panel');
+          next.removeAttribute('id');
+          next.appendChild(shell.cloneNode(false));
+          panel.after(next);
         }
+        const nextShell = next.querySelector(':scope > .nv-shell');
+        if (!nextShell) break;
+        nextShell.prepend(movable);
       }
-    });
+      panel = panel.nextElementSibling?.classList.contains('nv-clone-panel')
+        ? panel.nextElementSibling
+        : null;
+    }
+  });
 }
 
 function resetCarousel() {
@@ -158,7 +169,6 @@ function resetCarousel() {
   });
   const bar = document.getElementById('nvProgress');
   if (bar) bar.style.transform = 'scaleX(0)';
-  requestAnimationFrame(fitHomePanels);
 }
 
 export function initCarousel() {
@@ -220,10 +230,10 @@ export function initCarousel() {
   window.addEventListener('resize', () => {
     carouselTargetX = clampCarouselX(carouselTargetX, maxX());
     carouselCurrentX = clampCarouselX(carouselCurrentX, maxX());
-    fitHomePanels();
+    splitTallPanels();
   });
-  document.fonts?.ready.then(() => fitHomePanels());
-  window.addEventListener('load', () => fitHomePanels());
+  document.fonts?.ready.then(() => splitTallPanels());
+  window.addEventListener('load', () => splitTallPanels());
 
   /* One mouse-wheel step shifts the page exactly one panel left off
      screen (or right back). Small deltas accumulate briefly so a single
@@ -324,7 +334,6 @@ export function initRouter() {
     const swap = () => {
       document.body.dataset.route = page;
       if (page === 'home') resetCarousel();
-      else clearPanelFits();
       document
         .querySelectorAll('[data-pages]')
         .forEach((section) =>

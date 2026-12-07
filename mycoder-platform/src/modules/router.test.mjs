@@ -13,7 +13,6 @@ import {
   carouselMaxX,
   clampCarouselX,
   nearestPanelIndex,
-  fitScale,
   stepPanelIndex,
 } from './navigation.js';
 
@@ -69,14 +68,6 @@ test('clampCarouselX keeps the track inside its ends', () => {
   assert.equal(clampCarouselX(-50, 4000), 0);
   assert.equal(clampCarouselX(99999, 4000), 4000);
   assert.equal(clampCarouselX(1500, 4000), 1500);
-});
-
-test('fitScale shrinks tall panels to exactly one screen high', () => {
-  assert.equal(fitScale(1800, 900), 0.5);
-  assert.equal(fitScale(800, 900), 1); // already fits: no scaling up
-  assert.equal(fitScale(900, 900), 1);
-  assert.equal(fitScale(1000, 0), 1); // unknown viewport: leave natural
-  assert.equal(fitScale(0, 900), 1);
 });
 
 test('stepPanelIndex moves exactly one panel per scroll step', () => {
