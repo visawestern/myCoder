@@ -74,29 +74,53 @@ export function hasPage(pagesAttr, page) {
 
 export function initRouter() {
   let currentPage = null;
+  let leavingTimer = null;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const applyPage = (page) => {
     const prevIndex = currentPage ? PAGES.indexOf(currentPage) : -1;
     document.body.dataset.navDir =
       PAGES.indexOf(page) >= prevIndex ? 'next' : 'prev';
-    document.body.dataset.route = page;
+
+    const swap = () => {
+      document.body.dataset.route = page;
+      document
+        .querySelectorAll('[data-pages]')
+        .forEach((section) =>
+          section.classList.toggle(
+            'is-page-active',
+            hasPage(section.dataset.pages, page)
+          )
+        );
+      document.title = PAGE_TITLES[page] || PAGE_TITLES.home;
+      document.querySelectorAll('.nv-nav__link').forEach((link) => {
+        link.classList.toggle(
+          'is-active',
+          pageFromHash(link.getAttribute('href')) === page
+        );
+      });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    };
+
+    /* The outgoing page slides away before the incoming one lands, so
+       the landing flows into pages (and back) instead of blinking. */
+    const outgoing =
+      currentPage && currentPage !== page
+        ? Array.from(document.querySelectorAll('[data-pages].is-page-active'))
+        : [];
     currentPage = page;
-    document
-      .querySelectorAll('[data-pages]')
-      .forEach((section) =>
-        section.classList.toggle(
-          'is-page-active',
-          hasPage(section.dataset.pages, page)
-        )
-      );
-    document.title = PAGE_TITLES[page] || PAGE_TITLES.home;
-    document.querySelectorAll('.nv-nav__link').forEach((link) => {
-      link.classList.toggle(
-        'is-active',
-        pageFromHash(link.getAttribute('href')) === page
-      );
-    });
-    window.scrollTo({ top: 0, behavior: 'instant' });
+
+    if (!outgoing.length || reducedMotion) {
+      swap();
+      return;
+    }
+
+    outgoing.forEach((section) => section.classList.add('is-page-leaving'));
+    window.clearTimeout(leavingTimer);
+    leavingTimer = window.setTimeout(() => {
+      outgoing.forEach((section) => section.classList.remove('is-page-leaving'));
+      swap();
+    }, 480);
   };
 
   const route = () => {

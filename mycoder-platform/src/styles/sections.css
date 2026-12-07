@@ -818,3 +818,35 @@ body[data-nav-dir="prev"] [data-pages].is-page-active {
 .nv-hero.is-page-active {
   display: flex;
 }
+
+/* Outgoing page slides away before the incoming one lands. */
+[data-pages].is-page-leaving {
+  animation: nv-page-out-left 0.48s var(--nv-ease) both;
+}
+
+body[data-nav-dir="prev"] [data-pages].is-page-leaving {
+  animation-name: nv-page-out-right;
+}
+
+@keyframes nv-page-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-4.5rem);
+  }
+}
+
+@keyframes nv-page-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(4.5rem);
+  }
+}
+
+/* Footer belongs to the header tab pages only — never on the landing. */
+.nv-footer {
+  display: none;
+}
+
+body[data-route]:not([data-route="home"]) .nv-footer {
+  display: block;
+}
