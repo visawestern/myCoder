@@ -17,6 +17,11 @@ test('every catalog family has a logo entry', () => {
   }
 });
 
+test('Anthropic family uses the Claude starburst, not the corporate A', () => {
+  const logo = FAMILY_LOGO.ANTHROPIC;
+  assert.ok(logo.path.startsWith('m4.7144'), 'must be the Claude logo path');
+});
+
 test('major brands use real SVG logo paths, not letters', () => {
   for (const family of ['ANTHROPIC', 'OPENAI', 'GOOGLE', 'DEEPSEEK', 'XAI']) {
     if (!MODELS.some((m) => m.family === family)) continue;
