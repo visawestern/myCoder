@@ -593,6 +593,14 @@ body.nv-menu-open .nv-drawer {
   animation: nv-vitem-in 0.45s var(--nv-ease) both;
 }
 
+/* Models page spoiler: extra left indent of half the logo tile width
+   (tile is 2.6rem wide, so +1.3rem) when a model is opened. */
+@media (min-width: 621px) {
+  body[data-route="models"] .nv-vitem__panel {
+    padding-left: calc(4.85rem + 1.3rem);
+  }
+}
+
 @keyframes nv-vitem-in {
   from {
     opacity: 0;
