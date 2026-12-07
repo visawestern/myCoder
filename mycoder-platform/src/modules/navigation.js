@@ -97,6 +97,12 @@ export function initRouter() {
           )
         );
       document.title = PAGE_TITLES[page] || PAGE_TITLES.home;
+      /* Tab pages never inherit a drift transform left over from home. */
+      document
+        .querySelectorAll('.nv-section > .nv-shell')
+        .forEach((shell) => {
+          shell.style.transform = '';
+        });
       document.querySelectorAll('.nv-nav__link').forEach((link) => {
         link.classList.toggle(
           'is-active',
@@ -146,41 +152,6 @@ export function initRouter() {
   });
 
   window.addEventListener('hashchange', route);
-
-  /* Scrolling past the end of a page turns to the next tab (from the
-     right); scrolling up past the top goes back (from the left). */
-  let lastWheelNav = 0;
-  window.addEventListener(
-    'wheel',
-    (event) => {
-      if (document.body.classList.contains('nv-menu-open')) return;
-      if (event.target.closest?.('input, select, textarea, pre, .nv-pg__stream')) return;
-
-      const now = Date.now();
-      if (now - lastWheelNav < 1500) return;
-
-      const page = pageFromHash(window.location.hash) || 'home';
-      const doc = document.documentElement;
-      const atBottom =
-        window.scrollY + window.innerHeight >= doc.scrollHeight - 6;
-      const atTop = window.scrollY <= 6;
-
-      if (event.deltaY > 40 && atBottom) {
-        const next = adjacentPage(page, 1);
-        if (next) {
-          lastWheelNav = now;
-          window.location.hash = `#/${next}`;
-        }
-      } else if (event.deltaY < -40 && atTop) {
-        const prev = adjacentPage(page, -1);
-        if (prev) {
-          lastWheelNav = now;
-          window.location.hash = `#/${prev}`;
-        }
-      }
-    },
-    { passive: true }
-  );
 
   route();
 }
@@ -394,11 +365,16 @@ export function initParallax() {
       media.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0) scale(1.06)`;
     });
 
-    /* Chapter conveyor: each shell travels right-to-left across the
-       viewport for its whole traversal — the old chapter exits left,
-       the new one enters from the right, horizontally. */
+    /* Chapter conveyor — HOME landing only: each shell travels
+       right-to-left across the viewport for its whole traversal.
+       Header tab pages keep plain vertical scrolling (no drift). */
+    const onHome = document.body.dataset.route === 'home';
     const amp = Math.min(560, window.innerWidth * 0.42);
     shells.forEach((shell) => {
+      if (!onHome) {
+        if (shell.style.transform) shell.style.transform = '';
+        return;
+      }
       const section = shell.closest('[data-pages]');
       if (!section || !section.classList.contains('is-page-active')) return;
 
