@@ -157,8 +157,17 @@ extension WebToolProtocolEmulator {
                 let name = scanner.substring(with: match.range(at: 1))
                 guard let canonical = canonicalToolName(name) else { continue }
                 let rest = scanner.substring(from: match.range(at: 1).location + match.range(at: 1).length)
-                if rest.contains("}") { continue }
-                var args = truncatedCallArguments(from: rest)
+                // Live (stepfun 2026-12-08): one stream cut off at the very end
+                // can carry several JSON calls with no closing braces at all.
+                // Harvesting arguments from the whole rest glued the NEXT
+                // call's `"name"`/`"command"` into this call's arguments (the
+                // red incompleteJSON spam). Stop at the next `"name":`.
+                var segment = rest
+                if let nextName = rest.range(of: "\"name\"") {
+                    segment = String(rest[..<nextName.lowerBound])
+                }
+                if segment.contains("}") { continue }
+                var args = truncatedCallArguments(from: segment)
                 args["__mycoder_truncated"] = "1"
                 calls.append(WebToolCall(name: canonical, arguments: args))
             }
@@ -245,7 +254,11 @@ extension WebToolProtocolEmulator {
             if let k = substring(in: match, at: 1, of: scanner),
                let v = substring(in: match, at: 2, of: scanner) {
                 let key = k.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !key.isEmpty { args[key] = v.trimmingCharacters(in: .whitespacesAndNewlines) }
+                let value = v.trimmingCharacters(in: .whitespacesAndNewlines)
+                // `"args": {"path": …}` harvests a lone `{` as the args value —
+                // opener garbage, not an argument (live stepfun spam).
+                guard !key.isEmpty, value != "{", value != "[" else { continue }
+                args[key] = value
             }
         }
         return args

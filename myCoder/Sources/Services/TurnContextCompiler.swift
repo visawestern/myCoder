@@ -163,7 +163,11 @@ enum TurnContextCompiler {
                         onStage: (@Sendable (ContextStageLogLogic.Stage) -> Void)? = nil) -> CompiledContextPack {
         let deterministic = ContextQueryPlanner.plan(for: message)
         let plan = merged(deterministic, with: localPlan?.plan)
-        let query = (plan.terms + plan.symbols + plan.files).joined(separator: " ")
+        // Фокусный запрос вместо склейки всего текста хода: на goal-промпте
+        // склейка давала 200+ мусорных терминов и топила ранжирование графа
+        // и файлов (owner 2026-12-08).
+        let boundedQuery = PointContextQueryLogic.bounded(message: message, plan: plan)
+        let query = boundedQuery.searchText
         var candidates = CandidateRanker.rank(
             board: board,
             query: query,
@@ -260,7 +264,7 @@ enum TurnContextCompiler {
         // are read from disk and filtered by the user's words, so an unrelated
         // skill or a missing AGENTS.md adds nothing.
         onStage?(.skills)
-        let evidenceQuery = ([message] + plan.symbols + plan.terms).joined(separator: " ")
+        let evidenceQuery = boundedQuery.searchText
         if let rules = TurnEvidence.projectInstructions(projectPath: projectRoot) { sections.append(rules) }
         let skillSections: [ContextSection]
         if let selected = localPlan?.plan?.skills {

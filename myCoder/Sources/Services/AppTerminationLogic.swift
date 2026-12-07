@@ -1,15 +1,14 @@
 import Foundation
 
 /// Решение при выходе из приложения (owner report 2026-12-07): если идёт
-/// генерация и/или активна цель, выход сначала спрашивает пользователя —
-/// пауза или остановка. Тихий выход оставлял цель в ложном «Выполняется».
+/// генерация и/или активна цель, выход сначала спрашивает пользователя.
+/// Отдельной кнопки «Пауза и выйти» больше нет (owner 2026-12-08): остановка
+/// и так ставит цели на паузу — разница была только в отметке-причине.
 enum AppTerminationLogic {
 
     /// Выбор пользователя в диалоге выхода.
     enum Choice: Equatable, Sendable {
-        /// Пауза целей и обычный выход (цели можно продолжить).
-        case pause
-        /// Остановка: пауза с причиной в `lastError` — видно, чем всё кончилось.
+        /// Остановка: цели на паузу с причиной в `lastError` — видно, чем всё кончилось.
         case stop
         /// Отмена выхода.
         case cancel
@@ -53,7 +52,6 @@ enum AppTerminationLogic {
     struct AlertText: Equatable, Sendable {
         var title: String
         var message: String
-        var pauseTitle: String
         var stopTitle: String
         var cancelTitle: String
     }
@@ -70,22 +68,20 @@ enum AppTerminationLogic {
             var lines: [String] = []
             if isStreaming { lines.append("Идёт генерация ответа.") }
             if activeGoalCount > 0 { lines.append("Активных целей: \(activeGoalCount).") }
-            lines.append("«Пауза» оставит цели для продолжения при следующем запуске, «Остановка» завершит их с отметкой.")
+            lines.append("«Остановка» поставит цели на паузу с отметкой о выходе из приложения.")
             return AlertText(
                 title: "Выйти из myCoder?",
                 message: lines.joined(separator: " "),
-                pauseTitle: "Пауза и выйти",
                 stopTitle: "Остановить и выйти",
                 cancelTitle: "Отмена")
         }
         var lines: [String] = []
         if isStreaming { lines.append("An answer is still generating.") }
         if activeGoalCount > 0 { lines.append("Active goals: \(activeGoalCount).") }
-        lines.append("\"Pause\" keeps goals resumable next launch; \"Stop\" ends them with a note.")
+        lines.append("\"Stop\" pauses goals with an exit note.")
         return AlertText(
             title: "Quit myCoder?",
             message: lines.joined(separator: " "),
-            pauseTitle: "Pause and quit",
             stopTitle: "Stop and quit",
             cancelTitle: "Cancel")
     }
@@ -94,7 +90,7 @@ enum AppTerminationLogic {
     ///
     /// - Input: выбор; домашний каталог стора; причина остановки; менеджер файлов.
     /// - Output: число поставленных на паузу целей (0 при отмене).
-    /// - What: `.pause` — без причины; `.stop` — с причиной в `lastError`;
+    /// - What: `.stop` — пауза целей с причиной в `lastError`;
     ///   `.cancel` — стор не трогается. Генерацию останавливает вызывающий.
     /// - Dependencies: `GoalStore.pauseActiveGoals`.
     @discardableResult
@@ -103,9 +99,6 @@ enum AppTerminationLogic {
         switch choice {
         case .cancel:
             return 0
-        case .pause:
-            return GoalStore.pauseActiveGoals(
-                homeDirectory: homeDirectory, reason: nil, fileManager: fileManager)
         case .stop:
             return GoalStore.pauseActiveGoals(
                 homeDirectory: homeDirectory, reason: stoppedReason, fileManager: fileManager)

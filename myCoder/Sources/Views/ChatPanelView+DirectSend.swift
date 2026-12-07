@@ -123,8 +123,9 @@ extension ChatPanelView {
         // name the real inputs of every stage.
         let skillsDirectory = MyCoderPaths.skillsDir(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
         let mergedPlan = TurnContextCompiler.merged(ContextQueryPlanner.plan(for: text), with: localPlan?.plan)
-        let contextQuery = (mergedPlan.terms + mergedPlan.symbols + mergedPlan.files).joined(separator: " ")
-        let evidenceQuery = ([text] + mergedPlan.symbols + mergedPlan.terms).joined(separator: " ")
+        let boundedQuery = PointContextQueryLogic.bounded(message: text, plan: mergedPlan)
+        let contextQuery = boundedQuery.searchText
+        let evidenceQuery = boundedQuery.searchText
         let indexedFileCount = pointContextRecords.count
         // Plan item 9: the point-context budget uses the model's FULL context
         // window (effective limit from the catalog/overrides). The compiler
@@ -169,13 +170,13 @@ extension ChatPanelView {
                 let request: String
                 switch stage {
                 case .skills:
-                    request = "Каталог скиллов: \(skillsDirectory.path)\nЗапрос: \(evidenceQuery)"
+                    request = "Каталог скиллов: \(skillsDirectory.path)\n\(PointContextQueryLogic.evidenceRequestSummary(boundedQuery))"
                 case .graph:
-                    request = "Запрос к графу: \(contextQuery)\nФайлов в индексе: \(indexedFileCount)"
+                    request = PointContextQueryLogic.graphRequestSummary(boundedQuery, indexedFileCount: indexedFileCount)
                 case .files:
-                    request = "Бюджет: \(TurnContextCompiler.defaultBudgetTokens) токенов\nКандидатов: до \(TurnContextCompiler.defaultMaxFiles)\nЗапрос: \(contextQuery)"
+                    request = "Бюджет: \(TurnContextCompiler.defaultBudgetTokens) токенов · кандидатов до \(TurnContextCompiler.defaultMaxFiles)\n\(PointContextQueryLogic.evidenceRequestSummary(boundedQuery))"
                 case .impact:
-                    request = "Запрос: \(text)"
+                    request = PointContextQueryLogic.requestSummary(for: text)
                 default:
                     request = ""
                 }

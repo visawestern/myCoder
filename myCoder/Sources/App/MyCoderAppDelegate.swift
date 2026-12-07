@@ -106,15 +106,13 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
             activeGoalCount: activeGoalCount, isStreaming: isStreaming, language: language)
         alert.messageText = text.title
         alert.informativeText = text.message
-        alert.addButton(withTitle: text.pauseTitle)
         alert.addButton(withTitle: text.stopTitle)
         alert.addButton(withTitle: text.cancelTitle)
         terminationAlert = alert
         alert.beginSheetModal(for: window) { [weak self] response in
             self?.terminationAlert = nil
             switch response {
-            case .alertFirstButtonReturn: onChoice(.pause)
-            case .alertSecondButtonReturn: onChoice(.stop)
+            case .alertFirstButtonReturn: onChoice(.stop)
             default: onChoice(.cancel)
             }
         }

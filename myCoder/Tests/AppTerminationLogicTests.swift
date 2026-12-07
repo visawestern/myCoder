@@ -32,21 +32,22 @@ struct AppTerminationLogicTests {
 
     // MARK: - Applying the choice
 
-    @Test("Пауза: активные цели на паузе без отметки ошибки")
-    func applyPause() throws {
-        let home = try tempHome()
-        defer { try? FileManager.default.removeItem(at: home) }
-        let active = goal(state: .active)
-        let pending = goal(state: .pending)
-        try GoalStore.save([active, pending], homeDirectory: home)
+    @Test("Диалог выхода без кнопки паузы: только остановка и отмена")
+    func alertHasNoPauseButton() throws {
+        // Owner 2026-12-08: «Пауза и выйти» дублировала «Остановить и выйти» —
+        // обе ставили цели на паузу, разница была лишь в отметке-причине.
+        let ru = AppTerminationLogic.alertText(activeGoalCount: 1, isStreaming: true, language: .russian)
+        #expect(ru.stopTitle == "Остановить и выйти")
+        #expect(ru.cancelTitle == "Отмена")
+        #expect(!ru.message.contains("Пауза и выйти"))
 
-        let changed = AppTerminationLogic.apply(
-            choice: .pause, homeDirectory: home, stoppedReason: "Остановлено")
-        #expect(changed == 1)
-        let goals = GoalStore.load(homeDirectory: home)
-        #expect(goals.first(where: { $0.id == active.id })?.state == .paused)
-        #expect(goals.first(where: { $0.id == active.id })?.lastError == nil)
-        #expect(goals.first(where: { $0.id == pending.id })?.state == .pending)
+        let en = AppTerminationLogic.alertText(activeGoalCount: 1, isStreaming: true, language: .english)
+        #expect(en.stopTitle == "Stop and quit")
+        #expect(!en.message.contains("Pause and quit"))
+
+        let delegate = try RepoRoot.sourceText("myCoder/Sources/App/MyCoderAppDelegate.swift")
+        #expect(!delegate.contains("pauseTitle"))
+        #expect(delegate.contains("onChoice(.stop)"))
     }
 
     @Test("Остановка: активные цели на паузе с причиной")

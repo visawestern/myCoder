@@ -74,6 +74,30 @@ struct ProjectMemoryStore {
         }
     }
 
+    /// Майнинг ленты в хранилище: извлекает кандидатов из сообщений и пишет
+    /// только новые (по стабильному id текста). Повторный проход идемпотентен.
+    ///
+    /// - Input: `sourceMessages` — лента; `projectPath` — корень проекта.
+    /// - Output: добавленные чанки.
+    /// - What: читает существующие id, майнит, upsert'ит только новое.
+    /// - Dependencies: `ProjectMemoryExtraction.candidates`, `upsert`.
+    @discardableResult
+    func mineAndPersist(sourceMessages: [ProjectMemoryExtraction.SourceMessage],
+                        projectPath: String,
+                        maxCandidates: Int = 20) throws -> [ProjectMemoryChunk] {
+        let existingIDs = Set(try all(limit: 500).map(\.id))
+        let candidates = ProjectMemoryExtraction.candidates(
+            from: sourceMessages,
+            existingIDs: existingIDs,
+            projectPath: projectPath,
+            maxCandidates: maxCandidates
+        )
+        for candidate in candidates {
+            try upsert(candidate)
+        }
+        return candidates
+    }
+
     /// Retrieval by entity, tag or text. The ranking is deterministic (see
     /// `ProjectMemoryRanker`), so a repeated message reuses the same facts.
     func search(_ query: String, limit: Int = 5) throws -> [ProjectMemoryChunk] {

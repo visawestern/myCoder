@@ -102,4 +102,120 @@ struct WebToolProtocolParsingEdgeTests {
         #expect(WebToolProtocolEmulator.parseTruncatedToolCallStub(from: complete).isEmpty)
         #expect(WebToolProtocolEmulator.recoveredToolName(from: #"{"name":"write_file""#) == "write_file")
     }
+
+    // MARK: - Hermes <name>/<args> dialect (stepfun live 2026-12-08)
+
+    @Test("Hermes <tool_call><name><args>JSON</args> парсится, несколько вызовов подряд")
+    func hermesNameArgsJSON() {
+        let text = """
+        <tool_call>
+        <name>read_file</name>
+        <args>{"path": "docs/EXPLOITS_BOOK_RU.html", "limit": 120}</args>
+        </tool_call>
+        <tool_call><name>list_dir</name><arguments>{"path": "."}</arguments></tool_call>
+        """
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.count == 2)
+        #expect(calls.first?.name == "read_file")
+        #expect(calls.first?.arguments["path"] == "docs/EXPLOITS_BOOK_RU.html")
+        #expect(calls.first?.arguments["limit"] == "120")
+        #expect(calls.last?.name == "list_dir")
+        #expect(calls.last?.arguments["path"] == ".")
+    }
+
+    @Test("Hermes write_file проходит валидацию и готов к исполнению")
+    func hermesWriteFileValidates() {
+        let text = #"<tool_call><name>write_file</name><args>{"path": "docs/matrix.html", "content": "<html>ok</html>"}</args></tool_call>"#
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.first?.name == "write_file")
+        let call = calls[0]
+        #expect(WebToolProtocolEmulator.validate(call, projectRoot: "/tmp/project", accessLevel: .fullAccess) == nil)
+    }
+
+    // MARK: - GLM <function=...><parameter=...> dialect (stepfun live 2026-12-08)
+
+    @Test("GLM <function=><parameter=> значения обрезаются от переводов строк pretty-print")
+    func glmFunctionParameter() {
+        let text = """
+        <tool_call>
+        <function=write_file>
+        <parameter=path>
+        docs/matrix.html
+        </parameter>
+        <parameter=content>
+        <html>ok</html>
+        </parameter>
+        </function>
+        </tool_call>
+        """
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.count == 1)
+        #expect(calls.first?.name == "write_file")
+        #expect(calls.first?.arguments["path"] == "docs/matrix.html")
+        #expect(calls.first?.arguments["content"] == "<html>ok</html>")
+    }
+
+    @Test("GLM ask_user с options-массивом не теряет аргументы")
+    func glmAskUser() {
+        let text = """
+        <tool_call>
+        <function=ask_user>
+        <parameter=question>
+        Какой результат отдавать первым?
+        </parameter>
+        <parameter=options>
+        ["A. HTML-матрица", "B. Roadmap"]
+        </parameter>
+        </function>
+        </tool_call>
+        """
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.first?.name == "ask_user")
+        #expect(calls.first?.arguments["question"] == "Какой результат отдавать первым?")
+        #expect(calls.first?.arguments["options"]?.contains("HTML-матрица") == true)
+    }
+
+    // MARK: - Unfenced JSON with spaces (stepfun live)
+
+    @Test("Unfenced JSON с пробелами и переводами строк парсится")
+    func unfencedJSONWithSpaces() {
+        let spaced = #"{ "name" : "list_dir", "args" : { "path" : "." } }"#
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: spaced)
+        #expect(calls.first?.name == "list_dir")
+        #expect(calls.first?.arguments["path"] == ".")
+
+        let pretty = """
+        {
+          "name": "read_file",
+          "args": {
+            "path": "auditdeck/src/web.rs",
+            "offset": 1300,
+            "limit": 60
+          }
+        }
+        """
+        let prettyCalls = WebToolProtocolEmulator.parseToolCalls(from: pretty)
+        #expect(prettyCalls.first?.name == "read_file")
+        #expect(prettyCalls.first?.arguments["path"] == "auditdeck/src/web.rs")
+        #expect(prettyCalls.first?.arguments["offset"] == "1300")
+    }
+
+    // MARK: - Truncated stub: не склеивать соседние вызовы
+
+    @Test("Обрезанный fenced-блок: аргументы первого вызова не поглощают второй")
+    func truncatedStubDoesNotMergeNextCall() {
+        let text = #"{"name": "read_file", "args": {"path": "docs/a.md", "limit": 120, {"name": "run_command", "command": "grep -n x"#
+        let stubs = WebToolProtocolEmulator.parseTruncatedToolCallStub(from: text)
+        #expect(stubs.count == 2)
+
+        let first = stubs.first { $0.name == "read_file" }
+        #expect(first?.arguments["path"] == "docs/a.md")
+        #expect(first?.arguments["limit"] == "120")
+        #expect(first?.arguments["name"] == nil, "имя следующего вызова не должно стать аргументом")
+        #expect(first?.arguments["args"] == nil, "мусорное значение { не должно становиться аргументом")
+        #expect(first?.arguments["command"] == nil)
+
+        let second = stubs.first { $0.name == "run_command" }
+        #expect(second?.arguments["command"] == "grep -n x")
+    }
 }

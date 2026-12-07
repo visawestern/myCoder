@@ -415,11 +415,23 @@ enum ContextAssemblyLogLogic {
 
     static func skillsResult(sections: [ContextSection]) -> (String, Status) {
         let skills = sections.filter { $0.title.hasPrefix("Скилл:") }
-        guard !skills.isEmpty else {
+        // Инструкции проекта (AGENTS.md и др.) идут той же стадией, но
+        // отдельной секцией «Инструкции проекта (файл)» — лог обязан их
+        // видеть, иначе стадия выглядит пустой при полных правилах в пакете.
+        let rules = sections.first { $0.title.hasPrefix("Инструкции проекта") }
+        guard !skills.isEmpty || rules != nil else {
             return ("Подходящих скиллов нет — секция не добавлена.", .warning)
         }
-        let names = skills.map { String($0.title.dropFirst("Скилл: ".count)) }
-        return ("Скиллов: \(skills.count)\n" + names.map { "- \($0)" }.joined(separator: "\n"), .done)
+        var lines: [String] = []
+        if !skills.isEmpty {
+            let names = skills.map { String($0.title.dropFirst("Скилл: ".count)) }
+            lines.append("Скиллов: \(skills.count)")
+            lines.append(contentsOf: names.map { "- \($0)" })
+        }
+        if let rules {
+            lines.append("Инструкции проекта: \(rules.title) (\(rules.body.utf8.count) Б)")
+        }
+        return (lines.joined(separator: "\n"), .done)
     }
 
     static func graphResult(sections: [ContextSection]) -> (String, Status) {

@@ -17,6 +17,11 @@ struct UserMessageNavigator: View {
     let onSelect: (String) -> Void
 
     @State private var hoveredID: String?
+    /// Выбор курсора, двигаемый стрелками вверх/вниз. Стрелки ПРОКРУЧИВАЮТ
+    /// пагинатор к выбранному кружку и подсвечивают его, но НЕ прыгают по
+    /// чату: переход — только по явному клику по кружку (owner 2026-12-08).
+    /// `nil` — курсор следует за текущим сообщением чата.
+    @State private var cursorID: String?
     /// While the pointer is over the list the user is scrolling it manually;
     /// auto-centering would fight that gesture and look like the list is
     /// "rushing". Centering resumes when the pointer leaves.
@@ -30,16 +35,27 @@ struct UserMessageNavigator: View {
         entries.firstIndex { $0.id == currentMessageID }
     }
 
+    private var cursorIndex: Int? {
+        guard let cursorID else { return nil }
+        return entries.firstIndex { $0.id == cursorID }
+    }
+
+    /// Индекс, вокруг которого строится окно и от которого шагают стрелки:
+    /// явный курсор пользователя либо текущее сообщение чата.
+    private var effectiveIndex: Int? {
+        cursorIndex ?? currentIndex
+    }
+
     var body: some View {
         if !entries.isEmpty {
-            VStack(spacing: 3) {
+            ScrollViewReader { scrollProxy in
+            VStack(spacing: 0) {
                 stepButton(icon: "chevron.up",
-                           enabled: currentIndex != nil && currentIndex != 0) {
-                    jump(direction: .up)
+                           enabled: effectiveIndex != nil && effectiveIndex != 0) {
+                    moveCursor(direction: .up, using: scrollProxy)
                 }
                 .accessibilityLabel(L.t("Previous message"))
-
-                ScrollViewReader { scrollProxy in
+                .padding(.bottom, 10)
                     ScrollView(.vertical, showsIndicators: false) {
                         // Оконный список: рендерим только записи вокруг активной
                         // (см. UserMessageNavigatorLogic.windowRange). Активная
@@ -79,16 +95,16 @@ struct UserMessageNavigator: View {
                     .onAppear {
                         scheduleCenter(using: scrollProxy)
                     }
-                }
-
                 stepButton(icon: "chevron.down",
-                           enabled: currentIndex != nil && currentIndex != entries.count - 1) {
-                    jump(direction: .down)
+                           enabled: effectiveIndex != nil && effectiveIndex != entries.count - 1) {
+                    moveCursor(direction: .down, using: scrollProxy)
                 }
                 .accessibilityLabel(L.t("Next message"))
+                .padding(.top, 10)
+                }
             }
-            .frame(width: 24)
-            .frame(maxHeight: 280)
+            .frame(width: 36)
+            .frame(maxHeight: 320)
             .background(
                 RoundedRectangle(cornerRadius: 12)
                     .fill(Color.mimo.surface.opacity(0.72))
@@ -121,7 +137,7 @@ struct UserMessageNavigator: View {
     /// Записи, которые реально рендерится: окно вокруг активного индекса.
     private var window: Range<Int> {
         UserMessageNavigatorLogic.windowRange(
-            currentIndex: currentIndex ?? 0,
+            currentIndex: effectiveIndex ?? 0,
             total: entries.count
         )
     }
@@ -136,7 +152,7 @@ struct UserMessageNavigator: View {
     /// - Parameter proxy: navigator list scroll proxy.
     private func scheduleCenter(using proxy: ScrollViewProxy) {
         centerTask?.cancel()
-        guard let id = currentMessageID, !isHoveringList else { return }
+        guard let id = cursorID ?? currentMessageID, !isHoveringList else { return }
         centerTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 100_000_000)
             guard !Task.isCancelled, !isHoveringList else { return }
@@ -148,22 +164,42 @@ struct UserMessageNavigator: View {
         }
     }
 
-    private func jump(direction: UserMessageNavigatorLogic.NavigatorDirection) {
-        guard let currentIndex,
-              let next = UserMessageNavigatorLogic.steppedIndex(
-                from: currentIndex,
+    /// Двигает курсор выбора на одну запись и прокручивает список пагинатора
+    /// к ней. Чат при этом НЕ прыгает: переход — только по клику по кружку.
+    ///
+    /// - Parameter direction: направление шага курсора.
+    /// - Parameter proxy: scroll proxy списка навигатора.
+    private func moveCursor(direction: UserMessageNavigatorLogic.NavigatorDirection,
+                            using proxy: ScrollViewProxy) {
+        guard !entries.isEmpty else { return }
+        let target: Int?
+        if let effectiveIndex {
+            target = UserMessageNavigatorLogic.steppedIndex(
+                from: effectiveIndex,
                 direction: direction,
                 messageCount: entries.count
-              ) else { return }
-        onSelect(entries[next].id)
+            )
+        } else {
+            target = direction == .up ? entries.count - 1 : 0
+        }
+        guard let target, entries.indices.contains(target) else { return }
+        let id = entries[target].id
+        cursorID = id
+        // Окно перестраивается вокруг курсора следующим проходом раскладки —
+        // скроллим на следующем тике, как в `scheduleCenter`.
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.2)) {
+                proxy.scrollTo(id, anchor: .center)
+            }
+        }
     }
 
     private func stepButton(icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .interfaceFont(size: 8, weight: .semibold)
+                .interfaceFont(size: 12, weight: .semibold)
                 .foregroundColor(enabled ? Color.mimo.textSecondary : Color.mimo.textMuted.opacity(0.5))
-                .frame(width: 18, height: 14)
+                .frame(width: 30, height: 24)
                 .contentShape(Rectangle())
         }
         .buttonStyle(HandCursorButtonStyle())
@@ -172,7 +208,9 @@ struct UserMessageNavigator: View {
 
     private func navigatorButton(entry: UserMessageIndexEntry) -> some View {
         let isCurrent = entry.id == currentMessageID
+        let isCursor = cursorID == entry.id && !isCurrent
         return Button {
+            cursorID = entry.id
             onSelect(entry.id)
         } label: {
             Text("\(entry.ordinal)")
@@ -180,7 +218,7 @@ struct UserMessageNavigator: View {
                 .foregroundColor(
                     isCurrent
                         ? Color.white
-                        : (hoveredID == entry.id
+                        : (isCursor || hoveredID == entry.id
                             ? Color.mimo.textPrimary
                             : Color.mimo.textSecondary)
                 )
@@ -202,6 +240,14 @@ struct UserMessageNavigator: View {
                         lineWidth: isCurrent ? 1.5 : 0.5
                     )
                 )
+                .overlay {
+                    if isCursor {
+                        Circle().strokeBorder(
+                            Color.mimo.brand,
+                            style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])
+                        )
+                    }
+                }
                 .shadow(
                     color: isCurrent ? Color.mimo.brand.opacity(0.55) : .clear,
                     radius: isCurrent ? 5 : 0

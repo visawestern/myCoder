@@ -133,6 +133,77 @@ struct ExtraToolCallFormatParsersTests {
         #expect(args(calls[0], "path") == ".")
     }
 
+    // MARK: - Mistral [TOOL_CALLS] и Hermes <|python_tag|>
+
+    @Test("Mistral [TOOL_CALLS] с массивом вызовов")
+    func parsesMistralToolCallsMarker() {
+        let text = #"[TOOL_CALLS][{"name": "list_dir", "arguments": {"path": "."}}, {"name": "read_file", "arguments": {"path": "a.md", "limit": 5}}]"#
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.count == 2)
+        #expect(calls[0].name == "list_dir")
+        #expect(args(calls[1], "path") == "a.md")
+        #expect(args(calls[1], "limit") == "5")
+    }
+
+    @Test("Hermes <|python_tag|> одиночный объект")
+    func parsesPythonTagCall() {
+        let text = #"<|python_tag|>{"name": "grep", "arguments": {"pattern": "pocs_page"}}"#
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.first?.name == "grep")
+        #expect(args(calls[0], "pattern") == "pocs_page")
+    }
+
+    // MARK: - DeepSeek спецтокены
+
+    @Test("DeepSeek tool▁call▁begin с fenced JSON")
+    func parsesDeepSeekSpecialTokens() {
+        let text = """
+        <｜tool▁call▁begin｜>function<｜tool▁sep｜>list_dir
+        ```json
+        {"path": "auditdeck/src"}
+        ```
+        <｜tool▁call▁end｜>
+        """
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.first?.name == "list_dir")
+        #expect(args(calls[0], "path") == "auditdeck/src")
+    }
+
+    // MARK: - Атрибутная форма <tool_call name="…">
+
+    @Test("<tool_call name> с JSON-телом")
+    func parsesAttributeToolCall() {
+        let text = #"<tool_call name="read_file">{"path": "docs/a.md", "offset": 10}</tool_call>"#
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.first?.name == "read_file")
+        #expect(args(calls[0], "path") == "docs/a.md")
+        #expect(args(calls[0], "offset") == "10")
+    }
+
+    // MARK: - Gemma
+
+    @Test("Gemma start_function_call: строка, число и bool")
+    func parsesGemmaFunctionCall() {
+        let text = #"<start_function_call>call:read_file{path:<|"|>docs/a, b.md<|"|>,limit:42,flag:true}<end_function_call>"#
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.first?.name == "read_file")
+        #expect(args(calls[0], "path") == "docs/a, b.md")
+        #expect(args(calls[0], "limit") == "42")
+        #expect(args(calls[0], "flag") == "true")
+    }
+
+    // MARK: - Anthropic antml-префиксы
+
+    @Test("antml:invoke с antml:parameter")
+    func parsesAntmlInvoke() {
+        let text = """
+        <antml:function_calls><antml:invoke name="grep"><antml:parameter name="pattern">pocs_page</antml:parameter></antml:invoke></antml:function_calls>
+        """
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.first?.name == "grep")
+        #expect(args(calls[0], "pattern") == "pocs_page")
+    }
+
     // MARK: - Чистота: не-DSML/не-инструментные теги не трогаем
 
     @Test("HTML-теги и проза не дают ложных вызовов")

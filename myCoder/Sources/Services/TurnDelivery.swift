@@ -71,6 +71,16 @@ enum TurnDelivery {
             let bound = Set(profile.tools)
             tools = tools.filter { bound.contains($0) }
         }
+        // Goal-ход — автономное исполнение плана: шаг может классифицироваться
+        // как «исследование», но план целиком включает правки. Без записи
+        // модель физически не учили писать код (owner 2026-12-08).
+        if isGoalTurn, !tools.contains(.writeFile) {
+            tools = HarnessDecisionLogic.codeTools(
+                modules: decision.modules,
+                allowGitMutation: false,
+                allowSubagents: false
+            )
+        }
         let advertised = tools.filter {
             PlanModeToolPolicy.decision(
                 for: WebToolCall(name: $0.rawValue, arguments: [:]), mode: agentMode

@@ -118,6 +118,24 @@ struct TurnDeliveryTests {
         #expect(result.pack?.text.contains("no internal model assigned") == true)
         #expect(result.pack?.unknowns.isEmpty == false)
     }
+    @Test func goalTurnAlwaysLearnsWriteTools() {
+        let route = SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model")
+        let research = TurnDelivery.systemInstruction(
+            route: route, userRules: "", projectRoot: "/tmp/project",
+            isProject: true, agentMode: .build,
+            message: "исследуй рынок конкурентов и сравни подходы",
+            isGoalTurn: false, archive: .disabled)
+        #expect(!research.contains("write via write_file/edit_file"))
+        #expect(!research.contains("### write_file"))
+
+        let goal = TurnDelivery.systemInstruction(
+            route: route, userRules: "", projectRoot: "/tmp/project",
+            isProject: true, agentMode: .build,
+            message: "исследуй рынок конкурентов и сравни подходы",
+            isGoalTurn: true, archive: .disabled)
+        #expect(goal.contains("write via write_file/edit_file"))
+        #expect(goal.contains("### write_file"))
+    }
     @Test func codeFencesDoNotCreateFalseInspectionTabs() {
         let text = "## Файлы\n```md\n## this is source\n```\n\n## Запрос\nquestion"
         let tabs = TurnPresentation.sections(text)

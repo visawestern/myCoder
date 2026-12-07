@@ -7,11 +7,19 @@ import Foundation
 /// Покрытые форматы:
 /// 1. Anthropic/Claude классический: `<function_calls><invoke name="…">
 ///    <parameter name="…">v</parameter></invoke></function_calls>` (и одиночные
-///    <invoke> без обёртки).
+///    `<invoke>` без обёртки, включая `<antml:invoke>`).
 /// 2. Anthropic/Claude новый: `<tool_use name="…"><input>…</input></tool_use>`,
 ///    где input — либо JSON-объект аргументов, либо `key=value` пары.
 /// 3. `<function_call name="…" arguments='{json}'>` и вариант с вложенными
 ///    `<param name="…">v</param>`.
+/// 4. Hermes: `<tool_call><name>…</name><args>{json}</args></tool_call>`
+///    (и голый вариант без обёртки).
+/// 5. GLM/Qwen: `<function=…><parameter=k>v</parameter></function>`
+///    (обёртка `<tool_call>` необязательна).
+/// 6. Mistral `[TOOL_CALLS]{json}`, Hermes `<|python_tag|>{json}` и
+///    DeepSeek-спецтокены `<｜tool▁call▁begin｜>function<｜tool▁sep｜>…`.
+/// 7. Атрибутная форма `<tool_call name="…">{json}</tool_call>`.
+/// 8. Gemma: `<start_function_call>call:name{k:<|"|>v<|"|>}<end_function_call>`.
 enum ExtraToolCallFormatParsers {
 
     /// Все дополнительные форматы сразу.
@@ -21,6 +29,12 @@ enum ExtraToolCallFormatParsers {
         calls.append(contentsOf: parseToolUseCalls(from: text))
         calls.append(contentsOf: parseFunctionCallTagCalls(from: text))
         calls.append(contentsOf: parseErnieToolCalls(from: text))
+        calls.append(contentsOf: parseHermesNameArgsCalls(from: text))
+        calls.append(contentsOf: parseGLMFunctionCalls(from: text))
+        calls.append(contentsOf: parseMarkerJSONCalls(from: text))
+        calls.append(contentsOf: parseDeepSeekSpecialTokenCalls(from: text))
+        calls.append(contentsOf: parseAttributeToolCallCalls(from: text))
+        calls.append(contentsOf: parseGemmaFunctionCalls(from: text))
         return calls
     }
 
@@ -52,7 +66,7 @@ enum ExtraToolCallFormatParsers {
 
     static func parseAnthropicInvokeCalls(from text: String) -> [WebToolCall] {
         guard let regex = try? NSRegularExpression(
-            pattern: "<invoke\\s+([^>]*)>(.*?)</invoke>",
+            pattern: "<(?:antml:)?invoke\\s+([^>]*)>(.*?)</(?:antml:)?invoke>",
             options: [.dotMatchesLineSeparators]) else { return [] }
         let scanner = text as NSString
         var calls: [WebToolCall] = []
@@ -126,7 +140,7 @@ enum ExtraToolCallFormatParsers {
     /// Вложенные `<param name="k">v</param>` / `<parameter name="k">v</parameter>`.
     private static func parseChildParameterBodies(in body: String) -> [String: String] {
         guard let regex = try? NSRegularExpression(
-            pattern: "<(?:param|parameter)\\s+([^>]*)>([\\s\\S]*?)</(?:param|parameter)\\s*>",
+            pattern: "<(?:antml:)?(?:param|parameter)\\s+([^>]*)>([\\s\\S]*?)</(?:antml:)?(?:param|parameter)\\s*>",
             options: [.dotMatchesLineSeparators]) else { return [:] }
         let scanner = body as NSString
         var args: [String: String] = [:]
@@ -162,7 +176,7 @@ enum ExtraToolCallFormatParsers {
     }
 
     /// Распарсить JSON-объект `{"k": "v", ...}` в [String: String].
-    private static func decodeJSONObjectString(_ json: String) -> [String: String] {
+    static func decodeJSONObjectString(_ json: String) -> [String: String] {
         guard let data = json.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return [:]
@@ -181,7 +195,7 @@ enum ExtraToolCallFormatParsers {
     }
 
     /// `key=value` пары (значения могут быть в кавычках).
-    private static func parseKVPairs(_ text: String) -> [String: String] {
+    static func parseKVPairs(_ text: String) -> [String: String] {
         guard let regex = try? NSRegularExpression(
             pattern: "([A-Za-z_][A-Za-z0-9_.-]*)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|(\\S+))") else {
             return [:]
@@ -211,7 +225,7 @@ enum ExtraToolCallFormatParsers {
 
     /// Значение атрибута `name="…"` из открывающего тега. Поддерживаются и
     /// двойные, и одинарные кавычки (`arguments='{"a": "b"}'`).
-    private static func attributeValue(named name: String, in openTag: String) -> String? {
+    static func attributeValue(named name: String, in openTag: String) -> String? {
         let pattern = "\(NSRegularExpression.escapedPattern(for: name))\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')"
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: openTag, range: NSRange(location: 0, length: (openTag as NSString).length)) else {

@@ -26,6 +26,10 @@ enum ProjectMemoryExtraction {
 
     /// Turns `/remember <text>` into a chunk. Returns nil for empty input —
     /// an empty command must not create an empty memory.
+    /// - Input: текст факта, путь проекта, файлы, источник
+    /// - Output: чанк памяти или nil для пустого текста
+    /// - What: нормализует текст, детектирует файлы/теги и вид факта
+    /// - Dependencies: `isSafeProjectPath`
     static func chunk(text: String,
                       projectPath: String,
                       files: [String] = [],
@@ -63,6 +67,10 @@ enum ProjectMemoryExtraction {
 
     /// `decision:` / `предпочтение:` style prefixes let the user say what kind
     /// of fact this is without a separate flag.
+    /// - Input: текст факта
+    /// - Output: вид из `kinds`
+    /// - What: префикс текста определяет вид
+    /// - Dependencies: нет
     static func kind(for text: String) -> String {
         let lower = text.lowercased()
         if lower.hasPrefix("decision") || lower.hasPrefix("решение") { return "decision" }
@@ -71,6 +79,10 @@ enum ProjectMemoryExtraction {
         return "fact"
     }
 
+    /// - Input: текст факта
+    /// - Output: стабильный `mem_…` id
+    /// - What: FNV-1a по нормализованному тексту
+    /// - Dependencies: нет
     static func stableID(for text: String) -> String {
         let normalized = text
             .lowercased()
@@ -82,6 +94,137 @@ enum ProjectMemoryExtraction {
             hash = hash &* 0x100_0000_01b3
         }
         return "mem_" + String(hash, radix: 16)
+    }
+
+    // MARK: - Автомайнинг из переписки
+
+    /// Сообщение ленты в форме, нужной майнингу: роль строкой, текст уже
+    /// собран вызывающим (content или склейка текстовых частей).
+    struct SourceMessage: Equatable, Sendable {
+        let id: String
+        let role: String
+        let text: String
+        let isFinished: Bool
+    }
+
+    /// Маркеры указаний владельца в пользовательских сообщениях.
+    private static let directiveCues = [
+        "нельзя", "никогда", "всегда", "обязательно", "запрещено",
+        "не трогай", "не ломай", "важно:", "перед коммитом", "перед сборкой",
+        "must not", "never ", "always ", "do not", "don't"
+    ]
+
+    /// Маркеры принятых решений в ответах ассистента.
+    private static let assistantDecisionCues = [
+        "решение:", "решили", "принято решение", "будем использ",
+        "выбрали", "we decided", "decided to", "chosen:"
+    ]
+
+    /// Кандидаты в память из ленты сообщений: указания владельца,
+    /// явные «запомни …», пары вопрос→ответ и решения ассистента.
+    ///
+    /// - Input: `messages` — лента (порядок как в чате); `existingIDs` —
+    ///   уже сохранённые чанки; `projectPath` — корень проекта.
+    /// - Output: новые чанки (не более `maxCandidates`, самые свежие).
+    /// - What: детерминированные эвристики по тексту, без модели;
+    ///   незавершённые и статусные ассистентские ходы ответами не считаются.
+    /// - Dependencies: `chunk(text:…)`, `SendWaitAnswerLogic.isRealAnswer`.
+    static func candidates(from messages: [SourceMessage],
+                           existingIDs: Set<String>,
+                           projectPath: String,
+                           maxCandidates: Int = 20,
+                           now: Int64 = Int64(Date().timeIntervalSince1970)) -> [ProjectMemoryChunk] {
+        var seen = existingIDs
+        var result: [ProjectMemoryChunk] = []
+
+        /// - Input: текст, вид, id источника
+        /// - Output: нет (мутирует локальный результат)
+        /// - What: строит чанк и добавляет, если id ещё не виден
+        /// - Dependencies: `chunk(text:…)`
+        func appendChunk(text: String, kind: String?, sourceID: String) {
+            guard let base = chunk(text: text, projectPath: projectPath,
+                                   sourceMessageID: sourceID, now: now) else { return }
+            let candidate = ProjectMemoryChunk(
+                id: base.id, projectID: base.projectID, kind: kind ?? base.kind,
+                text: base.text, files: base.files, tags: base.tags,
+                sourceMessageID: base.sourceMessageID,
+                createdAt: base.createdAt, updatedAt: base.updatedAt
+            )
+            guard seen.insert(candidate.id).inserted else { return }
+            result.append(candidate)
+        }
+
+        for (index, message) in messages.enumerated() {
+            let trimmed = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+
+            if message.role == "user" {
+                if let remembered = rememberedText(trimmed) {
+                    appendChunk(text: remembered, kind: kind(for: remembered), sourceID: message.id)
+                    continue
+                }
+                let lower = trimmed.lowercased()
+                if directiveCues.contains(where: { lower.contains($0) }) {
+                    let isPreference = lower.contains("предпочит") || lower.contains("prefer")
+                    appendChunk(
+                        text: truncated(trimmed, limit: 1_200),
+                        kind: isPreference ? "preference" : "decision",
+                        sourceID: message.id
+                    )
+                    continue
+                }
+                if trimmed.contains("?"), trimmed.count <= 800,
+                   let answer = firstAnswer(after: index, in: messages) {
+                    appendChunk(
+                        text: "Вопрос: \(truncated(trimmed, limit: 500))\nОтвет: \(truncated(answer, limit: 1_200))",
+                        kind: "fact",
+                        sourceID: message.id
+                    )
+                }
+            } else if message.role == "assistant", message.isFinished,
+                      SendWaitAnswerLogic.isRealAnswer(trimmed) {
+                let lower = trimmed.lowercased()
+                if assistantDecisionCues.contains(where: { lower.contains($0) }) {
+                    appendChunk(text: truncated(trimmed, limit: 1_200), kind: "decision", sourceID: message.id)
+                }
+            }
+        }
+        return Array(result.suffix(max(0, maxCandidates)))
+    }
+
+    /// «запомни: …» / «remember: …» без префикса, или nil.
+    private static func rememberedText(_ trimmed: String) -> String? {
+        let lower = trimmed.lowercased()
+        let dropCount: Int
+        if lower.hasPrefix("запомни") {
+            dropCount = 7
+        } else if lower.hasPrefix("remember") {
+            dropCount = 8
+        } else {
+            return nil
+        }
+        let rest = String(trimmed.dropFirst(dropCount))
+            .drop(while: { $0.isWhitespace || $0 == ":" || $0 == "," || $0 == "—" || $0 == "-" })
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? nil : rest
+    }
+
+    /// Первый завершённый настоящий ответ ассистента после индекса `index`.
+    private static func firstAnswer(after index: Int, in messages: [SourceMessage]) -> String? {
+        guard index + 1 < messages.count else { return nil }
+        for message in messages[(index + 1)...] where message.role == "assistant" && message.isFinished {
+            let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.count >= 20, SendWaitAnswerLogic.isRealAnswer(text) {
+                return text
+            }
+        }
+        return nil
+    }
+
+    /// Обрезка длинного текста кандидата с пометкой концовки.
+    private static func truncated(_ text: String, limit: Int) -> String {
+        guard text.count > limit else { return text }
+        return String(text.prefix(limit)) + "…"
     }
 
     /// A memory may only point at files inside the project; a path from the
@@ -119,7 +262,6 @@ enum ProjectMemoryRanker {
             let lower = symbol.lowercased()
             if !terms.contains(lower) { terms.append(lower) }
         }
-        guard !terms.isEmpty else { return [] }
 
         var scored: [(chunk: ProjectMemoryChunk, score: Double)] = []
         for chunk in chunks {
@@ -150,6 +292,17 @@ enum ProjectMemoryRanker {
                 return $0.chunk.updatedAt > $1.chunk.updatedAt
             }
             return $0.chunk.id < $1.chunk.id
+        }
+        if scored.isEmpty {
+            // Директивы владельца актуальны для любого хода: пустой
+            // лексический матч не должен прятать «никогда не удаляй docs/»
+            // (owner 2026-12-08). Свежие decision/preference первыми.
+            let directives = chunks
+                .filter { $0.kind == "decision" || $0.kind == "preference" }
+                .sorted {
+                    $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id
+                }
+            return Array(directives.prefix(limit))
         }
         return scored.prefix(limit).map(\.chunk)
     }

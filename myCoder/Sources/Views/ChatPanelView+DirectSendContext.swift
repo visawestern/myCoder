@@ -93,12 +93,50 @@ extension ChatPanelView {
                 memoryLoadFailed = true
                 contextWarning = L.t(AppLocalizationKey.locMemoryLoadFailed)
             }
+            // Автомайнинг: указания владельца, «запомни …», пары вопрос→ответ
+            // и решения из ленты уходят в память проекта сами — без ручной
+            // /remember (owner 2026-12-08: память была пустая при 20 вопросах).
+            var minedCount = 0
+            if !memoryLoadFailed, let turnSessionID {
+                let sourceMessages = messageStore.messages(in: turnSessionID).map { msg in
+                    let text = msg.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? msg.parts.compactMap { part -> String? in
+                            if case .text(let text) = part { return text }
+                            return nil
+                        }.joined(separator: "\n")
+                        : msg.content
+                    let role: String
+                    switch msg.role {
+                    case .user: role = "user"
+                    case .assistant: role = "assistant"
+                    default: role = "system"
+                    }
+                    return ProjectMemoryExtraction.SourceMessage(
+                        id: msg.id, role: role, text: text, isFinished: msg.isFinished)
+                }
+                do {
+                    let added = try await Task.detached(priority: .utility) { () throws -> [ProjectMemoryChunk] in
+                        let store = try ProjectDatabaseManager.manager(
+                            forProjectPath: pointContextProjectRoot).makeMemoryStore()
+                        return try store.mineAndPersist(
+                            sourceMessages: sourceMessages,
+                            projectPath: pointContextProjectRoot)
+                    }.value
+                    minedCount = added.count
+                    projectMemories.append(contentsOf: added)
+                } catch {
+                    contextWarning = [contextWarning, L.t(AppLocalizationKey.locMemoryFailed)]
+                        .compactMap { $0 }.joined(separator: "\n")
+                }
+            }
             await MainActor.run {
                 appState.finishContextAction(
                     key: ContextAssemblyLogLogic.memoryKey,
                     result: memoryLoadFailed
                         ? "Память проекта не прочитана: \(L.t(AppLocalizationKey.locMemoryLoadFailed))"
-                        : "Чанков памяти: \(projectMemories.count).",
+                        : minedCount > 0
+                            ? "Чанков памяти: \(projectMemories.count) (новых из переписки: \(minedCount))."
+                            : "Чанков памяти: \(projectMemories.count).",
                     status: memoryLoadFailed ? .warning : .done,
                     sessionID: sendSessionID
                 )
@@ -161,7 +199,7 @@ extension ChatPanelView {
                                 ? "Состояние задачи пустое."
                                 : "Состояние задачи: \(summary.count) символов."
                         } ?? "Состояние задачи не найдено.",
-                        status: taskLedger == nil ? .warning : .done,
+                        status: (taskLedger?.summaryText.isEmpty ?? true) ? .warning : .done,
                         sessionID: sendSessionID
                     )
                 }
@@ -201,7 +239,7 @@ extension ChatPanelView {
                 appState.startContextAction(
                     key: ContextAssemblyLogLogic.planningKey,
                     title: ContextAssemblyLogLogic.title(for: .planning),
-                    request: "Запрос: \(text)",
+                    request: PointContextQueryLogic.requestSummary(for: text),
                     processing: ContextStageLogLogic.line(for: .planning),
                     sessionID: sendSessionID
                 )
@@ -247,15 +285,15 @@ extension ChatPanelView {
                 appState.startContextAction(
                     key: ContextAssemblyLogLogic.impactKey,
                     title: ContextAssemblyLogLogic.title(for: .impact),
-                    request: "Запрос: \(text)",
+                    request: PointContextQueryLogic.requestSummary(for: text),
                     processing: ContextStageLogLogic.line(for: .impact),
                     sessionID: sendSessionID
                 )
             }
-            let impactQuery = {
-                let plan = ContextQueryPlanner.plan(for: text)
-                return (plan.terms + plan.symbols).joined(separator: " ")
-            }()
+            let impactQuery = PointContextQueryLogic.bounded(
+                message: text,
+                plan: ContextQueryPlanner.plan(for: text)
+            ).searchText
             // Бюджет обязателен: report() переиндексирует проект синхронно и
             // без предела. Живой прогон 2026-11-04 (чат FF5D0A17) встал на
             // этой стадии и ход не дал ответа вообще. Проход — необязательные

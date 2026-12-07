@@ -138,7 +138,15 @@ extension WebToolProtocolEmulator {
     /// Balanced-brace scan finds each object; parseSingleCall validates it.
     static func parseUnfencedJSONToolCalls(from text: String) -> [WebToolCall] {
         let normalized = text.replacingOccurrences(of: "\u{00A0}", with: " ")
-        guard let start = normalized.range(of: "{\"name\"") else { return [] }
+        // Live (stepfun 2026-12-08): models pretty-print with spaces and
+        // newlines — `{ "name" : … }`, `{\n "name": …}` — a literal `{"name"`
+        // search missed every such call and only the truncated-stub detector
+        // fired, mangling arguments across neighbouring calls.
+        guard let nameRegex = try? NSRegularExpression(pattern: "\\{\\s*\"name\"\\s*:"),
+              let firstMatch = nameRegex.firstMatch(
+                in: normalized,
+                range: NSRange(location: 0, length: (normalized as NSString).length)),
+              let start = Range(firstMatch.range, in: normalized) else { return [] }
         var calls: [WebToolCall] = []
         var searchStart = start.lowerBound
         while let openRange = normalized.range(of: "{", range: searchStart..<normalized.endIndex) {
