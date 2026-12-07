@@ -63,7 +63,9 @@ struct LiveSpecCompletionProvider: SpecCompletionProviding {
                 apiKey: apiKey,
                 model: model,
                 messages: request.messages,
-                transport: transport ?? URLSessionDirectChatTransport(timeout: timeout)
+                transport: transport ?? URLSessionDirectChatTransport(
+                    requestTimeout: ChatNetworkTimeouts.plannerIdleTimeout,
+                    resourceTimeout: timeout)
             )
             return result.content
 
@@ -77,7 +79,9 @@ struct LiveSpecCompletionProvider: SpecCompletionProviding {
                 modelID: model,
                 text: text,
                 providerID: providerID,
-                transport: transport ?? URLSessionDirectChatTransport(timeout: timeout)
+                transport: transport ?? URLSessionDirectChatTransport(
+                    requestTimeout: ChatNetworkTimeouts.plannerIdleTimeout,
+                    resourceTimeout: timeout)
             )
             return result.content
 

@@ -385,13 +385,23 @@ enum DirectChatError: Error, Equatable, LocalizedError {
 struct URLSessionDirectChatTransport: DirectChatTransport {
     let session: URLSession
     init(timeout: TimeInterval = ChatNetworkTimeouts.noTimeout) {
+        self.init(requestTimeout: timeout, resourceTimeout: timeout)
+    }
+
+    /// - Input: `requestTimeout` — idle-лимит между пакетами; `resourceTimeout` — общий лимит запроса.
+    /// - Output: транспорт с двумя раздельными лимитами URLSession.
+    /// - What: медленное рассуждение со стримом живёт по общему лимиту,
+    ///   мёртвое соединение умирает по idle; конечный `timeout` в старом
+    ///   init применялся к обоим (режет и живое рассуждение).
+    /// - Dependencies: `ChatNetworkTimeouts`.
+    init(requestTimeout: TimeInterval, resourceTimeout: TimeInterval) {
         let cfg = URLSessionConfiguration.ephemeral
         // No timeout: keep waiting until the model answers or the connection
         // itself fails (user directive 2026-12-03). URLSession reports an
         // unreachable host on its own; a finite value would cut a slow model
         // mid-turn.
-        cfg.timeoutIntervalForRequest = timeout.isFinite ? timeout : ChatNetworkTimeouts.noTimeout
-        cfg.timeoutIntervalForResource = timeout.isFinite ? timeout : ChatNetworkTimeouts.noTimeout
+        cfg.timeoutIntervalForRequest = requestTimeout.isFinite ? requestTimeout : ChatNetworkTimeouts.noTimeout
+        cfg.timeoutIntervalForResource = resourceTimeout.isFinite ? resourceTimeout : ChatNetworkTimeouts.noTimeout
         self.session = URLSession(configuration: cfg)
     }
 

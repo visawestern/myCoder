@@ -38,6 +38,8 @@ struct SpecPlannerServiceTests {
         #expect(provider.timeout == ChatNetworkTimeouts.plannerTimeout)
         #expect(provider.timeout < ChatNetworkTimeouts.noTimeout)
         #expect(provider.timeout >= 600, "щедрый запас: успешные ходы визарда занимали минуты")
+        #expect(ChatNetworkTimeouts.plannerIdleTimeout < provider.timeout,
+                "idle-лимит отделяет мёртвый стрим от долгого рассуждения")
     }
 
     @Test("Supported send routes map to planner routes")
