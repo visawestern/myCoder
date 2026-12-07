@@ -419,6 +419,60 @@ struct ToolProtocolStrippingTests {
         #expect(ToolProtocolStripping.visibleText(from: text) == text)
     }
 
+    @Test("вызовы вида name=\"tool\" {args} срезаются (owner screenshot 2026-12-07)")
+    func namedBareToolCallsStripped() {
+        let fragments = [
+            #"name="readfile" {"path": "docs/POCROADMAP.md", "offset": 239, "limit": 80}"#,
+            #"name="readfile" {"path": "tests/test_project_conventions.py", "offset": 231}"#,
+            #"name="list_dir" {"path": "auditdeck/src"}"#,
+        ]
+        for fragment in fragments {
+            #expect(ToolProtocolStripping.visibleText(from: fragment) == "",
+                    "фрагмент утёк в текст: \(fragment)")
+        }
+        let mixed = "Читаю файл.\n\n\(fragments[0])\n\nДальше."
+        let visible = ToolProtocolStripping.visibleText(from: mixed)
+        #expect(!visible.contains("readfile"), "вызов остался: \(visible)")
+        #expect(visible.contains("Читаю файл."))
+        #expect(visible.contains("Дальше."))
+        // Одиночный хвост аргументов отдельной частью — тоже утечка.
+        #expect(ToolProtocolStripping.visibleText(from: #"{"limit": 30}"#) == "")
+        #expect(MessageContentSanitizerLogic.sanitizedTextPart(#"{"limit": 30}"#) == nil)
+    }
+
+    @Test("fence с одиночным arg-объектом не становится CODE-спойлером")
+    func fencedLoneArgObjectNotRendered() {
+        let text = """
+        До.
+        ```json
+        {"limit": 30}
+        ```
+        После.
+        """
+        let segments = MarkdownCodeSegmentLogic.segments(from: text)
+        #expect(segments.allSatisfy { segment in
+            if case .code = segment { return false }
+            return true
+        }, "сегменты: \(segments)")
+        #expect(segments.contains(.prose("До.")))
+        #expect(segments.contains(.prose("После.")))
+        // Настоящий JSON с прочими ключами остаётся кодом.
+        let legit = """
+        ```json
+        {"limit": 30, "total": 500, "items": []}
+        ```
+        """
+        #expect(MarkdownCodeSegmentLogic.segments(from: legit).count == 1)
+    }
+
+    @Test("проза с name= без объекта аргументов не трогается")
+    func namedBareNegativeCasesKept() {
+        let text = #"Параметр name="readfile" означает чтение файла."#
+        #expect(ToolProtocolStripping.visibleText(from: text) == text)
+        let jsonProse = #"Ответ содержит {"path": "docs", "extra": 1} как пример."#
+        #expect(ToolProtocolStripping.visibleText(from: jsonProse) == jsonProse)
+    }
+
     @Test("настоящий код в fence сохраняется")
     func realCodeFenceKept() {
         let text = """

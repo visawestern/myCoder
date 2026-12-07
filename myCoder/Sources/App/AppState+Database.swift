@@ -21,6 +21,17 @@ extension AppState {
         // 1. Выполнить maintenance + авто-архивация
         databaseBridge.db.performMaintenanceIfNeeded()
         MyCoderAPIServer.appendLog("🧭 initializeDatabase: maintenance kicked off")
+        // Активные цели после перезапуска никем не выполняются: честно
+        // ставим их на паузу с причиной, иначе UI врёт «Выполняется»
+        // (owner report 2026-12-07).
+        let launchReason = AppTerminationLogic.launchPauseReason(language: appLanguage)
+        let pausedAtLaunch = GoalStore.pauseActiveGoalsForLaunch(
+            homeDirectory: registryHomeDirectory, reason: launchReason)
+        if pausedAtLaunch > 0 {
+            GoalService.notifyChanged()
+            MyCoderAPIServer.appendLog(
+                "🧭 goals paused at launch: \(pausedAtLaunch)")
+        }
 
         // 2. Загрузить проекты из БД
         await loadProjectsFromDatabase()

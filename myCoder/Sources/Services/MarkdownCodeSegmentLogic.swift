@@ -47,10 +47,13 @@ enum MarkdownCodeSegmentLogic {
                     index += 1
                 }
                 if index < lines.count { index += 1 }
-                segments.append(.code(
-                    language: language,
-                    code: code.joined(separator: "\n")
-                ))
+                let codeText = code.joined(separator: "\n")
+                // Хвост разорванного вызова в fence (`{"limit": 30}`) — не
+                // код ответа, а утечка аргументов: спойлером не рисуем.
+                guard !ToolProtocolStripping.isLoneArgObject(codeText) else {
+                    continue
+                }
+                segments.append(.code(language: language, code: codeText))
             } else {
                 prose.append(line)
                 index += 1

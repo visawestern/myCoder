@@ -49,10 +49,15 @@ enum ToolProtocolStripping {
         out = removeSpecialTokenBlocks(out)
         out = removeUnclosedToolFence(out)
         out = removeInlineToolCalls(out)
+        // Вызовы вида `name="readfile" {args}` без внешней скобки объекта —
+        // та же утечка другой формы (owner screenshot 2026-12-07).
+        out = removeNamedBareToolCalls(out)
         // Босые JSON-вызовы без имени перед объектом — тот же класс утечки.
         // После `removeInlineToolCalls`: имя+JSON убирается парой, иначе
         // остаётся голое имя тула.
         out = removeBareJSONToolCalls(out)
+        // Одиночный хвост аргументов отдельной частью (`{"limit": 30}`).
+        out = removeLoneArgObjectFragments(out)
         out = removeEmptyFences(out)
 
         // ```tool fences — тем же правилом, что и раньше.
@@ -199,6 +204,100 @@ enum ToolProtocolStripping {
             return start
         }
         return close.upperBound
+    }
+
+    /// Вызовы вида `name="readfile" {"path": …}` — имя с кавычками и пробелом,
+    /// затем голый объект аргументов без внешней скобки (owner screenshot
+    /// 2026-12-07: `name="readfile" {"path": "docs/POCROADMAP.md", …}`).
+    /// Исполнение их уже понимает, в тексте это дубль спойлера.
+    ///
+    /// - Input: текст ответа модели.
+    /// - Output: текст без таких вызовов; проза вокруг сохраняется.
+    /// - What: находит `name=` с границей слова, каноническое имя тула в
+    ///   кавычках и следующий за ним сбалансированный объект; без объекта
+    ///   или с неканоническим именем текст не трогается.
+    /// - Dependencies: `WebToolProtocolEmulator.canonicalToolName`,
+    ///   `WebToolProtocolEmulator.balancedJSONObject`.
+    static func removeNamedBareToolCalls(_ text: String) -> String {
+        guard text.contains("name=") else { return text }
+        let ns = text as NSString
+        var ranges: [Range<String.Index>] = []
+        var searchFrom = 0
+        while searchFrom < ns.length {
+            let found = ns.range(
+                of: "name=", options: [],
+                range: NSRange(location: searchFrom, length: ns.length - searchFrom))
+            guard found.location != NSNotFound else { break }
+            searchFrom = found.location + found.length
+            if found.location > 0,
+               let prev = UnicodeScalar(ns.character(at: found.location - 1)),
+               Character(prev).isLetter || Character(prev).isNumber || prev == "_" {
+                continue
+            }
+            var i = found.location + found.length
+            while i < ns.length, ns.character(at: i) == 32 || ns.character(at: i) == 9 { i += 1 }
+            guard i < ns.length, ns.character(at: i) == 34 else { continue }
+            var j = i + 1
+            while j < ns.length, ns.character(at: j) != 34 { j += 1 }
+            guard j < ns.length else { continue }
+            let name = ns.substring(with: NSRange(location: i + 1, length: j - i - 1))
+            guard WebToolProtocolEmulator.canonicalToolName(name) != nil else { continue }
+            var k = j + 1
+            while k < ns.length, ns.character(at: k) == 32 || ns.character(at: k) == 9 { k += 1 }
+            guard k < ns.length, ns.character(at: k) == 123,
+                  let objectStart = Range(NSRange(location: k, length: 1), in: text),
+                  let (_, next) = WebToolProtocolEmulator.balancedJSONObject(in: text, from: objectStart.lowerBound),
+                  let nameStart = Range(found, in: text) else { continue }
+            ranges.append(nameStart.lowerBound..<next)
+        }
+        guard !ranges.isEmpty else { return text }
+        var out = text
+        for range in ranges.reversed() {
+            out.removeSubrange(range)
+        }
+        return collapseBlankLines(out)
+    }
+
+    /// Ключи аргументов тулов: одиночный JSON-объект только с ними — хвост
+    /// разорванного стримингом вызова (`{"limit": 30}` отдельной частью).
+    private static let loneArgKeys: Set<String> = [
+        "path", "offset", "limit", "command", "query", "pattern", "url",
+        "branch", "message", "remote", "glob", "timeout", "staged",
+        "create", "addAll", "content", "oldString", "newString",
+    ]
+
+    /// Одиночный объект из ключей аргументов на весь текст — фрагмент
+    /// разорванного вызова; настоящий JSON в прозе с лишними ключами цел.
+    ///
+    /// - Input: текст (часть сообщения).
+    /// - Output: пустая строка для фрагмента, иначе исходный текст.
+    /// - What: весь текст — один сбалансированный объект, все ключи —
+    ///   известные ключи аргументов тулов.
+    /// - Dependencies: `WebToolProtocolEmulator.balancedJSONObject`.
+    static func removeLoneArgObjectFragments(_ text: String) -> String {
+        isLoneArgObject(text) ? "" : text
+    }
+
+    /// Весь текст — один JSON-объект только из ключей аргументов тулов.
+    ///
+    /// - Input: кандидатный фрагмент (часть сообщения или тело fence).
+    /// - Output: true для хвоста разорванного вызова вида `{"limit": 30}`.
+    /// - What: сбалансированный объект на весь текст; все ключи — известные
+    ///   аргументы; настоящий JSON с прочими ключами не матчится.
+    /// - Dependencies: `WebToolProtocolEmulator.balancedJSONObject`.
+    static func isLoneArgObject(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("{"), trimmed.hasSuffix("}") else { return false }
+        guard let (object, next) = WebToolProtocolEmulator.balancedJSONObject(
+            in: trimmed, from: trimmed.startIndex), next == trimmed.endIndex else {
+            return false
+        }
+        guard let data = object.data(using: .utf8),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              !dict.isEmpty else {
+            return false
+        }
+        return dict.keys.allSatisfy({ loneArgKeys.contains($0) })
     }
 
     /// Босые JSON-объекты вызова без обёртки: `{"name": "list_dir", "args": …}`.

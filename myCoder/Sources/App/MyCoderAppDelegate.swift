@@ -19,6 +19,14 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
     var startWindowFitting: ((MyCoderAppDelegate) -> Void)? = nil
     var performShutdown: (() -> Void)? = nil
 
+    /// Старт приложения: сигналы, подгонка окна, фоновый импорт архива.
+    ///
+    /// - Input: уведомление о завершении запуска.
+    /// - Output: none.
+    /// - What: ставит signal handlers (движок не должен жить после выхода),
+    ///   подгоняет восстановленное окно под экран, прелоадит архив промптов.
+    /// - Dependencies: `installSignalHandlers`, `WindowFrameFitter`,
+    ///   `PromptArchiveService`.
     func applicationDidFinishLaunching(_ notification: Notification) {
         // SwiftUI App не вызывает applicationWillTerminate при SIGTERM/SIGINT.
         // Без хендлеров движок остаётся жить в фоне после kill (живой прогон
@@ -38,6 +46,78 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
     /// Вызывается при обычном выходе (Cmd+Q, меню док-станции, osascript quit).
     func applicationWillTerminate(_ notification: Notification) {
         shutdownOnce()
+    }
+
+    /// Живая работа при выходе: сначала спросить — пауза или остановка
+    /// (owner report 2026-12-07). Без генерации и активных целей выход
+    /// мгновенный, как раньше.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let state = __myCoderAppState else { return .terminateNow }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let activeCount = GoalStore.load(homeDirectory: home)
+            .filter { $0.state == .active }.count
+        guard AppTerminationLogic.needsConfirmation(
+            isStreaming: state.isStreaming, activeGoalCount: activeCount) else {
+            return .terminateNow
+        }
+        let language = state.appLanguage
+        let isStreaming = state.isStreaming
+        DispatchQueue.main.async { [weak self] in
+            guard let self else {
+                sender.reply(toApplicationShouldTerminate: true)
+                return
+            }
+            self.presentTerminationAlert(
+                activeGoalCount: activeCount, isStreaming: isStreaming, language: language) { choice in
+                if choice != .cancel {
+                    let reason = AppTerminationLogic.stoppedOnExitReason(language: language)
+                    _ = AppTerminationLogic.apply(
+                        choice: choice, homeDirectory: home, stoppedReason: reason)
+                    NotificationCenter.default.post(name: .stopGeneration, object: nil)
+                }
+                sender.reply(toApplicationShouldTerminate: choice != .cancel)
+            }
+        }
+        return .terminateLater
+    }
+
+    /// Удержание sheet-алерта выхода до ответа пользователя.
+    private var terminationAlert: NSAlert?
+
+    /// Диалог выбора при выходе с живой работой — НЕМОДАЛЬНЫЙ sheet:
+    /// пока пользователь не решил, генерация и goal-цикл продолжают идти
+    /// (owner report 2026-12-07: runModal блокировал главный поток и
+    /// рабочий процесс вставал до решения).
+    ///
+    /// - Input: число активных целей; идёт ли генерация; язык; колбэк выбора.
+    /// - Output: none — выбор приходит в колбэк после нажатия кнопки.
+    /// - What: NSAlert как sheet главного окна; завершение — только после выбора.
+    /// - Dependencies: AppKit `NSAlert.beginSheetModal`.
+    private func presentTerminationAlert(activeGoalCount: Int, isStreaming: Bool,
+                                         language: AppLanguage,
+                                         onChoice: @escaping (AppTerminationLogic.Choice) -> Void) {
+        guard let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible }) else {
+            onChoice(.cancel)
+            return
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let text = AppTerminationLogic.alertText(
+            activeGoalCount: activeGoalCount, isStreaming: isStreaming, language: language)
+        alert.messageText = text.title
+        alert.informativeText = text.message
+        alert.addButton(withTitle: text.pauseTitle)
+        alert.addButton(withTitle: text.stopTitle)
+        alert.addButton(withTitle: text.cancelTitle)
+        terminationAlert = alert
+        alert.beginSheetModal(for: window) { [weak self] response in
+            self?.terminationAlert = nil
+            switch response {
+            case .alertFirstButtonReturn: onChoice(.pause)
+            case .alertSecondButtonReturn: onChoice(.stop)
+            default: onChoice(.cancel)
+            }
+        }
     }
 
     /// Подстраховка: SwiftUI App не всегда вызывает applicationWillTerminate

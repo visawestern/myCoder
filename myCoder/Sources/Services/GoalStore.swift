@@ -90,6 +90,47 @@ enum GoalStore {
         return true
     }
 
+    /// Переводит все активные цели в паузу (причина — только при непустом
+    /// `reason`). Возвращает число переведённых целей.
+    ///
+    /// - Input: домашний каталог стора; необязательная причина (`lastError`);
+    ///   менеджер файлов.
+    /// - Output: количество поставленных на паузу целей; запись на диск —
+    ///   только при изменениях.
+    /// - What: единая точка для паузы при перезапуске и при выходе.
+    /// - Dependencies: `load`, `save`.
+    @discardableResult
+    static func pauseActiveGoals(homeDirectory: URL, reason: String? = nil,
+                                fileManager: FileManager = .default) -> Int {
+        var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
+        var changed = 0
+        for idx in goals.indices where goals[idx].state == .active {
+            goals[idx].state = .paused
+            if let reason, !reason.isEmpty {
+                goals[idx].lastError = reason
+            }
+            goals[idx].updatedAt = Date()
+            changed += 1
+        }
+        if changed > 0 {
+            try? save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
+        }
+        return changed
+    }
+
+    /// Пауза активных целей при запуске: прерванная выходом/крашем цель не
+    /// выполняется никем, и честное состояние — пауза, а не «Выполняется».
+    ///
+    /// - Input: домашний каталог стора; причина для `lastError`.
+    /// - Output: количество поставленных на паузу целей.
+    /// - What: делегирует `pauseActiveGoals` с причиной перезапуска.
+    /// - Dependencies: `pauseActiveGoals`.
+    @discardableResult
+    static func pauseActiveGoalsForLaunch(homeDirectory: URL, reason: String,
+                                          fileManager: FileManager = .default) -> Int {
+        pauseActiveGoals(homeDirectory: homeDirectory, reason: reason, fileManager: fileManager)
+    }
+
     /// Record why a goal stopped (lastError) and touch `updatedAt`.
     @discardableResult
     static func setLastError(id: UUID, error: String, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
