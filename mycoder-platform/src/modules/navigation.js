@@ -56,12 +56,12 @@ export function adjacentPage(page, dir) {
 
 /**
  * Pure: horizontal drift (px) for a section's shell as it traverses the
- * viewport — pages shift right while scrolling down (-110px entering,
- * +110px leaving).
+ * viewport — blocks travel right-to-left while scrolling down
+ * (+110px entering from the right, -110px leaving to the left).
  */
 export function driftForProgress(progress) {
   const p = Math.min(1, Math.max(0, Number(progress) || 0));
-  return Math.round((p * 2 - 1) * 110);
+  return Math.round((1 - p * 2) * 110);
 }
 
 /** Pure: does a section's data-pages list include this page? */
@@ -360,7 +360,7 @@ export function initReveal() {
 /* ------------------------------------------------------------------ *
  * Backdrop parallax + horizontal page drift, driven by scroll position.
  * As a section traverses the viewport its shell shifts rightward
- * (-110px entering → +110px leaving), so scrolling moves pages sideways.
+ * (+110px entering → -110px leaving), so scrolling moves pages sideways.
  * ------------------------------------------------------------------ */
 export function initParallax() {
   const backdrops = Array.from(document.querySelectorAll('.nv-backdrop__media'));

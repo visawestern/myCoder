@@ -73,10 +73,12 @@ test('hasPage checks multi-page membership (landing + own tab)', () => {
   assert.equal(hasPage(undefined, 'models'), false);
 });
 
-test('driftForProgress shifts right as the section traverses the viewport', () => {
-  assert.equal(driftForProgress(0), -110);
+test('driftForProgress moves right-to-left as the section traverses the viewport', () => {
+  // Entering section is offset to the right, leaves offset to the left:
+  // scrolling down carries blocks right-to-left across the screen.
+  assert.equal(driftForProgress(0), 110);
   assert.equal(driftForProgress(0.5), 0);
-  assert.equal(driftForProgress(1), 110);
-  assert.equal(driftForProgress(-1), -110);
-  assert.equal(driftForProgress(2), 110);
+  assert.equal(driftForProgress(1), -110);
+  assert.equal(driftForProgress(-1), 110);
+  assert.equal(driftForProgress(2), -110);
 });
