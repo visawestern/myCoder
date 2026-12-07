@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// Automatic day/night theme (owner directive 2026-12-07): the «Auto» menu
 /// item applies Sci-Fi Light from 10:00 to 18:00 and Dark at all other
@@ -37,12 +38,17 @@ extension AppState {
     /// - Input: optional date (defaults to now) for tests/startup parity.
     /// - Output: `appTheme` equals `AutoThemeLogic`'s choice.
     /// - What: assigns only on change, so a minute tick that crosses no
-    ///   boundary never clears the markdown caches.
-    /// - Dependencies: `AutoThemeLogic`.
+    ///   boundary never clears the markdown caches. If the palette is stale
+    ///   (launch-time assignment bypasses `didSet`), it is repaired here.
+    /// - Dependencies: `AutoThemeLogic`, `Color.mimo`.
     func applyAutoTheme(at date: Date = Date()) {
         let target = AutoThemeLogic.theme(at: date)
         if target != appTheme {
             appTheme = target
+        } else if Color.mimo.appThemeNow != target {
+            // didSet не срабатывает при присваивании во время init: тема
+            // в AppState уже целевая, а палитра — вчерашняя. Чиним её.
+            Color.mimo.setTheme(target)
         }
     }
 

@@ -155,6 +155,14 @@ extension Color {
             UserDefaults.standard.set(theme.rawValue, forKey: "com.mycoder.theme")
         }
 
+        /// Текущая тема активной палитры `Color.mimo`.
+        ///
+        /// - Input: нет.
+        /// - Output: тема, которую палитра реально использует сейчас.
+        /// - What: геттер поверх `currentTheme` для самолечения авто-темы.
+        /// - Dependencies: нет.
+        static var appThemeNow: AppTheme { currentTheme }
+
         private static var p: ThemePalette { ThemePalette.palette(for: currentTheme) }
         static var isLightTheme: Bool { p.isLight }
 

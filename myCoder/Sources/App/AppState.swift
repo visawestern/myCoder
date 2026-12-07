@@ -529,6 +529,8 @@ class AppState: ObservableObject {
         // Авто-тема: применяем сразу при запуске и дальше каждую минуту.
         if !Self.isRunningTests, appThemeMode == .automatic {
             applyAutoTheme()
+            // Присваивание в init не вызывает didSet: палитру синхронизируем явно.
+            Color.mimo.setTheme(appTheme)
             startAutoThemeTimer()
         }
 
