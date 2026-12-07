@@ -157,7 +157,7 @@
 
     <main id="main">
       <!-- ===================== 01 · THE INTELLIGENCE ===================== -->
-      <section class="nv-hero" id="home" data-page="home" data-nav="home">
+      <section class="nv-hero" id="home" data-pages="home" data-nav="home">
         <div class="nv-backdrop">
           <video
             class="nv-backdrop__media"
@@ -245,7 +245,7 @@
       </section>
 
       <!-- ===================== 02 · THE MODELS ===================== -->
-      <section class="nv-section nv-models" id="models" data-page="models" data-nav="models">
+      <section class="nv-section nv-models" id="models" data-pages="home models" data-nav="models">
         <div class="nv-backdrop">
           <img
             class="nv-backdrop__media"
@@ -274,7 +274,20 @@
             </div>
           </div>
 
-          <div class="nv-models__toolbar nv-reveal">
+          <div id="nvCatalogPreviewWrap">
+            <div class="nv-vlist" id="nvCatalogPreview" role="list" aria-label="Featured models"></div>
+            <div class="nv-models__preview-more">
+              <a class="nv-btn nv-btn--ghost" href="#/models">
+                View all <span id="nvPreviewCount">12</span> models
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              </a>
+            </div>
+          </div>
+
+          <div id="nvModelsFull">
+            <div class="nv-models__toolbar nv-reveal">
             <div class="nv-chips" id="nvModelFilters" role="group" aria-label="Filter models by capability">
               <button class="nv-chip is-active" type="button" data-filter="all" aria-pressed="true">
                 All <span class="nv-chip__count" data-count="all">0</span>
@@ -299,10 +312,8 @@
               Showing <b id="nvModelShown">0</b> of <b id="nvModelTotal">0</b> models
             </p>
           </div>
-
-          <div class="nv-catalog nv-reveal" id="nvCatalog" role="list"></div>
-
-          <p class="nv-demo-note nv-reveal" style="margin-top: 1.5rem">
+            <div class="nv-vlist" id="nvCatalog" role="list" aria-label="All models"></div>
+            <p class="nv-demo-note nv-reveal" style="margin-top: 1.5rem">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <circle cx="12" cy="12" r="9" />
               <path d="M12 8h.01M11 12h1v4h1" />
@@ -315,11 +326,12 @@
               for design review. They do not represent live availability or a real price list.
             </span>
           </p>
-        </div>
+          </div>
+          </div>
       </section>
 
       <!-- ===================== 03 · THE GATEWAY ===================== -->
-      <section class="nv-section nv-gateway" id="gateway" data-page="gateway" data-nav="gateway">
+      <section class="nv-section nv-gateway" id="gateway" data-pages="home gateway" data-nav="gateway">
         <div class="nv-backdrop">
           <img
             class="nv-backdrop__media"
@@ -482,7 +494,7 @@ resp = client.chat.completions.create(
       </section>
 
       <!-- ===================== 04 · THE ECONOMICS ===================== -->
-      <section class="nv-section nv-pricing" id="pricing" data-page="pricing" data-nav="pricing">
+      <section class="nv-section nv-pricing" id="pricing" data-pages="home pricing" data-nav="pricing">
         <div class="nv-backdrop">
           <img
             class="nv-backdrop__media"
@@ -581,7 +593,7 @@ resp = client.chat.completions.create(
       </section>
 
       <!-- ===================== 05 · THE PLAYGROUND ===================== -->
-      <section class="nv-section nv-playground-section" id="playground" data-page="playground" data-nav="playground">
+      <section class="nv-section nv-playground-section" id="playground" data-pages="home playground" data-nav="playground">
         <div class="nv-shell">
           <div class="nv-section-head">
             <span class="nv-eyebrow nv-reveal">05 — The Playground</span>
@@ -697,7 +709,7 @@ resp = client.chat.completions.create(
       </section>
 
       <!-- ===================== 06 · THE ECOSYSTEM ===================== -->
-      <section class="nv-section nv-uses" id="ecosystem" data-page="home" data-nav="ecosystem">
+      <section class="nv-section nv-uses" id="ecosystem" data-pages="home" data-nav="ecosystem">
         <div class="nv-backdrop">
           <img
             class="nv-backdrop__media"
@@ -731,7 +743,7 @@ resp = client.chat.completions.create(
       </section>
 
       <!-- ===================== DOCUMENTATION ===================== -->
-      <section class="nv-section nv-docs" id="documentation" data-page="documentation" data-nav="documentation">
+      <section class="nv-section nv-docs" id="documentation" data-pages="home documentation" data-nav="documentation">
         <div class="nv-shell">
           <div class="nv-section-head">
             <span class="nv-eyebrow nv-reveal">06 — Documentation</span>
@@ -861,7 +873,7 @@ resp = client.chat.completions.create(
       </section>
 
       <!-- ===================== FAQ ===================== -->
-      <section class="nv-section nv-faq-section" id="faq" data-page="faq" data-nav="faq">
+      <section class="nv-section nv-faq-section" id="faq" data-pages="home faq" data-nav="faq">
         <div class="nv-shell">
           <div class="nv-section-head">
             <span class="nv-eyebrow nv-reveal">07 — FAQ</span>
@@ -880,7 +892,7 @@ resp = client.chat.completions.create(
       </section>
 
       <!-- ===================== 07 · ACCESS GRANTED ===================== -->
-      <section class="nv-section nv-access" id="access" data-page="access" data-nav="access">
+      <section class="nv-section nv-access" id="access" data-pages="home access" data-nav="access">
         <div class="nv-backdrop">
           <img
             class="nv-backdrop__media"

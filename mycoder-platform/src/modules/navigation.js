@@ -64,6 +64,14 @@ export function driftForProgress(progress) {
   return Math.round((p * 2 - 1) * 44);
 }
 
+/** Pure: does a section's data-pages list include this page? */
+export function hasPage(pagesAttr, page) {
+  return String(pagesAttr || '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .includes(page);
+}
+
 export function initRouter() {
   let currentPage = null;
 
@@ -71,11 +79,15 @@ export function initRouter() {
     const prevIndex = currentPage ? PAGES.indexOf(currentPage) : -1;
     document.body.dataset.navDir =
       PAGES.indexOf(page) >= prevIndex ? 'next' : 'prev';
+    document.body.dataset.route = page;
     currentPage = page;
     document
-      .querySelectorAll('[data-page]')
+      .querySelectorAll('[data-pages]')
       .forEach((section) =>
-        section.classList.toggle('is-page-active', section.dataset.page === page)
+        section.classList.toggle(
+          'is-page-active',
+          hasPage(section.dataset.pages, page)
+        )
       );
     document.title = PAGE_TITLES[page] || PAGE_TITLES.home;
     document.querySelectorAll('.nv-nav__link').forEach((link) => {
@@ -355,7 +367,7 @@ export function initParallax() {
 
     /* Horizontal drift of the active page's shell while scrolling. */
     shells.forEach((shell) => {
-      const section = shell.closest('[data-page]');
+      const section = shell.closest('[data-pages]');
       if (!section || !section.classList.contains('is-page-active')) return;
 
       const rect = section.getBoundingClientRect();

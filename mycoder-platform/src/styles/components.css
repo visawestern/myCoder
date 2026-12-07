@@ -454,7 +454,287 @@ body.nv-menu-open .nv-drawer {
 }
 
 /* ==========================================================================
-   MODEL CATALOG
+   MODEL VLIST — spoiler list items (landing preview + Models page)
+   ========================================================================== */
+
+.nv-vlist {
+  display: grid;
+  border: 1px solid var(--nv-line);
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--nv-graphite-900);
+}
+
+.nv-vitem {
+  border-bottom: 1px solid var(--nv-line);
+  transition: background-color 0.35s var(--nv-ease);
+}
+
+.nv-vitem:last-child {
+  border-bottom: none;
+}
+
+.nv-vitem[hidden] {
+  display: none;
+}
+
+.nv-vitem:hover {
+  background: var(--nv-graphite-800);
+}
+
+.nv-vitem.is-open,
+.nv-vitem.is-selected {
+  background: var(--nv-graphite-800);
+}
+
+.nv-vitem__head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  padding: 1rem 1.25rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.nv-vitem__tile {
+  width: 2.6rem;
+  height: 2.6rem;
+  flex: none;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--nv-font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.nv-vitem__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  text-align: left;
+}
+
+.nv-vitem__title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--nv-font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--nv-text);
+}
+
+.nv-vitem__subtitle {
+  font-size: 0.82rem;
+  color: var(--nv-text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nv-vitem__append {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex: none;
+}
+
+.nv-vitem__price {
+  display: flex;
+  flex-direction: column;
+  text-align: right;
+  font-family: var(--nv-font-mono);
+  font-size: 0.82rem;
+  color: var(--nv-cyan);
+}
+
+.nv-vitem__price small {
+  font-size: 0.6rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--nv-text-faint);
+}
+
+.nv-vitem__chev {
+  display: flex;
+  color: var(--nv-text-dim);
+  transition: transform 0.4s var(--nv-ease);
+}
+
+.nv-vitem__chev svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.nv-vitem.is-open .nv-vitem__chev {
+  transform: rotate(180deg);
+}
+
+.nv-vitem__panel {
+  padding: 0 1.25rem 1.25rem 4.85rem;
+  animation: nv-vitem-in 0.45s var(--nv-ease) both;
+}
+
+@keyframes nv-vitem-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.4rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.nv-vitem__desc {
+  font-size: 0.9rem;
+  color: var(--nv-text-soft);
+  max-width: 68ch;
+  margin-bottom: 1rem;
+}
+
+.nv-vitem__specs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 1px;
+  background: var(--nv-line);
+  border: 1px solid var(--nv-line);
+  margin-bottom: 1.1rem;
+}
+
+.nv-vitem__spec {
+  background: var(--nv-graphite-900);
+  padding: 0.8rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.nv-vitem__spec dt {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--nv-font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--nv-text-faint);
+}
+
+.nv-vitem__spec dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+  color: var(--nv-text);
+}
+
+.nv-vitem__actions {
+  display: flex;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+
+/* Info icon buttons + dropdown explanation card */
+.nv-info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--nv-line-strong);
+  background: transparent;
+  color: var(--nv-cyan);
+  transition:
+    border-color 0.3s var(--nv-ease),
+    background-color 0.3s var(--nv-ease);
+}
+
+.nv-info-btn:hover {
+  border-color: var(--nv-cyan);
+  background: var(--nv-ghost-hover-bg);
+}
+
+.nv-info-btn svg {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+.nv-info-pop {
+  position: fixed;
+  z-index: var(--nv-z-overlay);
+  width: 280px;
+  max-width: calc(100vw - 16px);
+  padding: 1rem 1.1rem;
+  background: var(--nv-glass-strong);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--nv-line-bright);
+  border-radius: 3px;
+  box-shadow: var(--nv-shadow-strong);
+}
+
+.nv-info-pop[hidden] {
+  display: none;
+}
+
+.nv-info-pop strong {
+  display: block;
+  font-family: var(--nv-font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--nv-cyan);
+  margin-bottom: 0.5rem;
+}
+
+.nv-info-pop p {
+  font-size: 0.82rem;
+  line-height: 1.6;
+  color: var(--nv-text-soft);
+}
+
+.nv-models__preview-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 1.4rem;
+}
+
+/* Landing shows the 9-model preview; the Models page shows the full list. */
+#nvModelsFull {
+  display: none;
+}
+
+body[data-route="models"] #nvModelsFull {
+  display: block;
+}
+
+body[data-route="models"] #nvCatalogPreviewWrap {
+  display: none;
+}
+
+@media (max-width: 620px) {
+  .nv-vitem__panel {
+    padding-left: 1.25rem;
+  }
+
+  .nv-vitem__subtitle {
+    white-space: normal;
+  }
+}
+
+/* ==========================================================================
+   MODEL CATALOG (legacy cards — replaced by the VList above)
    ========================================================================== */
 
 .nv-catalog {

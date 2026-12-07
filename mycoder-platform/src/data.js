@@ -9,6 +9,8 @@
 export const MODELS = [
   {
     id: 'claude-opus-4-5',
+    mark: 'A',
+    color: '#D97757',
     name: 'Claude Opus 4.5',
     family: 'ANTHROPIC',
     tier: 'flagship',
@@ -24,6 +26,8 @@ export const MODELS = [
   },
   {
     id: 'claude-sonnet-4-5',
+    mark: 'A',
+    color: '#D97757',
     name: 'Claude Sonnet 4.5',
     family: 'ANTHROPIC',
     tier: 'balanced',
@@ -39,6 +43,8 @@ export const MODELS = [
   },
   {
     id: 'claude-haiku-4-5',
+    mark: 'A',
+    color: '#D97757',
     name: 'Claude Haiku 4.5',
     family: 'ANTHROPIC',
     tier: 'fast',
@@ -54,6 +60,8 @@ export const MODELS = [
   },
   {
     id: 'gpt-5.3-codex',
+    mark: 'O',
+    color: '#10A37F',
     name: 'GPT-5.3 Codex',
     family: 'OPENAI',
     tier: 'specialist',
@@ -69,6 +77,8 @@ export const MODELS = [
   },
   {
     id: 'gpt-5.2',
+    mark: 'O',
+    color: '#10A37F',
     name: 'GPT-5.2',
     family: 'OPENAI',
     tier: 'flagship',
@@ -84,6 +94,8 @@ export const MODELS = [
   },
   {
     id: 'gpt-5-nano',
+    mark: 'O',
+    color: '#10A37F',
     name: 'GPT-5 Nano',
     family: 'OPENAI',
     tier: 'fast',
@@ -99,6 +111,8 @@ export const MODELS = [
   },
   {
     id: 'gemini-3.5-flash',
+    mark: 'G',
+    color: '#4285F4',
     name: 'Gemini 3.5 Flash',
     family: 'GOOGLE',
     tier: 'fast',
@@ -114,6 +128,8 @@ export const MODELS = [
   },
   {
     id: 'gemini-3.5-flash-lite',
+    mark: 'G',
+    color: '#4285F4',
     name: 'Gemini 3.5 Flash Lite',
     family: 'GOOGLE',
     tier: 'fast',
@@ -129,6 +145,8 @@ export const MODELS = [
   },
   {
     id: 'kimi-k2.6',
+    mark: 'K',
+    color: '#111827',
     name: 'Kimi K2.6',
     family: 'MOONSHOT',
     tier: 'balanced',
@@ -144,6 +162,8 @@ export const MODELS = [
   },
   {
     id: 'deepseek-v4-pro',
+    mark: 'D',
+    color: '#4D6BFE',
     name: 'DeepSeek V4 Pro',
     family: 'DEEPSEEK',
     tier: 'balanced',
@@ -159,6 +179,8 @@ export const MODELS = [
   },
   {
     id: 'glm-5.3',
+    mark: 'G',
+    color: '#2563EB',
     name: 'GLM-5.3',
     family: 'ZHIPU',
     tier: 'balanced',
@@ -174,6 +196,8 @@ export const MODELS = [
   },
   {
     id: 'text-embedding-3-small',
+    mark: 'E',
+    color: '#10A37F',
     name: 'text-embedding-3-small',
     family: 'OPENAI',
     tier: 'specialist',

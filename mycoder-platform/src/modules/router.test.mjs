@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PAGES, pageFromHash, adjacentPage, driftForProgress } from './navigation.js';
+import { PAGES, pageFromHash, adjacentPage, driftForProgress, hasPage } from './navigation.js';
 
 test('PAGES lists every tab including home', () => {
   assert.deepEqual(PAGES, [
@@ -61,6 +61,16 @@ test('adjacentPage stops at both ends', () => {
   assert.equal(adjacentPage('home', -1), null);
   assert.equal(adjacentPage('access', 1), null);
   assert.equal(adjacentPage('nope', 1), null);
+});
+
+test('hasPage checks multi-page membership (landing + own tab)', () => {
+  assert.equal(hasPage('home models', 'models'), true);
+  assert.equal(hasPage('home models', 'home'), true);
+  assert.equal(hasPage('home models', 'pricing'), false);
+  assert.equal(hasPage('home', 'home'), true);
+  assert.equal(hasPage('', 'home'), false);
+  assert.equal(hasPage(null, 'home'), false);
+  assert.equal(hasPage(undefined, 'models'), false);
 });
 
 test('driftForProgress shifts right as the section traverses the viewport', () => {
