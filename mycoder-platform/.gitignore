@@ -1,7 +1,9 @@
 node_modules/
+.vercel/
 dist/
 tools/candidates/
 tools/candidates-light/
 tools/sheets/
 tools/sheets-light/
 tools/.frames/
+.vercel
