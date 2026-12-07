@@ -127,8 +127,12 @@ function fitHomePanels() {
       const panelW = panel.clientWidth;
       const panelH = panel.clientHeight;
       if (!panelW || !panelH) return;
+      const panelStyle = getComputedStyle(panel);
+      const availH =
+        panelH - (parseFloat(panelStyle.paddingTop) || 0) - (parseFloat(panelStyle.paddingBottom) || 0);
+      if (availH <= 0) return;
 
-      let scale = fitScale(shell.scrollHeight, panelH);
+      let scale = fitScale(shell.scrollHeight, availH);
       if (scale < 1) {
         shell.style.width = `${panelW / scale}px`;
         shell.style.maxWidth = 'none';
@@ -136,7 +140,7 @@ function fitHomePanels() {
         shell.style.transformOrigin = 'top left';
         shell.style.transform = `scale(${scale})`;
         /* Wider layout wraps text differently — one refinement pass. */
-        const refined = fitScale(shell.scrollHeight, panelH);
+        const refined = fitScale(shell.scrollHeight, availH);
         if (refined < 1 && Math.abs(refined - scale) > 0.01) {
           scale = refined;
           shell.style.width = `${panelW / scale}px`;
@@ -221,17 +225,32 @@ export function initCarousel() {
   document.fonts?.ready.then(() => fitHomePanels());
   window.addEventListener('load', () => fitHomePanels());
 
+  /* One mouse-wheel step shifts the page exactly one panel left off
+     screen (or right back). Small deltas accumulate briefly so a single
+     physical notch registers once; ticks during the glide are ignored. */
+  let wheelAccum = 0;
+  let wheelResetTimer = null;
   main.addEventListener(
     'wheel',
     (event) => {
       if (!onHome()) return;
-      /* Inner truly-scrollable widgets keep their native wheel behaviour;
-         everywhere else the wheel turns the carousel horizontally. */
       if (event.target.closest?.('input, select, textarea, pre, .nv-pg__stream')) return;
-      const dy = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
       event.preventDefault();
-      carouselTargetX = clampCarouselX(carouselTargetX + dy, maxX());
-      scheduleSnap();
+      const dy = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+      wheelAccum += dy;
+      window.clearTimeout(wheelResetTimer);
+      wheelResetTimer = window.setTimeout(() => {
+        wheelAccum = 0;
+      }, 180);
+      if (Math.abs(wheelAccum) < 40) return;
+      if (Math.abs(carouselTargetX - carouselCurrentX) > 4) {
+        wheelAccum = 0;
+        return;
+      }
+      const count = panels().length || 1;
+      const idx = nearestPanelIndex(carouselTargetX, window.innerWidth, count);
+      carouselTargetX = stepPanelIndex(idx, wheelAccum, count) * window.innerWidth;
+      wheelAccum = 0;
     },
     { passive: false }
   );
@@ -282,6 +301,14 @@ export function initCarousel() {
       touchStart = null;
     }
   });
+}
+
+/** Pure: panel index after one scroll step from `currentIndex`. */
+export function stepPanelIndex(currentIndex, deltaY, panelCount) {
+  const count = Math.max(1, Number(panelCount) || 1);
+  const idx = Math.min(count - 1, Math.max(0, Number(currentIndex) || 0));
+  if (!deltaY) return idx;
+  return Math.min(count - 1, Math.max(0, idx + (deltaY > 0 ? 1 : -1)));
 }
 
 export function initRouter() {

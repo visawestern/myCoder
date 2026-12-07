@@ -14,6 +14,7 @@ import {
   clampCarouselX,
   nearestPanelIndex,
   fitScale,
+  stepPanelIndex,
 } from './navigation.js';
 
 test('PAGES lists every tab including home', () => {
@@ -76,6 +77,14 @@ test('fitScale shrinks tall panels to exactly one screen high', () => {
   assert.equal(fitScale(900, 900), 1);
   assert.equal(fitScale(1000, 0), 1); // unknown viewport: leave natural
   assert.equal(fitScale(0, 900), 1);
+});
+
+test('stepPanelIndex moves exactly one panel per scroll step', () => {
+  assert.equal(stepPanelIndex(0, 120, 9), 1);
+  assert.equal(stepPanelIndex(3, 120, 9), 4);
+  assert.equal(stepPanelIndex(3, -120, 9), 2);
+  assert.equal(stepPanelIndex(0, -120, 9), 0); // clamped at first
+  assert.equal(stepPanelIndex(8, 120, 9), 8); // clamped at last
 });
 
 test('nearestPanelIndex snaps to the closest panel', () => {
