@@ -25,14 +25,42 @@ struct AppActionRouterDispatchEdgeTests {
         }
     }
 
-    @Test("project.finder.open: явный path → status opened")
+    @Test("project.finder.open: явный path → status opened, Finder открывает рекордер, не система")
     func finderWithPath() async throws {
+        // Раньше этот тест звал настоящий NSWorkspace.open("/tmp") и открывал
+        // окно Finder на машине владельца (owner report 2026-12-06). Теперь
+        // рекордер стоит на инстансе AppState — без глобальных швов.
+        let opened = SendableBox<[URL]>([])
         let state = makeState()
+        state.folderOpener = { url in opened.mutate { $0.append(url) } }
         let result = try await AppActionRouter.shared.perform(
             action: "project.finder.open", params: ["path": "/tmp"], appState: state
         )
         #expect(result["status"] as? String == "opened")
         #expect(result["path"] as? String == "/tmp")
+        #expect(opened.value.map(\.path) == ["/tmp"])
+    }
+
+    @Test("ui.mouseMove/ui.mouseClick: в каталоге; без координат — missingParameter; без окна — ok:false")
+    func mouseActionsCatalogAndGuards() async throws {
+        let names = AppActionRouter.catalog.compactMap { $0["name"] as? String }
+        #expect(names.contains("ui.mouseMove"))
+        #expect(names.contains("ui.mouseClick"))
+
+        let state = makeState()
+        do {
+            _ = try await AppActionRouter.shared.perform(
+                action: "ui.mouseMove", params: [:], appState: state
+            )
+            Issue.record("expected missingParameter for x")
+        } catch {
+            #expect("\(error)".contains("x"))
+        }
+        let moved = try await AppActionRouter.shared.perform(
+            action: "ui.mouseMove", params: ["x": 120, "y": 240], appState: state
+        )
+        #expect(moved["ok"] as? Bool == false)
+        #expect(moved["error"] as? String == "no window")
     }
 
     @Test("project.creation.begin/cancel: флаг и режим")

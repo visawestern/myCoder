@@ -8,7 +8,9 @@ enum RollbackContextBuilder {
 
     /// Инструменты, которые считаются необратимыми при откате: их эффект
     /// нельзя отменить восстановлением файлов из снапшотов.
-    static let irreversibleToolNames: Set<String> = ["run_command", "git_push", "git_pull"]
+    static let irreversibleToolNames: Set<String> = [
+        "run_command", "git_push", "git_pull", "git_checkout", "git_branch"
+    ]
 
     struct Input: Equatable {
         let messages: [RollbackMessageRef]

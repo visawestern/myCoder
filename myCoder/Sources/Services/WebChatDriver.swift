@@ -455,7 +455,15 @@ struct WebChatDriver {
                         emit(.toolResult(name: call.name, result: msg))
                         continue
                     }
-                    if WebToolAccessGate.permission(for: call, accessLevel: accessLevel, projectRoot: projectRoot) == .requireApproval {
+                    switch WebToolAccessGate.permission(
+                        for: call, accessLevel: accessLevel, projectRoot: projectRoot
+                    ) {
+                    case .blocked(let reason):
+                        resultsBlock += WebToolProtocolEmulator.formatToolResult(
+                            name: call.name, result: reason) + "\n"
+                        emit(.toolResult(name: call.name, result: reason))
+                        continue
+                    case .requireApproval:
                         // Ask the user and WAIT for the verdict (bounded by
                         // approvalWaitSeconds). Deny/timeout → an honest
                         // tool_result goes back to the model so it can adapt;
@@ -486,6 +494,8 @@ struct WebChatDriver {
                         resultsBlock += WebToolProtocolEmulator.formatToolResult(name: call.name, result: msg) + "\n"
                         emit(.toolResult(name: call.name, result: msg))
                         continue
+                    case .allow:
+                        break
                     }
                     if let validationError = WebToolProtocolEmulator.validate(call, projectRoot: projectRoot, accessLevel: accessLevel) {
                         let msg = WebToolProtocolEmulator.validationResultText(for: validationError, callName: call.name)

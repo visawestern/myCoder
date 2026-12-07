@@ -134,6 +134,14 @@ extension ChatPanelView {
             ) {
                 denialReason = reason
             }
+            let permission = WebToolAccessGate.permission(
+                for: call, accessLevel: accessLevel, projectRoot: projectRoot
+            )
+            if case .blocked(let reason) = permission, denialReason == nil {
+                // Hard host policy (git through the shell): return the reason
+                // to the model, never show an approval card for it.
+                denialReason = reason
+            }
             var approval: PendingToolApproval?
             if case .pathEscapesProject(let path) = validationError {
                 // The path lies outside the project folder. The user is asked
@@ -150,8 +158,9 @@ extension ChatPanelView {
                     accessGrant: OutOfProjectAccessLogic.grantRoot(forPath: path)
                 )
             } else if validationError == nil,
+                      denialReason == nil,
                       !PlanModeToolPolicy.bypassesApproval(for: call, mode: agentMode),
-                      WebToolAccessGate.permission(for: call, accessLevel: accessLevel, projectRoot: projectRoot) == .requireApproval {
+                      permission == .requireApproval {
                 let details = WebToolApprovalDetails(
                     call: call,
                     projectRoot: projectRoot,
@@ -223,12 +232,21 @@ extension ChatPanelView {
         let sessionTitle = appState.sessions.first(where: { $0.id == sessionID })?.title
             ?? appState.selectedSession?.title
             ?? "myCoder"
+        var needsUserAttention = false
         for approval in approvals {
             ToolApprovalCenter.shared.register(
                 approval,
                 sessionID: sessionID,
                 assistantID: assistantID
             )
+            // Оркестратор решает сам (owner directive 2026-12-06): карточка
+            // мигнёт до вердикта, но уведомление/звук пользователю не нужны.
+            // Деструктивные здесь не оказываются (гейт в хелпере).
+            if orchestratorShouldAutoApprove(approval) {
+                scheduleOrchestratorApproval(approval, sessionID: sessionID)
+                continue
+            }
+            needsUserAttention = true
             appState.notificationService.add(AppNotification(
                 id: approval.id,
                 title: "Tool approval needed",
@@ -247,7 +265,7 @@ extension ChatPanelView {
         MyCoderAPIServer.appendLog(
             "⏸ queued local tool approvals: " + approvals.map { "\($0.tool) id=\($0.id)" }.joined(separator: ", ")
         )
-        playLocalApprovalSound()
+        if needsUserAttention { playLocalApprovalSound() }
     }
 
     /// Исполняет один вызов локального текстового цикла (MiMo Serve).

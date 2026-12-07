@@ -6,18 +6,41 @@ import SwiftUI
 struct RawResponseSpoilerView: View {
     let rawEvents: [String]
 
-    @State private var isExpanded = false
+    @State private var isExpanded: Bool
+
+    /// Ключ выбора пользователя: префикс первого события стабилен при
+    /// дописывании событий в конец потока.
+    private var spoilerKey: String {
+        "raw-\(rawEvents.first?.prefix(64).hashValue ?? 0)"
+    }
+
+    init(rawEvents: [String]) {
+        self.rawEvents = rawEvents
+        let key = "raw-\(rawEvents.first?.prefix(64).hashValue ?? 0)"
+        _isExpanded = State(initialValue: ChatSpoilerStore.shared.isExpanded(
+            spoilerID: key,
+            isActiveDefault: false
+        ))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button(action: {
-                withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
+                let newValue = !isExpanded
+                ChatSpoilerStore.shared.setExpanded(newValue, spoilerID: spoilerKey)
+                withAnimation(.easeInOut(duration: 0.2)) { isExpanded = newValue }
             }) {
                 HStack(spacing: 5) {
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                         .interfaceFont(size: 10, weight: .semibold)
-                    Text("Сырой ответ (\(rawEvents.count) событий)")
+                    Text(L.t(AppLocalizationKey.locRawResponseEvents, rawEvents.count)
+                        + SpoilerHeaderPreviewLogic.headerSuffix(
+                            isExpanded: isExpanded,
+                            preview: rawEvents.first.flatMap(SpoilerHeaderPreviewLogic.firstLine)))
                         .interfaceFont(size: 11, weight: .medium)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(1)
                     Spacer(minLength: 0)
                 }
                 .foregroundColor(Color.mimo.textMuted)

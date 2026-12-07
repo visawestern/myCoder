@@ -25,6 +25,23 @@ enum OrchestratorGoalLogic {
         return !request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// - Input: `mode` — режим контекста; `hasActiveGoal` — есть ли активная
+    ///   цель в области чата; `activePlanIsEmpty` — пуст ли её план;
+    ///   `request` — текст запроса.
+    /// - Output: true, когда оркестратору нужно достроить план цели.
+    /// - What: пустой план активной цели означал бы «готово», поэтому в
+    ///   оркестраторе он восстанавливается из декомпозиции задачи (owner
+    ///   report 2026-12-06: панель показывала «план пуст» при живой цели).
+    ///   Заголовок и состояние цели не трогаются.
+    /// - Dependencies: `ContextMode`.
+    static func shouldHealPlan(mode: ContextMode,
+                               hasActiveGoal: Bool,
+                               activePlanIsEmpty: Bool,
+                               request: String) -> Bool {
+        guard mode == .orchestrator, hasActiveGoal, activePlanIsEmpty else { return false }
+        return !request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// - Input: `request` — исходный запрос пользователя.
     /// - Output: однострочный заголовок цели, обрезанный до 120 символов.
     /// - What: схлопывает пробелы и переводы строк; обрезка добавляет «…».

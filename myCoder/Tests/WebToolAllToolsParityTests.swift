@@ -51,9 +51,9 @@ struct WebToolAllToolsParityTests {
             let call = WebToolCall(name: tool.rawValue, arguments: [:])
             for level in [AccessLevel.askBeforeChanges, AccessLevel.fullAccess] {
                 let permission = WebToolAccessGate.permission(for: call, accessLevel: level)
-                // Не падает и возвращает валидное решение (allow/requireApproval).
+                // Не падает и возвращает валидное решение.
                 switch permission {
-                case .allow, .requireApproval:
+                case .allow, .requireApproval, .blocked:
                     break
                 }
             }

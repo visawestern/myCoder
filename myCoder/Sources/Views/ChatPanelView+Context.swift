@@ -64,6 +64,139 @@ extension ChatPanelView {
     /// It uses the already-built index only: the baseline is built once in the
     /// background when a workspace opens, and FSEvents keep it fresh via
     /// `ProjectFileIndexEventUpdater` — the send path never scans.
+    /// Должен ли оркестратор сам ответить на этот вопрос (owner directive
+    /// 2026-12-06): режим оркестратора и вопрос не критичный.
+    ///
+    /// - Input: `pending` — запрос вопроса модели.
+    /// - Output: true, если вопрос уходит оркестратору, а не пользователю.
+    /// - What: effectiveMode уже учитывает наличие внутренней модели;
+    ///   критичные (сброс базы/удаление всех данных) сюда не попадают.
+    /// - Dependencies: `OrchestratorAutoAnswerLogic`.
+    func orchestratorShouldHandle(_ pending: PendingQuestionRequest) -> Bool {
+        OrchestratorAutoAnswerLogic.shouldAutoAnswer(effectiveMode: appState.effectiveContextMode)
+            && !OrchestratorAutoAnswerLogic.isCritical(pending)
+    }
+
+    /// Видима ли карточка вопроса пользователю.
+    ///
+    /// - Input: `pending` — запрос вопроса.
+    /// - Output: false, пока оркестратор обрабатывает или уже ответил;
+    ///   true для обычных режимов, критичных вопросов и провалов оркестратора.
+    /// - What: провал внутренней модели возвращает вопрос человеку.
+    /// - Dependencies: `OrchestratorQuestionTracker`.
+    func orchestratorQuestionCardVisible(_ pending: PendingQuestionRequest) -> Bool {
+        !orchestratorShouldHandle(pending)
+            || OrchestratorQuestionTracker.shared.isFailed(pending.requestID)
+    }
+
+    /// Автоответ оркестратора на висящий вопрос (вызывается из onChange
+    /// pendingQuestionRequest): один вызов внутренней модели, затем
+    /// существующий путь отправки ответов.
+    ///
+    /// - Input: нет — читает `appState.pendingQuestionRequest`.
+    /// - Output: нет.
+    /// - What: помечает in-flight, спрашивает модель с контекстом чата,
+    ///   при валидном ответе отправляет его и пишет системную пометку;
+    ///   при провале помечает failed — карточка появится пользователю.
+    /// - Dependencies: `OrchestratorAutoAnswerService`, `submitQuestionAnswers`.
+    func handleOrchestratorQuestion() {
+        guard let pending = appState.pendingQuestionRequest,
+              orchestratorShouldHandle(pending) else { return }
+        let tracker = OrchestratorQuestionTracker.shared
+        guard !tracker.isInFlight(pending.requestID),
+              !tracker.isFailed(pending.requestID) else { return }
+        tracker.markInFlight(pending.requestID)
+        let summary = orchestratorContextSummary(sessionID: pending.sessionID)
+        Task { @MainActor in
+            let service = OrchestratorAutoAnswerService()
+            if let answers = await service.answerQuestions(pending, contextSummary: summary),
+               appState.pendingQuestionRequest?.requestID == pending.requestID {
+                tracker.clearInFlight(pending.requestID)
+                messageStore.append(Message(
+                    role: .system,
+                    content: L.t(AppLocalizationKey.locOrchestratorAnswered),
+                    isStreaming: false), to: pending.sessionID)
+                submitQuestionAnswers(answers)
+            } else {
+                tracker.markFailed(pending.requestID)
+            }
+        }
+    }
+
+    /// Должно ли одобрение инструмента уйти оркестратору.
+    ///
+    /// - Input: `approval` — запрос одобрения.
+    /// - Output: true только в оркестраторе и для некритичных одобрений.
+    /// - What: деструктивные команды (флаг эвристики) всегда пользователю.
+    /// - Dependencies: `OrchestratorAutoAnswerLogic`.
+    func orchestratorShouldAutoApprove(_ approval: PendingToolApproval) -> Bool {
+        OrchestratorAutoAnswerLogic.shouldAutoAnswer(effectiveMode: appState.effectiveContextMode)
+            && !OrchestratorAutoAnswerLogic.isCriticalApproval(approval)
+    }
+
+    /// Спросить оркестратора об одобрении в фоне; вердикт — в центр одобрений.
+    ///
+    /// - Input: `approval`, `sessionID` — запрос и его чат.
+    /// - Output: нет.
+    /// - What: при валидном вердикте резолвит одобрение; при провале
+    ///   одобрение остаётся висящим для пользователя.
+    /// - Dependencies: `OrchestratorAutoAnswerService`, `ToolApprovalCenter`.
+    func scheduleOrchestratorApproval(_ approval: PendingToolApproval, sessionID: String) {
+        let summary = orchestratorContextSummary(sessionID: sessionID)
+        Task { @MainActor in
+            if let verdict = await OrchestratorAutoAnswerService()
+                .decideApproval(approval, contextSummary: summary) {
+                ToolApprovalCenter.shared.resolve(id: approval.id, approved: verdict)
+                return
+            }
+            // Оркестратор не смог решить — одобрение осталось пользователю,
+            // поэтому сигналим о нём как в обычном ручном пути.
+            guard ToolApprovalCenter.shared.pendingApprovals(in: sessionID)
+                .contains(where: { $0.id == approval.id }) else { return }
+            let title = appState.sessions.first(where: { $0.id == sessionID })?.title
+                ?? appState.selectedSession?.title
+                ?? "myCoder"
+            appState.notificationService.add(AppNotification(
+                id: approval.id,
+                title: "Tool approval needed",
+                message: "\(approval.tool) is waiting in \(title). Allow or deny it in the chat.",
+                type: .info,
+                action: nil))
+            playLocalApprovalSound()
+        }
+    }
+
+    /// Последние сообщения чата одной строкой для промптов оркестратора.
+    ///
+    /// - Input: `sessionID` — чат.
+    /// - Output: текст последних ≤6 сообщений (каждое ≤400 символов).
+    /// - What: роли выводятся словом; пустой чат даёт пустую строку.
+    /// - Dependencies: `MessageStore.messages(in:)`.
+    func orchestratorContextSummary(sessionID: String) -> String {
+        let messages = messageStore.messages(in: sessionID)
+        return messages.suffix(6).map { message in
+            let role: String
+            switch message.role {
+            case .user: role = "User"
+            case .assistant: role = "Assistant"
+            case .system: role = "System"
+            }
+            return "\(role): \(String(message.content.prefix(400)))"
+        }.joined(separator: "\n")
+    }
+
+    /// Последний завершённый ответ модели текущего чата.
+    ///
+    /// - Input: нет — читает `messageStore` текущего чата панели.
+    /// - Output: текст ответа или пустая строка, если ответа ещё нет.
+    /// - What: тот же отбор, что у верификации цели (assistant + finished +
+    ///   непустой content) — полный промпт цели показывает реальный ответ.
+    /// - Dependencies: `MessageStore.messages(in:)`.
+    var lastFinishedAssistantText: String {
+        let messages = messageStore.currentSessionID.flatMap { messageStore.messages(in: $0) } ?? []
+        return messages.last(where: { $0.role == .assistant && $0.isFinished && !$0.content.isEmpty })?.content ?? ""
+    }
+
     static func recordsForPointContext(projectPath: String) async -> [FileIndexRecord] {
         guard !projectPath.isEmpty else { return [] }
         return await Task.detached(priority: .utility) {

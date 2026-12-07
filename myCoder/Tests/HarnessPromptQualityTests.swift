@@ -135,6 +135,47 @@ struct HarnessPromptQualityTests {
         }
     }
 
+    // MARK: - Engineering delivery gate (owner directive 2026-12-07)
+
+    @Test func deliveryGateRequiresEvidenceRubricAndFinalReport() {
+        let gate = HarnessPromptQuality.deliveryGate.lowercased()
+        #expect(gate.contains("evidence"), "готовность доказывается проверками")
+        #expect(gate.contains("compilation is not proof"), "компиляция не доказательство")
+        #expect(gate.contains("95"), "порог 95% на каждый пункт и общий")
+        #expect(gate.contains("weighted"), "взвешенная рубрика оценки")
+        #expect(gate.contains("critical"), "критические требования обязательны")
+        #expect(gate.contains("three"), "правило трёх неудачных попыток")
+        #expect(gate.contains("independent"), "независимая проверка результата")
+        #expect(gate.contains("real product") || gate.contains("launch the app") || gate.contains("run the app"),
+                "реальный запуск приложения, а не только тесты")
+        #expect(gate.contains("final report"), "финальный отчёт с доказательствами")
+        #expect(gate.contains("blocked") && gate.contains("partial") && gate.contains("failed"),
+                "честные статусы кроме DONE")
+        #expect(gate.contains("never manufacture a pass") || gate.contains("do not disable"),
+                "запрет формального прохождения проверок")
+    }
+
+    @Test func deliveryGateReachesEveryCodeRouteOnceAndNotReadOnly() {
+        for route in [
+            SendRoute.mimoServe,
+            SendRoute.openAICompatible(baseURL: "http://local", apiKey: nil, model: "model"),
+            SendRoute.web(configID: "cfg")
+        ] {
+            let prompt = TurnDelivery.systemInstruction(
+                route: route, userRules: "", projectRoot: "/project",
+                isProject: true, agentMode: .build, message: "исправь ошибку сериализации")
+            #expect(prompt.contains(HarnessPromptQuality.deliveryGate),
+                    "route \(route): gate готовности")
+            #expect(prompt.components(separatedBy: HarnessPromptQuality.deliveryGate).count == 2,
+                    "route \(route): gate не задублирован")
+        }
+        let explain = TurnDelivery.systemInstruction(
+            route: .mimoServe, userRules: "", projectRoot: "/project",
+            isProject: true, agentMode: .build, message: "объясни как работает отправка")
+        #expect(!explain.contains(HarnessPromptQuality.deliveryGate),
+                "ход только для чтения не получает gate правок")
+    }
+
     // MARK: - Atomic modules isolated in separate subagent chats (owner directive 2026-12-05)
 
     @Test func atomicModulesUseDedicatedSubagentsAndHostileValidation() {
@@ -396,10 +437,10 @@ struct HarnessPromptQualityTests {
             isProject: true, agentMode: .build)
         let lower = native.lowercased()
         #expect(lower.contains("git safety"), "должна быть секция git-безопасности")
-        #expect(lower.contains("committed and pushed"), "должно требоваться «закомичено и запушено»")
-        #expect(lower.contains("branch is clean"), "должна требоваться чистая ветка")
-        #expect(lower.contains("backup"), "должны допускаться бекапы")
-        #expect(lower.contains("non-read-only"), "правило должно касаться не-только-чтение команд")
+        #expect(lower.contains("direct permission"), "опасный git требует прямого разрешения")
+        #expect(lower.contains("git_checkout"), "checkout назван явно")
+        #expect(lower.contains("run_command"), "git из shell запрещён")
+        #expect(lower.contains("one file at a time"), "файлы чинятся вручную по одному")
     }
 
     // MARK: - Structural summary (Claude Code-style)
@@ -544,6 +585,78 @@ struct HarnessPromptQualityTests {
             let tokens = ContextUsageLogic.estimateTokens(prompt)
             #expect(tokens < 64_000,
                     "\(name): статическая база \(tokens) токенов — предел 64 000")
+        }
+    }
+
+    // MARK: - Kickoff выбора стека и дизайна (owner directive 2026-12-06)
+
+    @Test func projectKickoffChoicesCarriesEveryMandatoryRule() {
+        let block = HarnessPromptQuality.projectKickoffChoices.lowercased()
+        #expect(block.contains("before writing code") || block.contains("before programming"),
+                "выбор — до программирования")
+        #expect(block.contains("stack") && block.contains("engine"),
+                "варианты стека/движка")
+        #expect(block.contains("design"), "варианты дизайна")
+        #expect(block.contains("reference"), "референсы показаны пользователю")
+        #expect(block.contains("advantage") && block.contains("disadvantage"),
+                "плюсы и минусы каждого варианта")
+        #expect(block.contains("free") && block.contains("license"),
+                "готовые бесплатные паки/шаблоны проверяются по лицензии")
+        #expect(block.contains("template"), "шаблоны как готовые полноценные варианты")
+        #expect(block.contains("motion"), "домен motion со своими стандартами")
+        #expect(block.contains("3d") && block.contains("game engine") && block.contains("gui"),
+                "домен 3D/игр: дизайн = GUI в игровом движке")
+        #expect(block.contains("world-class") || block.contains("best"),
+                "качество по лучшим мировым стандартам своей области")
+        #expect(block.contains("choose") || block.contains("choice"),
+                "выбор отдаётся пользователю")
+    }
+
+    @Test func compactProjectKickoffChoicesKeepsEveryRequirement() {
+        let compact = HarnessPromptQuality.compactProjectKickoffChoices.lowercased()
+        #expect(compact.contains("stack") || compact.contains("engine"))
+        #expect(compact.contains("design"))
+        #expect(compact.contains("reference"))
+        #expect(compact.contains("advantage") && compact.contains("disadvantage"))
+        #expect(compact.contains("free") && compact.contains("license"))
+        #expect(compact.contains("before"))
+    }
+
+    @Test func kickoffChoicesAttachWithResearchModuleOnBothRoutes() {
+        let researchDecision = HarnessDecision(
+            intent: .add, profile: .standard,
+            modules: [.research, .codeChange],
+            instructions: [], usesPlannerInstructions: false,
+            source: .catalog, reason: "test", isGeneral: false, tools: []
+        )
+        let native = HarnessPromptQuality.nativeBlocks(for: researchDecision, agentMode: .build)
+        #expect(native.contains { $0.title == "Project kickoff choices" && $0.text == HarnessPromptQuality.projectKickoffChoices },
+                "native research-ход несёт полный блок выбора")
+
+        let web = HarnessPromptQuality.webBlocks(for: researchDecision)
+        #expect(web.contains { $0.title == "Project kickoff choices" && $0.text == HarnessPromptQuality.compactProjectKickoffChoices },
+                "web research-ход несёт компактный блок выбора")
+
+        let plainDecision = HarnessDecision(
+            intent: .fix, profile: .standard,
+            modules: [.codeChange],
+            instructions: [], usesPlannerInstructions: false,
+            source: .catalog, reason: "test", isGeneral: false, tools: []
+        )
+        #expect(!HarnessPromptQuality.nativeBlocks(for: plainDecision, agentMode: .build)
+            .contains { $0.title == "Project kickoff choices" },
+            "точечная правка без research-фазы блок не получает")
+    }
+
+    @Test func finalProductIsDefaultUnlessUserAsksOtherwise() {
+        let full = HarnessPromptQuality.interactiveQuestionsGuardrail.lowercased()
+        let compact = HarnessPromptQuality.compactInteractiveQuestionsGuardrail.lowercased()
+        for (name, text) in [("full", full), ("compact", compact)] {
+            #expect(text.contains("final product"), "\(name): финальный продукт — дефолт")
+            #expect(text.contains("unless the user explicitly"),
+                    "\(name): исключение только по явному слову пользователя")
+            #expect(text.contains("stub") || text.contains("pilot") || text.contains("prototype"),
+                    "\(name): заглушки/пилот запрещены без явного запроса")
         }
     }
 }

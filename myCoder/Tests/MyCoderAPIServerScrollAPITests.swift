@@ -222,4 +222,43 @@ extension MyCoderAPIServerBrowserAPITests {
             body: #"{"action":"teleport"}"#))
         #expect(payload["error"] as? String == "unknown action teleport")
     }
+
+    // MARK: - POST /api/scroll — мышь внутри приложения (owner directive 2026-12-06)
+
+    @Test("mouseMove: без x/y — x and y required; с координатами без окна — no window")
+    func scrollPostMouseMove() async throws {
+        let missing = BrowserAPIHarness.json(await scrollAPIServer.handleScroll(
+            body: #"{"action":"mouseMove"}"#))
+        #expect(missing["error"] as? String == "x and y required (Numbers)")
+
+        let partial = BrowserAPIHarness.json(await scrollAPIServer.handleScroll(
+            body: #"{"action":"mouseMove","x":100}"#))
+        #expect(partial["error"] as? String == "x and y required (Numbers)")
+
+        let full = BrowserAPIHarness.json(await scrollAPIServer.handleScroll(
+            body: #"{"action":"mouseMove","x":100,"y":200}"#))
+        #expect(full["ok"] as? Bool == false)
+        #expect(full["error"] as? String == "no window")
+    }
+
+    @Test("mouseClick: без x/y — x and y required; с координатами без окна — no window")
+    func scrollPostMouseClick() async throws {
+        let missing = BrowserAPIHarness.json(await scrollAPIServer.handleScroll(
+            body: #"{"action":"mouseClick"}"#))
+        #expect(missing["error"] as? String == "x and y required (Numbers)")
+
+        let full = BrowserAPIHarness.json(await scrollAPIServer.handleScroll(
+            body: #"{"action":"mouseClick","x":100.5,"y":200.25}"#))
+        #expect(full["ok"] as? Bool == false)
+        #expect(full["error"] as? String == "no window")
+    }
+
+    @Test("cgPoint: AX-координаты (верх-слева) конвертируются в CG (низ-слева)")
+    func mouseCGPointConversion() {
+        let point = ChatScrollBridge.cgPoint(axX: 100, axY: 200, screenHeight: 1080)
+        #expect(point.x == 100)
+        #expect(point.y == 880)
+        let origin = ChatScrollBridge.cgPoint(axX: 0, axY: 0, screenHeight: 1080)
+        #expect(origin.y == 1080)
+    }
 }

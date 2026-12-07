@@ -127,4 +127,19 @@ struct ToolCallRequestLogicTests {
         }
         #expect(texts.contains("Готово."))
     }
+
+    /// Ленивая загрузка по одному тулу (owner report 2026-12-06): запрос
+    /// строится только для показанного шага, остальные шаги не трогаются.
+    @Test("keysToLoad для одного показанного шага возвращает только его ключ")
+    func keysToLoadSingleStepOnly() {
+        let shown = ToolCallInspectorStep(
+            id: "b", name: "read", args: "{}", result: nil, hasStoredResult: true
+        )
+        let hidden = ToolCallInspectorStep(
+            id: "d", name: "read", args: "{}", result: nil, hasStoredResult: true
+        )
+        #expect(ToolCallRequestLogic.keysToLoad([shown]) == ["b"])
+        #expect(ToolCallRequestLogic.keysToLoad([hidden]) == ["d"])
+        #expect(ToolCallRequestLogic.keysToLoad([]) == [])
+    }
 }

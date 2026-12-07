@@ -572,11 +572,19 @@ struct WebSessionLogicTests {
         #expect(WebToolAccessGate.permission(for: rm, accessLevel: .fullAccess) == .requireApproval)
     }
 
-    @Test func readOnlyGitSubcommandsAllowedMutatingGitGated() {
-        let log = WebToolCall(name: "run_command", arguments: ["command": "git log --oneline -5"])
-        #expect(WebToolAccessGate.permission(for: log, accessLevel: .askBeforeChanges) == .allow)
-        let checkout = WebToolCall(name: "run_command", arguments: ["command": "git checkout main"])
-        #expect(WebToolAccessGate.permission(for: checkout, accessLevel: .editAutomatically) == .requireApproval)
-        #expect(WebToolAccessGate.permission(for: checkout, accessLevel: .fullAccess) == .allow)
+    @Test func shellGitAlwaysBlocked() {
+        // Директива владельца 2026-12-07: git через run_command запрещён
+        // полностью — и read-only запросы, и checkout; только git_* тулы.
+        for command in ["git log --oneline -5", "git checkout main", "git status"] {
+            let call = WebToolCall(name: "run_command", arguments: ["command": command])
+            for level in [AccessLevel.askBeforeChanges, .editAutomatically, .fullAccess] {
+                if case .blocked(let reason) = WebToolAccessGate.permission(
+                    for: call, accessLevel: level) {
+                    #expect(reason.contains("git_status"), "команда: \(command)")
+                } else {
+                    Issue.record("shell git must be blocked: \(command) @ \(level)")
+                }
+            }
+        }
     }
 }

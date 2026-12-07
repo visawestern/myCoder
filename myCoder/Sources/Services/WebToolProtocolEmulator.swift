@@ -39,6 +39,7 @@ enum WebEmulatedTool: String, CaseIterable {
     case gitCommit = "git_commit"
     case gitPush = "git_push"
     case gitPull = "git_pull"
+    case gitInit = "git_init"
     // File search & glob
     case glob = "glob"
     // Project code graph (symbols + edges), built by the host from source.
@@ -85,6 +86,7 @@ enum WebEmulatedTool: String, CaseIterable {
         case .gitCommit: return #"{"message": "<commit message>", "addAll": <bool>}"#
         case .gitPush: return #"{"remote": "<remote name>", "branch": "<branch name>"}"#
         case .gitPull: return #"{"remote": "<remote name>", "branch": "<branch name>"}"#
+        case .gitInit: return #"{}"#
         case .glob: return #"{"pattern": "<glob pattern>", "path": "<relative path>"}"#
         case .codeSearch: return #"{"query": "<symbol name or code text>", "limit": "<optional max hits>"}"#
         case .readSymbol: return #"{"id": "<code_search id>", "path": "...", "name": "...", "line": 1}"#
@@ -119,6 +121,7 @@ enum WebEmulatedTool: String, CaseIterable {
         case .gitCommit: return "Create a git commit."
         case .gitPush: return "Push commits to remote."
         case .gitPull: return "Pull commits from remote."
+        case .gitInit: return "Create a git repository in the project (git init)."
         case .glob: return "Find files matching a glob pattern."
         case .codeSearch: return "Search the project code graph for functions, types and variables; returns exact line ranges and graph neighbors."
         case .readSymbol: return "Read one indexed symbol by id (or path + name) with its exact line range; refuses stale line numbers."
@@ -283,10 +286,10 @@ enum WebToolProtocolEmulator {
             policy += "; write via write_file/edit_file"
         }
         if listedNames2.contains("run_command") {
-            policy += "; run_command only at full access (read-only prints like cat/grep/sed -n/git log run without approval)"
+            policy += "; run_command never runs git — use git_* tools"
         }
         if listedNames2.contains("git_status") {
-            policy += "; git_* for VCS"
+            policy += "; git_* for VCS (commit/push/init free; checkout/pull/branch-create need the user's direct permission)"
         }
         if listedNames2.contains("todo_read") {
             policy += "; todo_* for the checklist (todo_read also shows the plan)"

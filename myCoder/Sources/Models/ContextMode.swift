@@ -104,4 +104,26 @@ enum ContextModeLogic {
         }
         return legacyPointContext ? .pointContext : .normal
     }
+
+    /// Режим выбранного чата: сохранённый в сессии — в приоритете.
+    ///
+    /// - Input: `sessionRaw` — rawValue из объекта выбранной сессии;
+    ///   `loadedRaw` — rawValue из свежезагруженного списка сессий (тот же
+    ///   id); `stored` — глобальный дефолт; `legacyPointContext` — legacy-флаг.
+    /// - Output: режим, который применит `applyContextModeForSelectedSession`.
+    /// - What: выбранная сессия могла быть stale-копией без raw (восстановление
+    ///   при запуске до загрузки списка) — тогда берём raw из загруженной
+    ///   копии того же id, и только потом глобальную миграцию. Битый raw
+    ///   игнорируется на каждой ступени.
+    /// - Dependencies: `migrated`.
+    static func resolved(sessionRaw: String?, loadedRaw: String?,
+                         stored: String?, legacyPointContext: Bool) -> ContextMode {
+        if let sessionRaw, let mode = ContextMode(rawValue: sessionRaw) {
+            return mode
+        }
+        if let loadedRaw, let mode = ContextMode(rawValue: loadedRaw) {
+            return mode
+        }
+        return migrated(stored: stored, legacyPointContext: legacyPointContext)
+    }
 }

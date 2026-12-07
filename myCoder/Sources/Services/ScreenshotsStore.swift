@@ -96,7 +96,7 @@ struct ScreenshotsStore {
     /// the right URL is opened without launching Finder.
     static func reveal(
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
-        open: (URL) -> Void = { NSWorkspace.shared.open($0) }
+        open: (URL) -> Void = { ChatFileOpenLogic.openFolder($0) }
     ) {
         let dir = directory(homeDirectory: homeDirectory)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

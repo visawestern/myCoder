@@ -43,10 +43,22 @@ struct CodeBlockSpoilerView: View {
     @State private var isExpanded: Bool
     @State private var copied = false
 
-    init(language: String, code: String, startsExpanded: Bool = true) {
+    /// Ключ выбора пользователя в `ChatSpoilerStore`: язык + префикс кода
+    /// (префикс стабилен при стриминге роста блока). Без store `@State`
+    /// терялся при ресайкле строки в LazyVStack — открытый код-блок сам
+    /// закрывался при скролле (независимый ревью D2).
+    private var spoilerKey: String {
+        "code-\(language)-\(code.prefix(64).hashValue)"
+    }
+
+    init(language: String, code: String, startsExpanded: Bool = false) {
         self.language = language
         self.code = code
-        _isExpanded = State(initialValue: startsExpanded)
+        let key = "code-\(language)-\(code.prefix(64).hashValue)"
+        _isExpanded = State(initialValue: ChatSpoilerStore.shared.isExpanded(
+            spoilerID: key,
+            isActiveDefault: startsExpanded
+        ))
     }
 
     private var palette: CodePalette {
@@ -95,8 +107,10 @@ struct CodeBlockSpoilerView: View {
     private var header: some View {
         HStack(spacing: 6) {
             Button {
+                let newValue = !isExpanded
+                ChatSpoilerStore.shared.setExpanded(newValue, spoilerID: spoilerKey)
                 withAnimation(SpoilerExpandLogic.animation) {
-                    isExpanded.toggle()
+                    isExpanded = newValue
                 }
             } label: {
                 HStack(spacing: 6) {
@@ -106,9 +120,15 @@ struct CodeBlockSpoilerView: View {
                         .frame(width: 10)
                     Image(systemName: "chevron.left.forwardslash.chevron.right")
                         .font(.system(size: 10))
-                    Text(CodeLanguageLabel.name(for: language))
+                    // Закрыт: язык + первая строка кода до конца шапки.
+                    Text(CodeLanguageLabel.name(for: language)
+                        + SpoilerHeaderPreviewLogic.headerSuffix(
+                            isExpanded: isExpanded,
+                            preview: SpoilerHeaderPreviewLogic.firstLine(of: code)))
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(1)
                 }
                 .foregroundColor(palette.text.opacity(0.8))
                 .contentShape(Rectangle())

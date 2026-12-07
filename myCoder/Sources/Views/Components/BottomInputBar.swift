@@ -22,6 +22,9 @@ struct BottomInputBar: View {
     /// росло вместе с текстом и не включало внутреннюю прокрутку на пятой
     /// строке (см. `ComposerHeightLogic`).
     var maxTextHeight: CGFloat? = nil
+    /// Последний завершённый ответ модели текущего чата — для полного
+    /// промпта цели в панели (не пустота при живом ответе).
+    var lastAssistantText: String = ""
     var onForceSendQueued: (QueuedMessage) -> Void = { _ in }
     var onEditQueued: (QueuedMessage) -> Void = { _ in }
     @EnvironmentObject var appState: AppState
@@ -109,7 +112,7 @@ struct BottomInputBar: View {
                 isLoadingMessages: isLoadingMessages
             )
 
-            GoalStatusPanel(context: goalContext)
+            GoalStatusPanel(context: goalContext, lastAssistantText: lastAssistantText)
 
             CompactMessageTextField(
                 text: $messageText,
@@ -133,13 +136,6 @@ struct BottomInputBar: View {
                     ContextUsageIndicator(usage: contextUsage)
                         .padding(.trailing, 10)
                 }
-            }
-            .overlay(alignment: .topTrailing) {
-                // Двойной токен режима контекста (директива 2026-12-05: режим
-                // переключается прямо в чате). Слева от кольца контекста;
-                // кольцо скрыто в точечном режиме, поэтому конфликта нет.
-                ContextModePicker()
-                    .padding(.trailing, contextUsage == nil ? 10 : 52)
             }
             .overlay(alignment: .bottomLeading) {
                 if appState.inputDropdownEnabled {

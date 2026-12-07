@@ -331,6 +331,11 @@ struct MessageInputToolbar: View {
                 AccessLevelMenu()
             }
 
+            // Селект режима контекста (owner report 2026-12-06): раньше жил
+            // оверлеем на поле ввода и не рендерился в новом композере —
+            // перенесён в тулбар рядом с остальными селектами.
+            ContextModePicker()
+
             Spacer(minLength: 8)
 
             // M1: per-role routing selector (single model vs role routes) —

@@ -49,6 +49,12 @@ enum AppAccessibilityBridgeData {
                     "children": entry.children
                 ]
                 if !entry.value.isEmpty { row["value"] = entry.value }
+                if let frame = entry.frame {
+                    row["frame"] = [
+                        "x": frame.x, "y": frame.y,
+                        "width": frame.width, "height": frame.height
+                    ]
+                }
                 return row
             }
         ]

@@ -37,6 +37,8 @@ enum ToolInstructionGuide {
             return "remote defaults to origin; branch optionally names the branch. This changes the remote repository and remains subject to host permission."
         case .gitPull:
             return "remote defaults to origin; branch optionally names the branch. Inspect the outcome for conflicts before continuing work."
+        case .gitInit:
+            return "No arguments. Creates a .git repository in the project root when absent; safe to call on an existing repository (git init is idempotent). Only git commit, push and init run without the user's direct permission."
         case .glob:
             return "pattern is a glob such as **/*.swift, not a regex. path chooses the search root and defaults to the working directory."
         case .codeSearch:

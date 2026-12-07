@@ -37,13 +37,12 @@ struct WebToolAccessGateTests {
 
     // Инцидент 2026-11-14: `rsync --delete` удалил прод-базу, а
     // `migrate --force` создал пустую — на Full access, без вопроса.
-    @Test("destructive commands require approval even at full access")
+    @Test("destructive non-git commands require approval even at full access")
     func destructiveCommandsRequireApprovalAtFullAccess() {
         let commands = [
             "rsync -a --delete api/ prod:/srv/api/",
             "php artisan migrate --force",
             "rm -rf build",
-            "git push --force origin main",
             "psql -c \"DROP DATABASE prod\"",
         ]
         for command in commands {
@@ -54,9 +53,22 @@ struct WebToolAccessGateTests {
         }
     }
 
+    @Test("shell git is a hard block, not an approval question")
+    func shellGitIsBlocked() {
+        for command in ["git push --force origin main", "git status", "git log"] {
+            let call = WebToolCall(name: "run_command", arguments: ["command": command])
+            if case .blocked(let reason) = WebToolAccessGate.permission(
+                for: call, accessLevel: .fullAccess, projectRoot: "/p") {
+                #expect(reason.contains("git_status"))
+            } else {
+                Issue.record("shell git must be blocked: \(command)")
+            }
+        }
+    }
+
     @Test("ordinary commands stay silent at full access")
     func ordinaryCommandsStaySilentAtFullAccess() {
-        for command in ["npm test", "swift build", "rm file.txt", "git push origin main", "git status"] {
+        for command in ["npm test", "swift build", "rm file.txt"] {
             let call = WebToolCall(name: "run_command", arguments: ["command": command])
             #expect(WebToolAccessGate.permission(
                 for: call, accessLevel: .fullAccess, projectRoot: "/p") == .allow,
@@ -131,18 +143,26 @@ struct WebToolAccessGateTests {
     // Адвокат дьявола 2026-11-25: `branch`/`stash` числились read-only, поэтому
     // `git branch -D` и `git stash drop` проходили без красной карточки даже
     // при Full access — риск проверялся ПОСЛЕ read-only шортката.
-    @Test("destructive git subcommands keep the red card at every access level")
+    @Test("destructive git subcommands never execute through the shell")
     func destructiveGitNeverUsesReadOnlyShortcut() {
         for command in ["git branch -D old", "git stash drop", "git stash clear"] {
             #expect(!WebToolAccessGate.isReadOnlyCommand(command))
-            #expect(WebToolAccessGate.permission(
+            if case .blocked(let reason) = WebToolAccessGate.permission(
                 for: WebToolCall(name: "run_command", arguments: ["command": command]),
-                accessLevel: .fullAccess) == .requireApproval)
+                accessLevel: .fullAccess) {
+                #expect(reason.contains("git_status"))
+            } else {
+                Issue.record("shell git must be blocked: \(command)")
+            }
         }
-        // A plain read-only git subcommand still runs without approval.
-        #expect(WebToolAccessGate.permission(
+        // Even a plainly read-only git query must use the git_status tool.
+        if case .blocked = WebToolAccessGate.permission(
             for: WebToolCall(name: "run_command", arguments: ["command": "git status"]),
-            accessLevel: .askBeforeChanges) == .allow)
+            accessLevel: .askBeforeChanges) {
+            // expected
+        } else {
+            Issue.record("git status through run_command must be blocked")
+        }
     }
 
     // awk умеет писать в файл (`> "..."`) и запускать команды через pipe

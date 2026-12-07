@@ -51,6 +51,17 @@ struct GoalPromptTests {
                 "для пустого плана нельзя говорить «продолжай по плану»")
     }
 
+    /// Живой дефект 2026-12-06: в полном промпте всегда стоял
+    /// «Последний ответ модели: (пусто)», хотя последний ответ в чате
+    /// был непустым — отображение обязано показывать реальный ответ.
+    @Test("Последний ответ модели подставляется в промпт, а не пустота")
+    func lastAssistantAnswerFilled() {
+        let prompt = GoalPromptBuilder.fullPrompt(
+            goal: goal(), lastAssistantText: "Париж — столица Франции.", language: .russian)
+        #expect(prompt.contains("Париж — столица Франции."))
+        #expect(!prompt.contains("(пусто)"))
+    }
+
     @Test("Непустой план использует обычное продолжение")
     func nonEmptyPlanUsesContinuation() {
         let plan = [UserGoal.PlanItem(title: "Шаг 1", status: .inProgress)]

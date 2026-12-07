@@ -167,7 +167,8 @@ struct MessageRow: View {
                         ThinkingSpoilerView(
                             reasoning: reasoningText,
                             duration: message.reasoningDuration,
-                            isThinking: isThinkingInProgress
+                            isThinking: isThinkingInProgress,
+                            spoilerID: "\(message.id)#thinking"
                         )
                     }
                     messageContent
@@ -232,8 +233,8 @@ struct MessageRow: View {
         } else if message.role == .system, message.content.hasPrefix(RollbackChipCodec.marker) {
             RollbackChipMessageView(content: message.content)
         } else if messageImages.isEmpty {
-            ForEach(contentSegments) { segment in
-                segmentView(segment)
+            ForEach(Array(contentSegments.enumerated()), id: \.offset) { index, segment in
+                segmentView(segment, index: index)
             }
         } else {
             contentWithImages
@@ -291,15 +292,15 @@ struct MessageRow: View {
             HStack(alignment: .top, spacing: 8) {
                 MessageImageCollageView(images: messageImages)
                 VStack(alignment: .trailing, spacing: 8) {
-                    ForEach(segments) { segment in
-                        segmentView(segment)
+                    ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
+                        segmentView(segment, index: index)
                     }
                 }
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(segments) { segment in
-                    segmentView(segment)
+                ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
+                    segmentView(segment, index: index)
                 }
             }
             MessageImageCollageView(images: messageImages)
@@ -312,16 +313,30 @@ struct MessageRow: View {
     /// Выход: соответствующее представление.
     /// Зависимости: `partView`, `ThinkingSpoilerView`,
     /// `SplitToolInspectorView`, `approvalCard`.
+    /// Стабильный ключ спойлера сегмента: сообщение + позиция сегмента.
+    /// Позиции при стриме только дописываются в конец, поэтому ключ не
+    /// меняется на чанках — состояние раскрытия переживает пересоздание
+    /// вью, но не переживает вход в чат/перезапуск (ChatSpoilerStore).
+    ///
+    /// - Input: `index` — позиция сегмента в сообщении.
+    /// - Output: ключ вида `messageID#segN`.
+    /// - What: ключ не зависит от текста, поэтому не меняется на чанках.
+    /// - Dependencies: нет.
+    private func spoilerID(forSegmentIndex index: Int) -> String {
+        "\(message.id)#seg\(index)"
+    }
+
     @ViewBuilder
-    private func segmentView(_ segment: MessageContentSegment) -> some View {
+    private func segmentView(_ segment: MessageContentSegment, index: Int) -> some View {
         switch segment {
         case .part(let part):
-            partView(part)
-        case .reasoning(let blocks):
+            partView(part, spoilerID: spoilerID(forSegmentIndex: index))
+        case .reasoning(let segmentID, let blocks):
             ThinkingSpoilerView(
                 reasoning: blocks.joined(separator: "\n\n"),
                 duration: message.reasoningDuration,
-                isThinking: isThinkingInProgress
+                isThinking: isThinkingInProgress,
+                spoilerID: "\(message.id)#\(segmentID)"
             )
         case .toolCalls(let calls):
             if calls.contains(where: isPendingQuestion) {
@@ -335,7 +350,13 @@ struct MessageRow: View {
                 SplitToolInspectorView(
                     steps: calls,
                     messageID: message.id,
-                    isMessageStreaming: message.isStreaming
+                    // Живость хода (!isFinished), пока пишется в спойлер;
+                    // текстовый флаг стриминга падает между итерациями.
+                    isMessageLive: !message.isFinished,
+                    // Ключ по первому шагу, не по индексу сегмента: вставка
+                    // одобрения посредине группы делит сегменты и сдвигает
+                    // индексы — выбор остался бы у чужого спойлера.
+                    spoilerID: "\(message.id)#tools-\(calls.first?.id ?? "empty")"
                 )
             }
         case .approval(let approval):
@@ -529,5 +550,4 @@ struct MessageRow: View {
         )
     }
 }
-
 

@@ -123,6 +123,70 @@ struct SidebarRightPanelSmokeTests {
             state: state, sizes: [CGSize(width: 280, height: 40)])
     }
 
+    /// Строка чата — единый VListItem: клик и ховер работают по всей строке
+    /// (полоса, аватарка, паддинги, пустое место у бейджа времени), а не
+    /// только по глифам текста названия (owner report 2026-12-06). Проверка
+    /// по исходнику: отдельной Mouse-симуляции в этом тестовом стеке нет,
+    /// поэтому пинится контракт формы строки — `contentShape` всей строки
+    /// и собственный ховер внутри строки, а не у родителя в списке.
+    @Test("SessionTaskRow: вся строка — hit area, ховер внутри строки")
+    func sessionTaskRowWholeRowHitArea() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let section = try #require(
+            source.components(separatedBy: "struct SessionTaskRow").dropFirst().first)
+        #expect(section.contains(".contentShape(RoundedRectangle(cornerRadius: 6))"))
+        #expect(section.contains(".onHover"))
+        // Кнопка выбора растягивается на всю ширину, а не на ширину текста.
+        #expect(section.contains(".frame(maxWidth: .infinity, alignment: .leading)"))
+        // Контейнер строки тоже на всю ширину: без этого ZStack в ведущем
+        // списке shrink-wrapper'ится к тексту, и пустая зона строки мертва
+        // (живая проверка по REST API 2026-12-06: клик по тексту работал,
+        // по пустой зоне у бейджа — нет).
+        #expect(section.contains(".frame(maxWidth: .infinity)"))
+    }
+
+    @Test("ProjectlessChatRow: вся строка — hit area")
+    func projectlessChatRowWholeRowHitArea() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let section = try #require(
+            source.components(separatedBy: "struct ProjectlessChatRow").dropFirst().first?
+            .components(separatedBy: "struct SessionTaskRow").first)
+        #expect(section.contains(".contentShape(RoundedRectangle(cornerRadius: 6))"))
+    }
+
+    /// Id чата нужен для API (`api/actions` и т.п.), поэтому sidebar даёт
+    /// его скопировать из меню чата (owner directive 2026-12-07).
+    @Test("SessionTaskRow: меню чата копирует id чата")
+    func sessionTaskRowCopiesChatID() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let section = try #require(
+            source.components(separatedBy: "struct SessionTaskRow").dropFirst().first)
+        let menuStart = try #require(section.range(of: "Menu {"))
+        let menu = section[menuStart.lowerBound...].prefix(800)
+        #expect(menu.contains("Copy chat ID"))
+        #expect(menu.contains("copyChatIDToClipboard(session.id)"))
+    }
+
+    @Test("ProjectlessChatRow: меню копирует id чата")
+    func projectlessChatRowCopiesChatID() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let section = try #require(
+            source.components(separatedBy: "struct ProjectlessChatRow").dropFirst().first?
+            .components(separatedBy: "struct SessionTaskRow").first)
+        #expect(section.contains("Copy chat ID"))
+        #expect(section.contains("copyChatIDToClipboard(node.id)"))
+    }
+
+    @Test("copyChatIDToClipboard пишет строку в общий буфер")
+    func copyChatIDHelperUsesPasteboard() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let helper = try #require(
+            source.range(of: "private func copyChatIDToClipboard"))
+        let body = source[helper.lowerBound...].prefix(500)
+        #expect(body.contains("NSPasteboard.general"))
+        #expect(body.contains("setString"))
+    }
+
     // MARK: - Правая панель
 
     @Test("RightPanelView: с открытым чатом, все секции развёрнуты")

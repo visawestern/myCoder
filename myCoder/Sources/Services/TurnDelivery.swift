@@ -100,6 +100,7 @@ enum TurnDelivery {
             parts.append(NamedBlock(title: "Response conduct", text: HarnessPromptQuality.compactConductLine))
             parts.append(NamedBlock(title: "Uncertainty contract", text: HarnessPromptQuality.compactUncertaintyLine))
             parts.append(NamedBlock(title: "Safety", text: HarnessPromptQuality.compactSafetyGuardrail))
+            parts.append(NamedBlock(title: "Git policy", text: HarnessPromptQuality.compactGitGuardrail))
             parts.append(NamedBlock(title: "Interactive questions & planning",
                                     text: HarnessPromptQuality.compactInteractiveQuestionsGuardrail))
             parts.append(HarnessPromptQuality.activeHarnessBlock(

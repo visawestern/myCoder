@@ -248,8 +248,11 @@ extension DestructiveCommandGuard {
             return ["drop", "clear"].contains(rest.first ?? "") ? gitStashReason : nil
         case "restore":
             return gitDiscardReason
-        case "checkout":
-            return rest.contains(".") || rest.contains("--") ? gitDiscardReason : nil
+        case "checkout", "switch":
+            // Owner directive 2026-12-07: any checkout/switch can move HEAD
+            // and discard uncommitted work, so it is destructive even without
+            // a path argument. File restores must be manual, one at a time.
+            return gitDiscardReason
         case "filter-branch":
             return gitHistoryReason
         case "reflog":

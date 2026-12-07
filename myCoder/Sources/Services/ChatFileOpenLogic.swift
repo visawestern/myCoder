@@ -6,6 +6,14 @@ import Foundation
 /// application to open it with (the default handler first, then every app
 /// registered for the extension, plus Finder reveal).
 enum ChatFileOpenLogic {
+    /// Распознаёт, похож ли токен текста на путь файла/папки.
+    ///
+    /// - Input: `token` — сырой токен из текста ответа.
+    /// - Output: true, если токен похож на путь (префикс `./`/`../`/`/`/`~`,
+    ///   содержит `/` или имя с расширением ≤12 букв), и это не URL-схема.
+    /// - What: отсекает URL-схемы, переводы строки, backtick и пустые строки,
+    ///   чтобы обычный текст не становился кликабельным путём.
+    /// - Dependencies: нет (чистая функция).
     static func looksLikeFilePath(_ token: String) -> Bool {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 512 else { return false }
@@ -26,6 +34,14 @@ enum ChatFileOpenLogic {
         return !ext.isEmpty && ext.count <= 12 && ext.allSatisfy { $0.isLetter || $0.isNumber }
     }
 
+    /// Разрешает токен в существующий абсолютный путь на диске.
+    ///
+    /// - Input: `token` — токен из текста; `projectRoot` — корень проекта или nil.
+    /// - Output: стандартизованный абсолютный путь, только если файл/папка
+    ///   существует; иначе nil.
+    /// - What: срезает хвостовую пунктуацию, раскрывает `~`, относительные
+    ///   пути разрешает от `projectRoot` (fallback — рабочая папка процесса).
+    /// - Dependencies: `FileManager` (проверка существования).
     static func resolveFilePath(_ token: String, projectRoot: String?) -> String? {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         // Хвостовая пунктуация (точка/запятая/скобка/кавычка) не является
@@ -86,7 +102,35 @@ enum ChatFileOpenLogic {
         return name.isEmpty ? appURL.lastPathComponent : name
     }
 
-    static func open(fileURL: URL, applicationURL: URL?) {
+    // MARK: - Единственная точка открытия Finder/приложений (owner report 2026-12-06)
+    //
+    // Все открытия Finder в приложении обязаны идти через эти швы: тесты
+    // подменяют их рекордерами, а дефолтные замыкания дополнительно стоят
+    // под `TestRunDetector`-стражей, поэтому ни один тест не открывает окно
+    // Finder на машине владельца (раньше `project.finder.open` в тестах
+    // звал настоящий `NSWorkspace.open("/tmp")`). Прямые вызовы
+    // `NSWorkspace` из Views/App запрещены — это пинится source-scan тестом
+    // `ChatFileOpenLogicEdgeTests.finderSeamIsSinglePoint`.
+
+    /// Шов открытия папки в Finder.
+    ///
+    /// - Input: `url` — папка для открытия.
+    /// - Output: нет.
+    /// - What: открывает папку; под тест-раннером ничего не делает.
+    /// - Dependencies: `NSWorkspace` (production default), подменяется в тестах.
+    static var folderOpener: @Sendable (URL) -> Void = { url in
+        guard !TestRunDetector.isRunningTests else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// Шов открытия файла в приложении.
+    ///
+    /// - Input: `fileURL` — файл; `applicationURL` — приложение или nil (default).
+    /// - Output: нет.
+    /// - What: открывает файл в приложении (или default); под тест-раннером ничего не делает.
+    /// - Dependencies: `NSWorkspace` (production default), подменяется в тестах.
+    static var fileOpener: @Sendable (URL, URL?) -> Void = { fileURL, applicationURL in
+        guard !TestRunDetector.isRunningTests else { return }
         if let applicationURL {
             let configuration = NSWorkspace.OpenConfiguration()
             NSWorkspace.shared.open([fileURL], withApplicationAt: applicationURL, configuration: configuration)
@@ -95,7 +139,65 @@ enum ChatFileOpenLogic {
         }
     }
 
+    /// Шов «показать в Finder» (активировать окно с выделением файла).
+    ///
+    /// - Input: `url` — файл для выделения.
+    /// - Output: нет.
+    /// - What: активирует окно Finder с выделением файла; под тест-раннером ничего не делает.
+    /// - Dependencies: `NSWorkspace` (production default), подменяется в тестах.
+    static var revealer: @Sendable (URL) -> Void = { url in
+        guard !TestRunDetector.isRunningTests else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    /// Шов выделения файла в окне Finder по пути-вьюверу.
+    ///
+    /// - Input: `path` — абсолютный путь файла.
+    /// - Output: нет.
+    /// - What: выделяет файл в окне Finder по пути; под тест-раннером ничего не делает.
+    /// - Dependencies: `NSWorkspace` (production default), подменяется в тестах.
+    static var fileSelector: @Sendable (String) -> Void = { path in
+        guard !TestRunDetector.isRunningTests else { return }
+        NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
+    }
+
+    /// Открыть папку в Finder через шов `folderOpener`.
+    ///
+    /// - Input: `url` — папка.
+    /// - Output: нет.
+    /// - What: делегирует шву без собственной логики.
+    /// - Dependencies: `folderOpener`.
+    static func openFolder(_ url: URL) {
+        folderOpener(url)
+    }
+
+    /// Открыть файл через шов `fileOpener`.
+    ///
+    /// - Input: `fileURL` — файл; `applicationURL` — приложение или nil.
+    /// - Output: нет.
+    /// - What: делегирует шву без собственной логики.
+    /// - Dependencies: `fileOpener`.
+    static func open(fileURL: URL, applicationURL: URL?) {
+        fileOpener(fileURL, applicationURL)
+    }
+
+    /// Показать файл в Finder через шов `revealer`.
+    ///
+    /// - Input: `fileURL` — файл.
+    /// - Output: нет.
+    /// - What: делегирует шву без собственной логики.
+    /// - Dependencies: `revealer`.
     static func revealInFinder(fileURL: URL) {
-        NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+        revealer(fileURL)
+    }
+
+    /// Выделить файл в Finder по пути через шов `fileSelector`.
+    ///
+    /// - Input: `path` — абсолютный путь файла.
+    /// - Output: нет.
+    /// - What: делегирует шву без собственной логики.
+    /// - Dependencies: `fileSelector`.
+    static func selectFile(_ path: String) {
+        fileSelector(path)
     }
 }

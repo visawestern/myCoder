@@ -21,6 +21,25 @@ struct OrchestratorGoalLogicTests {
             mode: .orchestrator, hasActiveGoal: false, request: "  \n "))
     }
 
+    @Test("Пустой план активной цели лечится только в оркестраторе")
+    func healEmptyPlanDecision() {
+        #expect(OrchestratorGoalLogic.shouldHealPlan(
+            mode: .orchestrator, hasActiveGoal: true,
+            activePlanIsEmpty: true, request: "Проверь проект"))
+        #expect(!OrchestratorGoalLogic.shouldHealPlan(
+            mode: .orchestrator, hasActiveGoal: true,
+            activePlanIsEmpty: false, request: "Проверь проект"))
+        #expect(!OrchestratorGoalLogic.shouldHealPlan(
+            mode: .pointContext, hasActiveGoal: true,
+            activePlanIsEmpty: true, request: "Проверь проект"))
+        #expect(!OrchestratorGoalLogic.shouldHealPlan(
+            mode: .orchestrator, hasActiveGoal: false,
+            activePlanIsEmpty: true, request: "Проверь проект"))
+        #expect(!OrchestratorGoalLogic.shouldHealPlan(
+            mode: .orchestrator, hasActiveGoal: true,
+            activePlanIsEmpty: true, request: "  \n "))
+    }
+
     @Test("Заголовок из запроса схлопывает пробелы и режется до 120 символов")
     func titleIsCollapsedAndTrimmed() {
         #expect(OrchestratorGoalLogic.title(for: "почини\n  сабмит   курса") == "почини сабмит курса")

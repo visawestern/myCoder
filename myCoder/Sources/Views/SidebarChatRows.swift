@@ -11,6 +11,20 @@ enum SidebarChatRowLayout {
     static var childIndent: CGFloat { avatarSize + avatarSpacing }
 }
 import AppKit
+
+/// Копирование id чата в буфер обмена из меню чата в сайдбаре
+/// (owner directive 2026-12-07).
+///
+/// - Input: `string` — идентификатор чата.
+/// - Output: нет; строка записана в общий буфер.
+/// - What: общий путь для меню строк сайдбара.
+/// - Dependencies: AppKit `NSPasteboard`.
+private func copyChatIDToClipboard(_ string: String) {
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    pasteboard.setString(string, forType: .string)
+}
+
 struct ProjectlessChatRow: View {
     let node: SidebarProjectlessChatNode
     @EnvironmentObject var appState: AppState
@@ -38,18 +52,20 @@ struct ProjectlessChatRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            ZStack {
-                Circle()
-                    .fill(Color.mimo.cyan.opacity(0.2))
-                    .frame(width: 28, height: 28)
-                Image(systemName: "bubble.left")
-                    .interfaceFont(size: 12)
-                    .foregroundColor(Color.mimo.cyan)
-            }
-
+        // Вся строка — единый VListItem: аватарка внутри кнопки выбора,
+        // кнопка пина — оверлей поверх (owner report 2026-12-06).
+        ZStack(alignment: .trailing) {
             Button(action: { appState.selectSession(node.session) }) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    ZStack {
+                        Circle()
+                            .fill(Color.mimo.cyan.opacity(0.2))
+                            .frame(width: 28, height: 28)
+                        Image(systemName: "bubble.left")
+                            .interfaceFont(size: 12)
+                            .foregroundColor(Color.mimo.cyan)
+                    }
+                    HStack(spacing: 6) {
                     if appState.streamingSessionIDs.contains(node.id) {
                         BackgroundActivityIndicator()
                     }
@@ -64,31 +80,52 @@ struct ProjectlessChatRow: View {
                     Text(isSelected ? L.t(AppLocalizationKey.locNow) : timeBadge)
                         .interfaceFont(size: 10)
                         .foregroundColor(Color.mimo.textMuted)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 14)
+                .padding(.trailing, (node.isPinned || isHovered) ? 58 : 14)
+                .padding(.vertical, 5)
                 .contentShape(Rectangle())
             }
             .buttonStyle(HandCursorButtonStyle())
             .accessibilityIdentifier("sidebar.projectlessChat")
 
             if node.isPinned || isHovered {
-                Button(action: { appState.toggleSidebarPin(id: SidebarPinID.chat(node.id)) }) {
-                    Image(systemName: node.isPinned ? "pin.fill" : "pin")
-                        .interfaceFont(size: 11)
-                        .foregroundColor(node.isPinned ? Color.mimo.brand : Color.mimo.textMuted)
+                HStack(spacing: 2) {
+                    Menu {
+                        Button(L.t("Copy chat ID")) {
+                            copyChatIDToClipboard(node.id)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .interfaceFont(size: 11)
+                            .foregroundColor(Color.mimo.textMuted)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .accessibilityIdentifier("sidebar.projectlessChatMenu")
+
+                    Button(action: { appState.toggleSidebarPin(id: SidebarPinID.chat(node.id)) }) {
+                        Image(systemName: node.isPinned ? "pin.fill" : "pin")
+                            .interfaceFont(size: 11)
+                            .foregroundColor(node.isPinned ? Color.mimo.brand : Color.mimo.textMuted)
+                    }
+                    .buttonStyle(HandCursorButtonStyle())
+                    .help(node.isPinned ? "Unpin chat" : "Pin chat to top")
+                    .accessibilityIdentifier("sidebar.pinChat")
                 }
-                .buttonStyle(HandCursorButtonStyle())
-                .help(node.isPinned ? "Unpin chat" : "Pin chat to top")
-                .accessibilityIdentifier("sidebar.pinChat")
+                .padding(.trailing, 6)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity)
         .background(
             isSelected
                 ? Color.mimo.textPrimary.opacity(0.06)
-                : Color.clear
+                : (isHovered ? Color.mimo.surfaceHover : Color.clear)
         )
         .cornerRadius(6)
+        .contentShape(RoundedRectangle(cornerRadius: 6))
         .onAppear(perform: refreshAttention)
         .onReceive(NotificationCenter.default.publisher(for: SidebarAttentionNotification.changed)) { _ in
             refreshAttention()
@@ -111,6 +148,7 @@ struct SessionTaskRow: View {
     @State private var showingDeleteConfirm = false
     @State private var renameText = ""
     @State private var needsAttentionNow = false
+    @State private var isRowHovered = false
 
     /// «Звоночек»: чат ждёт решения пользователя (одобрение инструмента или
     /// вопрос) — строка моргает подсветкой.
@@ -130,6 +168,12 @@ struct SessionTaskRow: View {
     var isSelected: Bool {
         SidebarSelectionLogic.isSelected(sessionID: session.id, selectedSessionID: appState.selectedSession?.id)
     }
+
+    /// Действия строки видны при наведении в любом месте строки: внешнее
+    /// значение от списка ИЛИ собственный ховер строки.
+    private var showsHoverActions: Bool {
+        isHovered || isRowHovered
+    }
     
     private var timeBadge: String {
         let interval = Date().timeIntervalSince(session.updatedAt)
@@ -140,18 +184,10 @@ struct SessionTaskRow: View {
     }
     
     var body: some View {
-        HStack(spacing: 8) {
-            // Color indicator strip (only for selected)
-            if isSelected {
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(groupColor)
-                    .frame(width: 2)
-            } else {
-                Color.clear
-                    .frame(width: 2)
-            }
-            
-            // Session content
+        // Вся строка — единый VListItem: одна кнопка под полосой, текстом,
+        // паддингами и пустым местом; действия при наведении — оверлей
+        // поверх неё, а не сосед в потоке (owner report 2026-12-06).
+        ZStack(alignment: .trailing) {
             if isRenaming {
                 HStack(spacing: 6) {
                     TextField(L.t("Chat title"), text: $renameText)
@@ -182,9 +218,24 @@ struct SessionTaskRow: View {
                     .buttonStyle(HandCursorButtonStyle())
                     .help(L.t("Cancel rename"))
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, SidebarChatRowLayout.childIndent)
+                .padding(.trailing, 14)
+                .padding(.vertical, 5)
             } else {
                 Button(action: { appState.selectSession(session) }) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
+                        // Color indicator strip (only for selected) — внутри
+                        // кнопки, чтобы клик по полосе тоже выбирал чат.
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 1)
+                                .fill(groupColor)
+                                .frame(width: 2)
+                        } else {
+                            Color.clear
+                                .frame(width: 2)
+                        }
+                        HStack(spacing: 6) {
                         if appState.streamingSessionIDs.contains(session.id) {
                             BackgroundActivityIndicator()
                         }
@@ -212,12 +263,18 @@ struct SessionTaskRow: View {
                                 .interfaceFont(size: 10)
                                 .foregroundColor(Color.mimo.textMuted)
                         }
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, SidebarChatRowLayout.childIndent)
+                    .padding(.trailing, showsHoverActions ? 54 : 14)
+                    .padding(.vertical, 5)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(HandCursorButtonStyle())
             }
             
-            if isHovered {
+            if showsHoverActions, !isRenaming {
                 HStack(spacing: 4) {
                     Button(action: { appState.startNewTask(in: workspace) }) {
                         Image(systemName: "plus")
@@ -233,6 +290,9 @@ struct SessionTaskRow: View {
                         }
                         ShareLink(item: appState.sessionTranscriptMarkdown(sessionId: session.id) ?? session.title) {
                             Text(L.t("Share transcript"))
+                        }
+                        Button(L.t("Copy chat ID")) {
+                            copyChatIDToClipboard(session.id)
                         }
                         Button(L.t("Export transcript…")) {
                             appState.exportSessionTranscript(sessionId: session.id)
@@ -261,20 +321,24 @@ struct SessionTaskRow: View {
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                 }
+                .padding(.trailing, 6)
             }
         }
-        // Отступ ребёнка от родителя — только аватарка строки (owner directive
-        // 2026-12-03): 28 pt аватарка + 8 pt зазор. Раньше было 50 pt, и
-        // список чатов разъезжался сильнее, чем нужно.
-        .padding(.leading, SidebarChatRowLayout.childIndent)
-        .padding(.trailing, 14)
-        .padding(.vertical, 5)
+        // Отступ ребёнка от родителя (28 pt аватарка + 8 pt зазор, owner
+        // directive 2026-12-03) живёт внутри кнопки строки, а не снаружи:
+        // иначе полоса отступа не кликабельна и ховер по ней не срабатывал.
+        // Frame на всю ширину обязателен: без него ZStack в ведущем
+        // VStack shrink-wrapper'ится к тексту — пустая зона строки
+        // оставалась мёртвой (найдено живой проверкой по REST API).
+        .frame(maxWidth: .infinity)
         .background(
             isSelected
                 ? Color.mimo.textPrimary.opacity(0.06)
-                : Color.clear
+                : (showsHoverActions ? Color.mimo.surfaceHover : Color.clear)
         )
         .cornerRadius(6)
+        .contentShape(RoundedRectangle(cornerRadius: 6))
+        .onHover { hovering in isRowHovered = hovering }
         .onAppear(perform: refreshAttention)
         .onReceive(NotificationCenter.default.publisher(for: SidebarAttentionNotification.changed)) { _ in
             refreshAttention()

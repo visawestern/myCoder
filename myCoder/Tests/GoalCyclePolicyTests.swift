@@ -55,6 +55,25 @@ struct GoalCyclePolicyTests {
         #expect(!GoalCyclePolicy.isFailedTurn(answer: "{\"complete\": true, \"notDone\": []}"))
     }
 
+    @Test("Аварийно остановленный/пустой ход — безрезультатная попытка")
+    func failedTurnDetectsStoppedOrEmptyAnswer() {
+        // «Генерация остановлена» во всех языках приложения: такой ход не
+        // несёт результата и не должен давать авто-продолжению работать
+        // бесконечно (инцидент 2026-12-07: цикл «Продолжай по плану»
+        // молотил ~40 минут после отмены хода).
+        #expect(GoalCyclePolicy.isFailedTurn(answer: "Генерация остановлена"))
+        #expect(GoalCyclePolicy.isFailedTurn(answer: "Generation stopped"))
+        #expect(GoalCyclePolicy.isFailedTurn(answer: "生成已停止"))
+        #expect(GoalCyclePolicy.isFailedTurn(answer: ""))
+        #expect(GoalCyclePolicy.isFailedTurn(answer: "   \n  "))
+    }
+
+    @Test("Причина остановки при пропаже чата задана отдельно от стагнации")
+    func chatMissingReasonIsPresent() {
+        #expect(!GoalCyclePolicy.chatMissingReason.isEmpty)
+        #expect(GoalCyclePolicy.chatMissingReason != GoalCyclePolicy.stallReason)
+    }
+
     @Test("Успех сбрасывает счётчик безрезультатных попыток")
     func successResetsFailureCount() {
         #expect(GoalCyclePolicy.success(afterFailureCount: 2) == 0)

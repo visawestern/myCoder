@@ -168,9 +168,7 @@ extension ChatScrollBridge {
         // at the wheel point so the events hit-test against the chat scroll
         // view. A short settle after the warp is required: events posted
         // immediately can still be routed to the previous cursor region.
-        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.mycoder.app").first {
-            app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
-        }
+        activateApplication()
         CGWarpMouseCursorPosition(point)
 
         Task { @MainActor in
@@ -203,6 +201,114 @@ extension ChatScrollBridge {
             "intervalMs": step,
             "point": ["x": Double(point.x), "y": Double(point.y)],
             "note": "events posted asynchronously; read GET /api/scroll for the result"
+        ]
+        lastCommand = report
+        Self.appendLog(report)
+        return report
+    }
+
+    // MARK: - Mouse inside the app (owner directive 2026-12-06)
+
+    /// Конверсия координат: AX (верхний левый угол) → CG (нижний левый).
+    ///
+    /// - Input: `axX`, `axY` — экранная точка в AX-координатах (как кадры
+    ///   `ui.tree`); `screenHeight` — высота главного экрана.
+    /// - Output: точка CGEvent.
+    /// - What: x без изменений, y зеркалится от высоты экрана — та же
+    ///   конвенция, что у `postWheel`.
+    /// - Dependencies: нет (чистая функция).
+    static func cgPoint(axX: Double, axY: Double, screenHeight: Double) -> CGPoint {
+        CGPoint(x: axX, y: screenHeight - axY)
+    }
+
+    /// Вывести приложение вперёд — иначе события уходят чужому процессу.
+    ///
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: активирует процесс по bundle id (как `postWheel`).
+    /// - Dependencies: `NSRunningApplication`.
+    private func activateApplication() {
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.mycoder.app").first {
+            app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+        }
+    }
+
+    /// Есть ли пригодное окно приложения (та же логика, что у `hitChain`).
+    ///
+    /// - Input: нет.
+    /// - Output: окно или nil в headless/без видимых окон.
+    /// - What: key → main → первое видимое.
+    /// - Dependencies: `NSApp`.
+    private func mouseWindow() -> NSWindow? {
+        guard let app = NSApp else { return nil }
+        return app.keyWindow ?? app.mainWindow ?? app.windows.first(where: { $0.isVisible })
+    }
+
+    /// Поставить курсор в экранную точку (AX-координаты) и послать
+    /// настоящий `mouseMoved` через HID — hover/onHover в приложении
+    /// срабатывает как от живого указателя.
+    ///
+    /// - Input: `axX`, `axY` — точка в AX-координатах (кадры `ui.tree`).
+    /// - Output: отчёт с точкой CG и цепочкой попаданий под курсором.
+    /// - What: активирует приложение, варпит курсор, постит mouseMoved,
+    ///   прикладывает `hitChain` результата.
+    /// - Dependencies: `CGWarpMouseCursorPosition`, `CGEvent`, `hitChain`.
+    func moveMouse(axX: Double, axY: Double) -> [String: Any] {
+        guard mouseWindow() != nil else {
+            return ["ok": false, "error": "no window"]
+        }
+        let mainHeight = NSScreen.main?.frame.height ?? 0
+        let cg = Self.cgPoint(axX: axX, axY: axY, screenHeight: Double(mainHeight))
+        activateApplication()
+        CGWarpMouseCursorPosition(cg)
+        if let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                               mouseCursorPosition: cg, mouseButton: .left) {
+            // Прямая доставка своему процессу: HID-tap от себя же окно
+            // может не принять (фокус/блокировка), postToPid — надёжно.
+            event.postToPid(getpid())
+        }
+        var report: [String: Any] = [
+            "ok": true,
+            "source": "mouseMove",
+            "ax": ["x": axX, "y": axY],
+            "point": ["x": Double(cg.x), "y": Double(cg.y)]
+        ]
+        report["hit"] = hitChain(atScreenPoint: cg)
+        lastCommand = report
+        Self.appendLog(report)
+        return report
+    }
+
+    /// Кликнуть левой кнопкой в экранной точке (AX-координаты): сначала
+    /// движение курсора, после паузы настоящей пары down/up через HID.
+    ///
+    /// - Input: `axX`, `axY` — точка в AX-координатах.
+    /// - Output: отчёт `queued` (события постятся асинхронно, как wheel).
+    /// - What: `moveMouse`, затем через 250 мс mouseDown+mouseUp в той же
+    ///   точке — приложение видит обычный клик по хит-тесту.
+    /// - Dependencies: `moveMouse`, `CGEvent`.
+    func clickMouse(axX: Double, axY: Double) -> [String: Any] {
+        guard mouseWindow() != nil else {
+            return ["ok": false, "error": "no window"]
+        }
+        let mainHeight = NSScreen.main?.frame.height ?? 0
+        let cg = Self.cgPoint(axX: axX, axY: axY, screenHeight: Double(mainHeight))
+        _ = moveMouse(axX: axX, axY: axY)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            for type in [CGEventType.leftMouseDown, CGEventType.leftMouseUp] {
+                if let event = CGEvent(mouseEventSource: nil, mouseType: type,
+                                       mouseCursorPosition: cg, mouseButton: .left) {
+                    event.postToPid(getpid())
+                }
+            }
+        }
+        let report: [String: Any] = [
+            "ok": true,
+            "source": "mouseClick",
+            "queued": true,
+            "ax": ["x": axX, "y": axY],
+            "point": ["x": Double(cg.x), "y": Double(cg.y)]
         ]
         lastCommand = report
         Self.appendLog(report)

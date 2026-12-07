@@ -4,7 +4,7 @@ import Testing
 
 /// Чистые ветви `ChatFileOpenLogic` (распознавание/разрешение путей, сортировка
 /// приложений) и `CompletionSoundLogic` (решение о звуке) — без NSWorkspace/звука.
-@Suite("ChatFileOpenLogic / CompletionSoundLogic — edge")
+@Suite("ChatFileOpenLogic / CompletionSoundLogic — edge", .serialized)
 struct ChatFileOpenLogicEdgeTests {
 
     // MARK: - looksLikeFilePath
@@ -105,5 +105,65 @@ struct ChatFileOpenLogicEdgeTests {
         now = now.addingTimeInterval(3)
         #expect(player.playIfNeeded())
         #expect(played == 2)
+    }
+
+    // MARK: - Единый шов открытия Finder (owner report 2026-12-06)
+
+    /// Все четыре операции открытия Finder идут через подменяемые швы:
+    /// тест ставит рекордеры и ни разу не трогает настоящий NSWorkspace.
+    @Test("finder seams: openFolder/reveal/select/open делегируют рекордерам")
+    @MainActor
+    func finderSeamsDelegate() {
+        let folders = SendableBox<[URL]>([])
+        let reveals = SendableBox<[URL]>([])
+        let selects = SendableBox<[String]>([])
+        let opens = SendableBox<[String]>([])
+        let oldFolder = ChatFileOpenLogic.folderOpener
+        let oldRevealer = ChatFileOpenLogic.revealer
+        let oldSelector = ChatFileOpenLogic.fileSelector
+        let oldFileOpener = ChatFileOpenLogic.fileOpener
+        defer {
+            ChatFileOpenLogic.folderOpener = oldFolder
+            ChatFileOpenLogic.revealer = oldRevealer
+            ChatFileOpenLogic.fileSelector = oldSelector
+            ChatFileOpenLogic.fileOpener = oldFileOpener
+        }
+        ChatFileOpenLogic.folderOpener = { url in folders.mutate { $0.append(url) } }
+        ChatFileOpenLogic.revealer = { url in reveals.mutate { $0.append(url) } }
+        ChatFileOpenLogic.fileSelector = { path in selects.mutate { $0.append(path) } }
+        ChatFileOpenLogic.fileOpener = { url, _ in opens.mutate { $0.append(url.path) } }
+
+        ChatFileOpenLogic.openFolder(URL(fileURLWithPath: "/tmp/a"))
+        ChatFileOpenLogic.revealInFinder(fileURL: URL(fileURLWithPath: "/tmp/b.txt"))
+        ChatFileOpenLogic.selectFile("/tmp/c.txt")
+        ChatFileOpenLogic.open(fileURL: URL(fileURLWithPath: "/tmp/d.txt"), applicationURL: nil)
+
+        #expect(folders.value.map(\.path) == ["/tmp/a"])
+        #expect(reveals.value.map(\.path) == ["/tmp/b.txt"])
+        #expect(selects.value == ["/tmp/c.txt"])
+        #expect(opens.value == ["/tmp/d.txt"])
+    }
+
+    /// Регрессия owner report 2026-12-06: ни Views, ни App-слой не зовут
+    /// NSWorkspace напрямую — только единый шов ChatFileOpenLogic.
+    @Test("finder seam is the single point: нет прямых NSWorkspace в Views/App")
+    func finderSeamIsSinglePoint() throws {
+        let files = [
+            "myCoder/Sources/App/AppState+Sessions.swift",
+            "myCoder/Sources/App/MyCoderApp.swift",
+            "myCoder/Sources/Views/SidebarSheets.swift",
+            "myCoder/Sources/Views/Components/InputViews.swift",
+            "myCoder/Sources/Views/Components/SelectableMarkdownTextView.swift",
+            "myCoder/Sources/Views/Components/MarkdownImageMessageView.swift",
+            "myCoder/Sources/Views/Components/ChatImagePathCollageView.swift",
+            "myCoder/Sources/Views/SidebarChatRows.swift",
+            "myCoder/Sources/Services/ScreenshotsStore.swift"
+        ]
+        for file in files {
+            let source = try RepoRoot.sourceText(file)
+            #expect(!source.contains("NSWorkspace.shared"), "\(file) зовёт NSWorkspace напрямую")
+        }
+        let seamFile = try RepoRoot.sourceText("myCoder/Sources/Services/ChatFileOpenLogic.swift")
+        #expect(seamFile.contains("NSWorkspace.shared.open(url)"))
     }
 }

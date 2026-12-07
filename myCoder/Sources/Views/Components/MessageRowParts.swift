@@ -25,91 +25,6 @@ struct RouteChipsView: View {
     }
 }
 
-struct ThinkingSpoilerView: View {
-    let reasoning: String
-    let duration: TimeInterval?
-    let isThinking: Bool
-    @State private var isExpanded = false
-
-    private var canExpand: Bool {
-        !reasoning.isEmpty
-    }
-
-    /// While the reply is still streaming the reasoning grows, so keep it fully
-    /// visible. Only once the message is finished and the user has not expanded
-    /// it do we collapse to the short preview.
-    private var showsFull: Bool {
-        isExpanded || isThinking
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button(action: {
-                guard canExpand else { return }
-                withAnimation(SpoilerExpandLogic.animation) { isExpanded.toggle() }
-            }) {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right")
-                        .interfaceFont(size: 10, weight: .semibold)
-                        .rotationEffect(.degrees(showsFull ? 90 : 0))
-                        .opacity(canExpand ? 1 : 0)
-                        .frame(width: 10)
-
-                    if isThinking {
-                        ProgressView()
-                            .controlSize(.small)
-                            .scaleEffect(0.7)
-                    } else {
-                        Image(systemName: "brain")
-                            .interfaceFont(size: 11)
-                    }
-
-                    Text(L.t(AppLocalizationKey.locThinking))
-                        .interfaceFont(size: 12, weight: .medium)
-
-                    if let duration = duration, !isThinking {
-                        Text(String(format: "%.1fs", duration))
-                            .interfaceFont(size: 10)
-                            .foregroundColor(Color.mimo.textMuted.opacity(0.6))
-                    }
-
-                    Spacer(minLength: 0)
-                }
-                .foregroundColor(Color.mimo.thinking)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(HandCursorButtonStyle())
-            .disabled(!canExpand && !isThinking)
-
-            if canExpand {
-                MarkdownText(text: reasoning, fontSize: 12, textColor: Color.mimo.thinking)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 2)
-                    .padding(.bottom, 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // Collapsed: clip to a short preview (no native `...`
-                    // truncation). Expanded/streaming: full height.
-                    .frame(
-                        height: showsFull ? nil : SpoilerExpandLogic.collapsedPreviewHeight(),
-                        alignment: .top
-                    )
-                    .clipped()
-            }
-        }
-        .background(Color.mimo.thinking.opacity(0.06))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.mimo.thinking.opacity(0.35), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .animation(SpoilerExpandLogic.animation, value: isExpanded)
-        .animation(SpoilerExpandLogic.animation, value: isThinking)
-    }
-}
-
 struct ColumnResizeHandle: View {
     @Binding var width: Double
     var minWidth: Double = 80
@@ -153,39 +68,55 @@ struct ColumnResizeHandle: View {
 struct SplitToolInspectorView: View {
     let steps: [ToolCallInspectorStep]
     let messageID: String
-    let isMessageStreaming: Bool
-    /// Выбор пользователя: он сам раскрыл спойлер. Запоминается на сообщение,
-    /// поэтому пересоздание вью не теряет его (owner directive 2026-12-03).
-    @State private var userExpanded: Bool
+    /// Жив ли ход сообщения (`!message.isFinished`), а не только текстовый
+    /// стриминг: между итерациями тулов текстовый флаг падает, а ход идёт.
+    let isMessageLive: Bool
+    /// Стабильный ключ выбора пользователя (сообщение + сегмент).
+    let spoilerID: String
+    /// Раскрытие: зеркало эффективного состояния. Источник правды после
+    /// касания пользователя — `ChatSpoilerStore` (память, не UserDefaults):
+    /// переживает пересоздание вью, не переживает перезапуск/вход в чат.
     @State private var isExpanded: Bool
     @State private var selectedStepID: String?
-    /// Подгруженные результаты тулов (память → БД). Шаги, у которых
-    /// `result == nil`, но `hasStoredResult`, подгружаются лениво при
-    /// первом раскрытии спойлера.
+    /// Подгруженные результаты тулов (память → БД). Загружается только
+    /// показанный шаг; остальные шаги не читаются из БД.
     @State private var loadedResults: [String: String] = [:]
-    @State private var isLoadingResults = false
+    @State private var loadingKeys: Set<String> = []
+    @State private var attemptedKeys: Set<String> = []
     @AppStorage("com.mycoder.toolInspector.sidebarWidth") private var inspectorSidebarWidth: Double = 120
 
     init(
         steps: [ToolCallInspectorStep],
         messageID: String,
-        isMessageStreaming: Bool,
-        initiallyExpanded: Bool = false
+        isMessageLive: Bool,
+        initiallyExpanded: Bool = false,
+        spoilerID: String? = nil
     ) {
         self.steps = steps
         self.messageID = messageID
-        self.isMessageStreaming = isMessageStreaming
-        let remembered = ToolSpoilerState.Store().isExpanded(messageID)
-        _userExpanded = State(initialValue: remembered)
-        // Раскрыт, если пользователь раскрывал сам ИЛИ пока внутри идёт
-        // работа; как работа ушла дальше — автоматическое раскрытие снимается.
-        _isExpanded = State(initialValue: ToolSpoilerStateLogic.isExpanded(
-            userExpanded: remembered,
-            isActive: ToolCallInspectorLogic.isActive(
-                isMessageStreaming: isMessageStreaming,
+        self.isMessageLive = isMessageLive
+        self.spoilerID = spoilerID ?? "\(messageID)#tools"
+        // Нетронутый спойлер: активный тул живого хода раскрыт, пока в него
+        // пишется, и сам закрывается по завершении шага (директива
+        // 2026-12-07); в истории закрыт; тронутый — как решил пользователь.
+        _isExpanded = State(initialValue: ChatSpoilerStore.shared.isExpanded(
+            spoilerID: self.spoilerID,
+            isActiveDefault: initiallyExpanded || ToolCallInspectorLogic.isActive(
+                isLive: isMessageLive,
                 steps: steps
             )
         ))
+    }
+
+    /// Записать выбор пользователя единым путём (шапка и «Свернуть»).
+    ///
+    /// - Input: `value` — новое раскрытие.
+    /// - Output: нет.
+    /// - What: пишет в `ChatSpoilerStore` и анимирует зеркало.
+    /// - Dependencies: `ChatSpoilerStore`.
+    private func setUserExpanded(_ value: Bool) {
+        ChatSpoilerStore.shared.setExpanded(value, spoilerID: spoilerID)
+        withAnimation(SpoilerExpandLogic.animation) { isExpanded = value }
     }
 
     /// Шаги с подмешанными подгруженными результатами.
@@ -201,26 +132,61 @@ struct SplitToolInspectorView: View {
         ToolCallInspectorLogic.isComplete(steps)
     }
 
-    /// Активный тул: сообщение пишется и хотя бы один шаг ещё не завершён.
-    /// Такой спойлер раскрыт на полную и не сворачивается, пока модель
-    /// работает (owner report 2026-12-03).
+    /// Суффикс закрытой шапки: первая строка аргументов первого шага.
+    /// Аргументы уже в памяти шага — загрузка результата ради превью
+    /// не запускается никогда.
+    private var headerPreviewSuffix: String {
+        guard let first = steps.first else { return "" }
+        return SpoilerHeaderPreviewLogic.headerSuffix(
+            isExpanded: isExpanded,
+            preview: SpoilerHeaderPreviewLogic.firstLine(of: argumentsText(for: first))
+        )
+    }
+
+    /// Активный тул: ход жив и хотя бы один шаг ещё не завершён.
+    /// Нетронутый такой спойлер раскрыт, пока пишется, и закрывается сам
+    /// по завершении; тронутый пользователем держится как он решил и
+    /// автоматикой больше не управляется (owner directive 2026-12-07).
     private var isActive: Bool {
         ToolCallInspectorLogic.isActive(
-            isMessageStreaming: isMessageStreaming,
+            isLive: isMessageLive,
             steps: steps
         )
     }
 
-    /// Ленивая дозагрузка результатов: только недостающие ключи, один
-    /// пакетный запрос, результат сохраняется в `ToolResultStore`, чтобы
-    /// повторные открытия не лезли в базу.
-    private func loadMissingResults() {
-        let keys = ToolCallRequestLogic.keysToLoad(steps)
-        guard !keys.isEmpty, !isLoadingResults else { return }
-        isLoadingResults = true
+    /// Ленивая загрузка показанного шага (owner report 2026-12-06):
+    /// грузится только выбранный тул, остальные шаги БД не трогают.
+    /// Вызывается из onAppear/onChange: вью, созданное уже раскрытым,
+    /// тоже подгружает результат (раньше висел вечный «Загружаем…»).
+    ///
+    /// - Input: нет (берёт `selectedStep`).
+    /// - Output: нет.
+    /// - What: недостающие ключи выбранного шага — в загрузку; результат
+    ///   кэшируется `ToolResultStore`, промах помечается attempted.
+    /// - Dependencies: `ToolCallRequestLogic`, `ToolResultLoader`.
+    private func ensureLoadedSelected() {
+        guard isExpanded, let step = selectedStep else { return }
+        loadMissingResults(for: [step])
+    }
+
+    /// Догрузить результаты переданных шагов, которых ещё нет.
+    ///
+    /// - Input: `stepsToLoad` — шаги (обычно один показанный).
+    /// - Output: нет.
+    /// - What: ключи без результата и без попытки загрузки → один запрос
+    ///   `ToolResultLoader`, слияние в `loadedResults`.
+    /// - Dependencies: `ToolCallRequestLogic`, `ToolResultLoader`.
+    private func loadMissingResults(for stepsToLoad: [ToolCallInspectorStep]) {
+        let merged = ToolCallRequestLogic.merge(results: loadedResults, into: stepsToLoad)
+        let keys = ToolCallRequestLogic.keysToLoad(merged)
+            .filter { !attemptedKeys.contains($0) && !loadingKeys.contains($0) }
+        guard !keys.isEmpty else { return }
+        loadingKeys.formUnion(keys)
         Task { @MainActor in
-            loadedResults = ToolResultLoader.load(for: steps)
-            isLoadingResults = false
+            let loaded = ToolResultLoader.load(for: stepsToLoad)
+            loadedResults.merge(loaded) { _, new in new }
+            attemptedKeys.formUnion(keys)
+            loadingKeys.subtract(keys)
         }
     }
 
@@ -228,14 +194,10 @@ struct SplitToolInspectorView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Button(action: {
-                    // Пока внутри идёт работа, спойлер держится раскрытым:
-                    // закрыть его в этот момент значило бы спрятать
-                    // аргументы именно тогда, когда модель работает.
-                    guard !isActive else { return }
-                    userExpanded.toggle()
-                    isExpanded = ToolSpoilerStateLogic.isExpanded(
-                        userExpanded: userExpanded, isActive: isActive)
-                    ToolSpoilerState.Store().setExpanded(userExpanded, messageID)
+                    // Выбор пользователя работает и при активной генерации:
+                    // открыл/закрыл — дальше так и остаётся (owner report
+                    // 2026-12-06 перекрывает прежний запрет сворачивания).
+                    setUserExpanded(!isExpanded)
                 }) {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.right")
@@ -244,7 +206,11 @@ struct SplitToolInspectorView: View {
                             .frame(width: 10)
                         Image(systemName: "wrench.and.screwdriver")
                             .interfaceFont(size: 11)
-                        Text(ToolCallInspectorLogic.headerTitle(for: steps))
+                        // Закрыт: заголовок + первая строка аргументов
+                        // первого шага (уже в памяти — БД ради превью
+                        // не трогаем). Открыт: только заголовок.
+                        Text(ToolCallInspectorLogic.headerTitle(for: steps)
+                            + headerPreviewSuffix)
                             .interfaceFont(size: 12, weight: .medium, design: .monospaced)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -277,8 +243,8 @@ struct SplitToolInspectorView: View {
                     ) {
                         NotificationCenter.default.post(name: .stopGeneration, object: nil)
                     }
-                    .disabled(!isMessageStreaming)
-                    .opacity(isMessageStreaming ? 1 : 0.45)
+                    .disabled(!isMessageLive)
+                    .opacity(isMessageLive ? 1 : 0.45)
 
                     MessageActionButton(
                         icon: "arrow.counterclockwise",
@@ -342,7 +308,7 @@ struct SplitToolInspectorView: View {
 
                 HStack(spacing: 10) {
                     Button {
-                        isExpanded = false
+                        setUserExpanded(false)
                     } label: {
                         Label(L.t(AppLocalizationKey.locCollapse), systemImage: "chevron.up")
                             .interfaceFont(size: 11, weight: .medium)
@@ -391,16 +357,25 @@ struct SplitToolInspectorView: View {
             if selectedStepID == nil {
                 selectedStepID = steps.first?.id
             }
+            // Вью могло создаться уже раскрытым (восстановилось из store):
+            // onChange при этом не срабатывает — грузим из onAppear.
+            ensureLoadedSelected()
         }
         .onChange(of: isExpanded) { expanded in
-            if expanded { loadMissingResults() }
+            if expanded { ensureLoadedSelected() }
+        }
+        .onChange(of: selectedStepID) { _ in
+            ensureLoadedSelected()
         }
         .onChange(of: isActive) { active in
-            // Работа началась — раскрыть на полную. Работа ушла дальше —
-            // свернуть снова, если пользователь сам не раскрывал спойлер
-            // (owner directive 2026-12-03).
-            isExpanded = ToolSpoilerStateLogic.isExpanded(
-                userExpanded: userExpanded, isActive: active)
+            // Нетронутый следует за активностью; тронутый пользователем —
+            // не трогаем: он сам не закрывается и не открывается. Присваиваем
+            // только при смене: лишняя инвалидация на каждой перерисовке
+            // соседних строк давала самоподдерживающийся цикл обновлений.
+            if ChatSpoilerStore.shared.userValue(for: spoilerID) == nil,
+               isExpanded != active {
+                isExpanded = active
+            }
         }
     }
 
@@ -432,8 +407,9 @@ struct SplitToolInspectorView: View {
                 value: argumentsText(for: step)
             )
 
-            // Результат: уже загруженный или подгруженный лениво; в ожидании —
-            // честный индикатор, при отсутствии — сообщение о недоступности.
+            // Результат: уже загруженный или подгруженный лениво. После
+            // завершённой попытки без результата — «недоступен», а не
+            // вечная загрузка (owner report 2026-12-06).
             if let result = ToolCallRequestLogic.displayResult(
                 for: step,
                 results: loadedResults
@@ -443,7 +419,15 @@ struct SplitToolInspectorView: View {
                     label: L.t(AppLocalizationKey.locResult),
                     value: ToolCallPresentationLogic.formattedResult(result)
                 )
-            } else if ToolCallRequestLogic.isPending(step, results: loadedResults) {
+            } else if attemptedKeys.contains(ToolCallRequestLogic.storageKey(for: step)) {
+                Divider()
+                Text(L.t(AppLocalizationKey.locResultUnavailable))
+                    .interfaceFont(size: 11)
+                    .foregroundColor(Color.mimo.textMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+            } else if loadingKeys.contains(ToolCallRequestLogic.storageKey(for: step))
+                || ToolCallRequestLogic.isPending(step, results: loadedResults) {
                 Divider()
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small).scaleEffect(0.7)

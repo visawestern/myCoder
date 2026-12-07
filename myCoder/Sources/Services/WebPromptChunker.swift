@@ -61,7 +61,12 @@ enum WebPromptChunker {
     /// was lost in transit, so the model answered "I have no list_dir tool".
     /// Raise the budget to 3800 bytes: a first turn stays ONE message with
     /// the full preamble inside it, still under Kimi's 4000-byte limit.
-    static let defaultBudget = 3800
+    /// 2026-12-07: the fixed preamble grew to ~3.7 KB (git policy line), so
+    /// a normal first turn crossed the effective split threshold again
+    /// (3800 minus header overhead) and was cut into continuation parts.
+    /// 3950 keeps the single-message first turn while wrapped parts still
+    /// fit under the ~4000-byte vendor paste limit.
+    static let defaultBudget = 3950
 
     /// Continuation markers the preamble teaches the model to honor.
     static let continuationHeader = "[PART %d/%d — do not answer yet, wait for the final part]"

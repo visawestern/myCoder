@@ -17,7 +17,7 @@ extension WebToolProtocolEmulator {
         switch lower {
         case "ls", "list_dir", "list", "dir", "directory", "ls_dir":
             return WebEmulatedTool.listDir.rawValue
-        case "read_file", "read", "cat", "view":
+        case "read_file", "readfile", "read", "cat", "view":
             return WebEmulatedTool.readFile.rawValue
         case "write_file", "write", "create", "create_file":
             return WebEmulatedTool.writeFile.rawValue
@@ -45,6 +45,8 @@ extension WebToolProtocolEmulator {
             return WebEmulatedTool.gitPush.rawValue
         case "git_pull", "pull", "gl":
             return WebEmulatedTool.gitPull.rawValue
+        case "git_init", "init_repo", "git_init_repo":
+            return WebEmulatedTool.gitInit.rawValue
         // File search & glob
         case "glob", "glob_search", "find_files":
             return WebEmulatedTool.glob.rawValue
@@ -181,7 +183,7 @@ extension WebToolProtocolEmulator {
             table = ["query": ["query", "q", "search_query", "query_string", "terms", "keywords", "text"]]
         case .skill:
             table = ["name": ["name", "skill", "skill_name", "skill_id", "id"]]
-        case .todoRead, .taskList, .task:
+        case .todoRead, .taskList, .task, .gitInit:
             // No canonical keys to normalize (free-form or empty args) —
             // pass through untouched.
             return args

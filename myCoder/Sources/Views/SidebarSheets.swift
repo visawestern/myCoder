@@ -145,7 +145,7 @@ struct SearchPaletteView: View {
                             Button(action: {
                                 guard let root = appState.selectedWorkspace?.path else { return }
                                 let url = URL(fileURLWithPath: root).appendingPathComponent(file.path)
-                                NSWorkspace.shared.activateFileViewerSelecting([url])
+                                ChatFileOpenLogic.revealInFinder(fileURL: url)
                                 dismiss()
                             }) {
                                 HStack(spacing: 8) {

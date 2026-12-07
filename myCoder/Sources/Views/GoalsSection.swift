@@ -219,10 +219,15 @@ struct GoalsSection: View {
     // MARK: - Data
 
     private func reload() {
-        goals = GoalContextLogic.visibleGoals(
+        let visible = GoalContextLogic.visibleGoals(
             GoalStore.load(homeDirectory: home),
             context: goalContext
         )
+        // Только при реальной смене: уведомления стора ходят на каждом
+        // goal-ходе, и равные присвоения разгоняли цикл обновлений.
+        if goals != visible {
+            goals = visible
+        }
     }
 
     private func apply(_ action: GoalRow.Action, to goal: UserGoal) {

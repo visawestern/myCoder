@@ -48,6 +48,100 @@ struct SettingsMenuLabel<Content: View>: View {
     }
 }
 
+/// Theme picker as an in-window popover dropdown (owner report 2026-12-07):
+/// the system `Menu` lives in a separate tracking window and stayed floating
+/// over the chat after Settings closed. A popover belongs to the sheet
+/// hierarchy and disappears with it. «Auto» is always the first row.
+///
+/// - Input: current title, automatic flag, selected manual theme, the
+///   localized «Auto» label and selection callbacks.
+/// - Output: button + popover list (Auto, then every theme).
+/// - What: selecting a row applies it and closes the popover.
+/// - Dependencies: `AppTheme`, popover presentation.
+struct AppThemePickerDropdown: View {
+    let title: String
+    let autoTitle: String
+    let isAutomatic: Bool
+    let selectedTheme: AppTheme
+    let onSelectAuto: () -> Void
+    let onSelectTheme: (AppTheme) -> Void
+
+    @State private var isOpen = false
+
+    var body: some View {
+        Button(action: { isOpen.toggle() }) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .interfaceFont(size: 13, weight: .medium)
+                    .foregroundColor(Color.mimo.textPrimary)
+                Image(systemName: "chevron.up.chevron.down")
+                    .interfaceFont(size: 9)
+                    .foregroundColor(Color.mimo.textMuted)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.mimo.controlBackground)
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(Color.mimo.border, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(HandCursorButtonStyle())
+        .popover(isPresented: $isOpen) {
+            dropdownContent
+        }
+    }
+
+    private var dropdownContent: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            themeRow(title: autoTitle, isSelected: isAutomatic) {
+                onSelectAuto()
+                isOpen = false
+            }
+            Divider()
+            ForEach(AppTheme.allCases, id: \.self) { theme in
+                themeRow(title: theme.rawValue,
+                         isSelected: !isAutomatic && theme == selectedTheme) {
+                    onSelectTheme(theme)
+                    isOpen = false
+                }
+            }
+        }
+        .padding(8)
+        .frame(width: 200)
+    }
+
+    /// One picker row with a checkmark when selected.
+    ///
+    /// - Input: row title, selection flag and tap action.
+    /// - Output: full-width button row.
+    /// - What: mirrors the language picker row styling.
+    /// - Dependencies: none.
+    private func themeRow(title: String, isSelected: Bool,
+                          action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .interfaceFont(size: 13)
+                    .foregroundColor(Color.mimo.textPrimary)
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .interfaceFont(size: 11)
+                        .foregroundColor(Color.mimo.brand)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(isSelected ? Color.mimo.brand.opacity(0.1) : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HandCursorButtonStyle())
+    }
+}
+
 /// Premium empty state for settings cards: soft icon badge, title, hint and
 /// an optional call-to-action, centered inside the card.
 struct SettingsCardEmptyState: View {

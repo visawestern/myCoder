@@ -44,7 +44,7 @@ struct RenderedPairBuilderTests {
             case .part(let part):
                 if case .text = part { return "text" }
                 return "part"
-            case .reasoning(let blocks): return "reasoning(\(blocks.count))"
+            case .reasoning(_, let blocks): return "reasoning(\(blocks.count))"
             case .approval: return "approval"
             }
         }

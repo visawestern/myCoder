@@ -27,6 +27,10 @@ extension MyCoderAPIServer {
     ///     "times": 40,              // wheel only
     ///     "intervalMs": 16,         // wheel only
     ///     "anchor": "<messageId>" } // toAnchor only
+    /// Движок мыши (owner directive 2026-12-06): действия
+    /// `mouseMove`/`mouseClick` с `"x"`, `"y"` — экранная точка в
+    /// AX-координатах (верхний левый угол, кадры из `ui.tree`); курсор
+    /// ставится внутрь окна приложения настоящим warp + HID-событиями.
     func handleScroll(body: String, query: String = "") async -> String {
         let data = body.data(using: .utf8)
         let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
@@ -81,6 +85,17 @@ extension MyCoderAPIServer {
                     intervalMilliseconds: intervalMs,
                     direction: direction
                 ))
+            case "mouseMove", "mouseClick":
+                guard let x = json?["x"] as? NSNumber,
+                      let y = json?["y"] as? NSNumber else {
+                    return finish(["ok": false, "error": "x and y required (Numbers)"])
+                }
+                if action == "mouseMove" {
+                    return finish(ChatScrollBridge.shared.moveMouse(
+                        axX: x.doubleValue, axY: y.doubleValue))
+                }
+                return finish(ChatScrollBridge.shared.clickMouse(
+                    axX: x.doubleValue, axY: y.doubleValue))
             case "debugHit":
                 return finish(ChatScrollBridge.shared.hitChain())
             default:

@@ -27,7 +27,7 @@ struct WebToolSchemaValidatorEdgeTests {
             .taskUpdate: ["id"],
             .lsp: ["operation"],
             .listDir: [], .gitStatus: [], .gitDiff: [], .gitLog: [], .gitBranch: [],
-            .gitPush: [], .gitPull: [], .glob: [], .todoRead: [], .taskList: [],
+            .gitPush: [], .gitPull: [], .gitInit: [], .glob: [], .todoRead: [], .taskList: [],
             .skill: [], .readSymbol: [], .askUser: []
         ]
         for tool in WebEmulatedTool.allCases {

@@ -133,6 +133,28 @@ extension AppActionRouter {
         RemoteActionDisplay.screenshot = nil
         return ["ok": true]
     }
+
+    /// Диспетчер remote-действий главного `perform` (вынесен из основного
+    /// файла роутера ради лимита 600 строк — поведение не меняется).
+    ///
+    /// - Input: `action` — имя remote-действия; `params` — его параметры.
+    /// - Output: ответ соответствующего remote-обработчика.
+    /// - What: маршрутизирует семь `remote.*` действий на существующие
+    ///   обработчики этого файла; незнакомое действие — failed.
+    /// - Dependencies: обработчики `remote*` этого расширения.
+    func remoteAction(action: String, params: [String: Any]) async throws -> [String: Any] {
+        switch action {
+        case "remote.server.start": return try startRemoteServer()
+        case "remote.server.stop": return stopRemoteServer()
+        case "remote.token": return ["token": RemoteMyCoderSession.token()]
+        case "remote.connect": return try await remoteConnect(params: params)
+        case "remote.state": return try await remoteState(refresh: bool(params["refresh"]) ?? true)
+        case "remote.invoke": return try await remoteInvoke(params: params)
+        case "remote.screenshot": return try await remoteScreenshot()
+        case "remote.disconnect": return remoteDisconnect()
+        default: throw AppActionError.failed("unhandled remote action \(action)")
+        }
+    }
 }
 
 /// Последний полученный снимок удалённого окна (только в памяти).

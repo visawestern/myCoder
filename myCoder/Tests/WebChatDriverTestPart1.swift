@@ -36,7 +36,10 @@ struct WebChatDriverTests {
         func typeText(_ text: String, into selector: String, humanized: Bool, pressEnter: Bool) async throws { typed.append(text) }
         func click(selector: String) async throws {
             clicks += 1
-            // Each send (click) yields the next scripted response.
+            // Each send (click) yields the next scripted response — except
+            // continuation parts ("do not answer yet"): the real model holds
+            // until the final part, so they must not consume a response.
+            if let last = typed.last, last.contains("do not answer yet") { return }
             if responseIndex < responses.count - 1 { responseIndex += 1 }
         }
         func readText(selector: String) async throws -> String {

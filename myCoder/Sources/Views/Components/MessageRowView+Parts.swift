@@ -12,7 +12,7 @@ extension MessageRow {
     /// Зависимости: `markdownBubble`, `ThinkingSpoilerView`,
     /// `compiledContextButton`, `TappableChatImage`, `MessageDisplayLogic`.
     @ViewBuilder
-    func partView(_ part: MessagePartContent) -> some View {
+    func partView(_ part: MessagePartContent, spoilerID: String) -> some View {
         switch part {
         case .text(let text):
             if let sanitized = MessageContentSanitizerLogic.sanitizedTextPart(text) {
@@ -23,7 +23,8 @@ extension MessageRow {
                 ThinkingSpoilerView(
                     reasoning: text,
                     duration: nil,
-                    isThinking: message.isStreaming && !MessageDisplayLogic.hasVisibleAnswer(message)
+                    isThinking: message.isStreaming && !MessageDisplayLogic.hasVisibleAnswer(message),
+                    spoilerID: spoilerID
                 )
             }
         case .stepStart, .stepFinish:
@@ -129,7 +130,10 @@ extension MessageRow {
         SplitToolInspectorView(
             steps: [call],
             messageID: message.id,
-            isMessageStreaming: message.isStreaming
+            // Живость хода, а не текстовый стриминг: между итерациями тулов
+            // isStreaming падает, и спойлер рождался закрытым (2026-12-07).
+            isMessageLive: !message.isFinished,
+            spoilerID: "\(message.id)#call-\(call.id)"
         )
     }
 

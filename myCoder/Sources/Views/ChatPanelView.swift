@@ -248,6 +248,7 @@ struct ChatPanelView: View {
                                         pairIndex: displayedPairIndices[message.id],
                                         isHighlighted: message.id == highlightedMessageID
                                     )
+                                        .equatable()
                                         .id(message.id)
                                         .chatRowFrameReporter(
                                             id: message.id,
@@ -403,7 +404,8 @@ struct ChatPanelView: View {
                     ComposerAttachmentPreview(store: attachmentStore)
 
                     if let pending = appState.pendingQuestionRequest,
-                       pending.sessionID == messageStore.currentSessionID {
+                       pending.sessionID == messageStore.currentSessionID,
+                       orchestratorQuestionCardVisible(pending) {
                         PlanQuestionCardView(questions: pending.questions) { answers in
                             submitQuestionAnswers(answers)
                         }
@@ -441,6 +443,7 @@ struct ChatPanelView: View {
                         contextPreparationStage: appState.contextPreparationStage,
                         isLoadingMessages: messageStore.isLoadingMessages,
                         maxTextHeight: ComposerHeightLogic.maxHeight(panelHeight: panelHeight),
+                        lastAssistantText: lastFinishedAssistantText,
                         onForceSendQueued: forceSendQueued,
                         onEditQueued: editQueuedMessage
                     )
@@ -530,7 +533,7 @@ struct ChatPanelView: View {
             syncBackgroundActivity()
         }
         .onChange(of: appState.pendingQuestionRequest) { _ in
-            syncBackgroundActivity()
+            syncBackgroundActivity(); handleOrchestratorQuestion()
         }
         .onChange(of: appState.pendingSpecNodePrompt?.id) { _ in
             flushPendingSpecNodePrompt()

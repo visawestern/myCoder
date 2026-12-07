@@ -28,14 +28,16 @@ extension AppState {
     ///   Запись глобального дефолта при этом подавляется флагом.
     /// - Dependencies: `ContextModeLogic.migrated`.
     func applyContextModeForSelectedSession() {
-        let target: ContextMode
-        if let raw = selectedSession?.contextModeRaw, let mode = ContextMode(rawValue: raw) {
-            target = mode
-        } else {
-            target = ContextModeLogic.migrated(
-                stored: defaults.string(forKey: ContextMode.storageKey),
-                legacyPointContext: defaults.object(forKey: "com.mycoder.pointContextEnabled") as? Bool ?? true)
+        // Выбранная сессия могла быть stale-копией без raw (восстановление
+        // при запуске): тогда режим берётся из свежезагруженного списка.
+        let loadedRaw = selectedSession.flatMap { selected in
+            sessions.first(where: { $0.id == selected.id })?.contextModeRaw
         }
+        let target = ContextModeLogic.resolved(
+            sessionRaw: selectedSession?.contextModeRaw,
+            loadedRaw: loadedRaw,
+            stored: defaults.string(forKey: ContextMode.storageKey),
+            legacyPointContext: defaults.object(forKey: "com.mycoder.pointContextEnabled") as? Bool ?? true)
         applyingContextModeFromSession = true
         contextMode = target
         applyingContextModeFromSession = false

@@ -47,10 +47,10 @@ extension ChatPanelView {
     ///   (активная в этом чате) не перезаписывается. Декомпозиция — порт
     ///   `OrchestratorGoalPlanner`.
     /// - Dependencies: `OrchestratorGoalLogic.shouldAutoCreate`,
-    ///   `GoalStore`, `GoalContextLogic`.
+    ///   `OrchestratorGoalPlanService`, `GoalStore`, `GoalContextLogic`.
     func ensureOrchestratorGoal(sessionID: String?, request: String) async {
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let decision = await MainActor.run { () -> (mode: ContextMode, context: GoalContext, hasActive: Bool)? in
+        let decision = await MainActor.run { () -> (mode: ContextMode, context: GoalContext, hasActive: Bool, emptyPlanGoal: UserGoal?)? in
             guard let sessionID, !sessionID.isEmpty else { return nil }
             let session = appState.sessions.first(where: { $0.id == sessionID })
             let context = GoalContextLogic.context(
@@ -59,12 +59,35 @@ extension ChatPanelView {
                 selectedWorkspacePath: appState.selectedWorkspace?.path)
             let visible = GoalContextLogic.visibleGoals(
                 GoalStore.load(homeDirectory: home), context: context)
-            let hasActive = visible.contains { $0.state == .active }
-            return (appState.effectiveContextMode, context, hasActive)
+            let activeGoal = visible.first { $0.state == .active }
+            let hasActive = activeGoal != nil
+            let emptyPlanGoal = activeGoal.flatMap { $0.plan.isEmpty ? $0 : nil }
+            return (appState.effectiveContextMode, context, hasActive, emptyPlanGoal)
         }
-        guard let decision,
-              OrchestratorGoalLogic.shouldAutoCreate(
-                  mode: decision.mode, hasActiveGoal: decision.hasActive, request: request)
+        guard let decision else { return }
+
+        // Уже стоящая активная цель с пустым планом — данные есть (сама
+        // задача), но панель показывает «план пуст»; в оркестраторе план
+        // достраивается из декомпозиции, заголовок и состояние не трогаются.
+        if let emptyPlanGoal = decision.emptyPlanGoal,
+           OrchestratorGoalLogic.shouldHealPlan(
+               mode: decision.mode,
+               hasActiveGoal: decision.hasActive,
+               activePlanIsEmpty: emptyPlanGoal.plan.isEmpty,
+               request: emptyPlanGoal.title) {
+            if await OrchestratorGoalPlanService.healEmptyPlan(
+                of: emptyPlanGoal,
+                language: appState.appLanguage,
+                homeDirectory: home) {
+                GoalService.notifyChanged()
+            }
+            return
+        }
+
+        guard OrchestratorGoalLogic.shouldAutoCreate(
+            mode: decision.mode,
+            hasActiveGoal: decision.hasActive,
+            request: request)
         else { return }
 
         let plan = await OrchestratorGoalPlanner.planSteps(
@@ -159,6 +182,23 @@ extension ChatPanelView {
     /// и авто-цикл идёт до выполнения (директива 2026-11-09).
     func runGoalVerification(sessionID: String?, noProgressCount: Int) async {
         let home = FileManager.default.homeDirectoryForCurrentUser
+        // Чат, в котором работает цель, удалён (например, через API), но
+        // цель осталась активной: без этой проверки авто-продолжение
+        // мололо бы вхолостую, а сообщения писались бы в несуществующий чат
+        // (инцидент 2026-12-07). Цель ставится на паузу с причиной.
+        if let sessionID,
+           DatabaseBridge.shared.sessionExistence(id: sessionID) == false {
+            let context = GoalContextLogic.context(
+                chatID: sessionID, sessionDirectory: nil,
+                selectedWorkspacePath: appState.selectedWorkspace?.path)
+            let orphanGoals = GoalContextLogic.visibleGoals(
+                GoalStore.load(homeDirectory: home), context: context)
+            await pauseGoalForStall(
+                sessionID: sessionID, goals: orphanGoals, home: home,
+                reason: GoalCyclePolicy.chatMissingReason,
+                announceInChat: false)
+            return
+        }
         let session = await MainActor.run { () -> ChatSession? in
             guard let sessionID,
                   let session = appState.sessions.first(where: { $0.id == sessionID }) else {
@@ -315,17 +355,22 @@ extension ChatPanelView {
     }
 
     /// Поставить активную цель на паузу с причиной стагнации (лимит 5
-    /// безрезультатных попыток подряд — ошибочные ответы модели — исчерпан).
-    func pauseGoalForStall(sessionID: String?, goals: [UserGoal], home: URL) async {
+    /// безрезультатных попыток подряд — ошибочные/пустые ответы модели —
+    /// исчерпан). `reason` позволяет закрывать и чат-удалённые цели;
+    /// `announceInChat` выключается для удалённого чата (писать в него незачем).
+    func pauseGoalForStall(sessionID: String?, goals: [UserGoal], home: URL,
+                           reason: String = GoalCyclePolicy.stallReason,
+                           announceInChat: Bool = true) async {
         guard let goal = goals.first(where: { $0.state == .active }) else { return }
         _ = try? GoalStore.setState(id: goal.id, state: .paused, homeDirectory: home)
-        _ = try? GoalStore.setLastError(id: goal.id, error: GoalCyclePolicy.stallReason, homeDirectory: home)
+        _ = try? GoalStore.setLastError(id: goal.id, error: reason, homeDirectory: home)
         let chatID = goal.chatID ?? sessionID
+        guard announceInChat else { return }
         await MainActor.run {
             if let chatID {
                 messageStore.append(
                     Message(id: UUID().uuidString, role: .system,
-                            content: "🎯 \(goal.title): \(GoalCyclePolicy.stallReason)",
+                            content: "🎯 \(goal.title): \(reason)",
                             isStreaming: false),
                     to: chatID)
             }

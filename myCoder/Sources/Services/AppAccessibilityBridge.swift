@@ -11,6 +11,11 @@ enum AppAccessibilityBridge {
     /// мост только наполняет и использует их.
     typealias Entry = AppAccessibilityMatcher.Entry
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: активирует приложение и все его окна; в headless (§тесты)
+    ///   NSApp равен nil — тогда только текущий процесс.
+    /// - Dependencies: `NSApp`, `NSRunningApplication`.
     static func activate() {
         // Headless/CLI (SwiftPM-тесты): NSApp там nil — IUO ронял бы процесс
         // (AX-suite крошила раннер, найдено тестом 2026-11-19).
@@ -32,6 +37,11 @@ enum AppAccessibilityBridge {
         AXUIElementSetAttributeValue(element, attribute as CFString, value as CFTypeRef)
     }
 
+    /// - Input: `maxDepth` — глубина обхода; `limit` — максимум узлов.
+    /// - Output: словарь дерева (или честный отказ без AX-разрешения/окна).
+    /// - What: активирует приложение, обходит AX-дерево ключевого окна и
+    ///   собирает строки с кадрами элементов для REST-клиента.
+    /// - Dependencies: `AppAccessibilityBridgeData`, `attributeReader`.
     static func tree(maxDepth: Int, limit: Int) -> [String: Any] {
         activate()
         guard isTrusted() else {
@@ -130,7 +140,8 @@ enum AppAccessibilityBridge {
             identifier: identifier,
             value: value,
             enabled: enabled,
-            children: children.count
+            children: children.count,
+            frame: frame(of: element)
         ))
         guard depth < maxDepth else { return }
         for (offset, child) in children.enumerated() {
@@ -176,7 +187,43 @@ enum AppAccessibilityBridge {
             identifier: stringAttribute(current, kAXIdentifierAttribute) ?? "",
             value: stringAttribute(current, kAXValueAttribute) ?? "",
             enabled: boolAttribute(current, kAXEnabledAttribute) ?? true,
-            children: childElements(current).count
+            children: childElements(current).count,
+            frame: frame(of: current)
+        )
+    }
+
+    /// Экранный кадр элемента из AXPosition/AXSize (координаты AX:
+    /// начало — левый верхний угол экрана).
+    ///
+    /// - Input: `element` — AX-элемент.
+    /// - Output: кадр или nil, если атрибутов нет/они не AXValue.
+    /// - What: читает kAXPositionAttribute/kAXSizeAttribute через
+    ///   AXValueGetValue; чужие типы значений молча дают nil.
+    /// - Dependencies: `attributeReader` (DI-шов), ApplicationServices.
+    static func frame(of element: AXUIElement) -> Entry.Frame? {
+        func point(attribute: String) -> CGPoint? {
+            guard let raw = attributeReader(element, attribute),
+                  CFGetTypeID(raw as CFTypeRef) == AXValueGetTypeID() else { return nil }
+            let axValue = unsafeBitCast(raw as CFTypeRef, to: AXValue.self)
+            guard AXValueGetType(axValue) == .cgPoint else { return nil }
+            var point = CGPoint.zero
+            AXValueGetValue(axValue, .cgPoint, &point)
+            return point
+        }
+        func size(attribute: String) -> CGSize? {
+            guard let raw = attributeReader(element, attribute),
+                  CFGetTypeID(raw as CFTypeRef) == AXValueGetTypeID() else { return nil }
+            let axValue = unsafeBitCast(raw as CFTypeRef, to: AXValue.self)
+            guard AXValueGetType(axValue) == .cgSize else { return nil }
+            var size = CGSize.zero
+            AXValueGetValue(axValue, .cgSize, &size)
+            return size
+        }
+        guard let origin = point(attribute: kAXPositionAttribute),
+              let size = size(attribute: kAXSizeAttribute) else { return nil }
+        return Entry.Frame(
+            x: Double(origin.x), y: Double(origin.y),
+            width: Double(size.width), height: Double(size.height)
         )
     }
 

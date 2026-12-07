@@ -10,6 +10,10 @@ import Foundation
 /// `GoalStatusPanel(context:)` never shows another chat's goal.
 struct GoalStatusPanel: View {
     var context: GoalContext = GoalContext()
+    /// Последний завершённый ответ модели этого чата — для полного
+    /// промпта («Последний ответ модели» не должно быть пустым при живом
+    /// ответе в чате, owner report 2026-12-06).
+    var lastAssistantText: String = ""
     @State private var goal: UserGoal?
     @State private var isExpanded = false
     @State private var confirmingDelete = false
@@ -27,7 +31,7 @@ struct GoalStatusPanel: View {
                         Divider()
                         actions(for: goal)
                         Divider()
-                        GoalPromptView(text: GoalPromptBuilder.fullPrompt(goal: goal, language: language),
+                        GoalPromptView(text: GoalPromptBuilder.fullPrompt(goal: goal, lastAssistantText: lastAssistantText, language: language),
                                        language: language)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
@@ -52,12 +56,15 @@ struct GoalStatusPanel: View {
                 .padding(.vertical, 3)
             }
         }
-        .onAppear(perform: reload)
+        .onAppear { reload(context: context) }
         .onReceive(NotificationCenter.default.publisher(for: .init("myCoderGoalStoreChanged"))) { _ in
-            reload()
+            reload(context: context)
         }
-        .onChange(of: context) { _ in
-            reload()
+        .onChange(of: context) { newContext in
+            // NB: reload обязан брать контекст АРГУМЕНТОМ: чтение `context`
+            // из захваченного self в onChange даёт СТАРОЕ значение —
+            // панель отставала на одно переключение чата (live 2026-12-06).
+            reload(context: newContext)
         }
         .confirmationDialog(
             L.t(AppLocalizationKey.locGoalDeleteConfirm),
@@ -75,7 +82,12 @@ struct GoalStatusPanel: View {
         LocalizationRuntime.currentLanguage
     }
 
-    private func reload() {
+    /// - Input: `context` — контекст чата/проекта из вызывающего места.
+    /// - Output: нет — обновляет `@State goal`.
+    /// - What: грузит стор целей и берёт видимую в контексте цель
+    ///   (активную, иначе первую не-завершённую); план лечится из todos.
+    /// - Dependencies: `GoalStore`, `GoalContextLogic`, `GoalPlanSyncService`.
+    private func reload(context: GoalContext) {
         let goals = GoalContextLogic.visibleGoals(
             GoalStore.load(homeDirectory: home),
             context: context
@@ -84,7 +96,7 @@ struct GoalStatusPanel: View {
         // the panel is meaningful even before `/goal start`.
         guard let visibleGoal = goals.first(where: { $0.state == .active })
             ?? goals.first(where: { $0.state != .done }) else {
-            goal = nil
+            if goal != nil { goal = nil }
             return
         }
         // Goals created before the todo→plan sync may have an empty plan even
@@ -95,7 +107,13 @@ struct GoalStatusPanel: View {
             for: visibleGoal,
             homeDirectory: home
         )
-        goal = healed
+        // Reload приходит по каждому уведомлению стора: присваивание равного
+        // значения всё равно инвалидирует вью, и на активном goal-ходе это
+        // собиралось в самоподдерживающийся цикл обновлений (зависание
+        // 2026-12-07). Пишем только при реальной смене.
+        if goal != healed {
+            goal = healed
+        }
     }
 
     /// Apply a soft state transition from the composer row. Input: target
@@ -117,7 +135,7 @@ struct GoalStatusPanel: View {
             _ = try? GoalStore.setState(id: goal.id, state: state, homeDirectory: home)
         }
         NotificationCenter.default.post(name: .init("myCoderGoalStoreChanged"), object: nil)
-        reload()
+        reload(context: context)
     }
 
     /// Hard stop: pause the goal AND abort the turn that is currently running
@@ -129,7 +147,7 @@ struct GoalStatusPanel: View {
         _ = try? GoalStore.setState(id: goal.id, state: .paused, homeDirectory: home)
         NotificationCenter.default.post(name: .stopGeneration, object: nil)
         NotificationCenter.default.post(name: .init("myCoderGoalStoreChanged"), object: nil)
-        reload()
+        reload(context: context)
     }
 
     /// Delete the visible goal after the confirmation dialog. Input: none.
@@ -139,7 +157,7 @@ struct GoalStatusPanel: View {
         guard let goal else { return }
         _ = try? GoalStore.remove(id: goal.id, homeDirectory: home)
         NotificationCenter.default.post(name: .init("myCoderGoalStoreChanged"), object: nil)
-        reload()
+        reload(context: context)
     }
 
     /// Collapsed composer row: title, state, progress and the session controls.

@@ -31,6 +31,11 @@ class AppState: ObservableObject {
     /// of racing on the shared `.standard` domain.
     var defaults: UserDefaults = .standard
 
+    /// Шов открытия папки в Finder именно этого инстанса (не глобал):
+    /// тесты ставят рекордер на своём `AppState` и не трогают чужие швы.
+    /// Production-дефолт идёт через единый шов `ChatFileOpenLogic`.
+    var folderOpener: (URL) -> Void = { ChatFileOpenLogic.openFolder($0) }
+
     @Published var selectedProject: Project?
     @Published var selectedTask: TaskItem?
     @Published var projects: [Project] = []
@@ -358,6 +363,19 @@ class AppState: ObservableObject {
     private var providersObserver: NSObjectProtocol? = nil
     private var subagentObserver: NSObjectProtocol? = nil
     private var modelMetadataObserver: NSObjectProtocol? = nil
+    /// Режим выбора темы: вручную или «Авто» (owner directive 2026-12-07).
+    /// В «Авто» приложение само переключает Sci-Fi Light (10:00–18:00) и
+    /// Dark (остальное время) и перепроверяет каждую минуту.
+    @Published var appThemeMode: AppThemeMode = .manual {
+        didSet {
+            defaults.set(appThemeMode.rawValue, forKey: "com.mycoder.themeMode")
+            refreshAutoThemeTimer()
+        }
+    }
+
+    /// Минутный таймер авто-темы; живёт в AppState+AutoTheme.
+    var autoThemeTask: Task<Void, Never>?
+
     @Published var appTheme: AppTheme = .dark {
         didSet {
             defaults.set(appTheme.rawValue, forKey: "com.mycoder.theme")
@@ -463,6 +481,10 @@ class AppState: ObservableObject {
             let raw = defaults.string(forKey: "com.mycoder.theme") ?? ""
             return AppTheme(rawValue: raw) ?? .dark
         }()
+        appThemeMode = {
+            let raw = defaults.string(forKey: "com.mycoder.themeMode") ?? ""
+            return AppThemeMode(rawValue: raw) ?? .manual
+        }()
         pinnedSidebarItemIDs = SidebarPinStore.load(defaults: defaults)
         openProjectTabIDs = defaults.stringArray(forKey: "com.mycoder.openProjectTabs") ?? []
         recentProjectTabIDs = defaults.stringArray(forKey: "com.mycoder.recentProjectTabs") ?? []
@@ -504,6 +526,12 @@ class AppState: ObservableObject {
             }
         }
 
+        // Авто-тема: применяем сразу при запуске и дальше каждую минуту.
+        if !Self.isRunningTests, appThemeMode == .automatic {
+            applyAutoTheme()
+            startAutoThemeTimer()
+        }
+
         guard !Self.isRunningTests else { return }
 
         // Initialize database and perform migrations
@@ -520,7 +548,9 @@ class AppState: ObservableObject {
     
     /// Current session goal, shown in the TopBar (plan Раздел 5 Блок 1 п.9).
 
-    @Published private(set) var webBrowserActionJournal: [WebBrowserActionRecord] = WebBrowserActionJournal.load()
+    // Сеттер не private: запись журнала живёт в AppState+WebPanel (лимит
+    // 600 строк основного файла), других мест записи нет.
+    @Published var webBrowserActionJournal: [WebBrowserActionRecord] = WebBrowserActionJournal.load()
 
     /// User directive 2026-09-09: the web provider's live browser page must be
     /// VISIBLE inside the chat as a mini-preview while a web provider is
@@ -545,35 +575,6 @@ class AppState: ObservableObject {
     /// DI-шов для тестов `stopWebGeneration` вместо реальных синглтонов.
     /// nil в проде — поведение не меняется.
     var webStopHook: (@MainActor (String) -> Bool)? = nil
-
-    /// Добавляет запись о действии веб-браузера в журнал и сохраняет его.
-    ///
-    /// - Input: action — имя действия; config — конфиг веб-провайдера; projectID, chatID — контекст (по умолчанию выбранный проект/чат); modelID — модель (по умолчанию выбранная у провайдера); effort, remoteChatID, detail — необязательные детали.
-    /// - Output: нет — обновляет webBrowserActionJournal.
-    /// - What: Собирает WebBrowserActionRecord, подставляя запасные значения для проекта (global) и чата (unknown-chat), и дописывает в журнал через WebBrowserActionJournal.append.
-    /// - Dependencies: WebBrowserActionJournal, WebBrowserActionRecord, defaults
-    @MainActor
-    func recordWebBrowserAction(action: String,
-                                config: WebProviderConfig,
-                                projectID: String? = nil,
-                                chatID: String? = nil,
-                                modelID: String? = nil,
-                                effort: WebEffort? = nil,
-                                remoteChatID: String? = nil,
-                                detail: String? = nil) {
-        let record = WebBrowserActionRecord(
-            action: action,
-            projectID: projectID ?? selectedWorkspace?.id ?? "global",
-            chatID: chatID ?? selectedSession?.id ?? "unknown-chat",
-            providerID: config.id,
-            providerName: config.displayName,
-            modelID: modelID ?? config.selectedModel,
-            effort: effort,
-            remoteChatID: remoteChatID,
-            detail: detail
-        )
-        webBrowserActionJournal = WebBrowserActionJournal.append(record, defaults: defaults)
-    }
 
     /// Web providers whose chat session has already been seeded with the tool
     /// preamble this app run — so we send the preamble only on the first turn

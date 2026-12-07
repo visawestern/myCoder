@@ -58,10 +58,14 @@ struct HarnessPromptGuardrailTests {
             #expect(lower.contains("let the user choose"), "web-маршрут \(route): юзер выбирает референс")
             #expect(lower.contains("must be free"), "web-маршрут \(route): готовые 3D-объекты бесплатны")
             #expect(lower.contains("show paid 3d models"), "web-маршрут \(route): опция платных моделей")
-            let reference = try #require(lower.range(of: "first find reference images"))
-            let choice = try #require(lower.range(of: "let the user choose"))
-            let price = try #require(lower.range(of: "must be free"))
-            let paid = try #require(lower.range(of: "show paid 3d models"))
+            // Порядок проверяем внутри медиа-блока: kickoff-блок проектов
+            // теперь легально несёт «let the user choose» раньше по промпту.
+            let mediaStart = try #require(lower.range(of: "\"make an aquarium\"")).lowerBound
+            let mediaTail = mediaStart..<lower.endIndex
+            let reference = try #require(lower.range(of: "first find reference images", range: mediaTail))
+            let choice = try #require(lower.range(of: "let the user choose", range: mediaTail))
+            let price = try #require(lower.range(of: "must be free", range: mediaTail))
+            let paid = try #require(lower.range(of: "show paid 3d models", range: mediaTail))
             #expect(reference.lowerBound < choice.lowerBound)
             #expect(choice.lowerBound < price.lowerBound)
             #expect(price.lowerBound < paid.lowerBound)

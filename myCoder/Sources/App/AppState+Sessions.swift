@@ -329,9 +329,15 @@ extension AppState {
         showSettings = true
     }
 
+    /// Открыть папку в Finder. Идёт через единый шов
+    /// `ChatFileOpenLogic.openFolder`, чтобы тесты могли подменить открытие
+    /// рекордером и не открывать Finder на машине владельца.
+    ///
+    /// - Input: `path` — путь папки.
+    /// - Output: нет.
+    /// - Dependencies: `ChatFileOpenLogic.openFolder`.
     func openFolderInFinder(_ path: String) {
-        let url = URL(fileURLWithPath: path)
-        NSWorkspace.shared.open(url)
+        folderOpener(URL(fileURLWithPath: path))
     }
 
     func openSettings() {

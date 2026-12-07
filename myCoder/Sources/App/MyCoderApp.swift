@@ -95,7 +95,7 @@ struct MyCoderApp: App {
                         do {
                             let info = try ScreenshotsStore.captureAndSave()
                             MyCoderAPIServer.appendLog("📸 screenshot saved: \(info.path)")
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: info.path)])
+                            ChatFileOpenLogic.revealInFinder(fileURL: URL(fileURLWithPath: info.path))
                         } catch {
                             MyCoderAPIServer.appendLog("📸 screenshot failed: \(error.localizedDescription)")
                         }

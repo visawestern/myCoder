@@ -17,7 +17,7 @@ struct MessageContentSegmentTests {
             case .part(let part):
                 if case .text = part { return "text" }
                 return "part"
-            case .reasoning(let blocks): return "reasoning(\(blocks.count))"
+            case .reasoning(_, let blocks): return "reasoning(\(blocks.count))"
             case .toolCalls(let calls): return "tools(\(calls.count))"
             case .approval: return "approval"
             }
@@ -188,5 +188,97 @@ struct MessageContentSegmentTests {
         }.joined(separator: "\n")
         #expect(!rendered.contains("```"))
         #expect(MessageContentSanitizerLogic.sanitizedTextPart(fence) == nil)
+    }
+
+    // MARK: - Стабильность идентичности при стриминге (owner report 2026-12-06)
+
+    /// Каждый чанк стрима меняет хэш текста; если id сегмента от него
+    /// зависит, SwiftUI пересоздаёт вью спойлера на каждом чанке и теряет
+    /// `@State` раскрытия — открытый при генерации спойлер сам закрывается.
+    @Test("id reasoning-сегмента стабилен при росте текста")
+    func reasoningSegmentIDStableDuringGrowth() {
+        let before = MessageContentSegment.build(from: [
+            .reasoning("Let me think"), .text("ответ")
+        ])
+        let after = MessageContentSegment.build(from: [
+            .reasoning("Let me think about nginx flow control in detail"), .text("ответ")
+        ])
+        #expect(before.map(\.id) == after.map(\.id))
+    }
+
+    @Test("id разных reasoning-групп различаются")
+    func reasoningGroupsHaveDistinctIDs() {
+        let segments = MessageContentSegment.build(from: [
+            .reasoning("первая мысль"),
+            tool("grep"),
+            .reasoning("вторая мысль")
+        ])
+        let ids = segments.map(\.id)
+        #expect(Set(ids).count == ids.count)
+    }
+
+    /// Реальный вид утечки из БД (owner report 2026-12-06): текстовая часть
+    /// с голым JSON-вызовом и fence-вызовом при живых tool-call частях —
+    /// в чате оставались и сырой JSON, и CODE-спойлеры под ним.
+    @Test("Голый JSON и fence-вызов в тексте не рендерятся при живых tool-частях")
+    func bareAndFencedToolJSONNotRendered() {
+        let leak = """
+        {"name": "web_search", "args": {"query": "Unpatched Cacti Zero-Day"}}
+        ```
+        {"name": "web_search", "args": {"query": "VMware vCenter"}}
+        ```
+        """
+        let parts: [MessagePartContent] = [
+            .text(leak),
+            .toolCall(name: "web_search", args: "{}", result: "ok", callID: "c1")
+        ]
+        let segments = MessageContentSegment.build(from: parts)
+        #expect(kinds(segments) == ["tools(1)"])
+        #expect(MessageContentSanitizerLogic.sanitizedTextPart(leak) == nil)
+    }
+
+    /// Полная последовательность из БД (seq 11–33, owner report 2026-12-06):
+    /// fence-тексты чередуются с realization-тулами; в чате оставались
+    /// и голый JSON, и CODE-спойлеры с ним.
+    @Test("Реальная последовательность из БД: ни голого JSON, ни CODE-фенсов в сегментах")
+    func realDBSequenceLeavesNoRawToolJSON() {
+        let parts: [MessagePartContent] = [
+            .reasoning("Начну с каталога."),
+            .text("```"),
+            .text("```\n{\"name\": \"list_dir\", \"args\": {\"path\": \"auditdeck\"}\n```"),
+            .toolCall(name: "list_dir", args: "{}", result: "ok", callID: "c1"),
+            .text("```\n{\"name\": \"read_file\", \"args\": {\"path\": \"auditdeck/src/poc_info.rs\", \"limit\": 80}\n```"),
+            .toolCall(name: "read_file", args: "{}", result: "ok", callID: "c2"),
+            .text("```\n{\"name\": \"read_file\", \"args\": {\"path\": \"auditdeck/src/poc/mod.rs\", \"limit\": 120}\n```"),
+            .toolCall(name: "read_file", args: "{}", result: "ok", callID: "c3"),
+            .text("{\"name\": \"web_search\", \"args\": {\"query\": \"Unpatched Cacti\"}}\n```\n{\"name\": \"web_search\", \"args\": {\"query\": \"VMware\"}}\n```"),
+            .text("}"),
+            .toolCall(name: "web_search", args: "{}", result: "ok", callID: "c4")
+        ]
+        let message = Message(id: "real1", role: .assistant, content: "", parts: parts)
+        let direct = MessageContentSegment.build(from: parts)
+        #expect(kinds(direct) == ["reasoning(1)", "tools(4)"],
+                "прямой build: \(kinds(direct))")
+        let row = RenderedPairBuilder.buildRow(message: message, projectRoot: nil)
+        let rendered = row.contentSegments.flatMap { segment -> [String] in
+            switch segment {
+            case .part(.text(let text)): return [text]
+            default: return []
+            }
+        }.joined(separator: "\n")
+        #expect(!rendered.contains("\"name\""), "сырой JSON вызова утёк в рендер: \(rendered.prefix(200))")
+        #expect(!rendered.contains("```"), "fence с вызовом утёк в рендер")
+        #expect(kinds(row.contentSegments) == ["reasoning(1)", "tools(4)"])
+    }
+
+    @Test("id tool-сегмента стабилен при росте аргументов без callID")
+    func toolSegmentIDStableWhileArgsGrow() {
+        let before = MessageContentSegment.build(from: [
+            .toolCall(name: "web_search", args: "{\"query\": \"nge\"", result: nil, callID: nil)
+        ])
+        let after = MessageContentSegment.build(from: [
+            .toolCall(name: "web_search", args: "{\"query\": \"nginx2root CVE\"}", result: nil, callID: nil)
+        ])
+        #expect(before.map(\.id) == after.map(\.id))
     }
 }

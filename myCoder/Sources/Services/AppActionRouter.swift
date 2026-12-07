@@ -453,6 +453,17 @@ final class AppActionRouter {
             return AppAccessibilityBridge.tree(maxDepth: depth, limit: limit)
         case "ui.click":
             return try AppAccessibilityBridge.click(params: params)
+        case "ui.mouseMove", "ui.mouseClick":
+            guard let x = params["x"] as? NSNumber else {
+                throw AppActionError.missingParameter("x")
+            }
+            guard let y = params["y"] as? NSNumber else {
+                throw AppActionError.missingParameter("y")
+            }
+            if action == "ui.mouseMove" {
+                return ChatScrollBridge.shared.moveMouse(axX: x.doubleValue, axY: y.doubleValue)
+            }
+            return ChatScrollBridge.shared.clickMouse(axX: x.doubleValue, axY: y.doubleValue)
         case "ui.setValue":
             return try AppAccessibilityBridge.setValue(params: params)
         case "ui.invoke":
@@ -467,22 +478,11 @@ final class AppActionRouter {
             return try await perform(action: target, params: nested, appState: appState)
 
         // Удалённый myCoder: HTTPS-handshake + сжатый AES-128-GCM обмен.
-        case "remote.server.start":
-            return try startRemoteServer()
-        case "remote.server.stop":
-            return stopRemoteServer()
-        case "remote.token":
-            return ["token": RemoteMyCoderSession.token()]
-        case "remote.connect":
-            return try await remoteConnect(params: params)
-        case "remote.state":
-            return try await remoteState(refresh: bool(params["refresh"]) ?? true)
-        case "remote.invoke":
-            return try await remoteInvoke(params: params)
-        case "remote.screenshot":
-            return try await remoteScreenshot()
-        case "remote.disconnect":
-            return remoteDisconnect()
+        // Диспетчер живёт в AppActionRouter+Remote (лимит 600 строк файла).
+        case "remote.server.start", "remote.server.stop", "remote.token",
+             "remote.connect", "remote.state", "remote.invoke",
+             "remote.screenshot", "remote.disconnect":
+            return try await remoteAction(action: action, params: params)
 
         // Автономный CEO-режим: заказчик даёт задание и принимает этапы.
         case "ceo.submitTask":

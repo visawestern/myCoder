@@ -74,4 +74,31 @@ struct ContextModeLogicTests {
         #expect(ContextModeLogic.migrated(
             stored: "not-a-mode", legacyPointContext: false) == .normal)
     }
+
+    /// Живой дефект 2026-12-06: выбранная сессия могла быть stale-копией
+    /// без contextModeRaw (восстановление при запуске), и режим чата
+    /// падал в глобальный normal вместо сохранённого в БД orchestrator.
+    @Test("resolved: сырой режим сессии побеждает загруженный и глобальный")
+    func resolvedSessionRawWins() {
+        #expect(ContextModeLogic.resolved(
+            sessionRaw: "orchestrator", loadedRaw: "pointContext",
+            stored: "normal", legacyPointContext: false) == .orchestrator)
+    }
+
+    @Test("resolved: загруженная копия сессии лучше глобального дефолта")
+    func resolvedLoadedRawWinsOverStored() {
+        #expect(ContextModeLogic.resolved(
+            sessionRaw: nil, loadedRaw: "orchestrator",
+            stored: "normal", legacyPointContext: false) == .orchestrator)
+    }
+
+    @Test("resolved: без обоих сырых — миграция глобального дефолта")
+    func resolvedFallsBackToMigrated() {
+        #expect(ContextModeLogic.resolved(
+            sessionRaw: nil, loadedRaw: nil,
+            stored: "pointContext", legacyPointContext: false) == .pointContext)
+        #expect(ContextModeLogic.resolved(
+            sessionRaw: "bogus", loadedRaw: nil,
+            stored: nil, legacyPointContext: true) == .pointContext)
+    }
 }

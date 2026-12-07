@@ -28,15 +28,23 @@ struct GeneralSettingsView: View {
             SettingsCard {
                 SettingsRow(
                     title: AppLocalization.string(.settingsAppThemeTitle, language: language),
-                    description: AppLocalization.string(.settingsAppThemeDescription, language: language)
+                    description: AppLocalization.string(
+                        appState.appThemeMode == .automatic
+                            ? .settingsAppThemeAutoDescription
+                            : .settingsAppThemeDescription, language: language)
                 ) {
-                    SettingsMenuLabel(title: appState.appTheme.rawValue) {
-                        ForEach(AppTheme.allCases, id: \.self) { theme in
-                            Button(theme.rawValue) {
-                                appState.appTheme = theme
-                            }
-                        }
-                    }
+                    // Popover-пикер вместо системного Menu: меню не должно
+                    // оставаться поверх чата после закрытия настроек;
+                    // «Авто» — первый пункт (owner directive 2026-12-07).
+                    AppThemePickerDropdown(
+                        title: appState.appThemeMode == .automatic
+                            ? AppLocalization.string(.settingsAppThemeAuto, language: language)
+                            : appState.appTheme.rawValue,
+                        autoTitle: AppLocalization.string(.settingsAppThemeAuto, language: language),
+                        isAutomatic: appState.appThemeMode == .automatic,
+                        selectedTheme: appState.appTheme,
+                        onSelectAuto: { appState.selectAutomaticTheme() },
+                        onSelectTheme: { appState.selectAppTheme($0) })
                 }
                 
                 SettingsRow(

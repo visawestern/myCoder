@@ -236,6 +236,34 @@ struct InputsGoalsModelsViewSmokeTests {
             state: state, sizes: [CGSize(width: 600, height: 200)])
     }
 
+    /// Живой дефект 2026-12-06: панель цели отставала на одно
+    /// переключение чата (onChange читал старый контекст из захваченного self).
+    @Test("GoalStatusPanel: onChange перезагружает с НОВЫМ контекстом")
+    func goalStatusPanelReloadsWithNewContext() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/GoalStatusPanel.swift")
+        #expect(source.contains("reload(context: newContext)"))
+    }
+
+    /// Селект режима контекста переехал в тулбар композера (owner report
+    /// 2026-12-06): оверлей на поле не рендерился и был не виден.
+    @Test("ContextModePicker живёт в тулбаре, а не оверлеем на поле")
+    func contextModePickerInToolbar() throws {
+        let toolbar = try RepoRoot.sourceText("myCoder/Sources/Views/Components/InputControls.swift")
+        let bar = try RepoRoot.sourceText("myCoder/Sources/Views/Components/BottomInputBar.swift")
+        #expect(toolbar.contains("ContextModePicker()"))
+        #expect(!bar.contains("ContextModePicker()"))
+    }
+
+    /// Живой дефект 2026-12-06: панель цели не получала последний ответ
+    /// модели и показывала «(пусто)» при живом ответе в чате.
+    @Test("GoalStatusPanel получает последний ответ модели от композера")
+    func goalPanelReceivesLastAssistantText() throws {
+        let panel = try RepoRoot.sourceText("myCoder/Sources/Views/Components/GoalStatusPanel.swift")
+        let bar = try RepoRoot.sourceText("myCoder/Sources/Views/Components/BottomInputBar.swift")
+        #expect(panel.contains("lastAssistantText"))
+        #expect(bar.contains("lastAssistantText"))
+    }
+
     @Test("GoalVerdictCard: выполнено и не выполнено")
     func goalVerdict() {
         let state = ViewSmokeHarness.makeState("goal-verdict")

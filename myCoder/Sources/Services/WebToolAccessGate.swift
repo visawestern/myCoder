@@ -4,6 +4,8 @@ import Foundation
 enum WebToolPermission: Equatable {
     case allow
     case requireApproval
+    /// Hard host denial: no approval card, the call never executes.
+    case blocked(reason: String)
 }
 
 /// Maps the app's `AccessLevel` onto the emulated web-tool protocol (Раздел 12
@@ -64,15 +66,31 @@ enum WebToolAccessGate {
         // session, so Edit automatically may rewrite all of it.
         case .todoWrite, .taskCreate, .taskUpdate:
             return accessLevel == .askBeforeChanges ? .requireApproval : .allow
-        // Git mutating operations
-        case .gitBranch, .gitCheckout, .gitCommit, .gitPush, .gitPull:
+        // Free git mutations: commit, push and repository creation.
+        case .gitCommit, .gitPush, .gitInit:
             return accessLevel == .askBeforeChanges ? .requireApproval : .allow
+        // Guarded git mutations: checkout, pull and branch creation always
+        // need the user's direct verdict, even at Full access. The executor
+        // enforces the same rule (GitToolPolicy) so an auto-answer cannot
+        // approve them.
+        case .gitCheckout, .gitPull:
+            return .requireApproval
+        case .gitBranch:
+            return WebToolProtocolEmulator.isTruthyFlag(args["create"])
+                ? .requireApproval
+                : .allow
         // Shell access — strongest capability, only at fullAccess. Read-only
         // commands (pwd, whoami, echo, ls, cat, grep, ...) are safe at any level
         // and always run; anything that can mutate the machine still requires
         // fullAccess (or an explicit approval at lower levels).
         case .runCommand:
             let command = args["command"] ?? ""
+            // Git through the shell is a hard denial, not an approval
+            // question: the policy cannot be bypassed by another spelling.
+            if let reason = GitToolPolicy.refusal(
+                call: call, hasDirectUserApproval: false) {
+                return .blocked(reason: reason)
+            }
             // Destructive commands are checked FIRST, before the read-only
             // shortcut. `git branch -D` / `git stash drop` used to hide behind
             // the "read-only git subcommand" allowlist and skip the red card.
@@ -261,7 +279,13 @@ enum WebToolAccessGate {
     /// Зависимости: `DestructiveCommandGuard.risk`.
     static func destructiveReason(for call: WebToolCall) -> String? {
         let call = WebToolProtocolEmulator.canonicalized(call)
-        guard let tool = WebEmulatedTool(rawValue: call.name), tool == .runCommand else { return nil }
+        guard let tool = WebEmulatedTool(rawValue: call.name) else { return nil }
+        // Guarded git actions (checkout, pull, branch create) are destructive
+        // even when they arrive through a dedicated tool, not the shell.
+        if let gitReason = GitToolPolicy.riskReason(for: call) {
+            return gitReason
+        }
+        guard tool == .runCommand else { return nil }
         let args = WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
         return DestructiveCommandGuard.risk(for: args["command"] ?? "").reason
     }

@@ -138,12 +138,12 @@ struct MessageViewsSmokeTests {
         ]
         ViewSmokeHarness.render(
             SplitToolInspectorView(steps: steps, messageID: "m1",
-                                   isMessageStreaming: false,
+                                   isMessageLive: false,
                                    initiallyExpanded: true),
             state: state, sizes: [CGSize(width: 900, height: 600)])
         ViewSmokeHarness.render(
             SplitToolInspectorView(steps: steps, messageID: "m1",
-                                   isMessageStreaming: true,
+                                   isMessageLive: true,
                                    initiallyExpanded: false),
             state: state, sizes: [CGSize(width: 600, height: 300)])
     }

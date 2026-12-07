@@ -46,6 +46,13 @@ struct ProjectWebToolExecutor: WebToolExecutor {
     /// `WebToolAccessGate.permission` (прод-поведение не меняется).
     var accessDecision: ((WebToolCall, AccessLevel, String) -> Bool)? = nil
 
+    /// Whether this call needs an explicit approval card.
+    ///
+    /// - Input: canonicalized tool call plus the injected test decision.
+    /// - Output: true when the call may not run without the user.
+    /// - What: delegates to the injected decision in tests, otherwise to the
+    ///   real access gate.
+    /// - Dependencies: `WebToolAccessGate`.
     private func needsApproval(for call: WebToolCall) -> Bool {
         if let accessDecision { return accessDecision(call, accessLevel, projectRoot) }
         return WebToolAccessGate.permission(for: call, accessLevel: accessLevel, projectRoot: projectRoot) == .requireApproval
@@ -79,6 +86,14 @@ struct ProjectWebToolExecutor: WebToolExecutor {
     /// даже при живом движке на 5390 (живой прогон 2026-11-04: mercury-3
     /// получил эту ошибку и ушёл на web_fetch). Мост берётся из общего
     /// менеджера, поэтому профиль и порт те же, что у движка.
+    /// Executor with the browser bridge connected.
+    ///
+    /// - Input: project root, access level, optional session/message IDs,
+    ///   projectless flag and browser tab key.
+    /// - Output: a configured executor.
+    /// - What: attaches the shared anti-browser bridge and automatic
+    ///   diagnostics so `browser_fetch` works for direct models.
+    /// - Dependencies: `AntiBrowserTabManager`, `ProjectUndoManager`.
     @MainActor
     static func bridged(projectRoot: String,
                         accessLevel: AccessLevel = .askBeforeChanges,
@@ -99,7 +114,27 @@ struct ProjectWebToolExecutor: WebToolExecutor {
         return executor
     }
 
+    /// Execute one call when no direct user verdict exists.
+    ///
+    /// - Input: canonicalized model call.
+    /// - Output: tool result text; refusals are returned, never thrown.
+    /// - What: applies the host git policy, project rules and projectless
+    ///   guard before the access gate, then runs the tool.
+    /// - Dependencies: `GitToolPolicy`, `ProjectToolRuleGate`,
+    ///   `WebToolAccessGate`.
     func execute(_ call: WebToolCall) async -> String {
+        // Host git policy runs before everything: a guarded action without a
+        // direct user verdict, or git through run_command, must never execute
+        // or even reach an approval card.
+        if let refusal = GitToolPolicy.refusal(call: call, hasDirectUserApproval: false) {
+            return refusal
+        }
+        // Project rules run next: a call the project forbids ("only git
+        // commit and git push") must never reach the user as an approval card
+        // or execute a side effect.
+        if let refusal = ProjectToolRuleGate.refusal(call: call, projectRoot: projectRoot) {
+            return refusal
+        }
         // The project gate runs before any side effect AND before the access
         // prompt: asking the user to allow a write that cannot legally happen
         // would be noise. A projectless chat must never touch disk.
@@ -117,6 +152,17 @@ struct ProjectWebToolExecutor: WebToolExecutor {
     }
 
     func execute(_ call: WebToolCall, userApproved: Bool) async -> String {
+        // Direct approval unlocks a guarded git action, never shell git and
+        // never a checkout-based file restore. Project rules stay binding.
+        if let refusal = GitToolPolicy.refusal(
+            call: call, hasDirectUserApproval: userApproved) {
+            return refusal
+        }
+        // An explicit approval covers the access gate, never the project's own
+        // rules: "only git commit and push" stays binding even at Full access.
+        if let refusal = ProjectToolRuleGate.refusal(call: call, projectRoot: projectRoot) {
+            return refusal
+        }
         if let refusal = await projectlessWriteRefusal(for: call) {
             return refusal
         }
@@ -279,12 +325,15 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             // сайдбаре, а результат возвращается модели после завершения.
             let cmd = call.arguments["command"] ?? ""
             return await runCommandInBackground(cmd, workingDirectory: projectRoot)
-        // Git operations
+        // Git operations run the real local git directly: the app-level policy
+        // (`GitToolPolicy`) is the gate, so a PATH wrapper that forbids free
+        // actions such as `git init` cannot break the dedicated tools.
         case .gitStatus:
-            return ProjectShellRunner.run(command: "git status", workingDirectory: projectRoot).output
+            return ProjectShellRunner.run(
+                command: Self.gitStatusCommand(), workingDirectory: projectRoot).output
         case .gitDiff:
             let staged = WebToolProtocolEmulator.isTruthyFlag(call.arguments["staged"])
-            let cmd = staged ? "git diff --cached" : "git diff"
+            let cmd = Self.gitDiffCommand(staged: staged)
             return ProjectShellRunner.run(command: cmd, workingDirectory: projectRoot).output
         case .gitLog:
             let limit = call.arguments["limit"] ?? "10"
@@ -303,11 +352,13 @@ struct ProjectWebToolExecutor: WebToolExecutor {
         case .gitPush:
             let remote = call.arguments["remote"] ?? "origin"
             let branch = call.arguments["branch"] ?? ""
-            return ProjectShellRunner.run(command: Self.gitRemoteRefCommand("git push", remote: remote, branch: branch), workingDirectory: projectRoot).output
+            return ProjectShellRunner.run(command: Self.gitRemoteRefCommand("\(Self.gitExecutable) push", remote: remote, branch: branch), workingDirectory: projectRoot).output
         case .gitPull:
             let remote = call.arguments["remote"] ?? "origin"
             let branch = call.arguments["branch"] ?? ""
-            return ProjectShellRunner.run(command: Self.gitRemoteRefCommand("git pull", remote: remote, branch: branch), workingDirectory: projectRoot).output
+            return ProjectShellRunner.run(command: Self.gitRemoteRefCommand("\(Self.gitExecutable) pull", remote: remote, branch: branch), workingDirectory: projectRoot).output
+        case .gitInit:
+            return ProjectShellRunner.run(command: Self.gitInitCommand(), workingDirectory: projectRoot).output
         // File search & glob
         case .glob:
             let pattern = call.arguments["pattern"] ?? "*"
@@ -428,34 +479,6 @@ struct ProjectWebToolExecutor: WebToolExecutor {
         let digits = raw.filter(\.isNumber)
         guard !digits.isEmpty, let n = Int(digits), n > 0 else { return fallback }
         return min(n, maxValue)
-    }
-
-    static func gitLogCommand(limit: String) -> String {
-        "git log --oneline -\(sanitizedNumber(limit, fallback: 10))"
-    }
-
-    static func gitBranchCommand(branch: String?, create: Bool) -> String {
-        if let branch, create {
-            return "git checkout -b \(shellQuoted(branch))"
-        }
-        return "git branch"
-    }
-
-    static func gitCheckoutCommand(branch: String) -> String {
-        "git checkout \(shellQuoted(branch))"
-    }
-
-    static func gitCommitCommand(message: String, addAll: Bool) -> String {
-        let addPart = addAll ? "git add -A && " : ""
-        return "\(addPart)git commit -m \(shellQuoted(message))"
-    }
-
-    static func gitRemoteRefCommand(_ verb: String, remote: String, branch: String) -> String {
-        // Round 29 regression restored 2026-09-06: remote/branch come from
-        // MODEL-EMITTED tool arguments; an unquoted value executes arbitrary
-        // shell (`remote: "origin; evil"`). Both parts are shell-quoted.
-        let branchPart = branch.isEmpty ? "" : " \(shellQuoted(branch))"
-        return "\(verb) \(shellQuoted(remote))\(branchPart)"
     }
 
     /// Runs a file-modifying tool under the project's undo manager when one is

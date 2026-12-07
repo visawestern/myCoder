@@ -65,23 +65,36 @@ enum GoalPlanSyncService {
         return true
     }
 
-    /// План из `todos.json` для цели без шагов.
+    /// План из чеклиста цели (проектный или per-session) без шагов.
     ///
     /// Вход: `goal` — цель; `homeDirectory` — домашняя папка.
     /// Выход: шаги плана; пусто, если файла нет/он повреждён или у цели уже
     /// есть план.
-    /// Зависимости: `MyCoderPaths.todosURL`, `GoalPlanSyncLogic`.
+    /// Зависимости: `MyCoderPaths.todosURL`, `MyCoderPaths.sessionTodosURL`,
+    /// `GoalPlanSyncLogic`.
     ///
-    /// Нужен для целей, созданных ДО синхронизации: чеклист уже лежит в
-    /// `todos.json`, но `goal.plan` пуст (жалоба владельца 2026-11-13).
+    /// Нужен для целей, созданных ДО синхронизации: чеклист уже лежит на
+    /// диске, но `goal.plan` пуст (жалоба владельца 2026-11-13). Для
+    /// standalone-целей читается только свой per-session чеклист:
+    /// общий `~/.mycoder/todos.json` не является чеклистом этого чата
+    /// (баг 2026-12-07 — цель получала аквариумную очередь).
     static func recoveredPlan(for goal: UserGoal,
                               homeDirectory: URL,
                               fileManager: FileManager = .default) -> [UserGoal.PlanItem] {
         guard goal.plan.isEmpty else { return goal.plan }
-        // A projectless chat works in the home directory, so its todo file is
-        // `~/.mycoder/todos.json` — the same file the executor writes.
-        let root = goal.projectPath ?? homeDirectory.path
-        let url = MyCoderPaths.todosURL(projectPath: root)
+        // Источник чеклиста: у проектной цели — чеклист проекта, у
+        // standalone-цели — per-session чеклист (`sessions/<id>/todos.json`,
+        // туда же пишет ProjectWebToolExecutor). Общий `~/.mycoder/todos.json`
+        // НЕ читается: он legacy, и после разделения хранит чужой чеклист
+        // (баг: цель из standalone-чата получала аквариумную очередь).
+        let url: URL
+        if let projectPath = goal.projectPath, !projectPath.isEmpty {
+            url = MyCoderPaths.todosURL(projectPath: projectPath)
+        } else if let chatID = goal.chatID, !chatID.isEmpty {
+            url = MyCoderPaths.sessionTodosURL(sessionId: chatID, homeDirectory: homeDirectory)
+        } else {
+            return []
+        }
         guard let data = try? Data(contentsOf: url),
               let json = try? JSONSerialization.jsonObject(with: data) else {
             return []

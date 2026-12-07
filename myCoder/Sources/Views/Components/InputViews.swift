@@ -101,7 +101,7 @@ struct AttachedFilesStrip: View {
     }
 
     private func revealInFinder(_ path: String) {
-        NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
+        ChatFileOpenLogic.selectFile(path)
     }
 }
 

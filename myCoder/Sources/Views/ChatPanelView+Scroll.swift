@@ -115,7 +115,8 @@ extension ChatPanelView {
         // Замер последней строки нужен только навигатору (кадры строк). Рост
         // контента НЕ двигает скролл: авто-прикрепление удалено полностью
         // (owner directive 2026-12-03).
-        if let latestID = displayMessages.last?.id, let frame = value[latestID] {
+        if let latestID = displayMessages.last?.id, let frame = value[latestID],
+           latestContentBottom != frame.maxY {
             latestContentBottom = frame.maxY
         }
         updateCurrentVisibleUserMessage()
@@ -149,6 +150,9 @@ extension ChatPanelView {
             newSessionID: newID
         ) else { return }
         scrolledSessionID = newID
+        // Вход в чат — все спойлеры закрыты (owner report 2026-12-06):
+        // выбор предыдущего чата не протекает в новый.
+        ChatSpoilerStore.shared.reset()
         // Frames belong to the previous chat's content. Keeping them would
         // resolve a highlight against the wrong rows for one layout pass.
         chatRowFrames = [:]

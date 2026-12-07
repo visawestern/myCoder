@@ -67,12 +67,12 @@ struct MessageRowPartsBatch3RenderTests {
     func splitToolInspector() {
         ViewSmokeHarness.renderStandalone(
             SplitToolInspectorView(steps: makeSteps(), messageID: "m1",
-                                   isMessageStreaming: false))
+                                   isMessageLive: false))
         ViewSmokeHarness.renderStandalone(
             SplitToolInspectorView(steps: makeSteps(), messageID: "m2",
-                                   isMessageStreaming: true))
+                                   isMessageLive: true))
         ViewSmokeHarness.renderStandalone(
-            SplitToolInspectorView(steps: [], messageID: "m3", isMessageStreaming: false))
+            SplitToolInspectorView(steps: [], messageID: "m3", isMessageLive: false))
     }
 
     @Test("SplitToolInspectorView: жизненный цикл — загрузка результатов")
@@ -96,7 +96,7 @@ struct MessageRowPartsBatch3RenderTests {
         // Жизненный цикл (pump > 0) исполняет .task и closures загрузки.
         ViewSmokeHarness.renderStandalone(
             SplitToolInspectorView(steps: makeSteps(), messageID: messageID,
-                                   isMessageStreaming: false),
+                                   isMessageLive: false),
             pump: 0.05)
         #expect(Bool(true))
     }

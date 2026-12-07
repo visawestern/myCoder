@@ -18,6 +18,16 @@ enum AppAccessibilityMatcher {
     /// Одна строка дерева доступности. Повторяет форму
     /// `AppAccessibilityBridge.Entry`, чтобы мост переносил данные один в один.
     struct Entry {
+        /// Экранный кадр элемента в AX-координатах (начало — левый верхний
+        /// угол): по нему REST-клиент ставит настоящий курсор внутрь
+        /// приложения (`ui.mouseMove`/`ui.mouseClick`).
+        struct Frame: Equatable {
+            let x: Double
+            let y: Double
+            let width: Double
+            let height: Double
+        }
+
         let element: AXUIElement
         let path: String
         let index: Int
@@ -28,6 +38,31 @@ enum AppAccessibilityMatcher {
         let value: String
         let enabled: Bool
         let children: Int
+        let frame: Frame?
+
+        /// - Input: все поля строки дерева; `frame` необязателен (nil —
+        ///   кадра у элемента нет или AX его не отдал).
+        /// - Output: строка дерева.
+        /// - What: сохраняет поля как есть; явный init вместо memberwise,
+        ///   чтобы параметр `frame` был доступен всем вызывающим.
+        /// - Dependencies: нет.
+        init(
+            element: AXUIElement, path: String, index: Int, role: String,
+            title: String, description: String, identifier: String,
+            value: String, enabled: Bool, children: Int, frame: Frame? = nil
+        ) {
+            self.element = element
+            self.path = path
+            self.index = index
+            self.role = role
+            self.title = title
+            self.description = description
+            self.identifier = identifier
+            self.value = value
+            self.enabled = enabled
+            self.children = children
+            self.frame = frame
+        }
     }
 
     /// Выбор целевого элемента без обращения к Accessibility API.

@@ -45,7 +45,7 @@ enum PlanModeToolPolicy {
         // Мутирующие тулы (файлы, гит, сабагенты) — всегда отклоняются без
         // вопроса в обоих read-only режимах.
         case .writeFile, .editFile, .gitBranch, .gitCheckout, .gitCommit,
-             .gitPush, .gitPull, .task:
+             .gitPush, .gitPull, .gitInit, .task:
             return .deny(reason: deniedReason)
 
         // Планировочные тулы: в plan-режиме модель ведёт план (создание/

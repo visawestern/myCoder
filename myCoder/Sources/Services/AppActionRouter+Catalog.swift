@@ -195,6 +195,14 @@ extension AppActionRouter {
             param("path", "string", false, "Tree path such as 0.2.1"),
             param("index", "int", false, "Index in the flattened tree")
         ]),
+        action("ui.mouseMove", "Move the real cursor inside the app to an AX screen point (frame coords from ui.tree) and post mouseMoved", [
+            param("x", "number", true, "AX screen x (top-left origin)"),
+            param("y", "number", true, "AX screen y (top-left origin)")
+        ]),
+        action("ui.mouseClick", "Left-click at an AX screen point (cursor warp + HID down/up)", [
+            param("x", "number", true, "AX screen x (top-left origin)"),
+            param("y", "number", true, "AX screen y (top-left origin)")
+        ]),
         action("ui.invoke", "Press an action button internally (no Accessibility permission)", [
             param("action", "string", true, "Action name from GET /api/actions"),
             param("params", "object", false, "Nested action parameters")

@@ -4,6 +4,7 @@ enum AppLocalizationKey: String, CaseIterable {
     // MARK: - Settings new localization keys
     // MARK: - Round 106 complete UI localization
     case settingsBackToWorkspace, settingsGeneralTitle, settingsAppThemeTitle, settingsAppThemeDescription
+    case settingsAppThemeAuto, settingsAppThemeAutoDescription
     case settingsLanguageTitle, settingsLanguageDescription, settingsInterfaceZoomTitle, settingsInterfaceZoomDescription
     case settingsInheritTerminalTitle, settingsInheritTerminalDescription, settingsInputDropdownTitle, settingsInputDropdownDescription
     case settingsTerminalFontTitle, settingsTerminalFontDescription, settingsTerminalFontPlaceholder, settingsTerminalFontCurrentInherited
@@ -166,7 +167,7 @@ enum AppLocalizationKey: String, CaseIterable {
     case locActiveCount, locArchivedCount, locMessageCount, locWebNoModels
     case locGenerationStopped, locTaskCompletedMessage, locResult, locArguments
     case locCompleted, locRunning, locResend, locResendConfirm, locResendTitle, locCopied, locLoadingResult, locResultUnavailable
-    case locLines, locNewTaskSidebar, locMarkAllRead, locSelectFolder
+    case locLines, locNewTaskSidebar, locMarkAllRead, locSelectFolder, locRawResponseEvents
     case locConfigured, locLogin, locConnecting, locChooseFolder
     case locMyProject, locShortSummary, locWhatChanged, locBranchName
     case locCreateNewBranch, locViewImage, locIgnore, locRestoreFromBackup
@@ -177,7 +178,7 @@ enum AppLocalizationKey: String, CaseIterable {
     case locGoalStepsDone, locGoalPlanHint, locGoalPlan, locGoalStart
     case locGoalPause, locGoalResume, locGoalDeleteQuestion, locGoalDelete
     case locGoalCancel, locGoalDeleteHint, locGoalEdit, locGoalEditTitle
-    case locGoalSave, locGoalFullPrompt, locGoalTitlePlaceholder, locGoalNoneInChat
+    case locGoalSave, locGoalFullPrompt, locGoalTitlePlaceholder, locGoalNoneInChat, locOrchestratorAnswered
     case locGoalStop, locGoalStopHint, locGoalDeleteConfirm
     case locTerminalTitle, locTerminalEmpty, locTerminalOpen, locTerminalCancel
     case locTerminalCopyCommand, locTerminalCopyOutput, locTerminalRemove, locTerminalCopied

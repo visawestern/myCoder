@@ -337,6 +337,88 @@ struct ToolProtocolStrippingTests {
         #expect(visible.contains("После результата продолжу."))
     }
 
+    @Test("fence только с JSON-вызовом (без прозы) срезается целиком")
+    func fenceOnlyToolJSONStrippedToEmpty() {
+        let leak = """
+        ```
+        {"name": "list_dir", "args": {"path": "auditdeck"}}
+        ```
+        """
+        #expect(ToolProtocolStripping.visibleText(from: leak) == "")
+        #expect(MessageContentSanitizerLogic.sanitizedTextPart(leak) == nil)
+    }
+
+    @Test("одиночный fence-маркер без содержимого не рендерится")
+    func loneFenceMarkerStripped() {
+        #expect(ToolProtocolStripping.visibleText(from: "```") == "")
+        #expect(ToolProtocolStripping.visibleText(from: "```\n\n```") == "")
+        #expect(MessageContentSanitizerLogic.sanitizedTextPart("```") == nil)
+    }
+
+    @Test("голый JSON внутри прозы срезается, проза вокруг сохраняется")
+    func bareJSONInsideProseStripped() {
+        let leak = """
+        Статья длиннее 12k символов — дочитываю её с увеличенным лимитом, чтобы увидеть раздел NGINX2Root.
+        {"name": "web-search", "args": {"query": "nginx2root CVE-2026-123007 HTTP/2 flow control patch commit"}
+        }
+        """
+        let visible = ToolProtocolStripping.visibleText(from: leak)
+        #expect(!visible.contains("\"name\""))
+        #expect(visible.contains("Статья длиннее"))
+    }
+
+    @Test("битый JSON вызова (args без скобки) всё равно срезается как вызов")
+    func malformedBareJSONStripped() {
+        // Live DB 2026-12-06: провайдер эмитит `"args": "query": "…"` без
+        // открывающей скобки объекта аргументов — строгий JSON-парсер
+        // такой объект не берёт, и он утекал в пузырь прозой.
+        let leak = """
+        Статья длиннее 12k символов — дочитываю её с увеличенным лимитом, чтобы увидеть раздел NGINX2Root.
+
+        {"name": "web_search", "args": "query": "nginx2root CVE-2026-123007 HTTP/2 flow control patch commit"}
+        }
+        """
+        let visible = ToolProtocolStripping.visibleText(from: leak)
+        #expect(!visible.contains("\"name\""), "битый вызов утёк: \(visible.prefix(160))")
+        #expect(!visible.contains("}"), "одинокая скобка осталась: \(visible.prefix(160))")
+        #expect(visible.contains("Статья длиннее"))
+    }
+
+    @Test("одинокая закрывающая скобка отдельной частью не рендерится")
+    func loneClosingBraceStripped() {
+        // Live 2026-12-06: стрим порезал битый вызов на части, и `}` —
+        // отдельной текстовой частью — отрисовывался пустым CODE-спойлером.
+        #expect(ToolProtocolStripping.visibleText(from: "}") == "")
+        #expect(ToolProtocolStripping.visibleText(from: "```\n}\n```") == "")
+        #expect(MessageContentSanitizerLogic.sanitizedTextPart("}") == nil)
+    }
+
+    @Test("битый вызов без ключа args (owner screenshot 2026-12-07) срезается")
+    func malformedCallWithoutArgsKeyStripped() {
+        // Реальный вид утечки со скриншота: модель печатает вызов с дублем
+        // имени и вложенным объектом аргументов вместо ключа "args".
+        let fragments = [
+            #"{"name": "readfile", {"limit": 60, "offset": "130"}, "name": "readfile", "path": "docs/EXPLITSBOOKRU.html"}"#,
+            #"{"name": "readfile", {"limit": 99, "offset": "1"}, "name": "readfile", "path": ".smoke/book.js"}"#,
+            #"{"name": "readfile", {"limit": 120, "offset": "1300"}, "name": "readfile", "path": "auditdeck/src/web.rs"}"#,
+        ]
+        for fragment in fragments {
+            #expect(ToolProtocolStripping.visibleText(from: fragment) == "",
+                    "фрагмент утёк в текст: \(fragment)")
+        }
+        let mixed = "Читаю файл.\n\n\(fragments[0])\n\nДальше."
+        let visible = ToolProtocolStripping.visibleText(from: mixed)
+        #expect(!visible.contains("\"name\""), "вызов остался: \(visible)")
+        #expect(visible.contains("Читаю файл."))
+        #expect(visible.contains("Дальше."))
+    }
+
+    @Test("обычный JSON с именем тула без признаков вызова не трогается")
+    func plainJSONWithToolNameKept() {
+        let text = #"Пример объекта: {"name": "readfile"} — так выглядит запись в каталоге."#
+        #expect(ToolProtocolStripping.visibleText(from: text) == text)
+    }
+
     @Test("настоящий код в fence сохраняется")
     func realCodeFenceKept() {
         let text = """

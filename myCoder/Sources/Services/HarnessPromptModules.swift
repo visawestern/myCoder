@@ -30,6 +30,7 @@ extension HarnessPromptQuality {
             blocks.append(NamedBlock(title: "Code work pipeline", text: codeDiscipline))
             blocks.append(NamedBlock(title: "Atomic task decomposition", text: atomicTaskDecomposition))
             blocks.append(NamedBlock(title: "Quality review", text: qualityReview))
+            blocks.append(NamedBlock(title: "Engineering delivery gate", text: deliveryGate))
             blocks.append(NamedBlock(title: "Tests — run only what changed", text: targetedTestingWorkflow))
             if agentMode == .build || agentMode == .plan {
                 blocks.append(NamedBlock(title: "Plan/todo tools", text: todoWorkflow))
@@ -40,6 +41,7 @@ extension HarnessPromptQuality {
         }
         if decision.modules.contains(.research) {
             blocks.append(NamedBlock(title: "Research phase", text: researchPhase))
+            blocks.append(NamedBlock(title: "Project kickoff choices", text: projectKickoffChoices))
         }
         if decision.modules.contains(.interface) {
             blocks.append(NamedBlock(title: "User-interface pipeline", text: interfaceDiscipline))
@@ -68,6 +70,7 @@ extension HarnessPromptQuality {
             blocks.append(NamedBlock(title: "Code work pipeline", text: codeDiscipline))
             blocks.append(NamedBlock(title: "Atomic task decomposition", text: atomicTaskDecomposition))
             blocks.append(NamedBlock(title: "Quality review", text: qualityReview))
+            blocks.append(NamedBlock(title: "Engineering delivery gate", text: deliveryGate))
             blocks.append(NamedBlock(title: "Tests — run only what changed", text: targetedTestingWorkflow))
         }
         if decision.modules.contains(.analysis) {
@@ -75,6 +78,7 @@ extension HarnessPromptQuality {
         }
         if decision.modules.contains(.research) {
             blocks.append(NamedBlock(title: "Research phase", text: compactResearchPhase))
+            blocks.append(NamedBlock(title: "Project kickoff choices", text: compactProjectKickoffChoices))
         }
         if decision.modules.contains(.interface) {
             blocks.append(NamedBlock(title: "User-interface pipeline", text: interfaceDiscipline))

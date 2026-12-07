@@ -59,7 +59,34 @@ enum ToolProtocolStripping {
         out = WebToolProtocolEmulator.strippingToolFences(from: out)
 
         out = stripStatusLines(out)
-        return collapseBlankLines(out)
+        out = collapseBlankLines(out)
+        // Одиночные fence-маркеры без содержимого (стрим резал fence на
+        // части: ` ``` ` отдельной текстовой частью) рендерились пустыми
+        // CODE-спойлерами «1 строк» (owner report 2026-12-06). Если после
+        // чистки остались только маркеры и пробелы — текста нет.
+        if isOnlyFenceMarkers(out) { return "" }
+        return out
+    }
+
+    /// - Input: текст после основной чистки.
+    /// - Output: true, если ни одной содержательной строки нет — только
+    ///   fence-маркеры (` ``` `, ` ```swift `), одинокие закрывающие
+    ///   скобки (`}`, `)`, `]`) и пробелы.
+    /// - What: защита от пустых CODE-блоков из порезанных стримом fence
+    ///   и от одинокой `}` битого вызова отдельной частью (live
+    ///   2026-12-06: отрисовывалась пустым CODE-спойлером); настоящий код
+    ///   с содержимым сюда не попадает — у него есть строки с буквами.
+    /// - Dependencies: нет.
+    static func isOnlyFenceMarkers(_ text: String) -> Bool {
+        for line in text.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+            if trimmed.allSatisfy({ $0 == "}" || $0 == ")" || $0 == "]" }) { continue }
+            guard trimmed.hasPrefix("```") else { return false }
+            let rest = trimmed.dropFirst(3)
+            guard rest.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "+" || $0 == "-" || $0 == "." }) else { return false }
+        }
+        return true
     }
 
     /// - Input: текст после удаления вызовов.
@@ -181,8 +208,9 @@ enum ToolProtocolStripping {
     /// известным именем инструмента и ключом аргументов, чтобы не задеть
     /// обычный JSON в прозе.
     static func removeBareJSONToolCalls(_ text: String) -> String {
-        guard text.contains("\"name\""),
-              text.contains("\"args\"") || text.contains("\"arguments\"") else {
+        // Только "name": битый вызов со скриншота владельца (2026-12-07)
+        // вообще без ключа "args" — ранний выход по args пропускал его в чат.
+        guard text.contains("\"name\"") else {
             return text
         }
         var ranges: [Range<String.Index>] = []
@@ -193,14 +221,45 @@ enum ToolProtocolStripping {
                 continue
             }
             guard let (object, next) = WebToolProtocolEmulator.balancedJSONObject(in: text, from: index) else {
+                // Незакрытый объект: провайдер теряет внешнюю скобку
+                // (live 2026-12-06: fence с `{"name": …, "args": {…}` без
+                // финального `}`), поэтому баланс не сходится и вызов
+                // утекал в чат сырым JSON. Кандидат — до конца строки или
+                // до закрывающего fence; `parseSingleCall` чинит
+                // недостающие скобки сам (`repairedJSONObject`).
+                var segmentEnd = text.endIndex
+                if let fence = text.range(of: "\n```", range: index..<text.endIndex) {
+                    segmentEnd = fence.lowerBound
+                } else if let newline = text.range(of: "\n", range: index..<text.endIndex) {
+                    segmentEnd = newline.lowerBound
+                }
+                let candidate = String(text[index..<segmentEnd])
+                if let call = WebToolProtocolEmulator.parseSingleCall(candidate),
+                   WebToolProtocolEmulator.canonicalToolName(call.name) != nil {
+                    ranges.append(index..<segmentEnd)
+                    index = segmentEnd
+                    continue
+                }
+                if looksLikeToolCallObject(candidate) {
+                    ranges.append(index..<callRangeEnd(in: text, from: segmentEnd))
+                    index = segmentEnd
+                    continue
+                }
                 index = text.index(after: index)
                 continue
             }
             if object.contains("\"name\""),
-               object.contains("\"args\"") || object.contains("\"arguments\""),
-               let call = WebToolProtocolEmulator.parseSingleCall(object),
-               WebToolProtocolEmulator.canonicalToolName(call.name) != nil {
-                ranges.append(index..<next)
+               object.contains("\"args\"") || object.contains("\"arguments\"")
+               || looksLikeToolCallObject(object) {
+                let parsed = WebToolProtocolEmulator.parseSingleCall(object)
+                    .flatMap { WebToolProtocolEmulator.canonicalToolName($0.name) != nil ? $0 : nil }
+                if parsed != nil {
+                    ranges.append(index..<next)
+                } else if looksLikeToolCallObject(object) {
+                    // Битый объект: после него часто висит одинокая
+                    // закрывающая скобка внешней оболочки — сносим и её.
+                    ranges.append(index..<callRangeEnd(in: text, from: next))
+                }
             }
             index = next
         }
@@ -210,6 +269,60 @@ enum ToolProtocolStripping {
             out.removeSubrange(range)
         }
         return out
+    }
+
+    /// Толерантное распознавание объекта-вызова, когда строгий JSON-парсер
+    /// отказал (live 2026-12-06: `"args": "query": "…"` — провайдер теряет
+    /// открывающую скобку аргументов, объект становится невалидным JSON,
+    /// но вызов при этом исполняется и дублируется спойлером).
+    ///
+    /// - Input: `object` — кандидатный `{…}` фрагмент текста.
+    /// - Output: true, если внутри есть `"name": "<канонический тул>"` и
+    ///   ключ `"args"`/`"arguments"` — или битая форма без ключа args
+    ///   (owner screenshot 2026-12-07): дубль `"name"` либо вложенный
+    ///   объект аргументов сразу после первой пары имени
+    ///   (`{"name": "readfile", {"limit": 60}, "name": …}`).
+    /// - What: имя достаётся regex'ом по сырому тексту; обычный JSON в
+    ///   прозе с неканоническим именем или с одним лишь именем не трогается.
+    /// - Dependencies: `WebToolProtocolEmulator.canonicalToolName`.
+    static func looksLikeToolCallObject(_ object: String) -> Bool {
+        guard object.contains("\"name\""),
+              let regex = try? NSRegularExpression(
+                pattern: "\"name\"\\s*:\\s*\"([^\"]+)\"") else { return false }
+        let range = NSRange(location: 0, length: (object as NSString).length)
+        guard let match = regex.firstMatch(in: object, range: range),
+              match.numberOfRanges >= 2,
+              let nameRange = Range(match.range(at: 1), in: object),
+              WebToolProtocolEmulator.canonicalToolName(String(object[nameRange])) != nil
+        else { return false }
+        if object.contains("\"args\"") || object.contains("\"arguments\"") {
+            return true
+        }
+        let nameOccurrences = object.components(separatedBy: "\"name\"").count - 1
+        if nameOccurrences >= 2 { return true }
+        return object.contains("\", {") || object.contains("\",{")
+    }
+
+    /// Конец диапазона сноса битого вызова: перепрыгивает пробелы и
+    /// поглощает одну одинокую закрывающую скобку на своей строке.
+    ///
+    /// - Input: `text` — исходник; `end` — конец объекта-кандидата.
+    /// - Output: индекс после поглощённой `}` или исходный `end`.
+    /// - What: скобка поглощается только если на её строке кроме неё
+    ///   ничего нет — проза после вызова не трогается.
+    /// - Dependencies: нет.
+    static func callRangeEnd(in text: String, from end: String.Index) -> String.Index {
+        var probe = end
+        while probe < text.endIndex && text[probe].isWhitespace {
+            probe = text.index(after: probe)
+        }
+        guard probe < text.endIndex && text[probe] == "}" else { return end }
+        var rest = text.index(after: probe)
+        while rest < text.endIndex && text[rest] != "\n" {
+            guard text[rest].isWhitespace else { return end }
+            rest = text.index(after: rest)
+        }
+        return text.index(after: probe)
     }
 
     /// Голый вызов инструмента в тексте: `listdir{"name": "listdir", ...}`.

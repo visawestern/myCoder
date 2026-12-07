@@ -55,13 +55,20 @@ enum ToolCallInspectorLogic {
         !steps.isEmpty && steps.allSatisfy { $0.result != nil || $0.hasStoredResult }
     }
 
-    /// Активный стриминговый тул: сообщение ещё пишется и хотя бы один шаг
-    /// не завершён. Такой спойлер обязан быть раскрыт на полную — иначе
-    /// аргументы «прячутся» ровно в тот момент, когда пользователь хочет
-    /// видеть, что делает модель (owner report 2026-12-03).
-    static func isActive(isMessageStreaming: Bool,
+    /// Активный тул живого хода: сообщение ещё не завершено (`!isFinished`)
+    /// и хотя бы один шаг не завершён. Такой спойлер обязан быть раскрыт на
+    /// полную, пока в него пишется, и закрывается сам, когда шаг завершён
+    /// (owner directive 2026-12-07). Раньше проверялся флаг текстового
+    /// стриминга, который падает между итерациями тулов, — из-за этого
+    /// первый вызов был открыт, а остальные рождались закрытыми навсегда.
+    ///
+    /// - Input: `isLive` — ход жив (`!message.isFinished`); `steps` — шаги.
+    /// - Output: true, пока идёт запись в спойлер.
+    /// - What: живой ход и незавершённые шаги; пустой набор не активен.
+    /// - Dependencies: `isComplete`.
+    static func isActive(isLive: Bool,
                          steps: [ToolCallInspectorStep]) -> Bool {
-        isMessageStreaming && !isComplete(steps)
+        isLive && !steps.isEmpty && !isComplete(steps)
     }
     static func copyText(for steps: [ToolCallInspectorStep]) -> String {
         steps.enumerated().map { index, step in
@@ -75,21 +82,6 @@ enum ToolCallInspectorLogic {
             }
             return chunks.joined(separator: "\n")
         }.joined(separator: "\n\n")
-    }
-}
-
-/// Правило раскрытия спойлера вызова инструмента (owner directive 2026-12-03):
-/// раскрыт либо потому что пользователь раскрыл его сам (и это запомнено),
-/// либо потому что внутри прямо сейчас идёт работа. Как только работа ушла
-/// дальше, «автоматическое» раскрытие снимается — спойлер снова свёрнут.
-enum ToolSpoilerStateLogic {
-    /// Итоговое состояние раскрытия.
-    ///
-    /// - `userExpanded` — пользователь раскрыл спойлер вручную (запомнено).
-    /// - `isActive` — внутри шага идёт работа (сообщение пишется, шаг не
-    ///   завершён).
-    static func isExpanded(userExpanded: Bool, isActive: Bool) -> Bool {
-        userExpanded || isActive
     }
 }
 
@@ -367,25 +359,6 @@ enum ToolCallPresentationLogic {
     }
 }
 
-/// Запомненное раскрытие спойлеров: одно состояние на сообщение, чтобы
-/// пересоздание вью (навигация, ленивая раскладка, перезапуск) не теряло
-/// выбор пользователя.
-enum ToolSpoilerState {
-    /// Хранилище с внедряемым `UserDefaults` (тесты изолированы).
-    final class Store {
-        private let defaults: UserDefaults
-        init(defaults: UserDefaults = .standard) { self.defaults = defaults }
-
-        static func key(_ messageID: String) -> String {
-            "com.mycoder.toolInspector.expanded.\(messageID)"
-        }
-
-        func isExpanded(_ messageID: String) -> Bool {
-            defaults.bool(forKey: Self.key(messageID))
-        }
-
-        func setExpanded(_ expanded: Bool, _ messageID: String) {
-            defaults.set(expanded, forKey: Self.key(messageID))
-        }
-    }
-}
+// Раскрытие спойлеров чата живёт в ChatSpoilerStore (память, ключ на
+// спойлер): прежний UserDefaults-store по сообщению удалён — он переживал
+// перезапуск и открывал все спойлеры при входе в чат.

@@ -9,12 +9,13 @@ import ApplicationServices
 @Suite("Accessibility bridge — чистые data-функции")
 struct AppAccessibilityBridgeDataTests {
 
-    private func entry(path: String, title: String = "", value: String = "") -> AppAccessibilityMatcher.Entry {
+    private func entry(path: String, title: String = "", value: String = "",
+                       frame: AppAccessibilityMatcher.Entry.Frame? = nil) -> AppAccessibilityMatcher.Entry {
         AppAccessibilityMatcher.Entry(
             element: AXUIElementCreateSystemWide(),
             path: path, index: 1, role: "AXButton", title: title,
             description: "desc", identifier: "ax.id", value: value,
-            enabled: true, children: 2
+            enabled: true, children: 2, frame: frame
         )
     }
 
@@ -62,6 +63,25 @@ struct AppAccessibilityBridgeDataTests {
         #expect(first["children"] as? Int == 2)
         #expect(first["value"] as? String == "hello")
         #expect(nodes[1]["value"] == nil)
+    }
+
+    @Test("treePayload: frame узла включается когда есть, отсутствует когда nil")
+    func treePayloadFrame() {
+        let framed = entry(path: "0.0", title: "Row",
+                           frame: AppAccessibilityMatcher.Entry.Frame(x: 10, y: 20, width: 200, height: 28))
+        let plain = entry(path: "0.1", title: "Plain")
+        let payload = AppAccessibilityBridgeData.treePayload(
+            appName: "myCoder", windowTitle: "Chat", entries: [framed, plain])
+        guard let nodes = payload["nodes"] as? [[String: Any]], nodes.count == 2 else {
+            Issue.record("nodes не разобраны")
+            return
+        }
+        let frame = nodes[0]["frame"] as? [String: Double]
+        #expect(frame?["x"] == 10)
+        #expect(frame?["y"] == 20)
+        #expect(frame?["width"] == 200)
+        #expect(frame?["height"] == 28)
+        #expect(nodes[1]["frame"] == nil)
     }
 
     @Test("click/setValue payload: status и поля целевого элемента")

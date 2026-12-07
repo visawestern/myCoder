@@ -84,6 +84,7 @@ struct WebToolApprovalDetails: Equatable {
         case .gitCommit: return "Create a git commit."
         case .gitPush: return "Push local commits to a remote repository."
         case .gitPull: return "Pull remote commits into the current branch."
+        case .gitInit: return "Initialize a git repository in the project."
         case .todoWrite: return "Write or update the session task checklist."
         case .taskCreate: return "Add a task to the session checklist."
         case .taskUpdate: return "Update a task in the session checklist or move a task of the execution plan."
@@ -124,6 +125,8 @@ struct WebToolApprovalDetails: Equatable {
             return "Sends local commits to the configured remote; this publishes code outside this machine."
         case .gitPull:
             return "Fetches and merges remote commits into the current branch."
+        case .gitInit:
+            return "Creates a .git repository in \(projectRoot); existing files are not modified."
         case .gitBranch, .gitCheckout:
             return "Changes git branch state in \(projectRoot)."
         case .todoWrite, .taskCreate, .taskUpdate:

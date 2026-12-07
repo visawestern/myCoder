@@ -8,7 +8,7 @@ import Foundation
 /// so the panel and the sidebar show exactly what the model was told.
 enum GoalPromptBuilder {
 
-    static func fullPrompt(goal: UserGoal, language: AppLanguage) -> String {
+    static func fullPrompt(goal: UserGoal, lastAssistantText: String = "", language: AppLanguage) -> String {
         let russian = language == .russian
         let planLines = goal.plan.enumerated().map { index, item in
             let note = item.note.map { " — \($0)" } ?? ""
@@ -37,7 +37,7 @@ enum GoalPromptBuilder {
         \(verificationLabel):
         \(GoalVerificationPromptBuilder.devilAdvocateSystem(language: language))
 
-        \(GoalVerificationPromptBuilder.verificationUser(goal: goal, lastAssistantText: "", language: language))
+        \(GoalVerificationPromptBuilder.verificationUser(goal: goal, lastAssistantText: lastAssistantText, language: language))
         """
     }
 }

@@ -185,7 +185,8 @@ extension AppActionRouter {
             "id": session.id,
             "title": session.title,
             "directory": session.directory,
-            "updatedAt": session.updatedAt.timeIntervalSince1970
+            "updatedAt": session.updatedAt.timeIntervalSince1970,
+            "contextMode": session.contextModeRaw ?? NSNull()
         ]
     }
 

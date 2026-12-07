@@ -6,7 +6,10 @@ enum MessageContentSegment: Identifiable {
     /// because they belong to the same thought. A thinking block that follows
     /// a tool call is a NEW thought and gets its own spoiler, so the chat keeps
     /// the exact order: reasoning → tool → reasoning → tool → answer.
-    case reasoning([String])
+    /// `id` — порядковый номер группы в сообщении: стабилен при росте
+    /// текста чанками стрима, иначе SwiftUI пересоздавал вью спойлера на
+    /// каждом чанке и терял раскрытие (owner report 2026-12-06).
+    case reasoning(id: String, blocks: [String])
     case toolCalls([ToolCallInspectorStep])
     case approval(PendingToolApproval)
 
@@ -14,8 +17,8 @@ enum MessageContentSegment: Identifiable {
         switch self {
         case .part(let part):
             return "part-\(part.id)"
-        case .reasoning(let blocks):
-            return "reasoning-\(blocks.joined(separator: "\u{1}").hashValue)"
+        case .reasoning(let id, _):
+            return id
         case .toolCalls(let calls):
             return "tools-\(calls.first?.id ?? "empty")"
         case .approval(let approval):
@@ -68,6 +71,7 @@ enum MessageContentSegment: Identifiable {
         var calls: [ToolCallInspectorStep] = []
         var reasoning: [String] = []
         var remainingApprovals = approvals
+        var reasoningGroupOrdinal = 0
 
         func flushCalls() {
             guard !calls.isEmpty else { return }
@@ -77,11 +81,12 @@ enum MessageContentSegment: Identifiable {
 
         func flushReasoning() {
             guard !reasoning.isEmpty else { return }
-            segments.append(.reasoning(reasoning))
+            segments.append(.reasoning(id: "reasoning-\(reasoningGroupOrdinal)", blocks: reasoning))
+            reasoningGroupOrdinal += 1
             reasoning = []
         }
 
-        for part in cleanedParts {
+        for (partIndex, part) in cleanedParts.enumerated() {
             if case .routeInfo = part {
                 // Route chips render in the header, not in the content flow.
                 continue
@@ -97,8 +102,14 @@ enum MessageContentSegment: Identifiable {
                 // флаг hasStoredResult говорит, что он существует в
                 // хранилище, и спойлер подгрузит его лениво.
                 let storedMeta = callID.flatMap { toolResultMeta[$0] }
+                // Без callID id шага — позиция части в сообщении: хэш
+                // аргументов менялся на каждом чанке стрима и пересоздавал
+                // спойлер тула (owner report 2026-12-06).
+                let stepID = (callID.flatMap { $0.isEmpty ? nil : $0 } != nil)
+                    ? part.id
+                    : "tool-part-\(partIndex)"
                 let step = ToolCallInspectorStep(
-                    id: part.id,
+                    id: stepID,
                     name: name,
                     args: args,
                     result: result,

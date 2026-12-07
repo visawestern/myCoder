@@ -86,19 +86,22 @@ struct ToolCallPresentationLogicTests {
         #expect(!ToolCallInspectorLogic.isComplete(steps))
     }
 
-    @Test("Активный стриминговый тул раскрывается, завершённый — нет")
+    @Test("Активный тул живого хода раскрывается, завершённый — нет")
     func streamingToolAutoExpands() {
         let active = ToolCallInspectorStep(
             id: "1", name: "write", args: "{}", result: nil)
         let done = ToolCallInspectorStep(
             id: "1", name: "write", args: "{}", result: "ok")
 
-        #expect(ToolCallInspectorLogic.isActive(
-            isMessageStreaming: true, steps: [active]))
-        #expect(!ToolCallInspectorLogic.isActive(
-            isMessageStreaming: false, steps: [active]))
-        #expect(!ToolCallInspectorLogic.isActive(
-            isMessageStreaming: true, steps: [done]))
+        // Живой ход (isLive = !isFinished): текстовый стриминг может падать
+        // между итерациями тулов, но шаг ещё пишется — спойлер активен.
+        #expect(ToolCallInspectorLogic.isActive(isLive: true, steps: [active]))
+        // Завершённый ход (история): незаконченный шаг сам не раскрывается.
+        #expect(!ToolCallInspectorLogic.isActive(isLive: false, steps: [active]))
+        // Шаг завершён при живом ходе — писать в спойлер закончили, он
+        // закрывается сам (owner directive 2026-12-07).
+        #expect(!ToolCallInspectorLogic.isActive(isLive: true, steps: [done]))
+        #expect(!ToolCallInspectorLogic.isActive(isLive: true, steps: []))
     }
 
     @Test("copyText skips results that are not loaded yet")
@@ -230,41 +233,8 @@ struct ToolCallPresentationLogicTests {
         #expect(ToolCallPresentationLogic.title(name: "task", args: #"{"description":"✨ Доработать верстку"}"#) == "✨ Доработать верстку")
     }
 
-// MARK: - Правило раскрытия спойлера тула (owner directive 2026-12-03)
-
-    @Test("Спойлер раскрыт, пока внутри идёт работа")
-    func spoilerOpenWhileWorking() {
-        #expect(ToolSpoilerStateLogic.isExpanded(userExpanded: false, isActive: true))
-    }
-
-    @Test("Работа ушла дальше — спойлер сворачивается, если пользователь не раскрывал")
-    func spoilerCollapsesWhenWorkMovesOn() {
-        // Пользователь не трогал спойлер: пока шёл вызов он был открыт,
-        // как только шаг завершён — снова свёрнут.
-        #expect(!ToolSpoilerStateLogic.isExpanded(userExpanded: false, isActive: false))
-        #expect(ToolSpoilerStateLogic.isExpanded(userExpanded: true, isActive: false))
-    }
-
-    @Test("Раскрытое пользователем состояние переживает смену активности")
-    func userChoiceSurvivesActivityChange() {
-        // Открыл сам → работа началась → работа кончилась: остаётся открытым.
-        #expect(ToolSpoilerStateLogic.isExpanded(userExpanded: true, isActive: true))
-        #expect(ToolSpoilerStateLogic.isExpanded(userExpanded: true, isActive: false))
-    }
-
-    @Test("Запомненное раскрытие устойчиво к пересозданию вью")
-    func rememberedStateIsPerMessage() {
-        let store = ToolSpoilerState.Store(defaults: TestDefaults())
-        store.setExpanded(true, "m1")
-        #expect(store.isExpanded("m1"))
-        // Другое сообщение своим состоянием не управляет.
-        #expect(!store.isExpanded("m2"))
-    }
-}
-
-final class TestDefaults: UserDefaults {
-    private var bag: [String: Any] = [:]
-    override func object(forKey key: String) -> Any? { bag[key] }
-    override func set(_ value: Any?, forKey key: String) { bag[key] = value }
-    override func bool(forKey key: String) -> Bool { bag[key] as? Bool ?? false }
+// MARK: - Раскрытие спойлеров: прежние UserDefaults-тесты удалены вместе
+// с ToolSpoilerState (owner report 2026-12-06: состояние переживала
+// перезапуск и было одно на сообщение). Новое правило и хранилище
+// покрыты ChatSpoilerStateLogicTests.
 }

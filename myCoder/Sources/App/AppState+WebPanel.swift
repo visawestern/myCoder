@@ -273,4 +273,32 @@ extension AppState {
             return String(format: L.t(AppLocalizationKey.locWebRefreshFailed), error.localizedDescription)
         }
     }
+    /// Добавляет запись о действии веб-браузера в журнал и сохраняет его.
+    ///
+    /// - Input: action — имя действия; config — конфиг веб-провайдера; projectID, chatID — контекст (по умолчанию выбранный проект/чат); modelID — модель (по умолчанию выбранная у провайдера); effort, remoteChatID, detail — необязательные детали.
+    /// - Output: нет — обновляет webBrowserActionJournal.
+    /// - What: Собирает WebBrowserActionRecord, подставляя запасные значения для проекта (global) и чата (unknown-chat), и дописывает в журнал через WebBrowserActionJournal.append.
+    /// - Dependencies: WebBrowserActionJournal, WebBrowserActionRecord, defaults
+    @MainActor
+    func recordWebBrowserAction(action: String,
+                                config: WebProviderConfig,
+                                projectID: String? = nil,
+                                chatID: String? = nil,
+                                modelID: String? = nil,
+                                effort: WebEffort? = nil,
+                                remoteChatID: String? = nil,
+                                detail: String? = nil) {
+        let record = WebBrowserActionRecord(
+            action: action,
+            projectID: projectID ?? selectedWorkspace?.id ?? "global",
+            chatID: chatID ?? selectedSession?.id ?? "unknown-chat",
+            providerID: config.id,
+            providerName: config.displayName,
+            modelID: modelID ?? config.selectedModel,
+            effort: effort,
+            remoteChatID: remoteChatID,
+            detail: detail
+        )
+        webBrowserActionJournal = WebBrowserActionJournal.append(record, defaults: defaults)
+    }
 }

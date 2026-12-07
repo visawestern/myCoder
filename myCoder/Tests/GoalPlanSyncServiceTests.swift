@@ -178,48 +178,67 @@ struct GoalPlanSyncServiceTests {
         defer { try? FileManager.default.removeItem(at: home) }
         let existing = [UserGoal.PlanItem(title: "Уже есть", status: .inProgress, note: nil)]
         // Даже когда todos.json на диске — свой план приоритетнее.
-        let todosURL = MyCoderPaths.todosURL(projectPath: home.path)
+        let todosURL = MyCoderPaths.sessionTodosURL(sessionId: "s1", homeDirectory: home)
         try FileManager.default.createDirectory(
             at: todosURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(#"[{"content":"Из файла","status":"pending"}]"#.utf8).write(to: todosURL)
         #expect(GoalPlanSyncService.recoveredPlan(
-            for: goal(plan: existing), homeDirectory: home) == existing)
+            for: goal(plan: existing, chatID: "s1"), homeDirectory: home) == existing)
     }
 
     @Test("recoveredPlan: todos.json — три формы (array, dict.todos, мусор/нет файла)")
     func recoveredPlanFileShapes() throws {
         let home = try tempHome()
         defer { try? FileManager.default.removeItem(at: home) }
-        let url = MyCoderPaths.todosURL(projectPath: home.path)
+        let url = MyCoderPaths.sessionTodosURL(sessionId: "s1", homeDirectory: home)
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
 
         // 1. Чистый массив.
         try Data(#"[{"content":"Раз","status":"completed"},{"content":"Два"}]"#.utf8).write(to: url)
         let fromArray = GoalPlanSyncService.recoveredPlan(
-            for: goal(), homeDirectory: home)
+            for: goal(chatID: "s1"), homeDirectory: home)
         #expect(fromArray.map(\.title) == ["Раз", "Два"])
         #expect(fromArray.first?.status == .done)
 
         // 2. Словарь с ключом todos.
         try Data(#"{"todos":[{"content":"Три","status":"running"}]}"#.utf8).write(to: url)
         let fromDict = GoalPlanSyncService.recoveredPlan(
-            for: goal(), homeDirectory: home)
+            for: goal(chatID: "s1"), homeDirectory: home)
         #expect(fromDict.map(\.title) == ["Три"])
         #expect(fromDict.first?.status == .inProgress)
 
         // 3. Незнакомая форма — пусто.
         try Data(#"{"other":[]}"#.utf8).write(to: url)
         #expect(GoalPlanSyncService.recoveredPlan(
-            for: goal(), homeDirectory: home).isEmpty)
+            for: goal(chatID: "s1"), homeDirectory: home).isEmpty)
 
         // 4. Битый JSON — пусто.
         try Data("not json".utf8).write(to: url)
         #expect(GoalPlanSyncService.recoveredPlan(
-            for: goal(), homeDirectory: home).isEmpty)
+            for: goal(chatID: "s1"), homeDirectory: home).isEmpty)
 
         // 5. Файла нет — пусто.
         try FileManager.default.removeItem(at: url)
+        #expect(GoalPlanSyncService.recoveredPlan(
+            for: goal(chatID: "s1"), homeDirectory: home).isEmpty)
+    }
+
+    @Test("recoveredPlan: общий ~/.mycoder/todos.json чужим целям не подставляется")
+    func recoveredPlanIgnoresSharedLegacyTodos() throws {
+        let home = try tempHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        // Общий legacy-чеклист (аквариум и т.п.) лежит в корне ~/.mycoder.
+        let legacyURL = MyCoderPaths.todosURL(projectPath: home.path)
+        try FileManager.default.createDirectory(
+            at: legacyURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"[{"content":"Рыбы"},{"content":"Трава"}]"#.utf8).write(to: legacyURL)
+
+        // Standalone-цель с chatID читает только свой per-session файл.
+        #expect(GoalPlanSyncService.recoveredPlan(
+            for: goal(chatID: "s1"), homeDirectory: home).isEmpty)
+
+        // Standalone-цель без chatID не берёт чужой общий чеклист вообще.
         #expect(GoalPlanSyncService.recoveredPlan(
             for: goal(), homeDirectory: home).isEmpty)
     }
@@ -259,10 +278,12 @@ struct GoalPlanSyncServiceTests {
     func healUpdatesPlan() throws {
         let home = try tempHome()
         defer { try? FileManager.default.removeItem(at: home) }
-        let goal = goal()
+        let goal = goal(chatID: "s1")
         try seed([goal], home: home)
-        try Data(#"[{"content":"Выздоровленный шаг"}]"#.utf8)
-            .write(to: MyCoderPaths.todosURL(projectPath: home.path))
+        let url = MyCoderPaths.sessionTodosURL(sessionId: "s1", homeDirectory: home)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"[{"content":"Выздоровленный шаг"}]"#.utf8).write(to: url)
 
         let healed = GoalPlanSyncService.healPlanIfNeeded(
             for: goal, homeDirectory: home)
@@ -276,10 +297,12 @@ struct GoalPlanSyncServiceTests {
         let home = try tempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let plan = [UserGoal.PlanItem(title: "Тот же шаг", status: .todo, note: nil)]
-        let goal = goal(plan: plan)
+        let goal = goal(plan: plan, chatID: "s1")
         try seed([goal], home: home)
-        try Data(#"[{"content":"Тот же шаг","status":"pending"}]"#.utf8)
-            .write(to: MyCoderPaths.todosURL(projectPath: home.path))
+        let url = MyCoderPaths.sessionTodosURL(sessionId: "s1", homeDirectory: home)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"[{"content":"Тот же шаг","status":"pending"}]"#.utf8).write(to: url)
 
         let healed = GoalPlanSyncService.healPlanIfNeeded(
             for: goal, homeDirectory: home)
