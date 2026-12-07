@@ -654,6 +654,84 @@ body.nv-menu-open .nv-drawer {
   flex-wrap: wrap;
 }
 
+/* Manufacturer groups (spoilers) wrapping the full VList */
+.nv-vgroup {
+  border-bottom: 1px solid var(--nv-line);
+}
+
+.nv-vgroup:last-child {
+  border-bottom: none;
+}
+
+.nv-vgroup[hidden] {
+  display: none;
+}
+
+.nv-vgroup__head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  padding: 1.1rem 1.25rem;
+  background: var(--nv-graphite-800);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.35s var(--nv-ease);
+}
+
+.nv-vgroup__head:hover {
+  background: var(--nv-graphite-700);
+}
+
+.nv-vgroup__title {
+  font-family: var(--nv-font-display);
+  font-size: 1.02rem;
+  font-weight: 600;
+  color: var(--nv-text);
+}
+
+.nv-vgroup__count {
+  font-family: var(--nv-font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--nv-text-dim);
+  border: 1px solid var(--nv-line-strong);
+  border-radius: 999px;
+  padding: 0.22rem 0.6rem;
+  white-space: nowrap;
+}
+
+.nv-vgroup__append {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex: none;
+}
+
+.nv-vgroup__from {
+  font-family: var(--nv-font-mono);
+  font-size: 0.82rem;
+  color: var(--nv-cyan);
+  white-space: nowrap;
+}
+
+.nv-vgroup__chev {
+  display: flex;
+  color: var(--nv-text-dim);
+  transition: transform 0.4s var(--nv-ease);
+}
+
+.nv-vgroup__chev svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.nv-vgroup.is-open .nv-vgroup__chev {
+  transform: rotate(180deg);
+}
+
 /* Info icon buttons + dropdown explanation card */
 .nv-info-btn {
   display: inline-flex;

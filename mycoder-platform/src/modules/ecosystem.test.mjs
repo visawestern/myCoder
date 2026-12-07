@@ -33,6 +33,13 @@ test('no free models remain in the catalog (id or name)', () => {
   }
 });
 
+test('no OpenCode Zen branding leaks into catalog/user-facing texts', () => {
+  for (const model of MODELS) {
+    assert.ok(!/opencode/i.test(model.desc), `${model.id} desc mentions OpenCode`);
+    assert.ok(!/opencode/i.test(model.name), `${model.id} name mentions OpenCode`);
+  }
+});
+
 test('catalog uses real Zen model ids, not fictional mycoder- ids', () => {
   for (const model of MODELS) {
     assert.ok(!model.id.startsWith('mycoder-'), `${model.id} is still fictional`);

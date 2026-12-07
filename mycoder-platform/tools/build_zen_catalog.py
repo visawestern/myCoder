@@ -261,9 +261,9 @@ def main():
 
         latency = {"flagship": "1.5 s", "specialist": "1.1 s", "balanced": "0.9 s", "fast": "0.4 s"}[tier]
         ctx_fmt = f"{context:,}" if context else "—"
-        desc = f"{name} via OpenCode Zen with {ctx_fmt} token context."
+        desc = f"{name} language model routed through the myCoder gateway."
         if is_embedding:
-            desc = f"{name} via OpenCode Zen for semantic search and retrieval."
+            desc = f"{name} for semantic search and retrieval."
 
         entries.append(
             {

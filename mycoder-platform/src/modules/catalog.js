@@ -179,6 +179,47 @@ function createInfoPop(modelsById) {
   return { toggle(btn) { openBtn === btn && !pop.hidden ? close() : open(btn); }, close };
 }
 
+export const FAMILY_LABELS = {
+  ANTHROPIC: 'Anthropic',
+  OPENAI: 'OpenAI',
+  GOOGLE: 'Google',
+  XAI: 'xAI',
+  MOONSHOT: 'Moonshot AI',
+  DEEPSEEK: 'DeepSeek',
+  ZHIPU: 'Z.ai',
+  QWEN: 'Qwen',
+  MINIMAX: 'MiniMax',
+  MISTRAL: 'Mistral AI',
+  META: 'Meta',
+  COHERE: 'Cohere',
+  VOYAGE: 'Voyage AI',
+  BAAI: 'BAAI',
+};
+
+/** Pure: group models by family, preserving first-appearance order. */
+export function groupModelsByFamily(models) {
+  const groups = [];
+  const byFamily = new Map();
+  for (const model of models) {
+    let group = byFamily.get(model.family);
+    if (!group) {
+      group = { family: model.family, items: [] };
+      byFamily.set(model.family, group);
+      groups.push(group);
+    }
+    group.items.push(model);
+  }
+  return groups;
+}
+
+function logoTileHtml(family) {
+  const logo = FAMILY_LOGO[family];
+  if (!logo) return '';
+  return logo.path
+    ? `<span class="nv-vitem__tile" style="background:${logo.bg}" aria-hidden="true"><svg viewBox="${logo.viewBox}" aria-hidden="true"><path d="${logo.path}"/></svg></span>`
+    : `<span class="nv-vitem__tile nv-vitem__tile--text" style="background:${logo.bg}" aria-hidden="true">${escapeHtml(logo.mark)}</span>`;
+}
+
 function renderModelItem(model, modelsById, infoPop) {
   const item = document.createElement('article');
   item.className = 'nv-vitem';
@@ -187,12 +228,7 @@ function renderModelItem(model, modelsById, infoPop) {
   item.dataset.modelId = model.id;
 
   const panelId = `nv-vpanel-${model.id.replace(/[^a-z0-9-]/gi, '')}`;
-  const logo = FAMILY_LOGO[model.family];
-  const tile = logo?.path
-    ? `<span class="nv-vitem__tile" style="background:${logo.bg}" aria-hidden="true"><svg viewBox="${logo.viewBox}" aria-hidden="true"><path d="${logo.path}"/></svg></span>`
-    : logo?.mark
-      ? `<span class="nv-vitem__tile nv-vitem__tile--text" style="background:${logo.bg}" aria-hidden="true">${escapeHtml(logo.mark)}</span>`
-      : '';
+  const tile = logoTileHtml(model.family);
 
   item.innerHTML = `
     <div class="nv-vitem__head" role="button" tabindex="0" aria-expanded="false" aria-controls="${panelId}">
@@ -321,10 +357,53 @@ export function initCatalog(models) {
 
   if (!catalog) return;
 
-  const items = models.map((model) => {
-    const item = renderModelItem(model, modelsById, infoPop);
-    catalog.appendChild(item);
-    return item;
+  /* Full list grouped by manufacturer; each group is a spoiler whose
+     header carries the family logo, name, model count, and from-price. */
+  const groups = groupModelsByFamily(models);
+  const openFamilies = new Set(groups[0] ? [groups[0].family] : []);
+  const groupRefs = [];
+  const items = [];
+
+  groups.forEach((group) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'nv-vgroup';
+    wrap.dataset.family = group.family;
+    const billable = group.items.filter((m) => m.outputRate > 0);
+    const minRate = Math.min(
+      ...(billable.length ? billable : group.items).map((m) => m.inputRate)
+    );
+    const isOpen = openFamilies.has(group.family);
+    wrap.classList.toggle('is-open', isOpen);
+    wrap.innerHTML = `
+      <button type="button" class="nv-vgroup__head" aria-expanded="${isOpen}">
+        ${logoTileHtml(group.family)}
+        <span class="nv-vgroup__title">${escapeHtml(FAMILY_LABELS[group.family] || group.family)}</span>
+        <span class="nv-vgroup__count">${group.items.length} model${group.items.length === 1 ? '' : 's'}</span>
+        <span class="nv-vgroup__append">
+          <span class="nv-vgroup__from">from $${minRate.toFixed(2)} / 1M</span>
+          <span class="nv-vgroup__chev">${CHEVRON_SVG}</span>
+        </span>
+      </button>
+      <div class="nv-vgroup__body" ${isOpen ? '' : 'hidden'}></div>
+    `;
+    const body = wrap.querySelector('.nv-vgroup__body');
+    const head = wrap.querySelector('.nv-vgroup__head');
+    const itemEls = group.items.map((model) => {
+      const el = renderModelItem(model, modelsById, infoPop);
+      body.appendChild(el);
+      items.push(el);
+      return el;
+    });
+    head.addEventListener('click', () => {
+      const open = body.hidden;
+      body.hidden = !open;
+      head.setAttribute('aria-expanded', String(open));
+      wrap.classList.toggle('is-open', open);
+      if (open) openFamilies.add(group.family);
+      else openFamilies.delete(group.family);
+    });
+    groupRefs.push({ wrap, body, head, family: group.family, itemEls });
+    catalog.appendChild(wrap);
   });
 
   /* ---- counts ---- */
@@ -352,6 +431,24 @@ export function initCatalog(models) {
       const match = key === 'all' || caps.includes(key);
       item.hidden = !match;
       if (match) visible += 1;
+    });
+
+    /* Groups with no matches disappear; a non-all filter expands the
+       groups that do match, "all" restores the manual open state. */
+    groupRefs.forEach((g) => {
+      const count = g.itemEls.filter((el) => !el.hidden).length;
+      g.wrap.hidden = count === 0;
+      if (key !== 'all') {
+        const open = count > 0;
+        g.body.hidden = !open;
+        g.head.setAttribute('aria-expanded', String(open));
+        g.wrap.classList.toggle('is-open', open);
+      } else {
+        const open = openFamilies.has(g.family);
+        g.body.hidden = !open;
+        g.head.setAttribute('aria-expanded', String(open));
+        g.wrap.classList.toggle('is-open', open);
+      }
     });
 
     if (shownEl) shownEl.textContent = String(visible);
