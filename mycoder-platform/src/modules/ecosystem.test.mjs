@@ -32,6 +32,27 @@ test('catalog uses real Zen model ids, not fictional mycoder- ids', () => {
   }
 });
 
+test('catalog is the full Zen chat list, not a dozen stand-ins', () => {
+  assert.ok(MODELS.length >= 40, `expected a full Zen catalog, got ${MODELS.length}`);
+});
+
+test('exactly six featured models headline the landing', () => {
+  const featured = MODELS.filter((m) => m.featured);
+  assert.equal(featured.length, 6);
+  const ids = new Set(MODELS.map((m) => m.id));
+  for (const id of [
+    'claude-opus-4-5',
+    'claude-sonnet-4-5',
+    'gpt-5.3-codex',
+    'gemini-3.5-flash',
+    'deepseek-v4-pro',
+    'kimi-k2.6',
+  ]) {
+    assert.ok(ids.has(id), `featured model ${id} missing from catalog`);
+    assert.ok(featured.some((m) => m.id === id), `${id} must be featured`);
+  }
+});
+
 test('every use card has a resolvable icon', () => {
   for (const card of USE_CASES) {
     assert.ok(ICONS[card.icon], `${card.title} -> missing icon ${card.icon}`);
