@@ -102,77 +102,354 @@ function panelAvailH(panel) {
   );
 }
 
-const MOVABLE_UNIT_TAGS = new Set(['ARTICLE', 'FORM', 'PRE', 'TABLE', 'UL', 'OL', 'DL']);
+/* ------------------------------------------------------------------ *
+ * Home panel redistribution.
+ *
+ * Tall landing panels are split WITHOUT touching natural sizes or
+ * fonts: whole logical blocks (provider tiles, plan cards, form
+ * fields, code blocks, list items) are packed into neighbouring
+ * panels. A block that alone exceeds the panel height is expanded
+ * into its children, and the wrapper chain (pane, form, column) is
+ * cloned around the moved children so styling/identity survive.
+ * Nothing is ever split inside a card, code block or table row.
+ *
+ * The split only exists on the home route: leaving for a tab page
+ * restores every moved node to its original parent (see
+ * restoreSplits), so tab pages always show the intact sections.
+ * ------------------------------------------------------------------ */
 
-/* Deepest last movable element inside a shell (never the chapter head).
-   Structural units (cards, forms, code blocks, lists) move whole; only
-   plain layout wrappers are descended into. */
-function findMovable(node, isShell) {
-  const kids = Array.from(node.children);
-  for (let i = kids.length - 1; i >= 0; i--) {
-    const k = kids[i];
-    if (k.getClientRects().length === 0) continue;
-    if (k.namespaceURI && k.namespaceURI.includes('svg')) continue;
-    if (isShell && i === 0 && k.classList.contains('nv-section-head')) continue;
-    const className = typeof k.className === 'string' ? k.className : '';
-    const classTokens = className.split(/\s+/).filter(Boolean);
-    /* Grid items (providers, plans, use-case cards) and code blocks are
-       indivisible units — never split their insides across panels. */
-    const parentIsGrid =
-      node.classList &&
-      ['nv-providers', 'nv-plans', 'nv-uses__grid'].some((c) => node.classList.contains(c));
-    if (parentIsGrid) return k;
-    const isUnit =
-      MOVABLE_UNIT_TAGS.has(k.tagName) ||
-      className.includes('__item') ||
-      classTokens.includes('nv-code') ||
-      classTokens.includes('nv-provider');
-    if (!isUnit) {
-      const deeper = findMovable(k, false);
-      if (deeper) return deeper;
+/** Pure: greedy whole-block packing for panel splitting. The first
+ * chunk may have a smaller budget (the chapter head shares it). */
+export function chunkBlockHeights(heights, firstBudget, budget) {
+  if (!heights.length) return [];
+  const chunks = [[]];
+  let used = 0;
+  let limit = firstBudget;
+  heights.forEach((h, i) => {
+    const last = chunks[chunks.length - 1];
+    if (used + h > limit && last.length) {
+      chunks.push([i]);
+      used = h;
+      limit = budget;
+      return;
     }
-    if (isShell && i === 0) continue;
-    if (kids.length > 1) return k;
+    if (!last.length && h > limit && limit < budget) {
+      chunks.push([i]);
+      used = h;
+      limit = budget;
+      return;
+    }
+    last.push(i);
+    used += h;
+  });
+  return chunks;
+}
+
+const SPLIT_UNITS = {
+  'nv-hero': '.nv-hero__meta, .nv-hero__title, .nv-lead, .nv-hero__actions, .nv-hero__rail',
+  'nv-models': '.nv-provider, .nv-models__preview-more',
+  'nv-gateway': '.nv-gateway__grid > div',
+  'nv-pricing': '.nv-plan, .nv-estimator, .nv-demo-note',
+  'nv-playground-section': '.nv-pg__pane',
+  'nv-uses': '.nv-use',
+  'nv-docs': '.nv-docs__grid > div',
+  'nv-faq-section': '.nv-faq__item',
+  'nv-access': '.nv-access__grid > div',
+};
+
+/* Blocks that must never be opened up, even when taller than a panel:
+   they move whole (or stay clipped) instead of fragmenting. */
+const NEVER_EXPAND =
+  '.nv-code, .nv-plan, .nv-provider, .nv-use, .nv-faq__item, .nv-order__summary, .nv-endpoints__row, pre, table';
+
+let splitActive = false;
+const splitRecords = [];
+
+/* Natural content height: flex-column items can be stretched taller
+   than their content by the layout, which would over-read here. */
+function splitNaturalH(el) {
+  if (!el || el.matches(NEVER_EXPAND)) return el ? el.offsetHeight : 0;
+  const cs = getComputedStyle(el);
+  const kids = Array.from(el.children).filter(splitVisible);
+  if (cs.display !== 'flex' || !cs.flexDirection.startsWith('column') || !kids.length) {
+    return el.offsetHeight;
   }
-  return null;
+  const gap = parseFloat(cs.rowGap) || 0;
+  const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+  return (
+    pad +
+    kids.reduce((a, k) => a + splitNaturalH(k), 0) +
+    gap * Math.max(0, kids.length - 1)
+  );
+}
+
+function splitVisible(el) {
+  return el.getClientRects().length > 0 && el.offsetHeight > 0;
+}
+
+/* Ancestor chain from the element's parent up to the shell's child. */
+function wrapperChain(el, shell) {
+  const chain = [];
+  let node = el.parentElement;
+  while (node && node !== shell) {
+    chain.push(node);
+    node = node.parentElement;
+  }
+  return chain;
+}
+
+/* Expand oversized blocks into their children (recursively, bounded),
+   recording the wrapper chain each surviving block needs. */
+function collectSplitItems(shell, selector, avail) {
+  const units = Array.from(shell.querySelectorAll(selector)).filter(splitVisible);
+  return expandSplitItems(
+    units.map((el) => ({ el, wrappers: wrapperChain(el, shell) })),
+    avail
+  );
+}
+
+function collectUnitItems(unit, shell, avail) {
+  return expandSplitItems([{ el: unit, wrappers: wrapperChain(unit, shell) }], avail);
+}
+
+function expandSplitItems(items, avail) {
+  for (let depth = 0; depth < 6; depth++) {
+    let expanded = false;
+    const next = [];
+    items.forEach((item) => {
+      const el = item.el;
+      if (
+        splitNaturalH(el) > avail &&
+        el.children.length > 0 &&
+        !el.matches(NEVER_EXPAND)
+      ) {
+        const kids = Array.from(el.children).filter(splitVisible);
+        if (kids.length) {
+          expanded = true;
+          kids.forEach((kid) =>
+            next.push({ el: kid, wrappers: [el, ...item.wrappers] })
+          );
+          return;
+        }
+      }
+      next.push(item);
+    });
+    items = next;
+    if (!expanded) break;
+  }
+  return items;
+}
+
+/* Group items that share a grid row (same wrapper, same top edge):
+   row-mates share one row height instead of stacking vertically. */
+function groupSplitRows(items) {
+  const rows = [];
+  items.forEach((item) => {
+    const parent = item.wrappers[0] || null;
+    const top = Math.round(item.el.getBoundingClientRect().top);
+    const last = rows[rows.length - 1];
+    if (last && last.parent === parent && Math.abs(last.top - top) <= 2) {
+      last.items.push(item);
+      last.height = Math.max(last.height, splitNaturalH(item.el));
+      return;
+    }
+    rows.push({ parent, top, items: [item], height: splitNaturalH(item.el) });
+  });
+  /* A row's effective height is its pitch to the next row in the same
+     wrapper (row height + gap), so packed rows sum to the grid height. */
+  rows.forEach((row, i) => {
+    const next = rows[i + 1];
+    if (next && next.parent === row.parent) {
+      row.height = Math.max(row.height, next.top - row.top);
+    }
+  });
+  return rows;
+}
+
+function makeClonePanel(panel, shell) {
+  const clone = panel.cloneNode(false);
+  clone.classList.add('nv-clone-panel');
+  clone.removeAttribute('id');
+  clone.dataset.pages = 'home';
+  const backdrop = panel.querySelector(':scope > .nv-backdrop');
+  if (backdrop) clone.appendChild(backdrop.cloneNode(true));
+  const cloneShell = shell.cloneNode(false);
+  clone.appendChild(cloneShell);
+  return { panel: clone, shell: cloneShell, items: [], wrapperMap: new Map() };
+}
+
+/* Place an item into a panel record, cloning its wrapper chain there
+   when needed. Items already in the original panel stay untouched. */
+function placeSplitItem(rec, item, recordMove, prepend = false) {
+  rec.items.push(item);
+  if (rec.wrapperMap === null) return; // original panel, chunk 0
+  let parent = rec.shell;
+  const chain = [...item.wrappers].reverse();
+  chain.forEach((wrap) => {
+    if (!rec.wrapperMap.has(wrap)) {
+      const wrapClone = wrap.cloneNode(false);
+      wrapClone.removeAttribute('id');
+      rec.wrapperMap.set(wrap, wrapClone);
+      parent.appendChild(wrapClone);
+    }
+    parent = rec.wrapperMap.get(wrap);
+  });
+  if (recordMove) {
+    splitRecords.push({
+      el: item.el,
+      parent: item.el.parentElement,
+      next: item.el.nextElementSibling,
+    });
+  }
+  if (prepend) parent.prepend(item.el);
+  else parent.appendChild(item.el);
+}
+
+/* Sections whose top-level units are side-by-side columns: each
+   column becomes its own sequence of panels instead of interleaving
+   blocks from both columns into one shared vertical flow. */
+const COLUMN_SECTIONS = new Set(['nv-gateway', 'nv-playground-section', 'nv-docs', 'nv-access']);
+
+function splitSection(panel) {
+  const shell = panel.querySelector(':scope > .nv-shell');
+  if (!shell) return;
+  const key = Object.keys(SPLIT_UNITS).find((c) => panel.classList.contains(c));
+  const selector = key && SPLIT_UNITS[key];
+  if (!selector) return;
+
+  const avail = panelAvailH(panel);
+  if (avail <= 0 || shell.scrollHeight <= avail + 4) return;
+
+  const topUnits = Array.from(shell.querySelectorAll(selector)).filter(splitVisible);
+  if (!topUnits.length) return;
+
+  /* Build the ordered list of chunks (each chunk = rows of items). */
+  const chunkList = [];
+  if (COLUMN_SECTIONS.has(key)) {
+    const headEl = shell.querySelector(':scope > .nv-section-head');
+    let headH = 0;
+    if (headEl) {
+      const cs = getComputedStyle(headEl);
+      headH = headEl.offsetHeight + (parseFloat(cs.marginBottom) || 0);
+    }
+    let first = true;
+    topUnits.forEach((unit) => {
+      const items = collectUnitItems(unit, shell, avail);
+      const rows = groupSplitRows(items);
+      const firstBudget = first ? Math.max(0, avail - headH) : avail;
+      chunkBlockHeights(
+        rows.map((r) => r.height),
+        firstBudget,
+        avail
+      ).forEach((chunk, ci) =>
+        chunkList.push({ rows: chunk.map((i) => rows[i]), first: first && ci === 0 })
+      );
+      first = false;
+    });
+  } else {
+    const items = collectSplitItems(shell, selector, avail);
+    if (items.length < 2) return;
+    const rows = groupSplitRows(items);
+    const totalEff = rows.reduce((a, r) => a + r.height, 0);
+    const nonUnitH = Math.max(0, shell.scrollHeight - totalEff);
+    chunkBlockHeights(
+      rows.map((r) => r.height),
+      Math.max(0, avail - nonUnitH),
+      avail
+    ).forEach((chunk, ci) =>
+      chunkList.push({ rows: chunk.map((i) => rows[i]), first: ci === 0 })
+    );
+  }
+  if (chunkList.length < 2) return;
+
+  panel.dataset.splitDone = '1';
+
+  const records = [{ panel, shell, items: [], wrapperMap: null }];
+  let anchor = panel;
+  chunkList.forEach(({ rows, first }) => {
+    if (!first) {
+      const rec = makeClonePanel(panel, shell);
+      anchor.after(rec.panel);
+      anchor = rec.panel;
+      records.push(rec);
+    }
+    const rec = records[records.length - 1];
+    rows.forEach((row) =>
+      row.items.forEach((item) => placeSplitItem(rec, item, !first))
+    );
+  });
+
+  /* Self-correct with real layout: a panel that still overflows hands
+     its last whole block to the front of the neighbouring panel. */
+  for (let r = 0; r < records.length; r++) {
+    const rec = records[r];
+    let guard = 0;
+    while (rec.shell.scrollHeight > panelAvailH(rec.panel) + 4 && rec.items.length > 1 && guard++ < 40) {
+      const item = rec.items.pop();
+      let nextRec = records[r + 1];
+      if (!nextRec) {
+        nextRec = makeClonePanel(panel, shell);
+        rec.panel.after(nextRec.panel);
+        records.splice(r + 1, 0, nextRec);
+      }
+      placeSplitItem(nextRec, item, true, true);
+    }
+  }
+
+  /* Drop clone panels that ended up empty, and hide wrappers that
+     lost every child to a neighbouring panel (originals only). */
+  records.forEach((rec) => {
+    if (rec.panel !== panel && rec.shell.children.length === 0) rec.panel.remove();
+  });
+  const seenWrappers = new Set();
+  chunkList.forEach(({ rows }) =>
+    rows.forEach((row) =>
+      row.items.forEach((item) =>
+        item.wrappers.forEach((wrap) => {
+          if (!seenWrappers.has(wrap)) {
+            seenWrappers.add(wrap);
+            if (
+              !Array.from(wrap.children).some((c) => c.getBoundingClientRect().height > 0)
+            ) {
+              wrap.classList.add('nv-split-emptied');
+            }
+          }
+        })
+      )
+    )
+  );
 }
 
 function splitTallPanels() {
-  if (document.body.dataset.route !== 'home') return;
-  const panels = Array.from(document.querySelectorAll('[data-pages]')).filter((s) =>
-    hasPage(s.dataset.pages, 'home')
-  );
-  panels.forEach((initialPanel) => {
-    /* Walk the chain: fill this panel until it fits, then continue
-       splitting the overflow panel the same way, onward. */
-    let panel = initialPanel;
-    let guard = 0;
-    while (panel && guard++ < 60) {
-      const shell = panel.querySelector(':scope > .nv-shell');
-      if (!shell) return;
-      while (shell.scrollHeight > panelAvailH(panel) + 4 && guard++ < 120) {
-        const movable = findMovable(shell, true);
-        if (!movable) break;
-        let next = panel.nextElementSibling;
-        if (!next || !next.classList.contains('nv-clone-panel')) {
-          next = panel.cloneNode(false);
-          next.classList.add('nv-clone-panel');
-          next.removeAttribute('id');
-          /* Clones are landing-only continuations; tab pages keep the
-             original unsplit sections. */
-          next.dataset.pages = 'home';
-          next.appendChild(shell.cloneNode(false));
-          panel.after(next);
-        }
-        const nextShell = next.querySelector(':scope > .nv-shell');
-        if (!nextShell) break;
-        nextShell.prepend(movable);
-      }
-      panel = panel.nextElementSibling?.classList.contains('nv-clone-panel')
-        ? panel.nextElementSibling
-        : null;
+  if (document.body.dataset.route !== 'home' || splitActive) return;
+  splitActive = true;
+  Array.from(document.querySelectorAll('[data-pages]'))
+    .filter((s) => hasPage(s.dataset.pages, 'home') && !s.classList.contains('nv-clone-panel'))
+    .forEach(splitSection);
+}
+
+/* Undo the home split: every moved block returns to its original
+   parent and position, clone panels disappear. */
+function restoreSplits() {
+  if (!splitActive) return;
+  splitActive = false;
+  for (let i = splitRecords.length - 1; i >= 0; i--) {
+    const rec = splitRecords[i];
+    if (!rec.parent || rec.el.parentElement === rec.parent) continue;
+    if (rec.next && rec.next.parentElement === rec.parent) {
+      rec.parent.insertBefore(rec.el, rec.next);
+    } else {
+      rec.parent.appendChild(rec.el);
     }
-  });
+  }
+  splitRecords.length = 0;
+  document.querySelectorAll('.nv-clone-panel').forEach((clone) => clone.remove());
+  document
+    .querySelectorAll('.nv-split-emptied')
+    .forEach((el) => el.classList.remove('nv-split-emptied'));
+  document
+    .querySelectorAll('[data-split-done]')
+    .forEach((el) => el.removeAttribute('data-split-done'));
 }
 
 function resetCarousel() {
@@ -250,10 +527,13 @@ export function initCarousel() {
   window.addEventListener('resize', () => {
     carouselTargetX = clampCarouselX(carouselTargetX, maxX());
     carouselCurrentX = clampCarouselX(carouselCurrentX, maxX());
-    splitTallPanels();
   });
-  document.fonts?.ready.then(() => splitTallPanels());
-  window.addEventListener('load', () => splitTallPanels());
+  const fontsReady = document.fonts?.ready || Promise.resolve();
+  const pageLoaded =
+    document.readyState === 'complete'
+      ? Promise.resolve()
+      : new Promise((resolve) => window.addEventListener('load', resolve, { once: true }));
+  Promise.all([fontsReady, pageLoaded]).then(() => splitTallPanels());
 
   /* The wheel drags the track proportionally, line for line. Past the
      halfway point the next panel is pulled in fully; short of it the
@@ -349,7 +629,12 @@ export function initRouter() {
 
     const swap = () => {
       document.body.dataset.route = page;
-      if (page === 'home') resetCarousel();
+      if (page === 'home') {
+        resetCarousel();
+        requestAnimationFrame(() => splitTallPanels());
+      } else {
+        restoreSplits();
+      }
       document
         .querySelectorAll('[data-pages]')
         .forEach((section) =>
