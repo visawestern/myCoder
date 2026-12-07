@@ -776,10 +776,6 @@
   .nv-endpoints__desc {
     font-size: 0.8rem;
   }
-
-  .nv-pg__row {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* Tab pages — only the active page is shown (router toggles the class).

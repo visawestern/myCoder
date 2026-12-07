@@ -1419,12 +1419,6 @@ body.nv-menu-open .nv-drawer {
   flex: 1;
 }
 
-.nv-pg__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 1rem;
-}
-
 /* Stream output */
 .nv-pg__stream {
   flex: 1;

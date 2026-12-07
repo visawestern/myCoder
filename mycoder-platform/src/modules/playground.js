@@ -167,8 +167,6 @@ export function initPlayground(models) {
   const promptEl = document.getElementById('nvPgPrompt');
   const tempEl = document.getElementById('nvPgTemp');
   const tempVal = document.getElementById('nvPgTempVal');
-  const tokensEl = document.getElementById('nvPgTokens');
-  const tokensVal = document.getElementById('nvPgTokensVal');
   const runBtn = document.getElementById('nvPgRun');
   const resetBtn = document.getElementById('nvPgReset');
   const streamEl = document.getElementById('nvPgStream');
@@ -196,7 +194,6 @@ export function initPlayground(models) {
 
   const syncLabels = () => {
     if (tempEl && tempVal) tempVal.textContent = Number(tempEl.value).toFixed(2);
-    if (tokensEl && tokensVal) tokensVal.textContent = tokensEl.value;
     if (promptEl && hintEl) {
       const len = promptEl.value.length;
       hintEl.textContent = `${len} character${len === 1 ? '' : 's'} · minimum 8`;
@@ -204,7 +201,6 @@ export function initPlayground(models) {
   };
 
   tempEl?.addEventListener('input', syncLabels);
-  tokensEl?.addEventListener('input', syncLabels);
   promptEl?.addEventListener('input', syncLabels);
   syncLabels();
 
@@ -239,7 +235,6 @@ export function initPlayground(models) {
     const model = models.find((m) => m.id === modelSelect.value) || models[0];
     const body = RESPONSES[model.id] || FALLBACK;
     const temperature = Number(tempEl?.value ?? 0.7);
-    const maxTokens = Number(tokensEl?.value ?? 512);
 
     running = true;
     runBtn?.classList.add('is-loading');
@@ -258,12 +253,7 @@ export function initPlayground(models) {
     const baseLatency = parseFloat(model.latency) || 0.8;
     const latencyMs = Math.round(baseLatency * 1000 * (0.85 + temperature * 0.3));
 
-    /* Trim the canned body to the requested token budget. */
-    const maxChars = Math.max(120, Math.round(maxTokens * 2.6));
-    let text = body.join('\n');
-    if (text.length > maxChars) {
-      text = `${text.slice(0, maxChars).trimEnd()}\n…`;
-    }
+    const text = body.join('\n');
 
     const chunks = text.match(/[\s\S]{1,7}/g) || [];
 
@@ -315,7 +305,6 @@ export function initPlayground(models) {
     stop();
     if (promptEl) promptEl.value = '';
     if (tempEl) tempEl.value = '0.7';
-    if (tokensEl) tokensEl.value = '512';
     if (streamEl) streamEl.textContent = '';
     if (stateEl) stateEl.textContent = 'IDLE';
     if (latencyEl) latencyEl.textContent = '—';

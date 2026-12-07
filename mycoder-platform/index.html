@@ -611,35 +611,19 @@ resp = client.chat.completions.create(
                   <select class="nv-select" id="nvPgModel"></select>
                 </div>
 
-                <div class="nv-pg__row">
-                  <div class="nv-field">
-                    <label class="nv-field__label" for="nvPgTemp">
-                      Temperature <span class="nv-field__value" id="nvPgTempVal">0.70</span>
-                    </label>
-                    <input
-                      class="nv-range"
-                      id="nvPgTemp"
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value="0.7"
-                    />
-                  </div>
-                  <div class="nv-field">
-                    <label class="nv-field__label" for="nvPgTokens">
-                      Max tokens <span class="nv-field__value" id="nvPgTokensVal">512</span>
-                    </label>
-                    <input
-                      class="nv-range"
-                      id="nvPgTokens"
-                      type="range"
-                      min="64"
-                      max="2048"
-                      step="64"
-                      value="512"
-                    />
-                  </div>
+                <div class="nv-field">
+                  <label class="nv-field__label" for="nvPgTemp">
+                    Temperature <span class="nv-field__value" id="nvPgTempVal">0.70</span>
+                  </label>
+                  <input
+                    class="nv-range"
+                    id="nvPgTemp"
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value="0.7"
+                  />
                 </div>
 
                 <div class="nv-field" style="flex: 1">
@@ -828,7 +812,6 @@ resp = client.chat.completions.create(
     { <span class="tok-key">"role"</span>: <span class="tok-prompt">"user"</span>, <span class="tok-key">"content"</span>: <span class="tok-prompt">"string"</span> }
   ],
   <span class="tok-key">"temperature"</span>: <span class="tok-num">0.0</span>,                    <span class="tok-com">// 0.0 – 1.0</span>
-  <span class="tok-key">"max_tokens"</span>: <span class="tok-num">1024</span>,
   <span class="tok-key">"stream"</span>: <span class="tok-num">false</span>,
   <span class="tok-key">"modalities"</span>: [<span class="tok-prompt">"text"</span>],              <span class="tok-com">// "image" for vision</span>
   <span class="tok-key">"metadata"</span>: { <span class="tok-key">"trace"</span>: <span class="tok-prompt">"optional-id"</span> }
