@@ -49,6 +49,13 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
         )
     }
 
+    /// Создаёт текстовую поверхность из пула готовых view.
+    ///
+    /// - Input: SwiftUI-контекст координатора меню.
+    /// - Output: настроенный read-only `PathClickTextView`.
+    /// - What: достаёт view из `RenderedTextViewPool` по ключу рендера или
+    ///   создаёт новый; вешает координатор меню путей.
+    /// - Dependencies: `RenderedTextViewPool`, `FileOpenMenuCoordinator`.
     func makeNSView(context: Context) -> NSTextView {
         // Переиспользуем готовый view с сохранённой TextKit-раскладкой
         // (пул). Если свободного нет — создаём новый.
@@ -73,6 +80,13 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
         return textView
     }
 
+    /// Обновляет содержимое текстовой поверхности при смене текста/профиля.
+    ///
+    /// - Input: существующий view и контекст.
+    /// - Output: none; при неизменной строке — ранний выход.
+    /// - What: строит attributed из кэша, сохраняет выделение, инвалидирует
+    ///   cursor rect'ы ссылок.
+    /// - Dependencies: `MarkdownAttributedStringBuilder`, `FileOpenMenuCoordinator`.
     func updateNSView(_ textView: NSTextView, context: Context) {
         guard let pathView = textView as? PathClickTextView else { return }
         pathView.menuCoordinator = context.coordinator
@@ -146,21 +160,32 @@ final class PathClickTextView: NSTextView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        super.mouseUp(with: event)
-        guard event.clickCount == 1 else { return }
+        guard event.clickCount == 1 else {
+            super.mouseUp(with: event)
+            return
+        }
         let upLocation = convert(event.locationInWindow, from: nil)
-        guard abs(upLocation.x - mouseDownLocation.x) < 4, abs(upLocation.y - mouseDownLocation.y) < 4 else { return }
-        guard selectedRange().length == 0 else { return }
-        guard let path = filePath(at: upLocation) else { return }
-        presentOpenWithMenu(for: path, at: event)
+        let isClickNoDrag = abs(upLocation.x - mouseDownLocation.x) < 4
+            && abs(upLocation.y - mouseDownLocation.y) < 4
+        // По пути меню заменяет активацию ссылки: super.mouseUp открывал бы
+        // файл стандартным путём AppKit, и окно файла гасило меню сразу
+        // после показа (owner report 2026-12-07).
+        if isClickNoDrag, selectedRange().length == 0,
+           let path = filePath(at: upLocation) {
+            presentOpenWithMenu(for: path, at: event)
+            return
+        }
+        super.mouseUp(with: event)
     }
 
     /// Правый клик по пути показывает то же меню «Открыть с помощью / Finder».
     override func rightMouseUp(with event: NSEvent) {
-        super.rightMouseUp(with: event)
         let point = convert(event.locationInWindow, from: nil)
-        guard let path = filePath(at: point) else { return }
-        presentOpenWithMenu(for: path, at: event)
+        if let path = filePath(at: point) {
+            presentOpenWithMenu(for: path, at: event)
+            return
+        }
+        super.rightMouseUp(with: event)
     }
 
     /// Показать меню пути в экранных координатах: `NSMenu.popUp` при
@@ -258,148 +283,6 @@ final class PathClickTextView: NSTextView {
             )
         }
     }
-}
-
-final class FileOpenMenuCoordinator: NSObject {
-    /// DI-шов для тестов: перехватывает меню вместо `NSMenu.popUp`.
-    /// Дефолт nil сохраняет прод-поведение (меню открывается в точке экрана).
-    var menuPresenter: ((NSMenu, NSPoint) -> Void)?
-    /// DI-шов для тестов: заменяет системный опрос приложений (LaunchServices),
-    /// который в headless-контексте блокирует главный поток. Дефолт nil —
-    /// реальные `ChatFileOpenLogic.defaultApplication/applicationsThatCanOpen`.
-    var applicationCandidates: ((URL) -> (default: URL?, others: [URL]))?
-    /// Per-instance localization keeps menu construction independent of the
-    /// process-wide language while preserving the production default.
-    var localize: (String) -> String = { L.t($0) }
-
-    /// Builds and shows the "Open with / Reveal in Finder" menu for a path.
-    ///
-    /// - Input: absolute path and the already converted screen point.
-    /// - Output: none; the menu is delivered through `menuPresenter` or `popUp`.
-    /// - What: for directories offers Finder + Reveal, for files the default
-    ///   app, up to eight alternatives and Reveal, all targeting this coordinator.
-    /// - Dependencies: `ChatFileOpenLogic`, `L`, `FileManager`, `NSMenu`.
-    func presentOpenWithMenu(for absolutePath: String, at screenPoint: NSPoint) {
-        let fileURL = URL(fileURLWithPath: absolutePath)
-        var isDirectory: ObjCBool = false
-        let exists = FileManager.default.fileExists(atPath: absolutePath, isDirectory: &isDirectory)
-
-        if exists, isDirectory.boolValue {
-            // Папка: открыть её в Finder (или в приложении по умолчанию).
-            let menu = NSMenu()
-            let openInFinder = NSMenuItem(
-                title: localize("Open in Finder"),
-                action: #selector(openInFinder(_:)),
-                keyEquivalent: ""
-            )
-            openInFinder.target = self
-            openInFinder.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
-            menu.addItem(openInFinder)
-            let reveal = NSMenuItem(
-                title: localize("Reveal in Finder"),
-                action: #selector(revealInFinder(_:)),
-                keyEquivalent: ""
-            )
-            reveal.target = self
-            reveal.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
-            menu.addItem(reveal)
-            present(menu, at: screenPoint)
-            return
-        }
-
-        let defaultApp: URL?
-        let others: [URL]
-        if let applicationCandidates {
-            (defaultApp, others) = applicationCandidates(fileURL)
-        } else {
-            defaultApp = ChatFileOpenLogic.defaultApplication(fileURL: fileURL)
-            others = ChatFileOpenLogic.applicationsThatCanOpen(fileURL: fileURL)
-        }
-        let ordered = ChatFileOpenLogic.orderedApplications(default: defaultApp, candidates: others)
-
-        let menu = NSMenu()
-        let defaultItem = NSMenuItem(
-            title: localize("Open with") + " — " + (defaultApp.map { ChatFileOpenLogic.applicationName(at: $0) } ?? localize("Default application")),
-            action: #selector(openWithDefault(_:)),
-            keyEquivalent: ""
-        )
-        defaultItem.target = self
-        defaultItem.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: defaultApp)
-        menu.addItem(defaultItem)
-
-        for appURL in ordered.dropFirst().prefix(8) {
-            let item = NSMenuItem(
-                title: ChatFileOpenLogic.applicationName(at: appURL),
-                action: #selector(openWithApp(_:)),
-                keyEquivalent: ""
-            )
-            item.target = self
-            item.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: appURL)
-            menu.addItem(item)
-        }
-
-        if !ordered.dropFirst().isEmpty {
-            menu.addItem(.separator())
-        }
-        let finderItem = NSMenuItem(
-            title: localize("Reveal in Finder"),
-            action: #selector(revealInFinder(_:)),
-            keyEquivalent: ""
-        )
-        finderItem.target = self
-        finderItem.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
-        menu.addItem(finderItem)
-
-        present(menu, at: screenPoint)
-    }
-
-    /// Delivers a built menu at the requested screen point.
-    ///
-    /// - Input: menu and screen point.
-    /// - Output: none.
-    /// - What: calls the injected presenter in tests, otherwise pops the menu up.
-    /// - Dependencies: `NSMenu.popUp` (production default only).
-    private func present(_ menu: NSMenu, at screenPoint: NSPoint) {
-        if let menuPresenter {
-            menuPresenter(menu, screenPoint)
-        } else {
-            menu.popUp(positioning: nil, at: screenPoint, in: nil)
-        }
-    }
-
-    @objc private func openInFinder(_ sender: NSMenuItem) {
-        guard let target = sender.representedObject as? FileOpenTarget else { return }
-        ChatFileOpenLogic.open(fileURL: target.fileURL, applicationURL: nil)
-    }
-
-    @objc private func openWithDefault(_ sender: NSMenuItem) {
-        guard let target = sender.representedObject as? FileOpenTarget else { return }
-        ChatFileOpenLogic.open(fileURL: target.fileURL, applicationURL: target.applicationURL)
-    }
-
-    @objc private func openWithApp(_ sender: NSMenuItem) {
-        guard let target = sender.representedObject as? FileOpenTarget else { return }
-        ChatFileOpenLogic.open(fileURL: target.fileURL, applicationURL: target.applicationURL)
-    }
-
-    @objc private func revealInFinder(_ sender: NSMenuItem) {
-        guard let target = sender.representedObject as? FileOpenTarget else { return }
-        ChatFileOpenLogic.revealInFinder(fileURL: target.fileURL)
-    }
-}
-
-final class FileOpenTarget: NSObject {
-    let fileURL: URL
-    let applicationURL: URL?
-
-    init(fileURL: URL, applicationURL: URL?) {
-        self.fileURL = fileURL
-        self.applicationURL = applicationURL
-    }
-}
-
-extension NSAttributedString.Key {
-    static let chatFilePath = NSAttributedString.Key("com.mycoder.chatFilePath")
 }
 
 /// Builds the attributed string of a markdown message and measures its height.

@@ -32,7 +32,8 @@ struct GoalStatusPanel: View {
                         actions(for: goal)
                         Divider()
                         GoalPromptView(text: GoalPromptBuilder.fullPrompt(goal: goal, lastAssistantText: lastAssistantText, language: language),
-                                       language: language)
+                                       language: language,
+                                       projectRoot: goal.projectPath ?? context.projectPath)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
                     }

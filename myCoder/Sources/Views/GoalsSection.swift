@@ -53,6 +53,13 @@ struct GoalsSection: View {
                             GoalRow(
                                 goal: goal,
                                 language: language,
+                                // Относительные пути резолвятся от корня проекта,
+                                // а для чат-целей без projectPath — от рабочей
+                                // папки её чата или выбранного проекта.
+                                projectRoot: goal.projectPath
+                                    ?? goalContext.projectPath
+                                    ?? appState.sessions.first(where: { $0.id == goal.chatID })?.directory
+                                    ?? appState.selectedWorkspace?.path,
                                 onAction: { action in apply(action, to: goal) },
                                 onEdit: { newTitle in applyEdit(newTitle, to: goal) }
                             )

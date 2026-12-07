@@ -488,7 +488,17 @@ extension MarkdownAttributedStringBuilder {
             }
             let token = ns.substring(with: match.range)
             var attributes = baseAttributes
-            if let resolved = ChatFileOpenLogic.resolveFilePath(token, projectRoot: projectRoot) {
+            // Обёртки токена («(path)», «"path",») — не часть пути: ядро
+            // токена резолвится в файл, обёртки остаются обычным текстом,
+            // иначе путь в скобках не становился кликабельным.
+            let leadingWrappers: Set<Character> = ["(", "[", "{", "\"", "'", "«", "‘", "“"]
+            let trailingPunct: Set<Character> = [".", ",", ";", ":", "!", "?", ")", "]", "}", ">", "»", "\"", "'"]
+            var coreStart = token.startIndex
+            while coreStart < token.endIndex, leadingWrappers.contains(token[coreStart]) { coreStart = token.index(after: coreStart) }
+            var coreEnd = token.endIndex
+            while coreEnd > coreStart, trailingPunct.contains(token[token.index(before: coreEnd)]) { coreEnd = token.index(before: coreEnd) }
+            let coreToken = String(token[coreStart..<coreEnd])
+            if let resolved = ChatFileOpenLogic.resolveFilePath(coreToken, projectRoot: projectRoot) {
                 attributes[.chatFilePath] = resolved
                 attributes[.foregroundColor] = brand
                 attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
@@ -497,7 +507,13 @@ extension MarkdownAttributedStringBuilder {
                 if let link = ChatFileLinkLogic.url(forPath: resolved) {
                     attributes[.link] = link
                 }
-                result.append(NSAttributedString(string: token, attributes: attributes))
+                if coreStart > token.startIndex {
+                    result.append(NSAttributedString(string: String(token[..<coreStart]), attributes: baseAttributes))
+                }
+                result.append(NSAttributedString(string: coreToken, attributes: attributes))
+                if coreEnd < token.endIndex {
+                    result.append(NSAttributedString(string: String(token[coreEnd...]), attributes: baseAttributes))
+                }
             } else if let schemePath = ChatFileLinkLogic.path(fromSchemePrefixedToken: token),
                       let partition = ChatFileLinkLogic.schemeTokenPartition(token, path: schemePath) {
                 // Модель вернула ссылку своей схемы (`mycoder-file:/путь`):

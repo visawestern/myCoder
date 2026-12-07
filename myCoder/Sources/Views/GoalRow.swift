@@ -15,6 +15,10 @@ struct GoalRow: View {
 
     let goal: UserGoal
     let language: AppLanguage
+    /// Корень для разрешения относительных путей в полном промпте, когда у
+    /// самой цели `projectPath` пуст (чат-цели): рабочая папка чата или
+    /// выбранного проекта от вызывающего.
+    var projectRoot: String? = nil
     let onAction: (Action) -> Void
     let onEdit: (String) -> Void
 
@@ -42,7 +46,8 @@ struct GoalRow: View {
                 fullPromptDisclosure
                 if showsFullPrompt {
                     GoalPromptView(text: GoalPromptBuilder.fullPrompt(goal: goal, language: language),
-                                   language: language)
+                                   language: language,
+                                   projectRoot: goal.projectPath ?? projectRoot)
                         .padding(.top, 2)
                 }
             }

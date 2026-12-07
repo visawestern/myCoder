@@ -44,6 +44,30 @@ struct ChatFileClickablePathsTests {
         #expect(FileManager.default.fileExists(atPath: found ?? ""))
     }
 
+    @Test("Путь в скобках кликабелен, скобки остаются обычным текстом")
+    func parenthesizedPathGetsAttributeOnCoreOnly() throws {
+        let (root, projectRoot) = try makeProject()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // Реальный случай из плана цели: (docs/EXPLOITS_BOOK_RU.html, ...)
+        let text = "Смотри (Sources/App.swift), потом скажи."
+        let attributed = MarkdownAttributedStringBuilder.build(
+            text: text,
+            fontSize: 14,
+            textColor: .primary,
+            projectRoot: projectRoot
+        )
+        var foundRange: NSRange?
+        attributed.enumerateAttribute(.chatFilePath, in: NSRange(location: 0, length: attributed.length)) { value, range, _ in
+            if value as? String != nil { foundRange = range }
+        }
+        #expect(foundRange != nil, "путь в скобках должен быть кликабельным")
+        if let foundRange {
+            let core = attributed.attributedSubstring(from: foundRange).string
+            #expect(core == "Sources/App.swift", "ссылка ровно на ядро без скобок, получено: \(core)")
+        }
+    }
+
     @Test("Имя файла с расширением из той же папки помечается")
     func relativeFilenameFromProjectRootGetsAttribute() throws {
         let (root, projectRoot) = try makeProject()
@@ -150,11 +174,11 @@ struct ChatFileClickablePathsTests {
 
         #expect(capturedPoint == point)
         let titles = capturedMenu?.items.map(\.title) ?? []
-        #expect(titles == ["Open with — Default application", "Reveal in Finder"])
+        #expect(titles == ["Open with — Default application", "Reveal in Finder", "", "Copy Path", "Copy Name"])
 
         coordinator.presentOpenWithMenu(for: root.path, at: point)
         let dirTitles = capturedMenu?.items.map(\.title) ?? []
-        #expect(dirTitles == ["Open in Finder", "Reveal in Finder"])
+        #expect(dirTitles == ["Open in Finder", "Reveal in Finder", "", "Copy Path", "Copy Name"])
     }
 
     @Test("меню файла использует переданную русскую локализацию без глобального языка")
@@ -174,11 +198,11 @@ struct ChatFileClickablePathsTests {
 
         coordinator.presentOpenWithMenu(for: file.path, at: .zero)
         #expect(capturedMenu?.items.map(\.title) == [
-            "Открыть в — Приложение по умолчанию", "Показать в Finder"
+            "Открыть в — Приложение по умолчанию", "Показать в Finder", "", "Копировать путь", "Копировать имя"
         ])
 
         coordinator.presentOpenWithMenu(for: root.path, at: .zero)
-        #expect(capturedMenu?.items.map(\.title) == ["Открыть в Finder", "Показать в Finder"])
+        #expect(capturedMenu?.items.map(\.title) == ["Открыть в Finder", "Показать в Finder", "", "Копировать путь", "Копировать имя"])
     }
 
     @Test("Разрешённый путь визуально подчёркнут (ссылка видна)")

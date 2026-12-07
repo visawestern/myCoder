@@ -32,6 +32,31 @@ struct MarkdownInlineItalicTests {
         #expect(it == "word")
     }
 
+    @Test("Intraword underscores in paths and identifiers are preserved")
+    func intrawordUnderscoresPreserved() {
+        // Owner report 2026-12-07: docs/EXPLOITS_BOOK_RU.html rendered as
+        // EXPLOITSBOOKRU — the _BOOK_ pair was eaten as italic markers.
+        for sample in [
+            "docs/EXPLOITS_BOOK_RU.html",
+            "pocs_page/pocs_set_all/pocs_toggle",
+            "poc_offcanvas и severity_badge",
+            "web.rs pocs_page, web_pages.rs poc_offcanvas",
+        ] {
+            let parts = parse(sample)
+            let joined = parts.map { part -> String in
+                switch part {
+                case .text(let t): return t
+                case .italic(let t): return "_\(t)_"
+                case .bold(let t): return "**\(t)**"
+                case .code(let t): return "`\(t)`"
+                case .link(let t, let u): return "[\(t)](\(u))"
+                case .mathInline(let t): return t
+                }
+            }.joined()
+            #expect(joined == sample, "образец искажён: \(sample) → \(joined) (\(parts))")
+        }
+    }
+
     @Test("Bold is not consumed by italic")
     func boldStillBold() {
         let parts = parse("**strong** and *soft*")

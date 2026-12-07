@@ -11,9 +11,21 @@ import Foundation
 struct GoalPromptView: View {
     let text: String
     let language: AppLanguage
+    /// Корень проекта для разрешения путей в тексте: совпавшие с диском
+    /// пути рендерятся ссылками и открывают меню действий (owner report
+    /// 2026-12-07), а не голым текстом.
+    var projectRoot: String? = nil
 
     private var presentation: GoalPromptPresentation {
         GoalPromptPresentation(text: text)
+    }
+
+    /// Тот же selectable-рендер, что у чата: пути кликабельны с меню,
+    /// подчёркивания в путях не съедаются курсивом.
+    private var promptText: some View {
+        SelectableMarkdownTextView(
+            text: text, fontSize: 10,
+            textColor: Color.mimo.textSecondary, projectRoot: projectRoot)
     }
 
     var body: some View {
@@ -28,21 +40,13 @@ struct GoalPromptView: View {
             }
             if presentation.exceedsVisibleLines {
                 ScrollView {
-                    Text(text)
-                        .interfaceFont(size: 10)
-                        .foregroundColor(Color.mimo.textSecondary)
+                    promptText
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(height: scrollHeight)
             } else {
-                Text(text)
-                    .interfaceFont(size: 10)
-                    .foregroundColor(Color.mimo.textSecondary)
+                promptText
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
