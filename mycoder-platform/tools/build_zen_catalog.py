@@ -175,7 +175,11 @@ def main():
         if model_id in IMAGE_MODELS or model_id.endswith("-decision") or model_id.startswith("jev-"):
             skipped.append((model_id, "not-chat"))
             continue
-        if model_id.endswith("-free") or model_id in FREE_STEALTH:
+        if (
+            re.search(r"free", model_id, re.I)
+            or re.search(r"free", name, re.I)
+            or model_id in FREE_STEALTH
+        ):
             skipped.append((model_id, "free"))
             continue
         if base_name(name) in deprecated_names:

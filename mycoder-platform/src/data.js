@@ -1215,7 +1215,7 @@ export const PLANS = [
       'No SLA — best effort routing',
       'Non-production endpoint only',
     ],
-    cta: 'Start free',
+    cta: 'Start with Sandbox',
     featured: false,
   },
   {

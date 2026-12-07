@@ -74,9 +74,9 @@ test('hasPage checks multi-page membership (landing + own tab)', () => {
 });
 
 test('driftForProgress shifts right as the section traverses the viewport', () => {
-  assert.equal(driftForProgress(0), -44);
+  assert.equal(driftForProgress(0), -110);
   assert.equal(driftForProgress(0.5), 0);
-  assert.equal(driftForProgress(1), 44);
-  assert.equal(driftForProgress(-1), -44);
-  assert.equal(driftForProgress(2), 44);
+  assert.equal(driftForProgress(1), 110);
+  assert.equal(driftForProgress(-1), -110);
+  assert.equal(driftForProgress(2), 110);
 });

@@ -26,6 +26,13 @@ test('every use card references an existing catalog model', () => {
   }
 });
 
+test('no free models remain in the catalog (id or name)', () => {
+  for (const model of MODELS) {
+    assert.ok(!/free/i.test(model.id), `${model.id} must be removed`);
+    assert.ok(!/free/i.test(model.name), `${model.name} must be removed`);
+  }
+});
+
 test('catalog uses real Zen model ids, not fictional mycoder- ids', () => {
   for (const model of MODELS) {
     assert.ok(!model.id.startsWith('mycoder-'), `${model.id} is still fictional`);

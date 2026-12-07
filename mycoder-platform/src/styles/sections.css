@@ -317,7 +317,7 @@
  * Chapter content slides in from the right (not from below).
  */
 .nv-section .nv-reveal {
-  transform: translateX(6rem);
+  transform: translateX(10rem);
 }
 
 .nv-section .nv-reveal.is-in {
