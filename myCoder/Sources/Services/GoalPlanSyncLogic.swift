@@ -17,9 +17,10 @@ enum GoalPlanSyncLogic {
 
     /// План из сырых todo-элементов.
     ///
-    /// Вход: `items` — словари с `content` и необязательным `status`.
-    /// Выход: шаги плана; элемент без непустого `content` пропускается.
-    /// Зависимости: нет (чистая функция).
+    /// - Input: `items` — словари с `content` и необязательным `status`.
+    /// - Output: шаги плана; элемент без непустого `content` пропускается.
+    /// - What: сохраняет исходный порядок, пустые заголовки отбрасываются.
+    /// - Dependencies: none (pure function).
     static func planItems(fromTodoItems items: [[String: Any]]) -> [UserGoal.PlanItem] {
         items.compactMap { item in
             guard let raw = item["content"] as? String else { return nil }
@@ -31,6 +32,47 @@ enum GoalPlanSyncLogic {
                 note: nil
             )
         }
+    }
+
+    /// Слияние синхронизированного плоского плана с существующим вложенным.
+    ///
+    /// Вход: `existing` — текущий план цели (может нести подшаги);
+    /// `synced` — плоский план из todo модели.
+    /// Выход: если подшагов нигде нет — `synced` как есть (прежняя замена);
+    /// иначе иерархия существующего плана со статусами из `synced` по
+    /// совпадению названия (пункты и подшаги), а новые названия модели
+    /// дописываются пунктами в конец. Подшаги синхронизацией не теряются
+    /// (owner directive 2026-12-07).
+    /// Зависимости: нет (чистая функция).
+    static func merged(existing: [UserGoal.PlanItem],
+                       synced: [UserGoal.PlanItem]) -> [UserGoal.PlanItem] {
+        guard existing.contains(where: { !$0.subtasks.isEmpty }) else { return synced }
+        var syncedByTitle: [String: UserGoal.PlanItem] = [:]
+        for item in synced where syncedByTitle[item.title] == nil {
+            syncedByTitle[item.title] = item
+        }
+        var knownTitles = Set<String>()
+        var result = existing.map { item -> UserGoal.PlanItem in
+            knownTitles.insert(item.title)
+            var copy = item
+            if let match = syncedByTitle[item.title] {
+                copy.status = match.status
+            }
+            copy.subtasks = item.subtasks.map { sub -> UserGoal.PlanItem in
+                knownTitles.insert(sub.title)
+                var subCopy = sub
+                if let match = syncedByTitle[sub.title] {
+                    subCopy.status = match.status
+                }
+                return subCopy
+            }
+            return copy
+        }
+        for item in synced where !knownTitles.contains(item.title) {
+            result.append(UserGoal.PlanItem(title: item.title, status: item.status, note: item.note))
+            knownTitles.insert(item.title)
+        }
+        return result
     }
 
     /// План из уже собранных шагов панели (SSE-путь `todowrite`).

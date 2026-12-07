@@ -51,8 +51,12 @@ enum GoalVerificationPromptBuilder {
     /// User content for the verification call: the goal, the plan, and the
     /// model's last answer to check.
     static func verificationUser(goal: UserGoal, lastAssistantText: String, language: AppLanguage) -> String {
-        let planLines = goal.plan.enumerated().map { i, item in
-            "- [\(item.status.rawValue)] \(item.title)\(item.note.map { " — \($0)" } ?? "")"
+        let planLines = goal.plan.flatMap { item -> [String] in
+            var lines = ["- [\(item.status.rawValue)] \(item.title)\(item.note.map { " — \($0)" } ?? "")"]
+            lines += item.subtasks.map {
+                "  - [\($0.status.rawValue)] \($0.title)\($0.note.map { " — \($0)" } ?? "")"
+            }
+            return lines
         }.joined(separator: "\n")
         switch lang(language) {
         case .russian:

@@ -14,7 +14,7 @@ struct GoalPromptTests {
         UserGoal(title: "Переработать отчёт по продажам", plan: plan, state: .active)
     }
 
-    @Test("Промпт содержит цель, план, продолжение и проверку")
+    @Test("Промпт содержит цель, план и продолжение — ровно по разу")
     func promptContainsEveryPart() {
         let plan = [
             UserGoal.PlanItem(title: "Собрать требования", status: .done),
@@ -29,8 +29,14 @@ struct GoalPromptTests {
         #expect(prompt.contains("[in_progress]"))
         #expect(prompt.contains(GoalVerificationPromptBuilder.continuationMessage(language: .russian)),
                 "инструкция продолжения должна быть в промпте")
-        #expect(prompt.contains(GoalVerificationPromptBuilder.devilAdvocateSystem(language: .russian)),
-                "системный промпт адвоката дьявола должен быть в промпте")
+        // Дефект 2026-12-07: план печатался дважды (шапка + verificationUser),
+        // а системный промпт адвоката дьявола попадал в сообщение модели.
+        #expect(prompt.components(separatedBy: "Собрать требования").count == 2,
+                "каждый шаг плана — ровно один раз")
+        #expect(prompt.components(separatedBy: "Переработать отчёт по продажам").count == 2,
+                "цель — ровно один раз")
+        #expect(!prompt.contains(GoalVerificationPromptBuilder.devilAdvocateSystem(language: .russian)),
+                "инструкция адвоката дьявола — для внутренней модели, не для хода")
     }
 
     @Test("Промпт детерминирован — два вызова совпадают")
@@ -60,6 +66,10 @@ struct GoalPromptTests {
             goal: goal(), lastAssistantText: "Париж — столица Франции.", language: .russian)
         #expect(prompt.contains("Париж — столица Франции."))
         #expect(!prompt.contains("(пусто)"))
+        // Без ответа (старт цели) секции нет вовсе — никакой «(пусто)».
+        let launched = GoalPromptBuilder.fullPrompt(goal: goal(), language: .russian)
+        #expect(!launched.contains("(пусто)"))
+        #expect(!launched.contains("Последний ответ модели"))
     }
 
     @Test("Непустой план использует обычное продолжение")
@@ -97,11 +107,14 @@ struct GoalPromptTests {
 
     @Test("Полный промпт цели длиннее десяти строк — он прокручивается")
     func fullPromptAlwaysScrolls() {
-        // The full prompt carries the goal, the plan, the continuation and the
-        // devil's-advocate check, so it is taller than the visible window by
-        // design — it must scroll instead of pushing the panel away.
+        // Realistic goal (9 plan steps like the xspider goal): the prompt is
+        // taller than the visible window by depth of plan, not by duplicated
+        // blocks — it must scroll instead of pushing the panel away.
+        let plan = (1...9).map {
+            UserGoal.PlanItem(title: "Шаг \($0)", status: .todo)
+        }
         let presentation = GoalPromptPresentation(
-            text: GoalPromptBuilder.fullPrompt(goal: goal(), language: .russian))
+            text: GoalPromptBuilder.fullPrompt(goal: goal(plan: plan), language: .russian))
         #expect(presentation.lineCount > GoalPromptPresentation.visibleLineLimit)
         #expect(presentation.exceedsVisibleLines == true)
     }

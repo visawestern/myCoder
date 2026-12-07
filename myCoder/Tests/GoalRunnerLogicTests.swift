@@ -19,14 +19,17 @@ struct GoalRunnerLogicTests {
 
     // MARK: - Первое сообщение
 
-    @Test("Промпт старта — полный промпт цели (цель+план+продолжение+проверка)")
+    @Test("Промпт старта — полный промпт цели (цель+план+продолжение, без адвоката)")
     func launchMessageIsFullPrompt() {
         let g = goal(plan: [item("Шаг 1", .todo)])
         let message = GoalRunner.launchMessage(goal: g, language: .russian)
         #expect(message.contains(g.title))
         #expect(message.contains("Шаг 1"))
         #expect(message.contains("Продолжай по плану") || message.contains("summary"))  // полнота
-        #expect(message.utf8.count > 200)
+        // Инструкция адвоката дьявола — для внутренней проверки, не для хода:
+        // раньше она дублировала план и уводила модель в JSON-вердикт.
+        #expect(!message.contains(GoalVerificationPromptBuilder.devilAdvocateSystem(language: .russian)))
+        #expect(message.components(separatedBy: "Шаг 1").count == 2, "шаг ровно один раз")
     }
 
     // MARK: - Обновление плана по вердикту

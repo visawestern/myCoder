@@ -13,9 +13,12 @@ enum GoalPlanStatusLogic {
         !plan.isEmpty
     }
 
-    /// True when every step is done.
+    /// True when every step is done — including all substeps of every step:
+    /// a done parent with pending substeps is not complete (2026-12-07).
     static func isComplete(_ plan: [UserGoal.PlanItem]) -> Bool {
-        !plan.isEmpty && plan.allSatisfy { $0.status == .done }
+        !plan.isEmpty && plan.allSatisfy { item in
+            item.status == .done && item.subtasks.allSatisfy { $0.status == .done }
+        }
     }
 
     /// Hard cap on automatic goal-continue turns. After this many verification
@@ -23,9 +26,12 @@ enum GoalPlanStatusLogic {
     /// continuation prompts to avoid an infinite loop.
     static let maxAutoContinues = 5
 
-    /// Titles of steps that are NOT done (including blocked/in-progress/todo).
+    /// Titles of steps that are NOT done (including blocked/in-progress/todo,
+    /// and done-looking parents whose substeps are still pending).
     static func notDoneItems(_ plan: [UserGoal.PlanItem]) -> [String] {
-        plan.filter { $0.status != .done }.map(\.title)
+        plan.filter { item in
+            item.status != .done || !item.subtasks.allSatisfy { $0.status == .done }
+        }.map(\.title)
     }
 
     /// Short reason string used in the continuation prompt / status line.

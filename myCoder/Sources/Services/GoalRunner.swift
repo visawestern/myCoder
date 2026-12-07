@@ -8,6 +8,12 @@ enum GoalRunner {
 
     /// Сообщение, которое уходит в чат от «юзера» при старте цели — ровно
     /// тот полный промпт, который показан в GoalPromptView.
+    ///
+    /// - Input: goal and UI language.
+    /// - Output: launch user-message text.
+    /// - What: delegates to GoalPromptBuilder.fullPrompt so the shown prompt
+    ///   and the sent prompt stay identical.
+    /// - Dependencies: GoalPromptBuilder.
     static func launchMessage(goal: UserGoal, language: AppLanguage) -> String {
         GoalPromptBuilder.fullPrompt(goal: goal, language: language)
     }
@@ -19,12 +25,7 @@ enum GoalRunner {
     ///   (in_progress), а blocked остаётся blocked.
     static func updatedPlan(_ plan: [UserGoal.PlanItem], verdict: GoalVerdict) -> [UserGoal.PlanItem] {
         if verdict.complete {
-            return plan.map { item in
-                var copy = item
-                copy.status = .done
-                copy.note = nil
-                return copy
-            }
+            return plan.map(deeplyDone)
         }
         let notDone = Set(verdict.notDone)
         return plan.map { item in
@@ -33,13 +34,24 @@ enum GoalRunner {
                 if copy.status == .todo {
                     copy.status = .inProgress
                 }
+                // Подшаги неготового пункта вердикт не трогает: они — его
+                // текущая работа, а не подтверждённое выполнение.
             } else if copy.status == .todo || copy.status == .inProgress {
                 // Blocked is NOT "done": a model that omits a blocked step
                 // from notDone must not make the step disappear as completed.
-                copy.status = .done
+                copy = deeplyDone(copy)
             }
             return copy
         }
+    }
+
+    /// Пункт и все его подшаги — done (note сбрасывается рекурсивно).
+    private static func deeplyDone(_ item: UserGoal.PlanItem) -> UserGoal.PlanItem {
+        var copy = item
+        copy.status = .done
+        copy.note = nil
+        copy.subtasks = copy.subtasks.map(deeplyDone)
+        return copy
     }
 
     /// Стоит ли продолжать авто-цикл после вердикта.

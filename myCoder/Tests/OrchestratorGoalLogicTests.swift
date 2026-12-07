@@ -7,16 +7,34 @@ import Testing
 @Suite("Orchestrator goal — auto-create and plan parsing")
 struct OrchestratorGoalLogicTests {
 
-    @Test("Только оркестратор, без активной цели и с непустой задачей")
+    @Test("Авто-цель — только по явному запросу цели (owner report 2026-12-07)")
     func autoCreateConditions() {
-        #expect(OrchestratorGoalLogic.shouldAutoCreate(
+        // Обычное задание НЕ создаёт цель само: пользователь её не задавал,
+        // а цикл продолжений по самодельному плану не обязан запускаться.
+        #expect(!OrchestratorGoalLogic.shouldAutoCreate(
             mode: .orchestrator, hasActiveGoal: false, request: "Почини сабмит"))
         #expect(!OrchestratorGoalLogic.shouldAutoCreate(
-            mode: .orchestrator, hasActiveGoal: true, request: "Почини сабмит"))
+            mode: .orchestrator, hasActiveGoal: false,
+            request: "Выполни шаги:\n1) git status\n2) git checkout main"))
+        // Явный запрос цели — создаёт (только в оркестраторе, без активной).
+        #expect(OrchestratorGoalLogic.shouldAutoCreate(
+            mode: .orchestrator, hasActiveGoal: false,
+            request: "Поставь цель: почини сабмит и докажи тестами"))
+        #expect(OrchestratorGoalLogic.shouldAutoCreate(
+            mode: .orchestrator, hasActiveGoal: false,
+            request: "Создай цель — пройти все тесты"))
+        #expect(OrchestratorGoalLogic.shouldAutoCreate(
+            mode: .orchestrator, hasActiveGoal: false,
+            request: "/goal почистить проект"))
         #expect(!OrchestratorGoalLogic.shouldAutoCreate(
-            mode: .pointContext, hasActiveGoal: false, request: "Почини сабмит"))
+            mode: .orchestrator, hasActiveGoal: true,
+            request: "Поставь цель: ещё одна"))
         #expect(!OrchestratorGoalLogic.shouldAutoCreate(
-            mode: .normal, hasActiveGoal: false, request: "Почини сабмит"))
+            mode: .pointContext, hasActiveGoal: false,
+            request: "Поставь цель: почини сабмит"))
+        #expect(!OrchestratorGoalLogic.shouldAutoCreate(
+            mode: .normal, hasActiveGoal: false,
+            request: "Поставь цель: почини сабмит"))
         #expect(!OrchestratorGoalLogic.shouldAutoCreate(
             mode: .orchestrator, hasActiveGoal: false, request: "  \n "))
     }

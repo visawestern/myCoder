@@ -30,9 +30,9 @@ extension ChatPanelView {
             existingUserMessageID: existingUserMessageID,
             sessionID: explicitSessionID
         )
-        // В оркестраторе цель ставит сама внутренняя модель: если явной цели
-        // пользователя нет, создаём её из задачи ДО разбора ответа, чтобы
-        // план шагов существовал уже для первого раунда.
+        // Цель в оркестраторе создаётся только по явному запросу в задаче
+        // (owner report 2026-12-07): обычное задание цель не плодит. План
+        // существующей активной цели при этом достраивается при пустом плане.
         await ensureOrchestratorGoal(sessionID: gateSessionID, request: text)
         await runAnswerQualityGate(sessionID: gateSessionID, request: text, depth: qualityGateDepth)
         await runGoalVerification(sessionID: gateSessionID, noProgressCount: goalVerifyDepth)
@@ -90,11 +90,28 @@ extension ChatPanelView {
             request: request)
         else { return }
 
-        let plan = await OrchestratorGoalPlanner.planSteps(
+        var plan = await OrchestratorGoalPlanner.planSteps(
             request: request, language: appState.appLanguage)
         guard !plan.isEmpty else { return }
+        let goalTitle = OrchestratorGoalLogic.title(for: request)
+        // Ленивый подплан первого пункта — сразу при создании цели, чтобы
+        // стартовый ход уже шёл по конкретным подшагам выполнения.
+        if var first = plan.first {
+            let subRequest = OrchestratorGoalPlanService.subplanRequest(
+                goalTitle: goalTitle, itemTitle: first.title, language: appState.appLanguage)
+            let subtasks = await OrchestratorGoalPlanner.planSteps(
+                request: subRequest, language: appState.appLanguage)
+                .filter {
+                    $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        != first.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                }
+            if !subtasks.isEmpty {
+                first.subtasks = subtasks
+                plan[0] = first
+            }
+        }
         let goal = UserGoal(
-            title: OrchestratorGoalLogic.title(for: request),
+            title: goalTitle,
             plan: plan,
             state: .active,
             projectPath: decision.context.projectPath,
@@ -105,7 +122,9 @@ extension ChatPanelView {
             await MainActor.run {
                 messageStore.append(
                     Message(id: UUID().uuidString, role: .system,
-                            content: "🎯 Оркестратор поставил цель: \(goal.title) (\(plan.count) шаг(ов))",
+                            content: OrchestratorGoalPlanService.goalCreatedNote(
+                                title: goal.title, stepCount: plan.count,
+                                language: appState.appLanguage),
                             isFinished: true),
                     to: sessionID)
             }
@@ -345,8 +364,27 @@ extension ChatPanelView {
         let nextCount = progressed
             ? GoalCyclePolicy.success(afterFailureCount: noProgressCount)
             : noProgressCount
+        // Ленивый подплан активного пункта: при его старте внутренняя модель
+        // декомпозирует пункт в подшаги выполнения, и они уходят модели в
+        // продолжении как конкретная работа на этот ход.
+        var continuationText = continuation
+        let activeItem = updatedPlan.first(where: { $0.status == .inProgress })
+            ?? updatedPlan.first(where: { $0.status == .todo })
+        if let activeItem,
+           let subtasks = await OrchestratorGoalPlanService.ensureSubplan(
+               goalID: goal.id, itemTitle: activeItem.title, goalTitle: goal.title,
+               language: appState.appLanguage, homeDirectory: home),
+           !subtasks.isEmpty {
+            GoalService.notifyChanged()
+            let subLines = subtasks.enumerated().map {
+                "  \($0.offset + 1). [\($0.element.status.rawValue)] \($0.element.title)"
+            }.joined(separator: "\n")
+            let heading = OrchestratorGoalPlanService.subplanHeading(
+                itemTitle: activeItem.title, language: appState.appLanguage)
+            continuationText += "\n\n\(heading)\n\(subLines)"
+        }
         await sendDirectly(
-            text: continuation,
+            text: continuationText,
             files: [],
             agentModeOverride: nil,
             sessionID: sessionID,

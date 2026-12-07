@@ -54,10 +54,13 @@ enum GoalPlanSyncService {
         let visible = GoalContextLogic.visibleGoals(goals, context: context)
         guard let goal = visible.first(where: { $0.state == .active })
             ?? visible.first(where: { $0.state != .done }) else { return false }
-        guard plan != goal.plan else { return false }
+        // С подшагами плоская замена уничтожила бы иерархию: мержим статусы
+        // по названиям в существующий план (2026-12-07).
+        let merged = GoalPlanSyncLogic.merged(existing: goal.plan, synced: plan)
+        guard merged != goal.plan else { return false }
         guard (try? GoalStore.updatePlan(
             id: goal.id,
-            plan: plan,
+            plan: merged,
             homeDirectory: homeDirectory,
             fileManager: fileManager
         )) == true else { return false }

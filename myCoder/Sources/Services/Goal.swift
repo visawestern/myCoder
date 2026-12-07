@@ -31,6 +31,32 @@ struct UserGoal: Codable, Identifiable, Equatable, Sendable {
         var title: String
         var status: Status
         var note: String?
+        /// Ленивый подплан пункта (owner directive 2026-12-07): подшаги
+        /// выполнения этого пункта, декомпозируются при его активации.
+        /// Пустой у пунктов без подплана и у всех старых сохранённых целей.
+        var subtasks: [PlanItem] = []
+
+        init(title: String, status: Status, note: String? = nil,
+             subtasks: [PlanItem] = []) {
+            self.title = title
+            self.status = status
+            self.note = note
+            self.subtasks = subtasks
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case title, status, note, subtasks
+        }
+
+        /// Декодирование с обратной совместимостью: цели, сохранённые до
+        /// подпланов (без ключа `subtasks`), читаются с пустым списком.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            title = try c.decode(String.self, forKey: .title)
+            status = try c.decode(Status.self, forKey: .status)
+            note = try c.decodeIfPresent(String.self, forKey: .note)
+            subtasks = try c.decodeIfPresent([PlanItem].self, forKey: .subtasks) ?? []
+        }
     }
 
     enum CodingKeys: String, CodingKey {

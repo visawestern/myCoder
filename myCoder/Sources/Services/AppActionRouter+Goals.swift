@@ -115,7 +115,13 @@ extension AppActionRouter {
             "state": goal.state.rawValue,
             "planCount": goal.plan.count,
             "doneCount": goal.plan.filter { $0.status == .done }.count,
-            "plan": goal.plan.map { ["title": $0.title, "status": $0.status.rawValue] },
+            "plan": goal.plan.map { item in
+                [
+                    "title": item.title,
+                    "status": item.status.rawValue,
+                    "subtasks": item.subtasks.map { ["title": $0.title, "status": $0.status.rawValue] },
+                ] as [String: Any]
+            },
             "createdAt": goal.createdAt.timeIntervalSince1970,
             "updatedAt": goal.updatedAt.timeIntervalSince1970,
             "chatID": goal.chatID ?? NSNull(),
