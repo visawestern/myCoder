@@ -852,3 +852,42 @@ body[data-nav-dir="prev"] [data-pages].is-page-leaving {
 body[data-route]:not([data-route="home"]) .nv-footer {
   display: block;
 }
+
+/* Home carousel — the landing never travels down: chapters are panels
+   in a horizontal track inside main (the viewport). The track is
+   translated by initCarousel; on tab pages it is display:contents so
+   sections keep their normal vertical flow. */
+body[data-route="home"] main {
+  overflow: hidden;
+  height: 100dvh;
+}
+
+.nv-carousel__track {
+  display: contents;
+}
+
+body[data-route="home"] .nv-carousel__track {
+  display: flex;
+  flex-wrap: nowrap;
+  height: 100%;
+  will-change: transform;
+}
+
+body[data-route="home"] [data-pages].is-page-active {
+  flex: 0 0 100vw;
+  height: 100%;
+  /* One block = one screen: no internal vertical scrolling on home.
+     Shells are scale-fitted to the panel height by fitHomePanels(). */
+  overflow: hidden;
+  scrollbar-width: none;
+}
+
+body[data-route="home"] [data-pages].is-page-active::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+body[data-route="home"] .nv-hero.is-page-active {
+  min-height: 100%;
+}

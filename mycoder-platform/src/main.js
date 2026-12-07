@@ -8,6 +8,7 @@ import { MODELS, PLANS, USE_CASES, FAQ_ITEMS, ICONS } from './data.js';
 import {
   initNav,
   initRouter,
+  initCarousel,
   initScrollProgress,
   initReveal,
   initParallax,
@@ -25,6 +26,7 @@ import { initTheme } from './modules/theme.js';
  * ------------------------------------------------------------------ */
 initTheme();
 initRouter();
+initCarousel();
 
 /* ------------------------------------------------------------------ *
  * Navigation, scroll progress, reveal animations, backdrop parallax

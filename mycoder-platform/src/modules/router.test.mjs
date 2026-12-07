@@ -5,7 +5,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PAGES, pageFromHash, adjacentPage, hasPage, shellOffsetX } from './navigation.js';
+import {
+  PAGES,
+  pageFromHash,
+  adjacentPage,
+  hasPage,
+  carouselMaxX,
+  clampCarouselX,
+  nearestPanelIndex,
+  fitScale,
+} from './navigation.js';
 
 test('PAGES lists every tab including home', () => {
   assert.deepEqual(PAGES, [
@@ -49,20 +58,32 @@ test('pageFromHash falls back to home for unknown tab paths', () => {
   assert.equal(pageFromHash('#/nope'), 'home');
 });
 
-test('shellOffsetX: chapter travels right-to-left across its whole traversal', () => {
-  // rectTop, rectHeight, viewportHeight — section 1000px tall, 1000px viewport
-  assert.equal(shellOffsetX(1000, 1000, 1000), 560); // entering: fully right
-  assert.equal(shellOffsetX(500, 1000, 1000), 280); // quarter through: still right
-  assert.equal(shellOffsetX(0, 1000, 1000), 0); // halfway: centered
-  assert.equal(shellOffsetX(-500, 1000, 1000), -280); // three quarters: left
-  assert.equal(shellOffsetX(-1000, 1000, 1000), -560); // leaving top: fully left
+test('carouselMaxX is (panels-1) × viewport width', () => {
+  assert.equal(carouselMaxX(5, 1000), 4000);
+  assert.equal(carouselMaxX(1, 1000), 0);
+  assert.equal(carouselMaxX(0, 1000), 0);
 });
 
-test('shellOffsetX clamps beyond the viewport and honors custom amplitude', () => {
-  assert.equal(shellOffsetX(5000, 1000, 1000), 560);
-  assert.equal(shellOffsetX(-5000, 1000, 1000), -560);
-  assert.equal(shellOffsetX(1000, 1000, 1000, 100), 100);
-  assert.equal(shellOffsetX(0, 1000, 0), 0);
+test('clampCarouselX keeps the track inside its ends', () => {
+  assert.equal(clampCarouselX(-50, 4000), 0);
+  assert.equal(clampCarouselX(99999, 4000), 4000);
+  assert.equal(clampCarouselX(1500, 4000), 1500);
+});
+
+test('fitScale shrinks tall panels to exactly one screen high', () => {
+  assert.equal(fitScale(1800, 900), 0.5);
+  assert.equal(fitScale(800, 900), 1); // already fits: no scaling up
+  assert.equal(fitScale(900, 900), 1);
+  assert.equal(fitScale(1000, 0), 1); // unknown viewport: leave natural
+  assert.equal(fitScale(0, 900), 1);
+});
+
+test('nearestPanelIndex snaps to the closest panel', () => {
+  assert.equal(nearestPanelIndex(0, 1000, 5), 0);
+  assert.equal(nearestPanelIndex(1499, 1000, 5), 1);
+  assert.equal(nearestPanelIndex(1500, 1000, 5), 2);
+  assert.equal(nearestPanelIndex(99999, 1000, 5), 4);
+  assert.equal(nearestPanelIndex(100, 0, 5), 0);
 });
 
 test('adjacentPage walks the tab order both ways', () => {

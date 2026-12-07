@@ -62,18 +62,226 @@ export function hasPage(pagesAttr, page) {
     .includes(page);
 }
 
-/**
- * Pure: horizontal offset (px) for a chapter shell as it traverses the
- * viewport. Scrolling down carries the chapter right-to-left for the
- * whole traversal: entering at +amplitude (off to the right), centered
- * halfway through, leaving at -amplitude (off to the left).
- */
-export function shellOffsetX(rectTop, rectHeight, viewportHeight, amplitude = 560) {
-  const vh = Number(viewportHeight) || 0;
-  if (!vh) return 0;
-  const h = Number(rectHeight) || 0;
-  const p = Math.min(1, Math.max(0, (vh - (Number(rectTop) || 0)) / (vh + h)));
-  return Math.round((1 - p * 2) * amplitude);
+/** Pure: total horizontal travel of the home carousel track. */
+export function carouselMaxX(panelCount, viewportWidth) {
+  return Math.max(0, (Math.max(0, Number(panelCount) || 0) - 1) * (Number(viewportWidth) || 0));
+}
+
+/** Pure: keep a carousel track position within its ends. */
+export function clampCarouselX(x, max) {
+  return Math.min(Math.max(0, Number(x) || 0), Math.max(0, Number(max) || 0));
+}
+
+/** Pure: index of the panel nearest to a track position. */
+export function nearestPanelIndex(x, viewportWidth, panelCount) {
+  const vw = Number(viewportWidth) || 0;
+  const count = Number(panelCount) || 0;
+  if (!vw || count < 1) return 0;
+  return Math.min(count - 1, Math.max(0, Math.round((Number(x) || 0) / vw)));
+}
+
+/* ------------------------------------------------------------------ *
+ * Home carousel — horizontal panels only on the landing. Vertical
+ * wheel input drives the track right-to-left (with scroll chaining
+ * into each panel's own vertical overflow first), touch swipes and
+ * arrow keys turn panels, and the track snaps to the nearest panel.
+ * Header tab pages are untouched: plain vertical scrolling there.
+ * ------------------------------------------------------------------ */
+let carouselTargetX = 0;
+let carouselCurrentX = 0;
+
+/** Pure: scale needed for content of `contentHeight` to fit one screen. */
+export function fitScale(contentHeight, panelHeight) {
+  const content = Number(contentHeight) || 0;
+  const panel = Number(panelHeight) || 0;
+  if (!content || !panel || content <= panel) return 1;
+  return panel / content;
+}
+
+function clearPanelFits() {
+  document
+    .querySelectorAll('.nv-section > .nv-shell, .nv-hero > .nv-shell')
+    .forEach((shell) => {
+      shell.style.transform = '';
+      shell.style.width = '';
+      shell.style.maxWidth = '';
+      shell.style.marginInline = '';
+      shell.style.transformOrigin = '';
+    });
+}
+
+/* Scale each home panel's shell so the whole block fits one screen
+   vertically — panels never scroll internally on the landing. */
+function fitHomePanels() {
+  if (document.body.dataset.route !== 'home') return;
+  document
+    .querySelectorAll('.nv-section > .nv-shell, .nv-hero > .nv-shell')
+    .forEach((shell) => {
+      const panel = shell.closest('[data-pages]');
+      if (!panel) return;
+      shell.style.transform = '';
+      shell.style.width = '';
+      shell.style.maxWidth = '';
+      shell.style.marginInline = '';
+      shell.style.transformOrigin = '';
+      const panelW = panel.clientWidth;
+      const panelH = panel.clientHeight;
+      if (!panelW || !panelH) return;
+
+      let scale = fitScale(shell.scrollHeight, panelH);
+      if (scale < 1) {
+        shell.style.width = `${panelW / scale}px`;
+        shell.style.maxWidth = 'none';
+        shell.style.marginInline = '0';
+        shell.style.transformOrigin = 'top left';
+        shell.style.transform = `scale(${scale})`;
+        /* Wider layout wraps text differently — one refinement pass. */
+        const refined = fitScale(shell.scrollHeight, panelH);
+        if (refined < 1 && Math.abs(refined - scale) > 0.01) {
+          scale = refined;
+          shell.style.width = `${panelW / scale}px`;
+          shell.style.transform = `scale(${scale})`;
+        }
+      }
+    });
+}
+
+function resetCarousel() {
+  carouselTargetX = 0;
+  carouselCurrentX = 0;
+  document.querySelectorAll('main, .nv-carousel__track').forEach((el) => {
+    el.style.transform = '';
+  });
+  const bar = document.getElementById('nvProgress');
+  if (bar) bar.style.transform = 'scaleX(0)';
+  requestAnimationFrame(fitHomePanels);
+}
+
+export function initCarousel() {
+  const main = document.querySelector('main');
+  if (!main) return;
+  /* The track is translated; main stays the viewport. Transforming main
+     itself would clip every panel beyond the first (overflow hidden). */
+  if (!main.querySelector('.nv-carousel__track')) {
+    const track = document.createElement('div');
+    track.className = 'nv-carousel__track';
+    Array.from(main.children).forEach((child) => track.appendChild(child));
+    main.appendChild(track);
+  }
+  const trackEl = main.querySelector('.nv-carousel__track');
+  main.setAttribute('aria-roledescription', 'carousel');
+
+  const panels = () =>
+    Array.from(trackEl.querySelectorAll('[data-pages]')).filter((s) =>
+      hasPage(s.dataset.pages, 'home')
+    );
+  const maxX = () => carouselMaxX(panels().length, window.innerWidth);
+  const onHome = () => document.body.dataset.route === 'home';
+
+  let snapTimer = null;
+  const scheduleSnap = () => {
+    window.clearTimeout(snapTimer);
+    snapTimer = window.setTimeout(() => {
+      const idx = nearestPanelIndex(carouselTargetX, window.innerWidth, panels().length || 1);
+      carouselTargetX = idx * window.innerWidth;
+    }, 140);
+  };
+
+  let lastPanelIndex = -1;
+
+  const loop = () => {
+    requestAnimationFrame(loop);
+    if (!onHome()) {
+      if (trackEl.style.transform) trackEl.style.transform = '';
+      return;
+    }
+    const diff = carouselTargetX - carouselCurrentX;
+    carouselCurrentX = Math.abs(diff) < 0.5 ? carouselTargetX : carouselCurrentX + diff * 0.14;
+    trackEl.style.transform = `translate3d(${-carouselCurrentX}px, 0, 0)`;
+    const bar = document.getElementById('nvProgress');
+    const mx = maxX();
+    if (bar) bar.style.transform = `scaleX(${mx ? carouselCurrentX / mx : 0})`;
+    /* Reveal the arrived panel's content: viewport IO does not reliably
+       fire for elements inside the transformed track. */
+    const idx = nearestPanelIndex(carouselCurrentX, window.innerWidth, panels().length || 1);
+    if (idx !== lastPanelIndex) {
+      lastPanelIndex = idx;
+      panels()[idx]
+        ?.querySelectorAll('.nv-reveal, .nv-mask-line')
+        .forEach((el) => el.classList.add('is-in'));
+    }
+  };
+  loop();
+
+  window.addEventListener('resize', () => {
+    carouselTargetX = clampCarouselX(carouselTargetX, maxX());
+    carouselCurrentX = clampCarouselX(carouselCurrentX, maxX());
+    fitHomePanels();
+  });
+  document.fonts?.ready.then(() => fitHomePanels());
+  window.addEventListener('load', () => fitHomePanels());
+
+  main.addEventListener(
+    'wheel',
+    (event) => {
+      if (!onHome()) return;
+      /* Inner truly-scrollable widgets keep their native wheel behaviour;
+         everywhere else the wheel turns the carousel horizontally. */
+      if (event.target.closest?.('input, select, textarea, pre, .nv-pg__stream')) return;
+      const dy = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+      event.preventDefault();
+      carouselTargetX = clampCarouselX(carouselTargetX + dy, maxX());
+      scheduleSnap();
+    },
+    { passive: false }
+  );
+
+  window.addEventListener('keydown', (event) => {
+    if (!onHome()) return;
+    if (event.target.closest?.('input, select, textarea, [contenteditable="true"]')) return;
+    const vw = window.innerWidth;
+    const count = panels().length || 1;
+    const idx = nearestPanelIndex(carouselTargetX, vw, count);
+    let next = null;
+    if (['ArrowRight', 'ArrowDown', 'PageDown'].includes(event.key)) next = idx + 1;
+    else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key)) next = idx - 1;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = count - 1;
+    if (next === null) return;
+    event.preventDefault();
+    carouselTargetX = Math.min(Math.max(next, 0), count - 1) * vw;
+  });
+
+  let touchStart = null;
+  main.addEventListener(
+    'touchstart',
+    (event) => {
+      if (!onHome()) return;
+      const t = event.touches[0];
+      touchStart = { x: t.clientX, y: t.clientY, target: carouselTargetX };
+    },
+    { passive: true }
+  );
+  main.addEventListener(
+    'touchmove',
+    (event) => {
+      if (!onHome() || !touchStart) return;
+      const t = event.touches[0];
+      const dx = touchStart.x - t.clientX;
+      const dy = touchStart.y - t.clientY;
+      if (Math.abs(dx) > Math.abs(dy) + 6) {
+        event.preventDefault();
+        carouselTargetX = clampCarouselX(touchStart.target + dx, maxX());
+      }
+    },
+    { passive: false }
+  );
+  main.addEventListener('touchend', () => {
+    if (touchStart) {
+      scheduleSnap();
+      touchStart = null;
+    }
+  });
 }
 
 export function initRouter() {
@@ -88,6 +296,8 @@ export function initRouter() {
 
     const swap = () => {
       document.body.dataset.route = page;
+      if (page === 'home') resetCarousel();
+      else clearPanelFits();
       document
         .querySelectorAll('[data-pages]')
         .forEach((section) =>
@@ -266,6 +476,11 @@ export function initScrollProgress() {
   let ticking = false;
 
   const update = () => {
+    /* On home the carousel loop drives the progress bar instead. */
+    if (document.body.dataset.route === 'home') {
+      ticking = false;
+      return;
+    }
     const doc = document.documentElement;
     const scrollable = doc.scrollHeight - doc.clientHeight;
     const ratio = scrollable > 0 ? window.scrollY / scrollable : 0;
@@ -335,13 +550,12 @@ export function initReveal() {
 
 /* ------------------------------------------------------------------ *
  * Backdrop parallax — subtle vertical drift driven by scroll position.
- * Section shells ride the horizontal conveyor in the same scroll loop:
- * entering from the right, travelling left for the whole traversal.
+ * Section shells carry no scroll-linked transform (home horizontal
+ * movement is the carousel track in initCarousel).
  * ------------------------------------------------------------------ */
 export function initParallax() {
   const backdrops = Array.from(document.querySelectorAll('.nv-backdrop__media'));
-  const shells = Array.from(document.querySelectorAll('.nv-section > .nv-shell'));
-  if (!backdrops.length && !shells.length) return;
+  if (!backdrops.length) return;
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduced) return;
@@ -363,25 +577,6 @@ export function initParallax() {
       const offset = progress * -42;
 
       media.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0) scale(1.06)`;
-    });
-
-    /* Chapter conveyor — HOME landing only: each shell travels
-       right-to-left across the viewport for its whole traversal.
-       Header tab pages keep plain vertical scrolling (no drift). */
-    const onHome = document.body.dataset.route === 'home';
-    const amp = Math.min(560, window.innerWidth * 0.42);
-    shells.forEach((shell) => {
-      if (!onHome) {
-        if (shell.style.transform) shell.style.transform = '';
-        return;
-      }
-      const section = shell.closest('[data-pages]');
-      if (!section || !section.classList.contains('is-page-active')) return;
-
-      const rect = section.getBoundingClientRect();
-      if (rect.bottom < -200 || rect.top > vh + 200) return;
-
-      shell.style.transform = `translate3d(${shellOffsetX(rect.top, rect.height, vh, amp)}px, 0, 0)`;
     });
 
     ticking = false;
