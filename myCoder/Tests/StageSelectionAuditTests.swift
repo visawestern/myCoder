@@ -45,7 +45,7 @@ struct StageSelectionAuditTests {
     func sendPathMinesMemory() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+DirectSendContext.swift")
         #expect(source.contains("mineAndPersist("))
-        #expect(source.contains("sourceMessages: sourceMessages"))
+        #expect(source.contains("sourceMessages: combined"))
         #expect(source.contains("новых из переписки"))
     }
 }

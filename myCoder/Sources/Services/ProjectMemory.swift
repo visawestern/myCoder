@@ -98,13 +98,38 @@ enum ProjectMemoryExtraction {
 
     // MARK: - Автомайнинг из переписки
 
-    /// Сообщение ленты в форме, нужной майнингу: роль строкой, текст уже
-    /// собран вызывающим (content или склейка текстовых частей).
+    /// Сообщение ленты в форме, нужной майнингу: роль строкой, текст собран
+    /// из content или текстовых частей.
     struct SourceMessage: Equatable, Sendable {
         let id: String
         let role: String
         let text: String
         let isFinished: Bool
+    }
+
+    /// Сообщения стора в форму майнинга: текст — content, иначе склейка
+    /// текстовых частей (lite-загрузка истории tool-результаты не тащит).
+    ///
+    /// - Input: `messages` — лента или DB-хвост.
+    /// - Output: `SourceMessage` в том же порядке.
+    /// - What: маппит роль и собирает текст каждого сообщения.
+    /// - Dependencies: нет.
+    static func sourceMessages(from messages: [Message]) -> [SourceMessage] {
+        messages.map { message in
+            let text = message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? message.parts.compactMap { part -> String? in
+                    if case .text(let text) = part { return text }
+                    return nil
+                }.joined(separator: "\n")
+                : message.content
+            let role: String
+            switch message.role {
+            case .user: role = "user"
+            case .assistant: role = "assistant"
+            default: role = "system"
+            }
+            return SourceMessage(id: message.id, role: role, text: text, isFinished: message.isFinished)
+        }
     }
 
     /// Маркеры указаний владельца в пользовательских сообщениях.

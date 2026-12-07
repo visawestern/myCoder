@@ -130,6 +130,19 @@ struct ProjectMemoryMiningTests {
         #expect(candidates.isEmpty)
     }
 
+    @Test("sourceMessages: текст берётся из частей, когда content пуст")
+    func sourceMessagesMapPartsWhenContentEmpty() {
+        let message = Message(
+            id: "m1", role: .assistant, content: "",
+            parts: [.text("часть один"), .toolCall(name: "read_file", args: "{}", result: nil, callID: "c1"), .text("часть два")],
+            isFinished: true
+        )
+        let sources = ProjectMemoryExtraction.sourceMessages(from: [message])
+        #expect(sources.first?.role == "assistant")
+        #expect(sources.first?.text.contains("часть один") == true)
+        #expect(sources.first?.text.contains("часть два") == true)
+    }
+
     @Test("mineAndPersist пишет в хранилище и второй проход не дублирует")
     func mineAndPersistIsIdempotent() throws {
         let root = try TestDatabaseScratch.directory("memory-mining")

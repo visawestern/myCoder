@@ -98,28 +98,24 @@ extension ChatPanelView {
             // /remember (owner 2026-12-08: память была пустая при 20 вопросах).
             var minedCount = 0
             if !memoryLoadFailed, let turnSessionID {
-                let sourceMessages = messageStore.messages(in: turnSessionID).map { msg in
-                    let text = msg.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        ? msg.parts.compactMap { part -> String? in
-                            if case .text(let text) = part { return text }
-                            return nil
-                        }.joined(separator: "\n")
-                        : msg.content
-                    let role: String
-                    switch msg.role {
-                    case .user: role = "user"
-                    case .assistant: role = "assistant"
-                    default: role = "system"
-                    }
-                    return ProjectMemoryExtraction.SourceMessage(
-                        id: msg.id, role: role, text: text, isFinished: msg.isFinished)
-                }
+                // Источник майнинга — не только загруженное окно ленты (20
+                // сообщений): вопросы и указания живут глубже. DB-хвост на
+                // 200 сообщений читается в той же detached-задаче.
+                let feedSources = ProjectMemoryExtraction.sourceMessages(
+                    from: messageStore.messages(in: turnSessionID))
+                let miningSessionID = turnSessionID
                 do {
                     let added = try await Task.detached(priority: .utility) { () throws -> [ProjectMemoryChunk] in
+                        let tailSources = ProjectMemoryExtraction.sourceMessages(
+                            from: DatabaseBridge.shared.loadMessageTail(
+                                sessionId: miningSessionID, take: 200))
+                        let tailIDs = Set(tailSources.map(\.id))
+                        var combined = tailSources
+                        combined.append(contentsOf: feedSources.filter { !tailIDs.contains($0.id) })
                         let store = try ProjectDatabaseManager.manager(
                             forProjectPath: pointContextProjectRoot).makeMemoryStore()
                         return try store.mineAndPersist(
-                            sourceMessages: sourceMessages,
+                            sourceMessages: combined,
                             projectPath: pointContextProjectRoot)
                     }.value
                     minedCount = added.count
