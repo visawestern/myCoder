@@ -339,21 +339,26 @@ export function initCatalog(models) {
   const filters = document.getElementById('nvModelFilters');
   const shownEl = document.getElementById('nvModelShown');
   const totalEl = document.getElementById('nvModelTotal');
-  const previewCount = document.getElementById('nvPreviewCount');
 
   if (!catalog && !preview) return;
 
   const modelsById = new Map(models.map((m) => [m.id, m]));
   const infoPop = createInfoPop(modelsById);
 
-  /* Landing preview: first 9 models, same spoiler items. */
+  /* Landing: just the provider names with their logos. Individual
+     models live on the Models page full list only. */
   if (preview) {
-    const featuredModels = models.filter((m) => m.featured);
-    (featuredModels.length ? featuredModels : models.slice(0, 6)).forEach((model) =>
-      preview.appendChild(renderModelItem(model, modelsById, infoPop))
-    );
+    const families = [...new Set(models.map((m) => m.family))];
+    preview.innerHTML = families
+      .map(
+        (family) => `
+      <div class="nv-provider" role="listitem">
+        ${logoTileHtml(family)}
+        <span class="nv-provider__name">${escapeHtml(FAMILY_LABELS[family] || family)}</span>
+      </div>`
+      )
+      .join('');
   }
-  if (previewCount) previewCount.textContent = String(models.length);
 
   if (!catalog) return;
 

@@ -115,7 +115,18 @@ function findMovable(node, isShell) {
     if (k.namespaceURI && k.namespaceURI.includes('svg')) continue;
     if (isShell && i === 0 && k.classList.contains('nv-section-head')) continue;
     const className = typeof k.className === 'string' ? k.className : '';
-    const isUnit = MOVABLE_UNIT_TAGS.has(k.tagName) || className.includes('__item');
+    const classTokens = className.split(/\s+/).filter(Boolean);
+    /* Grid items (providers, plans, use-case cards) and code blocks are
+       indivisible units — never split their insides across panels. */
+    const parentIsGrid =
+      node.classList &&
+      ['nv-providers', 'nv-plans', 'nv-uses__grid'].some((c) => node.classList.contains(c));
+    if (parentIsGrid) return k;
+    const isUnit =
+      MOVABLE_UNIT_TAGS.has(k.tagName) ||
+      className.includes('__item') ||
+      classTokens.includes('nv-code') ||
+      classTokens.includes('nv-provider');
     if (!isUnit) {
       const deeper = findMovable(k, false);
       if (deeper) return deeper;

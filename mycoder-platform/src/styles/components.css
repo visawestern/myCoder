@@ -801,6 +801,50 @@ body.nv-menu-open .nv-drawer {
   color: var(--nv-text-soft);
 }
 
+/* Landing providers — logos and names only, no model listings. */
+.nv-providers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 1px;
+  background: var(--nv-line);
+  border: 1px solid var(--nv-line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.nv-provider {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 1.6rem 1rem;
+  background: var(--nv-graphite-900);
+  text-align: center;
+  transition: background-color 0.35s var(--nv-ease);
+}
+
+.nv-provider:hover {
+  background: var(--nv-graphite-800);
+}
+
+.nv-providers .nv-vitem__tile {
+  width: 3.4rem;
+  height: 3.4rem;
+  border-radius: 12px;
+}
+
+.nv-providers .nv-vitem__tile svg {
+  width: 1.7rem;
+  height: 1.7rem;
+}
+
+.nv-provider__name {
+  font-family: var(--nv-font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--nv-text);
+}
+
 .nv-models__preview-more {
   display: flex;
   justify-content: center;
