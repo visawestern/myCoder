@@ -1,0 +1,35 @@
+{
+  "providers": ["serper"],
+  "queries": [
+    {
+      "task_name": "datacenter_hall",
+      "query": "dark data center server room corridor fog moody",
+      "prompt": "dark atmospheric data center interior, rows of server racks, volumetric light, cinematic, professional photography"
+    },
+    {
+      "task_name": "supercomputer",
+      "query": "supercomputer facility dark hall blue lighting",
+      "prompt": "massive supercomputer facility interior, dark, dramatic lighting, professional architectural photography"
+    },
+    {
+      "task_name": "neon_network",
+      "query": "abstract fiber optic light network dark background",
+      "prompt": "abstract glowing fiber optic filaments, network nodes, dark background, macro photography"
+    },
+    {
+      "task_name": "sci_fi_architecture",
+      "query": "brutalist concrete architecture dark fog dramatic light",
+      "prompt": "brutalist futuristic concrete architecture, dark, fog, dramatic volumetric light, cinematic photography"
+    },
+    {
+      "task_name": "control_room",
+      "query": "control room dark screens glow empty modern",
+      "prompt": "dark modern control room with glowing screens, empty, cinematic, professional photography"
+    },
+    {
+      "task_name": "server_rack_dark",
+      "query": "black server rack hardware closeup dark moody industrial",
+      "prompt": "black server hardware close up, moody low key industrial lighting, professional product photography"
+    }
+  ]
+}

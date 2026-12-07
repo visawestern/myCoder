@@ -314,7 +314,7 @@ export const USE_CASES = [
 export const FAQ_ITEMS = [
   {
     q: 'Is this a live API?',
-    a: 'No. This page is a front-end demonstration. The catalog, playground output, pricing, and usage figures are all illustrative sample data rendered locally in your browser. No request reaches a model provider and no billing occurs.',
+    a: 'No. This page is a front-end demonstration. The catalog, playground output, pricing, checkout, and usage figures are all illustrative sample data rendered locally in your browser. No request reaches a model provider and no billing occurs.',
   },
   {
     q: 'What is the unified request contract?',

@@ -915,13 +915,13 @@ resp = client.chat.completions.create(
         <div class="nv-shell" style="position: relative; z-index: 2">
           <div class="nv-access__grid">
             <div>
-              <span class="nv-eyebrow nv-reveal">07 — Access Granted</span>
+              <span class="nv-eyebrow nv-reveal">07 — Instant Access</span>
               <h2 class="nv-section-title nv-reveal" style="--nv-delay: 80ms; margin: 1.4rem 0 1.2rem">
-                Request your<br /><span class="nv-accent">gateway key</span>
+                Buy tokens.<br /><span class="nv-accent">Key in seconds.</span>
               </h2>
               <p class="nv-lead nv-reveal" style="--nv-delay: 140ms; max-width: 44ch">
-                Access is granted per environment. Tell us where the traffic comes from and we
-                will provision a key, a rate envelope, and a sandbox endpoint.
+                Pick a model and an effort tier, set the pack size, and check out — your key
+                and token balance are ready instantly. No sales calls, no approval queue.
               </p>
 
               <div class="nv-access__aside nv-reveal" style="--nv-delay: 200ms; margin-top: 2.5rem">
@@ -931,8 +931,8 @@ resp = client.chat.completions.create(
                     <path d="M9 12l2 2 4-4" />
                   </svg>
                   <div>
-                    <h3>Scoped credentials</h3>
-                    <p>Separate keys for development and production, each with its own ceiling.</p>
+                    <h3>Instant provisioning</h3>
+                    <p>Your key is generated at checkout. Copy it and make your first call in the same minute.</p>
                   </div>
                 </div>
                 <div class="nv-access__perk">
@@ -942,7 +942,7 @@ resp = client.chat.completions.create(
                   </svg>
                   <div>
                     <h3>Usage visibility</h3>
-                    <p>Token consumption and latency per model, per environment, per hour.</p>
+                    <p>Token consumption and latency per model, per effort tier, per hour.</p>
                   </div>
                 </div>
                 <div class="nv-access__perk">
@@ -959,134 +959,102 @@ resp = client.chat.completions.create(
             </div>
 
             <div class="nv-access__form nv-reveal" style="--nv-delay: 160ms">
-              <form class="nv-form" id="nvAccessForm" novalidate>
-                <div class="nv-form__row">
-                  <div class="nv-field">
-                    <label class="nv-field__label" for="nvName">Full name</label>
-                    <input
-                      class="nv-input"
-                      id="nvName"
-                      name="name"
-                      type="text"
-                      autocomplete="name"
-                      placeholder="Ada Lovelace"
-                      required
-                    />
-                    <span class="nv-field__error" data-error-for="nvName">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <circle cx="12" cy="12" r="9" />
-                        <path d="M12 8v5M12 16h.01" />
-                      </svg>
-                      <span class="nv-field__error-text">Enter your name.</span>
-                    </span>
-                  </div>
+                        <div class="nv-order" id="nvOrder">
+            <div class="nv-order__head">
+              <span class="nv-order__title"><i></i> Instant order</span>
+              <span class="nv-mono" style="color: var(--nv-text-faint); font-size: 0.62rem">NO SALES CALL</span>
+            </div>
 
-                  <div class="nv-field">
-                    <label class="nv-field__label" for="nvEmail">Work email</label>
-                    <input
-                      class="nv-input"
-                      id="nvEmail"
-                      name="email"
-                      type="email"
-                      autocomplete="email"
-                      placeholder="ada@company.com"
-                      required
-                    />
-                    <span class="nv-field__error" data-error-for="nvEmail">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <circle cx="12" cy="12" r="9" />
-                        <path d="M12 8v5M12 16h.01" />
-                      </svg>
-                      <span class="nv-field__error-text">Enter a valid work email address.</span>
-                    </span>
-                  </div>
+            <div class="nv-order__body" id="nvOrderBody">
+              <div class="nv-field">
+                <label class="nv-field__label" for="nvOrderModel">
+                  Model <span class="nv-field__value" id="nvOrderModelRate">—</span>
+                </label>
+                <select class="nv-select" id="nvOrderModel"></select>
+              </div>
+
+              <div class="nv-field">
+                <span class="nv-field__label" id="nvOrderEffortLabel">Effort</span>
+                <div class="nv-chips" id="nvOrderEfforts" role="group" aria-labelledby="nvOrderEffortLabel">
+                  <button class="nv-chip" type="button" data-effort="low" aria-pressed="false">Low <span class="nv-chip__count">×1.0</span></button>
+                  <button class="nv-chip is-active" type="button" data-effort="medium" aria-pressed="true">Medium <span class="nv-chip__count">×1.15</span></button>
+                  <button class="nv-chip" type="button" data-effort="high" aria-pressed="false">High <span class="nv-chip__count">×1.4</span></button>
+                  <button class="nv-chip" type="button" data-effort="max" aria-pressed="false">Max <span class="nv-chip__count">×1.8</span></button>
                 </div>
+                <span class="nv-field__hint">Reasoning effort — sent as reasoning_effort in the API</span>
+              </div>
 
-                <div class="nv-form__row">
-                  <div class="nv-field">
-                    <label class="nv-field__label" for="nvCompany">Company</label>
-                    <input
-                      class="nv-input"
-                      id="nvCompany"
-                      name="company"
-                      type="text"
-                      autocomplete="organization"
-                      placeholder="Analytical Engines Ltd."
-                      required
-                    />
-                    <span class="nv-field__error" data-error-for="nvCompany">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <circle cx="12" cy="12" r="9" />
-                        <path d="M12 8v5M12 16h.01" />
-                      </svg>
-                      <span class="nv-field__error-text">Enter your company name.</span>
+              <div class="nv-field">
+                <label class="nv-field__label" for="nvOrderTokens">
+                  Token pack <span class="nv-field__value" id="nvOrderTokensVal">10M</span>
+                </label>
+                <input class="nv-range" id="nvOrderTokens" type="range" min="100000" max="200000000" step="100000" value="10000000" />
+                <div class="nv-chips" id="nvOrderPresets" role="group" aria-label="Token pack presets">
+                  <button class="nv-chip" type="button" data-tokens="1000000" aria-pressed="false">1M</button>
+                  <button class="nv-chip is-active" type="button" data-tokens="10000000" aria-pressed="true">10M</button>
+                  <button class="nv-chip" type="button" data-tokens="50000000" aria-pressed="false">50M</button>
+                  <button class="nv-chip" type="button" data-tokens="100000000" aria-pressed="false">100M</button>
+                </div>
+              </div>
+
+              <dl class="nv-order__summary">
+                <div><dt>Base rate</dt><dd id="nvOrderRate">—</dd></div>
+                <div><dt>Effort</dt><dd id="nvOrderEffortVal">Medium ×1.15</dd></div>
+                <div><dt>Tokens</dt><dd id="nvOrderTokensSum">10,000,000</dd></div>
+                <div class="nv-order__total"><dt>Total</dt><dd id="nvOrderTotal">$0.00</dd></div>
+              </dl>
+
+              <button class="nv-btn nv-btn--primary nv-order__buy" id="nvOrderBuy" type="button">
+                Buy tokens instantly
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                  <path d="M13 2L4.5 13.5H11L9.5 22 19 10h-6.5L13 2z" />
+                </svg>
+              </button>
+
+              <p class="nv-field__hint" style="text-transform: none; letter-spacing: 0.02em; line-height: 1.6">
+                Demo checkout — payment is simulated in your browser and the key below is
+                generated locally. No card is charged.
+              </p>
+            </div>
+
+            <div class="nv-order__result" id="nvOrderResult" hidden aria-live="polite">
+              <div class="nv-order__success">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6L9 17l-5-5" /></svg>
+                <span>Order complete — <span id="nvOrderId">ord_…</span></span>
+              </div>
+
+              <dl class="nv-order__summary">
+                <div><dt>Tokens credited</dt><dd id="nvOrderCredited">—</dd></div>
+                <div><dt>Model · Effort</dt><dd id="nvOrderChoice">—</dd></div>
+                <div class="nv-order__total"><dt>Paid</dt><dd id="nvOrderPaid">—</dd></div>
+              </dl>
+
+              <div class="nv-field">
+                <span class="nv-field__label">Your API key</span>
+                <div class="nv-order__key">
+                  <code id="nvOrderKey">mc_live_…</code>
+                  <button class="nv-code__copy" id="nvOrderKeyToggle" type="button" aria-pressed="false">Show</button>
+                  <button class="nv-code__copy" id="nvOrderKeyCopy" type="button">Copy</button>
+                </div>
+              </div>
+
+              <div class="nv-field">
+                <span class="nv-field__label">Start calling the API</span>
+                <div class="nv-code">
+                  <div class="nv-code__bar">
+                    <span class="nv-code__file">
+                      <span class="nv-code__dots"><i></i><i></i><i></i></span>
+                      quickstart.js
                     </span>
+                    <button class="nv-code__copy" type="button" data-copy-target="nvOrderSnippet">Copy</button>
                   </div>
-
-                  <div class="nv-field">
-                    <label class="nv-field__label" for="nvWorkload">Primary workload</label>
-                    <select class="nv-select" id="nvWorkload" name="workload" required>
-                      <option value="">Select a workload…</option>
-                      <option value="agents">Autonomous agents</option>
-                      <option value="coding">Coding assistance</option>
-                      <option value="automation">Business automation</option>
-                      <option value="content">Content generation</option>
-                      <option value="research">Research &amp; analysis</option>
-                      <option value="multimodal">Multimodal systems</option>
-                    </select>
-                    <span class="nv-field__error" data-error-for="nvWorkload">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <circle cx="12" cy="12" r="9" />
-                        <path d="M12 8v5M12 16h.01" />
-                      </svg>
-                      <span class="nv-field__error-text">Choose a workload type.</span>
-                    </span>
-                  </div>
+                  <pre id="nvOrderSnippet"><code></code></pre>
                 </div>
+              </div>
 
-                <div class="nv-field">
-                  <label class="nv-field__label" for="nvVolume">Expected monthly tokens</label>
-                  <select class="nv-select" id="nvVolume" name="volume" required>
-                    <option value="">Select a range…</option>
-                    <option value="lt1m">Under 1M</option>
-                    <option value="1m-10m">1M – 10M</option>
-                    <option value="10m-100m">10M – 100M</option>
-                    <option value="gt100m">Over 100M</option>
-                  </select>
-                  <span class="nv-field__error" data-error-for="nvVolume">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                      <circle cx="12" cy="12" r="9" />
-                      <path d="M12 8v5M12 16h.01" />
-                    </svg>
-                    <span class="nv-field__error-text">Choose an expected token range.</span>
-                  </span>
-                </div>
-
-                <div class="nv-field">
-                  <label class="nv-field__label" for="nvNotes">Anything we should know?</label>
-                  <textarea
-                    class="nv-textarea"
-                    id="nvNotes"
-                    name="notes"
-                    placeholder="Target latency, data residency requirements, expected ramp…"
-                    style="min-height: 6rem"
-                  ></textarea>
-                </div>
-
-                <div class="nv-form__status" id="nvFormStatus" role="status" aria-live="polite"></div>
-
-                <button class="nv-btn nv-btn--primary" id="nvSubmitBtn" type="submit">
-                  Submit Request
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-                    <path d="M5 12h14M13 6l6 6-6 6" />
-                  </svg>
-                </button>
-
-                <p class="nv-field__hint" style="text-transform: none; letter-spacing: 0.02em; line-height: 1.6">
-                  This is a front-end demonstration form. Submission is validated and confirmed
-                  locally in your browser — no data is transmitted, stored, or shared.
-                </p>
-              </form>
+              <button class="nv-btn nv-btn--quiet" id="nvOrderAgain" type="button">Buy another pack</button>
+            </div>
+          </div>
             </div>
           </div>
         </div>
@@ -1171,7 +1139,7 @@ resp = client.chat.completions.create(
           engineering demonstration of its unified API platform concept. Every model name,
           context window, price, latency figure, token count, and API response shown here is
           illustrative sample content. No live inference, billing, or account provisioning
-          takes place, and no data submitted through the access form leaves your browser.
+          takes place, and nothing you enter on this page leaves your browser.
         </p>
       </div>
     </footer>

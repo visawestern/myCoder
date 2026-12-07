@@ -1,0 +1,60 @@
+{
+  "requests": [
+    {
+      "aspect_ratio": "16:9",
+      "area": "4K",
+      "output_format": "jpeg",
+      "output_file": "hero-infrastructure",
+      "prompt": "A colossal subterranean AI datacenter cathedral, endless rows of towering black server monoliths receding into volumetric fog, cold cyan status lights glowing in a vast dark hall, one small silhouetted maintenance gantry at the bottom for immense scale, sharp shafts of light from overhead apertures cutting through haze, matte graphite architecture with precise metallic edges, cinematic still from a high-end science-fiction film, shot on anamorphic lens, deep black and dark graphite palette, volumetric lighting, heavy atmospheric haze, dramatic chiaroscuro shadows, restrained teal-cyan accent light, photorealistic, immense scale, 8k detail, no text, no watermark, no logo"
+    },
+    {
+      "aspect_ratio": "16:9",
+      "area": "4K",
+      "output_format": "jpeg",
+      "output_file": "vault-chamber",
+      "prompt": "A monumental library of artificial intelligence, a perfect curved wall of thousands of identical black compute cabinets with thin vertical cyan light seams, arranged like an infinite archive, viewed at a low raking angle, deep black graphite surfaces, volumetric haze in the air, single warm amber practical light far in the distance for contrast, cinematic science-fiction film still, anamorphic lens, dramatic shadows, photorealistic architectural render, immense scale, 8k detail, no text, no watermark, no logo"
+    },
+    {
+      "aspect_ratio": "16:9",
+      "area": "4K",
+      "output_format": "jpeg",
+      "output_file": "neural-lattice",
+      "prompt": "Abstract luminous neural lattice suspended in a pitch-black void, a vast three-dimensional web of glowing filament nodes and flowing data streams, shallow depth of field with soft bokeh, faint volumetric fog catching the light, deep graphite backdrop, teal-cyan nodes with a few warm amber ones, macro cinematic photography, elegant, abstract, photorealistic light rendering, 8k detail, no text, no watermark, no logo"
+    },
+    {
+      "aspect_ratio": "16:9",
+      "area": "4K",
+      "output_format": "jpeg",
+      "output_file": "gateway-holographic",
+      "prompt": "A futuristic holographic command interface, floating translucent volumetric cyan panels and thin ribbons of data above a dark brushed-metal console slab, light scattering through holographic haze, deep black studio background, elegant minimal geometric UI shapes without readable glyphs, cinematic product photography, anamorphic lens, dramatic reflections on the metal, photorealistic, 8k detail, no text, no watermark, no logo"
+    },
+    {
+      "aspect_ratio": "16:9",
+      "area": "4K",
+      "output_format": "jpeg",
+      "output_file": "compute-corridor",
+      "prompt": "A long dark compute corridor in perfect one-point perspective, towering black server racks on both sides with thin cyan light seams, wet reflective graphite floor, drifting volumetric fog, dramatic overhead pools of light, photorealistic architectural render of a futuristic data center, cinematic science-fiction film still, anamorphic lens, deep shadows, immense scale, 8k detail, no text, no watermark, no logo"
+    },
+    {
+      "aspect_ratio": "16:9",
+      "area": "4K",
+      "output_format": "jpeg",
+      "output_file": "ecosystem-deck",
+      "prompt": "Cinematic editorial photograph of an empty mission-control operations deck facing an enormous curved display wall in a dark hall, silhouetted ergonomic chairs, a vast dark space behind the screens, reflections across a polished black floor, atmospheric haze and volumetric light, deep black and graphite palette with cold cyan screen glow, high-end science-fiction production design, photorealistic, anamorphic lens, 8k detail, no text, no watermark, no logo"
+    },
+    {
+      "aspect_ratio": "16:9",
+      "area": "4K",
+      "output_format": "jpeg",
+      "output_file": "access-gateway",
+      "prompt": "An immense dark monolithic gateway structure opening onto a cold glowing horizon, a vast brutalist science-fiction archway standing in deep fog, black graphite concrete and brushed metal surfaces, dramatic silhouette against pale blue light, cinematic science-fiction film still, anamorphic lens, volumetric atmosphere, photorealistic, immense scale, 8k detail, no text, no watermark, no logo"
+    },
+    {
+      "aspect_ratio": "1:1",
+      "area": "1K",
+      "output_format": "png",
+      "output_file": "logo-mark",
+      "prompt": "Minimal abstract emblem centered on a pure black background, a geometric hexagonal neural core formed from thin luminous teal filament lines and small glowing nodes, perfectly symmetrical, precise technical drafting, subtle inner glow, flat frontal view, elegant and restrained, high-end tech brand mark, no text, no letters, no watermark"
+    }
+  ]
+}

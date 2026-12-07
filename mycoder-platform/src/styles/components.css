@@ -1220,6 +1220,144 @@ body.nv-menu-open .nv-drawer {
   }
 }
 
+/* Instant token order */
+.nv-order {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.nv-order__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--nv-line);
+}
+
+.nv-order__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: var(--nv-font-mono);
+  font-size: var(--nv-t-micro);
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--nv-text-soft);
+}
+
+.nv-order__title i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--nv-success);
+  box-shadow: 0 0 10px var(--nv-success);
+  display: block;
+}
+
+.nv-order__body,
+.nv-order__result {
+  display: grid;
+  gap: 1.15rem;
+}
+
+.nv-order__body[hidden],
+.nv-order__result[hidden] {
+  display: none;
+}
+
+.nv-order__summary {
+  display: grid;
+  border: 1px solid var(--nv-line);
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--nv-graphite-900);
+}
+
+.nv-order__summary > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 0.9rem;
+  border-bottom: 1px solid var(--nv-line);
+}
+
+.nv-order__summary > div:last-child {
+  border-bottom: none;
+}
+
+.nv-order__summary dt {
+  font-family: var(--nv-font-mono);
+  font-size: var(--nv-t-micro);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--nv-text-faint);
+}
+
+.nv-order__summary dd {
+  font-family: var(--nv-font-mono);
+  font-size: var(--nv-t-small);
+  color: var(--nv-text);
+  text-align: right;
+}
+
+.nv-order__total dt {
+  color: var(--nv-cyan);
+}
+
+.nv-order__total dd {
+  font-family: var(--nv-font-display);
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--nv-cyan);
+}
+
+.nv-order__buy {
+  width: 100%;
+}
+
+.nv-order__success {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.85rem 1rem;
+  background: var(--nv-success-bg);
+  border: 1px solid var(--nv-success-border);
+  border-radius: 2px;
+  color: var(--nv-success-text);
+  font-family: var(--nv-font-mono);
+  font-size: var(--nv-t-small);
+}
+
+.nv-order__success svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
+.nv-order__key {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem 0.8rem;
+  background: var(--nv-code-bg);
+  border: 1px solid var(--nv-line-bright);
+  border-radius: 2px;
+}
+
+.nv-order__key code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--nv-font-mono);
+  font-size: 0.78rem;
+  color: var(--nv-cyan);
+}
+
 /* ==========================================================================
    PLAYGROUND
    ========================================================================== */

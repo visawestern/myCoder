@@ -15,7 +15,7 @@ import { initCatalog, initEstimator } from './modules/catalog.js';
 import { initPricing } from './modules/pricing.js';
 import { initPlayground } from './modules/playground.js';
 import { initFaq, initUseCases, initCopyButtons } from './modules/content.js';
-import { initAccessForm } from './modules/access-form.js';
+import { initOrder } from './modules/order.js';
 import { initTheme } from './modules/theme.js';
 
 /* ------------------------------------------------------------------ *
@@ -56,9 +56,9 @@ initFaq(FAQ_ITEMS);
 initCopyButtons();
 
 /* ------------------------------------------------------------------ *
- * API access registration form
+ * Instant token order — checkout issues a key in the browser
  * ------------------------------------------------------------------ */
-initAccessForm();
+initOrder(MODELS);
 
 /* ------------------------------------------------------------------ *
  * Hero video: play only when it is actually visible, and degrade
