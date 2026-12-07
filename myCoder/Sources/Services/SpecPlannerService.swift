@@ -276,6 +276,8 @@ enum SpecPlannerPrompts {
         independently verifiable and small enough for one focused coding session.
         Use stable keys (N1, N2, ...), explicit dependencies and concrete acceptance criteria.
         The dependency graph must be acyclic.
+        Return at most 6 nodes. Keep each description to at most two sentences and
+        each acceptance_criteria list to at most 3 short items.
         \(languageRule(language))
         Return ONLY JSON:
         {"nodes":[{"key":"N1","title":"...","description":"...","kind":"task",

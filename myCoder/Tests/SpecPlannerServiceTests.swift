@@ -96,6 +96,16 @@ struct SpecPlannerServiceTests {
         #expect(system.contains("JSON keys"))
     }
 
+    @Test("Промпт декомпозиции ограничивает объём выхода")
+    func decompositionPromptBoundsOutput() {
+        let messages = SpecPlannerPrompts.decompositionMessages(
+            projectName: "check", brief: brief, specification: "# Spec",
+            repositoryContext: "", language: .english)
+        let joined = messages.map(\.content).joined(separator: "\n")
+        #expect(joined.contains("at most 6 nodes"))
+        #expect(joined.contains("at most 3 short items"))
+    }
+
     @Test("A done interview turn is passed through")
     func interviewDone() async throws {
         let provider = FakeSpecCompletionProvider(responses: [
