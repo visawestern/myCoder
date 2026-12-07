@@ -1,0 +1,1181 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f5faff" />
+    <script>
+      /* Apply a saved dark choice before first paint; default is light. */
+      try {
+        if (localStorage.getItem('mycoder-theme') === 'dark') {
+          document.documentElement.dataset.theme = 'dark';
+          document
+            .querySelector('meta[name="theme-color"]')
+            .setAttribute('content', '#04060a');
+        }
+      } catch (e) {}
+    </script>
+    <title>myCoder — Unified AI Infrastructure for Production Language Models</title>
+    <meta
+      name="description"
+      content="myCoder is a unified AI infrastructure platform exposing frontier large language models through one production-grade API. Catalog models, inspect the gateway, and request access."
+    />
+    <meta property="og:title" content="myCoder — Unified AI Infrastructure" />
+    <meta
+      property="og:description"
+      content="One API. Every frontier model. Cinematic AI infrastructure for production workloads."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Sora:wght@200;300;400;500&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles/tokens.css" />
+    <link rel="stylesheet" href="/src/styles/components.css" />
+    <link rel="stylesheet" href="/src/styles/sections.css" />
+  </head>
+
+  <body>
+    <!-- Film grain / vignette / scanlines overlay -->
+    <div class="nv-film" aria-hidden="true"></div>
+
+    <!-- Scroll progress -->
+    <div class="nv-progress" id="nvProgress" aria-hidden="true"></div>
+
+    <a class="nv-sr" href="#main">Skip to main content</a>
+
+    <!-- ===================== NAVIGATION ===================== -->
+    <header class="nv-nav" id="nvNav">
+      <div class="nv-shell nv-nav__inner">
+        <a class="nv-brand" href="#home" aria-label="myCoder home">
+          <svg
+            class="nv-brand__mark"
+            viewBox="258 352 584 432"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="30"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M300 710 V470 L380 390 L460 470 V710 M460 470 L540 390 L620 470 V710 M620 600 H700 L740 560 H770" />
+            <g stroke-width="14">
+              <circle cx="300" cy="740" r="30" />
+              <circle cx="460" cy="740" r="30" />
+              <circle cx="620" cy="740" r="30" />
+              <circle cx="800" cy="560" r="30" />
+            </g>
+            <circle cx="800" cy="560" r="12" fill="#34d399" stroke="none" />
+            <g fill="currentColor" stroke="none">
+              <circle cx="380" cy="390" r="17" />
+              <circle cx="540" cy="390" r="17" />
+            </g>
+          </svg>
+          <span class="nv-brand__text">my<span>Coder</span></span>
+        </a>
+
+        <nav class="nv-nav__links" aria-label="Primary">
+          <a class="nv-nav__link" href="#home">Home</a>
+          <a class="nv-nav__link" href="#models">Models</a>
+          <a class="nv-nav__link" href="#gateway">API Access</a>
+          <a class="nv-nav__link" href="#pricing">Pricing</a>
+          <a class="nv-nav__link" href="#playground">Playground</a>
+          <a class="nv-nav__link" href="#documentation">Docs</a>
+          <a class="nv-nav__link" href="#faq">FAQ</a>
+        </nav>
+
+        <div class="nv-nav__actions">
+          <button
+            class="nv-theme-toggle"
+            type="button"
+            data-theme-toggle
+            aria-pressed="false"
+            aria-label="Switch to dark theme"
+            title="Dark theme"
+          >
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></svg>
+          </button>
+          <a class="nv-nav__dash" href="#access">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <path d="M3 3v18h18" />
+              <path d="M7 15l4-5 3 3 5-7" />
+            </svg>
+            Dashboard
+          </a>
+          <a class="nv-btn nv-btn--primary" href="#access">
+            Get API Access
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          </a>
+          <button
+            class="nv-burger"
+            id="nvBurger"
+            type="button"
+            aria-label="Open navigation menu"
+            aria-expanded="false"
+            aria-controls="nvDrawer"
+          >
+            <span></span><span></span><span></span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Mobile drawer -->
+    <div class="nv-drawer" id="nvDrawer" role="dialog" aria-modal="true" aria-label="Site navigation">
+      <nav class="nv-drawer__links" aria-label="Mobile">
+        <a class="nv-drawer__link" href="#home"><span>01</span> Home</a>
+        <a class="nv-drawer__link" href="#models"><span>02</span> Models</a>
+        <a class="nv-drawer__link" href="#gateway"><span>03</span> API Access</a>
+        <a class="nv-drawer__link" href="#pricing"><span>04</span> Pricing</a>
+        <a class="nv-drawer__link" href="#playground"><span>05</span> Playground</a>
+        <a class="nv-drawer__link" href="#documentation"><span>06</span> Documentation</a>
+        <a class="nv-drawer__link" href="#faq"><span>07</span> FAQ</a>
+      </nav>
+      <div class="nv-drawer__actions">
+        <button
+          class="nv-theme-toggle nv-theme-toggle--labeled"
+          type="button"
+          data-theme-toggle
+          aria-pressed="false"
+          aria-label="Switch to dark theme"
+          title="Dark theme"
+        >
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></svg>
+          <span data-theme-toggle-label>Dark theme</span>
+        </button>
+        <a class="nv-btn nv-btn--primary" href="#access">Get API Access</a>
+        <a class="nv-btn nv-btn--quiet" href="#access">Account Dashboard</a>
+      </div>
+    </div>
+
+    <main id="main">
+      <!-- ===================== 01 · THE INTELLIGENCE ===================== -->
+      <section class="nv-hero" id="home" data-nav="home">
+        <div class="nv-backdrop">
+          <video
+            class="nv-backdrop__media"
+            id="heroVideo"
+            autoplay
+            muted
+            loop
+            playsinline
+            preload="metadata"
+            poster="/assets/media/hero-poster-light.jpg"
+            data-light-poster="/assets/media/hero-poster-light.jpg"
+            data-dark-poster="/assets/media/hero-poster.jpg"
+            aria-hidden="true"
+          >
+            <source
+              src="/assets/media/hero-loop-light.webm"
+              type="video/webm"
+              data-light-src="/assets/media/hero-loop-light.webm"
+              data-dark-src="/assets/media/hero-loop.webm"
+            />
+            <source
+              src="/assets/media/hero-loop-light.mp4"
+              type="video/mp4"
+              data-light-src="/assets/media/hero-loop-light.mp4"
+              data-dark-src="/assets/media/hero-loop.mp4"
+            />
+          </video>
+          <div class="nv-backdrop__scrim"></div>
+          <div class="nv-backdrop__grain"></div>
+        </div>
+        <div class="nv-hero__sweep" aria-hidden="true"></div>
+
+        <div class="nv-shell nv-hero__inner">
+          <div class="nv-hero__meta">
+            <span class="nv-hero__status"><i></i> All systems operational</span>
+            <span class="nv-chapter">Chapter 01 — The Intelligence</span>
+          </div>
+
+          <h1 class="nv-hero__title">
+            <span class="nv-mask-line"><span>One API.</span></span>
+            <span class="nv-mask-line"><span>Every <em>frontier</em></span></span>
+            <span class="nv-mask-line"><span class="line-2"><strong>model.</strong></span></span>
+          </h1>
+
+          <p class="nv-lead nv-hero__body nv-reveal">
+            myCoder fronts a fleet of frontier large language models with a single, hardened
+            inference gateway — one schema, one key, one latency profile. Route reasoning,
+            code, vision, and long-context workloads without rebuilding your stack.
+          </p>
+
+          <div class="nv-hero__actions nv-reveal" style="--nv-delay: 120ms">
+            <a class="nv-btn nv-btn--primary" href="#access">
+              Get API Access
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </a>
+            <a class="nv-btn nv-btn--ghost" href="#models">Explore the catalog</a>
+          </div>
+
+          <dl class="nv-hero__rail nv-reveal" style="--nv-delay: 240ms">
+            <div class="nv-hero__stat">
+              <dt>Models on gateway</dt>
+              <dd>12 <small>demo</small></dd>
+            </div>
+            <div class="nv-hero__stat">
+              <dt>Max context</dt>
+              <dd>2M <small>tokens</small></dd>
+            </div>
+            <div class="nv-hero__stat">
+              <dt>Regions</dt>
+              <dd>9 <small>edge</small></dd>
+            </div>
+            <div class="nv-hero__stat">
+              <dt>OpenAI-compatible</dt>
+              <dd>Yes</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="nv-hero__cue" aria-hidden="true">
+          Scroll
+          <span class="nv-hero__cue-line"></span>
+        </div>
+      </section>
+
+      <!-- ===================== 02 · THE MODELS ===================== -->
+      <section class="nv-section nv-models" id="models" data-nav="models">
+        <div class="nv-backdrop">
+          <img
+            class="nv-backdrop__media"
+            src="/assets/media/models-light.jpg"
+            data-light-src="/assets/media/models-light.jpg"
+            data-dark-src="/assets/media/models.jpg"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            aria-hidden="true"
+          />
+          <div class="nv-backdrop__scrim"></div>
+        </div>
+
+        <div class="nv-shell" style="position: relative; z-index: 2">
+          <div class="nv-section-head">
+            <span class="nv-eyebrow nv-reveal">02 — The Models</span>
+            <div class="nv-section-head__row">
+              <h2 class="nv-section-title nv-reveal" style="--nv-delay: 80ms">
+                A catalog built for<br /><span class="nv-accent">production traffic</span>
+              </h2>
+              <p class="nv-lead nv-reveal" style="--nv-delay: 160ms; max-width: 46ch">
+                Each entry below is a demonstration record. Filter by capability, then open a
+                model to inspect its context window, modalities, and indicative token rates.
+              </p>
+            </div>
+          </div>
+
+          <div class="nv-models__toolbar nv-reveal">
+            <div class="nv-chips" id="nvModelFilters" role="group" aria-label="Filter models by capability">
+              <button class="nv-chip is-active" type="button" data-filter="all" aria-pressed="true">
+                All <span class="nv-chip__count" data-count="all">0</span>
+              </button>
+              <button class="nv-chip" type="button" data-filter="reasoning" aria-pressed="false">
+                Reasoning <span class="nv-chip__count" data-count="reasoning">0</span>
+              </button>
+              <button class="nv-chip" type="button" data-filter="code" aria-pressed="false">
+                Code <span class="nv-chip__count" data-count="code">0</span>
+              </button>
+              <button class="nv-chip" type="button" data-filter="vision" aria-pressed="false">
+                Vision <span class="nv-chip__count" data-count="vision">0</span>
+              </button>
+              <button class="nv-chip" type="button" data-filter="fast" aria-pressed="false">
+                Low latency <span class="nv-chip__count" data-count="fast">0</span>
+              </button>
+              <button class="nv-chip" type="button" data-filter="longctx" aria-pressed="false">
+                Long context <span class="nv-chip__count" data-count="longctx">0</span>
+              </button>
+            </div>
+            <p class="nv-models__count">
+              Showing <b id="nvModelShown">0</b> of <b id="nvModelTotal">0</b> models
+            </p>
+          </div>
+
+          <div class="nv-catalog nv-reveal" id="nvCatalog" role="list"></div>
+
+          <p class="nv-demo-note nv-reveal" style="margin-top: 1.5rem">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8h.01M11 12h1v4h1" />
+            </svg>
+            <span>
+              <strong style="display: block; font-family: var(--nv-font-mono); font-size: 0.68rem; letter-spacing: 0.18em; text-transform: uppercase; margin-bottom: 0.25rem">
+                Demonstration catalog
+              </strong>
+              Model names, context windows, and rates on this page are illustrative sample data
+              for design review. They do not represent live availability or a real price list.
+            </span>
+          </p>
+        </div>
+      </section>
+
+      <!-- ===================== 03 · THE GATEWAY ===================== -->
+      <section class="nv-section nv-gateway" id="gateway" data-nav="gateway">
+        <div class="nv-backdrop">
+          <img
+            class="nv-backdrop__media"
+            src="/assets/media/gateway-light.jpg"
+            data-light-src="/assets/media/gateway-light.jpg"
+            data-dark-src="/assets/media/gateway.jpg"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            aria-hidden="true"
+          />
+          <div class="nv-backdrop__scrim"></div>
+        </div>
+
+        <div class="nv-shell" style="position: relative; z-index: 2">
+          <div class="nv-section-head">
+            <span class="nv-eyebrow nv-reveal">03 — The Gateway</span>
+            <div class="nv-section-head__row">
+              <h2 class="nv-section-title nv-reveal" style="--nv-delay: 80ms">
+                One endpoint.<br /><span class="nv-accent">Every model.</span>
+              </h2>
+              <p class="nv-lead nv-reveal" style="--nv-delay: 160ms; max-width: 46ch">
+                The gateway normalises every upstream provider behind a single request contract.
+                Swap models by changing one string — nothing else in your application moves.
+              </p>
+            </div>
+          </div>
+
+          <div class="nv-gateway__grid">
+            <div>
+              <ol class="nv-gateway__steps nv-reveal">
+                <li class="nv-gateway__step">
+                  <span class="nv-gateway__step-num">01</span>
+                  <div>
+                    <h3>Authenticate</h3>
+                    <p>
+                      A single bearer key authenticates every model on the platform. Keys are
+                      scoped per environment and revocable without redeploy.
+                    </p>
+                  </div>
+                </li>
+                <li class="nv-gateway__step">
+                  <span class="nv-gateway__step-num">02</span>
+                  <div>
+                    <h3>Route</h3>
+                    <p>
+                      The router selects an upstream by capability, latency, and cost policy —
+                      deterministically, or pinned by an explicit model identifier.
+                    </p>
+                  </div>
+                </li>
+                <li class="nv-gateway__step">
+                  <span class="nv-gateway__step-num">03</span>
+                  <div>
+                    <h3>Stream</h3>
+                    <p>
+                      Server-sent events deliver tokens incrementally with back-pressure control,
+                      so long completions start producing output immediately.
+                    </p>
+                  </div>
+                </li>
+                <li class="nv-gateway__step">
+                  <span class="nv-gateway__step-num">04</span>
+                  <div>
+                    <h3>Observe</h3>
+                    <p>
+                      Every request carries a trace identifier into the response headers, joining
+                      latency, token usage, and error classification in one timeline.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+
+              <div class="nv-compat nv-reveal" style="--nv-delay: 120ms">
+                <span class="nv-compat__item">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path d="M20 6L9 17l-5-5" />
+                  </svg>
+                  OpenAI SDK
+                </span>
+                <span class="nv-compat__item">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path d="M20 6L9 17l-5-5" />
+                  </svg>
+                  Anthropic SDK
+                </span>
+                <span class="nv-compat__item">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path d="M20 6L9 17l-5-5" />
+                  </svg>
+                  REST / JSON
+                </span>
+                <span class="nv-compat__item">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path d="M20 6L9 17l-5-5" />
+                  </svg>
+                  Server-sent events
+                </span>
+                <span class="nv-compat__item">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path d="M20 6L9 17l-5-5" />
+                  </svg>
+                  WebSocket
+                </span>
+              </div>
+            </div>
+
+            <div class="nv-reveal" style="--nv-delay: 140ms">
+              <div class="nv-code">
+                <div class="nv-code__bar">
+                  <span class="nv-code__file">
+                    <span class="nv-code__dots"><i></i><i></i><i></i></span>
+                    completion.py
+                  </span>
+                  <button class="nv-code__copy" type="button" data-copy-target="nvGwCode">
+                    Copy
+                  </button>
+                </div>
+                <pre id="nvGwCode"><code><span class="tok-com"># One client, twelve models behind it.</span>
+<span class="tok-key">from</span> mycoder <span class="tok-key">import</span> Client
+
+client = Client(api_key=<span class="tok-prompt">"mc_live_..."</span>)
+
+resp = client.chat.completions.create(
+    model=<span class="tok-prompt">"mycoder-core-xl"</span>,
+    messages=[
+        {<span class="tok-key">"role"</span>: <span class="tok-prompt">"system"</span>, <span class="tok-key">"content"</span>: <span class="tok-prompt">"You are a systems architect."</span>},
+        {<span class="tok-key">"role"</span>: <span class="tok-key">"user"</span>,   <span class="tok-key">"content"</span>: <span class="tok-prompt">"Draft a retrieval plan."</span>},
+    ],
+    stream=<span class="tok-num">True</span>,
+    temperature=<span class="tok-num">0.2</span>,
+)
+
+<span class="tok-key">for</span> chunk <span class="tok-key">in</span> resp:
+    <span class="tok-fn">print</span>(chunk.choices[<span class="tok-num">0</span>].delta.content, end=<span class="tok-prompt">""</span>)</code></pre>
+              </div>
+
+              <div class="nv-code" style="margin-top: 1.15rem">
+                <div class="nv-code__bar">
+                  <span class="nv-code__file">
+                    <span class="nv-code__dots"><i></i><i></i><i></i></span>
+                    curl · raw HTTP
+                  </span>
+                  <button class="nv-code__copy" type="button" data-copy-target="nvGwCurl">
+                    Copy
+                  </button>
+                </div>
+                <pre id="nvGwCurl"><code>curl https://api.mycoder.store/v1/chat/completions \
+  -H <span class="tok-flag">"Authorization: Bearer $MYCODER_API_KEY"</span> \
+  -H <span class="tok-flag">"Content-Type: application/json"</span> \
+  -d <span class="tok-prompt">'{
+    "model": "mycoder-vision-pro",
+    "messages": [{"role":"user","content":"Describe this scene"}],
+    "image": "https://.../frame.jpg"
+  }'</span></code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 04 · THE ECONOMICS ===================== -->
+      <section class="nv-section nv-pricing" id="pricing" data-nav="pricing">
+        <div class="nv-backdrop">
+          <img
+            class="nv-backdrop__media"
+            src="/assets/media/pricing-light.jpg"
+            data-light-src="/assets/media/pricing-light.jpg"
+            data-dark-src="/assets/media/pricing.jpg"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            aria-hidden="true"
+          />
+          <div class="nv-backdrop__scrim"></div>
+        </div>
+
+        <div class="nv-shell" style="position: relative; z-index: 2">
+          <div class="nv-section-head">
+            <span class="nv-eyebrow nv-reveal">04 — The Economics</span>
+            <div class="nv-section-head__row">
+              <h2 class="nv-section-title nv-reveal" style="--nv-delay: 80ms">
+                Pay for tokens.<br /><span class="nv-accent">Not for promises.</span>
+              </h2>
+              <p class="nv-lead nv-reveal" style="--nv-delay: 160ms; max-width: 46ch">
+                Four tiers, one transparent rate card. Model the cost of a workload before you
+                commit to it with the estimator below.
+              </p>
+            </div>
+          </div>
+
+          <div class="nv-plans" id="nvPlans"></div>
+
+          <!-- Cost estimator -->
+          <div class="nv-estimator nv-reveal">
+            <div class="nv-estimator__controls">
+              <div class="nv-field">
+                <label class="nv-field__label" for="nvEstModel">
+                  Model <span class="nv-field__value" id="nvEstModelRate">—</span>
+                </label>
+                <select class="nv-select" id="nvEstModel"></select>
+              </div>
+
+              <div class="nv-field">
+                <label class="nv-field__label" for="nvEstTokens">
+                  Tokens per request <span class="nv-field__value" id="nvEstTokensVal">0</span>
+                </label>
+                <input
+                  class="nv-range"
+                  id="nvEstTokens"
+                  type="range"
+                  min="100"
+                  max="200000"
+                  step="100"
+                  value="4000"
+                />
+              </div>
+
+              <div class="nv-field">
+                <label class="nv-field__label" for="nvEstRequests">
+                  Requests per month <span class="nv-field__value" id="nvEstRequestsVal">0</span>
+                </label>
+                <input
+                  class="nv-range"
+                  id="nvEstRequests"
+                  type="range"
+                  min="100"
+                  max="2000000"
+                  step="1000"
+                  value="25000"
+                />
+              </div>
+            </div>
+
+            <div class="nv-estimator__result" aria-live="polite">
+              <span class="nv-estimator__label">Estimated monthly spend</span>
+              <span class="nv-estimator__cost" id="nvEstCost">$0.00</span>
+              <span class="nv-estimator__meta" id="nvEstMeta">
+                Select a model to calculate
+              </span>
+              <div class="nv-estimator__bar"><span id="nvEstBar" style="width: 0%"></span></div>
+            </div>
+          </div>
+
+          <p class="nv-demo-note nv-reveal" style="margin-top: 1.5rem">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8h.01M11 12h1v4h1" />
+            </svg>
+            <span>
+              <strong style="display: block; font-family: var(--nv-font-mono); font-size: 0.68rem; letter-spacing: 0.18em; text-transform: uppercase; margin-bottom: 0.25rem">
+                Illustrative figures
+              </strong>
+              Plan prices and per-token rates are sample values used to demonstrate the pricing
+              interface and estimator maths. They are not an active price list and no billing occurs.
+            </span>
+          </p>
+        </div>
+      </section>
+
+      <!-- ===================== 05 · THE PLAYGROUND ===================== -->
+      <section class="nv-section nv-playground-section" id="playground" data-nav="playground">
+        <div class="nv-shell">
+          <div class="nv-section-head">
+            <span class="nv-eyebrow nv-reveal">05 — The Playground</span>
+            <div class="nv-section-head__row">
+              <h2 class="nv-section-title nv-reveal" style="--nv-delay: 80ms">
+                Test a model<br /><span class="nv-accent">before you commit</span>
+              </h2>
+              <p class="nv-lead nv-reveal" style="--nv-delay: 160ms; max-width: 46ch">
+                Pick a model, write a prompt, and watch a simulated inference stream resolve
+                token by token. Nothing here reaches a live provider.
+              </p>
+            </div>
+          </div>
+
+          <div class="nv-playground nv-reveal">
+            <!-- Left: request -->
+            <div class="nv-pg__pane">
+              <div class="nv-pg__head">
+                <span class="nv-pg__title"><i></i> Request</span>
+                <span class="nv-mono" style="color: var(--nv-text-faint); font-size: 0.62rem">
+                  POST /v1/chat/completions
+                </span>
+              </div>
+              <div class="nv-pg__body">
+                <div class="nv-field">
+                  <label class="nv-field__label" for="nvPgModel">Model</label>
+                  <select class="nv-select" id="nvPgModel"></select>
+                </div>
+
+                <div class="nv-pg__row">
+                  <div class="nv-field">
+                    <label class="nv-field__label" for="nvPgTemp">
+                      Temperature <span class="nv-field__value" id="nvPgTempVal">0.70</span>
+                    </label>
+                    <input
+                      class="nv-range"
+                      id="nvPgTemp"
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value="0.7"
+                    />
+                  </div>
+                  <div class="nv-field">
+                    <label class="nv-field__label" for="nvPgTokens">
+                      Max tokens <span class="nv-field__value" id="nvPgTokensVal">512</span>
+                    </label>
+                    <input
+                      class="nv-range"
+                      id="nvPgTokens"
+                      type="range"
+                      min="64"
+                      max="2048"
+                      step="64"
+                      value="512"
+                    />
+                  </div>
+                </div>
+
+                <div class="nv-field" style="flex: 1">
+                  <label class="nv-field__label" for="nvPgPrompt">Prompt</label>
+                  <textarea
+                    class="nv-textarea"
+                    id="nvPgPrompt"
+                    placeholder="Ask the model something — e.g. 'Design a fault-tolerant ingest pipeline for 50k events per second.'"
+                    spellcheck="false"
+                  ></textarea>
+                  <span class="nv-field__hint" id="nvPgHint">0 characters · minimum 8</span>
+                </div>
+
+                <div style="display: flex; gap: 0.7rem; flex-wrap: wrap">
+                  <button class="nv-btn nv-btn--primary" id="nvPgRun" type="button">
+                    Run Inference
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                      <path d="M6 4l14 8-14 8z" />
+                    </svg>
+                  </button>
+                  <button class="nv-btn nv-btn--quiet" id="nvPgReset" type="button">Reset</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: response -->
+            <div class="nv-pg__pane">
+              <div class="nv-pg__head">
+                <span class="nv-pg__title"><i></i> Response</span>
+                <span class="nv-mono" id="nvPgState" style="color: var(--nv-text-faint); font-size: 0.62rem">
+                  IDLE
+                </span>
+              </div>
+              <div class="nv-pg__body">
+                <div class="nv-pg__stream" id="nvPgStream" role="log" aria-live="polite"></div>
+
+                <dl class="nv-pg__metrics">
+                  <div class="nv-pg__metric">
+                    <dt>Latency</dt>
+                    <dd id="nvPgLatency">—</dd>
+                  </div>
+                  <div class="nv-pg__metric">
+                    <dt>Prompt tokens</dt>
+                    <dd id="nvPgPromptTokens">—</dd>
+                  </div>
+                  <div class="nv-pg__metric">
+                    <dt>Completion tokens</dt>
+                    <dd id="nvPgOutTokens">—</dd>
+                  </div>
+                  <div class="nv-pg__metric">
+                    <dt>Est. cost</dt>
+                    <dd id="nvPgCost">—</dd>
+                  </div>
+                </dl>
+
+                <div class="nv-demo-note">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 8h.01M11 12h1v4h1" />
+                  </svg>
+                  <span>
+                    This playground replays a <strong>canned, local simulation</strong> of a
+                    streaming completion. Output, latency, and token counts are synthetic and are
+                    not produced by a live model.
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== 06 · THE ECOSYSTEM ===================== -->
+      <section class="nv-section nv-uses" id="ecosystem" data-nav="ecosystem">
+        <div class="nv-backdrop">
+          <img
+            class="nv-backdrop__media"
+            src="/assets/media/ecosystem-light.jpg"
+            data-light-src="/assets/media/ecosystem-light.jpg"
+            data-dark-src="/assets/media/ecosystem.jpg"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            aria-hidden="true"
+          />
+          <div class="nv-backdrop__scrim"></div>
+        </div>
+
+        <div class="nv-shell" style="position: relative; z-index: 2">
+          <div class="nv-section-head">
+            <span class="nv-eyebrow nv-reveal">06 — The Ecosystem</span>
+            <div class="nv-section-head__row">
+              <h2 class="nv-section-title nv-reveal" style="--nv-delay: 80ms">
+                Built for the<br /><span class="nv-accent">systems you run</span>
+              </h2>
+              <p class="nv-lead nv-reveal" style="--nv-delay: 160ms; max-width: 46ch">
+                The same gateway serves interactive assistants, background pipelines, and
+                multimodal systems — each routed to a model that fits the constraint.
+              </p>
+            </div>
+          </div>
+
+          <div class="nv-uses__grid" id="nvUseCases"></div>
+        </div>
+      </section>
+
+      <!-- ===================== DOCUMENTATION ===================== -->
+      <section class="nv-section nv-docs" id="documentation" data-nav="documentation">
+        <div class="nv-shell">
+          <div class="nv-section-head">
+            <span class="nv-eyebrow nv-reveal">06 — Documentation</span>
+            <div class="nv-section-head__row">
+              <h2 class="nv-section-title nv-reveal" style="--nv-delay: 80ms">
+                Read the<br /><span class="nv-accent">contract</span>
+              </h2>
+              <p class="nv-lead nv-reveal" style="--nv-delay: 160ms; max-width: 46ch">
+                Endpoint reference, request fields, and worked examples. The shapes below are
+                design-review samples for a fictional service.
+              </p>
+            </div>
+          </div>
+
+          <div class="nv-docs__grid">
+            <aside class="nv-docs__aside nv-reveal" aria-label="Documentation contents">
+              <h4>On this page</h4>
+              <a href="#docEndpoints">Endpoints</a>
+              <a href="#docRequest">Request fields</a>
+              <a href="#docErrors">Error model</a>
+              <a href="#docStreaming">Streaming</a>
+            </aside>
+
+            <div class="nv-reveal" style="--nv-delay: 120ms">
+              <div id="docEndpoints" style="margin-bottom: 2.5rem">
+                <h3 class="nv-section-title" style="font-size: clamp(1.25rem, 2.4vw, 1.75rem); margin-bottom: 1.1rem">
+                  Endpoints
+                </h3>
+                <div class="nv-endpoints">
+                  <div class="nv-endpoints__row nv-endpoints__row--head">
+                    <span>Method</span><span>Path</span><span>Purpose</span>
+                  </div>
+                  <div class="nv-endpoints__row">
+                    <span class="nv-endpoints__method nv-endpoints__method--post">POST</span>
+                    <span class="nv-endpoints__path">/v1/chat/completions</span>
+                    <span class="nv-endpoints__desc">Chat completion, streaming or buffered.</span>
+                  </div>
+                  <div class="nv-endpoints__row">
+                    <span class="nv-endpoints__method nv-endpoints__method--post">POST</span>
+                    <span class="nv-endpoints__path">/v1/embeddings</span>
+                    <span class="nv-endpoints__desc">Deterministic vector embeddings.</span>
+                  </div>
+                  <div class="nv-endpoints__row">
+                    <span class="nv-endpoints__method nv-endpoints__method--post">POST</span>
+                    <span class="nv-endpoints__path">/v1/moderation</span>
+                    <span class="nv-endpoints__desc">Policy classification for content.</span>
+                  </div>
+                  <div class="nv-endpoints__row">
+                    <span class="nv-endpoints__method nv-endpoints__method--get">GET</span>
+                    <span class="nv-endpoints__path">/v1/models</span>
+                    <span class="nv-endpoints__desc">List models exposed to your key.</span>
+                  </div>
+                  <div class="nv-endpoints__row">
+                    <span class="nv-endpoints__method nv-endpoints__method--get">GET</span>
+                    <span class="nv-endpoints__path">/v1/usage</span>
+                    <span class="nv-endpoints__desc">Token consumption for a billing period.</span>
+                  </div>
+                </div>
+              </div>
+
+              <div id="docRequest" style="margin-bottom: 2.5rem">
+                <h3 class="nv-section-title" style="font-size: clamp(1.25rem, 2.4vw, 1.75rem); margin-bottom: 1.1rem">
+                  Request fields
+                </h3>
+                <div class="nv-code">
+                  <div class="nv-code__bar">
+                    <span class="nv-code__file">
+                      <span class="nv-code__dots"><i></i><i></i><i></i></span>
+                      request.schema.json
+                    </span>
+                    <button class="nv-code__copy" type="button" data-copy-target="nvDocCode">
+                      Copy
+                    </button>
+                  </div>
+                  <pre id="nvDocCode"><code>{
+  <span class="tok-key">"model"</span>: <span class="tok-prompt">"mycoder-core-xl"</span>,      <span class="tok-com">// required</span>
+  <span class="tok-key">"messages"</span>: [                       <span class="tok-com">// required</span>
+    { <span class="tok-key">"role"</span>: <span class="tok-prompt">"user"</span>, <span class="tok-key">"content"</span>: <span class="tok-prompt">"string"</span> }
+  ],
+  <span class="tok-key">"temperature"</span>: <span class="tok-num">0.0</span>,                    <span class="tok-com">// 0.0 – 1.0</span>
+  <span class="tok-key">"max_tokens"</span>: <span class="tok-num">1024</span>,
+  <span class="tok-key">"stream"</span>: <span class="tok-num">false</span>,
+  <span class="tok-key">"modalities"</span>: [<span class="tok-prompt">"text"</span>],              <span class="tok-com">// "image" for vision</span>
+  <span class="tok-key">"metadata"</span>: { <span class="tok-key">"trace"</span>: <span class="tok-prompt">"optional-id"</span> }
+}</code></pre>
+                </div>
+              </div>
+
+              <div id="docErrors" style="margin-bottom: 2.5rem">
+                <h3 class="nv-section-title" style="font-size: clamp(1.25rem, 2.4vw, 1.75rem); margin-bottom: 1.1rem">
+                  Error model
+                </h3>
+                <div class="nv-code">
+                  <div class="nv-code__bar">
+                    <span class="nv-code__file">
+                      <span class="nv-code__dots"><i></i><i></i><i></i></span>
+                      429 · rate_limited
+                    </span>
+                  </div>
+                  <pre><code>{
+  <span class="tok-key">"error"</span>: {
+    <span class="tok-key">"type"</span>: <span class="tok-prompt">"rate_limited"</span>,
+    <span class="tok-key">"code"</span>: <span class="tok-prompt">"upstream_busy"</span>,
+    <span class="tok-key">"message"</span>: <span class="tok-prompt">"Capacity exhausted on the selected route."</span>,
+    <span class="tok-key">"retry_after_ms"</span>: <span class="tok-num">1200</span>
+  }
+}</code></pre>
+                </div>
+              </div>
+
+              <div id="docStreaming">
+                <h3 class="nv-section-title" style="font-size: clamp(1.25rem, 2.4vw, 1.75rem); margin-bottom: 1.1rem">
+                  Streaming
+                </h3>
+                <p style="font-size: 0.93rem; line-height: 1.75; color: var(--nv-text-soft); max-width: 66ch">
+                  Set <code class="nv-mono" style="color: var(--nv-cyan)">"stream": true</code> to
+                  receive <code class="nv-mono" style="color: var(--nv-cyan)">text/event-stream</code>
+                  chunks. Each chunk carries a delta on
+                  <code class="nv-mono" style="color: var(--nv-cyan)">choices[0].delta.content</code>;
+                  the terminal chunk carries a
+                  <code class="nv-mono" style="color: var(--nv-cyan)">finish_reason</code> and the
+                  usage block. Connections are closed by the server when the response completes.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== FAQ ===================== -->
+      <section class="nv-section nv-faq-section" id="faq" data-nav="faq">
+        <div class="nv-shell">
+          <div class="nv-section-head">
+            <span class="nv-eyebrow nv-reveal">07 — FAQ</span>
+            <div class="nv-section-head__row">
+              <h2 class="nv-section-title nv-reveal" style="--nv-delay: 80ms">
+                Questions,<br /><span class="nv-accent">answered</span>
+              </h2>
+              <p class="nv-lead nv-reveal" style="--nv-delay: 160ms; max-width: 46ch">
+                Operational detail for teams evaluating the platform.
+              </p>
+            </div>
+          </div>
+
+          <div class="nv-faq nv-reveal" id="nvFaq"></div>
+        </div>
+      </section>
+
+      <!-- ===================== 07 · ACCESS GRANTED ===================== -->
+      <section class="nv-section nv-access" id="access" data-nav="access">
+        <div class="nv-backdrop">
+          <img
+            class="nv-backdrop__media"
+            src="/assets/media/access-light.jpg"
+            data-light-src="/assets/media/access-light.jpg"
+            data-dark-src="/assets/media/access.jpg"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            aria-hidden="true"
+          />
+          <div class="nv-backdrop__scrim"></div>
+        </div>
+
+        <div class="nv-shell" style="position: relative; z-index: 2">
+          <div class="nv-access__grid">
+            <div>
+              <span class="nv-eyebrow nv-reveal">07 — Access Granted</span>
+              <h2 class="nv-section-title nv-reveal" style="--nv-delay: 80ms; margin: 1.4rem 0 1.2rem">
+                Request your<br /><span class="nv-accent">gateway key</span>
+              </h2>
+              <p class="nv-lead nv-reveal" style="--nv-delay: 140ms; max-width: 44ch">
+                Access is granted per environment. Tell us where the traffic comes from and we
+                will provision a key, a rate envelope, and a sandbox endpoint.
+              </p>
+
+              <div class="nv-access__aside nv-reveal" style="--nv-delay: 200ms; margin-top: 2.5rem">
+                <div class="nv-access__perk">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path d="M12 2l8 4v6c0 5-3.4 9.4-8 10-4.6-.6-8-5-8-10V6z" />
+                    <path d="M9 12l2 2 4-4" />
+                  </svg>
+                  <div>
+                    <h3>Scoped credentials</h3>
+                    <p>Separate keys for development and production, each with its own ceiling.</p>
+                  </div>
+                </div>
+                <div class="nv-access__perk">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5l3 2" />
+                  </svg>
+                  <div>
+                    <h3>Usage visibility</h3>
+                    <p>Token consumption and latency per model, per environment, per hour.</p>
+                  </div>
+                </div>
+                <div class="nv-access__perk">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="13" rx="2" />
+                    <path d="M8 21h8M12 17v4" />
+                  </svg>
+                  <div>
+                    <h3>Sandbox first</h3>
+                    <p>A non-production endpoint for evaluation, with no production rate limits.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="nv-access__form nv-reveal" style="--nv-delay: 160ms">
+              <form class="nv-form" id="nvAccessForm" novalidate>
+                <div class="nv-form__row">
+                  <div class="nv-field">
+                    <label class="nv-field__label" for="nvName">Full name</label>
+                    <input
+                      class="nv-input"
+                      id="nvName"
+                      name="name"
+                      type="text"
+                      autocomplete="name"
+                      placeholder="Ada Lovelace"
+                      required
+                    />
+                    <span class="nv-field__error" data-error-for="nvName">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 8v5M12 16h.01" />
+                      </svg>
+                      <span class="nv-field__error-text">Enter your name.</span>
+                    </span>
+                  </div>
+
+                  <div class="nv-field">
+                    <label class="nv-field__label" for="nvEmail">Work email</label>
+                    <input
+                      class="nv-input"
+                      id="nvEmail"
+                      name="email"
+                      type="email"
+                      autocomplete="email"
+                      placeholder="ada@company.com"
+                      required
+                    />
+                    <span class="nv-field__error" data-error-for="nvEmail">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 8v5M12 16h.01" />
+                      </svg>
+                      <span class="nv-field__error-text">Enter a valid work email address.</span>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="nv-form__row">
+                  <div class="nv-field">
+                    <label class="nv-field__label" for="nvCompany">Company</label>
+                    <input
+                      class="nv-input"
+                      id="nvCompany"
+                      name="company"
+                      type="text"
+                      autocomplete="organization"
+                      placeholder="Analytical Engines Ltd."
+                      required
+                    />
+                    <span class="nv-field__error" data-error-for="nvCompany">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 8v5M12 16h.01" />
+                      </svg>
+                      <span class="nv-field__error-text">Enter your company name.</span>
+                    </span>
+                  </div>
+
+                  <div class="nv-field">
+                    <label class="nv-field__label" for="nvWorkload">Primary workload</label>
+                    <select class="nv-select" id="nvWorkload" name="workload" required>
+                      <option value="">Select a workload…</option>
+                      <option value="agents">Autonomous agents</option>
+                      <option value="coding">Coding assistance</option>
+                      <option value="automation">Business automation</option>
+                      <option value="content">Content generation</option>
+                      <option value="research">Research &amp; analysis</option>
+                      <option value="multimodal">Multimodal systems</option>
+                    </select>
+                    <span class="nv-field__error" data-error-for="nvWorkload">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 8v5M12 16h.01" />
+                      </svg>
+                      <span class="nv-field__error-text">Choose a workload type.</span>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="nv-field">
+                  <label class="nv-field__label" for="nvVolume">Expected monthly tokens</label>
+                  <select class="nv-select" id="nvVolume" name="volume" required>
+                    <option value="">Select a range…</option>
+                    <option value="lt1m">Under 1M</option>
+                    <option value="1m-10m">1M – 10M</option>
+                    <option value="10m-100m">10M – 100M</option>
+                    <option value="gt100m">Over 100M</option>
+                  </select>
+                  <span class="nv-field__error" data-error-for="nvVolume">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M12 8v5M12 16h.01" />
+                    </svg>
+                    <span class="nv-field__error-text">Choose an expected token range.</span>
+                  </span>
+                </div>
+
+                <div class="nv-field">
+                  <label class="nv-field__label" for="nvNotes">Anything we should know?</label>
+                  <textarea
+                    class="nv-textarea"
+                    id="nvNotes"
+                    name="notes"
+                    placeholder="Target latency, data residency requirements, expected ramp…"
+                    style="min-height: 6rem"
+                  ></textarea>
+                </div>
+
+                <div class="nv-form__status" id="nvFormStatus" role="status" aria-live="polite"></div>
+
+                <button class="nv-btn nv-btn--primary" id="nvSubmitBtn" type="submit">
+                  Submit Request
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                    <path d="M5 12h14M13 6l6 6-6 6" />
+                  </svg>
+                </button>
+
+                <p class="nv-field__hint" style="text-transform: none; letter-spacing: 0.02em; line-height: 1.6">
+                  This is a front-end demonstration form. Submission is validated and confirmed
+                  locally in your browser — no data is transmitted, stored, or shared.
+                </p>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ===================== FOOTER ===================== -->
+    <footer class="nv-footer">
+      <div class="nv-shell">
+        <div class="nv-footer__grid">
+          <div class="nv-footer__col">
+            <a class="nv-brand" href="#home" style="margin-bottom: 1.2rem">
+              <svg
+                class="nv-brand__mark"
+                viewBox="258 352 584 432"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="30"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M300 710 V470 L380 390 L460 470 V710 M460 470 L540 390 L620 470 V710 M620 600 H700 L740 560 H770" />
+                <g stroke-width="14">
+                  <circle cx="300" cy="740" r="30" />
+                  <circle cx="460" cy="740" r="30" />
+                  <circle cx="620" cy="740" r="30" />
+                  <circle cx="800" cy="560" r="30" />
+                </g>
+                <circle cx="800" cy="560" r="12" fill="#34d399" stroke="none" />
+                <g fill="currentColor" stroke="none">
+                  <circle cx="380" cy="390" r="17" />
+                  <circle cx="540" cy="390" r="17" />
+                </g>
+              </svg>
+              <span class="nv-brand__text">my<span>Coder</span></span>
+            </a>
+            <p style="font-size: 0.87rem; line-height: 1.7; color: var(--nv-text-dim); max-width: 34ch">
+              One endpoint for the frontier. A cinematic demonstration of an AI infrastructure
+              platform and its gateway architecture.
+            </p>
+          </div>
+
+          <div class="nv-footer__col">
+            <h4>Platform</h4>
+            <ul>
+              <li><a href="#models">Model catalog</a></li>
+              <li><a href="#gateway">API access</a></li>
+              <li><a href="#pricing">Pricing</a></li>
+              <li><a href="#playground">Playground</a></li>
+            </ul>
+          </div>
+
+          <div class="nv-footer__col">
+            <h4>Developers</h4>
+            <ul>
+              <li><a href="#documentation">Documentation</a></li>
+              <li><a href="#documentation">Endpoints</a></li>
+              <li><a href="#documentation">Error model</a></li>
+              <li><a href="#faq">FAQ</a></li>
+            </ul>
+          </div>
+
+          <div class="nv-footer__col">
+            <h4>Account</h4>
+            <ul>
+              <li><a href="#access">Get API access</a></li>
+              <li><a href="#access">Dashboard</a></li>
+              <li><a href="#access">Status</a></li>
+              <li><a href="#access">Support</a></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="nv-footer__bottom">
+          <span>© 2026 myCoder</span>
+          <span>Design demonstration · not a live service</span>
+        </div>
+
+        <p class="nv-footer__disclaimer">
+          myCoder is a desktop AI coding agent. This page is a design and front-end
+          engineering demonstration of its unified API platform concept. Every model name,
+          context window, price, latency figure, token count, and API response shown here is
+          illustrative sample content. No live inference, billing, or account provisioning
+          takes place, and no data submitted through the access form leaves your browser.
+        </p>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
