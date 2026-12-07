@@ -198,12 +198,12 @@ struct Message: Identifiable {
         return end.timeIntervalSince(startedAt)
     }
 
-    init(id: String = UUID().uuidString, serverID: String? = nil, role: MessageRole, content: String, agentName: String? = nil, toolCalls: [ToolCall]? = nil, isStreaming: Bool = false, action: MessageAction? = nil, files: [FileInfo]? = nil, command: String? = nil, tokensAdded: Int? = nil, tokensRemoved: Int? = nil, parts: [MessagePartContent] = [], reasoning: String = "", reasoningSegments: [String] = [], isFinished: Bool = false, reasoningStartedAt: Date? = nil, reasoningEndedAt: Date? = nil, attachedImages: [ClipboardImage]? = nil, usage: UsageCapture? = nil, pendingApprovalID: String? = nil, pendingApprovalTool: String? = nil, pendingApprovalMessage: String? = nil, pendingApprovalIsDestructive: Bool = false, pendingApprovals: [PendingToolApproval] = [], sendInfo: MessageSendInfo? = nil, rawResponses: [String]? = nil, contextSummary: String? = nil, toolResultMeta: [String: ToolResultMeta] = [:]) {
+    init(id: String = UUID().uuidString, serverID: String? = nil, role: MessageRole, content: String, agentName: String? = nil, toolCalls: [ToolCall]? = nil, isStreaming: Bool = false, action: MessageAction? = nil, files: [FileInfo]? = nil, command: String? = nil, tokensAdded: Int? = nil, tokensRemoved: Int? = nil, parts: [MessagePartContent] = [], reasoning: String = "", reasoningSegments: [String] = [], isFinished: Bool = false, reasoningStartedAt: Date? = nil, reasoningEndedAt: Date? = nil, attachedImages: [ClipboardImage]? = nil, usage: UsageCapture? = nil, pendingApprovalID: String? = nil, pendingApprovalTool: String? = nil, pendingApprovalMessage: String? = nil, pendingApprovalIsDestructive: Bool = false, pendingApprovals: [PendingToolApproval] = [], sendInfo: MessageSendInfo? = nil, rawResponses: [String]? = nil, contextSummary: String? = nil, toolResultMeta: [String: ToolResultMeta] = [:], timestamp: Date = Date()) {
         self.id = id
         self.serverID = serverID
         self.role = role
         self.content = content
-        self.timestamp = Date()
+        self.timestamp = timestamp
         self.agentName = agentName
         self.toolCalls = toolCalls
         self.isStreaming = isStreaming
@@ -311,7 +311,12 @@ enum MessagePartContent: Identifiable {
         case .stepFinish: return "step-finish"
         case .image(let b64, _): return "image-\(b64.hashValue)"
         case .routeInfo(let chips): return "route-\(chips.joined(separator: "|").hashValue)"
-        case .compiledContext(let text): return "compiled-context-\(text.hashValue)"
+        case .compiledContext(let text):
+            // The compiled context is a 1+ MB payload shown only behind the
+            // «Контекст» button — it never affects row layout. Hashing the
+            // whole body here made every row-equality check scan megabytes
+            // (live freeze 2026-12-07). Length is enough to notice a rebuild.
+            return "compiled-context-\(text.count)"
         }
     }
 }

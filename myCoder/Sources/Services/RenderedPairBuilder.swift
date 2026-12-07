@@ -29,6 +29,13 @@ enum RenderedPairBuilder {
                 hasher.combine(args)
                 hasher.combine(result)
                 hasher.combine(callID)
+            case .compiledContext(let text):
+                // The compiled context is a 1+ MB payload rendered as one
+                // static capsule; its body is never laid out in the row.
+                // Hashing it per row made the feed re-read the whole chat
+                // (live freeze 2026-12-07). Size + presence is enough.
+                hasher.combine("compiled-context")
+                hasher.combine(text.count)
             default:
                 hasher.combine(part.id)
             }

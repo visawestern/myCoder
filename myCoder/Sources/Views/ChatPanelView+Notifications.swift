@@ -357,15 +357,6 @@ extension ChatPanelView {
         MessageDisplayLogic.messagesForDisplay(messageStore.messages)
     }
     
-    func workedSeparator(before index: Int, in messages: [Message]) -> String? {
-        guard index > 0 else { return nil }
-        let previous = messages[index - 1]
-        let current = messages[index]
-        let gap = current.timestamp.timeIntervalSince(previous.timestamp)
-        guard gap >= 5 else { return nil }
-        return SessionSendLogic.workedDurationLabel(since: previous.timestamp, until: current.timestamp)
-    }
-    
     /// Sends a queued spec-node prompt exactly once, after the target chat has
     /// loaded and no other request is in flight.
     @MainActor

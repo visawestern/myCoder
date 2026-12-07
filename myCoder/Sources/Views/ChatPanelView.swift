@@ -143,12 +143,6 @@ struct ChatPanelView: View {
     let sseClient = SSEClient()
     let db = DatabaseManager.shared
 
-    /// Номер пары (вопрос + ответ) для каждой строки фида — ключ кэша
-    /// отрендеренных сообщений (см. `ChatPairIndexLogic`).
-    private var displayedPairIndices: [String: Int] {
-        ChatPairIndexLogic.pairIndices(for: displayMessages)
-    }
-    
     /// Раскрытый браузер — отдельная вкладка на весь чат. Вынесено в helper,
     /// чтобы не перегружать type checker телом `ChatPanelView`.
     private var showCenteredInput: Bool {
@@ -159,6 +153,10 @@ struct ChatPanelView: View {
     }
 
     var body: some View {
+        // Один снимок фида на проход раскладки: сообщения, пары и паузы.
+        // Внутри `ForEach` эти значения обязаны быть готовыми — иначе
+        // каждая строка заново пересобирает весь фид (фриз 2026-12-07).
+        let feed = ChatFeedRenderLogic.snapshot(from: messageStore.messages)
         VStack(spacing: 0) {
             // User directive 2026-09-09: for a web provider the live vendor
             // page is VISIBLE in the chat — a small minimap thumbnail by
@@ -217,8 +215,8 @@ struct ChatPanelView: View {
                                     }
                                 }
                                 
-                                ForEach(Array(displayMessages.enumerated()), id: \.element.id) { index, message in
-                                    if let separator = workedSeparator(before: index, in: displayMessages) {
+                                ForEach(Array(feed.messages.enumerated()), id: \.element.id) { index, message in
+                                    if let separator = feed.separators[index] {
                                         WorkedTimeSeparator(label: separator)
                                     }
                                     
@@ -226,7 +224,7 @@ struct ChatPanelView: View {
                                         message: message,
                                         projectRoot: appState.toolWorkingDirectory,
                                         sessionID: messageStore.currentSessionID,
-                                        pairIndex: displayedPairIndices[message.id],
+                                        pairIndex: feed.pairIndices[message.id],
                                         isHighlighted: message.id == highlightedMessageID
                                     )
                                         .equatable()
@@ -234,7 +232,7 @@ struct ChatPanelView: View {
                                         .chatRowFrameReporter(
                                             id: message.id,
                                             isUser: message.role == .user,
-                                            isLatest: message.id == displayMessages.last?.id
+                                            isLatest: message.id == feed.lastMessageID
                                         )
                                 }
 
@@ -308,7 +306,7 @@ struct ChatPanelView: View {
                         .onPreferenceChange(ChatRowFrameKey.self) { value in
                             handleUserRowFrames(value)
                         }
-                        .onChange(of: ChatScrollLogic.revision(messages: displayMessages)) { _ in
+                        .onChange(of: ChatScrollLogic.revision(messages: feed.messages)) { _ in
                             updateCurrentVisibleUserMessage()
                         }
                         .onChange(of: messageStore.currentSessionID) { newID in
@@ -354,7 +352,7 @@ struct ChatPanelView: View {
                         .overlay(alignment: .bottomTrailing) {
                             if ChatScrollLogic.showsScrollToBottomButton(
                                 isBottomVisible: isChatBottomVisible,
-                                messageCount: displayMessages.count
+                                messageCount: feed.count
                             ) {
                                 ScrollToBottomButton {
                                     if messageStore.hasNewerMessages {

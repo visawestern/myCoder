@@ -15,7 +15,19 @@ extension MessageStore {
         // БД может оказаться старше уже показанного в памяти ответа.
         streamingWriter.flushAll()
         self.currentSessionID = sessionId
-        let loadedMessages = dbBridge.loadMessageTail(sessionId: sessionId, take: limit)
+        let rawMessages = dbBridge.loadMessageTail(sessionId: sessionId, take: limit)
+        // Мёртвые ходы (приложение умерло посреди ответа) ремонтируем при
+        // загрузке и пишем ремонт обратно — иначе «Waiting for …» вечно
+        // выглядит живым. Живой стрим в памяти не хороним и не перезаписываем.
+        let liveStreamingIDs = Set(
+            (feeds[sessionId]?.messages ?? []).filter(\.isStreaming).map(\.id)
+        )
+        let repairedIDs = Set(InterruptedTurnRepairLogic.changedIDs(in: rawMessages))
+            .subtracting(liveStreamingIDs)
+        let loadedMessages = InterruptedTurnRepairLogic.repaired(rawMessages)
+        for message in loadedMessages where repairedIDs.contains(message.id) {
+            dbBridge.saveMessage(message, sessionId: sessionId)
+        }
 
         objectWillChange.send()
         var feed = feeds[sessionId] ?? SessionFeed()
@@ -78,7 +90,9 @@ extension MessageStore {
             pageSize: pageSize
         )
         let existingIDs = Set(feed.messages.map(\.id))
-        let fresh = page.messages.filter { !existingIDs.contains($0.id) }
+        let fresh = InterruptedTurnRepairLogic.repaired(
+            page.messages.filter { !existingIDs.contains($0.id) }
+        )
         guard !fresh.isEmpty else {
             feed.windowStart = start
             feed.hasMoreMessages = page.hasMore
@@ -313,9 +327,10 @@ extension MessageStore {
             after: context
         ) else { return false }
 
+        let repairedMessages = InterruptedTurnRepairLogic.repaired(window.messages)
         objectWillChange.send()
         var feed = feeds[sessionId] ?? SessionFeed()
-        feed.messages = window.messages
+        feed.messages = repairedMessages
         feed.windowStart = window.startIndex
         feed.hasMoreMessages = window.hasOlder
         feed.hasNewerMessages = window.hasNewer
@@ -327,11 +342,11 @@ extension MessageStore {
             feed.navigatorIndex = dbBridge.loadNavigatorIndex(sessionId: sessionId)
         }
         feed.navigatorIndex = UserMessageIndexLogic.merging(
-            messages: window.messages,
+            messages: repairedMessages,
             into: feed.navigatorIndex
         )
         feeds[sessionId] = feed
-        scheduleMarkdownPrewarm(for: window.messages)
+        scheduleMarkdownPrewarm(for: repairedMessages)
         refreshStreamingSessions()
         return true
     }
@@ -354,7 +369,9 @@ extension MessageStore {
             pageSize: pageSize
         )
         let existingIDs = Set(feed.messages.map(\.id))
-        let fresh = page.messages.filter { !existingIDs.contains($0.id) }
+        let fresh = InterruptedTurnRepairLogic.repaired(
+            page.messages.filter { !existingIDs.contains($0.id) }
+        )
         guard !fresh.isEmpty else {
             feed.hasNewerMessages = false
             feeds[sessionId] = feed
@@ -379,9 +396,19 @@ extension MessageStore {
     func resetToTail(sessionId: String, limit: Int? = nil) {
         streamingWriter.flushAll()
         guard currentSessionID == sessionId else { return }
+        let rawMessages = dbBridge.loadMessageTail(sessionId: sessionId, take: limit)
+        let liveStreamingIDs = Set(
+            (feeds[sessionId]?.messages ?? []).filter(\.isStreaming).map(\.id)
+        )
+        let repairedIDs = Set(InterruptedTurnRepairLogic.changedIDs(in: rawMessages))
+            .subtracting(liveStreamingIDs)
+        let repairedMessages = InterruptedTurnRepairLogic.repaired(rawMessages)
+        for message in repairedMessages where repairedIDs.contains(message.id) {
+            dbBridge.saveMessage(message, sessionId: sessionId)
+        }
         objectWillChange.send()
         var feed = feeds[sessionId] ?? SessionFeed()
-        feed.messages = dbBridge.loadMessageTail(sessionId: sessionId, take: limit)
+        feed.messages = repairedMessages
         let totalCount = dbBridge.messageCount(sessionId: sessionId)
         let start = max(0, totalCount - feed.messages.count)
         feed.windowStart = start

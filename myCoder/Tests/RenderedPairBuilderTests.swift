@@ -121,6 +121,50 @@ struct RenderedPairBuilderTests {
         #expect(rowA.inlineImagePaths != rowB.inlineImagePaths)
     }
 
+    @Test("compiledContext не хэшируется целиком: id зависит от размера, не от тела")
+    func compiledContextIDIsCheap() {
+        let a = MessagePartContent.compiledContext(String(repeating: "a", count: 1_000_000))
+        let b = MessagePartContent.compiledContext(
+            String(repeating: "a", count: 500_000) + String(repeating: "b", count: 500_000)
+        )
+        // Тело контекста не влияет на раскладку строки (только кнопка
+        // «Контекст» и её лист), поэтому id не должен перечитывать мегабайты.
+        #expect(a.id == b.id)
+        let c = MessagePartContent.compiledContext(String(repeating: "a", count: 1_000_001))
+        #expect(a.id != c.id)
+    }
+
+    @Test("contentHash пропускает мегабайтное тело compiledContext, но видит размер")
+    func contentHashSkipsHugeCompiledContextPayload() {
+        let base = String(repeating: "a", count: 1_000_000)
+        let sameLengthOtherBody = String(repeating: "b", count: 1_000_000)
+        let a = Message(
+            role: .assistant, content: "ответ",
+            parts: [.compiledContext(base)],
+            isFinished: true
+        )
+        let b = Message(
+            role: .assistant, content: "ответ",
+            parts: [.compiledContext(sameLengthOtherBody)],
+            isFinished: true
+        )
+        let c = Message(
+            role: .assistant, content: "ответ",
+            parts: [.compiledContext(base + "!")],
+            isFinished: true
+        )
+        #expect(RenderedPairBuilder.contentHash(message: a) == RenderedPairBuilder.contentHash(message: b))
+        #expect(RenderedPairBuilder.contentHash(message: a) != RenderedPairBuilder.contentHash(message: c))
+
+        let empty = Message(role: .assistant, content: "ответ", isFinished: true)
+        let withContext = Message(
+            role: .assistant, content: "ответ",
+            parts: [.compiledContext(base)],
+            isFinished: true
+        )
+        #expect(RenderedPairBuilder.contentHash(message: empty) != RenderedPairBuilder.contentHash(message: withContext))
+    }
+
     @Test("Хэш учитывает вызвания approvals (карточки одобрения)")
     func hashAccountsForApprovals() {
         let approval = PendingToolApproval(

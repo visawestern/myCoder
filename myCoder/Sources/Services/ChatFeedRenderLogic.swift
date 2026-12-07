@@ -1,0 +1,68 @@
+import Foundation
+
+/// Всё, что строке фида нужно от общего списка сообщений, посчитанное
+/// ОДИН раз на проход `body`: отображаемые сообщения, номера пар, id
+/// последней строки и подписи пауз. Раньше эти значения были computed-
+/// свойствами `ChatPanelView` и вызывались внутри `ForEach` — каждый
+/// проход раскладки делал O(строк²) полных пересборок фида и замораживал
+/// интерфейс на большом чате (живой фриз 2026-12-07).
+struct ChatFeedSnapshot {
+    /// Сообщения после `MessageDisplayLogic.messagesForDisplay`.
+    let messages: [Message]
+    /// Номер пары для каждой строки (см. `ChatPairIndexLogic`).
+    let pairIndices: [String: Int]
+    /// id последней строки — для `isLatest` в отчёте кадров.
+    let lastMessageID: String?
+    /// Подпись паузы перед строкой; `nil`, если пауза меньше порога.
+    let separators: [String?]
+
+    var count: Int { messages.count }
+}
+
+enum ChatFeedRenderLogic {
+    /// Порог паузы между сообщениями, после которого показывается
+    /// «Worked for …» (совпадает с прежним поведением `workedSeparator`).
+    static let separatorMinimumGap: TimeInterval = 5
+
+    /// Собрать снимок фида за один проход.
+    ///
+    /// - Input: `messages` — сообщения стора в порядке отображения;
+    ///   `minimumGap` — порог паузы.
+    /// - Output: `ChatFeedSnapshot` с сообщениями, парами, последним id и
+    ///   подписями пауз (индекс в `separators` совпадает с индексом строки).
+    /// - What: один проход вместо пересборки фида на каждой строке `ForEach`.
+    /// - Dependencies: `MessageDisplayLogic`, `ChatPairIndexLogic`,
+    ///   `SessionSendLogic`.
+    static func snapshot(
+        from messages: [Message],
+        minimumGap: TimeInterval = separatorMinimumGap
+    ) -> ChatFeedSnapshot {
+        let displayed = MessageDisplayLogic.messagesForDisplay(messages)
+
+        var separators: [String?] = []
+        separators.reserveCapacity(displayed.count)
+        for (index, current) in displayed.enumerated() {
+            guard index > 0 else {
+                separators.append(nil)
+                continue
+            }
+            let previous = displayed[index - 1]
+            let gap = current.timestamp.timeIntervalSince(previous.timestamp)
+            if gap >= minimumGap {
+                separators.append(SessionSendLogic.workedDurationLabel(
+                    since: previous.timestamp,
+                    until: current.timestamp
+                ))
+            } else {
+                separators.append(nil)
+            }
+        }
+
+        return ChatFeedSnapshot(
+            messages: displayed,
+            pairIndices: ChatPairIndexLogic.pairIndices(for: displayed),
+            lastMessageID: displayed.last?.id,
+            separators: separators
+        )
+    }
+}
