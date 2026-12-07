@@ -77,6 +77,11 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
         textView.setContentHuggingPriority(.defaultLow, for: .vertical)
         textView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         textView.menuCoordinator = context.coordinator
+        // Делегат перехватывает активацию .link путей (clickedOnLink):
+        // без этого NSTextView открывает mycoder-file системным диалогом.
+        if let pathView = textView as? PathClickTextView, pathView.delegate !== pathView {
+            pathView.delegate = pathView
+        }
         return textView
     }
 
@@ -90,6 +95,7 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
     func updateNSView(_ textView: NSTextView, context: Context) {
         guard let pathView = textView as? PathClickTextView else { return }
         pathView.menuCoordinator = context.coordinator
+        context.coordinator.projectRoot = projectRoot
         MarkdownAttributedStringBuilder.noteNSViewUpdate()
         let attributed = MarkdownAttributedStringBuilder.cachedBuild(
             text: text,
@@ -147,7 +153,7 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
     }
 }
 
-final class PathClickTextView: NSTextView {
+final class PathClickTextView: NSTextView, NSTextViewDelegate {
     weak var menuCoordinator: FileOpenMenuCoordinator?
     /// Ключ пула рендера (профиль attributed-строки): нужен, чтобы вернуть
     /// view в `RenderedTextViewPool` из статического `dismantleNSView`.
@@ -156,7 +162,43 @@ final class PathClickTextView: NSTextView {
 
     override func mouseDown(with event: NSEvent) {
         mouseDownLocation = convert(event.locationInWindow, from: nil)
+        // По пути: super.mouseDown активирует .link сразу на нажатии —
+        // системный диалог открытия mycoder-file поверх нашего меню
+        // (owner report 2026-12-07). Меню показываем на нажатии (как
+        // контекстное): показ на mouseUp гасился тем же событием.
+        if let path = filePath(at: mouseDownLocation) {
+            presentOpenWithMenu(for: path, at: event)
+            return
+        }
         super.mouseDown(with: event)
+    }
+
+    /// Делегат: клик по ссылке-пути обработан нами (меню), системное
+    /// открытие URL не выполняем. Подстраховка к mouseDown выше; заодно
+    /// покрывает AX-активацию ссылки (VoiceOver/автоматизация).
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        guard let storage = textStorage, storage.length > 0,
+              charIndex >= 0, charIndex < storage.length,
+              let path = storage.attribute(.chatFilePath, at: charIndex, effectiveRange: nil) as? String
+        else {
+            MyCoderAPIServer.appendLog("🧭 clickedOnLink: no chatFilePath at \(charIndex)")
+            return false
+        }
+        MyCoderAPIServer.appendLog("🧭 clickedOnLink: path=\(path) idx=\(charIndex)")
+        if let layoutManager, let container = textContainer {
+            let glyphRect = layoutManager.boundingRect(
+                forGlyphRange: NSRange(location: charIndex, length: 1), in: container)
+            var viewPoint = glyphRect.origin
+            viewPoint.x += textContainerOrigin.x
+            viewPoint.y += textContainerOrigin.y
+            let windowPoint = convert(viewPoint, to: nil)
+            if let window {
+                let screen = window.convertToScreen(
+                    NSRect(origin: windowPoint, size: .zero)).origin
+                menuCoordinator?.presentOpenWithMenu(for: path, at: screen)
+            }
+        }
+        return true
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -165,16 +207,9 @@ final class PathClickTextView: NSTextView {
             return
         }
         let upLocation = convert(event.locationInWindow, from: nil)
-        let isClickNoDrag = abs(upLocation.x - mouseDownLocation.x) < 4
-            && abs(upLocation.y - mouseDownLocation.y) < 4
-        // По пути меню заменяет активацию ссылки: super.mouseUp открывал бы
-        // файл стандартным путём AppKit, и окно файла гасило меню сразу
-        // после показа (owner report 2026-12-07).
-        if isClickNoDrag, selectedRange().length == 0,
-           let path = filePath(at: upLocation) {
-            presentOpenWithMenu(for: path, at: event)
-            return
-        }
+        // Меню уже показано на mouseDown; здесь только глотаем событие,
+        // чтобы super не активировал .link и не гасил меню.
+        if filePath(at: upLocation) != nil { return }
         super.mouseUp(with: event)
     }
 
@@ -198,10 +233,11 @@ final class PathClickTextView: NSTextView {
     ///   - event: событие мыши (для координат и окна).
     private func presentOpenWithMenu(for path: String, at event: NSEvent) {
         guard let window else { return }
-        let screen = ChatFileLinkLogic.screenPoint(
-            windowOrigin: window.frame.origin,
-            inWindow: convert(event.locationInWindow, from: nil)
-        )
+        // event.locationInWindow уже в оконных координатах (низ-слева);
+        // convertToScreen — канонический перевод в экранные. Ручное
+        // сложение с flipped-y текстового вью давало меню в углу окна.
+        let screen = window.convertToScreen(
+            NSRect(origin: event.locationInWindow, size: .zero)).origin
         menuCoordinator?.presentOpenWithMenu(for: path, at: screen)
     }
 

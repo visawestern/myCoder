@@ -132,6 +132,12 @@ struct SplitToolInspectorView: View {
         ToolCallInspectorLogic.isComplete(steps)
     }
 
+    /// Есть ли ошибочный шаг: шапка честно показывает ошибку, а не зелёное
+    /// «Завершено» (owner report 2026-12-07: битый JSON помечался успешным).
+    private var hasFailure: Bool {
+        ToolCallInspectorLogic.hasFailure(steps)
+    }
+
     /// Суффикс закрытой шапки: первая строка аргументов первого шага.
     /// Аргументы уже в памяти шага — загрузка результата ради превью
     /// не запускается никогда.
@@ -224,10 +230,12 @@ struct SplitToolInspectorView: View {
 
                 if isExpanded {
                     HStack(spacing: 4) {
-                        Text(isComplete ? L.t(AppLocalizationKey.locCompleted) : L.t(AppLocalizationKey.locRunning))
+                        Text(isComplete
+                            ? (hasFailure ? L.t(AppLocalizationKey.locGoalError) : L.t(AppLocalizationKey.locCompleted))
+                            : L.t(AppLocalizationKey.locRunning))
                             .interfaceFont(size: 10, weight: .medium)
                         if isComplete {
-                            Image(systemName: "checkmark.circle.fill")
+                            Image(systemName: hasFailure ? "xmark.circle.fill" : "checkmark.circle.fill")
                                 .interfaceFont(size: 10)
                         } else {
                             ProgressView()
@@ -235,7 +243,9 @@ struct SplitToolInspectorView: View {
                                 .scaleEffect(0.6)
                         }
                     }
-                    .foregroundColor(isComplete ? Color.mimo.success : Color.mimo.cyan)
+                    .foregroundColor(isComplete
+                        ? (hasFailure ? Color.mimo.error : Color.mimo.success)
+                        : Color.mimo.cyan)
 
                     MessageActionButton(
                         icon: "stop.fill",
@@ -257,9 +267,9 @@ struct SplitToolInspectorView: View {
                         )
                     }
                 } else if isComplete {
-                    Image(systemName: "checkmark.circle.fill")
+                    Image(systemName: hasFailure ? "xmark.circle.fill" : "checkmark.circle.fill")
                         .interfaceFont(size: 10)
-                        .foregroundColor(Color.mimo.success)
+                        .foregroundColor(hasFailure ? Color.mimo.error : Color.mimo.success)
                 } else {
                     ProgressView()
                         .controlSize(.mini)
@@ -469,7 +479,11 @@ struct SplitToolInspectorView: View {
                 .interfaceFont(size: 11, weight: .medium)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            if ToolCallInspectorLogic.isComplete([step]) {
+            if ToolCallInspectorLogic.isFailed(step) {
+                Image(systemName: "xmark.circle.fill")
+                    .interfaceFont(size: 9)
+                    .foregroundColor(Color.mimo.error)
+            } else if ToolCallInspectorLogic.isComplete([step]) {
                 Image(systemName: "checkmark.circle.fill")
                     .interfaceFont(size: 9)
                     .foregroundColor(Color.mimo.success)

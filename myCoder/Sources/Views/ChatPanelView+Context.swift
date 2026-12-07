@@ -320,4 +320,53 @@ extension ChatPanelView {
         }
         messageStore.append(Message(role: .assistant, content: reply, isFinished: true))
     }
+
+    @ViewBuilder
+    var expandedBrowserPanel: some View {
+        if let panelConfig = appState.webBrowserPanelConfig {
+            WebProviderBrowserPanel(
+                config: panelConfig,
+                isExpanded: true,
+                onExpand: { webBrowserPanelExpanded = true },
+                onCollapseToMini: { webBrowserPanelExpanded = false },
+                onHide: { appState.hideWebBrowserPanel() },
+                content: { size in
+                    SharedCastPanelHost(store: appState.webBrowserCast, config: panelConfig)
+                        .frame(width: size.width, height: size.height)
+                },
+                fillsChat: true
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+
+    /// Открывает локальный файл во внутреннем браузере (пункт меню пути).
+    ///
+    /// - Input: уведомление с `path` в userInfo.
+    /// - Output: none; панель браузера разворачивается и навигирует на файл.
+    /// - What: при отсутствии конфига создаёт локальный, активирует каст,
+    ///   навигирует мост AntiBrowser на file:// и разворачивает панель.
+    /// - Dependencies: `AntiBrowserTabManager`, `WebBrowserPanelConfig`.
+    func handleOpenFileInInternalBrowser(_ notification: Notification) {
+        guard let path = notification.userInfo?["path"] as? String else { return }
+        let url = URL(fileURLWithPath: path)
+        if appState.webBrowserPanelConfig == nil {
+            appState.webBrowserPanelConfig = WebBrowserPanelConfig(
+                providerID: "local-file",
+                providerName: "Local file",
+                projectID: appState.selectedWorkspace?.id
+                    ?? (appState.selectedSession?.directory ?? ""),
+                chatID: appState.selectedSession?.id ?? "local-file")
+        }
+        if let config = appState.webBrowserPanelConfig {
+            appState.webBrowserCast.activate(config)
+            Task {
+                try? await AntiBrowserTabManager.shared
+                    .bridge(tabKey: config.chatID)
+                    .navigate(to: url.absoluteString)
+            }
+        }
+        webBrowserPanelExpanded = true
+    }
 }

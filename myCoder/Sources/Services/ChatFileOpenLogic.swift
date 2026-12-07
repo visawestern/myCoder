@@ -161,6 +161,61 @@ enum ChatFileOpenLogic {
         NSWorkspace.shared.selectFile(path, inFileViewerRootedAtPath: "")
     }
 
+    /// Шов открытия каталога в Terminal.
+    ///
+    /// - Input: `url` — каталог для открытия.
+    /// - Output: нет.
+    /// - What: `/usr/bin/open -a Terminal <dir>`; под тест-раннером ничего не делает.
+    /// - Dependencies: `Process` (production default), подменяется в тестах.
+    static var terminalOpener: @Sendable (URL) -> Void = { url in
+        guard !TestRunDetector.isRunningTests else { return }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = ["-a", "Terminal", url.path]
+        try? process.run()
+    }
+
+    /// Открыть каталог в Terminal через шов `terminalOpener`.
+    ///
+    /// - Input: `url` — каталог.
+    /// - Output: нет.
+    /// - What: делегирует шву без собственной логики.
+    /// - Dependencies: `terminalOpener`.
+    static func openTerminal(at url: URL) {
+        terminalOpener(url)
+    }
+
+    /// Можно ли открыть файл во внутреннем браузере приложения.
+    ///
+    /// - Input: URL файла.
+    /// - Output: true для html/md/текста/картинок/pdf/json.
+    /// - What: чистое правило по расширению (lowercase).
+    /// - Dependencies: нет.
+    static func isPreviewableInBrowser(_ url: URL) -> Bool {
+        let previewable: Set<String> = [
+            "html", "htm", "md", "markdown", "txt", "png", "jpg", "jpeg",
+            "gif", "svg", "pdf", "json",
+        ]
+        return previewable.contains(url.pathExtension.lowercased())
+    }
+
+    /// Относительный путь файла от корня проекта, если файл внутри него.
+    ///
+    /// - Input: абсолютный путь файла; корень проекта.
+    /// - Output: путь от корня или nil (нет корня / файл снаружи).
+    /// - What: стандартизует оба пути и срезает префикс корня со слэшем.
+    /// - Dependencies: нет (чистая функция).
+    static func relativePath(of path: String, from root: String?) -> String? {
+        guard let rootRaw = root?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rootRaw.isEmpty else { return nil }
+        let standardizedRoot = URL(fileURLWithPath: rootRaw).standardizedFileURL.path
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let standardizedPath = URL(fileURLWithPath: path).standardizedFileURL.path
+        let prefix = "/" + standardizedRoot + "/"
+        guard standardizedPath.hasPrefix(prefix) else { return nil }
+        return String(standardizedPath.dropFirst(prefix.count))
+    }
+
     /// Открыть папку в Finder через шов `folderOpener`.
     ///
     /// - Input: `url` — папка.

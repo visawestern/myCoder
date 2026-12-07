@@ -158,25 +158,6 @@ struct ChatPanelView: View {
             hasBrowserPanelConfig: appState.webBrowserPanelConfig != nil)
     }
 
-    @ViewBuilder
-    private var expandedBrowserPanel: some View {
-        if let panelConfig = appState.webBrowserPanelConfig {
-            WebProviderBrowserPanel(
-                config: panelConfig,
-                isExpanded: true,
-                onExpand: { webBrowserPanelExpanded = true },
-                onCollapseToMini: { webBrowserPanelExpanded = false },
-                onHide: { appState.hideWebBrowserPanel() },
-                content: { size in
-                    SharedCastPanelHost(store: appState.webBrowserCast, config: panelConfig)
-                        .frame(width: size.width, height: size.height)
-                },
-                fillsChat: true
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             // User directive 2026-09-09: for a web provider the live vendor
@@ -563,6 +544,10 @@ struct ChatPanelView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .stopGeneration)) { _ in
             stopGeneration()
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: Notification.Name("openFileInInternalBrowser"))) { notification in
+            handleOpenFileInInternalBrowser(notification)
         }
         .onReceive(NotificationCenter.default.publisher(for: .apiSendRequested)) { notification in
             handleAPISendRequest(notification)

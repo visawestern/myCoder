@@ -104,6 +104,31 @@ struct ToolCallPresentationLogicTests {
         #expect(!ToolCallInspectorLogic.isActive(isLive: true, steps: []))
     }
 
+    @Test("Ошибочные результаты не подсвечиваются как успешные")
+    func failedStepsAreNotSuccess() {
+        let validation = ToolCallInspectorStep(
+            id: "1", name: "grep", args: "{}",
+            result: "validation error: incompleteJSON\nCorrect call syntax:\n```tool\ngrep {}\n```")
+        let ok = ToolCallInspectorStep(
+            id: "2", name: "grep", args: "{}", result: "path/a.rs:10: fn main")
+        let pending = ToolCallInspectorStep(
+            id: "3", name: "grep", args: "{}", result: nil)
+        let storedOnly = ToolCallInspectorStep(
+            id: "4", name: "grep", args: "{}", result: nil, hasStoredResult: true)
+
+        #expect(ToolCallInspectorLogic.isFailed(validation))
+        #expect(!ToolCallInspectorLogic.isFailed(ok))
+        #expect(!ToolCallInspectorLogic.isFailed(pending))
+        #expect(!ToolCallInspectorLogic.isFailed(storedOnly))
+        #expect(ToolCallInspectorLogic.hasFailure([ok, validation]))
+        #expect(!ToolCallInspectorLogic.hasFailure([ok, pending]))
+        // Ошибка — терминальный результат: набор завершён, но не успешен.
+        #expect(ToolCallInspectorLogic.isComplete([validation, ok]))
+        #expect(ToolCallPresentationLogic.looksLikeToolError("error: missing branch"))
+        #expect(!ToolCallPresentationLogic.looksLikeToolError("src/main.rs:42: error: typo in log"))
+        #expect(!ToolCallPresentationLogic.looksLikeToolError(""))
+    }
+
     @Test("copyText skips results that are not loaded yet")
     func copyTextSkipsUnloadedResults() {
         let steps = [

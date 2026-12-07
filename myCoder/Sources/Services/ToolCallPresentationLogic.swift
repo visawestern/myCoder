@@ -70,6 +70,27 @@ enum ToolCallInspectorLogic {
                          steps: [ToolCallInspectorStep]) -> Bool {
         isLive && !steps.isEmpty && !isComplete(steps)
     }
+
+    /// Шаг завершился ошибкой: результат есть, но это отказ/валидация хоста.
+    ///
+    /// - Input: шаг инспектора.
+    /// - Output: true при error-результате (validation error / error:).
+    /// - What: делегирует распознаванию `ToolCallPresentationLogic`.
+    /// - Dependencies: `ToolCallPresentationLogic.looksLikeToolError`.
+    static func isFailed(_ step: ToolCallInspectorStep) -> Bool {
+        guard let result = step.result else { return false }
+        return ToolCallPresentationLogic.looksLikeToolError(result)
+    }
+
+    /// Есть ли среди шагов ошибочный результат.
+    ///
+    /// - Input: шаги инспектора.
+    /// - Output: true, если хотя бы один шаг — `isFailed`.
+    /// - What: шапка группы тогда показывает ошибку вместо зелёного done.
+    /// - Dependencies: `isFailed`.
+    static func hasFailure(_ steps: [ToolCallInspectorStep]) -> Bool {
+        steps.contains(where: isFailed)
+    }
     static func copyText(for steps: [ToolCallInspectorStep]) -> String {
         steps.enumerated().map { index, step in
             var chunks = [
@@ -86,6 +107,20 @@ enum ToolCallInspectorLogic {
 }
 
 enum ToolCallPresentationLogic {
+
+    /// Похож ли результат тула на отказ/ошибку хоста.
+    ///
+    /// - Input: executed tool result text.
+    /// - Output: true for `validation error:` / `error:` prefixes.
+    /// - What: catches validation failures and host refusals that used to
+    ///   render as green "completed" steps (owner report 2026-12-07);
+    ///   ordinary output merely containing "error:" mid-line is not matched.
+    /// - Dependencies: none.
+    static func looksLikeToolError(_ result: String) -> Bool {
+        let trimmed = result.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.hasPrefix("validation error:") || trimmed.hasPrefix("error:")
+    }
+
     /// Max width of the "what it reads/writes" summary in a plan-tool header.
     /// Longer content is cut with an ellipsis so the header always fits one
     /// line (user directive 2026-11-10, T1).

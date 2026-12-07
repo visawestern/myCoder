@@ -174,11 +174,16 @@ struct ChatFileClickablePathsTests {
 
         #expect(capturedPoint == point)
         let titles = capturedMenu?.items.map(\.title) ?? []
-        #expect(titles == ["Open with — Default application", "Reveal in Finder", "", "Copy Path", "Copy Name"])
+        #expect(titles == ["Open With", "Reveal in Finder", "Open Containing Folder",
+                           "Quick Look", "Open in Terminal", "", "Copy Name", "Copy Path"])
+        let submenuTitles = capturedMenu?.items.first?.submenu?.items.map(\.title) ?? []
+        #expect(submenuTitles == ["Open with — Default application",
+                                   "Open in Internal Browser", "", "Choose App…"])
 
         coordinator.presentOpenWithMenu(for: root.path, at: point)
         let dirTitles = capturedMenu?.items.map(\.title) ?? []
-        #expect(dirTitles == ["Open in Finder", "Reveal in Finder", "", "Copy Path", "Copy Name"])
+        #expect(dirTitles == ["Open in Finder", "Reveal in Finder", "Open in Terminal",
+                              "", "Copy Name", "Copy Path"])
     }
 
     @Test("меню файла использует переданную русскую локализацию без глобального языка")
@@ -198,11 +203,47 @@ struct ChatFileClickablePathsTests {
 
         coordinator.presentOpenWithMenu(for: file.path, at: .zero)
         #expect(capturedMenu?.items.map(\.title) == [
-            "Открыть в — Приложение по умолчанию", "Показать в Finder", "", "Копировать путь", "Копировать имя"
+            "Открыть с помощью", "Показать в Finder", "Открыть содержащую папку",
+            "Быстрый просмотр", "Открыть в терминале", "", "Копировать имя", "Копировать путь"
+        ])
+        let submenuTitles = capturedMenu?.items.first?.submenu?.items.map(\.title) ?? []
+        #expect(submenuTitles == [
+            "Открыть в — Приложение по умолчанию", "Открыть во внутреннем браузере", "", "Выбрать приложение…"
         ])
 
         coordinator.presentOpenWithMenu(for: root.path, at: .zero)
-        #expect(capturedMenu?.items.map(\.title) == ["Открыть в Finder", "Показать в Finder", "", "Копировать путь", "Копировать имя"])
+        #expect(capturedMenu?.items.map(\.title) == [
+            "Открыть в Finder", "Показать в Finder", "Открыть в терминале", "", "Копировать имя", "Копировать путь"
+        ])
+    }
+
+    @Test("Меню: относительный путь только внутри проекта; приложения дедуплицированы")
+    func menuRelativePathAndDedupedApps() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mimo-file-menu-rel-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Sources"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("Sources/App.swift")
+        try "let x = 1".write(to: file, atomically: true, encoding: .utf8)
+
+        let coordinator = FileOpenMenuCoordinator()
+        coordinator.localize = { LocalizationRuntime.t($0, language: .english) }
+        coordinator.projectRoot = root.path
+        var capturedMenu: NSMenu?
+        coordinator.menuPresenter = { menu, _ in capturedMenu = menu }
+        // Одно приложение дважды разными путями — в подменю должно быть одно.
+        let safari = URL(fileURLWithPath: "/Applications/Safari.app")
+        let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
+        coordinator.applicationCandidates = { _ in (default: safari, others: [safari, textEdit, textEdit]) }
+
+        coordinator.presentOpenWithMenu(for: file.path, at: .zero)
+        let titles = capturedMenu?.items.map(\.title) ?? []
+        #expect(titles.contains("Copy Relative Path"), "ожидался относительный путь: \(titles)")
+        let submenuTitles = capturedMenu?.items.first?.submenu?.items.map(\.title) ?? []
+        #expect(submenuTitles.filter { $0 == "TextEdit" }.count == 1,
+                "дубли приложений убраны: \(submenuTitles)")
+        // .swift не предпросматривается внутренним браузером.
+        #expect(!submenuTitles.contains("Open in Internal Browser"))
     }
 
     @Test("Разрешённый путь визуально подчёркнут (ссылка видна)")

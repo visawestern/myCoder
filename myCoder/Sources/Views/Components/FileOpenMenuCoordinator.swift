@@ -1,7 +1,9 @@
 import SwiftUI
 import AppKit
+import Quartz
+import UniformTypeIdentifiers
 
-final class FileOpenMenuCoordinator: NSObject {
+final class FileOpenMenuCoordinator: NSObject, QLPreviewPanelDataSource {
     /// DI-шов для тестов: перехватывает меню вместо `NSMenu.popUp`.
     /// Дефолт nil сохраняет прод-поведение (меню открывается в точке экрана).
     var menuPresenter: ((NSMenu, NSPoint) -> Void)?
@@ -12,15 +14,22 @@ final class FileOpenMenuCoordinator: NSObject {
     /// Per-instance localization keeps menu construction independent of the
     /// process-wide language while preserving the production default.
     var localize: (String) -> String = { L.t($0) }
+    /// Корень проекта для пункта «Копировать относительный путь».
+    var projectRoot: String?
+    /// Файл для Quick Look (источник данных панели предпросмотра).
+    private var previewURL: URL?
 
-    /// Builds and shows the "Open with / Reveal in Finder" menu for a path.
+    /// Builds and shows the file action menu for a path.
     ///
     /// - Input: absolute path and the already converted screen point.
     /// - Output: none; the menu is delivered through `menuPresenter` or `popUp`.
-    /// - What: for directories offers Finder + Reveal, for files the default
-    ///   app, up to eight alternatives and Reveal, all targeting this coordinator.
-    /// - Dependencies: `ChatFileOpenLogic`, `L`, `FileManager`, `NSMenu`.
+    /// - What: files get an "Open With" submenu (default app, internal
+    ///   browser for previewable types, deduped alternatives, Choose App),
+    ///   Reveal, containing folder, Quick Look, Terminal and copy actions;
+    ///   directories get Finder/Terminal/copy actions.
+    /// - Dependencies: `ChatFileOpenLogic`, `L`, `FileManager`, `NSMenu`, `Quartz`.
     func presentOpenWithMenu(for absolutePath: String, at screenPoint: NSPoint) {
+        MyCoderAPIServer.appendLog("🧭 fileMenu present: \(absolutePath) at \(screenPoint)")
         let fileURL = URL(fileURLWithPath: absolutePath)
         var isDirectory: ObjCBool = false
         let exists = FileManager.default.fileExists(atPath: absolutePath, isDirectory: &isDirectory)
@@ -44,6 +53,14 @@ final class FileOpenMenuCoordinator: NSObject {
             reveal.target = self
             reveal.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
             menu.addItem(reveal)
+            let terminal = NSMenuItem(
+                title: localize("Open in Terminal"),
+                action: #selector(openInTerminal(_:)),
+                keyEquivalent: ""
+            )
+            terminal.target = self
+            terminal.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
+            menu.addItem(terminal)
             addCopyItems(to: menu, fileURL: fileURL)
             present(menu, at: screenPoint)
             return
@@ -59,7 +76,11 @@ final class FileOpenMenuCoordinator: NSObject {
         }
         let ordered = ChatFileOpenLogic.orderedApplications(default: defaultApp, candidates: others)
 
-        let menu = NSMenu()
+        // Подменю «Открыть с помощью»: дефолт, внутренний браузер (для
+        // предпросматриваемых типов), дедуплицированные альтернативы и
+        // явный выбор приложения — плоский список из восьми приложений
+        // с дублями (Chromium ×4) больше не нужен.
+        let openWithMenu = NSMenu()
         let defaultItem = NSMenuItem(
             title: localize("Open with") + " — " + (defaultApp.map { ChatFileOpenLogic.applicationName(at: $0) } ?? localize("Default application")),
             action: #selector(openWithDefault(_:)),
@@ -67,9 +88,20 @@ final class FileOpenMenuCoordinator: NSObject {
         )
         defaultItem.target = self
         defaultItem.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: defaultApp)
-        menu.addItem(defaultItem)
+        openWithMenu.addItem(defaultItem)
 
-        for appURL in ordered.dropFirst().prefix(8) {
+        if ChatFileOpenLogic.isPreviewableInBrowser(fileURL) {
+            let browserItem = NSMenuItem(
+                title: localize("Open in Internal Browser"),
+                action: #selector(openInInternalBrowser(_:)),
+                keyEquivalent: ""
+            )
+            browserItem.target = self
+            browserItem.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
+            openWithMenu.addItem(browserItem)
+        }
+
+        for appURL in dedupedApps(ordered.filter { $0 != defaultApp }).prefix(8) {
             let item = NSMenuItem(
                 title: ChatFileOpenLogic.applicationName(at: appURL),
                 action: #selector(openWithApp(_:)),
@@ -77,12 +109,24 @@ final class FileOpenMenuCoordinator: NSObject {
             )
             item.target = self
             item.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: appURL)
-            menu.addItem(item)
+            openWithMenu.addItem(item)
         }
 
-        if !ordered.dropFirst().isEmpty {
-            menu.addItem(.separator())
-        }
+        openWithMenu.addItem(.separator())
+        let chooseItem = NSMenuItem(
+            title: localize("Choose App…"),
+            action: #selector(chooseApp(_:)),
+            keyEquivalent: ""
+        )
+        chooseItem.target = self
+        chooseItem.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
+        openWithMenu.addItem(chooseItem)
+
+        let menu = NSMenu()
+        let openWithItem = NSMenuItem(title: localize("Open With"), action: nil, keyEquivalent: "")
+        openWithItem.submenu = openWithMenu
+        menu.addItem(openWithItem)
+
         let finderItem = NSMenuItem(
             title: localize("Reveal in Finder"),
             action: #selector(revealInFinder(_:)),
@@ -91,27 +135,67 @@ final class FileOpenMenuCoordinator: NSObject {
         finderItem.target = self
         finderItem.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
         menu.addItem(finderItem)
+
+        let folderItem = NSMenuItem(
+            title: localize("Open Containing Folder"),
+            action: #selector(openContainingFolder(_:)),
+            keyEquivalent: ""
+        )
+        folderItem.target = self
+        folderItem.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
+        menu.addItem(folderItem)
+
+        let quickLookItem = NSMenuItem(
+            title: localize("Quick Look"),
+            action: #selector(quickLook(_:)),
+            keyEquivalent: ""
+        )
+        quickLookItem.target = self
+        quickLookItem.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
+        menu.addItem(quickLookItem)
+
+        let terminalItem = NSMenuItem(
+            title: localize("Open in Terminal"),
+            action: #selector(openInTerminal(_:)),
+            keyEquivalent: ""
+        )
+        terminalItem.target = self
+        terminalItem.representedObject = FileOpenTarget(
+            fileURL: fileURL.deletingLastPathComponent(), applicationURL: nil)
+        menu.addItem(terminalItem)
+
         addCopyItems(to: menu, fileURL: fileURL)
 
         present(menu, at: screenPoint)
     }
 
+    /// Дедупликация приложений по bundle id (LaunchServices отдаёт
+    /// несколько копий одного приложения разными путями).
+    ///
+    /// - Input: URL приложений.
+    /// - Output: первые вхождения каждого bundle id, порядок сохранён.
+    /// - What: ключ — bundleIdentifier, иначе путь.
+    /// - Dependencies: нет.
+    private func dedupedApps(_ urls: [URL]) -> [URL] {
+        var seen = Set<String>()
+        var result: [URL] = []
+        for url in urls {
+            let key = Bundle(url: url)?.bundleIdentifier ?? url.path
+            if seen.insert(key).inserted {
+                result.append(url)
+            }
+        }
+        return result
+    }
+
     /// Пункты копирования пути в меню файла.
     ///
     /// - Input: меню и URL файла.
-    /// - Output: none; добавляет разделитель и два пункта копирования.
-    /// - What: полный путь и только имя файла — в буфер обмена.
-    /// - Dependencies: `localize`, `FileOpenTarget`.
+    /// - Output: none; добавляет разделитель и пункты копирования.
+    /// - What: имя, полный путь и (если файл внутри проекта) путь от корня.
+    /// - Dependencies: `localize`, `FileOpenTarget`, `ChatFileOpenLogic`.
     private func addCopyItems(to menu: NSMenu, fileURL: URL) {
         menu.addItem(.separator())
-        let copyPath = NSMenuItem(
-            title: localize("Copy Path"),
-            action: #selector(copyPath(_:)),
-            keyEquivalent: ""
-        )
-        copyPath.target = self
-        copyPath.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
-        menu.addItem(copyPath)
         let copyName = NSMenuItem(
             title: localize("Copy Name"),
             action: #selector(copyName(_:)),
@@ -120,30 +204,25 @@ final class FileOpenMenuCoordinator: NSObject {
         copyName.target = self
         copyName.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
         menu.addItem(copyName)
-    }
-
-        /// Копирует полный путь файла в буфер обмена.
-    ///
-    /// - Input: пункт меню с `FileOpenTarget`.
-    /// - Output: none.
-    /// - What: абсолютный путь — в `NSPasteboard`.
-    /// - Dependencies: `NSPasteboard`.
-@objc private func copyPath(_ sender: NSMenuItem) {
-        guard let target = sender.representedObject as? FileOpenTarget else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(target.fileURL.path, forType: .string)
-    }
-
-        /// Копирует только имя файла в буфер обмена.
-    ///
-    /// - Input: пункт меню с `FileOpenTarget`.
-    /// - Output: none.
-    /// - What: `lastPathComponent` — в `NSPasteboard`.
-    /// - Dependencies: `NSPasteboard`.
-@objc private func copyName(_ sender: NSMenuItem) {
-        guard let target = sender.representedObject as? FileOpenTarget else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(target.fileURL.lastPathComponent, forType: .string)
+        let copyPath = NSMenuItem(
+            title: localize("Copy Path"),
+            action: #selector(copyPath(_:)),
+            keyEquivalent: ""
+        )
+        copyPath.target = self
+        copyPath.representedObject = FileOpenTarget(fileURL: fileURL, applicationURL: nil)
+        menu.addItem(copyPath)
+        if let relative = ChatFileOpenLogic.relativePath(of: fileURL.path, from: projectRoot) {
+            let copyRelative = NSMenuItem(
+                title: localize("Copy Relative Path"),
+                action: #selector(copyRelativePath(_:)),
+                keyEquivalent: ""
+            )
+            copyRelative.target = self
+            copyRelative.representedObject = FileOpenTarget(
+                fileURL: fileURL, applicationURL: nil, relativePath: relative)
+            menu.addItem(copyRelative)
+        }
     }
 
     /// Delivers a built menu at the requested screen point.
@@ -160,58 +239,189 @@ final class FileOpenMenuCoordinator: NSObject {
         }
     }
 
-        /// Открывает папку в Finder.
+    /// Открывает папку в Finder.
     ///
     /// - Input: пункт меню с `FileOpenTarget`.
     /// - Output: none.
     /// - What: делегирует `ChatFileOpenLogic.open` без приложения.
     /// - Dependencies: `ChatFileOpenLogic`.
-@objc private func openInFinder(_ sender: NSMenuItem) {
+    @objc private func openInFinder(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? FileOpenTarget else { return }
         ChatFileOpenLogic.open(fileURL: target.fileURL, applicationURL: nil)
     }
 
-        /// Открывает файл приложением по умолчанию из пункта меню.
+    /// Открывает файл приложением по умолчанию из пункта меню.
     ///
     /// - Input: пункт меню с `FileOpenTarget`.
     /// - Output: none.
     /// - What: делегирует `ChatFileOpenLogic.open`.
     /// - Dependencies: `ChatFileOpenLogic`.
-@objc private func openWithDefault(_ sender: NSMenuItem) {
+    @objc private func openWithDefault(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? FileOpenTarget else { return }
         ChatFileOpenLogic.open(fileURL: target.fileURL, applicationURL: target.applicationURL)
     }
 
-        /// Открывает файл выбранным приложением из пункта меню.
+    /// Открывает файл выбранным приложением из пункта меню.
     ///
     /// - Input: пункт меню с `FileOpenTarget`.
     /// - Output: none.
     /// - What: делегирует `ChatFileOpenLogic.open` с приложением из пункта.
     /// - Dependencies: `ChatFileOpenLogic`.
-@objc private func openWithApp(_ sender: NSMenuItem) {
+    @objc private func openWithApp(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? FileOpenTarget else { return }
         ChatFileOpenLogic.open(fileURL: target.fileURL, applicationURL: target.applicationURL)
     }
 
-        /// Показывает файл в Finder.
+    /// Показывает файл в Finder.
     ///
     /// - Input: пункт меню с `FileOpenTarget`.
     /// - Output: none.
     /// - What: делегирует `ChatFileOpenLogic.revealInFinder`.
     /// - Dependencies: `ChatFileOpenLogic`.
-@objc private func revealInFinder(_ sender: NSMenuItem) {
+    @objc private func revealInFinder(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? FileOpenTarget else { return }
         ChatFileOpenLogic.revealInFinder(fileURL: target.fileURL)
+    }
+
+    /// Открывает содержащую папку файла в Finder.
+    ///
+    /// - Input: пункт меню с `FileOpenTarget`.
+    /// - Output: none.
+    /// - What: открывает родительский каталог файла.
+    /// - Dependencies: `ChatFileOpenLogic`.
+    @objc private func openContainingFolder(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? FileOpenTarget else { return }
+        ChatFileOpenLogic.open(fileURL: target.fileURL.deletingLastPathComponent(), applicationURL: nil)
+    }
+
+    /// Открывает каталог в Terminal.
+    ///
+    /// - Input: пункт меню с `FileOpenTarget` (целевой каталог).
+    /// - Output: none.
+    /// - What: делегирует `ChatFileOpenLogic.openTerminal`.
+    /// - Dependencies: `ChatFileOpenLogic`.
+    @objc private func openInTerminal(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? FileOpenTarget else { return }
+        ChatFileOpenLogic.openTerminal(at: target.fileURL)
+    }
+
+    /// Предпросмотр файла через Quick Look.
+    ///
+    /// - Input: пункт меню с `FileOpenTarget`.
+    /// - Output: none.
+    /// - What: `QLPreviewPanel` с одним элементом — этот файл.
+    /// - Dependencies: `Quartz` (QLPreviewPanel).
+    @objc private func quickLook(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? FileOpenTarget,
+              let panel = QLPreviewPanel.shared() else { return }
+        previewURL = target.fileURL
+        panel.dataSource = self
+        panel.currentPreviewItemIndex = 0
+        panel.reloadData()
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    /// Открывает файл во внутреннем браузере приложения.
+    ///
+    /// - Input: пункт меню с `FileOpenTarget`.
+    /// - Output: none.
+    /// - What: постит уведомление; панель браузера поднимает ChatPanelView.
+    /// - Dependencies: `NotificationCenter`.
+    @objc private func openInInternalBrowser(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? FileOpenTarget else { return }
+        NotificationCenter.default.post(
+            name: Notification.Name("openFileInInternalBrowser"),
+            object: nil,
+            userInfo: ["path": target.fileURL.path])
+    }
+
+    /// Явный выбор приложения для открытия файла.
+    ///
+    /// - Input: пункт меню с `FileOpenTarget`.
+    /// - Output: none.
+    /// - What: `NSOpenPanel` выбора .app, затем открытие выбранным приложением.
+    /// - Dependencies: `NSOpenPanel`, `ChatFileOpenLogic`.
+    @objc private func chooseApp(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? FileOpenTarget else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = false
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let appURL = panel.url else { return }
+        ChatFileOpenLogic.open(fileURL: target.fileURL, applicationURL: appURL)
+    }
+
+    /// Копирует полный путь файла в буфер обмена.
+    ///
+    /// - Input: пункт меню с `FileOpenTarget`.
+    /// - Output: none.
+    /// - What: абсолютный путь — в `NSPasteboard`.
+    /// - Dependencies: `NSPasteboard`.
+    @objc private func copyPath(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? FileOpenTarget else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(target.fileURL.path, forType: .string)
+    }
+
+    /// Копирует только имя файла в буфер обмена.
+    ///
+    /// - Input: пункт меню с `FileOpenTarget`.
+    /// - Output: none.
+    /// - What: `lastPathComponent` — в `NSPasteboard`.
+    /// - Dependencies: `NSPasteboard`.
+    @objc private func copyName(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? FileOpenTarget else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(target.fileURL.lastPathComponent, forType: .string)
+    }
+
+    /// Копирует путь файла относительно корня проекта.
+    ///
+    /// - Input: пункт меню с `FileOpenTarget` (relativePath задан при сборке меню).
+    /// - Output: none.
+    /// - What: относительный путь — в `NSPasteboard`.
+    /// - Dependencies: `NSPasteboard`.
+    @objc private func copyRelativePath(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? FileOpenTarget,
+              let relative = target.relativePath else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(relative, forType: .string)
+    }
+
+    // MARK: - QLPreviewPanelDataSource
+
+    /// Число элементов предпросмотра: один файл или пусто.
+    ///
+    /// - Input: панель предпросмотра.
+    /// - Output: 1 при заданном previewURL, иначе 0.
+    /// - What: источник данных Quick Look для одного файла.
+    /// - Dependencies: none.
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        previewURL == nil ? 0 : 1
+    }
+
+    /// Элемент предпросмотра по индексу.
+    ///
+    /// - Input: панель и индекс элемента.
+    /// - Output: URL файла как QLPreviewItem (или nil).
+    /// - What: отдаёт сохранённый previewURL.
+    /// - Dependencies: none.
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
+        previewURL as NSURL?
     }
 }
 
 final class FileOpenTarget: NSObject {
     let fileURL: URL
     let applicationURL: URL?
+    /// Путь от корня проекта для «Копировать относительный путь».
+    let relativePath: String?
 
-    init(fileURL: URL, applicationURL: URL?) {
+    init(fileURL: URL, applicationURL: URL?, relativePath: String? = nil) {
         self.fileURL = fileURL
         self.applicationURL = applicationURL
+        self.relativePath = relativePath
     }
 }
 
