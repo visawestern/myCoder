@@ -54,16 +54,6 @@ export function adjacentPage(page, dir) {
   return PAGES[index + (dir < 0 ? -1 : 1)] || null;
 }
 
-/**
- * Pure: horizontal drift (px) for a section's shell as it traverses the
- * viewport — blocks travel right-to-left while scrolling down
- * (+110px entering from the right, -110px leaving to the left).
- */
-export function driftForProgress(progress) {
-  const p = Math.min(1, Math.max(0, Number(progress) || 0));
-  return Math.round((1 - p * 2) * 110);
-}
-
 /** Pure: does a section's data-pages list include this page? */
 export function hasPage(pagesAttr, page) {
   return String(pagesAttr || '')
@@ -355,17 +345,35 @@ export function initReveal() {
   );
 
   maskLines.forEach((node) => maskIo.observe(node));
+
+  /* Whole chapter blocks enter from the right as one piece: the section
+     is armed off-canvas right and released when its top crosses the
+     middle of the viewport — it emerges from the right side, never
+     rising from below. */
+  const sections = Array.from(document.querySelectorAll('.nv-section'));
+  sections.forEach((section) => section.classList.add('is-enter-armed'));
+  const sectionIo = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-entered');
+          sectionIo.unobserve(entry.target);
+        }
+      });
+    },
+    { rootMargin: '0px 0px -55% 0px', threshold: 0 }
+  );
+  sections.forEach((section) => sectionIo.observe(section));
 }
 
 /* ------------------------------------------------------------------ *
- * Backdrop parallax + horizontal page drift, driven by scroll position.
- * As a section traverses the viewport its shell shifts rightward
- * (+110px entering → -110px leaving), so scrolling moves pages sideways.
+ * Backdrop parallax — subtle vertical drift driven by scroll position.
+ * Section shells carry no scroll-linked transform: blocks travel exactly
+ * upward with the scroll; entrances are handled by initReveal.
  * ------------------------------------------------------------------ */
 export function initParallax() {
   const backdrops = Array.from(document.querySelectorAll('.nv-backdrop__media'));
-  const shells = Array.from(document.querySelectorAll('.nv-section > .nv-shell'));
-  if (!backdrops.length && !shells.length) return;
+  if (!backdrops.length) return;
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduced) return;
@@ -387,18 +395,6 @@ export function initParallax() {
       const offset = progress * -42;
 
       media.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0) scale(1.06)`;
-    });
-
-    /* Horizontal drift of the active page's shell while scrolling. */
-    shells.forEach((shell) => {
-      const section = shell.closest('[data-pages]');
-      if (!section || !section.classList.contains('is-page-active')) return;
-
-      const rect = section.getBoundingClientRect();
-      if (rect.bottom < -200 || rect.top > vh + 200) return;
-
-      const progress = Math.min(1, Math.max(0, (vh - rect.top) / (vh + rect.height)));
-      shell.style.transform = `translate3d(${driftForProgress(progress).toFixed(1)}px, 0, 0)`;
     });
 
     ticking = false;

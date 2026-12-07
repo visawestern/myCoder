@@ -314,13 +314,30 @@
 }
 
 /*
- * Chapter content slides in from the right (not from below).
+ * Inside a chapter, elements only fade — no diagonal/staircase motion.
+ * The whole block enters from the right (see .is-enter-armed below),
+ * and while scrolling the block itself travels exactly upward.
  */
 .nv-section .nv-reveal {
-  transform: translateX(10rem);
+  transform: none;
 }
 
 .nv-section .nv-reveal.is-in {
+  transform: none;
+}
+
+/* Next block emerges from the right as one piece when its chapter
+   becomes current — never rising from below. */
+.nv-section.is-enter-armed > .nv-shell {
+  opacity: 0;
+  transform: translateX(7rem);
+  transition:
+    opacity 0.9s var(--nv-ease),
+    transform 1s cubic-bezier(0.45, 0.1, 0.35, 1);
+}
+
+.nv-section.is-entered > .nv-shell {
+  opacity: 1;
   transform: none;
 }
 
