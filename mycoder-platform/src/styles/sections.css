@@ -317,7 +317,7 @@
  * Chapter content slides in from the right (not from below).
  */
 .nv-section .nv-reveal {
-  transform: translateX(3.5rem);
+  transform: translateX(6rem);
 }
 
 .nv-section .nv-reveal.is-in {
@@ -786,6 +786,33 @@
 
 [data-page].is-page-active {
   display: block;
+  animation: nv-page-in-right 0.65s var(--nv-ease) both;
+}
+
+body[data-nav-dir="prev"] [data-page].is-page-active {
+  animation-name: nv-page-in-left;
+}
+
+@keyframes nv-page-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(4.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nv-page-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-4.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .nv-hero.is-page-active {

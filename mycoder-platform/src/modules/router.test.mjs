@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PAGES, pageFromHash } from './navigation.js';
+import { PAGES, pageFromHash, adjacentPage, driftForProgress } from './navigation.js';
 
 test('PAGES lists every tab including home', () => {
   assert.deepEqual(PAGES, [
@@ -47,4 +47,26 @@ test('pageFromHash ignores in-page anchors (docs subsections)', () => {
 
 test('pageFromHash falls back to home for unknown tab paths', () => {
   assert.equal(pageFromHash('#/nope'), 'home');
+});
+
+test('adjacentPage walks the tab order both ways', () => {
+  assert.equal(adjacentPage('home', 1), 'models');
+  assert.equal(adjacentPage('models', 1), 'gateway');
+  assert.equal(adjacentPage('faq', 1), 'access');
+  assert.equal(adjacentPage('models', -1), 'home');
+  assert.equal(adjacentPage('access', -1), 'faq');
+});
+
+test('adjacentPage stops at both ends', () => {
+  assert.equal(adjacentPage('home', -1), null);
+  assert.equal(adjacentPage('access', 1), null);
+  assert.equal(adjacentPage('nope', 1), null);
+});
+
+test('driftForProgress shifts right as the section traverses the viewport', () => {
+  assert.equal(driftForProgress(0), -44);
+  assert.equal(driftForProgress(0.5), 0);
+  assert.equal(driftForProgress(1), 44);
+  assert.equal(driftForProgress(-1), -44);
+  assert.equal(driftForProgress(2), 44);
 });

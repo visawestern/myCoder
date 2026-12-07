@@ -47,8 +47,31 @@ export function pageFromHash(hash) {
   return 'home';
 }
 
+/** Pure: the tab before/after `page`, or null at the ends. */
+export function adjacentPage(page, dir) {
+  const index = PAGES.indexOf(page);
+  if (index === -1) return null;
+  return PAGES[index + (dir < 0 ? -1 : 1)] || null;
+}
+
+/**
+ * Pure: horizontal drift (px) for a section's shell as it traverses the
+ * viewport — pages shift right while scrolling down (-44px entering,
+ * +44px leaving).
+ */
+export function driftForProgress(progress) {
+  const p = Math.min(1, Math.max(0, Number(progress) || 0));
+  return Math.round((p * 2 - 1) * 44);
+}
+
 export function initRouter() {
+  let currentPage = null;
+
   const applyPage = (page) => {
+    const prevIndex = currentPage ? PAGES.indexOf(currentPage) : -1;
+    document.body.dataset.navDir =
+      PAGES.indexOf(page) >= prevIndex ? 'next' : 'prev';
+    currentPage = page;
     document
       .querySelectorAll('[data-page]')
       .forEach((section) =>
@@ -83,6 +106,42 @@ export function initRouter() {
   });
 
   window.addEventListener('hashchange', route);
+
+  /* Scrolling past the end of a page turns to the next tab (from the
+     right); scrolling up past the top goes back (from the left). */
+  let lastWheelNav = 0;
+  window.addEventListener(
+    'wheel',
+    (event) => {
+      if (document.body.classList.contains('nv-menu-open')) return;
+      if (event.target.closest?.('input, select, textarea, pre, .nv-pg__stream')) return;
+
+      const now = Date.now();
+      if (now - lastWheelNav < 1500) return;
+
+      const page = pageFromHash(window.location.hash) || 'home';
+      const doc = document.documentElement;
+      const atBottom =
+        window.scrollY + window.innerHeight >= doc.scrollHeight - 6;
+      const atTop = window.scrollY <= 6;
+
+      if (event.deltaY > 40 && atBottom) {
+        const next = adjacentPage(page, 1);
+        if (next) {
+          lastWheelNav = now;
+          window.location.hash = `#/${next}`;
+        }
+      } else if (event.deltaY < -40 && atTop) {
+        const prev = adjacentPage(page, -1);
+        if (prev) {
+          lastWheelNav = now;
+          window.location.hash = `#/${prev}`;
+        }
+      }
+    },
+    { passive: true }
+  );
+
   route();
 }
 
@@ -263,11 +322,14 @@ export function initReveal() {
 }
 
 /* ------------------------------------------------------------------ *
- * Backdrop parallax — subtle vertical drift driven by scroll position
+ * Backdrop parallax + horizontal page drift, driven by scroll position.
+ * As a section traverses the viewport its shell shifts rightward
+ * (-44px entering → +44px leaving), so scrolling moves pages sideways.
  * ------------------------------------------------------------------ */
 export function initParallax() {
   const backdrops = Array.from(document.querySelectorAll('.nv-backdrop__media'));
-  if (!backdrops.length) return;
+  const shells = Array.from(document.querySelectorAll('.nv-section > .nv-shell'));
+  if (!backdrops.length && !shells.length) return;
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduced) return;
@@ -289,6 +351,18 @@ export function initParallax() {
       const offset = progress * -42;
 
       media.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0) scale(1.06)`;
+    });
+
+    /* Horizontal drift of the active page's shell while scrolling. */
+    shells.forEach((shell) => {
+      const section = shell.closest('[data-page]');
+      if (!section || !section.classList.contains('is-page-active')) return;
+
+      const rect = section.getBoundingClientRect();
+      if (rect.bottom < -200 || rect.top > vh + 200) return;
+
+      const progress = Math.min(1, Math.max(0, (vh - rect.top) / (vh + rect.height)));
+      shell.style.transform = `translate3d(${driftForProgress(progress).toFixed(1)}px, 0, 0)`;
     });
 
     ticking = false;
