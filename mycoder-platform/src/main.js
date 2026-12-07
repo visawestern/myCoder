@@ -7,6 +7,7 @@
 import { MODELS, PLANS, USE_CASES, FAQ_ITEMS, ICONS } from './data.js';
 import {
   initNav,
+  initRouter,
   initScrollProgress,
   initReveal,
   initParallax,
@@ -23,6 +24,7 @@ import { initTheme } from './modules/theme.js';
  * correct loop/poster pair is selected from the first frame.
  * ------------------------------------------------------------------ */
 initTheme();
+initRouter();
 
 /* ------------------------------------------------------------------ *
  * Navigation, scroll progress, reveal animations, backdrop parallax

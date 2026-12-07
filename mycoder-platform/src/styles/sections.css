@@ -781,3 +781,17 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Tab pages — only the active page is shown (router toggles the class).
+   Kept last in the file so these win over .nv-hero/.nv-section display. */
+[data-page] {
+  display: none;
+}
+
+[data-page].is-page-active {
+  display: block;
+}
+
+.nv-hero.is-page-active {
+  display: flex;
+}

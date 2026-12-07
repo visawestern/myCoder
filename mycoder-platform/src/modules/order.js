@@ -19,10 +19,10 @@ export const EFFORTS = [
   { id: 'max', label: 'Max', multiplier: 1.8 },
 ];
 
-export const TOKEN_PRESETS = [1_000_000, 10_000_000, 50_000_000, 100_000_000];
+export const TOKEN_PRESETS = [1_000_000, 2_000_000, 5_000_000, 10_000_000];
 export const TOKENS_MIN = 100_000;
-export const TOKENS_MAX = 200_000_000;
-const TOKENS_DEFAULT = 10_000_000;
+export const TOKENS_MAX = 25_000_000;
+const TOKENS_DEFAULT = 5_000_000;
 
 export function getEffort(effortId) {
   return EFFORTS.find((e) => e.id === effortId) || EFFORTS[1];

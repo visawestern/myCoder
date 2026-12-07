@@ -50,7 +50,7 @@
     <!-- ===================== NAVIGATION ===================== -->
     <header class="nv-nav" id="nvNav">
       <div class="nv-shell nv-nav__inner">
-        <a class="nv-brand" href="#home" aria-label="myCoder home">
+        <a class="nv-brand" href="#/home" aria-label="myCoder home">
           <svg
             class="nv-brand__mark"
             viewBox="258 352 584 432"
@@ -78,13 +78,13 @@
         </a>
 
         <nav class="nv-nav__links" aria-label="Primary">
-          <a class="nv-nav__link" href="#home">Home</a>
-          <a class="nv-nav__link" href="#models">Models</a>
-          <a class="nv-nav__link" href="#gateway">API Access</a>
-          <a class="nv-nav__link" href="#pricing">Pricing</a>
-          <a class="nv-nav__link" href="#playground">Playground</a>
-          <a class="nv-nav__link" href="#documentation">Docs</a>
-          <a class="nv-nav__link" href="#faq">FAQ</a>
+          <a class="nv-nav__link" href="#/home">Home</a>
+          <a class="nv-nav__link" href="#/models">Models</a>
+          <a class="nv-nav__link" href="#/gateway">API Access</a>
+          <a class="nv-nav__link" href="#/pricing">Pricing</a>
+          <a class="nv-nav__link" href="#/playground">Playground</a>
+          <a class="nv-nav__link" href="#/documentation">Docs</a>
+          <a class="nv-nav__link" href="#/faq">FAQ</a>
         </nav>
 
         <div class="nv-nav__actions">
@@ -99,14 +99,14 @@
             <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
             <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></svg>
           </button>
-          <a class="nv-nav__dash" href="#access">
+          <a class="nv-nav__dash" href="#/access">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
               <path d="M3 3v18h18" />
               <path d="M7 15l4-5 3 3 5-7" />
             </svg>
             Dashboard
           </a>
-          <a class="nv-btn nv-btn--primary" href="#access">
+          <a class="nv-btn nv-btn--primary" href="#/access">
             Get API Access
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
               <path d="M5 12h14M13 6l6 6-6 6" />
@@ -129,13 +129,13 @@
     <!-- Mobile drawer -->
     <div class="nv-drawer" id="nvDrawer" role="dialog" aria-modal="true" aria-label="Site navigation">
       <nav class="nv-drawer__links" aria-label="Mobile">
-        <a class="nv-drawer__link" href="#home"><span>01</span> Home</a>
-        <a class="nv-drawer__link" href="#models"><span>02</span> Models</a>
-        <a class="nv-drawer__link" href="#gateway"><span>03</span> API Access</a>
-        <a class="nv-drawer__link" href="#pricing"><span>04</span> Pricing</a>
-        <a class="nv-drawer__link" href="#playground"><span>05</span> Playground</a>
-        <a class="nv-drawer__link" href="#documentation"><span>06</span> Documentation</a>
-        <a class="nv-drawer__link" href="#faq"><span>07</span> FAQ</a>
+        <a class="nv-drawer__link" href="#/home"><span>01</span> Home</a>
+        <a class="nv-drawer__link" href="#/models"><span>02</span> Models</a>
+        <a class="nv-drawer__link" href="#/gateway"><span>03</span> API Access</a>
+        <a class="nv-drawer__link" href="#/pricing"><span>04</span> Pricing</a>
+        <a class="nv-drawer__link" href="#/playground"><span>05</span> Playground</a>
+        <a class="nv-drawer__link" href="#/documentation"><span>06</span> Documentation</a>
+        <a class="nv-drawer__link" href="#/faq"><span>07</span> FAQ</a>
       </nav>
       <div class="nv-drawer__actions">
         <button
@@ -150,14 +150,14 @@
           <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></svg>
           <span data-theme-toggle-label>Dark theme</span>
         </button>
-        <a class="nv-btn nv-btn--primary" href="#access">Get API Access</a>
-        <a class="nv-btn nv-btn--quiet" href="#access">Account Dashboard</a>
+        <a class="nv-btn nv-btn--primary" href="#/access">Get API Access</a>
+        <a class="nv-btn nv-btn--quiet" href="#/access">Account Dashboard</a>
       </div>
     </div>
 
     <main id="main">
       <!-- ===================== 01 · THE INTELLIGENCE ===================== -->
-      <section class="nv-hero" id="home" data-nav="home">
+      <section class="nv-hero" id="home" data-page="home" data-nav="home">
         <div class="nv-backdrop">
           <video
             class="nv-backdrop__media"
@@ -209,13 +209,13 @@
           </p>
 
           <div class="nv-hero__actions nv-reveal" style="--nv-delay: 120ms">
-            <a class="nv-btn nv-btn--primary" href="#access">
+            <a class="nv-btn nv-btn--primary" href="#/access">
               Get API Access
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
                 <path d="M5 12h14M13 6l6 6-6 6" />
               </svg>
             </a>
-            <a class="nv-btn nv-btn--ghost" href="#models">Explore the catalog</a>
+            <a class="nv-btn nv-btn--ghost" href="#/models">Explore the catalog</a>
           </div>
 
           <dl class="nv-hero__rail nv-reveal" style="--nv-delay: 240ms">
@@ -245,7 +245,7 @@
       </section>
 
       <!-- ===================== 02 · THE MODELS ===================== -->
-      <section class="nv-section nv-models" id="models" data-nav="models">
+      <section class="nv-section nv-models" id="models" data-page="models" data-nav="models">
         <div class="nv-backdrop">
           <img
             class="nv-backdrop__media"
@@ -319,7 +319,7 @@
       </section>
 
       <!-- ===================== 03 · THE GATEWAY ===================== -->
-      <section class="nv-section nv-gateway" id="gateway" data-nav="gateway">
+      <section class="nv-section nv-gateway" id="gateway" data-page="gateway" data-nav="gateway">
         <div class="nv-backdrop">
           <img
             class="nv-backdrop__media"
@@ -444,7 +444,7 @@
 client = Client(api_key=<span class="tok-prompt">"mc_live_..."</span>)
 
 resp = client.chat.completions.create(
-    model=<span class="tok-prompt">"mycoder-core-xl"</span>,
+    model=<span class="tok-prompt">"claude-sonnet-4-5"</span>,
     messages=[
         {<span class="tok-key">"role"</span>: <span class="tok-prompt">"system"</span>, <span class="tok-key">"content"</span>: <span class="tok-prompt">"You are a systems architect."</span>},
         {<span class="tok-key">"role"</span>: <span class="tok-key">"user"</span>,   <span class="tok-key">"content"</span>: <span class="tok-prompt">"Draft a retrieval plan."</span>},
@@ -471,7 +471,7 @@ resp = client.chat.completions.create(
   -H <span class="tok-flag">"Authorization: Bearer $MYCODER_API_KEY"</span> \
   -H <span class="tok-flag">"Content-Type: application/json"</span> \
   -d <span class="tok-prompt">'{
-    "model": "mycoder-vision-pro",
+    "model": "gemini-3.5-flash",
     "messages": [{"role":"user","content":"Describe this scene"}],
     "image": "https://.../frame.jpg"
   }'</span></code></pre>
@@ -482,7 +482,7 @@ resp = client.chat.completions.create(
       </section>
 
       <!-- ===================== 04 · THE ECONOMICS ===================== -->
-      <section class="nv-section nv-pricing" id="pricing" data-nav="pricing">
+      <section class="nv-section nv-pricing" id="pricing" data-page="pricing" data-nav="pricing">
         <div class="nv-backdrop">
           <img
             class="nv-backdrop__media"
@@ -581,7 +581,7 @@ resp = client.chat.completions.create(
       </section>
 
       <!-- ===================== 05 · THE PLAYGROUND ===================== -->
-      <section class="nv-section nv-playground-section" id="playground" data-nav="playground">
+      <section class="nv-section nv-playground-section" id="playground" data-page="playground" data-nav="playground">
         <div class="nv-shell">
           <div class="nv-section-head">
             <span class="nv-eyebrow nv-reveal">05 — The Playground</span>
@@ -713,7 +713,7 @@ resp = client.chat.completions.create(
       </section>
 
       <!-- ===================== 06 · THE ECOSYSTEM ===================== -->
-      <section class="nv-section nv-uses" id="ecosystem" data-nav="ecosystem">
+      <section class="nv-section nv-uses" id="ecosystem" data-page="home" data-nav="ecosystem">
         <div class="nv-backdrop">
           <img
             class="nv-backdrop__media"
@@ -747,7 +747,7 @@ resp = client.chat.completions.create(
       </section>
 
       <!-- ===================== DOCUMENTATION ===================== -->
-      <section class="nv-section nv-docs" id="documentation" data-nav="documentation">
+      <section class="nv-section nv-docs" id="documentation" data-page="documentation" data-nav="documentation">
         <div class="nv-shell">
           <div class="nv-section-head">
             <span class="nv-eyebrow nv-reveal">06 — Documentation</span>
@@ -823,7 +823,7 @@ resp = client.chat.completions.create(
                     </button>
                   </div>
                   <pre id="nvDocCode"><code>{
-  <span class="tok-key">"model"</span>: <span class="tok-prompt">"mycoder-core-xl"</span>,      <span class="tok-com">// required</span>
+  <span class="tok-key">"model"</span>: <span class="tok-prompt">"claude-sonnet-4-5"</span>,      <span class="tok-com">// required</span>
   <span class="tok-key">"messages"</span>: [                       <span class="tok-com">// required</span>
     { <span class="tok-key">"role"</span>: <span class="tok-prompt">"user"</span>, <span class="tok-key">"content"</span>: <span class="tok-prompt">"string"</span> }
   ],
@@ -878,7 +878,7 @@ resp = client.chat.completions.create(
       </section>
 
       <!-- ===================== FAQ ===================== -->
-      <section class="nv-section nv-faq-section" id="faq" data-nav="faq">
+      <section class="nv-section nv-faq-section" id="faq" data-page="faq" data-nav="faq">
         <div class="nv-shell">
           <div class="nv-section-head">
             <span class="nv-eyebrow nv-reveal">07 — FAQ</span>
@@ -897,7 +897,7 @@ resp = client.chat.completions.create(
       </section>
 
       <!-- ===================== 07 · ACCESS GRANTED ===================== -->
-      <section class="nv-section nv-access" id="access" data-nav="access">
+      <section class="nv-section nv-access" id="access" data-page="access" data-nav="access">
         <div class="nv-backdrop">
           <img
             class="nv-backdrop__media"
@@ -986,21 +986,21 @@ resp = client.chat.completions.create(
 
               <div class="nv-field">
                 <label class="nv-field__label" for="nvOrderTokens">
-                  Token pack <span class="nv-field__value" id="nvOrderTokensVal">10M</span>
+                  Token pack <span class="nv-field__value" id="nvOrderTokensVal">5M</span>
                 </label>
-                <input class="nv-range" id="nvOrderTokens" type="range" min="100000" max="200000000" step="100000" value="10000000" />
+                <input class="nv-range" id="nvOrderTokens" type="range" min="100000" max="25000000" step="100000" value="5000000" />
                 <div class="nv-chips" id="nvOrderPresets" role="group" aria-label="Token pack presets">
                   <button class="nv-chip" type="button" data-tokens="1000000" aria-pressed="false">1M</button>
-                  <button class="nv-chip is-active" type="button" data-tokens="10000000" aria-pressed="true">10M</button>
-                  <button class="nv-chip" type="button" data-tokens="50000000" aria-pressed="false">50M</button>
-                  <button class="nv-chip" type="button" data-tokens="100000000" aria-pressed="false">100M</button>
+                  <button class="nv-chip" type="button" data-tokens="2000000" aria-pressed="false">2M</button>
+                  <button class="nv-chip is-active" type="button" data-tokens="5000000" aria-pressed="true">5M</button>
+                  <button class="nv-chip" type="button" data-tokens="10000000" aria-pressed="false">10M</button>
                 </div>
               </div>
 
               <dl class="nv-order__summary">
                 <div><dt>Base rate</dt><dd id="nvOrderRate">—</dd></div>
                 <div><dt>Effort</dt><dd id="nvOrderEffortVal">Medium ×1.15</dd></div>
-                <div><dt>Tokens</dt><dd id="nvOrderTokensSum">10,000,000</dd></div>
+                <div><dt>Tokens</dt><dd id="nvOrderTokensSum">5,000,000</dd></div>
                 <div class="nv-order__total"><dt>Total</dt><dd id="nvOrderTotal">$0.00</dd></div>
               </dl>
 
@@ -1066,7 +1066,7 @@ resp = client.chat.completions.create(
       <div class="nv-shell">
         <div class="nv-footer__grid">
           <div class="nv-footer__col">
-            <a class="nv-brand" href="#home" style="margin-bottom: 1.2rem">
+            <a class="nv-brand" href="#/home" style="margin-bottom: 1.2rem">
               <svg
                 class="nv-brand__mark"
                 viewBox="258 352 584 432"
@@ -1101,30 +1101,30 @@ resp = client.chat.completions.create(
           <div class="nv-footer__col">
             <h4>Platform</h4>
             <ul>
-              <li><a href="#models">Model catalog</a></li>
-              <li><a href="#gateway">API access</a></li>
-              <li><a href="#pricing">Pricing</a></li>
-              <li><a href="#playground">Playground</a></li>
+              <li><a href="#/models">Model catalog</a></li>
+              <li><a href="#/gateway">API access</a></li>
+              <li><a href="#/pricing">Pricing</a></li>
+              <li><a href="#/playground">Playground</a></li>
             </ul>
           </div>
 
           <div class="nv-footer__col">
             <h4>Developers</h4>
             <ul>
-              <li><a href="#documentation">Documentation</a></li>
-              <li><a href="#documentation">Endpoints</a></li>
-              <li><a href="#documentation">Error model</a></li>
-              <li><a href="#faq">FAQ</a></li>
+              <li><a href="#/documentation">Documentation</a></li>
+              <li><a href="#/documentation">Endpoints</a></li>
+              <li><a href="#/documentation">Error model</a></li>
+              <li><a href="#/faq">FAQ</a></li>
             </ul>
           </div>
 
           <div class="nv-footer__col">
             <h4>Account</h4>
             <ul>
-              <li><a href="#access">Get API access</a></li>
-              <li><a href="#access">Dashboard</a></li>
-              <li><a href="#access">Status</a></li>
-              <li><a href="#access">Support</a></li>
+              <li><a href="#/access">Get API access</a></li>
+              <li><a href="#/access">Dashboard</a></li>
+              <li><a href="#/access">Status</a></li>
+              <li><a href="#/access">Support</a></li>
             </ul>
           </div>
         </div>

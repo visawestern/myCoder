@@ -23,7 +23,7 @@ const escapeHtml = (value) =>
  * family. These are demonstration strings, not model output.
  */
 const RESPONSES = {
-  'mycoder-core-xl': [
+  'claude-opus-4-5': [
     'The system decomposes into three planes: ingestion, inference, and control.',
     '',
     '1. Ingestion — accept batches, validate schema, and commit to a write-ahead log.',
@@ -34,7 +34,7 @@ const RESPONSES = {
     'blocks the control path. Back-pressure propagates upstream; retries stay',
     'idempotent via the request key.',
   ],
-  'mycoder-core': [
+  'claude-sonnet-4-5': [
     'Here is a structured summary of the request.',
     '',
     'Objective — reduce p99 completion latency below the current threshold.',
@@ -44,15 +44,15 @@ const RESPONSES = {
     '',
     'Next step: instrument the scheduler before changing the routing policy.',
   ],
-  'mycoder-swift-turbo': [
+  'claude-haiku-4-5': [
     'Acknowledged. Parsed the request and prepared a response.',
     '',
     'Routing to the low-latency tier. Expected first-token latency is under',
-    '150 ms, with a 128K context window available for follow-up detail.',
+    '150 ms, with a 200K context window available for follow-up detail.',
     '',
     'Let me know if you would like the same request expanded.',
   ],
-  'mycoder-code-forge': [
+  'gpt-5.3-codex': [
     'Here is a refactor sketch for the module you referenced.',
     '',
     '```',
@@ -69,7 +69,7 @@ const RESPONSES = {
     'The deadline is enforced at acquisition rather than inside the worker, so',
     'an exhausted pool surfaces as back-pressure instead of a partial write.',
   ],
-  'mycoder-vision-pro': [
+  'gemini-3.5-flash': [
     'Scene description (simulated):',
     '',
     'A long, low corridor of dark server cabinets receding to a single point.',
@@ -80,13 +80,13 @@ const RESPONSES = {
     'Two figures stand near the vanishing point, providing scale. The image is',
     'almost entirely shadow with a single cool key light and no warm fill.',
   ],
-  'mycoder-vision-lite': [
+  'gemini-3.5-flash-lite': [
     'Classification: server_rack_row. Confidence 0.94.',
     '',
     'Detected — 18 cabinet fronts, 2 aisles, 1 overhead lighting run.',
     'Quality flags: minor lens flare in the upper third; no occlusion.',
   ],
-  'mycoder-reason-r1': [
+  'gpt-5.2': [
     'Let me work through this carefully.',
     '',
     'The question asks for a cost function that stays stable as the token',
@@ -103,13 +103,13 @@ const RESPONSES = {
     '',
     'Therefore: size the window to the task, not to the limit.',
   ],
-  'mycoder-reason-mini': [
+  'gpt-5-nano': [
     'Short form answer: keep the working set small.',
     '',
     'A compact reasoning pass beats a long one when the question is narrow —',
     'the extra deliberation mostly re-derives what the first pass already had.',
   ],
-  'mycoder-embed-4': [
+  'text-embedding-3-small': [
     'Embedding response (simulated): a 3,072-dimension vector.',
     '',
     'Cosine similarity against the supplied corpus:',
@@ -117,13 +117,16 @@ const RESPONSES = {
     '  0.812 — vector index benchmarks',
     '  0.641 — unrelated reference material',
   ],
-  'mycoder-embed-vision': [
-    'Joint text+image embedding returned (simulated): 3,072 dimensions.',
+  'kimi-k2.6': [
+    'Analysing the diagram and its caption together (simulated):',
     '',
-    'The diagram and its caption produced a similarity of 0.91 against the',
-    'matching document, confirming the shared embedding space is aligned.',
+    'The architecture diagram shows three planes — ingestion, inference, and',
+    'control — feeding a shared observation store. The caption confirms the',
+    'control plane stays read-only, so the hot path stays separate from telemetry.',
+    '',
+    'Flagged: the inference plane is the only writer, which keeps ordering simple.',
   ],
-  'mycoder-scribe-3': [
+  'deepseek-v4-pro': [
     '## Infrastructure review',
     '',
     'The platform now fronts twelve models behind a single endpoint. Routing',
@@ -135,7 +138,7 @@ const RESPONSES = {
     '',
     'Both are tractable, but they should be closed before the next capacity step.',
   ],
-  'mycoder-orchestra': [
+  'glm-5.3': [
     'Coordinating the sub-agents (simulated):',
     '',
     '  [1/3] schema agent  — complete',

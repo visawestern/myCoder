@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --port 4173",
-    "test": "node --test src/modules/theme.test.mjs src/modules/ecosystem.test.mjs src/modules/order.test.mjs"
+    "test": "node --test src/modules/theme.test.mjs src/modules/ecosystem.test.mjs src/modules/order.test.mjs src/modules/router.test.mjs"
   },
   "devDependencies": {
     "vite": "^7.1.5"

@@ -39,16 +39,17 @@ test('getEffort falls back to medium for unknown ids', () => {
   assert.equal(getEffort(undefined).id, 'medium');
 });
 
-test('token presets are the four pack sizes', () => {
-  assert.deepEqual(TOKEN_PRESETS, [1_000_000, 10_000_000, 50_000_000, 100_000_000]);
+test('token presets are human-scale pack sizes (no four-figure totals)', () => {
+  assert.deepEqual(TOKEN_PRESETS, [1_000_000, 2_000_000, 5_000_000, 10_000_000]);
+  assert.equal(TOKENS_MAX, 25_000_000);
 });
 
 test('clampTokens bounds the slider range and handles garbage', () => {
   assert.equal(clampTokens(5), TOKENS_MIN);
   assert.equal(clampTokens(10 ** 12), TOKENS_MAX);
   assert.equal(clampTokens(10_000_000), 10_000_000);
-  assert.equal(clampTokens(NaN), 10_000_000);
-  assert.equal(clampTokens('junk'), 10_000_000);
+  assert.equal(clampTokens(NaN), 5_000_000);
+  assert.equal(clampTokens('junk'), 5_000_000);
 });
 
 test('blendedRate averages input and output rates', () => {

@@ -43,7 +43,7 @@ export function initPricing(plans) {
           )
           .join('')}
       </ul>
-      <a class="nv-btn ${plan.featured ? 'nv-btn--primary' : 'nv-btn--ghost'} nv-plan__cta" href="#access">
+      <a class="nv-btn ${plan.featured ? 'nv-btn--primary' : 'nv-btn--ghost'} nv-plan__cta" href="#/access">
         ${escapeHtml(plan.cta)}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
           <path d="M5 12h14M13 6l6 6-6 6"/>

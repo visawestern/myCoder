@@ -26,6 +26,12 @@ test('every use card references an existing catalog model', () => {
   }
 });
 
+test('catalog uses real Zen model ids, not fictional mycoder- ids', () => {
+  for (const model of MODELS) {
+    assert.ok(!model.id.startsWith('mycoder-'), `${model.id} is still fictional`);
+  }
+});
+
 test('every use card has a resolvable icon', () => {
   for (const card of USE_CASES) {
     assert.ok(ICONS[card.icon], `${card.title} -> missing icon ${card.icon}`);

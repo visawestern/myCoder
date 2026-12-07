@@ -3,6 +3,90 @@
  */
 
 /* ------------------------------------------------------------------ *
+ * Tab pages — the header leads to separate pages, not landing anchors.
+ * Routes live in the hash: `#/models`, `#/pricing`, … Legacy landing
+ * anchors (`#models`) resolve to the same page; in-page anchors on the
+ * docs page (`#docEndpoints`) are left alone.
+ * ------------------------------------------------------------------ */
+export const PAGES = [
+  'home',
+  'models',
+  'gateway',
+  'pricing',
+  'playground',
+  'documentation',
+  'faq',
+  'access',
+];
+
+export const PAGE_TITLES = {
+  home: 'myCoder — Unified AI Infrastructure for Production Language Models',
+  models: 'Models — myCoder',
+  gateway: 'API Access — myCoder',
+  pricing: 'Pricing — myCoder',
+  playground: 'Playground — myCoder',
+  documentation: 'Documentation — myCoder',
+  faq: 'FAQ — myCoder',
+  access: 'Buy tokens — myCoder',
+};
+
+/**
+ * Pure: resolve a location hash to a page id.
+ * Returns null for in-page anchors that are not pages (e.g. #docEndpoints).
+ */
+export function pageFromHash(hash) {
+  if (!hash || hash === '#' || hash === '#/') return 'home';
+  if (hash.startsWith('#/')) {
+    const slug = hash.slice(2).split('/')[0];
+    return PAGES.includes(slug) ? slug : 'home';
+  }
+  if (hash.startsWith('#')) {
+    const id = hash.slice(1);
+    return PAGES.includes(id) ? id : null;
+  }
+  return 'home';
+}
+
+export function initRouter() {
+  const applyPage = (page) => {
+    document
+      .querySelectorAll('[data-page]')
+      .forEach((section) =>
+        section.classList.toggle('is-page-active', section.dataset.page === page)
+      );
+    document.title = PAGE_TITLES[page] || PAGE_TITLES.home;
+    document.querySelectorAll('.nv-nav__link').forEach((link) => {
+      link.classList.toggle(
+        'is-active',
+        pageFromHash(link.getAttribute('href')) === page
+      );
+    });
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+
+  const route = () => {
+    const page = pageFromHash(window.location.hash);
+    if (page) applyPage(page);
+  };
+
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest?.('a[href^="#/"]');
+    if (!link) return;
+    const href = link.getAttribute('href');
+    if (!pageFromHash(href)) return;
+    event.preventDefault();
+    if (window.location.hash === href) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      window.location.hash = href;
+    }
+  });
+
+  window.addEventListener('hashchange', route);
+  route();
+}
+
+/* ------------------------------------------------------------------ *
  * Sticky navigation, mobile drawer, active-section tracking
  * ------------------------------------------------------------------ */
 export function initNav() {
@@ -85,8 +169,10 @@ export function initNav() {
           }
         });
 
-        links.forEach((link) => link.classList.remove('is-active'));
+        /* Sections without a nav link (e.g. ecosystem on home) must not
+           clear the router-set active page. */
         if (best && linkFor.has(best)) {
+          links.forEach((link) => link.classList.remove('is-active'));
           linkFor.get(best).classList.add('is-active');
         }
       },
