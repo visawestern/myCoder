@@ -62,6 +62,20 @@ export function hasPage(pagesAttr, page) {
     .includes(page);
 }
 
+/**
+ * Pure: horizontal offset (px) for a chapter shell as it traverses the
+ * viewport. Scrolling down carries the chapter right-to-left for the
+ * whole traversal: entering at +amplitude (off to the right), centered
+ * halfway through, leaving at -amplitude (off to the left).
+ */
+export function shellOffsetX(rectTop, rectHeight, viewportHeight, amplitude = 560) {
+  const vh = Number(viewportHeight) || 0;
+  if (!vh) return 0;
+  const h = Number(rectHeight) || 0;
+  const p = Math.min(1, Math.max(0, (vh - (Number(rectTop) || 0)) / (vh + h)));
+  return Math.round((1 - p * 2) * amplitude);
+}
+
 export function initRouter() {
   let currentPage = null;
   let leavingTimer = null;
@@ -346,34 +360,17 @@ export function initReveal() {
 
   maskLines.forEach((node) => maskIo.observe(node));
 
-  /* Whole chapter blocks enter from the right as one piece: the section
-     is armed off-canvas right and released when its top crosses the
-     middle of the viewport — it emerges from the right side, never
-     rising from below. */
-  const sections = Array.from(document.querySelectorAll('.nv-section'));
-  sections.forEach((section) => section.classList.add('is-enter-armed'));
-  const sectionIo = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('is-entered');
-          sectionIo.unobserve(entry.target);
-        }
-      });
-    },
-    { rootMargin: '0px 0px -55% 0px', threshold: 0 }
-  );
-  sections.forEach((section) => sectionIo.observe(section));
 }
 
 /* ------------------------------------------------------------------ *
  * Backdrop parallax — subtle vertical drift driven by scroll position.
- * Section shells carry no scroll-linked transform: blocks travel exactly
- * upward with the scroll; entrances are handled by initReveal.
+ * Section shells ride the horizontal conveyor in the same scroll loop:
+ * entering from the right, travelling left for the whole traversal.
  * ------------------------------------------------------------------ */
 export function initParallax() {
   const backdrops = Array.from(document.querySelectorAll('.nv-backdrop__media'));
-  if (!backdrops.length) return;
+  const shells = Array.from(document.querySelectorAll('.nv-section > .nv-shell'));
+  if (!backdrops.length && !shells.length) return;
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduced) return;
@@ -395,6 +392,20 @@ export function initParallax() {
       const offset = progress * -42;
 
       media.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0) scale(1.06)`;
+    });
+
+    /* Chapter conveyor: each shell travels right-to-left across the
+       viewport for its whole traversal — the old chapter exits left,
+       the new one enters from the right, horizontally. */
+    const amp = Math.min(560, window.innerWidth * 0.42);
+    shells.forEach((shell) => {
+      const section = shell.closest('[data-pages]');
+      if (!section || !section.classList.contains('is-page-active')) return;
+
+      const rect = section.getBoundingClientRect();
+      if (rect.bottom < -200 || rect.top > vh + 200) return;
+
+      shell.style.transform = `translate3d(${shellOffsetX(rect.top, rect.height, vh, amp)}px, 0, 0)`;
     });
 
     ticking = false;

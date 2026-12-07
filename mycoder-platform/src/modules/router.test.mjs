@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PAGES, pageFromHash, adjacentPage, hasPage } from './navigation.js';
+import { PAGES, pageFromHash, adjacentPage, hasPage, shellOffsetX } from './navigation.js';
 
 test('PAGES lists every tab including home', () => {
   assert.deepEqual(PAGES, [
@@ -47,6 +47,22 @@ test('pageFromHash ignores in-page anchors (docs subsections)', () => {
 
 test('pageFromHash falls back to home for unknown tab paths', () => {
   assert.equal(pageFromHash('#/nope'), 'home');
+});
+
+test('shellOffsetX: chapter travels right-to-left across its whole traversal', () => {
+  // rectTop, rectHeight, viewportHeight — section 1000px tall, 1000px viewport
+  assert.equal(shellOffsetX(1000, 1000, 1000), 560); // entering: fully right
+  assert.equal(shellOffsetX(500, 1000, 1000), 280); // quarter through: still right
+  assert.equal(shellOffsetX(0, 1000, 1000), 0); // halfway: centered
+  assert.equal(shellOffsetX(-500, 1000, 1000), -280); // three quarters: left
+  assert.equal(shellOffsetX(-1000, 1000, 1000), -560); // leaving top: fully left
+});
+
+test('shellOffsetX clamps beyond the viewport and honors custom amplitude', () => {
+  assert.equal(shellOffsetX(5000, 1000, 1000), 560);
+  assert.equal(shellOffsetX(-5000, 1000, 1000), -560);
+  assert.equal(shellOffsetX(1000, 1000, 1000, 100), 100);
+  assert.equal(shellOffsetX(0, 1000, 0), 0);
 });
 
 test('adjacentPage walks the tab order both ways', () => {
