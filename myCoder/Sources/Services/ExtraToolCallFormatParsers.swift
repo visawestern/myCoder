@@ -35,6 +35,8 @@ enum ExtraToolCallFormatParsers {
         calls.append(contentsOf: parseDeepSeekSpecialTokenCalls(from: text))
         calls.append(contentsOf: parseAttributeToolCallCalls(from: text))
         calls.append(contentsOf: parseGemmaFunctionCalls(from: text))
+        calls.append(contentsOf: parseKimiK2Calls(from: text))
+        calls.append(contentsOf: parseHermesProCalls(from: text))
         return calls
     }
 

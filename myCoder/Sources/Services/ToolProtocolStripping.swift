@@ -58,6 +58,17 @@ enum ToolProtocolStripping {
         // не зависит от имени тула.
         out = removeToolCallBlocks(out)
 
+        // Kimi K2 секция спецтокенов целиком (begin…end), затем одиночные
+        // токены, оставшиеся от обрезанной секции.
+        out = removeBlocks(out,
+                           open: "<\\|tool_calls_section_begin\\|>",
+                           close: "<\\|tool_calls_section_end\\|>")
+        out = removeBlocks(out,
+                           open: "<\\|tool_call_begin\\|>",
+                           close: "<\\|tool_call_end\\|>")
+        out = removeSelfClosingTags(out, pattern: "<\\|tool_calls_section_(begin|end)\\|>")
+        out = removeSelfClosingTags(out, pattern: "<\\|tool_call_(begin|end|argument_begin)\\|>")
+
         // Спец-токены протокола вызова (owner report 2026-12-03):
         // inkling-класс моделей печатает вызов прямо в текст ответа —
         // `<|messagemodel|>browserfetch<|contentinvoketooljson|>{json}<|end_message|>`.
