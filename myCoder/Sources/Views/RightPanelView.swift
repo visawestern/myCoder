@@ -420,6 +420,9 @@ struct ProgressSection: View {
     @EnvironmentObject var appState: AppState
     /// Свёрнутость секции и клик по её заголовку.
     let spoiler: RightPanelSpoilerBinding
+    /// Полный план отдельным диалогом (owner 2026-12-08): в компактной
+    /// секции пункты обрезаны до двух строк и не читаются.
+    @State private var showPlanDialog = false
 
     private var language: AppLanguage { appState.appLanguage }
     
@@ -440,9 +443,18 @@ struct ProgressSection: View {
                 onToggle: { spoiler.toggle(.plan) }
             ) {
                 if hasRealSteps {
-                    Text(progress.formatted)
-                        .interfaceFont(size: 12)
-                        .foregroundColor(Color.mimo.textMuted)
+                    HStack(spacing: 6) {
+                        Text(progress.formatted)
+                            .interfaceFont(size: 12)
+                            .foregroundColor(Color.mimo.textMuted)
+                        Button(action: { showPlanDialog = true }) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .interfaceFont(size: 10)
+                                .foregroundColor(Color.mimo.textMuted)
+                        }
+                        .buttonStyle(HandCursorButtonStyle())
+                        .help(L.t(AppLocalizationKey.locPlanOpenFull))
+                    }
                 }
             }
 
@@ -455,6 +467,47 @@ struct ProgressSection: View {
             }
         }
         .padding(RightPanelLayout.sectionInset)
+        .sheet(isPresented: $showPlanDialog) {
+            planDialog
+        }
+    }
+
+    /// Полный план отдельным диалогом: все пункты с прокруткой и полным текстом.
+    private var planDialog: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: RightPanelLayout.stepInProgressIcon)
+                    .foregroundColor(Color.mimo.brand)
+                Text(AppLocalization.string(.planTitle, language: language))
+                    .interfaceFont(size: 15, weight: .semibold)
+                    .foregroundColor(Color.mimo.textPrimary)
+                Text(progress.formatted)
+                    .interfaceFont(size: 12)
+                    .foregroundColor(Color.mimo.textMuted)
+                Spacer(minLength: 0)
+                Button(action: { showPlanDialog = false }) {
+                    Image(systemName: "xmark")
+                        .interfaceFont(size: 11, weight: .semibold)
+                        .foregroundColor(Color.mimo.textSecondary)
+                }
+                .buttonStyle(HandCursorButtonStyle())
+                .help(L.t(AppLocalizationKey.locCancel))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            Divider()
+            ScrollView(.vertical, showsIndicators: true) {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(steps) { step in
+                        progressRow(step: step, fullText: true)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .background(Color.mimo.surface)
+        .frame(minWidth: 560, idealWidth: 640, maxWidth: 760, minHeight: 460, idealHeight: 560, maxHeight: 760)
     }
     
     /// Fixed-height list: at most ten rows are visible and longer plans scroll
@@ -502,7 +555,7 @@ struct ProgressSection: View {
         }
     }
     
-    private func progressRow(step: TaskStep) -> some View {
+    private func progressRow(step: TaskStep, fullText: Bool = false) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Image(systemName: statusIcon(step.status))
                 .interfaceFont(size: 10, weight: step.status == .inProgress ? .semibold : .regular)
@@ -514,7 +567,7 @@ struct ProgressSection: View {
                 .interfaceFont(size: 11)
                 .foregroundColor(step.status == .completed ? Color.mimo.textMuted : Color.mimo.textPrimary)
                 .strikethrough(step.status == .completed)
-                .lineLimit(2)
+                .lineLimit(fullText ? nil : 2)
                 .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }
