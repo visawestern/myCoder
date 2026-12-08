@@ -183,8 +183,11 @@ struct BackgroundCommandLogicTests {
 
         // Долго живущий процесс: под нагрузкой полного прогона 30с могло не
         // хватить до проверки remove (процесс успевал завершиться сам).
+        // 3600с, а не 120с: под полной нагрузкой тело теста может идти
+        // сотни секунд, и короткий sleep успевает завершиться сам (прогон
+        // 2026-12-09: 545с — задача стала completed до проверки отмены).
         let runningID = await BackgroundCommandCenter.shared.start(
-            command: "sleep 120",
+            command: "sleep 3600",
             workingDirectory: "/tmp",
             sessionID: sessionID
         )
@@ -211,7 +214,10 @@ struct BackgroundCommandLogicTests {
         // Добиваемся именно running-задачи (предмет теста), до 5 попыток.
         var id = ""
         for _ in 0..<5 {
-            let candidate = await center.start(command: "sleep 60", workingDirectory: "/tmp", sessionID: "chat-1")
+            // Долгий sleep: под нагрузкой тело теста идёт сотни секунд, и
+            // 60с процессов успевал завершиться до проверки running-состояния
+            // (прогон 2026-12-09). Предмет теста — отмена активной задачи.
+            let candidate = await center.start(command: "sleep 3600", workingDirectory: "/tmp", sessionID: "chat-1")
             let active = await center.activeTasks()
             if active.contains(where: { $0.id == candidate }) {
                 id = candidate

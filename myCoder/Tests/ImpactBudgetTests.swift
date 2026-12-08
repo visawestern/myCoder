@@ -14,7 +14,12 @@ struct ImpactBudgetTests {
 
     @Test("Быстрый проход укладывается в бюджет и возвращает результат")
     func fastPassReturnsResult() async {
-        let result = await ImpactBudget.run(budget: .seconds(5)) {
+        // Бюджет 300с, а не 5с: прогон 2026-12-09 (1300с, 8 jobs) задержал
+        // континуацию вызывающего на 136с — работа уже вернула "report", но
+        // дедлайн выиграл гонку планировщика, и тест получил nil. Свойство
+        // «быстрый проход не теряется» проверяется без ослабления; политика
+        // дефолтного бюджета закреплена отдельным тестом ниже.
+        let result = await ImpactBudget.run(budget: .seconds(300)) {
             return "report"
         }
         #expect(result == "report")
