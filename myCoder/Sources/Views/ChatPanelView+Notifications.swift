@@ -342,17 +342,19 @@ extension ChatPanelView {
         panel.nameFieldStringValue = ChatExportLogic.fileName(title: title, variant: variant)
         panel.canCreateDirectories = true
         panel.prompt = L.t("Save")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try content.write(to: url, atomically: true, encoding: .utf8)
-            appState.shellActionNotice = L.t("Saved %@", url.lastPathComponent)
-            appState.shellActionNoticeTone = .success
-        } catch let error {
-            appState.shellActionNotice = L.t("Could not save the chat: %@", error.localizedDescription)
-            appState.shellActionNoticeTone = .error
+        Task { @MainActor in
+            guard await SheetModalSupport.panel(panel) == .OK, let url = panel.url else { return }
+            do {
+                try content.write(to: url, atomically: true, encoding: .utf8)
+                appState.shellActionNotice = L.t("Saved %@", url.lastPathComponent)
+                appState.shellActionNoticeTone = .success
+            } catch let error {
+                appState.shellActionNotice = L.t("Could not save the chat: %@", error.localizedDescription)
+                appState.shellActionNoticeTone = .error
+            }
         }
-    }
     
+        }
     var displayMessages: [Message] {
         MessageDisplayLogic.messagesForDisplay(messageStore.messages)
     }

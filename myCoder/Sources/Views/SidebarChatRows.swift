@@ -295,7 +295,7 @@ struct SessionTaskRow: View {
                             copyChatIDToClipboard(session.id)
                         }
                         Button(L.t("Export transcript…")) {
-                            appState.exportSessionTranscript(sessionId: session.id)
+                            Task { _ = await appState.exportSessionTranscript(sessionId: session.id) }
                         }
                         Divider()
                         if SessionRowActions.showInFinderURL(session: session, workspace: workspace) != nil {

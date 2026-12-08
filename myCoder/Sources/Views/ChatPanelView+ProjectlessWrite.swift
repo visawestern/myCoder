@@ -13,18 +13,27 @@ import AppKit
 /// chat — `ProjectlessWriteLogic` owns the refusal text.
 ///
 /// Dependencies: `AppState` (project creation + chat selection), `MessageStore`
-/// (notice) and `TurnNoticeBuilder`.
+/// (notice), `TurnNoticeBuilder` and `SheetModalSupport`.
 extension ChatPanelView {
+
+    /// Сколько ждём ответа пользователя на промпт создания проекта.
+    /// Раньше стоял `runModal()` без таймаута: висящий диалог останавливал
+    /// главный поток и все API-вызовы (owner 2026-12-08, скриншот зависания).
+    static let projectlessPromptTimeoutSeconds: TimeInterval = 180
 
     /// Asks for a project folder and binds the CURRENT chat to it — the chat
     /// is upgraded in place (same model, history, title), never replaced by a
     /// new chat. The model sees the notice and continues working there.
     ///
+    /// Презентация — неблокирующий sheet с таймаутом и отменой по Stop:
+    /// главный поток (а значит API и остальные чаты) не останавливается,
+    /// пока окно открыто.
+    ///
     /// - Parameters:
     ///   - suggestedName: folder name derived from the requested file.
     ///   - sessionID: chat whose turn triggered the write; the notice is
     ///     written there even if the user already switched chats.
-    /// - Returns: the project root, or nil when the user cancelled.
+    /// - Returns: the project root, or nil when the user cancelled/timed out.
     @MainActor
     func promptCreateProjectForFileWrite(suggestedName: String,
                                          sessionID: String?) async -> String? {
@@ -34,7 +43,8 @@ extension ChatPanelView {
         alert.informativeText = L.t(AppLocalizationKey.locProjectlessWriteBody)
         alert.addButton(withTitle: L.t(AppLocalizationKey.locProjectlessWriteCreate))
         alert.addButton(withTitle: L.t(AppLocalizationKey.locCancel))
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        guard await SheetModalSupport.alert(
+            alert, timeoutSeconds: Self.projectlessPromptTimeoutSeconds) == .alertFirstButtonReturn else { return nil }
 
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -44,7 +54,8 @@ extension ChatPanelView {
         panel.prompt = L.t(AppLocalizationKey.locProjectlessWriteCreate)
         panel.message = L.t(AppLocalizationKey.locProjectlessWriteFolder)
         panel.nameFieldStringValue = suggestedName
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        guard await SheetModalSupport.panel(
+            panel, timeoutSeconds: Self.projectlessPromptTimeoutSeconds) == .OK, let url = panel.url else { return nil }
 
         let path = url.path
         // Апгрейд текущего чата до проекта: тот же чат продолжает работать в

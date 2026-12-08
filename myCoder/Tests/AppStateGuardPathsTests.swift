@@ -18,9 +18,9 @@ struct AppStateGuardPathsTests {
     }
 
     @Test("exportSessionTranscript: неизвестный id → nil (без save panel)")
-    func exportTranscriptUnknown() {
+    func exportTranscriptUnknown() async {
         let state = makeState()
-        #expect(state.exportSessionTranscript(sessionId: "no-such") == nil)
+        #expect(await state.exportSessionTranscript(sessionId: "no-such") == nil)
     }
 
     @Test("exportProjectHistory: без workspace → nil")

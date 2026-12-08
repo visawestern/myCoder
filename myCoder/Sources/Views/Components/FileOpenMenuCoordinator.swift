@@ -348,10 +348,12 @@ final class FileOpenMenuCoordinator: NSObject, QLPreviewPanelDataSource {
         panel.allowsMultipleSelection = false
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
-        guard panel.runModal() == .OK, let appURL = panel.url else { return }
-        ChatFileOpenLogic.open(fileURL: target.fileURL, applicationURL: appURL)
-    }
+        Task { @MainActor in
+            guard await SheetModalSupport.panel(panel) == .OK, let appURL = panel.url else { return }
+            ChatFileOpenLogic.open(fileURL: target.fileURL, applicationURL: appURL)
+        }
 
+        }
     /// Копирует полный путь файла в буфер обмена.
     ///
     /// - Input: пункт меню с `FileOpenTarget`.

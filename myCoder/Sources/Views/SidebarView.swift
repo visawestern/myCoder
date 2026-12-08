@@ -22,8 +22,10 @@ struct SidebarView: View {
                     panel.allowsMultipleSelection = false
                     panel.prompt = L.t("Open")
                     panel.message = L.t(AppLocalizationKey.locSelectFolder)
-                    if panel.runModal() == .OK, let url = panel.url {
-                        appState.addWorkspace(path: url.path)
+                    Task { @MainActor in
+                        if await SheetModalSupport.panel(panel) == .OK, let url = panel.url {
+                            appState.addWorkspace(path: url.path)
+                        }
                     }
                 }
             }

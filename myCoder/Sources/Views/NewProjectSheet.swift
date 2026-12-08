@@ -110,15 +110,17 @@ struct NewProjectSheet: View {
         panel.message = L.t(AppLocalizationKey.locChooseProjectFolder)
         panel.prompt = L.t(AppLocalizationKey.locSelect)
         
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        projectPath = url.path
-        validationError = nil
+        Task { @MainActor in
+            guard await SheetModalSupport.panel(panel) == .OK, let url = panel.url else { return }
+            projectPath = url.path
+            validationError = nil
         
-        if projectName.isEmpty {
-            projectName = url.lastPathComponent
+            if projectName.isEmpty {
+                projectName = url.lastPathComponent
+            }
         }
-    }
     
+        }
     private func createProject() {
         let result = NewProjectValidationLogic.validate(
             name: projectName,

@@ -352,7 +352,7 @@ extension AppState {
     /// user cancels or the write fails.
     @MainActor
     @discardableResult
-    func exportSessionTranscript(sessionId: String, fallbackTitle: String? = nil) -> URL? {
+    func exportSessionTranscript(sessionId: String, fallbackTitle: String? = nil) async -> URL? {
         guard let markdown = sessionTranscriptMarkdown(sessionId: sessionId, fallbackTitle: fallbackTitle) else { return nil }
         let title = transcriptTitle(for: sessionId)
             ?? fallbackTitle
@@ -363,7 +363,7 @@ extension AppState {
         panel.nameFieldStringValue = SessionTranscriptLogic.fileName(title: title)
         panel.canCreateDirectories = true
         panel.prompt = L.t("Export")
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        guard await SheetModalSupport.panel(panel) == .OK, let url = panel.url else { return nil }
         do {
             try markdown.write(to: url, atomically: true, encoding: .utf8)
             return url

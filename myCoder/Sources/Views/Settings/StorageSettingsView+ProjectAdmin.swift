@@ -152,18 +152,20 @@ extension StorageSettingsView {
         panel.canCreateDirectories = false
         panel.message = L.t(AppLocalizationKey.locFindProjectFolder)
         panel.prompt = L.t(AppLocalizationKey.locRelink)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try ProjectRegistryStore.relink(id: entry.id, toNewPath: url.path)
-            appState.refreshProjectRegistry()
-            refreshStats()
-        } catch {
-            deletionNotice = ProjectDeletionOutcomeLogic.notice(
-                .failed("The project could not be re-linked: \(error.localizedDescription)")
-            )
+        Task { @MainActor in
+            guard await SheetModalSupport.panel(panel) == .OK, let url = panel.url else { return }
+            do {
+                try ProjectRegistryStore.relink(id: entry.id, toNewPath: url.path)
+                appState.refreshProjectRegistry()
+                refreshStats()
+            } catch {
+                deletionNotice = ProjectDeletionOutcomeLogic.notice(
+                    .failed("The project could not be re-linked: \(error.localizedDescription)")
+                )
+            }
         }
-    }
 
+        }
     func projectRow(_ entry: ProjectRegistryEntry, archived: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: archived ? "archivebox" : "folder")
@@ -227,28 +229,32 @@ extension StorageSettingsView {
         panel.nameFieldStringValue = plan.archiveName
         panel.canCreateDirectories = true
         panel.prompt = L.t(AppLocalizationKey.locExportBackupPrompt)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        if ProjectBackupLogic.export(projectPath: entry.path, to: url) {
-            refreshStats()
+        Task { @MainActor in
+            guard await SheetModalSupport.panel(panel) == .OK, let url = panel.url else { return }
+            if ProjectBackupLogic.export(projectPath: entry.path, to: url) {
+                refreshStats()
+            }
         }
-    }
 
+        }
     func exportAppConfiguration() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "mycoder-app-configuration.json"
         panel.canCreateDirectories = true
         panel.prompt = L.t("Export")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let succeeded = AppConfigurationBackupStore.export(
-            defaults: appState.defaults,
-            to: url
-        )
-        appConfigurationNotice = AppConfigurationTransferLogic.notice(
-            operation: .export,
-            succeeded: succeeded
-        )
-    }
+        Task { @MainActor in
+            guard await SheetModalSupport.panel(panel) == .OK, let url = panel.url else { return }
+            let succeeded = AppConfigurationBackupStore.export(
+                defaults: appState.defaults,
+                to: url
+            )
+            appConfigurationNotice = AppConfigurationTransferLogic.notice(
+                operation: .export,
+                succeeded: succeeded
+            )
+        }
 
+        }
     func importAppConfiguration() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -256,14 +262,16 @@ extension StorageSettingsView {
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.json]
         panel.prompt = L.t("Import")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard AppConfigurationTransferLogic.importRequiresConfirmation else {
-            performAppConfigurationImport(from: url)
-            return
+        Task { @MainActor in
+            guard await SheetModalSupport.panel(panel) == .OK, let url = panel.url else { return }
+            guard AppConfigurationTransferLogic.importRequiresConfirmation else {
+                performAppConfigurationImport(from: url)
+                return
+            }
+            pendingAppConfigurationImportURL = url
         }
-        pendingAppConfigurationImportURL = url
-    }
 
+        }
     func performAppConfigurationImport(from url: URL) {
         let succeeded = AppConfigurationBackupStore.import(
             from: url,
@@ -286,12 +294,14 @@ extension StorageSettingsView {
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.zip]
         panel.prompt = L.t(AppLocalizationKey.locRestoreBackupPrompt)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        if ProjectBackupLogic.importBackup(from: url, projectPath: entry.path) {
-            refreshStats()
+        Task { @MainActor in
+            guard await SheetModalSupport.panel(panel) == .OK, let url = panel.url else { return }
+            if ProjectBackupLogic.importBackup(from: url, projectPath: entry.path) {
+                refreshStats()
+            }
         }
-    }
 
+        }
     func loadProjectEntries() {
         projectEntries = ProjectRegistryStore.load()
     }

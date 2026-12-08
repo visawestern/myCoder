@@ -127,7 +127,7 @@ struct TitlebarChatTabChip: View {
             }
 
             Button {
-                appState.exportSessionTranscript(sessionId: tab.id, fallbackTitle: title)
+                Task { _ = await appState.exportSessionTranscript(sessionId: tab.id, fallbackTitle: title) }
             } label: {
                 Label(L.t("Export transcript…"), systemImage: "square.and.arrow.up")
             }
