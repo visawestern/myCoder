@@ -41,3 +41,27 @@ struct SmartEscapeLogicTests {
         #expect(SmartEscapeLogic.decodeEscapes(in: "\\U0410\\u0041") == "\\U0410\\u0041")
     }
 }
+
+@Suite("SmartEscapeLogic — аудит 2026-12-06: пути и inline-код")
+struct SmartEscapeLogicAuditTests {
+
+    @Test("путь с сегментом на n остаётся как напечатан")
+    func pathWithNewlineSegmentStays() {
+        let path = "dir\\newfile.txt"
+        #expect(SmartEscapeLogic.decodeEscapes(in: path) == path)
+        let winPath = "C:\\Users\\me\\news\\daily.txt"
+        #expect(SmartEscapeLogic.decodeEscapes(in: winPath) == winPath)
+    }
+
+    @Test("inline-код в бэктиках не декодируется")
+    func inlineCodeUntouched() {
+        let line = "используйте `a\\nb` в коде"
+        #expect(SmartEscapeLogic.decodeEscapes(in: line) == line)
+    }
+
+    @Test("двойно-закодированная проза по-прежнему декодируется")
+    func doubleEncodedProseStillDecodes() {
+        #expect(SmartEscapeLogic.decodeEscapes(in: "one\\ntwo\\nthree") == "one\ntwo\nthree")
+        #expect(SmartEscapeLogic.decodeEscapes(in: "Конец.\\nДалее") == "Конец.\nДалее")
+    }
+}

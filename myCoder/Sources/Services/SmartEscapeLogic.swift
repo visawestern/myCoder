@@ -44,8 +44,35 @@ enum SmartEscapeLogic {
         let scalars = Array(line.unicodeScalars)
         var result = String.UnicodeScalarView()
         var index = 0
+        var inCodeSpan = false
+        var codeRunLength = 0
         while index < scalars.count {
             let scalar = scalars[index]
+            if scalar == "`" {
+                var runEnd = index
+                while runEnd < scalars.count, scalars[runEnd] == "`" { runEnd += 1 }
+                let runLength = runEnd - index
+                if !inCodeSpan {
+                    inCodeSpan = true
+                    codeRunLength = runLength
+                } else if runLength == codeRunLength {
+                    inCodeSpan = false
+                }
+                result.append(contentsOf: scalars[index..<runEnd])
+                index = runEnd
+                continue
+            }
+            if inCodeSpan {
+                result.append(scalar)
+                index += 1
+                continue
+            }
+            if scalar == "\\", index + 1 < scalars.count, scalars[index + 1] == "n",
+               let pathTokenEnd = pathLikeTokenEnd(scalars, backslashAt: index) {
+                result.append(contentsOf: scalars[index..<pathTokenEnd])
+                index = pathTokenEnd
+                continue
+            }
             guard scalar == "\\", index + 1 < scalars.count else {
                 result.append(scalar)
                 index += 1
@@ -75,5 +102,22 @@ enum SmartEscapeLogic {
             }
         }
         return String(result)
+    }
+
+    /// - Input: скаляры строки и позиция слэша из пары `\n`.
+    /// - Output: конец path-like токена (непробельного), если токен похож на путь.
+    /// - What: токен с точкой расширения после слэша (file.txt) или с ≥2 слэшами и точкой — путь, его не декодируем (аудит 2026-12-06: `dir\newfile.txt` ломался в перенос).
+    /// - Dependencies: none.
+    private static func pathLikeTokenEnd(_ scalars: [UnicodeScalar], backslashAt: Int) -> Int? {
+        var lo = backslashAt
+        while lo > 0, scalars[lo - 1] != " ", scalars[lo - 1] != "\t" { lo -= 1 }
+        var hi = backslashAt
+        while hi < scalars.count, scalars[hi] != " ", scalars[hi] != "\t" { hi += 1 }
+        let token = scalars[lo..<hi]
+        let afterFirstSlash = scalars[(backslashAt + 1)..<hi]
+        let hasDotAfterSlash = afterFirstSlash.contains(".")
+        let slashCount = token.filter { $0 == "\\" }.count
+        guard hasDotAfterSlash || slashCount >= 2, token.contains(".") else { return nil }
+        return hi
     }
 }
