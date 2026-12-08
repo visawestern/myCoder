@@ -24,10 +24,13 @@ struct TurnDeliveryTests {
 
         let plan = ToolInstructionGuide.build(tools: HarnessProfile.full.tools, agentMode: .plan)
         #expect(plan.contains("### task_create"))
-        #expect(!plan.contains("### write_file"))
+        // Авто-перенаправление (owner 2026-12-08): write_file в plan-контракте
+        // есть — хост уводит запись в память чата, а не на диск.
+        #expect(plan.contains("### write_file"))
         #expect(plan.contains("Mode: Plan"))
 
         let compose = ToolInstructionGuide.build(tools: HarnessProfile.full.tools, agentMode: .compose)
+        #expect(!compose.contains("### write_file"))
         #expect(compose.contains("Mode: Compose"))
         #expect(!compose.contains("### task_create"))
         #expect(compose.contains("### run_command"))
@@ -89,8 +92,8 @@ struct TurnDeliveryTests {
             agentMode: .plan, profile: .minimal, homeDirectory: home
         )
         #expect(plan.contains("You are in Plan mode"))
-        #expect(!plan.contains("### write_file"))
-        #expect(!plan.contains("write via write_file/edit_file"))
+        #expect(plan.contains("### write_file"))
+        #expect(plan.contains("memory-only"))
         #expect(plan != minimal)
 
         // Реальное изменение ресурсов читается заново, а не из кэша прошлого хода.

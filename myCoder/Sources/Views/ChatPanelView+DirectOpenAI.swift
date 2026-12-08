@@ -84,7 +84,8 @@ extension ChatPanelView {
             accessLevel: appState.accessLevel,
             sessionId: sendSessionID,
             messageId: assistantID,
-            isProjectless: isProjectlessTurn
+            isProjectless: isProjectlessTurn,
+            planWorkspaceRedirect: agentMode == .plan
         )
         executor.projectlessWritePrompt = { suggested in
             await self.promptCreateProjectForFileWrite(
@@ -116,6 +117,9 @@ extension ChatPanelView {
         /// Фоновые задачи, чей результат уже попал в чат (wait_background
         /// или инъекция по завершении): повторно не присылаем.
         var reportedBackgroundIDs: Set<String> = []
+        /// Повторы внутри хода: идентичный вызов после успеха без промежуточной
+        /// мутации не запускается заново (токен-экономия, owner 2026-12-08).
+        var repeatCache = ToolCallRepeatCache()
         do {
             for iteration in 0..<maxIterations {
                 // Асинхронный возврат в чат (owner 2026-12-08): фоновая
@@ -260,37 +264,8 @@ extension ChatPanelView {
                 // shell-команда) исполняются конкурентно; результаты
                 // применяются ниже в исходном порядке. Последовательные
                 // вызовы (мутации, одобрения, интерактив) идут как раньше.
-                func isParallelItem(_ item: PreparedLocalToolCall) -> Bool {
-                    ParallelToolBatchLogic.isEligible(item.call)
-                        && item.denialReason == nil
-                        && item.validationError == nil
-                        && item.approval == nil
-                }
-                var parallelResults: [String: String] = [:]
-                do {
-                    var start = 0
-                    while start < prepared.count {
-                        guard isParallelItem(prepared[start]) else { start += 1; continue }
-                        var end = start
-                        while end < prepared.count, isParallelItem(prepared[end]) { end += 1 }
-                        let slice = Array(prepared[start..<end])
-                        let groupExecutor = executor
-                        let collected = await withTaskGroup(of: (Int, String).self) { group in
-                            for (offset, item) in slice.enumerated() {
-                                group.addTask { (offset, await groupExecutor.execute(item.call, userApproved: true)) }
-                            }
-                            var byOffset: [Int: String] = [:]
-                            for await (offset, result) in group { byOffset[offset] = result }
-                            return byOffset
-                        }
-                        for (offset, item) in slice.enumerated() {
-                            if let result = collected[offset] {
-                                parallelResults[item.callID] = result
-                            }
-                        }
-                        start = end
-                    }
-                }
+                var parallelResults = await parallelToolResults(
+                    prepared, executor: executor, repeatCache: &repeatCache)
 
                 var resultsBlock = ""
                 for item in prepared {
@@ -431,7 +406,13 @@ extension ChatPanelView {
                         )
                         continue
                     }
-                    let toolResult = await executor.execute(item.call, userApproved: true)
+                    let toolResult: String
+                    if let cached = repeatCache.cachedResult(for: item.call) {
+                        toolResult = cached + "\n[identical call already executed in this turn — cached result returned, tool not re-run]"
+                    } else {
+                        toolResult = await executor.execute(item.call, userApproved: true)
+                        repeatCache.record(call: item.call, result: toolResult)
+                    }
                     if WebToolProtocolEmulator.canonicalized(item.call).name == WebEmulatedTool.waitBackground.rawValue,
                        let waitedID = WebToolProtocolEmulator.normalizedArguments(
                            for: .waitBackground, from: item.call.arguments)["id"] {

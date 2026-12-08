@@ -88,7 +88,7 @@ enum AnswerQualityGate {
 
     // MARK: - Reviewer prompt
 
-    static func verdictPrompt(request: String, answer: String, planText: String) -> [DirectChatMessage] {
+    static func verdictPrompt(request: String, answer: String, planText: String, toolEvidence: String = "") -> [DirectChatMessage] {
         let system = """
         Ты строгий внутренний ревьюер (адвокат дьявола) приложения myCoder. \
         Ты оцениваешь качество выполнения задачи большой языковой моделью. \
@@ -98,11 +98,12 @@ enum AnswerQualityGate {
         {"score": <0-100>, "findings": ["что реально сделано"], "missing": ["что не сделано или сделано плохо"], "requiresUser": <true|false>, "reason": "краткое обоснование"}
         Правила:
         - score ≥ 95 только если каждый пункт плана закрыт реальной работой.
+        - Раздел «ИСПОЛНЕННЫЕ ИНСТРУМЕНТЫ» в ответе модели — факт, зафиксированный хостом (у приложения есть журнал вызовов). Не утверждай, что инструмент не вызван, если он перечислен там со статусом OK; сверяйся с этим списком, а не с прозой.
         - requiresUser = true только когда вмешательство пользователя критически \
         необходимо (нет доступов/креденшелов, опасное действие, внешняя блокировка). \
         Простая незакрытая работа требуетUser = false.
         """
-        let user = """
+        var user = """
         ЗАДАЧА ПОЛЬЗОВАТЕЛЯ:
         \(request)
 
@@ -111,9 +112,11 @@ enum AnswerQualityGate {
 
         ОТВЕТ МОДЕЛИ:
         \(answer)
-
-        Оцени качество выполнения. Только JSON.
         """
+        if !toolEvidence.isEmpty {
+            user += "\n\nИСПОЛНЕННЫЕ ИНСТРУМЕНТЫ (факт хоста):\n\(toolEvidence)"
+        }
+        user += "\n\nОцени качество выполнения. Только JSON."
         return [
             DirectChatMessage(role: "system", content: system),
             DirectChatMessage(role: "user", content: user)
@@ -181,7 +184,8 @@ enum AnswerQualityGate {
 
     static func decision(verdict: QualityGateVerdict,
                          planComplete: Bool,
-                         noStopOrdered: Bool) -> QualityGateDecision {
+                         noStopOrdered: Bool,
+                         alreadyDone: String = "") -> QualityGateDecision {
         if verdict.requiresUser {
             return .askUser(reason: verdict.reason.isEmpty
                 ? "внутренний ревьюер требует вмешательства пользователя"
@@ -194,14 +198,14 @@ enum AnswerQualityGate {
             return .accept(reason: "оценка \(verdict.score) ≥ \(qualityThreshold)")
         }
         if noStopOrdered {
-            return .continueTurn(feedback: continueFeedback(verdict: verdict))
+            return .continueTurn(feedback: continueFeedback(verdict: verdict, alreadyDone: alreadyDone))
         }
         return .accept(reason: "оценка \(verdict.score) — авто-продолжение не заказано")
     }
 
     /// The message automatically sent back into the big model: the analysis,
     /// what is missing, and the fact that nobody told it to stop.
-    static func continueFeedback(verdict: QualityGateVerdict) -> String {
+    static func continueFeedback(verdict: QualityGateVerdict, alreadyDone: String = "") -> String {
         var lines: [String] = []
         lines.append("[Авто-продолжение: контроль качества] Оценка выполнения: \(verdict.score)/100 (порог \(qualityThreshold)).")
         if !verdict.findings.isEmpty {
@@ -212,6 +216,9 @@ enum AnswerQualityGate {
         }
         if !verdict.reason.isEmpty {
             lines.append("Обоснование ревьюера: \(verdict.reason)")
+        }
+        if !alreadyDone.isEmpty {
+            lines.append("УЖЕ ВЫПОЛНЕНО И ЗАФИКСИРОВАНО ХОСТОМ (не повторяй эти вызовы — они уже дали результат выше):\n" + alreadyDone)
         }
         lines.append("Продолжай работу: команды останавливаться не было — план должен быть выполнен целиком. "
             + "Закрой каждый пункт из «не сделано» реальной работой; отчёт словами без работы не принимается.")
@@ -255,6 +262,8 @@ enum AnswerQualityGateRunner {
                          planItems: [PlanTodoItem],
                          noStopOrdered: Bool,
                          reviewWithoutPlan: Bool = false,
+                         toolEvidence: String = "",
+                         alreadyDone: String = "",
                          complete: ([DirectChatMessage]) async throws -> String = { messages in
                              try await InternalModelRunner.complete(messages: messages)
                          }) async -> Outcome {
@@ -270,7 +279,8 @@ enum AnswerQualityGateRunner {
         let raw: String
         do {
             raw = try await complete(
-                AnswerQualityGate.verdictPrompt(request: request, answer: answer, planText: planText)
+                AnswerQualityGate.verdictPrompt(
+                    request: request, answer: answer, planText: planText, toolEvidence: toolEvidence)
             )
         } catch {
             return Outcome(decision: .accept(
@@ -288,7 +298,8 @@ enum AnswerQualityGateRunner {
             decision: AnswerQualityGate.decision(
                 verdict: verdict,
                 planComplete: false,
-                noStopOrdered: noStopOrdered
+                noStopOrdered: noStopOrdered,
+                alreadyDone: alreadyDone
             ),
             verdict: verdict
         )

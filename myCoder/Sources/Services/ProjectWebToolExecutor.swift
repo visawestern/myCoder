@@ -38,6 +38,11 @@ struct ProjectWebToolExecutor: WebToolExecutor {
     /// server's diagnostics to the tool result. Production turns enable it;
     /// unit tests stay hermetic (no server processes).
     var automaticDiagnostics = false
+    /// Авто-перенаправление plan-режима (owner 2026-12-08): write/edit идут
+    /// в виртуальную память чата по обычным путям модели, читать — сначала
+    /// виртуальный оверлей. Хост выставляет флаг по AgentMode == .plan;
+    /// модели про plan:// знать не нужно.
+    var planWorkspaceRedirect = false
     /// Инъекция fetch-функции для `web_search` (мок ТОЛЬКО в тестах):
     /// принимает URL запроса, возвращает HTML-выдачу. `nil` — реальный
     /// сетевой запрос через `URLSession`.
@@ -100,7 +105,8 @@ struct ProjectWebToolExecutor: WebToolExecutor {
                         sessionId: String? = nil,
                         messageId: String? = nil,
                         isProjectless: Bool = false,
-                        tabKey: String = "tools") -> ProjectWebToolExecutor {
+                        tabKey: String = "tools",
+                        planWorkspaceRedirect: Bool = false) -> ProjectWebToolExecutor {
         var executor = ProjectWebToolExecutor(
             projectRoot: projectRoot,
             undoManager: (try? ProjectUndoManager(projectPath: projectRoot)),
@@ -111,6 +117,7 @@ struct ProjectWebToolExecutor: WebToolExecutor {
         )
         executor.bridge = AntiBrowserTabManager.shared.bridge(tabKey: tabKey)
         executor.automaticDiagnostics = true
+        executor.planWorkspaceRedirect = planWorkspaceRedirect
         return executor
     }
 
@@ -175,17 +182,6 @@ struct ProjectWebToolExecutor: WebToolExecutor {
         return await run(call)
     }
 
-    /// Resolve a tool path against the project root.
-    ///
-    /// An absolute path is used as it is: `appendingPathComponent` would glue
-    /// it onto the root and produce a path that does not exist, so every
-    /// absolute path outside the project resolved to a missing file.
-    func url(for path: String) -> URL {
-        if path.hasPrefix("/") {
-            return URL(fileURLWithPath: path)
-        }
-        return URL(fileURLWithPath: projectRoot).appendingPathComponent(path)
-    }
 
     /// The actual tool dispatch without the approval gate (the gate lives in
     /// execute(_:) / the driver's approval-box flow, never here).
@@ -205,6 +201,9 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             guard let path = call.arguments["path"] else { return "error: missing path" }
             if PlanWorkspacePath.isVirtual(path) {
                 return await readVirtualPlanFile(path, arguments: call.arguments)
+            }
+            if let rel = await virtualFileRelativeIfPresent(for: path) {
+                return await readVirtualPlanFile(PlanWorkspacePath.scheme + rel, arguments: call.arguments)
             }
             let url = url(for: path)
             // Image files are NOT text-readable, but web models DO support
@@ -251,6 +250,9 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             if PlanWorkspacePath.isVirtual(path) {
                 return await writeVirtualPlanFile(path, content: content)
             }
+            if planWorkspaceRedirect {
+                return await writePlanRedirect(path: path, content: content)
+            }
             let url = url(for: path)
             if let refusal = FileLengthGuardLogic.refusal(
                 action: "write_file", path: path, content: content
@@ -271,6 +273,9 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             }
             if PlanWorkspacePath.isVirtual(path) {
                 return await editVirtualPlanFile(path, old: oldStr, new: newStr)
+            }
+            if planWorkspaceRedirect {
+                return await editPlanRedirect(path: path, old: oldStr, new: newStr)
             }
             let url = url(for: path)
             guard let content = try? String(contentsOf: url, encoding: .utf8) else {
@@ -308,6 +313,17 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             if PlanWorkspacePath.isVirtual(path) {
                 return await listVirtualPlan(path)
             }
+            if planWorkspaceRedirect, let rel = redirectRelativePath(for: path) {
+                let children = await PlanWorkspaceStore.shared.children(
+                    sessionID: planWorkspaceSessionID, prefix: rel)
+                if !children.isEmpty {
+                    if rel.isEmpty {
+                        let realEntries = (try? fileManager.contentsOfDirectory(atPath: url(for: path).path)) ?? []
+                        return Array(Set(realEntries + children)).sorted().joined(separator: "\n")
+                    }
+                    return children.joined(separator: "\n")
+                }
+            }
             let url = url(for: path)
             guard let entries = try? fileManager.contentsOfDirectory(atPath: url.path) else {
                 return "error: cannot list \(path)"
@@ -318,6 +334,10 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             let path = call.arguments["path"] ?? "."
             if PlanWorkspacePath.isVirtual(path) {
                 return await grepVirtualPlan(path, pattern: pattern)
+            }
+            if planWorkspaceRedirect, let rel = redirectRelativePath(for: path),
+               !(await PlanWorkspaceStore.shared.list(sessionID: planWorkspaceSessionID, prefix: rel)).isEmpty {
+                return await grepVirtualPlan(PlanWorkspacePath.scheme + rel, pattern: pattern)
             }
             let target = url(for: path)
             // Claude Code parity (live 2026-09-12): 'path' may be a FILE —
@@ -389,6 +409,12 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             let path = call.arguments["path"] ?? "."
             if PlanWorkspacePath.isVirtual(path) {
                 return await globVirtualPlan(path, pattern: pattern)
+            }
+            if planWorkspaceRedirect, let rel = redirectRelativePath(for: path) {
+                let virtualHits = await globVirtualPlan(PlanWorkspacePath.scheme + rel, pattern: pattern)
+                if virtualHits != "(no matches)", !virtualHits.hasPrefix("error:") {
+                    return virtualHits
+                }
             }
             return glob(pattern: pattern, in: url(for: path))
         case .codeSearch:
@@ -502,33 +528,6 @@ struct ProjectWebToolExecutor: WebToolExecutor {
     // arbitrary shell beyond what the approved operation implies. Every
     // interpolated value now goes through `shellQuoted`, and numeric options
     // through `sanitizedNumber`.
-
-    /// Wraps a value in single quotes so `$()`, backticks, `&&`, `;`, `|`,
-    /// `>`, globs and whitespace lose their shell meaning. A literal `'`
-    /// becomes the standard `'\''` escape sequence.
-    static func shellQuoted(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
-
-    /// Runs a file-modifying tool under the project's undo manager when one is
-    /// configured: snapshot the pre-change state, execute, record the undo
-    /// entry and a `request_history` row. Without an undo manager (tests / no
-    /// open project) the plain write runs unchanged.
-    func performFileOperation(operation: String, fileURL: URL, execute: () throws -> Void) throws {
-        guard let undoManager, let sessionId else {
-            try execute()
-            return
-        }
-        try undoManager.executeWithUndo(operation: operation, filePath: fileURL.path,
-                                        sessionId: sessionId, messageId: messageId,
-                                        execute: execute)
-        try undoManager.db.recordRequestHistory(
-            sessionId: sessionId,
-            type: "file_edit",
-            payload: "{\"path\":\"\(fileURL.path)\",\"operation\":\"\(operation)\"}"
-        )
-    }
 
 
     /// Injected by the chat panel for API-backed routes: launches the task as

@@ -180,6 +180,7 @@ extension ChatPanelView {
         )
         // Real language-server checks after every code write/edit.
         executor.automaticDiagnostics = true
+        executor.planWorkspaceRedirect = appState.agentMode == .plan
         executor.projectlessWritePrompt = { suggested in
             await self.promptCreateProjectForFileWrite(
                 suggestedName: suggested,

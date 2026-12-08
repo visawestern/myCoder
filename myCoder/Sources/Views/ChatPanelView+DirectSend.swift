@@ -439,7 +439,8 @@ extension ChatPanelView {
                     accessLevel: appState.accessLevel,
                     sessionId: sessionID,
                     messageId: assistantID,
-                    isProjectless: prepared.capturedProjectRoot.isEmpty
+                    isProjectless: prepared.capturedProjectRoot.isEmpty,
+                    planWorkspaceRedirect: agentMode == .plan
                 )
                 loopExecutor.projectlessWritePrompt = { suggested in
                     guard let created = await self.promptCreateProjectForFileWrite(

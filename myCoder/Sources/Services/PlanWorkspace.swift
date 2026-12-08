@@ -252,6 +252,14 @@ actor PlanWorkspaceStore {
         return hits.isEmpty ? "(no matches)" : hits.joined(separator: "\n")
     }
 
+    /// - Input: session id and relative path.
+    /// - Output: true when this chat has a virtual file at the path.
+    /// - What: membership check used by read/list overlays in plan mode.
+    /// - Dependencies: none.
+    func exists(sessionID: String, relativePath: String) -> Bool {
+        filesBySession[sessionID]?[relativePath] != nil
+    }
+
     /// Сбросить виртуальный воркспейс чата (например, при удалении чата).
     /// - Input: session id.
     /// - Output: none.

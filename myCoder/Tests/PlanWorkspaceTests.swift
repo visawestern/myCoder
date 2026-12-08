@@ -125,9 +125,10 @@ struct PlanWorkspaceTests {
         #expect(PlanModeToolPolicy.decision(for: editVirtual, mode: .plan) == .execute)
         #expect(PlanModeToolPolicy.decision(for: writeVirtual, mode: .compose) == .deny(reason: PlanModeToolPolicy.deniedReason))
         #expect(PlanModeToolPolicy.bypassesApproval(for: writeVirtual, mode: .plan))
-        // Обычные пути в plan по-прежнему запрещены.
+        // Обычные пути в plan теперь тоже разрешены: хост сам перенаправляет
+        // запись в память (модели plan:// знать не нужно).
         let writeReal = WebToolCall(name: "write_file", arguments: ["path": "src/x.md", "content": "y"])
-        #expect(PlanModeToolPolicy.decision(for: writeReal, mode: .plan) == .deny(reason: PlanModeToolPolicy.deniedReason))
+        #expect(PlanModeToolPolicy.decision(for: writeReal, mode: .plan) == .execute)
     }
 
     @Test("валидация и гейт пропускают plan:// без карточки доступа")
@@ -157,6 +158,67 @@ struct PlanWorkspaceTests {
             name: "run_command", arguments: ["command": "cat plan://run.sh"]))
         #expect(result.contains("error"))
         #expect(result.contains("plan://"))
+    }
+
+    @Test("авто-перенаправление: обычный путь пишется в память, читается обратно")
+    func redirectWriteByNormalPath() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var exec = makeExecutor(root: root, session: "chat-redir-1")
+        exec.planWorkspaceRedirect = true
+        let w = await exec.execute(WebToolCall(name: "write_file",
+            arguments: ["path": "docs/detailed.md", "content": "REDIR-OK"]))
+        #expect(w.hasPrefix("ok"))
+        #expect(w.contains("memory only"))
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("docs/detailed.md").path))
+        let r = await exec.execute(WebToolCall(name: "read_file",
+            arguments: ["path": "docs/detailed.md"]))
+        #expect(r == "REDIR-OK")
+    }
+
+    @Test("авто-перенаправление: edit реального файла правит виртуальную копию, диск цел")
+    func redirectEditSeedsFromRealFile() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let realFile = root.appendingPathComponent("notes.txt")
+        try "alpha beta".write(to: realFile, atomically: true, encoding: .utf8)
+        var exec = makeExecutor(root: root, session: "chat-redir-2")
+        exec.planWorkspaceRedirect = true
+        let e = await exec.execute(WebToolCall(name: "edit_file",
+            arguments: ["path": "notes.txt", "old": "alpha", "new": "gamma"]))
+        #expect(e.hasPrefix("ok"))
+        let r = await exec.execute(WebToolCall(name: "read_file",
+            arguments: ["path": "notes.txt"]))
+        #expect(r == "gamma beta")
+        let disk = try String(contentsOf: realFile, encoding: .utf8)
+        #expect(disk == "alpha beta", "реальный файл проекта в plan-режиме трогать нельзя")
+    }
+
+    @Test("авто-перенаправление: запись вне проекта блокируется")
+    func redirectBlocksOutsideAbsolute() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var exec = makeExecutor(root: root, session: "chat-redir-3")
+        exec.planWorkspaceRedirect = true
+        let outside = "/tmp/mimo-redir-outside-\(UUID().uuidString).md"
+        let w = await exec.execute(WebToolCall(name: "write_file",
+            arguments: ["path": outside, "content": "x"]))
+        #expect(w.contains("blocked"))
+        #expect(!FileManager.default.fileExists(atPath: outside))
+    }
+
+    @Test("авто-перенаправление: list_dir корня сливает реальные и виртуальные имена")
+    func redirectListMergesRoot() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "real".write(to: root.appendingPathComponent("realfile.md"), atomically: true, encoding: .utf8)
+        var exec = makeExecutor(root: root, session: "chat-redir-4")
+        exec.planWorkspaceRedirect = true
+        _ = await exec.execute(WebToolCall(name: "write_file",
+            arguments: ["path": "virtfile.md", "content": "v"]))
+        let list = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
+        #expect(list.contains("realfile.md"))
+        #expect(list.contains("virtfile.md"))
     }
 
     @Test("выход за виртуальный корень — честная ошибка, не запись")

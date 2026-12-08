@@ -46,11 +46,12 @@ enum PlanModeToolPolicy {
         }
 
         switch tool {
-        // Виртуальная plan-папка: в plan-режиме write/edit по plan://
-        // разрешены (память чата, не диск); в compose — строгий запрет.
+        // Авто-перенаправление (owner 2026-12-08): в plan-режиме write/edit
+        // НЕ отклоняются — хост автоматически уводит их в виртуальную память
+        // чата по обычному пути модели (plan:// знать не нужно), а пути вне
+        // проекта блокирует исполнитель. В compose — строгий запрет.
         case .writeFile, .editFile:
-            let path = WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)["path"] ?? ""
-            if mode == .plan, PlanWorkspacePath.isVirtual(path) {
+            if mode == .plan {
                 return .execute
             }
             return .deny(reason: deniedReason)
@@ -102,9 +103,9 @@ enum PlanModeToolPolicy {
         case .todoWrite, .taskCreate, .taskUpdate:
             return true
         case .writeFile, .editFile:
-            // Виртуальные plan-файлы не трогают диск — вопрос не нужен.
-            let path = WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)["path"] ?? ""
-            return PlanWorkspacePath.isVirtual(path)
+            // В plan-режиме запись автоматически уходит в память чата и не
+            // трогает диск — вопрос не нужен для любого пути.
+            return true
         default:
             return false
         }

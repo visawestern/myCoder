@@ -139,7 +139,7 @@ extension ChatPanelView {
         guard let sessionID, !sessionID.isEmpty else { return }
         // The turn must be fully finished: streaming or an unanswered plan
         // question is an unfinished turn, the gate has nothing to review.
-        let turn = await MainActor.run { () -> (answer: String, projectRoot: String?)? in
+        let turn = await MainActor.run { () -> (answer: String, toolEvidence: String, alreadyDone: String, projectRoot: String?)? in
             guard !appState.isStreaming,
                   appState.pendingQuestionRequest?.sessionID != sessionID else { return nil }
             let messages = messageStore.messages(in: sessionID)
@@ -147,7 +147,10 @@ extension ChatPanelView {
                 $0.role == .assistant && $0.isFinished && !$0.content.isEmpty
             }), !last.content.hasPrefix("Error:"),
                   !GoalCyclePolicy.isStoppedTurn(answer: last.content) else { return nil }
-            return (last.content, appState.selectedWorkspace?.path)
+            return (last.content,
+                    TurnToolEvidence.toolsSection(parts: last.parts),
+                    TurnToolEvidence.successfulCallsSummary(parts: last.parts),
+                    appState.selectedWorkspace?.path)
         }
         guard let turn else { return }
         let planItems = turn.projectRoot.map { PlanTodoBridge.planItems(projectPath: $0) } ?? []
@@ -166,7 +169,9 @@ extension ChatPanelView {
             answer: turn.answer,
             planItems: planItems,
             noStopOrdered: noStopOrdered,
-            reviewWithoutPlan: orchestrated
+            reviewWithoutPlan: orchestrated,
+            toolEvidence: turn.toolEvidence,
+            alreadyDone: turn.alreadyDone
         )
         if let verdict = outcome.verdict {
             let note = AnswerQualityGate.note(for: verdict, decision: outcome.decision)
@@ -247,7 +252,7 @@ extension ChatPanelView {
             guard let last = messages.last(where: {
                 $0.role == .assistant && $0.isFinished && !$0.content.isEmpty
             }) else { return nil }
-            return (last.content,
+            return (TurnToolEvidence.evidenceText(parts: last.parts, fallbackContent: last.content),
                     GoalCyclePolicy.isFailedTurn(answer: last.content),
                     GoalCyclePolicy.isStoppedTurn(answer: last.content))
         }

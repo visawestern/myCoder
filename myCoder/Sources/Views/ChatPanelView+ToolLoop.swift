@@ -12,6 +12,7 @@ extension ChatPanelView {
     ///
     /// Вход: endpoint/key/model, сообщения, параметры модели, id assistant-
     /// сообщения, текущий таймлайн. Выход: `DirectChatResult`.
+    /// What: стримит ход в сообщение чата с откатом на одноразовый completion при SSE-ошибках провайдера.
     /// Зависимости: `DirectChatStreamer`, `DirectChatClient`, `messageStore`.
     func streamDirectChat(
         baseURL: String,
@@ -384,5 +385,72 @@ extension ChatPanelView {
         } else {
             NSSound.beep()
         }
+    }
+
+    /// Параллельный батч одного ответа модели (owner 2026-12-08): независимые
+    /// вызовы исполняются конкурентно с дедупом одинаковых; результаты —
+    /// по callID для применения в исходном порядке вызывающим циклом.
+    ///
+    /// - Input: prepared calls, executor, repeat cache хода (inout).
+    /// - Output: `[callID: result]` для параллельных элементов.
+    /// - What: находит подряд идущие eligible-серии, дедуплицирует по repeat-ключу,
+    ///   консультирует кэш хода и исполняет уникальные через task group.
+    /// - Dependencies: `ParallelToolBatchLogic`, `ToolCallRepeatCache`, executor.
+    func parallelToolResults(
+        _ prepared: [PreparedLocalToolCall],
+        executor: ProjectWebToolExecutor,
+        repeatCache: inout ToolCallRepeatCache
+    ) async -> [String: String] {
+            func isParallelItem(_ item: PreparedLocalToolCall) -> Bool {
+                ParallelToolBatchLogic.isEligible(item.call)
+                    && item.denialReason == nil
+                    && item.validationError == nil
+                    && item.approval == nil
+            }
+            var parallelResults: [String: String] = [:]
+            do {
+                var start = 0
+                while start < prepared.count {
+                    guard isParallelItem(prepared[start]) else { start += 1; continue }
+                    var end = start
+                    while end < prepared.count, isParallelItem(prepared[end]) { end += 1 }
+                    let slice = Array(prepared[start..<end])
+                    // Дедуп внутри батча: одинаковые вызовы выполняем один раз,
+                    // результат раздаём всем дублям; кэш хода закрывает повторы
+                    // из прошлых итераций.
+                    var uniqueItems: [PreparedLocalToolCall] = []
+                    var seenKeys: Set<String> = []
+                    for item in slice where seenKeys.insert(ToolCallRepeatCache.key(for: item.call)).inserted {
+                        uniqueItems.append(item)
+                    }
+                    var toExecute: [PreparedLocalToolCall] = []
+                    for item in uniqueItems {
+                        if let cached = repeatCache.cachedResult(for: item.call) {
+                            parallelResults[item.callID] = cached
+                        } else {
+                            toExecute.append(item)
+                        }
+                    }
+                    let groupExecutor = executor
+                    let collected = await withTaskGroup(of: (Int, String).self) { group in
+                        for (offset, item) in toExecute.enumerated() {
+                            group.addTask { (offset, await groupExecutor.execute(item.call, userApproved: true)) }
+                        }
+                        var byOffset: [Int: String] = [:]
+                        for await (offset, result) in group { byOffset[offset] = result }
+                        return byOffset
+                    }
+                    for (offset, item) in toExecute.enumerated() {
+                        guard let result = collected[offset] else { continue }
+                        repeatCache.record(call: item.call, result: result)
+                        let dupKey = ToolCallRepeatCache.key(for: item.call)
+                        for dup in slice where ToolCallRepeatCache.key(for: dup.call) == dupKey {
+                            parallelResults[dup.callID] = result
+                        }
+                    }
+                    start = end
+                }
+            }
+        return parallelResults
     }
 }

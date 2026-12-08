@@ -33,11 +33,23 @@ final class PlanModeToolPolicyTests: XCTestCase {
         }
         // В plan-режиме мутации ФАЙЛОВ/ГИТА запрещены, но ведение плана
         // (task_*/todo_write) разрешено — проверяется отдельным тестом.
+        // write_file/edit_file/write/edit в plan больше НЕ отклоняются:
+        // хост автоматически перенаправляет их в виртуальную память чата
+        // (owner 2026-12-08) — туда же уходят алиасы write/edit.
         let fileAndGitMutations = [
-            "write_file", "edit_file", "patch", "write", "edit", "rename_file",
+            "patch", "rename_file",
             "git_commit", "git_push", "git_pull", "git_checkout", "git_branch",
             "task",
         ]
+        for name in ["write_file", "edit_file", "write", "edit"] {
+            XCTAssertEqual(
+                PlanModeToolPolicy.decision(for: call(name), mode: .plan), .execute,
+                "\(name) в plan должен выполняться (авто-перенаправление в память)")
+            XCTAssertEqual(
+                PlanModeToolPolicy.decision(for: call(name), mode: .compose),
+                .deny(reason: PlanModeToolPolicy.deniedReason),
+                "\(name) в compose должен отклоняться")
+        }
         for name in fileAndGitMutations {
             let decision = PlanModeToolPolicy.decision(for: call(name), mode: .plan)
             guard case .deny(let reason) = decision else {
@@ -86,7 +98,14 @@ final class PlanModeToolPolicyTests: XCTestCase {
                 "\(name) в compose не исполняется, одобрение не нужно"
             )
         }
-        for name in ["write_file", "edit_file", "git_commit", "run_command"] {
+        // write/edit в plan обходят гейт: запись уходит в память, не на диск.
+        for name in ["write_file", "edit_file"] {
+            XCTAssertTrue(
+                PlanModeToolPolicy.bypassesApproval(for: call(name), mode: .plan),
+                "\(name) в plan не должен запрашивать одобрение (перенаправление в память)"
+            )
+        }
+        for name in ["git_commit", "run_command"] {
             XCTAssertFalse(
                 PlanModeToolPolicy.bypassesApproval(for: call(name), mode: .plan),
                 "\(name) не должен обходить гейт доступа"

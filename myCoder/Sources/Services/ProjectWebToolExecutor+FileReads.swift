@@ -7,7 +7,7 @@ extension ProjectWebToolExecutor {
 
     /// MIME type for an image file extension (used by the ATTACHED_IMAGE
     /// protocol between readFile and the web driver).
-    /// Input: file extension. Output: MIME string. Dependencies: none.
+    /// Input: file extension. Output: MIME string. What: maps an image extension to its MIME type. Dependencies: none.
     static func imageMIME(forExtension ext: String) -> String {
         switch ext.lowercased() {
         case "png": return "image/png"
@@ -22,7 +22,7 @@ extension ProjectWebToolExecutor {
 
     /// Parse an ATTACHED_IMAGE result produced by `readFile` on an image.
     /// Input: tool result string. Output: (mime, raw bytes) for a well-formed
-    /// marker, nil otherwise. Dependencies: none.
+    /// marker, nil otherwise. What: decodes the ATTACHED_IMAGE marker back into bytes. Dependencies: none.
     static func parseAttachedImage(from result: String) -> (mime: String, data: Data)? {
         guard result.hasPrefix("ATTACHED_IMAGE:") else { return nil }
         let remainder = String(result.dropFirst("ATTACHED_IMAGE:".count))
@@ -38,7 +38,7 @@ extension ProjectWebToolExecutor {
     /// model knows exactly which window it got and can page further. The
     /// 8000-char web bound still applies inside the window.
     /// Input: full text, display path, 1-based offset, optional line limit.
-    /// Output: header + window (bounded). Dependencies: none.
+    /// Output: header + window (bounded). What: returns the requested 1-based line window under the web char bound. Dependencies: none.
     static func windowedRead(_ content: String, path: String, offset: Int, limit: Int?) -> String {
         let lines = content.components(separatedBy: "\n")
         let total = lines.count
@@ -75,5 +75,45 @@ extension ProjectWebToolExecutor {
             ? "\n\n[truncated: lines 1–\(head.filter { $0 == "\n" }.count + 1) of \(content.filter { $0 == "\n" }.count + 1); file has \(content.count) chars total. Ask to read more with a wider range if needed.]"
             : ""
         return head + lineHint
+    }
+
+    // MARK: - Path resolution & shell-safe file operations (moved from the main executor file for the 600-line budget)
+
+    /// Resolve a tool path against the project root.
+    ///
+    /// An absolute path is used as it is: `appendingPathComponent` would glue
+    /// it onto the root and produce a path that does not exist, so every
+    /// absolute path outside the project resolved to a missing file.
+    func url(for path: String) -> URL {
+        if path.hasPrefix("/") {
+            return URL(fileURLWithPath: path)
+        }
+        return URL(fileURLWithPath: projectRoot).appendingPathComponent(path)
+    }
+
+    /// Wraps a value in single quotes so `$()`, backticks, `&&`, `;`, `|`,
+    /// `>`, globs and whitespace lose their shell meaning. A literal `'`
+    /// becomes the standard `'\''` escape sequence.
+    static func shellQuoted(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// Runs a file-modifying tool under the project's undo manager when one is
+    /// configured: snapshot the pre-change state, execute, record the undo
+    /// entry and a `request_history` row. Without an undo manager (tests / no
+    /// open project) the plain write runs unchanged.
+    func performFileOperation(operation: String, fileURL: URL, execute: () throws -> Void) throws {
+        guard let undoManager, let sessionId else {
+            try execute()
+            return
+        }
+        try undoManager.executeWithUndo(operation: operation, filePath: fileURL.path,
+                                        sessionId: sessionId, messageId: messageId,
+                                        execute: execute)
+        try undoManager.db.recordRequestHistory(
+            sessionId: sessionId,
+            type: "file_edit",
+            payload: "{\"path\":\"\(fileURL.path)\",\"operation\":\"\(operation)\"}"
+        )
     }
 }
