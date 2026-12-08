@@ -155,18 +155,22 @@ struct GoalsSection: View {
         let trimmed = newGoalTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let context = goalContext
-        // Цель из сайдбара — проектная (без чата): запуск привязывает её к
-        // собственному новому чату, а не к открытому в этот момент
-        // (директива 2026-12-05: чужие continuation сбивали чужую работу).
-        let goal = UserGoal(
-            title: trimmed,
-            state: .pending,
-            projectPath: context.projectPath,
-            chatID: nil
-        )
-        _ = try? GoalStore.upsert(goal, homeDirectory: home)
-        // Новая цель стартует сразу — но в своём чате, не в текущем.
-        launchInDedicatedChat(goal)
+        // Создание из открытого чата привязывает цель к ЭТОМУ чату и
+        // запускает её здесь (owner 2026-12-08: раньше «+» уводил текст
+        // цели в новый standalone-чат — «доделай план» из N3 уехал в чужие
+        // сессии). Тот же путь, что у API/слэш-команды: GoalService.apply.
+        guard let outcome = try? GoalService.apply(
+            .create(title: trimmed), homeDirectory: home,
+            language: language, context: context),
+              let goalID = outcome.createdGoalID else { return }
+        if let chatID = context.chatID {
+            _ = GoalLauncher.launch(
+                goalID: goalID, homeDirectory: home,
+                language: language, fallbackChatID: chatID)
+        } else if let goal = outcome.goals.first(where: { $0.id == goalID }) {
+            // Нет открытого чата в контексте — прежний выделенный чат.
+            launchInDedicatedChat(goal)
+        }
         newGoalTitle = ""
         withAnimation(.easeOut(duration: 0.15)) {
             isCreating = false
@@ -245,6 +249,15 @@ struct GoalsSection: View {
             if let chatID = goal.chatID,
                let session = appState.sessions.first(where: { $0.id == chatID }) {
                 appState.selectSession(session)
+                _ = GoalLauncher.launch(
+                    goalID: goal.id,
+                    homeDirectory: home,
+                    language: language,
+                    fallbackChatID: chatID
+                )
+            } else if let chatID = goalContext.chatID {
+                // Непривязанная цель из панели этого чата стартует здесь же
+                // и привязывается к нему (GoalLauncher.bind), а не в новом.
                 _ = GoalLauncher.launch(
                     goalID: goal.id,
                     homeDirectory: home,

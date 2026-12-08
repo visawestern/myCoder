@@ -146,4 +146,24 @@ struct GoalRunnerLogicTests {
 
         #expect(GoalStore.load(homeDirectory: home).first?.chatID == "chat-a")
     }
+
+    @Test("Панельный путь: create в контексте текущего чата привязывает цель к нему")
+    func panelCreateBindsCurrentChat() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        // Контекст открытого чата N3 — как его собирает GoalsSection.
+        let context = GoalContext(chatID: "chat-n3", projectPath: "/proj")
+        let outcome = try GoalService.apply(
+            .create(title: "доделай план"), homeDirectory: home,
+            language: .russian, context: context)
+        let goalID = try #require(outcome.createdGoalID)
+        #expect(GoalLauncher.launch(
+            goalID: goalID, homeDirectory: home,
+            language: .russian, fallbackChatID: context.chatID))
+
+        let stored = try #require(GoalStore.load(homeDirectory: home).first)
+        #expect(stored.chatID == "chat-n3")
+        #expect(stored.state == .active)
+        #expect(GoalContextLogic.matches(stored, context: context))
+    }
 }

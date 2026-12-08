@@ -85,16 +85,19 @@ enum GoalPlanSyncService {
                               homeDirectory: URL,
                               fileManager: FileManager = .default) -> [UserGoal.PlanItem] {
         guard goal.plan.isEmpty else { return goal.plan }
-        // Источник чеклиста: у проектной цели — чеклист проекта, у
-        // standalone-цели — per-session чеклист (`sessions/<id>/todos.json`,
-        // туда же пишет ProjectWebToolExecutor). Общий `~/.mycoder/todos.json`
-        // НЕ читается: он legacy, и после разделения хранит чужой чеклист
-        // (баг: цель из standalone-чата получала аквариумную очередь).
+        // Источник чеклиста: цель, привязанная к чату, берёт ТОЛЬКО свой
+        // per-session чеклист — проектный общий todos.json принадлежит всем
+        // чатам проекта, и чат-цель получала чужой план (owner 2026-12-08:
+        // цель в N3 показывала 12 пунктов N1 вместо своих 9). Проектный
+        // файл читается лишь для непривязанных проектных целей.
+        // Общий `~/.mycoder/todos.json` НЕ читается: он legacy, и после
+        // разделения хранит чужой чеклист (баг: цель из standalone-чата
+        // получала аквариумную очередь).
         let url: URL
-        if let projectPath = goal.projectPath, !projectPath.isEmpty {
-            url = MyCoderPaths.todosURL(projectPath: projectPath)
-        } else if let chatID = goal.chatID, !chatID.isEmpty {
+        if let chatID = goal.chatID, !chatID.isEmpty {
             url = MyCoderPaths.sessionTodosURL(sessionId: chatID, homeDirectory: homeDirectory)
+        } else if let projectPath = goal.projectPath, !projectPath.isEmpty {
+            url = MyCoderPaths.todosURL(projectPath: projectPath)
         } else {
             return []
         }

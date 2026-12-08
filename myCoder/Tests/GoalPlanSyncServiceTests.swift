@@ -224,6 +224,30 @@ struct GoalPlanSyncServiceTests {
             for: goal(chatID: "s1"), homeDirectory: home).isEmpty)
     }
 
+    @Test("recoveredPlan: привязанная к чату цель не берёт проектный todos.json")
+    func recoveredPlanChatBoundSkipsProjectTodos() throws {
+        let home = try tempHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let project = FileManager.default.temporaryDirectory
+            .appendingPathComponent("proj-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: project) }
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        // Проектный общий чеклист (12 пунктов N1) — чужой для чата N3.
+        let projectTodos = MyCoderPaths.todosURL(projectPath: project.path)
+        try FileManager.default.createDirectory(
+            at: projectTodos.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"[{"content":"N1 чужой пункт","status":"completed"}]"#.utf8).write(to: projectTodos)
+
+        // Цель привязана к N3: проектный файл игнорируется…
+        let bound = goal(chatID: "chat-n3", projectPath: project.path)
+        #expect(GoalPlanSyncService.recoveredPlan(for: bound, homeDirectory: home).isEmpty)
+
+        // …а непривязанная проектная цель по-прежнему его читает.
+        let unbound = goal(chatID: nil, projectPath: project.path)
+        #expect(GoalPlanSyncService.recoveredPlan(
+            for: unbound, homeDirectory: home).map(\.title) == ["N1 чужой пункт"])
+    }
+
     @Test("recoveredPlan: общий ~/.mycoder/todos.json чужим целям не подставляется")
     func recoveredPlanIgnoresSharedLegacyTodos() throws {
         let home = try tempHome()

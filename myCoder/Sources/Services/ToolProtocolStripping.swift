@@ -31,6 +31,13 @@ enum ToolProtocolStripping {
         out = removeBlocks(out, open: "<function_call\\b[^>]*>", close: "</function_call\\s*>")
         out = removeSelfClosingTags(out, pattern: "<function_call\\b[^>]*/>")
 
+        // Cohere: ACTION-блоки целиком; теги каналов RESPONSE/TEXT — только
+        // токены (текст внутри — настоящий ответ, его не вырезаем).
+        out = removeBlocks(out,
+                           open: "<\\|START_ACTION\\|>",
+                           close: "<\\|END_ACTION\\|>")
+        out = removeSelfClosingTags(out, pattern: "<\\|(START|END)_(ACTION|RESPONSE|TEXT|THINKING)\\|>")
+
         // MiniMax-обёртка целиком и одиночные теги обёртки без пары.
         out = removeBlocks(out, open: "<minimax:tool_call\\b[^>]*>", close: "</minimax:tool_call\\s*>")
         out = removeSelfClosingTags(out, pattern: "</?minimax:tool_call\\b[^>]*>")

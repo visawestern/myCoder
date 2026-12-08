@@ -37,6 +37,8 @@ enum ExtraToolCallFormatParsers {
         calls.append(contentsOf: parseGemmaFunctionCalls(from: text))
         calls.append(contentsOf: parseKimiK2Calls(from: text))
         calls.append(contentsOf: parseHermesProCalls(from: text))
+        calls.append(contentsOf: parseCohereActionCalls(from: text))
+        calls.append(contentsOf: parsePhiFunctoolsCalls(from: text))
         return calls
     }
 
