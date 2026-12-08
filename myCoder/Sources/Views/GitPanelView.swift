@@ -53,18 +53,18 @@ struct GitPanelView: View {
 
     private func checkoutBranch(_ branch: String) {
         guard let repoPath = appState.gitRepositoryPath else { return }
-        appState.isGitBusy = true
+        appState.beginGitBusy()
         Task {
             do {
                 let result = try GitRepository.checkout(branch: branch, in: repoPath)
                 await MainActor.run {
                     appState.gitBranch = branch
-                    appState.isGitBusy = false
+                    appState.endGitBusy()
                     appState.gitStatusMessage = result.success ? "Switched to \(branch)" : nil
                 }
             } catch {
                 await MainActor.run {
-                    appState.isGitBusy = false
+                    appState.endGitBusy()
                     appState.gitStatusMessage = "Checkout failed: \(error.localizedDescription)"
                 }
             }
@@ -77,17 +77,17 @@ struct GitPanelView: View {
 
     private func pushChanges() {
         guard let repoPath = appState.gitRepositoryPath else { return }
-        appState.isGitBusy = true
+        appState.beginGitBusy()
         Task {
             do {
                 let result = try GitRepository.push(in: repoPath)
                 await MainActor.run {
-                    appState.isGitBusy = false
+                    appState.endGitBusy()
                     appState.gitStatusMessage = result.success ? "Pushed successfully" : nil
                 }
             } catch {
                 await MainActor.run {
-                    appState.isGitBusy = false
+                    appState.endGitBusy()
                     appState.gitStatusMessage = "Push failed: \(error.localizedDescription)"
                 }
             }
@@ -96,19 +96,19 @@ struct GitPanelView: View {
 
     private func pullChanges() {
         guard let repoPath = appState.gitRepositoryPath else { return }
-        appState.isGitBusy = true
+        appState.beginGitBusy()
         Task {
             do {
                 let output = try GitRepository.run(["pull"], in: repoPath)
                 await MainActor.run {
-                    appState.isGitBusy = false
+                    appState.endGitBusy()
                     let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
                     appState.gitStatusMessage = trimmed.isEmpty ? "Pull complete" : trimmed
                 }
                 refreshGitChanges()
             } catch {
                 await MainActor.run {
-                    appState.isGitBusy = false
+                    appState.endGitBusy()
                     appState.gitStatusMessage = "Pull failed: \(error.localizedDescription)"
                 }
             }
@@ -121,12 +121,12 @@ struct GitPanelView: View {
             newBranchName = ""
             return
         }
-        appState.isGitBusy = true
+        appState.beginGitBusy()
         Task {
             do {
                 _ = try GitRepository.run(["checkout", "-b", branchName], in: repoPath)
                 await MainActor.run {
-                    appState.isGitBusy = false
+                    appState.endGitBusy()
                     appState.gitBranch = branchName
                     appState.gitStatusMessage = "Created and switched to \(branchName)"
                     // Refresh branch list
@@ -136,7 +136,7 @@ struct GitPanelView: View {
                 }
             } catch {
                 await MainActor.run {
-                    appState.isGitBusy = false
+                    appState.endGitBusy()
                     appState.gitStatusMessage = "Branch creation failed: \(error.localizedDescription)"
                 }
             }

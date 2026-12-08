@@ -324,7 +324,11 @@ class AppState: ObservableObject {
     /// integrity check (E04, Раздел 8 п.48). ContentView offers to restore
     /// the latest auto-backup.
     @Published var projectIntegrityAlert: ProjectIntegrityAlert?
-    @Published var isGitBusy = false
+    /// Занятость git-операциями: производное от `gitBusyCount` (единственный
+    /// источник правды). Прямые присваивания запрещены конструкцией —
+    /// вьюхи и операции ходят только через begin/endGitBusy (live-баг
+    /// рассинхрона 2026-12-08: «вечный спиннер» в панели Git).
+    var isGitBusy: Bool { gitBusyCount > 0 }
     @Published var gitRepositoryPath: String?
     /// DI-швы для headless-тестов: подменяют реальные git-процессы.
     /// Дефолт nil — прод-поведение `GitRepository.commitAll/push`.
@@ -393,7 +397,8 @@ class AppState: ObservableObject {
     var mimoClient: MimoServeClient
     var isSyncingAccessLevel = false
     let gitRefreshCoalescer = GitRefreshCoalescer()
-    var gitBusyCount = 0
+    /// Число идущих git-операций; меняется только begin/endGitBusy.
+    @Published var gitBusyCount = 0
     
     // Database integration. Production defaults to the shared bridge; tests
     // and embedders can provide isolated storage per AppState instance.

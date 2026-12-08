@@ -52,8 +52,8 @@ extension AppState {
             return GitRefreshResult(changeCount: 0, failed: true)
         }
 
-        await beginGitBusy()
-        defer { Task { await self.endGitBusy() } }
+        beginGitBusy()
+        defer { endGitBusy() }
 
         let snapshot = await Task.detached(priority: .utility) { () -> (result: GitRefreshResult, payload: GitRefreshPayload?) in
             do {
@@ -112,18 +112,21 @@ extension AppState {
         let errorMessage: String?
     }
 
-    private func beginGitBusy() async {
-        await MainActor.run {
-            gitBusyCount += 1
-            isGitBusy = true
-        }
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: увеличивает счётчик git-операций; `isGitBusy` — производное.
+    /// - Dependencies: `gitBusyCount`.
+    func beginGitBusy() {
+        gitBusyCount += 1
     }
 
-    private func endGitBusy() async {
-        await MainActor.run {
-            gitBusyCount = max(0, gitBusyCount - 1)
-            isGitBusy = gitBusyCount > 0
-        }
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: уменьшает счётчик (не ниже нуля); пара к `beginGitBusy`,
+    ///   вызывать из `defer` синхронно — без разрыва между операциями.
+    /// - Dependencies: `gitBusyCount`.
+    func endGitBusy() {
+        gitBusyCount = max(0, gitBusyCount - 1)
     }
 
     @discardableResult
@@ -142,9 +145,9 @@ extension AppState {
             return false
         }
 
-        await beginGitBusy()
+        beginGitBusy()
         await MainActor.run { gitStatusMessage = nil }
-        defer { Task { await self.endGitBusy() } }
+        defer { endGitBusy() }
 
         do {
             let runner = gitCommitRunner
@@ -181,9 +184,9 @@ extension AppState {
             return
         }
 
-        await beginGitBusy()
+        beginGitBusy()
         await MainActor.run { gitStatusMessage = nil }
-        defer { Task { await self.endGitBusy() } }
+        defer { endGitBusy() }
 
         do {
             let runner = gitPushRunner
@@ -205,8 +208,8 @@ extension AppState {
     func checkoutGitBranch(_ branch: String) async {
         guard let repoPath = gitRepositoryPath else { return }
 
-        await beginGitBusy()
-        defer { Task { await self.endGitBusy() } }
+        beginGitBusy()
+        defer { endGitBusy() }
 
         do {
             _ = try await Task.detached(priority: .utility) {
@@ -229,8 +232,9 @@ extension AppState {
         guard let path = selectedWorkspace?.path else { return }
         guard GitPublishFlowLogic.isValidRepoName(repoName) else { return }
 
+        beginGitBusy()
+        defer { endGitBusy() }
         await MainActor.run {
-            isGitBusy = true
             gitStatusMessage = "Publishing to GitHub..."
         }
 
@@ -242,13 +246,11 @@ extension AppState {
                 workspacePath: path
             )
             await MainActor.run {
-                isGitBusy = false
                 gitStatusMessage = output.isEmpty ? "Published to GitHub successfully!" : output
             }
             await refreshGitFromLocal()
         } catch {
             await MainActor.run {
-                isGitBusy = false
                 gitStatusMessage = "Failed to publish: \(error.localizedDescription)"
             }
         }
@@ -264,11 +266,11 @@ extension AppState {
             return false
         }
 
+        beginGitBusy()
         await MainActor.run {
-            isGitBusy = true
             gitStatusMessage = "Creating pull request..."
         }
-        defer { Task { await self.endGitBusy() } }
+        defer { endGitBusy() }
 
         do {
             let output = try await GitHubCLIService.createPullRequest(

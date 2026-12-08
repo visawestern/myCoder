@@ -32,6 +32,19 @@ struct StageSelectionAuditTests {
         #expect(source.contains("status: (taskLedger?.summaryText.isEmpty ?? true) ? .warning : .done"))
     }
 
+    @Test("isGitBusy нельзя присвоить напрямую: только счётчик begin/end")
+    func gitBusyFlagIsCounterDerived() throws {
+        let appState = try RepoRoot.sourceText("myCoder/Sources/App/AppState.swift")
+        #expect(appState.contains("var isGitBusy: Bool { gitBusyCount > 0 }"))
+        for path in ["myCoder/Sources/Views/GitPanelView.swift",
+                     "myCoder/Sources/Views/RightPanelView.swift",
+                     "myCoder/Sources/App/AppState+Git.swift"] {
+            let source = try RepoRoot.sourceText(path)
+            #expect(!source.contains("isGitBusy = true"), "\(path): прямое присваивание true мимо счётчика")
+            #expect(!source.contains("isGitBusy = false"), "\(path): прямое присваивание false мимо счётчика")
+        }
+    }
+
     @Test("Строка запроса стадии обрезана: гигантский ход не дампится в лог")
     func requestStageCapsLongMessage() {
         let log = ContextAssemblyLogLogic.begin(

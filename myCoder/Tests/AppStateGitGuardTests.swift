@@ -29,6 +29,22 @@ struct AppStateGitGuardTests {
         #expect(state.gitStatusMessage == nil || state.gitStatusMessage?.isEmpty == true)
     }
 
+    @Test("isGitBusy — производное счётчика: парные begin/end, лишние end не в минус")
+    func gitBusyCounterSemantics() {
+        let state = makeState()
+        #expect(!state.isGitBusy)
+        state.beginGitBusy()
+        state.beginGitBusy()
+        #expect(state.isGitBusy)
+        state.endGitBusy()
+        #expect(state.isGitBusy, "вторая операция ещё идёт")
+        state.endGitBusy()
+        #expect(!state.isGitBusy)
+        state.endGitBusy()
+        #expect(!state.isGitBusy)
+        #expect(state.gitBusyCount == 0)
+    }
+
     @Test("createGitHubPullRequest без workspace — false + сообщение")
     func prNoWorkspace() async {
         let state = makeState()

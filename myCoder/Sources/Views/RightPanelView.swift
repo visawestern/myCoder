@@ -376,7 +376,7 @@ struct GitToolsSection: View {
         guard let path = appState.selectedWorkspace?.path else { return }
         
         await MainActor.run {
-            appState.isGitBusy = true
+            appState.beginGitBusy()
             appState.gitStatusMessage = "Initializing Git repository..."
         }
         
@@ -385,13 +385,13 @@ struct GitToolsSection: View {
                 try GitRepository.run(["init"], in: path)
             }.value
             await MainActor.run {
-                appState.isGitBusy = false
+                appState.endGitBusy()
                 appState.gitStatusMessage = "Git repository initialized successfully"
                 checkRepositoryState()
             }
         } catch {
             await MainActor.run {
-                appState.isGitBusy = false
+                appState.endGitBusy()
                 appState.gitStatusMessage = "Failed to initialize Git: \(error.localizedDescription)"
             }
         }
