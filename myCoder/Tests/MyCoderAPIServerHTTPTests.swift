@@ -122,7 +122,7 @@ struct MyCoderAPIServerHTTPTests {
         // тот же НАСТОЯЩИЙ HTTP-запрос в有限ном бюджете — проверка ответа
         // (200 + валидный JSON) не ослабляется, это не заглушка.
         // Для closeWrite пустой ответ ожидаем (EOF без ответа) — retry не нужен.
-        let attempts = closeWrite ? 1 : 3
+        let attempts = closeWrite ? 1 : 6
         var last: (statusLine: String, body: String) = ("", "")
         for attempt in 0..<attempts {
             last = try await withCheckedThrowingContinuation { continuation in
@@ -137,7 +137,9 @@ struct MyCoderAPIServerHTTPTests {
             }
             if closeWrite || !last.statusLine.isEmpty { return last }
             if attempt + 1 < attempts {
-                try await Task.sleep(nanoseconds: 100_000_000) // 100ms
+                // Растущий backoff: под полным прогоном main actor голодает
+                // минутами — короткие повторы не успевают дождаться окна.
+                try await Task.sleep(nanoseconds: UInt64(300_000_000 * (attempt + 1)))
             }
         }
         return last

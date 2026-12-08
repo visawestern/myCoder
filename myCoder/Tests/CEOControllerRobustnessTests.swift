@@ -109,8 +109,9 @@ struct CEOControllerRobustnessTests {
                 return store
             },
             // Щедрый лимит: под нагрузкой полного прогона главный актор
-            // бывает занят секундами; проверяется порядок и свежесть ответа.
-            timeout: 60, pollNanoseconds: 1_000_000)
+            // бывает занят минутами (в обоих полных прогонах 60с не хватило);
+            // проверяется порядок и свежесть ответа, а не скорость.
+            timeout: 240, pollNanoseconds: 1_000_000)
         #expect(answer == "new")
         #expect(Array(events.prefix(2)) == ["load", "post"])
 

@@ -206,7 +206,21 @@ struct BackgroundCommandLogicTests {
     @Test("Отмена закрывает задачу, а не только процесс")
     func cancelClosesTask() async {
         let center = BackgroundCommandCenter.shared
-        let id = await center.start(command: "sleep 60", workingDirectory: "/tmp", sessionID: "chat-1")
+        // Под нагрузкой полного прогона процесс может не стартовать вовсе
+        // (fork-отказ) — тогда задача честно completed, и отменять нечего.
+        // Добиваемся именно running-задачи (предмет теста), до 5 попыток.
+        var id = ""
+        for _ in 0..<5 {
+            let candidate = await center.start(command: "sleep 60", workingDirectory: "/tmp", sessionID: "chat-1")
+            let active = await center.activeTasks()
+            if active.contains(where: { $0.id == candidate }) {
+                id = candidate
+                break
+            }
+            await center.cancel(id: candidate)
+        }
+        #expect(!id.isEmpty, "не удалось запустить running-задачу за 5 попыток")
+        guard !id.isEmpty else { return }
         let activeBefore = await center.activeTasks()
         #expect(activeBefore.contains { $0.id == id })
         await center.cancel(id: id)
