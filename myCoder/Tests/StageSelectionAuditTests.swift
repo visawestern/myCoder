@@ -41,6 +41,30 @@ struct StageSelectionAuditTests {
         #expect(entry?.request.contains("символов") == true)
     }
 
+    @Test("Видимые технические подписи убраны с главного экрана: суть — в тултипах")
+    func technicalLabelsMovedToTooltips() throws {
+        // Цель не задана: строка над композером больше не рисуется.
+        let goalPanel = try RepoRoot.sourceText("myCoder/Sources/Views/Components/GoalStatusPanel.swift")
+        #expect(!goalPanel.contains("Text(L.t(AppLocalizationKey.locGoalNoneInChat))"))
+
+        // Статус-бар: соединения — точка с тултипом, а не слово.
+        let statusBar = try RepoRoot.sourceText("myCoder/Sources/Views/StatusBarView.swift")
+        #expect(!statusBar.contains("Text(appState.selectedProviderConnected"))
+        #expect(statusBar.contains(".help(appState.selectedProviderConnected"))
+
+        // Журнал сборки: сводка — тултип кнопки, не видимый текст.
+        let inputViews = try RepoRoot.sourceText("myCoder/Sources/Views/Components/InputViews.swift")
+        #expect(inputViews.contains(".help(log.summary.isEmpty"))
+
+        // Терминал без команд — пустой секции нет вовсе.
+        let terminal = try RepoRoot.sourceText("myCoder/Sources/Views/Components/TerminalSection.swift")
+        #expect(!terminal.contains("locTerminalEmpty"))
+
+        // Git без репозитория: строки изменений/ветки не рендерятся.
+        let rightPanel = try RepoRoot.sourceText("myCoder/Sources/Views/RightPanelView.swift")
+        #expect(rightPanel.contains("if isGitInitialized {\n            HStack(spacing: 8) {\n                Image(systemName: RightPanelLayout.changesIcon)"))
+    }
+
     @Test("Сборка майнит память из ленты перед компиляцией")
     func sendPathMinesMemory() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+DirectSendContext.swift")

@@ -42,19 +42,6 @@ struct GoalStatusPanel: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 2)
-            } else if context.hasChat || context.hasProject {
-                // A chat/project is open but has no goal: say so instead of
-                // silently showing a goal from another chat.
-                HStack(spacing: 6) {
-                    Image(systemName: "target")
-                        .interfaceFont(size: 10)
-                        .foregroundColor(Color.mimo.textMuted)
-                    Text(L.t(AppLocalizationKey.locGoalNoneInChat))
-                        .interfaceFont(size: 10)
-                        .foregroundColor(Color.mimo.textMuted)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 3)
             }
         }
         .onAppear { reload(context: context) }

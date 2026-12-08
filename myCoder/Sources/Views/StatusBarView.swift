@@ -7,12 +7,11 @@ struct StatusBarView: View {
     
     var body: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 6) {
-                // Connection state is carried by the label colour — no dot.
-                Text(appState.selectedProviderConnected ? L.t(AppLocalizationKey.locConnected) : L.t(AppLocalizationKey.locDisconnected))
-                    .interfaceFont(size: 11)
-                    .foregroundColor(appState.selectedProviderConnected ? Color.mimo.success : Color.mimo.error)
-            }
+            // Connection state is a dot; the word lives in the tooltip.
+            Circle()
+                .fill(appState.selectedProviderConnected ? Color.mimo.success : Color.mimo.error)
+                .frame(width: 8, height: 8)
+                .help(appState.selectedProviderConnected ? L.t(AppLocalizationKey.locConnected) : L.t(AppLocalizationKey.locDisconnected))
             
             Rectangle()
                 .fill(Color.mimo.border)
@@ -29,6 +28,13 @@ struct StatusBarView: View {
                         .interfaceFont(size: 11, design: .monospaced)
                 }
                 .foregroundColor(Color.mimo.textSecondary)
+                .help(ProviderConnectionStatusLogic.endpointLabel(
+                    selectedID: appState.selectedProviderID,
+                    serverProviderIDs: appState.serverProviders.map(\.id),
+                    serverConnected: appState.serverConnected,
+                    serverHost: appState.serverHost,
+                    serverPort: appState.serverPort
+                ))
             }
             
             Rectangle()
@@ -46,10 +52,6 @@ struct StatusBarView: View {
                     ProgressView()
                         .scaleEffect(0.6)
                     Text(AppLocalization.string(.statusBarProcessing, language: appState.appLanguage))
-                        .interfaceFont(size: 11)
-                        .foregroundColor(Color.mimo.textMuted)
-                } else {
-                    Text(AppLocalization.string(.statusBarIdle, language: appState.appLanguage))
                         .interfaceFont(size: 11)
                         .foregroundColor(Color.mimo.textMuted)
                 }

@@ -17,6 +17,8 @@ struct TerminalSection: View {
     @State private var copiedOutputID: String?
 
     var body: some View {
+        Group {
+        if !tasks.isEmpty {
         VStack(alignment: .leading, spacing: 10) {
             RightPanelSpoilerHeader(
                 section: .terminal,
@@ -42,6 +44,8 @@ struct TerminalSection: View {
         }
         .padding(RightPanelLayout.sectionInset)
         .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        }
         .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: .backgroundCommandChanged)) { _ in
             refresh()
@@ -61,25 +65,8 @@ struct TerminalSection: View {
     /// Зависимости: `row(_:)` и его кнопки.
     @ViewBuilder
     private var terminalBody: some View {
-        if tasks.isEmpty {
-            emptyState
-        } else {
-            ForEach(tasks) { task in
-                row(task)
-            }
-        }
-    }
-
-    /// Empty state shown when the open chat has no background commands.
-    /// Input: none. Output: the placeholder view. No side effects.
-    private var emptyState: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "terminal")
-                .interfaceFont(size: 10)
-                .foregroundColor(Color.mimo.textMuted)
-            Text(L.t(AppLocalizationKey.locTerminalEmpty))
-                .interfaceFont(size: 11)
-                .foregroundColor(Color.mimo.textMuted)
+        ForEach(tasks) { task in
+            row(task)
         }
     }
 

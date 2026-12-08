@@ -159,7 +159,8 @@ struct GitToolsSection: View {
     @ViewBuilder
     private var gitBody: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let status = appState.gitStatusMessage, !status.isEmpty {
+            if let status = appState.gitStatusMessage, !status.isEmpty,
+               isGitInitialized || status.lowercased().contains("error") || status.contains("fatal") {
                 Text(status)
                     .interfaceFont(size: 11)
                     .foregroundColor(status.lowercased().contains("error") || status.contains("fatal") ? Color.mimo.error : Color.mimo.textSecondary)
@@ -170,6 +171,7 @@ struct GitToolsSection: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
 
+            if isGitInitialized {
             HStack(spacing: 8) {
                 Image(systemName: RightPanelLayout.changesIcon)
                     .interfaceFont(size: 13)
@@ -253,6 +255,7 @@ struct GitToolsSection: View {
                 }
                 .menuStyle(.borderlessButton)
             }
+            }
 
             if isGitInitialized {
                 VStack(alignment: .leading, spacing: 8) {
@@ -331,6 +334,7 @@ struct GitToolsSection: View {
                         showInitDialog = true
                     }
                     .frame(maxWidth: .infinity)
+                    .help(appState.gitStatusMessage ?? AppLocalization.string(.gitInitialize, language: language))
                 }
             }
         }

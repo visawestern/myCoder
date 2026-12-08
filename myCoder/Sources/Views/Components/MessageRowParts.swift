@@ -6,7 +6,8 @@ struct RouteChipsView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(chips, id: \.self) { chip in
-                    Text(chip)
+                    Text(RoutedTurnLogic.displayChip(chip))
+                        .help(chip)
                         .interfaceFont(size: 11)
                         .foregroundColor(Color.mimo.textSecondary)
                         .padding(.horizontal, 8)

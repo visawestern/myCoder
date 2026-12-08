@@ -12,6 +12,8 @@ struct SubagentsSection: View {
     private var total: Int { appState.subagentSessions.count }
 
     var body: some View {
+        Group {
+        if total > 0 || appState.subagentParentSession != nil {
         VStack(alignment: .leading, spacing: 8) {
             RightPanelSpoilerHeader(
                 section: .subagents,
@@ -29,6 +31,8 @@ struct SubagentsSection: View {
         }
         .padding(RightPanelLayout.sectionInset)
         .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        }
     }
 
     /// Содержимое секции: хлебная крошка родителя, список субагентов или

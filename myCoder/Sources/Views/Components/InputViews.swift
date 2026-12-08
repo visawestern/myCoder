@@ -343,10 +343,12 @@ struct ContextAssemblyStatusPanel: View {
                         .interfaceFont(size: 10)
                         .foregroundColor(log.hasProblems ? Color.mimo.warning : Color.mimo.success)
                 }
-                Text(headerText)
-                    .lineLimit(1)
-                    .interfaceFont(size: 11)
-                    .foregroundColor(Color.mimo.textMuted)
+                if isCompiling {
+                    Text(headerText)
+                        .lineLimit(1)
+                        .interfaceFont(size: 11)
+                        .foregroundColor(Color.mimo.textMuted)
+                }
                 Spacer(minLength: 4)
                 Text(L.t(AppLocalizationKey.locContextActionsCount, log.entries.count))
                     .interfaceFont(size: 10)
@@ -361,7 +363,7 @@ struct ContextAssemblyStatusPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(HandCursorButtonStyle())
-        .help(L.t(AppLocalizationKey.locContextAssemblyLog))
+        .help(log.summary.isEmpty ? L.t(AppLocalizationKey.locContextAssemblyLog) : log.summary)
     }
 
     private var headerText: String {

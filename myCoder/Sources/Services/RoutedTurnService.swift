@@ -66,6 +66,26 @@ enum RoutedTurnLogic {
     ///
     /// Вход: журнал узлов. Выход: строки для `MessagePartContent.routeInfo`.
     /// Зависимости: `TurnRouteJournalEntry.isCompleted`.
+    /// Видимая форма чипа: UUID провайдера/чата — техническая подпись,
+    /// на экране не нужна; полный чип с UUID остаётся данным для тултипа.
+    ///
+    /// - Input: `chip` — сырой чип «Роль → providerID/model» или «chat UUID».
+    /// - Output: тот же чип без UUID-токена и висячих разделителей.
+    /// - What: регулярка вырезает UUID, затем чинит «→ /» и двойные пробелы.
+    /// - Dependencies: нет (чистая функция).
+    static func displayChip(_ chip: String) -> String {
+        let pattern = "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return chip }
+        let range = NSRange(chip.startIndex..<chip.endIndex, in: chip)
+        var result = regex.stringByReplacingMatches(in: chip, range: range, withTemplate: "")
+        result = result
+            .replacingOccurrences(of: "→ /", with: "→ ")
+            .replacingOccurrences(of: "//", with: "/")
+            .replacingOccurrences(of: "  ", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return result.isEmpty ? chip : result
+    }
+
     static func chips(entries: [TurnRouteJournalEntry]) -> [String] {
         entries.map { entry in
             let prefix = entry.isCompleted ? "" : "⚠️ "

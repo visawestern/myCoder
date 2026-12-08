@@ -110,6 +110,17 @@ struct RoutedTurnLogicTests {
         #expect(chips == ["Execution → routed-ollama/gemma4", "⚠️ Review → routed-ollama/kimi"])
     }
 
+    @Test("displayChip прячет UUID провайдера и чата, модель оставляет")
+    func displayChipHidesUUID() {
+        let uuid = "E937CE43-AE9A-4C17-BABE-78726E002771"
+        #expect(RoutedTurnLogic.displayChip("Execution → \(uuid)/minimaxai/minimax-m3.1-flash")
+            == "Execution → minimaxai/minimax-m3.1-flash")
+        #expect(RoutedTurnLogic.displayChip("chat \(uuid)") == "chat")
+        #expect(RoutedTurnLogic.displayChip("⚠️ Review → \(uuid)/kimi") == "⚠️ Review → kimi")
+        #expect(RoutedTurnLogic.displayChip("NVIDIA 2") == "NVIDIA 2")
+        #expect(RoutedTurnLogic.displayChip(uuid) == uuid, "чистый UUID не схлопываем в пустоту")
+    }
+
     @Test("failureMessage names the failed node and states no fallback was used")
     func failureMessageIsHonest() {
         let entries = [
