@@ -406,8 +406,15 @@ struct URLSessionDirectChatTransport: DirectChatTransport {
     }
 
     /// Holds the running request so the cancellation handler can close it.
+    /// `task` пишется из тела запроса и читается из onCancel с другого
+    /// потока — доступ только под замком (Phase 4.3 аудит гонок).
     private final class RequestBox: @unchecked Sendable {
-        var task: URLSessionDataTask?
+        private let lock = NSLock()
+        private var storedTask: URLSessionDataTask?
+        var task: URLSessionDataTask? {
+            get { lock.lock(); defer { lock.unlock() }; return storedTask }
+            set { lock.lock(); defer { lock.unlock() }; storedTask = newValue }
+        }
     }
 
     func post(url: String, headers: [String: String], body: Data) async -> (Int, Data)? {

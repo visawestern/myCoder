@@ -78,6 +78,7 @@ struct ChatThumbnailStats {
 /// Immutable hand-off for an AppKit image created and consumed on macOS 13.
 /// NSImage gained a formal Sendable conformance only in macOS 14; the wrapper
 /// crosses only task boundaries and the image is treated as immutable.
+/// Неизменяемая обёртка NSImage для отправки между изоляциями: поле let, мутаций нет; само изображение рисуется только потребителем (Phase 4.3).
 struct AppImageSendableBox: @unchecked Sendable {
     let image: NSImage?
 
