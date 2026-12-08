@@ -46,6 +46,20 @@ enum GoalCyclePolicy {
         let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return true }
         if trimmed.hasPrefix("Error:") { return true }
+        return isStoppedTurn(answer: answer)
+    }
+
+    /// Ход остановлен пользователем (Stop): генерация прервана вручную,
+    /// а не провайдером. Такой ход — не «ошибка с повтором», а команда
+    /// «стоп»: авто-цикл обязан встать на паузу сразу, а не дожигать
+    /// лимит продолжений (live 2026-12-08: «Продолжай» ×5 после Stop).
+    ///
+    /// - Input: `answer` — финальный текст ответа модели.
+    /// - Output: true при точном маркере остановки на любом языке.
+    /// - What: сверяет обрезанный текст с `stoppedTurnMarkers`.
+    /// - Dependencies: нет.
+    static func isStoppedTurn(answer: String) -> Bool {
+        let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         return stoppedTurnMarkers.contains(trimmed.lowercased())
     }
 
@@ -81,6 +95,11 @@ enum GoalCyclePolicy {
     /// не может продолжиться и не должна молотить авто-продолжением.
     static let chatMissingReason =
         "Чат, в котором работает цель, удалён или недоступен. Цель поставлена на паузу."
+
+    /// Причина паузы при остановке генерации пользователем (Stop):
+    /// пользовательское «стоп» — не повод для авто-продолжения.
+    static let userStoppedReason =
+        "Остановлено пользователем. Цель поставлена на паузу." 
 }
 
 /// Источник «звоночка»: когда чат ждёт решения пользователя — одобрение

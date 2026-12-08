@@ -145,7 +145,8 @@ extension ChatPanelView {
             let messages = messageStore.messages(in: sessionID)
             guard let last = messages.last(where: {
                 $0.role == .assistant && $0.isFinished && !$0.content.isEmpty
-            }), !last.content.hasPrefix("Error:") else { return nil }
+            }), !last.content.hasPrefix("Error:"),
+                  !GoalCyclePolicy.isStoppedTurn(answer: last.content) else { return nil }
             return (last.content, appState.selectedWorkspace?.path)
         }
         guard let turn else { return }
@@ -239,16 +240,28 @@ extension ChatPanelView {
 
         // The turn must be fully finished: an unfinished turn has no final
         // answer to verify.
-        let turn = await MainActor.run { () -> (answer: String, isError: Bool)? in
+        let turn = await MainActor.run { () -> (answer: String, isError: Bool, isStopped: Bool)? in
             guard !appState.isStreaming,
                   appState.pendingQuestionRequest?.sessionID != sessionID else { return nil }
             let messages = sessionID.flatMap { messageStore.messages(in: $0) } ?? []
             guard let last = messages.last(where: {
                 $0.role == .assistant && $0.isFinished && !$0.content.isEmpty
             }) else { return nil }
-            return (last.content, GoalCyclePolicy.isFailedTurn(answer: last.content))
+            return (last.content,
+                    GoalCyclePolicy.isFailedTurn(answer: last.content),
+                    GoalCyclePolicy.isStoppedTurn(answer: last.content))
         }
         guard let turn else { return }
+
+        // Пользовательский Stop — пауза сразу, без продолжений и вердикта:
+        // раньше такой ход считался «ошибкой» и цикл дожигал 5 продолжений
+        // «Продолжай по плану» (live 2026-12-08, чат N3).
+        if turn.isStopped {
+            await pauseGoalForStall(
+                sessionID: sessionID, goals: goals, home: home,
+                reason: GoalCyclePolicy.userStoppedReason)
+            return
+        }
 
         // Ошибочный ответ модели (503/401 и т.п.) — единственная
         // «безрезультатная попытка», к которой применяется лимит 5

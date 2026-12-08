@@ -115,3 +115,29 @@ struct SidebarAttentionLogicTests {
         #expect(!SidebarAttentionLogic.projectNeedsAttention(hasAttention: false))
     }
 }
+
+/// Пользовательский Stop — не «ошибка с повтором»: авто-цикл цели обязан
+/// встать на паузу сразу, а не дожигать продолжения «Продолжай по плану»
+/// (live 2026-12-08: чат N3, повторные продолжения после каждой остановки).
+@Suite("GoalCyclePolicy — остановленный пользователем ход")
+struct GoalStoppedTurnTests {
+
+    @Test("маркеры остановки распознаются на русском и английском")
+    func stoppedMarkersRecognized() {
+        #expect(GoalCyclePolicy.isStoppedTurn(answer: "Генерация остановлена"))
+        #expect(GoalCyclePolicy.isStoppedTurn(answer: "Generation stopped"))
+        #expect(GoalCyclePolicy.isStoppedTurn(answer: "  Генерация остановлена \n"))
+    }
+
+    @Test("обычный ответ остановкой не считается")
+    func normalAnswerIsNotStopped() {
+        #expect(!GoalCyclePolicy.isStoppedTurn(answer: "Готово: реализована команда add"))
+        #expect(!GoalCyclePolicy.isStoppedTurn(answer: ""))
+        #expect(!GoalCyclePolicy.isStoppedTurn(answer: "Error: 503"))
+    }
+
+    @Test("остановленный ход по-прежнему безрезультатный для прочих потребителей")
+    func stoppedStillCountsAsFailed() {
+        #expect(GoalCyclePolicy.isFailedTurn(answer: "Генерация остановлена"))
+    }
+}
