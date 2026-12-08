@@ -9,7 +9,14 @@ import Foundation
 extension AppActionRouter {
     // MARK: - Catalog
 
-    nonisolated(unsafe) static let catalog: [[String: Any]] = [
+    nonisolated(unsafe) static let catalog: [[String: Any]] = rawCatalog.map { entry in
+        var enriched = entry
+        let name = entry["name"] as? String ?? ""
+        enriched["access"] = AppActionAccessPolicy.level(forAction: name).rawValue
+        return enriched
+    }
+
+    nonisolated(unsafe) static let rawCatalog: [[String: Any]] = [
         action("app.state", "Return the full UI/state snapshot", []),
         action("app.activate", "Bring the app to the front", []),
         action("app.settings.open", "Open Settings", [param("tab", "string", false, "SettingsTab raw value")]),

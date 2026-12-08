@@ -7,6 +7,7 @@ enum AppActionError: LocalizedError {
     case invalidParameter(String, String)
     case notFound(String)
     case failed(String)
+    case accessDenied(String)
 
     var errorDescription: String? {
         switch self {
@@ -14,6 +15,7 @@ enum AppActionError: LocalizedError {
         case .missingParameter(let name): return "Missing parameter: \(name)"
         case .invalidParameter(let name, let reason): return "Invalid parameter \(name): \(reason)"
         case .notFound(let what): return "Not found: \(what)"
+        case .accessDenied(let reason): return reason
         case .failed(let message): return message
         }
     }
@@ -46,7 +48,14 @@ final class AppActionRouter {
     /// - What: большой `switch` по `action` направляет в обработчик (`app.state`, UI, чат, remote-действия и др.); неизвестное действие бросает `AppActionError.unknownAction`, неверные параметры — ошибки валидации обработчиков; выполняется на `@MainActor`.
     /// - Dependencies: `AppState`, обработчики действий роутера.
     @MainActor
-    func perform(action: String, params: [String: Any], appState: AppState) async throws -> [String: Any] {
+    func perform(action: String, params: [String: Any], appState: AppState, source: ActionCallSource = .local) async throws -> [String: Any] {
+        // Phase 4.1: проверка уровня доступа ДО диспетча. Локальный канал
+        // не ограничен; remote — deny by default (см. AppActionAccessPolicy).
+        if case .deny(let reason) = AppActionAccessPolicy.decision(
+            action: action, source: source, params: params,
+            levels: AppActionAccessPolicy.levelsByAction(catalog: Self.catalog)) {
+            throw AppActionError.accessDenied(reason)
+        }
         switch action {
         case "app.state":
             return snapshot(appState: appState)

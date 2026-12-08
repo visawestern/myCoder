@@ -210,7 +210,8 @@ extension MyCoderAPIServer {
     /// - Output: HTTP-ответ с запечатанным JSON.
     /// - What: открывает GCM, сверяет токен, затем `ts` (±10 мин) и
     ///   одноразовый `nonce` — повтор перехваченного конверта отвергается
-    ///   без исполнения; вызывает `AppActionRouter` (любое действие).
+    ///   без исполнения; вызывает `AppActionRouter` с каналом .remote
+    ///   (deny by default: мутации и неизвестное отклоняются до диспетча).
     /// - Dependencies: `RemoteCipher`, `RemoteReplayGuard`, `AppActionRouter`.
     func routeRemoteRequest(method: String, body: String) async -> String {
         let runtime = remoteRuntime
@@ -240,7 +241,7 @@ extension MyCoderAPIServer {
                 result = try await performer(action, params)
             } else if let appState = await Self.mainRead({ currentAppState() }) {
                 result = try await AppActionRouter.shared.perform(
-                    action: action, params: params, appState: appState)
+                    action: action, params: params, appState: appState, source: .remote)
             } else {
                 result = ["ok": false, "error": "app not ready"]
             }
