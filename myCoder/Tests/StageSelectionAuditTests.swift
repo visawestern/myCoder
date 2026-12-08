@@ -34,8 +34,8 @@ struct StageSelectionAuditTests {
 
     @Test("isGitBusy нельзя присвоить напрямую: только счётчик begin/end")
     func gitBusyFlagIsCounterDerived() throws {
-        let appState = try RepoRoot.sourceText("myCoder/Sources/App/AppState.swift")
-        #expect(appState.contains("var isGitBusy: Bool { gitBusyCount > 0 }"))
+        let appStateGit = try RepoRoot.sourceText("myCoder/Sources/App/AppState+Git.swift")
+        #expect(appStateGit.contains("var isGitBusy: Bool { gitBusyCount > 0 }"))
         for path in ["myCoder/Sources/Views/GitPanelView.swift",
                      "myCoder/Sources/Views/RightPanelView.swift",
                      "myCoder/Sources/App/AppState+Git.swift"] {

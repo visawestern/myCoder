@@ -324,11 +324,6 @@ class AppState: ObservableObject {
     /// integrity check (E04, Раздел 8 п.48). ContentView offers to restore
     /// the latest auto-backup.
     @Published var projectIntegrityAlert: ProjectIntegrityAlert?
-    /// Занятость git-операциями: производное от `gitBusyCount` (единственный
-    /// источник правды). Прямые присваивания запрещены конструкцией —
-    /// вьюхи и операции ходят только через begin/endGitBusy (live-баг
-    /// рассинхрона 2026-12-08: «вечный спиннер» в панели Git).
-    var isGitBusy: Bool { gitBusyCount > 0 }
     @Published var gitRepositoryPath: String?
     /// DI-швы для headless-тестов: подменяют реальные git-процессы.
     /// Дефолт nil — прод-поведение `GitRepository.commitAll/push`.

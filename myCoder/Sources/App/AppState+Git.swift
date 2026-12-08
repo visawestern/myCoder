@@ -112,6 +112,12 @@ extension AppState {
         let errorMessage: String?
     }
 
+    /// Занятость git-операциями: производное от `gitBusyCount` (единственный
+    /// источник правды). Прямые присваивания запрещены конструкцией —
+    /// вьюхи и операции ходят только через begin/endGitBusy (live-баг
+    /// рассинхрона 2026-12-08: «вечный спиннер» в панели Git).
+    var isGitBusy: Bool { gitBusyCount > 0 }
+
     /// - Input: нет.
     /// - Output: нет.
     /// - What: увеличивает счётчик git-операций; `isGitBusy` — производное.
