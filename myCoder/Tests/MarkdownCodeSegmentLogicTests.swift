@@ -107,6 +107,21 @@ struct MarkdownCodeSegmentLogicTests {
         #expect(MarkdownCodeSegmentLogic.segments(from: "  \n\n ").isEmpty)
     }
 
+    @Test("Пустой fence не создаёт пустой CODE-спойлер")
+    func emptyFenceHasNoCodeSegment() {
+        let segments = MarkdownCodeSegmentLogic.segments(from: "текст\n```\n\n```\nещё текст")
+        #expect(!segments.contains { if case .code = $0 { return true }; return false })
+        #expect(segments == [.prose("текст"), .prose("ещё текст")])
+    }
+
+    @Test("Fence только из служебных токенов после санитайзера не рисуется")
+    func tokenOnlyFenceHasNoCodeSegment() {
+        let raw = "текст\n```\n]<]minimax[>[\n```\nконец"
+        let sanitized = MessageContentSanitizerLogic.sanitizedForDisplay(raw)
+        let segments = MarkdownCodeSegmentLogic.segments(from: sanitized)
+        #expect(!segments.contains { if case .code = $0 { return true }; return false })
+    }
+
     @Test("Язык fence обрезается от пробелов")
     func languageIsTrimmed() {
         let segments = MarkdownCodeSegmentLogic.segments(from: "```  python  \npass\n```")

@@ -21,7 +21,7 @@ struct ThinkingSpoilerView: View {
         isThinking: Bool,
         spoilerID: String = "thinking-standalone"
     ) {
-        self.reasoning = reasoning
+        self.reasoning = ToolProtocolStripping.stripMiniMaxTokens(reasoning)
         self.duration = duration
         self.isThinking = isThinking
         self.spoilerID = spoilerID

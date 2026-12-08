@@ -16,9 +16,11 @@ enum MessageContentSanitizerLogic {
         // не должны попадать в пузырь: вызовы живут в tool-call частях.
         // Это же чистит уже сохранённые сообщения при отображении.
         let visible = ToolProtocolStripping.visibleText(from: thinkCleaned)
+        // Служебные токены MiniMax разделителей ходов — мусор в пузыре.
+        let noMiniMax = ToolProtocolStripping.stripMiniMaxTokens(visible)
         // Литеральные \n из double-encoded ответов — в настоящие переводы
         // строк; нераспознанные escape (пути) остаются печатными.
-        return SmartEscapeLogic.decodeOutsideFences(visible)
+        return SmartEscapeLogic.decodeOutsideFences(noMiniMax)
     }
 
     static func sanitizedTextPart(_ text: String) -> String? {

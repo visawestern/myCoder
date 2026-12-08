@@ -473,6 +473,28 @@ struct ToolProtocolStrippingTests {
         #expect(ToolProtocolStripping.visibleText(from: jsonProse) == jsonProse)
     }
 
+    @Test("MiniMax служебные токены вырезаются из видимого текста")
+    func miniMaxTokensStripped() {
+        // Live (MiniMax стримы): разделители ходов `]<]minimax[>[` текут в текст
+        // и в reasoning — пользователь видит мусор в конце предложений.
+        let text = "Проверю критерии.]<]minimax[>[\n]<]minimax[>[</content>\nСледующий абзац.]<]minimax[>[</command>]"
+        let stripped = ToolProtocolStripping.stripMiniMaxTokens(text)
+        #expect(!stripped.contains("minimax["))
+        #expect(stripped.contains("Проверю критерии."))
+        #expect(stripped.contains("Следующий абзац."))
+
+        let plain = "Модель MiniMax M2.5 хорошо отвечает."
+        #expect(ToolProtocolStripping.stripMiniMaxTokens(plain) == plain)
+    }
+
+    @Test("MiniMax токены не доходят до пузыря через санитайзер")
+    func miniMaxTokensStrippedFromBubble() {
+        let text = "Готово.]<]minimax[>[\n]<]minimax[>[</content>\n2. [Пользователь] вопрос"
+        let visible = MessageContentSanitizerLogic.sanitizedForDisplay(text)
+        #expect(!visible.contains("minimax["))
+        #expect(visible.contains("Готово."))
+    }
+
     @Test("настоящий код в fence сохраняется")
     func realCodeFenceKept() {
         let text = """

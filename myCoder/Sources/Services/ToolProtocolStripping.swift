@@ -12,6 +12,22 @@ enum ToolProtocolStripping {
 
     /// Полный видимый текст: без блоков вызовов, без статус-строк, без
     /// лишних пустых строк.
+    /// Служебные токены MiniMax-стримов (`]<]minimax[>[`, `</content>`,
+    /// `</command>`) текут в текст и reasoning как видимый мусор — вырезаем.
+    ///
+    /// - Input: `text` — сырой текст ответа.
+    /// - Output: текст без служебных разделителей MiniMax.
+    /// - What: глобальная замена фрагментов `]<]minimax[>` с необязательным
+    ///   хвостом `[` и закрывающим тегом content/command/tool_call.
+    /// - Dependencies: нет (чистая функция).
+    static func stripMiniMaxTokens(_ text: String) -> String {
+        guard text.contains("minimax[") else { return text }
+        let pattern = #"\]<\]minimax\[\>(?:\[)?(?:</(?:content|command|tool_call)>)?"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+    }
+
     static func visibleText(from text: String) -> String {
         guard !text.isEmpty else { return text }
         var out = text

@@ -53,6 +53,11 @@ enum MarkdownCodeSegmentLogic {
                 guard !ToolProtocolStripping.isLoneArgObject(codeText) else {
                     continue
                 }
+                // Пустой (или только из пробелов/токенов) fence — не код:
+                // пустой CODE-спойлер в чате не рисуем.
+                guard !codeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    continue
+                }
                 segments.append(.code(language: language, code: codeText))
             } else {
                 prose.append(line)
