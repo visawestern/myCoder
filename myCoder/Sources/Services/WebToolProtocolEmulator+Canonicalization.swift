@@ -92,6 +92,11 @@ extension WebToolProtocolEmulator {
             return WebEmulatedTool.taskList.rawValue
         case "task_update", "taskupdate", "update_task", "edit_task", "complete_task":
             return WebEmulatedTool.taskUpdate.rawValue
+        // Асинхронные фоновые задачи
+        case "wait_background", "await_background", "background_wait", "wait_job", "wait_task":
+            return WebEmulatedTool.waitBackground.rawValue
+        case "list_background", "background_list", "list_jobs", "jobs", "background_tasks":
+            return WebEmulatedTool.listBackground.rawValue
         // Интерактивный вопрос пользователю (карточка выбора в чате)
         case "ask_user", "askuserquestion", "ask_question", "question", "questions",
              "ask_user_question", "ask_user_questions", "interactive_question",
@@ -137,7 +142,8 @@ extension WebToolProtocolEmulator {
                      "line": ["line", "start_line", "startline"],
                      "column": ["column", "col", "character", "char"]]
         case .runCommand:
-            table = ["command": ["command", "cmd", "cmdline", "bash_command", "shell_command", "command_line", "script"]]
+            table = ["command": ["command", "cmd", "cmdline", "bash_command", "shell_command", "command_line", "script"],
+                     "background": ["background", "async", "detach", "detached"]]
         case .gitBranch, .gitCheckout:
             table = ["branch": ["branch", "branch_name", "new_branch", "target_branch", "ref"],
                      "create": ["create"]]
@@ -183,6 +189,11 @@ extension WebToolProtocolEmulator {
             table = ["query": ["query", "q", "search_query", "query_string", "terms", "keywords", "text"]]
         case .skill:
             table = ["name": ["name", "skill", "skill_name", "skill_id", "id"]]
+        case .waitBackground:
+            table = ["id": ["id", "task_id", "background_id", "job_id", "taskid"],
+                     "timeout_seconds": ["timeout_seconds", "timeout", "wait_seconds", "timeout_secs"]]
+        case .listBackground:
+            return args
         case .todoRead, .taskList, .task, .gitInit:
             // No canonical keys to normalize (free-form or empty args) —
             // pass through untouched.

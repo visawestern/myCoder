@@ -18,14 +18,19 @@ extension ProjectWebToolExecutor {
     /// Asks the host to create a project when a projectless chat tries to
     /// change a file. Returns the refusal text, or nil when the tool may run.
     func projectlessWriteRefusal(for call: WebToolCall) async -> String? {
-        guard isProjectless, ProjectlessWriteLogic.requiresProject(toolName: call.name) else {
-            return nil
-        }
         let canonical = WebToolProtocolEmulator.canonicalized(call)
         let tool = WebEmulatedTool(rawValue: canonical.name)
         let arguments = tool.map {
             WebToolProtocolEmulator.normalizedArguments(for: $0, from: canonical.arguments)
         } ?? canonical.arguments
+        // Виртуальная plan-папка живёт в памяти чата: проект для неё не нужен,
+        // диск она не трогает даже в чате без проекта.
+        if PlanWorkspacePath.isVirtual(arguments["path"] ?? "") {
+            return nil
+        }
+        guard isProjectless, ProjectlessWriteLogic.requiresProject(toolName: call.name) else {
+            return nil
+        }
         let suggested = ProjectlessWriteLogic.suggestedProjectName(for: arguments["path"] ?? "")
         let created = await projectlessWritePrompt?(suggested)
         return ProjectlessWriteLogic.refusalMessage(createdProjectPath: created)

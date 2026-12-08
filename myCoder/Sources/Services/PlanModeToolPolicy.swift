@@ -26,6 +26,10 @@ enum PlanModeToolPolicy {
     static let deniedReason =
         "Plan mode is read-only: this tool call was not executed. Switch to build mode to make changes."
 
+    /// Виртуальные plan-файлы нельзя запускать: их нет на диске.
+    static let virtualExecutionDeniedReason =
+        "Plan workspace files (plan://) exist only in this chat's memory: they cannot be executed or read by shell commands. Use read_file/list_dir/grep with plan:// paths instead."
+
     /// Признак режима только для чтения (plan и compose).
     static func isReadOnlyMode(_ mode: AgentMode) -> Bool {
         mode == .plan || mode == .compose
@@ -42,9 +46,18 @@ enum PlanModeToolPolicy {
         }
 
         switch tool {
-        // Мутирующие тулы (файлы, гит, сабагенты) — всегда отклоняются без
+        // Виртуальная plan-папка: в plan-режиме write/edit по plan://
+        // разрешены (память чата, не диск); в compose — строгий запрет.
+        case .writeFile, .editFile:
+            let path = WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)["path"] ?? ""
+            if mode == .plan, PlanWorkspacePath.isVirtual(path) {
+                return .execute
+            }
+            return .deny(reason: deniedReason)
+
+        // Мутирующие тулы (гит, сабагенты) — всегда отклоняются без
         // вопроса в обоих read-only режимах.
-        case .writeFile, .editFile, .gitBranch, .gitCheckout, .gitCommit,
+        case .gitBranch, .gitCheckout, .gitCommit,
              .gitPush, .gitPull, .gitInit, .task:
             return .deny(reason: deniedReason)
 
@@ -60,6 +73,9 @@ enum PlanModeToolPolicy {
         case .runCommand:
             let args = WebToolProtocolEmulator.normalizedArguments(for: .runCommand, from: call.arguments)
             let command = args["command"] ?? ""
+            if command.contains(PlanWorkspacePath.scheme) {
+                return .deny(reason: virtualExecutionDeniedReason)
+            }
             return WebToolAccessGate.isReadOnlyCommand(command) ? .execute : .deny(reason: deniedReason)
 
         // Read-only тулы (read_file/list_dir/grep/glob/git_status/git_log/
@@ -85,6 +101,10 @@ enum PlanModeToolPolicy {
         switch tool {
         case .todoWrite, .taskCreate, .taskUpdate:
             return true
+        case .writeFile, .editFile:
+            // Виртуальные plan-файлы не трогают диск — вопрос не нужен.
+            let path = WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)["path"] ?? ""
+            return PlanWorkspacePath.isVirtual(path)
         default:
             return false
         }

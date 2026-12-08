@@ -17,6 +17,10 @@ extension ProjectWebToolExecutor {
     /// `~/.mycoder/todos.json` and a new empty chat inherited another chat's
     /// checklist (owner report 2026-12-03). A project-less chat with a known
     /// session id therefore keeps its checklist under that session id.
+    /// - Input: none (executor state).
+    /// - Output: URL of this session's todos.json.
+    /// - What: resolves the checklist file for the current project/session, isolating project-less chats by session id.
+    /// - Dependencies: FileManager, sessionId.
     func todoFileURL() -> URL {
         if isProjectless, let sessionId, !sessionId.isEmpty {
             return MyCoderPaths.sessionTodosURL(sessionId: sessionId, homeDirectory: homeDirectory)
@@ -562,5 +566,14 @@ extension ProjectWebToolExecutor {
         let base = "\(call.name) requires approval (AccessLevel: \(accessLevel.rawValue)); not executed"
         guard WebEmulatedTool(rawValue: call.name) == .runCommand else { return base }
         return base + ". Read-only commands (cat, grep, head, tail, sed print, git log/diff/status, ls, wc) run WITHOUT approval — re-issue one of those instead, or page files with read_file offset/limit."
+    }
+
+    /// Digits-only sanitizer for numeric CLI options; falls back when the
+    /// value contains no usable positive number. Bounded so a huge number
+    /// cannot turn into an unbounded git query.
+    static func sanitizedNumber(_ raw: String, fallback: Int, maxValue: Int = 10_000) -> Int {
+        let digits = raw.filter(\.isNumber)
+        guard !digits.isEmpty, let n = Int(digits), n > 0 else { return fallback }
+        return min(n, maxValue)
     }
 }

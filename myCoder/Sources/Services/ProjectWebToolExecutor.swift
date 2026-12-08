@@ -203,6 +203,9 @@ struct ProjectWebToolExecutor: WebToolExecutor {
         switch tool {
         case .readFile:
             guard let path = call.arguments["path"] else { return "error: missing path" }
+            if PlanWorkspacePath.isVirtual(path) {
+                return await readVirtualPlanFile(path, arguments: call.arguments)
+            }
             let url = url(for: path)
             // Image files are NOT text-readable, but web models DO support
             // vision. Instead of the old lying "this model does not support
@@ -245,6 +248,9 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             guard let path = call.arguments["path"], let content = call.arguments["content"] else {
                 return "error: missing path/content"
             }
+            if PlanWorkspacePath.isVirtual(path) {
+                return await writeVirtualPlanFile(path, content: content)
+            }
             let url = url(for: path)
             if let refusal = FileLengthGuardLogic.refusal(
                 action: "write_file", path: path, content: content
@@ -262,6 +268,9 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             guard let path = call.arguments["path"],
                   let oldStr = call.arguments["old"], let newStr = call.arguments["new"] else {
                 return "error: missing path/old/new"
+            }
+            if PlanWorkspacePath.isVirtual(path) {
+                return await editVirtualPlanFile(path, old: oldStr, new: newStr)
             }
             let url = url(for: path)
             guard let content = try? String(contentsOf: url, encoding: .utf8) else {
@@ -296,6 +305,9 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             } catch { return "error: \(error.localizedDescription)" }
         case .listDir:
             let path = call.arguments["path"] ?? "."
+            if PlanWorkspacePath.isVirtual(path) {
+                return await listVirtualPlan(path)
+            }
             let url = url(for: path)
             guard let entries = try? fileManager.contentsOfDirectory(atPath: url.path) else {
                 return "error: cannot list \(path)"
@@ -304,6 +316,9 @@ struct ProjectWebToolExecutor: WebToolExecutor {
         case .grep:
             guard let pattern = call.arguments["pattern"] else { return "error: missing pattern" }
             let path = call.arguments["path"] ?? "."
+            if PlanWorkspacePath.isVirtual(path) {
+                return await grepVirtualPlan(path, pattern: pattern)
+            }
             let target = url(for: path)
             // Claude Code parity (live 2026-09-12): 'path' may be a FILE —
             // the model passed TZ-Bezdna-v3.md and got "(no matches)"
@@ -324,6 +339,15 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             // прерывается новой отправкой сообщений, видна в правом
             // сайдбаре, а результат возвращается модели после завершения.
             let cmd = call.arguments["command"] ?? ""
+            // Виртуальные файлы существуют только в памяти чата: shell их
+            // не видит и запускать нечего — честный отказ вместо ложного
+            // "file not found" из настоящего шелла.
+            if cmd.contains(PlanWorkspacePath.scheme) {
+                return "error: \(PlanModeToolPolicy.virtualExecutionDeniedReason)"
+            }
+            if WebToolProtocolEmulator.isTruthyFlag(call.arguments["background"]) {
+                return await startBackgroundCommand(cmd, workingDirectory: projectRoot)
+            }
             return await runCommandInBackground(cmd, workingDirectory: projectRoot)
         // Git operations run the real local git directly: the app-level policy
         // (`GitToolPolicy`) is the gate, so a PATH wrapper that forbids free
@@ -363,6 +387,9 @@ struct ProjectWebToolExecutor: WebToolExecutor {
         case .glob:
             let pattern = call.arguments["pattern"] ?? "*"
             let path = call.arguments["path"] ?? "."
+            if PlanWorkspacePath.isVirtual(path) {
+                return await globVirtualPlan(path, pattern: pattern)
+            }
             return glob(pattern: pattern, in: url(for: path))
         case .codeSearch:
             let query = (call.arguments["query"] ?? "")
@@ -406,7 +433,18 @@ struct ProjectWebToolExecutor: WebToolExecutor {
                 return "error: \(error.localizedDescription)"
             }
         case .lsp:
+            if PlanWorkspacePath.isVirtual(call.arguments["path"] ?? "") {
+                return "error: lsp cannot inspect plan:// virtual files — they exist only in this chat's memory, not on disk"
+            }
             return await lspToolResult(call: call)
+        case .waitBackground:
+            guard let id = call.arguments["id"], !id.isEmpty else {
+                return "error: missing id (use list_background to see this chat's background task ids)"
+            }
+            let timeout = call.arguments["timeout_seconds"].flatMap { Double($0.filter { $0.isNumber || $0 == "." }) }
+            return await waitBackground(id: id, timeoutSeconds: timeout)
+        case .listBackground:
+            return await listBackgroundTasks()
         case .todoRead:
             return todoRead()
         case .todoWrite:
@@ -472,14 +510,6 @@ struct ProjectWebToolExecutor: WebToolExecutor {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    /// Digits-only sanitizer for numeric CLI options; falls back when the
-    /// value contains no usable positive number. Bounded so a huge number
-    /// cannot turn into an unbounded git query.
-    static func sanitizedNumber(_ raw: String, fallback: Int, maxValue: Int = 10_000) -> Int {
-        let digits = raw.filter(\.isNumber)
-        guard !digits.isEmpty, let n = Int(digits), n > 0 else { return fallback }
-        return min(n, maxValue)
-    }
 
     /// Runs a file-modifying tool under the project's undo manager when one is
     /// configured: snapshot the pre-change state, execute, record the undo
@@ -512,24 +542,7 @@ struct ProjectWebToolExecutor: WebToolExecutor {
     /// Перед запуском команда проходит проверку безопасности внутренней
     /// моделью (аудит A6). Опасная или непроверенная команда возвращает
     /// ошибку и не запускается.
-    private func runCommandInBackground(_ command: String, workingDirectory: String) async -> String {
-        if let block = await ProjectShellRunner.safetyBlock(
-            command: command,
-            workingDirectory: workingDirectory
-        ) {
-            return BackgroundCommandLogic.renderResult(
-                output: block.output,
-                exitCode: Int(block.exitCode)
-            )
-        }
-        let id = await BackgroundCommandCenter.shared.start(
-            command: command,
-            workingDirectory: workingDirectory,
-            sessionID: sessionId
-        )
-        let task = await BackgroundCommandCenter.shared.awaitCompletion(id: id)
-        return BackgroundCommandLogic.renderResult(output: task.output, exitCode: task.exitCode ?? -1)
-    }
+
 
     private func executeTask(call: WebToolCall) async -> String {
         guard let description = call.arguments["description"],

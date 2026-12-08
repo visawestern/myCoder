@@ -60,11 +60,13 @@ enum WebToolSchemaValidator {
         // queries, history, branch/push/pull defaults, todo reading, task
         // listing and skill listing all have meaningful defaults.
         case .listDir, .gitStatus, .gitDiff, .gitLog, .gitBranch,
-             .gitPush, .gitPull, .gitInit, .glob, .todoRead, .taskList, .skill:
+             .gitPush, .gitPull, .gitInit, .glob, .todoRead, .taskList, .skill, .listBackground:
             return []
         case .readSymbol:
             // Handled by `readSymbolViolation`: id OR path+name.
             return []
+        case .waitBackground:
+            return ["id"]
         case .askUser:
             // Two shapes: {question, options} or {"questions": [...]}. Validated
             // by `askUserViolation`.

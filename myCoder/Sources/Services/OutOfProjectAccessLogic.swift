@@ -32,6 +32,7 @@ enum OutOfProjectAccessLogic {
         grantedRoots: [String] = [],
         fileManager: FileManager = .default
     ) -> Bool {
+        if PlanWorkspacePath.isVirtual(path) { return true }
         if WebToolProtocolEmulator.isPathInsideRoot(path, root: projectRoot) {
             return true
         }

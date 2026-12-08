@@ -6,12 +6,20 @@ final class LockedOutputBuffer: @unchecked Sendable {
     private let lock = NSLock()
     private var buffer = Data()
 
+    /// - Input: one output chunk.
+    /// - Output: none (mutates the buffer).
+    /// - What: appends stdout/stderr bytes under lock from readability callbacks.
+    /// - Dependencies: NSLock.
     func append(_ data: Data) {
         lock.lock()
         defer { lock.unlock() }
         buffer.append(data)
     }
 
+    /// - Input: leftover stdout and stderr data.
+    /// - Output: combined decoded output string.
+    /// - What: appends leftovers to the accumulated buffer and decodes once.
+    /// - Dependencies: NSLock.
     func finish(out: Data, err: Data) -> String {
         lock.lock()
         defer { lock.unlock() }
@@ -33,7 +41,7 @@ actor BackgroundCommandCenter {
     static let defaultTimeoutSeconds: TimeInterval = 600
 
     private var tasks: [String: BackgroundCommandTask] = [:]
-    private var continuations: [String: CheckedContinuation<BackgroundCommandTask, Never>] = [:]
+    private var continuations: [String: [CheckedContinuation<BackgroundCommandTask, Never>]] = [:]
     private var runningProcesses: [String: Process] = [:]
 
     private init() {}
@@ -127,13 +135,39 @@ actor BackgroundCommandCenter {
         return id
     }
 
+    /// Задача по id (nil — такой задачи нет).
+    func task(id: String) -> BackgroundCommandTask? {
+        tasks[id]
+    }
+
     /// Ждать завершения задачи и получить её итог.
     func awaitCompletion(id: String) async -> BackgroundCommandTask {
         if let task = tasks[id], task.isCompleted {
             return task
         }
         return await withCheckedContinuation { continuation in
-            continuations[id] = continuation
+            continuations[id, default: []].append(continuation)
+        }
+    }
+
+    /// Ждать завершения с таймаутом: nil — задача ещё running по истечении
+    /// `timeoutSeconds` (или задачи нет). Несколько ожидающих на один id
+    /// поддерживаются (wait_background из разных ходов).
+    func awaitCompletion(id: String, timeoutSeconds: TimeInterval) async -> BackgroundCommandTask? {
+        if let task = tasks[id], task.isCompleted {
+            return task
+        }
+        guard tasks[id] != nil else { return nil }
+        guard timeoutSeconds > 0 else { return nil }
+        return await withTaskGroup(of: BackgroundCommandTask?.self) { group in
+            group.addTask { await self.awaitCompletion(id: id) }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
         }
     }
 
@@ -180,6 +214,11 @@ actor BackgroundCommandCenter {
         task.finishedAt = Date()
         task.output += "\n[отменено]"
         tasks[id] = task
+        if let waiting = continuations.removeValue(forKey: id) {
+            for continuation in waiting {
+                continuation.resume(returning: task)
+            }
+        }
         runningProcesses[id]?.terminate()
         runningProcesses.removeValue(forKey: id)
         NotificationCenter.default.post(name: .backgroundCommandChanged, object: nil)
@@ -208,8 +247,10 @@ actor BackgroundCommandCenter {
         task.finishedAt = Date()
         tasks[id] = task
         runningProcesses.removeValue(forKey: id)
-        if let continuation = continuations.removeValue(forKey: id) {
-            continuation.resume(returning: task)
+        if let waiting = continuations.removeValue(forKey: id) {
+            for continuation in waiting {
+                continuation.resume(returning: task)
+            }
         }
         NotificationCenter.default.post(name: .backgroundCommandChanged, object: nil)
         SidebarAttentionNotification.post()

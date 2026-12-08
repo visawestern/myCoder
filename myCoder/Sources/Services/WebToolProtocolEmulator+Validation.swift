@@ -253,6 +253,7 @@ extension WebToolProtocolEmulator {
         // At .fullAccess, any path is allowed. At lower levels, restrict to project root.
         if accessLevel != .fullAccess,
            let path = call.arguments["path"],
+           !PlanWorkspacePath.isVirtual(path),
            !OutOfProjectAccessLogic.isAccessible(
                path: path,
                projectRoot: projectRoot,

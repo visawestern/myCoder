@@ -38,6 +38,13 @@ enum WebToolAccessGate {
         // letting a mutating command through without approval.
         let args = WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
 
+        // Виртуальная plan-папка (plan://) живёт только в памяти чата и не
+        // касается диска: одобрение не нужно ни на каком уровне доступа.
+        if PlanWorkspacePath.isVirtual(args["path"] ?? ""),
+           [.readFile, .writeFile, .editFile, .listDir, .grep, .glob].contains(tool) {
+            return .allow
+        }
+
         // Project boundary. Below Full access, a path outside the project
         // folder is always the user's decision — including at Edit
         // automatically, whose promise is "all edits INSIDE the project".
@@ -51,8 +58,10 @@ enum WebToolAccessGate {
 
         switch tool {
         // Read-only tools — always allowed inside the project.
+        // wait/list_background только читают реестр фоновых задач своего чата.
         case .readFile, .listDir, .grep, .gitStatus, .gitDiff, .gitLog, .glob, .todoRead,
-             .webFetch, .browserFetch, .webSearch, .skill, .taskList, .codeSearch, .readSymbol, .lsp:
+             .webFetch, .browserFetch, .webSearch, .skill, .taskList, .codeSearch, .readSymbol, .lsp,
+             .waitBackground, .listBackground:
             return .allow
         // Interactive question — never mutates the machine; the host shows the
         // choice card and blocks the loop until the user answers.
@@ -148,6 +157,7 @@ enum WebToolAccessGate {
         guard let tool = WebEmulatedTool(rawValue: call.name) else { return nil }
         let args = WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
         guard let path = projectPathArgument(for: tool, arguments: args),
+              !PlanWorkspacePath.isVirtual(path),
               !WebToolProtocolEmulator.isPathInsideRoot(path, root: projectRoot) else {
             return nil
         }

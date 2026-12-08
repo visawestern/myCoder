@@ -12,7 +12,7 @@ enum ToolInstructionGuide {
         case .readFile:
             return "path selects the file; offset is 1-based and limit counts lines. Page long files using successive windows. Image files return an ATTACHED_IMAGE marker instead of text."
         case .writeFile:
-            return "path selects the destination and content is its complete replacement text. Parent directories are created if needed. Read existing content before overwriting a file."
+            return "path selects the destination and content is its complete replacement text. Parent directories are created if needed. Read existing content before overwriting a file. In plan mode a plan:// path writes to this chat's virtual memory-only plan workspace instead of disk (permitted only in plan mode; such files can never be executed)."
         case .editFile:
             return "old must match exactly once, including whitespace. new replaces that one occurrence; empty old, identical old/new, missing matches and ambiguous matches return errors. Read the current file before retrying."
         case .listDir:
@@ -20,7 +20,11 @@ enum ToolInstructionGuide {
         case .grep:
             return "pattern is the search expression; path scopes the search to a file or directory and defaults to the working directory. Inspect returned matches before editing."
         case .runCommand:
-            return "command is shell text executed in the configured working directory with bounded execution. Check output and exit status. Read-only recognition is host policy; do not assume a command bypasses approval."
+            return "command is shell text executed in the configured working directory with bounded execution. Check output and exit status. Read-only recognition is host policy; do not assume a command bypasses approval. With background=true the command starts asynchronously and the result immediately carries id=<uuid>; collect it later with wait_background (other independent calls can run meanwhile). Shell commands never see plan:// virtual plan files."
+        case .waitBackground:
+            return "id is the background task id returned by a background run_command start (id=<uuid>). Waits for completion and returns output plus exit code; timeout_seconds optionally bounds the wait and reports still-running instead of blocking forever. Unknown or another chat's id is an error; use list_background to see this chat's ids."
+        case .listBackground:
+            return "No arguments. Lists this chat's background tasks with ids, state (running/finished + exit code) and command titles."
         case .gitStatus:
             return "Runs Git status in the configured project working directory. The current executor does not use path to select another repository or filter this output."
         case .gitDiff:

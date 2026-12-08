@@ -66,6 +66,11 @@ enum WebEmulatedTool: String, CaseIterable {
     case taskCreate = "task_create"
     case taskList = "task_list"
     case taskUpdate = "task_update"
+    // Асинхронные фоновые задачи (owner 2026-12-08): run_command с
+    // background=true стартует процесс и сразу возвращает id, результат
+    // забирается wait_background (или приходит в чат по завершении).
+    case waitBackground = "wait_background"
+    case listBackground = "list_background"
     // Интерактивный вопрос пользователю: карточка выбора появляется в чате,
     // ответ возвращается модели как результат тула. Не мутирует систему.
     case askUser = "ask_user"
@@ -77,7 +82,7 @@ enum WebEmulatedTool: String, CaseIterable {
         case .editFile: return #"{"path": "<relative path>", "old": "<text>", "new": "<text>"}"#
         case .listDir: return #"{"path": "<relative path>"}"#
         case .grep: return #"{"pattern": "<regex>", "path": "<relative path>"}"#
-        case .runCommand: return #"{"command": "<shell command>"}"#
+        case .runCommand: return #"{"command": "<shell command>", "background": "<optional true: start async, returns task id immediately>"}"#
         case .gitStatus: return #"{"path": "<relative path>"}"#
         case .gitDiff: return #"{"path": "<relative path>", "staged": <bool>}"#
         case .gitLog: return #"{"path": "<relative path>", "limit": <int>}"#
@@ -101,6 +106,8 @@ enum WebEmulatedTool: String, CaseIterable {
         case .taskCreate: return #"{"content": "<task text>", "status": "<optional pending|in_progress|completed>"}"#
         case .taskList: return #"{}"#
         case .taskUpdate: return #"{"id": "<todo id or plan task id>", "content": "<optional new text>", "status": "<optional pending|in_progress|completed>"}"#
+        case .waitBackground: return #"{"id": "<background task id>", "timeout_seconds": "<optional max seconds to wait>"}"#
+        case .listBackground: return #"{}"#
         case .askUser: return #"{"question":"<text>","options":["a","b"],"multiple":true} | {"questions":[{"question":"<text>","options":["a"]}]}"#
         }
     }
@@ -112,7 +119,9 @@ enum WebEmulatedTool: String, CaseIterable {
         case .editFile: return "Replace an exact substring in a file."
         case .listDir: return "List entries of a directory."
         case .grep: return "Search files for a regex pattern."
-        case .runCommand: return "Run a shell command (requires approval)."
+        case .runCommand: return "Run a shell command (requires approval). With \"background\": true it starts asynchronously and returns the task id at once; fetch the result later with wait_background."
+        case .waitBackground: return "Wait for a background task (started via run_command background=true) and return its output and exit code."
+        case .listBackground: return "List this chat's background tasks with ids and states."
         case .gitStatus: return "Show git status (modified, staged, untracked files)."
         case .gitDiff: return "Show git diff (staged or unstaged)."
         case .gitLog: return "Show git commit history."
@@ -286,7 +295,7 @@ enum WebToolProtocolEmulator {
             policy += "; write via write_file/edit_file"
         }
         if listedNames2.contains("run_command") {
-            policy += "; run_command never runs git — use git_* tools"
+            policy += "; run_command never runs git — use git_* tools; run_command background=true starts a shell task async (returns id=<uuid>), wait_background id=... collects its result, list_background lists this chat's tasks — independent calls in one reply run in parallel"
         }
         if listedNames2.contains("git_status") {
             policy += "; git_* for VCS (commit/push/init free; checkout/pull/branch-create need the user's direct permission)"

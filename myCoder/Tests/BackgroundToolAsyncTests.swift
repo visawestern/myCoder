@@ -1,0 +1,136 @@
+import Testing
+import Foundation
+@testable import myCoder
+
+/// Асинхронные инструменты (owner 2026-12-08): `run_command` с
+/// `background=true` стартует и сразу возвращает id; `wait_background`
+/// ждёт результат; `list_background` показывает задачи чата. Параллельный
+/// батч: независимые вызовы одного ответа исполняются конкурентно.
+@MainActor
+@Suite("Async tools — background/wait/list и параллельный батч")
+struct BackgroundToolAsyncTests {
+
+    private func makeRoot() throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mimo-bgtool-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private func makeExecutor(root: URL, session: String) -> ProjectWebToolExecutor {
+        ProjectWebToolExecutor(projectRoot: root.path, sessionId: session, accessLevel: .fullAccess)
+    }
+
+    private func extractBackgroundID(_ text: String) -> String? {
+        // Результат старта обязан нести `id=<uuid>`, иначе модели нечего ждать.
+        guard let range = text.range(of: "id=") else { return nil }
+        let rest = text[range.upperBound...]
+        let token = rest.split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "-") }).first
+        return token.map(String.init)
+    }
+
+    @Test("run_command background=true возвращается сразу с id, wait_background забирает результат")
+    func backgroundStartWaitRoundtrip() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exec = makeExecutor(root: root, session: "chat-bg-1")
+        let started = await exec.execute(WebToolCall(
+            name: "run_command",
+            arguments: ["command": "echo bg-hello", "background": "true"]))
+        #expect(started.contains("background"), "старт должен честно говорить про фон: \(started)")
+        let id = extractBackgroundID(started)
+        #expect(id != nil)
+        guard let id else { return }
+        let waited = await exec.execute(WebToolCall(
+            name: "wait_background", arguments: ["id": id]))
+        #expect(waited.contains("bg-hello"), "wait_background должен вернуть вывод: \(waited)")
+        #expect(waited.contains("exit 0"))
+    }
+
+    @Test("wait_background с неизвестным id — честная ошибка, не зависание")
+    func waitUnknownIDErrors() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exec = makeExecutor(root: root, session: "chat-bg-2")
+        let waited = await exec.execute(WebToolCall(
+            name: "wait_background", arguments: ["id": "no-such-task-id"]))
+        #expect(waited.contains("error"))
+    }
+
+    @Test("list_background показывает задачи своего чата")
+    func listBackgroundShowsSessionTasks() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exec = makeExecutor(root: root, session: "chat-bg-3")
+        let started = await exec.execute(WebToolCall(
+            name: "run_command",
+            arguments: ["command": "echo listed", "background": "true"]))
+        #expect(started.contains("background"))
+        let list = await exec.execute(WebToolCall(name: "list_background", arguments: [:]))
+        #expect(list.contains("listed"), "список должен показать команду: \(list)")
+    }
+
+    @Test("алиасы новых тулов канонизируются, схема требует id")
+    func aliasesAndSchema() {
+        #expect(WebToolProtocolEmulator.canonicalToolName("wait_background") == "wait_background")
+        #expect(WebToolProtocolEmulator.canonicalToolName("await_background") == "wait_background")
+        #expect(WebToolProtocolEmulator.canonicalToolName("list_background") == "list_background")
+        #expect(WebToolProtocolEmulator.canonicalToolName("background_list") == "list_background")
+        let missing = WebToolProtocolEmulator.validate(
+            WebToolCall(name: "wait_background", arguments: [:]),
+            projectRoot: "/tmp/proj", accessLevel: .fullAccess)
+        #expect(missing != nil)
+    }
+
+    @Test("wait/list_background не требуют одобрения и разрешены в plan")
+    func waitListPlanPolicy() {
+        let wait = WebToolCall(name: "wait_background", arguments: ["id": "x"])
+        let list = WebToolCall(name: "list_background", arguments: [:])
+        #expect(PlanModeToolPolicy.decision(for: wait, mode: .plan) == .execute)
+        #expect(PlanModeToolPolicy.decision(for: list, mode: .plan) == .execute)
+        #expect(WebToolAccessGate.permission(for: wait, accessLevel: .askBeforeChanges) == .allow)
+        #expect(WebToolAccessGate.permission(for: list, accessLevel: .askBeforeChanges) == .allow)
+    }
+
+    @Test("параллельный батч: только независимые вызовы")
+    func parallelEligibility() {
+        // Читающие — можно параллельно.
+        #expect(ParallelToolBatchLogic.isEligible(WebToolCall(name: "read_file", arguments: ["path": "a"])))
+        #expect(ParallelToolBatchLogic.isEligible(WebToolCall(name: "grep", arguments: ["pattern": "x"])))
+        #expect(ParallelToolBatchLogic.isEligible(WebToolCall(name: "list_dir", arguments: ["path": "."])))
+        #expect(ParallelToolBatchLogic.isEligible(WebToolCall(name: "wait_background", arguments: ["id": "x"])))
+        // Фоновая shell-команда — параллельна (стартует и возвращает id).
+        #expect(ParallelToolBatchLogic.isEligible(WebToolCall(
+            name: "run_command", arguments: ["command": "sleep 1", "background": "true"])))
+        // Синхронная shell-команда блокирует надолго — последовательно.
+        #expect(!ParallelToolBatchLogic.isEligible(WebToolCall(
+            name: "run_command", arguments: ["command": "sleep 1"])))
+        // Мутации и интерактив — строго последовательно, порядок важен.
+        #expect(!ParallelToolBatchLogic.isEligible(WebToolCall(
+            name: "write_file", arguments: ["path": "a", "content": "b"])))
+        #expect(!ParallelToolBatchLogic.isEligible(WebToolCall(
+            name: "edit_file", arguments: ["path": "a", "old": "x", "new": "y"])))
+        #expect(!ParallelToolBatchLogic.isEligible(WebToolCall(name: "ask_user", arguments: ["question": "q"])))
+        #expect(!ParallelToolBatchLogic.isEligible(WebToolCall(name: "task", arguments: ["description": "d", "prompt": "p"])))
+        #expect(!ParallelToolBatchLogic.isEligible(WebToolCall(name: "todo_write", arguments: ["todos": "[]"])))
+    }
+
+    @Test("несколько фоновых задач одного чата завершаются независимо")
+    func multipleBackgroundTasksIndependent() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exec = makeExecutor(root: root, session: "chat-bg-multi")
+        let s1 = await exec.execute(WebToolCall(name: "run_command",
+            arguments: ["command": "echo one", "background": "true"]))
+        let s2 = await exec.execute(WebToolCall(name: "run_command",
+            arguments: ["command": "echo two", "background": "true"]))
+        guard let id1 = extractBackgroundID(s1), let id2 = extractBackgroundID(s2), id1 != id2 else {
+            Issue.record("background старты должны дать разные id: \(s1) / \(s2)")
+            return
+        }
+        let w2 = await exec.execute(WebToolCall(name: "wait_background", arguments: ["id": id2]))
+        let w1 = await exec.execute(WebToolCall(name: "wait_background", arguments: ["id": id1]))
+        #expect(w1.contains("one"))
+        #expect(w2.contains("two"))
+    }
+}

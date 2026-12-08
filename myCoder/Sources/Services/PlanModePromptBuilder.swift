@@ -18,8 +18,7 @@ enum PlanModePromptBuilder {
     /// task_create/task_update, а не прятать его в диалоге.
     static func systemReminder(planDirectory: String? = nil) -> String {
         let text = """
-        You are in Plan mode. Discuss the plan with the user directly in the conversation. Do not create or update plan files unless the user explicitly asks you to; when they do, write them only in:
-        \(planDirectory ?? ".opencode/plan")
+        You are in Plan mode. Discuss the plan with the user directly in the conversation. Do not create or update plan files unless the user explicitly asks you to. When a detailed plan file helps, write it to this chat's virtual plan workspace: paths starting with plan:// (for example plan://detailed-plan.md). That workspace exists only in this chat's memory — nothing is written to disk, it is invisible to the project and to other chats. Use write_file/edit_file/read_file/list_dir/grep/glob with plan:// paths there. Virtual files can NEVER be executed or read through shell commands. Project files (real paths) remain read-only in this mode.
 
         You remain in Plan mode until the user switches agents. If the user asks you to implement changes, do not do so. Tell them they need to switch agents.
 

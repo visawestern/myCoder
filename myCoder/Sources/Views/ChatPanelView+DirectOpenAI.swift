@@ -5,6 +5,10 @@ extension ChatPanelView {
     /// Runs one direct OpenAI-compatible turn: history assembly, text tool
     /// protocol loop, approvals and final persistence. Extracted from
     /// `performDirectSend` to keep both functions inside the module budget.
+    /// - Input: endpoint/key/model, assistant message id, session, texts, files/images, preparation, system prompt, mode, projectless flag.
+    /// - Output: none (streams, executes tools, persists the assistant message).
+    /// - What: runs one direct-provider turn: history assembly, text tool loop with approvals, parallel eligible calls, background-result injection and final persistence.
+    /// - Dependencies: DirectChatStreamer, ProjectWebToolExecutor, messageStore, appState.
     func runOpenAICompatibleDirectTurn(
         baseURL: String,
         apiKey: String?,
@@ -109,8 +113,26 @@ extension ChatPanelView {
         // what makes the chat show "thinking → tool → thinking → tool"
         // instead of one merged thinking block above every call.
         var timelineParts: [MessagePartContent] = []
+        /// Фоновые задачи, чей результат уже попал в чат (wait_background
+        /// или инъекция по завершении): повторно не присылаем.
+        var reportedBackgroundIDs: Set<String> = []
         do {
             for iteration in 0..<maxIterations {
+                // Асинхронный возврат в чат (owner 2026-12-08): фоновая
+                // задача, завершившаяся между итерациями, приходит модели
+                // сообщением, а пользователю — текстовой частью таймлайна.
+                if iteration > 0, let bgSessionID = sendSessionID {
+                    let finished = await BackgroundCommandCenter.shared.snapshot(sessionID: bgSessionID)
+                    for task in finished where task.isCompleted && !reportedBackgroundIDs.contains(task.id) {
+                        reportedBackgroundIDs.insert(task.id)
+                        let rendered = BackgroundCommandLogic.renderResult(
+                            output: task.output, exitCode: task.exitCode ?? -1)
+                        timelineParts.append(.text("[\(L.t(AppLocalizationKey.locBackgroundFinished)) id=\(task.id)]\n" + rendered))
+                        conversation.append(DirectChatMessage(
+                            role: "user",
+                            content: "[background result id=\(task.id)]\n" + rendered))
+                    }
+                }
                 let result = try await RequestRetryPolicy.withRetries {
                     try await streamDirectChat(
                         baseURL: baseURL,
@@ -233,6 +255,43 @@ extension ChatPanelView {
                     assistantID: assistantID
                 )
 
+                // Параллельный батч (owner 2026-12-08): независимые вызовы
+                // одного ответа (чтения, wait/list_background, фоновая
+                // shell-команда) исполняются конкурентно; результаты
+                // применяются ниже в исходном порядке. Последовательные
+                // вызовы (мутации, одобрения, интерактив) идут как раньше.
+                func isParallelItem(_ item: PreparedLocalToolCall) -> Bool {
+                    ParallelToolBatchLogic.isEligible(item.call)
+                        && item.denialReason == nil
+                        && item.validationError == nil
+                        && item.approval == nil
+                }
+                var parallelResults: [String: String] = [:]
+                do {
+                    var start = 0
+                    while start < prepared.count {
+                        guard isParallelItem(prepared[start]) else { start += 1; continue }
+                        var end = start
+                        while end < prepared.count, isParallelItem(prepared[end]) { end += 1 }
+                        let slice = Array(prepared[start..<end])
+                        let groupExecutor = executor
+                        let collected = await withTaskGroup(of: (Int, String).self) { group in
+                            for (offset, item) in slice.enumerated() {
+                                group.addTask { (offset, await groupExecutor.execute(item.call, userApproved: true)) }
+                            }
+                            var byOffset: [Int: String] = [:]
+                            for await (offset, result) in group { byOffset[offset] = result }
+                            return byOffset
+                        }
+                        for (offset, item) in slice.enumerated() {
+                            if let result = collected[offset] {
+                                parallelResults[item.callID] = result
+                            }
+                        }
+                        start = end
+                    }
+                }
+
                 var resultsBlock = ""
                 for item in prepared {
                     guard !Task.isCancelled else { break }
@@ -343,7 +402,41 @@ extension ChatPanelView {
                         )
                         continue
                     }
+                    if let toolResult = parallelResults[item.callID] {
+                        if WebToolProtocolEmulator.canonicalized(item.call).name == WebEmulatedTool.waitBackground.rawValue,
+                           let waitedID = WebToolProtocolEmulator.normalizedArguments(
+                               for: .waitBackground, from: item.call.arguments)["id"] {
+                            reportedBackgroundIDs.insert(waitedID)
+                        }
+                        if StreamDiagnostics.isEnabled {
+                            StreamDiagnostics.log(
+                                "[TOOL] \(item.call.name) result_bytes=\(toolResult.utf8.count)",
+                                file: "/tmp/mycoder_agent.log"
+                            )
+                        }
+                        resultsBlock += WebToolProtocolEmulator.formatToolResult(
+                            name: item.call.name, result: toolResult
+                        ) + "\n"
+                        timelineParts = localToolParts(
+                            timelineParts,
+                            settingResult: toolResult,
+                            callID: item.callID
+                        )
+                        publishToolParts(
+                            AssistantTurnPartsLogic.directTimelineParts(
+                                timeline: timelineParts,
+                                answer: ""
+                            ),
+                            assistantID: assistantID
+                        )
+                        continue
+                    }
                     let toolResult = await executor.execute(item.call, userApproved: true)
+                    if WebToolProtocolEmulator.canonicalized(item.call).name == WebEmulatedTool.waitBackground.rawValue,
+                       let waitedID = WebToolProtocolEmulator.normalizedArguments(
+                           for: .waitBackground, from: item.call.arguments)["id"] {
+                        reportedBackgroundIDs.insert(waitedID)
+                    }
                     guard !Task.isCancelled else { break }
                     // U5: локальный todo_write/task_* пишет todos.json,
                     // но панель обновлялась только по SSE. Читаем
@@ -436,6 +529,16 @@ extension ChatPanelView {
                         msg.reasoningStartedAt = reasoningStartedAt
                         msg.isStreaming = true
                     }
+                }
+            }
+            // Финальная инъекция: фоновая задача могла завершиться уже
+            // после последнего ответа модели — показываем её в чате.
+            if let bgSessionID = sendSessionID {
+                let finished = await BackgroundCommandCenter.shared.snapshot(sessionID: bgSessionID)
+                for task in finished where task.isCompleted && !reportedBackgroundIDs.contains(task.id) {
+                    reportedBackgroundIDs.insert(task.id)
+                    timelineParts.append(.text("[\(L.t(AppLocalizationKey.locBackgroundFinished)) id=\(task.id)]\n" + BackgroundCommandLogic.renderResult(
+                        output: task.output, exitCode: task.exitCode ?? -1)))
                 }
             }
             await MainActor.run {
