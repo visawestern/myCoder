@@ -18,6 +18,9 @@ extension MessageRow: Equatable {
     private var equalityFingerprint: Int {
         var hasher = Hasher()
         hasher.combine(message.id)
+        // Тема — рендер-значимый вход: без неё .equatable() кэширует строку
+        // со старой палитрой после смены темы (серые блоки до перезахода).
+        hasher.combine(theme.rawValue)
         hasher.combine(projectRoot)
         hasher.combine(sessionID)
         hasher.combine(pairIndex)

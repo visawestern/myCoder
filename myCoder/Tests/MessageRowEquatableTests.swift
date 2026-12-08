@@ -71,6 +71,17 @@ struct MessageRowEquatableTests {
         #expect(row(baseMessage()) != row(changed))
     }
 
+    @Test("Смена темы — строки не равны: иначе кэш .equatable() держит старые цвета")
+    func themeChangeNotEqual() {
+        let dark = MessageRow(message: baseMessage(), theme: .dark)
+        let darkAgain = MessageRow(message: baseMessage(), theme: .dark)
+        let light = MessageRow(message: baseMessage(), theme: .lightGlass)
+        let midnight = MessageRow(message: baseMessage(), theme: .midnight)
+        #expect(dark == darkAgain)
+        #expect(dark != light)
+        #expect(dark != midnight, "даже внутри тёмных тем палитра другая")
+    }
+
     @Test("Подсветка и пара входят в равенство")
     func highlightAndPairMatter() {
         let plain = MessageRow(message: baseMessage(), pairIndex: 3)

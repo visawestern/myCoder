@@ -11,6 +11,11 @@ struct MessageRow: View {
     var pairIndex: Int? = nil
     /// Outlined while a notification tap is walking the user to this row.
     var isHighlighted: Bool = false
+    /// Тема оформления на момент создания строки. Входит в equatable-
+    /// отпечаток: без неё смена темы не перерисовывала закэшированные
+    /// `.equatable()` строки — текст оставался серым до переоткрытия чата
+    /// (owner 2026-12-08). Дефолт захватывает активную палитру при создании.
+    var theme: AppTheme = Color.mimo.appThemeNow
     /// Rows live in a LazyVStack keyed by message id, so their stored inputs
     /// do not change on a theme switch. Reading `colorScheme` directly makes
     /// every visible row re-evaluate its palette (and its cards) instead of

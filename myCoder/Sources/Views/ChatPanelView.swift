@@ -225,7 +225,8 @@ struct ChatPanelView: View {
                                         projectRoot: appState.toolWorkingDirectory,
                                         sessionID: messageStore.currentSessionID,
                                         pairIndex: feed.pairIndices[message.id],
-                                        isHighlighted: message.id == highlightedMessageID
+                                        isHighlighted: message.id == highlightedMessageID,
+                                        theme: appState.appTheme
                                     )
                                         .equatable()
                                         .id(message.id)
