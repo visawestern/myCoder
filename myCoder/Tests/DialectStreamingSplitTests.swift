@@ -28,6 +28,7 @@ struct DialectStreamingSplitTests {
             Fixture(dialect: "gemma", text: "<start_function_call>call:read_file{path:<|\"|>a.md<|\"|>}<end_function_call>"),
             Fixture(dialect: "anthropic-invoke", text: "<invoke name=\"read_file\"><parameter name=\"path\">a.md</parameter></invoke>"),
             Fixture(dialect: "minimax", text: "<minimax:tool_call><invoke name=\"read_file\"><parameter name=\"path\">a.md</parameter></invoke></minimax:tool_call>"),
+            Fixture(dialect: "hunyuan-a13b", text: "<tool_calls>[{\"name\": \"read_file\", \"arguments\": {\"path\": \"a.md\"}}]</tool_calls>"),
         ]
     }
 

@@ -509,3 +509,34 @@ struct ToolProtocolStrippingTests {
         #expect(visible.contains("let x = 1"))
     }
 }
+
+/// Hunyuan A13B печатает `<tool_calls>[{"name": …, "arguments": …}]</tool_calls>`
+/// (vLLM hunyuan_a13b / Tencent hunyuan_tool_parser.py). Блок должен уйти в
+/// tool-call спойлеры целиком — включая незакрытый и обрезанный поток.
+@Suite("Hunyuan A13B — <tool_calls> массив")
+struct HunyuanToolCallsStrippingTests {
+
+    @Test("парный блок <tool_calls>…</tool_calls> удаляется, проза остаётся")
+    func stripsPairedBlock() {
+        let text = "Сейчас прочитаю.\n<tool_calls>[{\"name\": \"read_file\", \"arguments\": {\"path\": \"a.md\"}}]</tool_calls>"
+        #expect(ToolProtocolStripping.visibleText(from: text) == "Сейчас прочитаю.")
+    }
+
+    @Test("незакрытый блок с завершённым массивом: проза после сохраняется")
+    func stripsUnclosedBlockKeepsProse() {
+        let text = "Читаю.\n<tool_calls>[{\"name\": \"read_file\", \"arguments\": {\"path\": \"a.md\"}}]\nПосле — расскажу."
+        let visible = ToolProtocolStripping.visibleText(from: text)
+        #expect(!visible.contains("tool_calls"))
+        #expect(!visible.contains("\"name\""))
+        #expect(visible.contains("После — расскажу."))
+    }
+
+    @Test("обрезанный массив не оставляет JSON в пузыре")
+    func truncatedPayloadHidden() {
+        let text = "Читаю.\n<tool_calls>[{\"name\": \"read_file\", \"arguments\": {\"path\": \"a"
+        let visible = ToolProtocolStripping.visibleText(from: text)
+        #expect(!visible.contains("\"name\""))
+        #expect(!visible.contains("read_file"))
+        #expect(visible.contains("Читаю."))
+    }
+}

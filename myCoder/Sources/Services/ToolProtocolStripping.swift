@@ -52,6 +52,11 @@ enum ToolProtocolStripping {
         // screenshot 2026-12-05). Один парсер на все инструменты — правило
         // не зависит от имени тула.
         out = removeToolCallBlocks(out)
+        // Hunyuan A13B: <tool_calls>[{…}, …]</tool_calls> — массив вызовов,
+        // включая незакрытый блок и обрезанный поток (см. helper ниже).
+        out = removeBlocks(out, open: "<tool_calls\\b[^>]*>", close: "</tool_calls\\s*>")
+        out = removeUnclosedHunyuanToolCallsBlocks(out)
+        out = removeSelfClosingTags(out, pattern: "</?tool_calls\\b[^>]*>")
 
         // Kimi K2 секция спецтокенов целиком (begin…end), затем одиночные
         // токены, оставшиеся от обрезанной секции.
@@ -226,6 +231,80 @@ enum ToolProtocolStripping {
             return start
         }
         return close.upperBound
+    }
+
+    /// Убирает незакрытый Hunyuan A13B блок `<tool_calls>[ … ]`.
+    ///
+    /// - Input: текст ответа модели.
+    /// - Output: текст без открытого тега и его полезной нагрузки; проза
+    ///   после завершённого массива сохраняется.
+    /// - What: для каждого открытого тега берёт сбалансированное JSON-
+    ///   значение; если массив оборван (поток/генерация), удаляет остаток
+    ///   текста — это недостроенный вызов, а не проза.
+    /// - Dependencies: `balancedJSONValueEnd`.
+    private static func removeUnclosedHunyuanToolCallsBlocks(_ text: String) -> String {
+        guard text.contains("<tool_calls") else { return text }
+        guard let regex = try? NSRegularExpression(
+            pattern: "<tool_calls\\b[^>]*>", options: [.caseInsensitive]) else { return text }
+        let scanner = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: scanner.length))
+        guard !matches.isEmpty else { return text }
+        var out = text
+        // С конца: удаление не сдвигает диапазоны ещё не обработанных тегов.
+        for match in matches.reversed() {
+            guard let tagRange = Range(match.range, in: out) else { continue }
+            var payloadStart = tagRange.upperBound
+            while payloadStart < out.endIndex, out[payloadStart].isWhitespace {
+                payloadStart = out.index(after: payloadStart)
+            }
+            let end: String.Index
+            if payloadStart < out.endIndex,
+               out[payloadStart] == "[" || out[payloadStart] == "{",
+               let balancedEnd = balancedJSONValueEnd(in: out, from: payloadStart) {
+                end = balancedEnd
+            } else {
+                end = out.endIndex
+            }
+            out.replaceSubrange(tagRange.lowerBound..<end, with: "")
+        }
+        return out
+    }
+
+    /// Конец сбалансированного JSON-значения (объект или массив).
+    ///
+    /// - Input: текст и индекс открывающей скобки `{`/`[`.
+    /// - Output: индекс сразу за закрывающей скобкой или `nil` при обрыве.
+    /// - What: стек скобок с учётом строк и экранирования.
+    /// - Dependencies: нет.
+    private static func balancedJSONValueEnd(in text: String, from start: String.Index) -> String.Index? {
+        var stack: [Character] = []
+        var inString = false
+        var escaped = false
+        var index = start
+        while index < text.endIndex {
+            let ch = text[index]
+            if escaped {
+                escaped = false
+            } else if ch == "\\" && inString {
+                escaped = true
+            } else if ch == "\"" {
+                inString.toggle()
+            } else if !inString {
+                switch ch {
+                case "{": stack.append("}")
+                case "[": stack.append("]")
+                case "}", "]":
+                    guard stack.last == ch else { return nil }
+                    stack.removeLast()
+                    if stack.isEmpty {
+                        return text.index(after: index)
+                    }
+                default: break
+                }
+            }
+            index = text.index(after: index)
+        }
+        return nil
     }
 
     /// Вызовы вида `name="readfile" {"path": …}` — имя с кавычками и пробелом,

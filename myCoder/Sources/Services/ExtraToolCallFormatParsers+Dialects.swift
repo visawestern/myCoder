@@ -138,14 +138,15 @@ extension ExtraToolCallFormatParsers {
     // MARK: - Marker JSON (Mistral [TOOL_CALLS], Hermes <|python_tag|>)
 
     /// Parses JSON calls introduced by `[TOOL_CALLS]` (Mistral) or
-    /// `<|python_tag|>` (Hermes): a single object or an array of objects.
+    /// `<|python_tag|>` (Hermes), and the Hunyuan A13B array block
+    /// `<tool_calls>[{…}, …]</tool_calls>`: a single object or an array.
     ///
     /// - Input: `text` — raw model response.
     /// - Output: calls in document order; unknown tool names are skipped.
     /// - What: finds the balanced JSON value after each marker and decodes it.
     /// - Dependencies: `balancedJSONValue`, `decodeCallObject`.
     static func parseMarkerJSONCalls(from text: String) -> [WebToolCall] {
-        let markers = ["[TOOL_CALLS]", "<|python_tag|>"]
+        let markers = ["[TOOL_CALLS]", "<|python_tag|>", "<tool_calls>"]
         var indexed: [(offset: Int, call: WebToolCall)] = []
         for marker in markers {
             var searchStart = text.startIndex
