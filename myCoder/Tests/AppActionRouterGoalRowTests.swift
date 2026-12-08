@@ -33,9 +33,9 @@ struct AppActionRouterGoalRowTests {
         #expect(row["state"] as? String == "active")
         #expect(row["planCount"] as? Int == 2)
         #expect(row["doneCount"] as? Int == 1)
-        let plan = row["plan"] as? [[String: String]]
-        #expect(plan?[0]["status"] == "done")
-        #expect(plan?[1]["status"] == "todo")
+        let plan = row["plan"] as? [[String: Any]]
+        #expect(plan?[0]["status"] as? String == "done")
+        #expect(plan?[1]["status"] as? String == "todo")
         #expect(row["createdAt"] as? Double == 1_700_000_000)
         #expect(row["updatedAt"] as? Double == 1_700_000_000)
         #expect(row["chatID"] as? String == "c1")
