@@ -21,16 +21,28 @@ enum ToolProtocolStripping {
     ///   хвостом `[` и закрывающим тегом content/command/tool_call.
     /// - Dependencies: нет (чистая функция).
     static func stripMiniMaxTokens(_ text: String) -> String {
-        guard text.contains("minimax[") else { return text }
-        let pattern = #"\]<\]minimax\[\>(?:\[)?(?:</(?:content|command|tool_call)>)?"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        return regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+        guard text.contains("minimax") || text.contains("]<]")
+            || text.contains("</content>") || text.contains("</command>") else { return text }
+        var out = text
+        // Полные токены с необязательными хвостами + голые закрывающие теги.
+        let pattern = #"(?:\]<\]minimax(?:\[>?)?(?:\[)?(?:</(?:content|command|tool_call)>)?|</(?:content|command)>)"#
+        if let regex = try? NSRegularExpression(pattern: pattern) {
+            let range = NSRange(out.startIndex..<out.endIndex, in: out)
+            out = regex.stringByReplacingMatches(in: out, range: range, withTemplate: "")
+        }
+        // Усечённый токен на самой границе стрима (lookahead нет — только суффикс).
+        let partialSuffixes = ["]<]minimax[>", "]<]minimax[", "]<]minimax", "]<]minima",
+                               "]<]minim", "]<]mini", "]<]min", "]<]mi", "]<]m", "]<]"]
+        for suffix in partialSuffixes where out.hasSuffix(suffix) {
+            out = String(out.dropLast(suffix.count))
+            break
+        }
+        return out
     }
 
     static func visibleText(from text: String) -> String {
         guard !text.isEmpty else { return text }
-        var out = text
+        var out = stripMiniMaxTokens(text)
 
         // DSML: сначала обёртка <calls> (внутри неё лежат invoke), затем
         // одиночные invoke без обёртки. Скобки бывают полнойширинными (｜).
@@ -46,6 +58,10 @@ enum ToolProtocolStripping {
         out = removeBlocks(out, open: "<tool_use\\s*>", close: "</tool_use\\s*>")
         out = removeBlocks(out, open: "<function_call\\b[^>]*>", close: "</function_call\\s*>")
         out = removeSelfClosingTags(out, pattern: "<function_call\\b[^>]*/>")
+
+        // MiniMax-обёртка целиком и одиночные теги обёртки без пары.
+        out = removeBlocks(out, open: "<minimax:tool_call\\b[^>]*>", close: "</minimax:tool_call\\s*>")
+        out = removeSelfClosingTags(out, pattern: "</?minimax:tool_call\\b[^>]*>")
 
         // ERNIE-style <ernie:tool_call>…</ernie:tool_call> и одиночные <invoke>.
         out = removeBlocks(out, open: "<ernie:tool_call\\b[^>]*>", close: "</ernie:tool_call\\s*>")
