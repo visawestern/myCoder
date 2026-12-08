@@ -258,18 +258,19 @@ extension WebToolProtocolEmulator {
             return nil
         }
         var args: [String: String] = [:]
-        if let rawArgs = obj["args"] as? [String: Any] {
-            for (k, v) in rawArgs {
+        // Cohere/Phi-грамматики называют аргументы "parameters" — тот же
+        // слот, что args/arguments у остальных диалектов. Без него обрезанный
+        // поток давал «полный» вызов с пустыми аргументами (streaming-split
+        // конформность 2026-12-08: phi cut=63).
+        let rawArgs = obj["args"] ?? obj["arguments"] ?? obj["parameters"]
+        if let dict = rawArgs as? [String: Any] {
+            for (k, v) in dict {
                 args[k] = jsonScalarString(v)
             }
-        } else if let rawArgs = obj["arguments"] as? [String: Any] {
-            for (k, v) in rawArgs {
-                args[k] = jsonScalarString(v)
-            }
-        } else if let rawArgs = obj["arguments"] as? String {
+        } else if let text = rawArgs as? String {
             // Llama 3.1 / OpenAI verbose: arguments приходят JSON-СТРОКОЙ —
             // {"name": "grep", "arguments": "{\"pattern\": \"x\"}"}.
-            if let data = rawArgs.data(using: .utf8),
+            if let data = text.data(using: .utf8),
                let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 for (k, v) in dict {
                     args[k] = jsonScalarString(v)
