@@ -35,7 +35,10 @@ struct AppStateFileIndexTests {
     private func seedIndexAfterBaseline(project: URL, records: [FileIndexRecord]) async throws {
         let url = ProjectDatabaseLocator.projectMimoDir(projectPath: project.path)
             .appendingPathComponent("file_index.json")
-        let deadline = Date().addingTimeInterval(30)
+        // Бюджет 120с (было 30с): под полной нагрузкой baseline-скан
+        // стартует значительно позже; если сид лечь раньше baseline, тот
+        // перезапишет его чанком реальных файлов (см. комментарий выше).
+        let deadline = Date().addingTimeInterval(120)
         while Date() < deadline {
             if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
                (attrs[.modificationDate] as? Date) != nil,
@@ -46,10 +49,13 @@ struct AppStateFileIndexTests {
     }
 
     /// Ждёт появления файла индекса с непустыми записями.
-    /// Бюджет 120с: под нагрузкой полного прогона реальный скан очереди и
-    /// доставка FSEvents идут медленнее (тест падал при 30с на прогоне 796с).
-    /// Требование настоящего индекса не ослабляется.
-    private func waitForIndex(project: URL, timeout: TimeInterval = 120) async throws -> [FileIndexRecord] {
+    /// Бюджет 300с: под нагрузкой полного прогона реальный скан очереди и
+    /// доставка FSEvents идут медленнее (тест падал при 30с на прогоне 796с,
+    /// при 120с на прогоне 4491с 2026-12-09, где utility-очередь процесса
+    /// голодала >2 минут; изолированно сьют зелёный за секунды).
+    /// Требование настоящего индекса (реальная очередь + FSEvents) не
+    /// ослабляется — только бюджет ожидания.
+    private func waitForIndex(project: URL, timeout: TimeInterval = 300) async throws -> [FileIndexRecord] {
         let url = ProjectDatabaseLocator.projectMimoDir(projectPath: project.path)
             .appendingPathComponent("file_index.json")
         let deadline = Date().addingTimeInterval(timeout)
@@ -108,10 +114,11 @@ struct AppStateFileIndexTests {
         try Data("новый файл".utf8).write(to: project.appendingPathComponent("New.swift"))
 
         // Инкрементальный апдейт допишет запись без полного рескана.
-        // Бюджет 120с: под нагрузкой полного прогона FSEvents на utility-очереди
-        // доставляется с задержкой (тест падал при 30с на прогоне 853с). Само
-        // Requirement — реальный FSEvents → reindex — не ослабляется.
-        let deadline = Date().addingTimeInterval(120)
+        // Бюджет 300с: под нагрузкой полного прогона FSEvents на utility-очереди
+        // доставляется с задержкой (тест падал при 30с на прогоне 853с, при
+        // 120с на прогоне 4491с 2026-12-09). Само Requirement — реальный
+        // FSEvents → reindex — не ослабляется, только бюджет ожидания.
+        let deadline = Date().addingTimeInterval(300)
         var sawNew = false
         while Date() < deadline {
             let records = ProjectFileIndexStore.load(projectPath: project.path)
