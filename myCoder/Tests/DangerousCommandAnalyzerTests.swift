@@ -220,7 +220,9 @@ struct DangerousCommandAnalyzerTests {
 
     @Test("Инструмент run_command проверяет команду перед запуском")
     func executorIsWiredToSafetyGate() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/ProjectWebToolExecutor.swift")
+        let mainSource = try RepoRoot.sourceText("myCoder/Sources/Services/ProjectWebToolExecutor.swift")
+        let backgroundSource = (try? RepoRoot.sourceText("myCoder/Sources/Services/ProjectWebToolExecutor+BackgroundTools.swift")) ?? ""
+        let source = mainSource + backgroundSource
         let gateIndex = source.range(of: "ProjectShellRunner.safetyBlock(")
         let startIndex = source.range(of: "BackgroundCommandCenter.shared.start(")
         #expect(gateIndex != nil)

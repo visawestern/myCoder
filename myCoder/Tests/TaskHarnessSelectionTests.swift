@@ -356,7 +356,10 @@ struct TaskHarnessSelectionTests {
         #expect(prompt.contains("You are in Plan mode"))
         #expect(!prompt.contains("### git_commit"))
         #expect(!prompt.contains("### git_push"))
-        #expect(!prompt.contains("### write_file"))
+        // Авто-перенаправление 2026-12-08: write_file в plan-контракте есть,
+        // но запись уходит в память чата — гайд обязан это говорить.
+        #expect(prompt.contains("### write_file"))
+        #expect(prompt.contains("memory-only"))
     }
 
     @Test("Коммит и пуш остаются доступны, когда их просят")

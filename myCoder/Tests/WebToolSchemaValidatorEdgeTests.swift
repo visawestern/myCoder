@@ -28,7 +28,8 @@ struct WebToolSchemaValidatorEdgeTests {
             .lsp: ["operation"],
             .listDir: [], .gitStatus: [], .gitDiff: [], .gitLog: [], .gitBranch: [],
             .gitPush: [], .gitPull: [], .gitInit: [], .glob: [], .todoRead: [], .taskList: [],
-            .skill: [], .readSymbol: [], .askUser: []
+            .skill: [], .readSymbol: [], .askUser: [],
+            .waitBackground: ["id"], .listBackground: []
         ]
         for tool in WebEmulatedTool.allCases {
             #expect(WebToolSchemaValidator.requiredArguments(for: tool) == expected[tool],

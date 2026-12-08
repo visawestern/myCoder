@@ -82,7 +82,7 @@ enum WebEmulatedTool: String, CaseIterable {
         case .editFile: return #"{"path": "<relative path>", "old": "<text>", "new": "<text>"}"#
         case .listDir: return #"{"path": "<relative path>"}"#
         case .grep: return #"{"pattern": "<regex>", "path": "<relative path>"}"#
-        case .runCommand: return #"{"command": "<shell command>", "background": "<optional true: start async, returns task id immediately>"}"#
+        case .runCommand: return #"{"command": "<shell command>", "background": "<true = async, returns id>"}"#
         case .gitStatus: return #"{"path": "<relative path>"}"#
         case .gitDiff: return #"{"path": "<relative path>", "staged": <bool>}"#
         case .gitLog: return #"{"path": "<relative path>", "limit": <int>}"#
@@ -106,7 +106,7 @@ enum WebEmulatedTool: String, CaseIterable {
         case .taskCreate: return #"{"content": "<task text>", "status": "<optional pending|in_progress|completed>"}"#
         case .taskList: return #"{}"#
         case .taskUpdate: return #"{"id": "<todo id or plan task id>", "content": "<optional new text>", "status": "<optional pending|in_progress|completed>"}"#
-        case .waitBackground: return #"{"id": "<background task id>", "timeout_seconds": "<optional max seconds to wait>"}"#
+        case .waitBackground: return #"{"id": "<task id>"}"#
         case .listBackground: return #"{}"#
         case .askUser: return #"{"question":"<text>","options":["a","b"],"multiple":true} | {"questions":[{"question":"<text>","options":["a"]}]}"#
         }
@@ -295,10 +295,10 @@ enum WebToolProtocolEmulator {
             policy += "; write via write_file/edit_file"
         }
         if listedNames2.contains("run_command") {
-            policy += "; run_command never runs git — use git_* tools; run_command background=true starts a shell task async (returns id=<uuid>), wait_background id=... collects its result, list_background lists this chat's tasks — independent calls in one reply run in parallel"
+            policy += "; run_command never runs git (background=true is async; wait_background waits)"
         }
         if listedNames2.contains("git_status") {
-            policy += "; git_* for VCS (commit/push/init free; checkout/pull/branch-create need the user's direct permission)"
+            policy += "; git_* for VCS"
         }
         if listedNames2.contains("todo_read") {
             policy += "; todo_* for the checklist (todo_read also shows the plan)"
