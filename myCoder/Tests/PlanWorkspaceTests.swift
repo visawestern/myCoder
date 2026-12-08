@@ -221,6 +221,24 @@ struct PlanWorkspaceTests {
         #expect(list.contains("virtfile.md"))
     }
 
+    @Test("авто-перенаправление в projectless-чате не спрашивает проект")
+    func redirectProjectlessSkipsPrompt() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var exec = ProjectWebToolExecutor(
+            projectRoot: root.path, sessionId: "chat-redir-projectless",
+            accessLevel: .fullAccess, isProjectless: true)
+        exec.planWorkspaceRedirect = true
+        // Без фикса executor упёрся бы в projectlessWritePrompt (nil → отказ).
+        let w = await exec.execute(WebToolCall(name: "write_file",
+            arguments: ["path": "notes/p.md", "content": "PL-OK"]))
+        #expect(w.hasPrefix("ok"))
+        #expect(w.contains("memory only"))
+        let r = await exec.execute(WebToolCall(name: "read_file",
+            arguments: ["path": "notes/p.md"]))
+        #expect(r == "PL-OK")
+    }
+
     @Test("выход за виртуальный корень — честная ошибка, не запись")
     func escapeRejected() async throws {
         let root = try makeRoot()

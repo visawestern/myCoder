@@ -28,6 +28,15 @@ extension ProjectWebToolExecutor {
         if PlanWorkspacePath.isVirtual(arguments["path"] ?? "") {
             return nil
         }
+        // Авто-перенаправление plan-режима: redirected write/edit тоже идут
+        // в память, а не на диск — prompting создания проекта не нужен
+        // (иначе ход виснет на невидимом диалоге; live 2026-12-08).
+        if planWorkspaceRedirect,
+           let redirectPath = tool.flatMap { WebToolProtocolEmulator.normalizedArguments(for: $0, from: canonical.arguments)["path"] },
+           redirectRelativePath(for: redirectPath) != nil,
+           ProjectlessWriteLogic.requiresProject(toolName: call.name) {
+            return nil
+        }
         guard isProjectless, ProjectlessWriteLogic.requiresProject(toolName: call.name) else {
             return nil
         }
