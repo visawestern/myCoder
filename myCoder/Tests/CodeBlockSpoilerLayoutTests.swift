@@ -35,6 +35,14 @@ final class CodeBlockSpoilerLayoutTests: XCTestCase {
 
     private var windows: [NSWindow] = []
 
+    /// The store is process-wide. A fixture must start from "user has not
+    /// touched this spoiler", otherwise a choice recorded by an earlier test
+    /// decides whether the guarded body renders at all.
+    override func setUp() {
+        super.setUp()
+        ChatSpoilerStore.shared.reset()
+    }
+
     override func tearDown() {
         // Detach SwiftUI while every window is still strongly retained. Do
         // not leave delayed window work for a later async XCTest's run loop.
@@ -67,12 +75,18 @@ final class CodeBlockSpoilerLayoutTests: XCTestCase {
         return host
     }
 
-    /// Height of the document inside every horizontal scroll view in the tree.
+    /// Height of the document inside the spoiler's own scroll view. The chat
+    /// list is a `HostingScrollView` too, but its document is exactly as wide
+    /// as the clip; a code document is sized by its content (wider than the
+    /// clip for long lines, narrower when the line fits). Counting the outer
+    /// chat document made the integration test pass while the spoiler was
+    /// collapsed, so width-equal documents are skipped.
     private func horizontalScrollDocumentHeights(in view: NSView) -> [CGFloat] {
         var result: [CGFloat] = []
         if String(describing: type(of: view)).contains("HostingScrollView"),
-           let clip = view.subviews.first(where: { $0 is NSClipView }),
-           let document = (clip as? NSClipView)?.documentView {
+           let clip = view.subviews.first(where: { $0 is NSClipView }) as? NSClipView,
+           let document = clip.documentView,
+           abs(document.frame.width - clip.bounds.width) > 1 {
             result.append(document.frame.height)
         }
         for sub in view.subviews { result.append(contentsOf: horizontalScrollDocumentHeights(in: sub)) }
@@ -94,8 +108,11 @@ final class CodeBlockSpoilerLayoutTests: XCTestCase {
     }
 
     func testExpandedSpoilerRendersEveryLine() {
+        // History spoilers are collapsed by default since d45c231; this test
+        // guards the expanded body, so it must request the expanded state
+        // explicitly (startsExpanded used to be the init default).
         let host = host(
-            CodeBlockSpoilerView(language: "python", code: code)
+            CodeBlockSpoilerView(language: "python", code: code, startsExpanded: true)
                 .environment(\.codeDisplaySettings, .default),
             width: 620,
             height: 900
@@ -114,7 +131,7 @@ final class CodeBlockSpoilerLayoutTests: XCTestCase {
     func testExpandedSpoilerIgnoresShortHeightProposal() {
         let host = host(
             VStack(spacing: 0) {
-                CodeBlockSpoilerView(language: "python", code: code)
+                CodeBlockSpoilerView(language: "python", code: code, startsExpanded: true)
                     .environment(\.codeDisplaySettings, .default)
             }
             .frame(height: 120, alignment: .top),
@@ -134,6 +151,13 @@ final class CodeBlockSpoilerLayoutTests: XCTestCase {
             content: "Here you go:\n\n```python\n\(code)\n```\n",
             parts: [.text("Here you go:\n\n```python\n\(code)\n```\n")],
             isFinished: true
+        )
+        // MessageRow builds the spoiler without an explicit startsExpanded;
+        // represent a user-expanded history spoiler through the same store
+        // the view reads. spoilerID is shared with the view.
+        ChatSpoilerStore.shared.setExpanded(
+            true,
+            spoilerID: CodeBlockSpoilerView.spoilerID(language: "python", code: code)
         )
         let chat = ScrollView {
             LazyVStack(spacing: 16) {

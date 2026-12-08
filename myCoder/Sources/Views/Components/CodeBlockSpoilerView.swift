@@ -47,14 +47,23 @@ struct CodeBlockSpoilerView: View {
     /// (префикс стабилен при стриминге роста блока). Без store `@State`
     /// терялся при ресайкле строки в LazyVStack — открытый код-блок сам
     /// закрывался при скролле (независимый ревью D2).
-    private var spoilerKey: String {
+    ///
+    /// - Input: `language`, `code` — содержимое блока.
+    /// - Output: стабильный ID раскрытия.
+    /// - What: общий helper, чтобы тестовая фикстура и вью не разъезжались.
+    /// - Dependencies: нет.
+    static func spoilerID(language: String, code: String) -> String {
         "code-\(language)-\(code.prefix(64).hashValue)"
+    }
+
+    private var spoilerKey: String {
+        Self.spoilerID(language: language, code: code)
     }
 
     init(language: String, code: String, startsExpanded: Bool = false) {
         self.language = language
         self.code = code
-        let key = "code-\(language)-\(code.prefix(64).hashValue)"
+        let key = Self.spoilerID(language: language, code: code)
         _isExpanded = State(initialValue: ChatSpoilerStore.shared.isExpanded(
             spoilerID: key,
             isActiveDefault: startsExpanded
