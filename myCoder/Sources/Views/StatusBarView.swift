@@ -4,6 +4,31 @@ struct StatusBarView: View {
     @EnvironmentObject var appState: AppState
     var isStreaming: Bool = false
     var isLoading: Bool = false
+
+    /// Человеческое имя выбранного провайдера; UUID/endpoint — только в тултипе.
+    private var selectedProviderLabel: String {
+        if let provider = appState.customProviders.first(where: { $0.id == appState.selectedProviderID }),
+           !provider.name.isEmpty { return provider.name }
+        if let provider = appState.serverProviders.first(where: { $0.id == appState.selectedProviderID }),
+           !provider.name.isEmpty { return provider.name }
+        return endpointLabel
+    }
+
+    private var endpointLabel: String {
+        ProviderConnectionStatusLogic.endpointLabel(
+            selectedID: appState.selectedProviderID,
+            serverProviderIDs: appState.serverProviders.map(\.id),
+            serverConnected: appState.serverConnected,
+            serverHost: appState.serverHost,
+            serverPort: appState.serverPort
+        )
+    }
+
+    private var providerTooltip: String {
+        endpointLabel == selectedProviderLabel
+            ? selectedProviderLabel
+            : "\(selectedProviderLabel) · \(endpointLabel)"
+    }
     
     var body: some View {
         HStack(spacing: 12) {
@@ -28,13 +53,7 @@ struct StatusBarView: View {
                         .interfaceFont(size: 11, design: .monospaced)
                 }
                 .foregroundColor(Color.mimo.textSecondary)
-                .help(ProviderConnectionStatusLogic.endpointLabel(
-                    selectedID: appState.selectedProviderID,
-                    serverProviderIDs: appState.serverProviders.map(\.id),
-                    serverConnected: appState.serverConnected,
-                    serverHost: appState.serverHost,
-                    serverPort: appState.serverPort
-                ))
+                .help(providerTooltip)
             }
             
             Rectangle()
@@ -63,14 +82,9 @@ struct StatusBarView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "network")
                         .interfaceFont(size: 10)
-                    Text(ProviderConnectionStatusLogic.endpointLabel(
-                        selectedID: appState.selectedProviderID,
-                        serverProviderIDs: appState.serverProviders.map(\.id),
-                        serverConnected: appState.serverConnected,
-                        serverHost: appState.serverHost,
-                        serverPort: appState.serverPort
-                    ))
+                    Text(selectedProviderLabel)
                         .interfaceFont(size: 11, design: .monospaced)
+                        .help(endpointLabel)
                 }
                 .foregroundColor(Color.mimo.textMuted)
             }

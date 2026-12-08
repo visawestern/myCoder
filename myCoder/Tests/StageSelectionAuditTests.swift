@@ -51,6 +51,8 @@ struct StageSelectionAuditTests {
         let statusBar = try RepoRoot.sourceText("myCoder/Sources/Views/StatusBarView.swift")
         #expect(!statusBar.contains("Text(appState.selectedProviderConnected"))
         #expect(statusBar.contains(".help(appState.selectedProviderConnected"))
+        #expect(statusBar.contains("selectedProviderLabel"), "имя провайдера вместо UUID; UUID/endpoint — в тултипе")
+        #expect(!statusBar.contains("Text(ProviderConnectionStatusLogic.endpointLabel("))
 
         // Журнал сборки: сводка — тултип кнопки, не видимый текст.
         let inputViews = try RepoRoot.sourceText("myCoder/Sources/Views/Components/InputViews.swift")
