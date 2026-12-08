@@ -28,14 +28,15 @@ enum ProjectNamespaceTransfer {
         prefix: String,
         schema: String = "main"
     ) throws -> [(type: String, name: String, tblName: String, sql: String)] {
-        let master = schema == "main" ? "sqlite_master" : "\(schema).sqlite_master"
+        let master = "\(quotedIdentifier(schema)).\(quotedIdentifier("sqlite_master"))"
+        let pattern = likePattern(forPrefix: prefix)
         let rows = try db.prepare("""
             SELECT type, name, tbl_name, sql
             FROM \(master)
             WHERE type IN ('table', 'index', 'trigger')
-              AND (tbl_name LIKE ? OR name LIKE ?)
+              AND (tbl_name LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\')
             ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, name
-            """, "\(prefix)_%", "\(prefix)_%")
+            """, pattern, pattern)
         var result: [(type: String, name: String, tblName: String, sql: String)] = []
         for row in rows {
             guard let type = row[0] as? String,
@@ -78,7 +79,7 @@ enum ProjectNamespaceTransfer {
         // дублировать документы, а индексы ускорят перенос).
         for object in objects where object.type == "table" {
             let table = object.name
-            try dest.execute("INSERT INTO \(table) SELECT * FROM source.\(table)")
+            try dest.execute("INSERT INTO \(quotedIdentifier(table)) SELECT * FROM \(quotedIdentifier("source")).\(quotedIdentifier(table))")
         }
         // Фаза 3: индексы.
         for object in objects where object.type == "index" {
@@ -118,7 +119,7 @@ enum ProjectNamespaceTransfer {
         // Фаза 2: данные.
         for object in sourceObjects where object.type == "table" {
             let table = object.name
-            try manager.db.execute("INSERT INTO \(table) SELECT * FROM source.\(table)")
+            try manager.db.execute("INSERT INTO \(quotedIdentifier(table)) SELECT * FROM \(quotedIdentifier("source")).\(quotedIdentifier(table))")
         }
         // Фаза 3: индексы.
         for object in sourceObjects where object.type == "index" {
@@ -170,18 +171,40 @@ enum ProjectNamespaceTransfer {
         // 2. Эвристика по числу строк.
         var total: Int64 = 0
         for object in try namespaceObjects(manager.db, prefix: prefix) where object.type == "table" {
-            let count = (try? manager.db.scalar("SELECT count(*) FROM \(object.name)")) as? Int64 ?? 0
+            let count = (try? manager.db.scalar("SELECT count(*) FROM \(quotedIdentifier(object.name))")) as? Int64 ?? 0
             total += count * 256
         }
         return total
+    }
+
+    /// - Input: namespace prefix (внутренний, но с `_`/`%` в принципе).
+    /// - Output: LIKE-паттерн `prefix_%` с экранированными wildcard'ами.
+    /// - What: без экранирования `_` префикса матчил любой символ — соседний
+    ///   namespace мог попасть в выборку чужих таблиц.
+    /// - Dependencies: none.
+    static func likePattern(forPrefix prefix: String) -> String {
+        let escaped = prefix
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
+        return "\(escaped)_%"
+    }
+
+    /// - Input: имя таблицы/схемы из БД.
+    /// - Output: имя в двойных кавычках с удвоением внутренних кавычек.
+    /// - What: интерполяция идентификаторов в SQL делается только через эту
+    ///   функцию — имя из sqlite_master не может выйти за пределы идентификатора.
+    /// - Dependencies: none.
+    static func quotedIdentifier(_ name: String) -> String {
+        "\"" + name.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 
     private static func dbstatSize(_ db: Connection, prefix: String) throws -> Int64 {
         let value = try db.scalar("""
             SELECT SUM(pgsize)
             FROM dbstat
-            WHERE name LIKE ?
-            """, "\(prefix)_%")
+            WHERE name LIKE ? ESCAPE '\\'
+            """, likePattern(forPrefix: prefix))
         return (value as? Int64) ?? 0
     }
 }

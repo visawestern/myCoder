@@ -119,3 +119,20 @@ struct ProjectNamespaceTransferTests {
         #expect(after > 0)
     }
 }
+
+@Suite("NamespaceTransfer SQL hardening — LIKE escape и quoted identifiers")
+struct ProjectNamespaceTransferHardeningTests {
+
+    @Test("likePattern экранирует % и _ префикса, суффикс остаётся wildcard'ом")
+    func likePatternEscapesWildcards() {
+        #expect(ProjectNamespaceTransfer.likePattern(forPrefix: "ns_ab") == "ns\\_ab_%")
+        #expect(ProjectNamespaceTransfer.likePattern(forPrefix: "a%b\\c") == "a\\%b\\\\c_%")
+        #expect(ProjectNamespaceTransfer.likePattern(forPrefix: "plain") == "plain_%")
+    }
+
+    @Test("quotedIdentifier оборачивает и удваивает внутренние кавычки")
+    func quotedIdentifierQuotes() {
+        #expect(ProjectNamespaceTransfer.quotedIdentifier("messages") == "\"messages\"")
+        #expect(ProjectNamespaceTransfer.quotedIdentifier("we\"ird") == "\"we\"\"ird\"")
+    }
+}
