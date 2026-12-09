@@ -31,24 +31,6 @@ class DatabaseBridge: ObservableObject, @unchecked Sendable {
     /// (data race, аудит 2026-12-09) — теперь изоляция задаётся экземпляром.
     let projectHomeDirectory: URL?
 
-    /// Находит БД проекта по пути.
-    ///
-    /// - Input: candidatePath — путь к каталогу проекта.
-    /// - Output: ProjectDatabaseManager? — менеджер БД проекта или nil (пустой путь, нет каталога, ошибка открытия).
-    /// - What: Открывает per-project БД относительно projectHomeDirectory (в тестах — изолированный home) или домашнего каталога пользователя. Помечена internal, т.к. используется расширением DatabaseBridge+SpecWizard.
-    /// - Dependencies: ProjectDatabaseManager, projectHomeDirectory, FileManager
-    ///
-    /// Чаты здесь больше не хранятся (указание владельца 2026-10-29: все чаты —
-    /// в базе программы, не в папке проекта). Файл проекта нужен только для
-    /// метаданных, не являющихся чатом, — черновиков мастера спецификации.
-    func resolveProjectDatabase(for candidatePath: String) -> ProjectDatabaseManager? {
-        guard !candidatePath.isEmpty else { return nil }
-        return try? ProjectDatabaseManager.manager(
-            forProjectPath: candidatePath,
-            homeDirectory: projectHomeDirectory ?? FileManager.default.homeDirectoryForCurrentUser
-        )
-    }
-
     // MARK: - Project Management
     
     /// Загрузить все проекты из БД
