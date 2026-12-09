@@ -63,6 +63,11 @@ extension WebToolProtocolEmulator {
                     calls.append(stub)
                     continue
                 }
+                // Тот же блок мог быть вызовом в другом диалекте (Hermes-Pro,
+                // Kimi, DSML, …): диалектные парсеры увидят его ниже в этом
+                // же тексте, поэтому issue «Nothing was executed» был бы
+                // ложью для модели.
+                if dialectParserRecognizes(jsonString) { continue }
                 issues.append(WebToolCallParseIssue(
                     toolName: recoveredToolName(from: jsonString) ?? "tool",
                     reason: describeJSONProblem(jsonString),
@@ -114,6 +119,23 @@ extension WebToolProtocolEmulator {
         return (deduplicated(calls), issues)
     }
 
+    /// Распознаёт ли содержимое fence-блока хоть один не-fence парсер.
+    ///
+    /// - Input: `block` — тело ```tool-блока.
+    /// - Output: true, если из него можно собрать вызов другого диалекта.
+    /// - What: тот же набор парсеров, что видит полный ответ ниже по
+    ///   конвейеру; нужен, чтобы не отправлять модели ложный issue.
+    /// - Dependencies: `ExtraToolCallFormatParsers`, `DSMLToolCallParser`,
+    ///   `parseTaggedToolCalls`, `parseShortTaggedCalls`, `parseInformalCalls`.
+    private static func dialectParserRecognizes(_ block: String) -> Bool {
+        if !ExtraToolCallFormatParsers.parseAll(from: block).isEmpty { return true }
+        if !DSMLToolCallParser.parseCalls(from: block).isEmpty { return true }
+        if !parseTaggedToolCalls(from: block).isEmpty { return true }
+        if !parseShortTaggedCalls(from: block).isEmpty { return true }
+        if !parseInformalCalls(from: block).isEmpty { return true }
+        return false
+    }
+
     /// Убрать дубликаты вызовов: одинаковые (имя + аргументы) оставляем один раз.
     static func deduplicated(_ calls: [WebToolCall]) -> [WebToolCall] {
         var seen = Set<String>()
@@ -150,10 +172,12 @@ extension WebToolProtocolEmulator {
     static func parseTruncatedToolCallStub(from text: String) -> [WebToolCall] {
         // JSON form: `{"name": "tool", ...` with no closing brace.
         let pattern = "\\{\\s*\"name\"\\s*:\\s*\"([A-Za-z_][A-Za-z0-9_.-]*)\""
+        var sawJSONName = false
         if let regex = try? NSRegularExpression(pattern: pattern) {
             let scanner = text as NSString
             var calls: [WebToolCall] = []
             for match in regex.matches(in: text, range: NSRange(location: 0, length: scanner.length)) where match.numberOfRanges >= 2 {
+                sawJSONName = true
                 let name = scanner.substring(with: match.range(at: 1))
                 guard let canonical = canonicalToolName(name) else { continue }
                 let rest = scanner.substring(from: match.range(at: 1).location + match.range(at: 1).length)
@@ -187,6 +211,11 @@ extension WebToolProtocolEmulator {
             }
             if !calls.isEmpty { return calls }
         }
+        // Имя уже пришло в JSON-форме с ЗАВЕРШЁННЫМ объектом: это не
+        // манглед-XML. Иначе `</tool_call>` нормальной обёртки принимался за
+        // признак обрыва и порождал фальшивый truncated-стаб рядом с реальным
+        // вызовом (двойное исполнение, live-тест 2026-12-09).
+        if sawJSONName { return [] }
         // Mangled/truncated XML form: the tool name followed by half-written
         // argument tags (⟨arg⟩ / ⟨/arg_value⟩ / <arg without close) — the
         // complete tagged parser already handles well-formed XML.

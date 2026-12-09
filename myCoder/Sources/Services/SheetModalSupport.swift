@@ -57,6 +57,10 @@ enum SheetModalSupport {
         await withTaskCancellationHandler {
             await withCheckedContinuation { (cont: CheckedContinuation<NSApplication.ModalResponse?, Never>) in
                 latch.install(cont)
+                // Отмена могла прийти ДО установки continuation: install уже
+                // резюмировал ожидание, и презентовать sheet бессмысленно —
+                // он остался бы висеть без ожидающего (F-006, 2026-12-09).
+                guard !latch.isFinished else { return }
                 present { response in _ = latch.resume(response) }
                 if let timeoutSeconds {
                     Task { @MainActor in
@@ -93,6 +97,18 @@ final class SheetResponseLatch<T>: @unchecked Sendable {
         }
         continuation = cont
         lock.unlock()
+    }
+
+    /// Завершено ли ожидание (клик/таймаут/отмена уже выиграли).
+    ///
+    /// - Input: нет.
+    /// - Output: true, если resume уже произошёл (в том числе до install).
+    /// - What: позволяет не презентовать sheet после ранней отмены.
+    /// - Dependencies: `lock`.
+    var isFinished: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return finished
     }
 
     /// - Input: значение ответа (nil — таймаут/отмена).

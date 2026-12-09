@@ -27,7 +27,10 @@ enum ToolProtocolStripping {
 
         // Anthropic-style блоки.
         out = removeBlocks(out, open: "<function_calls\\s*>", close: "</function_calls\\s*>")
-        out = removeBlocks(out, open: "<tool_use\\s*>", close: "</tool_use\\s*>")
+        // Атрибутная форма `<tool_use name="…">`: open-паттерн обязан
+        // допускать атрибуты, иначе вызов исполняется, а блок остаётся
+        // в пузыре (матрица диалектов 2026-12-09).
+        out = removeBlocks(out, open: "<tool_use\\b[^>]*>", close: "</tool_use\\s*>")
         out = removeBlocks(out, open: "<function_call\\b[^>]*>", close: "</function_call\\s*>")
         out = removeSelfClosingTags(out, pattern: "<function_call\\b[^>]*/>")
 
@@ -64,6 +67,19 @@ enum ToolProtocolStripping {
                            close: "<\\|tool_call_end\\|>")
         out = removeSelfClosingTags(out, pattern: "<\\|tool_calls_section_(begin|end)\\|>")
         out = removeSelfClosingTags(out, pattern: "<\\|tool_call_(begin|end|argument_begin)\\|>")
+
+        // Диалекты, исполняемые парсерами, но не вычищавшиеся из текста
+        // (матрица диалектов 2026-12-09): phi `functools[...]`, gemma
+        // `<start_function_call>`, DeepSeek спецтокены, short-tagged
+        // `<read_file>k=v</read_file>` и informal `[tool call: …]`.
+        out = removePhiFunctoolsBlocks(out)
+        out = removeGemmaFunctionCalls(out)
+        out = removeDeepSeekToolTokens(out)
+        out = removeMarkerJSONBlocks(out)
+        out = removeGLMFunctionBlocks(out)
+        out = removeHermesNameArgsBlocks(out)
+        out = removeShortTaggedToolCalls(out)
+        out = removeInformalToolCalls(out)
 
         // Спец-токены протокола вызова (owner report 2026-12-03):
         // inkling-класс моделей печатает вызов прямо в текст ответа —
@@ -140,14 +156,14 @@ enum ToolProtocolStripping {
 
     // MARK: - Blocks
 
-    private static func removeBlocks(_ text: String, open: String, close: String) -> String {
+    static func removeBlocks(_ text: String, open: String, close: String) -> String {
         let pattern = "\(open)[\\s\\S]*?\(close)"
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
         let range = NSRange(location: 0, length: (text as NSString).length)
         return regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
     }
 
-    private static func removeSelfClosingTags(_ text: String, pattern: String) -> String {
+    static func removeSelfClosingTags(_ text: String, pattern: String) -> String {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
         let range = NSRange(location: 0, length: (text as NSString).length)
         return regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
@@ -532,7 +548,7 @@ enum ToolProtocolStripping {
         return kept.joined(separator: "\n")
     }
 
-    private static func collapseBlankLines(_ text: String) -> String {
+    static func collapseBlankLines(_ text: String) -> String {
         text.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }

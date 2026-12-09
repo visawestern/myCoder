@@ -175,9 +175,22 @@ extension ExtraToolCallFormatParsers {
     ///
     /// - Input: `text` и индекс открывающегося `{`/`[`.
     /// - Output: текст значения или `nil` при разбалансировке.
-    /// - What: стек закрывающих скобок с учётом строк и экранирования.
-    /// - Dependencies: нет.
+    /// - What: диапазон из `balancedJSONRange`.
+    /// - Dependencies: `balancedJSONRange`.
     private static func balancedJSONValue(in text: String, from start: String.Index) -> String? {
+        guard let range = balancedJSONRange(in: text, from: start) else { return nil }
+        return String(text[range])
+    }
+
+    /// Диапазон сбалансированного JSON-значения (объект или массив).
+    ///
+    /// - Input: `text` и индекс открывающегося `{`/`[`.
+    /// - Output: диапазон от открывающей до закрывающей скобки включительно;
+    ///   `nil` при разбалансировке.
+    /// - What: стек закрывающих скобок с учётом строк и экранирования;
+    ///   общий сканер для парсеров и stripper'а (phi `functools[...]`).
+    /// - Dependencies: нет.
+    static func balancedJSONRange(in text: String, from start: String.Index) -> Range<String.Index>? {
         var stack: [Character] = []
         var inString = false
         var escaped = false
@@ -198,7 +211,7 @@ extension ExtraToolCallFormatParsers {
                     guard stack.last == ch else { return nil }
                     stack.removeLast()
                     if stack.isEmpty {
-                        return String(text[start...index])
+                        return start..<text.index(after: index)
                     }
                 default: break
                 }
@@ -295,7 +308,11 @@ extension ExtraToolCallFormatParsers {
     /// - Dependencies: `canonicalToolName`, `attributeValue`, `decodeHermesArgsBody`.
     static func parseAttributeToolCallCalls(from text: String) -> [WebToolCall] {
         let lowered = text.lowercased()
-        guard lowered.contains("<tool_call ") || lowered.contains("<tool-call ") || lowered.contains("<tool_call\t") else { return [] }
+        // Между `<tool_call` и атрибутом бывает пробел, таб или перенос
+        // строки (pretty-printed ответы) — проверяем любой whitespace.
+        guard lowered.range(of: "<tool[_-]call\\s", options: .regularExpression) != nil else {
+            return []
+        }
         guard let regex = try? NSRegularExpression(
             pattern: "<tool[_-]call\\s+([^>]*)>([\\s\\S]*?)</tool[_-]call\\s*>",
             options: [.caseInsensitive]) else { return [] }

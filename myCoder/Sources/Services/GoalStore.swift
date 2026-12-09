@@ -9,6 +9,11 @@ struct GoalStoreDocument: Codable, Equatable {
 
 enum GoalStore {
 
+    /// Сериализация мутаций общего goals.json: load-modify-save без неё
+    /// теряет обновления, когда план пишут конкурентно верификация хода,
+    /// todo-sync и оркестратор (2026-12-09).
+    private static let mutationLock = NSLock()
+
     static func storeURL(homeDirectory: URL) -> URL {
         MyCoderPaths.goalsURL(homeDirectory: homeDirectory)
     }
@@ -33,8 +38,33 @@ enum GoalStore {
         try data.write(to: url, options: .atomic)
     }
 
+    /// Атомарная мутация одной цели: load → body → save под блокировкой.
+    ///
+    /// - Input: `id` цели, домашний каталог стора, менеджер файлов и тело
+    ///   правки `body`.
+    /// - Output: true, если цель найдена и запись выполнена; `false` для
+    ///   неизвестного id.
+    /// - What: единственный сериализованный путь «прочитать-изменить-
+    ///   записать»; `body` НЕ должен вызывать функции `GoalStore` (иначе
+    ///   дедлок нерекурсивной блокировки).
+    /// - Dependencies: `mutationLock`, `load`, `save`.
+    @discardableResult
+    static func mutate(id: UUID, homeDirectory: URL, fileManager: FileManager = .default,
+                       _ body: (inout UserGoal) -> Void) throws -> Bool {
+        mutationLock.lock()
+        defer { mutationLock.unlock() }
+        var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
+        guard let idx = goals.firstIndex(where: { $0.id == id }) else { return false }
+        body(&goals[idx])
+        goals[idx].updatedAt = Date()
+        try save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
+        return true
+    }
+
     @discardableResult
     static func upsert(_ goal: UserGoal, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
+        mutationLock.lock()
+        defer { mutationLock.unlock() }
         var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
         if let idx = goals.firstIndex(where: { $0.id == goal.id }) {
             goals[idx] = goal
@@ -47,6 +77,8 @@ enum GoalStore {
 
     @discardableResult
     static func remove(id: UUID, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
+        mutationLock.lock()
+        defer { mutationLock.unlock() }
         var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
         guard let idx = goals.firstIndex(where: { $0.id == id }) else { return false }
         goals.remove(at: idx)
@@ -57,12 +89,9 @@ enum GoalStore {
     /// Update a goal's state and touch `updatedAt`.
     @discardableResult
     static func setState(id: UUID, state: UserGoal.State, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
-        var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
-        guard let idx = goals.firstIndex(where: { $0.id == id }) else { return false }
-        goals[idx].state = state
-        goals[idx].updatedAt = Date()
-        try save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
-        return true
+        try mutate(id: id, homeDirectory: homeDirectory, fileManager: fileManager) {
+            $0.state = state
+        }
     }
 
     /// Change a goal's title. An empty title or an unknown goal changes
@@ -70,24 +99,18 @@ enum GoalStore {
     @discardableResult
     static func updateTitle(id: UUID, title: String, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         guard let normalized = GoalEditingLogic.normalizedTitle(title) else { return false }
-        var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
-        guard let idx = goals.firstIndex(where: { $0.id == id }) else { return false }
-        goals[idx].title = normalized
-        goals[idx].updatedAt = Date()
-        try save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
-        return true
+        return try mutate(id: id, homeDirectory: homeDirectory, fileManager: fileManager) {
+            $0.title = normalized
+        }
     }
 
     /// Replace a goal's plan (progress marking by the goal runner) and touch
     /// `updatedAt`.
     @discardableResult
     static func updatePlan(id: UUID, plan: [UserGoal.PlanItem], homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
-        var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
-        guard let idx = goals.firstIndex(where: { $0.id == id }) else { return false }
-        goals[idx].plan = plan
-        goals[idx].updatedAt = Date()
-        try save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
-        return true
+        try mutate(id: id, homeDirectory: homeDirectory, fileManager: fileManager) {
+            $0.plan = plan
+        }
     }
 
     /// Переводит все активные цели в паузу (причина — только при непустом
@@ -102,6 +125,8 @@ enum GoalStore {
     @discardableResult
     static func pauseActiveGoals(homeDirectory: URL, reason: String? = nil,
                                 fileManager: FileManager = .default) -> Int {
+        mutationLock.lock()
+        defer { mutationLock.unlock() }
         var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
         var changed = 0
         for idx in goals.indices where goals[idx].state == .active {
@@ -134,11 +159,8 @@ enum GoalStore {
     /// Record why a goal stopped (lastError) and touch `updatedAt`.
     @discardableResult
     static func setLastError(id: UUID, error: String, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
-        var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
-        guard let idx = goals.firstIndex(where: { $0.id == id }) else { return false }
-        goals[idx].lastError = error.isEmpty ? nil : error
-        goals[idx].updatedAt = Date()
-        try save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
-        return true
+        try mutate(id: id, homeDirectory: homeDirectory, fileManager: fileManager) {
+            $0.lastError = error.isEmpty ? nil : error
+        }
     }
 }

@@ -97,4 +97,16 @@ struct ExtraToolCallFormatEdgeTests {
         let calls = ExtraToolCallFormatParsers.parseAll(from: text)
         #expect(calls.contains { $0.name == "list_dir" })
     }
+
+    @Test("fence с диалектным блоком внутри: нет ложного issue «Nothing was executed»")
+    func fenceWithDialectDoesNotReportIssue() {
+        // Блок в ```tool, но тело — Hermes-Pro. Fence-парсер его не понимает,
+        // диалектный парсер тут же исполняет. Issue «Nothing was executed»
+        // в этом случае — ложь для модели.
+        let text = "```tool\n<tool_call>{\"name\": \"read_file\", \"arguments\": {\"path\": \"a.md\"}}</tool_call>\n```"
+        let parsed = WebToolProtocolEmulator.parseToolCallsWithIssues(from: text)
+        #expect(parsed.calls.count == 1)
+        #expect(parsed.issues.isEmpty,
+                "ложный issue: \(parsed.issues.map(\.reason))")
+    }
 }

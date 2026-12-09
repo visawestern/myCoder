@@ -93,6 +93,21 @@ enum GoalPlanSyncService {
         // Общий `~/.mycoder/todos.json` НЕ читается: он legacy, и после
         // разделения хранит чужой чеклист (баг: цель из standalone-чата
         // получала аквариумную очередь).
+        let items = storedTodoItems(
+            for: goal, homeDirectory: homeDirectory, fileManager: fileManager)
+        return GoalPlanSyncLogic.planItems(fromTodoItems: items)
+    }
+
+    /// Сырые todo-элементы, относящиеся к цели.
+    ///
+    /// - Input: `goal`; домашний каталог; менеджер файлов.
+    /// - Output: массив элементов (array или `{"todos": [...]}`); пусто,
+    ///   если источник не определён или файл отсутствует/повреждён.
+    /// - What: для чат-цели — только её per-session файл; для непривязанной
+    ///   проектной — проектный; общий legacy-файл не читается.
+    /// - Dependencies: `MyCoderPaths`.
+    static func storedTodoItems(for goal: UserGoal, homeDirectory: URL,
+                                fileManager: FileManager = .default) -> [[String: Any]] {
         let url: URL
         if let chatID = goal.chatID, !chatID.isEmpty {
             url = MyCoderPaths.sessionTodosURL(sessionId: chatID, homeDirectory: homeDirectory)
@@ -105,16 +120,29 @@ enum GoalPlanSyncService {
               let json = try? JSONSerialization.jsonObject(with: data) else {
             return []
         }
-        let items: [[String: Any]]
-        if let array = json as? [[String: Any]] {
-            items = array
-        } else if let dict = json as? [String: Any],
-                  let array = dict["todos"] as? [[String: Any]] {
-            items = array
-        } else {
-            return []
+        if let array = json as? [[String: Any]] { return array }
+        if let dict = json as? [String: Any],
+           let array = dict["todos"] as? [[String: Any]] {
+            return array
         }
-        return GoalPlanSyncLogic.planItems(fromTodoItems: items)
+        return []
+    }
+
+    /// Проецирует план цели в шаги панели чата.
+    ///
+    /// - Input: `goal` (план и chatID); `homeDirectory`/`fileManager` не
+    ///   используются, оставлены для единой сигнатуры вызовов.
+    /// - Output: шаги правой панели; пусто, если цель без чата или плана.
+    /// - What: НЕ пишет `todos.json`: у проектного чата этот файл общий на
+    ///   весь проект, и план одной цели чата N3 попал бы в чеклист чата N1
+    ///   (класс бага «аквариумной очереди» 2026-12-08). Панель чата
+    ///   обновляется через `appState.setSteps` (переживает перезапуск в БД).
+    /// - Dependencies: `GoalPlanSyncLogic.steps`.
+    static func projectToChat(goal: UserGoal, homeDirectory _: URL,
+                              fileManager _: FileManager = .default) -> [TaskStep] {
+        guard !goal.plan.isEmpty,
+              let chatID = goal.chatID, !chatID.isEmpty else { return [] }
+        return GoalPlanSyncLogic.steps(from: goal.plan)
     }
 
     /// Восстанавливает пустой план цели из `todos.json` и сохраняет его.

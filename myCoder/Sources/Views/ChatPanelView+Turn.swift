@@ -288,8 +288,16 @@ extension ChatPanelView {
             return
         }
 
-        guard let goal = goals.first(where: { $0.state == .active }),
-              !GoalPlanStatusLogic.isComplete(goal.plan) else { return }
+        guard let goal = goals.first(where: { $0.state == .active }) else { return }
+        // План целиком выполнен (например, пришёл из todo-sync) — закрываем
+        // цель тем же путём, что и вердикт complete: иначе она навсегда
+        // остаётся active, а единственная запись `done` недостижима.
+        if GoalCyclePolicy.verificationDecision(
+            hasActiveGoal: true,
+            planIsComplete: GoalPlanStatusLogic.isComplete(goal.plan)) == .closeGoal {
+            await finishGoal(goal, sessionID: sessionID, home: home)
+            return
+        }
 
         let service = GoalVerificationService { system, user in
             try await InternalModelRunner.complete(messages: [
@@ -305,6 +313,9 @@ extension ChatPanelView {
         let updatedPlan = GoalRunner.updatedPlan(goal.plan, verdict: outcome.verdict)
         let progressed = GoalCyclePolicy.progressed(from: goal.plan, to: updatedPlan)
         _ = try? GoalStore.updatePlan(id: goal.id, plan: updatedPlan, homeDirectory: home)
+        // Панель чата не должна отставать от панели цели: тот же план,
+        // те же статусы (дефект рассинхрона 2026-12-09).
+        projectGoalPlanToChat(goalID: goal.id, home: home)
         NotificationCenter.default.post(name: Notification.Name("myCoderGoalStoreChanged"), object: nil)
 
         // Вердикт complete закрывает цель ВСЕГДА — независимо от счётчика
@@ -313,54 +324,7 @@ extension ChatPanelView {
         // функции (live-дефект 2026-11-09: dflash-анализ завершился вердиктом
         // complete, но цель встала на паузу «лимит исчерпан»).
         if outcome.verdict.complete {
-            _ = try? GoalStore.setState(id: goal.id, state: .done, homeDirectory: home)
-            // UI обязан увидеть новое состояние сразу: иначе кнопки
-            // паузы/стопа остаются «зависшими» у завершённой цели.
-            GoalService.notifyChanged()
-
-            // The same tested action list drives both branches; adding a new
-            // finalization step must update the pure coordinator first.
-            let finalizationSteps = GoalFinalizationLogic.actions(for: goal)
-            if finalizationSteps.contains(.startFinal) {
-                // Последнее действие выполненной цели — автоматически
-                // создать и запустить итоговую проверку плана
-                // (директива 2026-11-14).
-                let finalGoal = GoalFinalizationLogic.finalGoal(
-                    for: goal,
-                    context: appState.goalContext(for: sessionID)
-                )
-                _ = try? GoalStore.upsert(finalGoal, homeDirectory: home)
-                _ = GoalLauncher.launch(
-                    goalID: finalGoal.id,
-                    homeDirectory: home,
-                    language: appState.appLanguage,
-                    fallbackChatID: sessionID
-                )
-                await MainActor.run {
-                    if let sessionID {
-                        messageStore.append(
-                            Message(id: UUID().uuidString, role: .system,
-                                    content: "🎯 Цель выполнена: \(goal.title). Запущена итоговая проверка плана.",
-                                    isStreaming: false),
-                            to: sessionID)
-                    }
-                }
-            } else {
-                // Итоговая цель выполнена → полная остановка целей:
-                // статусы уже обновлены, добавляем «звоночек».
-                await MainActor.run {
-                    if let sessionID {
-                        messageStore.append(
-                            Message(id: UUID().uuidString, role: .system,
-                                    content: "🎉 План полностью проверен и отмечен прогрессом >95/100. Цель остановлена.",
-                                    isStreaming: false),
-                            to: sessionID)
-                    }
-                }
-                // Goal finalization must obey the same idle rule as every
-                // other completed turn: no click while another goal runs.
-                playCompletionSoundIfIdle()
-            }
+            await finishGoal(goal, sessionID: sessionID, home: home)
             return
         }
 
@@ -394,6 +358,7 @@ extension ChatPanelView {
                language: appState.appLanguage, homeDirectory: home),
            !subtasks.isEmpty {
             GoalService.notifyChanged()
+            projectGoalPlanToChat(goalID: goal.id, home: home)
             let subLines = subtasks.enumerated().map {
                 "  \($0.offset + 1). [\($0.element.status.rawValue)] \($0.element.title)"
             }.joined(separator: "\n")
@@ -408,6 +373,80 @@ extension ChatPanelView {
             sessionID: sessionID,
             goalVerifyDepth: nextCount
         )
+    }
+
+    /// Закрыть выполненную цель: `.done`, финализация или полная остановка.
+    ///
+    /// - Input: `goal` — цель с выполненным планом; `sessionID` — чат хода;
+    ///   `home` — каталог стора.
+    /// - Output: нет.
+    /// - What: единый путь для вердикта complete и для плана, ставшего
+    ///   complete через todo-sync: помечает цель done, уведомляет UI и
+    ///   запускает итоговую проверку (или останавливает всё для итоговой).
+    /// - Dependencies: `GoalStore`, `GoalFinalizationLogic`, `GoalLauncher`.
+    func finishGoal(_ goal: UserGoal, sessionID: String?, home: URL) async {
+        _ = try? GoalStore.setState(id: goal.id, state: .done, homeDirectory: home)
+        // UI обязан увидеть новое состояние сразу: иначе кнопки
+        // паузы/стопа остаются «зависшими» у завершённой цели.
+        GoalService.notifyChanged()
+
+        // The same tested action list drives both branches; adding a new
+        // finalization step must update the pure coordinator first.
+        let finalizationSteps = GoalFinalizationLogic.actions(for: goal)
+        if finalizationSteps.contains(.startFinal) {
+            // Последнее действие выполненной цели — автоматически
+            // создать и запустить итоговую проверку плана
+            // (директива 2026-11-14).
+            let finalGoal = GoalFinalizationLogic.finalGoal(
+                for: goal,
+                context: appState.goalContext(for: sessionID)
+            )
+            _ = try? GoalStore.upsert(finalGoal, homeDirectory: home)
+            _ = GoalLauncher.launch(
+                goalID: finalGoal.id,
+                homeDirectory: home,
+                language: appState.appLanguage,
+                fallbackChatID: sessionID
+            )
+            await MainActor.run {
+                if let sessionID {
+                    messageStore.append(
+                        Message(id: UUID().uuidString, role: .system,
+                                content: "🎯 Цель выполнена: \(goal.title). Запущена итоговая проверка плана.",
+                                isStreaming: false),
+                        to: sessionID)
+                }
+            }
+        } else {
+            // Итоговая цель выполнена → полная остановка целей:
+            // статусы уже обновлены, добавляем «звоночек».
+            await MainActor.run {
+                if let sessionID {
+                    messageStore.append(
+                        Message(id: UUID().uuidString, role: .system,
+                                content: "🎉 План полностью проверен и отмечен прогрессом >95/100. Цель остановлена.",
+                                isStreaming: false),
+                        to: sessionID)
+                }
+            }
+            // Goal finalization must obey the same idle rule as every
+            // other completed turn: no click while another goal runs.
+            playCompletionSoundIfIdle()
+        }
+    }
+
+    /// Перепроецировать план цели в чат-панель (todos.json + steps).
+    ///
+    /// - Input: `goalID`; `home` — каталог стора.
+    /// - Output: нет.
+    /// - What: перечитывает цель после записи плана и обновляет шаги её чата,
+    ///   чтобы панель цели и панель чата не расходились.
+    /// - Dependencies: `GoalStore.load`, `GoalPlanSyncService.projectToChat`.
+    func projectGoalPlanToChat(goalID: UUID, home: URL) {
+        guard let goal = GoalStore.load(homeDirectory: home).first(where: { $0.id == goalID }),
+              let chatID = goal.chatID, !chatID.isEmpty else { return }
+        let steps = GoalPlanSyncService.projectToChat(goal: goal, homeDirectory: home)
+        appState.setSteps(steps, for: chatID)
     }
 
     /// Поставить активную цель на паузу с причиной стагнации (лимит 5

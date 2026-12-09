@@ -18,15 +18,18 @@ class DatabaseBridge: ObservableObject, @unchecked Sendable {
 
     /// Production uses the process-wide store; tests can inject an independent
     /// in-memory manager without resetting global state.
-    init(db: DatabaseManager = .shared) {
+    init(db: DatabaseManager = .shared, projectHomeDirectory: URL? = nil) {
         self.db = db
+        self.projectHomeDirectory = projectHomeDirectory
     }
     
     private var cancellables = Set<AnyCancellable>()
 
     /// DI-шов: изолированный home для тестов per-project БД. Дефолт — реальный
-    /// home (прод-поведение не меняется).
-    var projectHomeDirectory: URL? = nil
+    /// home (прод-поведение не меняется). `let`, а не `var`: у общего
+    /// синглтона параллельные тесты перезаписывали его без синхронизации
+    /// (data race, аудит 2026-12-09) — теперь изоляция задаётся экземпляром.
+    let projectHomeDirectory: URL?
 
     /// Находит БД проекта по пути.
     ///

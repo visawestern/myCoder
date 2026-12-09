@@ -116,13 +116,16 @@ struct GoalSubplanTests {
         #expect(merged[1].title == "Пункт 2")
     }
 
-    @Test("Без подшагов синхронизация остаётся заменой как раньше")
-    func todoSyncLegacyReplaceWithoutSubtasks() {
+    @Test("Без подшагов синхронизация больше не выбрасывает пункты цели")
+    func todoSyncKeepsGoalOnlyItemsWithoutSubtasks() {
+        // Контракт изменён 2026-12-09: прежняя «замена» стирала план
+        // оркестратора очередным todo_write — это и был рассинхрон плана
+        // цели и плана чата. Теперь объединение, новые пункты в конце.
         let existing = [item("Старый пункт")]
         let synced = [item("Новый todo", status: .done)]
         let merged = GoalPlanSyncLogic.merged(existing: existing, synced: synced)
-        #expect(merged.map(\.title) == ["Новый todo"])
-        #expect(merged.first?.status == .done)
+        #expect(merged.map(\.title) == ["Старый пункт", "Новый todo"])
+        #expect(merged.last?.status == .done)
     }
 
     // MARK: - Lazy generation

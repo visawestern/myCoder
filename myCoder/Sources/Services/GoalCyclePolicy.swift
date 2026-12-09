@@ -99,7 +99,29 @@ enum GoalCyclePolicy {
     /// Причина паузы при остановке генерации пользователем (Stop):
     /// пользовательское «стоп» — не повод для авто-продолжения.
     static let userStoppedReason =
-        "Остановлено пользователем. Цель поставлена на паузу." 
+        "Остановлено пользователем. Цель поставлена на паузу."
+
+    /// Что делать с активной целью после завершения хода.
+    enum GoalVerificationDecision: Equatable {
+        /// Активной цели нет — нечего проверять.
+        case noGoal
+        /// План целиком выполнен: цель закрывается сразу, без верификации.
+        case closeGoal
+        /// Обычная проверка плана внутренней моделью.
+        case verify
+    }
+
+    /// - Input: есть ли активная цель и выполнен ли её план целиком.
+    /// - Output: решение `GoalVerificationDecision`.
+    /// - What: полностью выполненный план не должен навсегда оставаться
+    ///   `active` (дефект 2026-12-09: единственная запись `done` стояла после
+    ///   guard'а `!isComplete`) и не должен крутить вечный цикл продолжений.
+    /// - Dependencies: нет (чистая функция).
+    static func verificationDecision(hasActiveGoal: Bool,
+                                     planIsComplete: Bool) -> GoalVerificationDecision {
+        guard hasActiveGoal else { return .noGoal }
+        return planIsComplete ? .closeGoal : .verify
+    }
 }
 
 /// Источник «звоночка»: когда чат ждёт решения пользователя — одобрение

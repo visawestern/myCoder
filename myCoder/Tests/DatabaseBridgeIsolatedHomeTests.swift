@@ -16,21 +16,16 @@ struct DatabaseBridgeIsolatedHomeTests {
 
     @Test("пустой путь — resolveProjectDatabase отказ, draft nil")
     func emptyPathNoop() {
-        let bridge = DatabaseBridge.shared
-        let old = bridge.projectHomeDirectory
-        defer { bridge.projectHomeDirectory = old }
-        bridge.projectHomeDirectory = FileManager.default.temporaryDirectory
+        // Изоляция задаётся экземпляром, а не перезаписью поля синглтона.
+        let bridge = DatabaseBridge(
+            db: .shared,
+            projectHomeDirectory: FileManager.default.temporaryDirectory)
         #expect(bridge.loadSpecWizardDraft(projectPath: "") == nil)
         #expect(!bridge.clearSpecWizardDraft(projectPath: ""))
     }
 
     @Test("изолированный projectDB — полный цикл spec draft")
     func isolatedDraftRoundTrip() throws {
-        let bridge = DatabaseBridge.shared
-        let old = bridge.projectHomeDirectory
-        defer {
-            bridge.projectHomeDirectory = old
-        }
         let home = try TestDatabaseScratch.directory("dbbridge-home")
         defer { TestDatabaseScratch.cleanup(home) }
         let project = try makeProject("draft")
@@ -38,7 +33,7 @@ struct DatabaseBridgeIsolatedHomeTests {
             ProjectDatabaseManager.evictProject(projectPath: project.path)
             try? FileManager.default.removeItem(at: project)
         }
-        bridge.projectHomeDirectory = home
+        let bridge = DatabaseBridge(db: .shared, projectHomeDirectory: home)
 
         var draft = SpecWizardDraft()
         draft.goal = "Isolated goal"

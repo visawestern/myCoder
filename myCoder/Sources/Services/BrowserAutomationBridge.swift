@@ -223,6 +223,8 @@ final class WebToolApprovalBox: @unchecked Sendable {
         lock.lock()
         pending = request
         answer = nil
+        // Новое поколение: вердикт прошлого запроса больше не действует.
+        answeredID = nil
         lock.unlock()
     }
 
@@ -257,12 +259,24 @@ final class WebToolApprovalBox: @unchecked Sendable {
     }
 
     /// Bounded wait for the user's verdict; nil on timeout/cancellation.
+    ///
+    /// Остаточный сигнал прошлого поколения (пользователь ответил уже после
+    /// таймаута) потребляется, но не завершает ТЕКУЩЕЕ ожидание: без
+    /// answeredID текущего запроса ждём дальше до дедлайна (аудит 2026-12-09).
     func awaitAnswer(timeoutSeconds: Int) -> Bool? {
-        let result = answerSemaphore.wait(timeout: .now() + TimeInterval(timeoutSeconds))
-        if result == .timedOut { return nil }
-        lock.lock()
-        defer { lock.unlock() }
-        return answer
+        let deadline = Date().addingTimeInterval(TimeInterval(timeoutSeconds))
+        while true {
+            let remaining = deadline.timeIntervalSinceNow
+            if remaining <= 0 { return nil }
+            if answerSemaphore.wait(timeout: .now() + remaining) == .timedOut {
+                return nil
+            }
+            lock.lock()
+            let verdict = answer
+            let answered = answeredID
+            lock.unlock()
+            if answered != nil { return verdict }
+        }
     }
 }
 

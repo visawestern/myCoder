@@ -36,6 +36,32 @@ struct ProjectlessSheetLatchTests {
         #expect(value == nil)
     }
 
+    @Test("resume до install помечает isFinished: sheet не должен презентоваться")
+    func resumeBeforeInstallMarksFinished() async {
+        let latch = SheetResponseLatch<String>()
+        #expect(latch.isFinished == false)
+        #expect(latch.resume(nil) == false)
+        #expect(latch.isFinished)
+        let value = await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
+            latch.install(cont)
+        }
+        #expect(value == nil)
+    }
+
+    @Test("install без resume: isFinished ложен, ожидание живо")
+    func installWithoutResumeStaysPending() async {
+        let latch = SheetResponseLatch<String>()
+        let waiting = Task {
+            await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
+                latch.install(cont)
+            }
+        }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        #expect(latch.isFinished == false)
+        #expect(latch.resume("ok") == true)
+        #expect(await waiting.value == "ok")
+    }
+
     @Test("таймаут-путь: resume(nil) после установки завершает ожидание")
     func timeoutResumeDeliversNil() async {
         let latch = SheetResponseLatch<String>()

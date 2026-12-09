@@ -1,19 +1,26 @@
 import Foundation
 
-/// Переводит todo-чеклист модели в план цели (ЦЕЛЬ).
+/// Переводит todo-чеклист модели в план цели (ЦЕЛЬ) и обратно.
 ///
 /// Вход: элементы `todos.json` в том виде, в каком их пишут `todo_write`,
-/// `task_create` и `task_update` (`content`, `status`).
-/// Выход: шаги `UserGoal.PlanItem` в исходном порядке; пустые элементы
-/// пропускаются.
-/// Зависимости: `UserGoal.PlanItem`, `StepStatus` (только для варианта из
-/// шагов панели).
+/// `task_create` и `task_update` (`content`, `status`), либо шаги плана цели.
+/// Выход: шаги `UserGoal.PlanItem` в исходном порядке (пустые пропускаются)
+/// либо элементы todo-чеклиста.
+/// Зависимости: `UserGoal.PlanItem`, `StepStatus` (вариант из шагов панели).
 ///
 /// Причина: `goal.plan` заполнялся только автономным раннером, а обычный
 /// чат строил чеклист через todo-инструменты. Панель цели читает
 /// `goal.plan`, поэтому показывала «Нет шагов» при готовом чеклисте и теряла
 /// его после перезапуска (жалоба владельца 2026-11-13).
+///
+/// С 2026-12-09 синхронизация двусторонняя и не разрушающая: merge никогда
+/// не выбрасывает пункты плана цели, которых нет в свежем чеклисте (план
+/// оркестратора и ленивые подпланы иначе стирались очередным todo_write), а
+/// проекция возвращает итоговый план в чат, чтобы панель чата и панель цели
+/// не расходились.
 enum GoalPlanSyncLogic {
+
+    // MARK: - Todo → план
 
     /// План из сырых todo-элементов.
     ///
@@ -34,52 +41,12 @@ enum GoalPlanSyncLogic {
         }
     }
 
-    /// Слияние синхронизированного плоского плана с существующим вложенным.
-    ///
-    /// Вход: `existing` — текущий план цели (может нести подшаги);
-    /// `synced` — плоский план из todo модели.
-    /// Выход: если подшагов нигде нет — `synced` как есть (прежняя замена);
-    /// иначе иерархия существующего плана со статусами из `synced` по
-    /// совпадению названия (пункты и подшаги), а новые названия модели
-    /// дописываются пунктами в конец. Подшаги синхронизацией не теряются
-    /// (owner directive 2026-12-07).
-    /// Зависимости: нет (чистая функция).
-    static func merged(existing: [UserGoal.PlanItem],
-                       synced: [UserGoal.PlanItem]) -> [UserGoal.PlanItem] {
-        guard existing.contains(where: { !$0.subtasks.isEmpty }) else { return synced }
-        var syncedByTitle: [String: UserGoal.PlanItem] = [:]
-        for item in synced where syncedByTitle[item.title] == nil {
-            syncedByTitle[item.title] = item
-        }
-        var knownTitles = Set<String>()
-        var result = existing.map { item -> UserGoal.PlanItem in
-            knownTitles.insert(item.title)
-            var copy = item
-            if let match = syncedByTitle[item.title] {
-                copy.status = match.status
-            }
-            copy.subtasks = item.subtasks.map { sub -> UserGoal.PlanItem in
-                knownTitles.insert(sub.title)
-                var subCopy = sub
-                if let match = syncedByTitle[sub.title] {
-                    subCopy.status = match.status
-                }
-                return subCopy
-            }
-            return copy
-        }
-        for item in synced where !knownTitles.contains(item.title) {
-            result.append(UserGoal.PlanItem(title: item.title, status: item.status, note: item.note))
-            knownTitles.insert(item.title)
-        }
-        return result
-    }
-
     /// План из уже собранных шагов панели (SSE-путь `todowrite`).
     ///
-    /// Вход: `steps` — шаги правой панели.
-    /// Выход: шаги плана в том же порядке.
-    /// Зависимости: `TaskStep`, `StepStatus`.
+    /// - Input: `steps` — шаги правой панели.
+    /// - Output: шаги плана в том же порядке.
+    /// - What: заголовок обрезается; пустой шаг пропускается.
+    /// - Dependencies: `TaskStep`, `StepStatus`.
     static func planItems(fromSteps steps: [TaskStep]) -> [UserGoal.PlanItem] {
         steps.compactMap { step in
             let title = step.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -91,6 +58,177 @@ enum GoalPlanSyncLogic {
             )
         }
     }
+
+    // MARK: - Слияние
+
+    /// Ключ сопоставления заголовков: без регистра и лишних пробелов.
+    ///
+    /// - Input: заголовок шага.
+    /// - Output: нормализованная строка (trim, lower, схлопнутые пробелы).
+    /// - What: один и тот же шаг из todo и из плана цели может отличаться
+    ///   регистром или пробелами — это не разные шаги.
+    /// - Dependencies: нет (чистая функция).
+    static func normalizedTitle(_ title: String) -> String {
+        title
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+    }
+
+    /// Вес статуса для монотонного слияния.
+    ///
+    /// - Input: статус шага плана.
+    /// - Output: 0 todo, 1 blocked, 2 inProgress, 3 done.
+    /// - What: прогресс не откатывается: подтверждённый done не становится
+    ///   todo от устаревшего чеклиста, и наоборот.
+    /// - Dependencies: нет (чистая функция).
+    static func precedence(of status: UserGoal.PlanItem.Status) -> Int {
+        switch status {
+        case .todo: return 0
+        case .blocked: return 1
+        case .inProgress: return 2
+        case .done: return 3
+        }
+    }
+
+    /// Более продвинутый из двух статусов.
+    ///
+    /// - Input: два статуса.
+    /// - Output: статус с большим весом (при равенстве — `a`).
+    /// - What: операция идемпотентна и коммутативна по весу.
+    /// - Dependencies: `precedence`.
+    static func stronger(_ a: UserGoal.PlanItem.Status,
+                         _ b: UserGoal.PlanItem.Status) -> UserGoal.PlanItem.Status {
+        precedence(of: a) >= precedence(of: b) ? a : b
+    }
+
+    /// Неразрушающее слияние плана цели с синхронизированным плоским планом.
+    ///
+    /// Вход: `existing` — текущий план цели (может нести подшаги);
+    /// `synced` — плоский план из todo-модели.
+    /// Выход: пункты `existing` в их порядке (статусы обновлены по совпадению
+    /// заголовка, для дубликатов — по порядку вхождения) плюс новые пункты
+    /// `synced`, которых в `existing` не было, в конце.
+    /// Что делает: ничего не выбрасывает из плана цели; подшаги сохраняются
+    /// и тоже сопоставляются по заголовку. Операция идемпотентна:
+    /// `merged(merged(x, y), y) == merged(x, y)`.
+    /// Зависимости: `normalizedTitle` (чистая функция).
+    static func merged(existing: [UserGoal.PlanItem],
+                       synced: [UserGoal.PlanItem]) -> [UserGoal.PlanItem] {
+        guard !synced.isEmpty else { return existing }
+        var used = Array(repeating: false, count: synced.count)
+
+        /// Забирает первый неиспользованный synced-пункт с тем же заголовком.
+        func takeMatch(_ title: String) -> UserGoal.PlanItem? {
+            let key = normalizedTitle(title)
+            guard !key.isEmpty else { return nil }
+            for index in synced.indices where !used[index]
+                && normalizedTitle(synced[index].title) == key {
+                used[index] = true
+                return synced[index]
+            }
+            return nil
+        }
+
+        var result = existing.map { item -> UserGoal.PlanItem in
+            var copy = item
+            if let match = takeMatch(copy.title) {
+                copy.status = stronger(copy.status, match.status)
+                if let note = match.note, !note.isEmpty { copy.note = note }
+            }
+            copy.subtasks = item.subtasks.map { sub in
+                var subCopy = sub
+                if let match = takeMatch(sub.title) {
+                    subCopy.status = stronger(subCopy.status, match.status)
+                    if let note = match.note, !note.isEmpty { subCopy.note = note }
+                }
+                return subCopy
+            }
+            return copy
+        }
+        for index in synced.indices where !used[index] {
+            result.append(synced[index])
+        }
+        return result
+    }
+
+    // MARK: - План → todo
+
+    /// Обратная проекция: план цели → элементы todo-чеклиста.
+    ///
+    /// - Input: `plan` — план цели; `existing` — текущие элементы
+    ///   `todos.json` (могут нести id, priority и другие поля).
+    /// - Output: элементы в порядке плана: `content` = заголовок,
+    ///   `status` = todo-словарь; чужие поля существующей записи с тем же
+    ///   заголовком сохраняются, отсутствующие элементы получают числовой id.
+    /// - What: состав и порядок задаёт план цели; элементы вне плана
+    ///   отбрасываются (это и есть устранение рассинхрона).
+    /// - Dependencies: `normalizedTitle`, `todoStatus` (чистая функция).
+    static func todoItems(from plan: [UserGoal.PlanItem],
+                          existing: [[String: Any]]) -> [[String: Any]] {
+        var pending: [String: [[String: Any]]] = [:]
+        for item in existing {
+            guard let content = item["content"] as? String else { continue }
+            pending[normalizedTitle(content), default: []].append(item)
+        }
+        var result: [[String: Any]] = []
+        for (index, step) in plan.enumerated() {
+            let key = normalizedTitle(step.title)
+            var entry: [String: Any]
+            if var queue = pending[key], !queue.isEmpty {
+                entry = queue.removeFirst()
+                pending[key] = queue
+            } else {
+                entry = ["id": "\(index + 1)"]
+            }
+            entry["content"] = step.title
+            entry["status"] = todoStatus(from: step.status)
+            result.append(entry)
+        }
+        return result
+    }
+
+    /// План цели → шаги правой панели чата.
+    ///
+    /// - Input: `plan` — план цели (иерархия; в панель идут top-level пункты).
+    /// - Output: шаги панели в порядке плана.
+    /// - What: подшаги остаются внутри плана цели и не разворачиваются в
+    ///   отдельные строки чата (в панели нет иерархии).
+    /// - Dependencies: `stepStatus` (чистая функция).
+    static func steps(from plan: [UserGoal.PlanItem]) -> [TaskStep] {
+        plan.map { TaskStep(title: $0.title, status: stepStatus(from: $0.status)) }
+    }
+
+    /// Статус шага плана → статус шага панели.
+    ///
+    /// - Input: статус `UserGoal.PlanItem`.
+    /// - Output: `.completed` / `.inProgress` / `.waiting`.
+    /// - What: blocked в панели изображается ожиданием.
+    /// - Dependencies: нет (чистая функция).
+    static func stepStatus(from status: UserGoal.PlanItem.Status) -> StepStatus {
+        switch status {
+        case .done: return .completed
+        case .inProgress: return .inProgress
+        case .todo, .blocked: return .waiting
+        }
+    }
+
+    /// Статус плана → статус todo-словаря.
+    ///
+    /// - Input: статус шага плана.
+    /// - Output: `completed` / `in_progress` / `pending`.
+    /// - What: blocked в todo-словаре не существует — остаётся `pending`.
+    /// - Dependencies: нет (чистая функция).
+    static func todoStatus(from status: UserGoal.PlanItem.Status) -> String {
+        switch status {
+        case .done: return "completed"
+        case .inProgress: return "in_progress"
+        case .todo, .blocked: return "pending"
+        }
+    }
+
+    // MARK: - Статусы
 
     /// Статус todo-элемента → статус шага плана.
     ///
