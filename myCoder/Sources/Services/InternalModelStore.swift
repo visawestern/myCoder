@@ -221,4 +221,37 @@ enum InternalModelRunner {
         }
         throw lastError ?? NoModelError()
     }
+
+    /// Потолок повторов одного обращения к внутренней модели (директива
+    /// владельца 2026-12-11): ошибка/пустой ответ — не приговор, а повод
+    /// повторить; сдаёмся только после этого числа попыток.
+    static let maxCompletionAttempts = 10
+
+    /// Повторяет `operation`, пока ответ не пройдёт `accept` (непустой и
+    /// пригодный вызывающему: парсится там, где нужен парсинг). Успех —
+    /// первый принятый ответ; после `maxAttempts` безуспешных — nil
+    /// (честный провал: вызывающий пишет об ошибке локальной модели
+    /// пользователю, а не выдумывает результат).
+    /// - Input: потолок попыток, операция обращения, предикат пригодности.
+    /// - Output: первый принятый текст или nil после всех попыток.
+    /// - What: общий цикл повторов для всех потребителей внутренней модели
+    ///   (гейт качества, оценщик завершения, корректировка хода).
+    /// - Dependencies: none (операция инжектится вызывающим).
+    static func retrying(maxAttempts: Int = maxCompletionAttempts,
+                         operation: () async throws -> String,
+                         accept: (String) -> Bool) async -> String? {
+        var attempt = 0
+        while attempt < maxAttempts {
+            // Отмена вызывающего — стоп (F-LLM-12): без этого после Stop
+            // цикл долбил бы модель ещё девять раз в отменённой задаче.
+            if Task.isCancelled { return nil }
+            attempt += 1
+            if let text = try? await operation(),
+               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               accept(text) {
+                return text
+            }
+        }
+        return nil
+    }
 }

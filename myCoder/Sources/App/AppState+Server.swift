@@ -11,24 +11,6 @@ extension AppState {
         defaults.bool(forKey: "com.mycoder.serverConnectionEnabled")
     }
 
-    func migrateLegacyPreferences() {
-        let rawAccess = defaults.string(forKey: "com.mycoder.accessLevel") ?? ""
-        if AccessLevelPermissionLogic.shouldSwitchToPlanAgent(legacyRaw: rawAccess) {
-            agentMode = .plan
-            defaults.set(AgentMode.plan.rawValue, forKey: "com.mycoder.agentMode")
-            defaults.set(AccessLevel.askBeforeChanges.rawValue, forKey: "com.mycoder.accessLevel")
-        }
-
-        // The legacy anonymous provider was renamed after its Xiaomi channel sunset.
-        // Preserve an existing explicit selection across the rename.
-        for key in ["com.mycoder.selectedProviderID", "com.mycoder.preferredProviderID"] {
-            let value = defaults.string(forKey: key)
-            if value == "mimo-auto" {
-                defaults.removeObject(forKey: key)
-            }
-        }
-    }
-
     func connectToServer() async {
         // The startup probe runs only for an explicitly enabled connection.
         // Without it the app stays offline until the user connects from the

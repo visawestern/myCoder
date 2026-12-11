@@ -157,7 +157,7 @@ struct WebChatDriver {
                     baselineFingerprint = preSendFingerprint
                 } else {
                     baselineText = (try? await readLatestResponse()) ?? ""
-                    baselineFingerprint = (try? await bridge.responseFingerprint(selector: selectors.responseContainer)) ?? baselineText
+                    baselineFingerprint = (try? await bridge.responseFingerprintLast(selector: selectors.responseContainer)) ?? baselineText
                 }
                 print("🔄 [WebChatDriver] baseline: text_len=\(baselineText.count), fingerprint_len=\(baselineFingerprint.count)")
                 responseBaseline = ResponseBaseline(text: baselineText, fingerprint: baselineFingerprint)

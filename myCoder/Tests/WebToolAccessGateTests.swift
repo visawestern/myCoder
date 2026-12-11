@@ -140,6 +140,20 @@ struct WebToolAccessGateTests {
         #expect(!WebToolAccessGate.isReadOnlyCommand("sed -n '2p' a.txt && sed -i 's/x/y/' b.txt"))
     }
 
+    @Test("sed cluster flags, w command and awk variable redirects are not read-only (F-TRT-9)")
+    func sedAwkMutationsNotReadOnly() {
+        // BSD sed парсит -Ei как -E -i: кластер с i — мутация.
+        #expect(!WebToolAccessGate.isReadOnlyCommand("sed -Ei.bak 's/a/b/' file.txt"))
+        // Команда w пишет файл без -i.
+        #expect(!WebToolAccessGate.isReadOnlyCommand("sed -n 'w out.txt' file.txt"))
+        #expect(!WebToolAccessGate.isReadOnlyCommand("sed 's/a/b/w out.txt' file.txt"))
+        // awk-редирект в переменную/некавыченную цель.
+        #expect(!WebToolAccessGate.isReadOnlyCommand("awk 'BEGIN{f=\"x\"; print \"a\" > f}'"))
+        #expect(WebToolAccessGate.isReadOnlyCommand("awk '{print $1}' file.txt"))
+        #expect(WebToolAccessGate.isReadOnlyCommand("awk '$1 > 2 {print}' file.txt"))
+        #expect(WebToolAccessGate.isReadOnlyCommand("sed 's/a/b/' file.txt"))
+    }
+
     // Адвокат дьявола 2026-11-25: `branch`/`stash` числились read-only, поэтому
     // `git branch -D` и `git stash drop` проходили без красной карточки даже
     // при Full access — риск проверялся ПОСЛЕ read-only шортката.

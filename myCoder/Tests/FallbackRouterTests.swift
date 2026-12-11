@@ -138,6 +138,20 @@ struct FallbackRouterTests {
 
     // MARK: - Circuit Breaker Tests
 
+    @Test("Concurrent failure recording loses no updates (F-LLM-1)")
+    func concurrentRecordAttemptLosesNothing() async {
+        FallbackRouter.resetCircuitBreaker(method: "mtMethod")
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<200 {
+                group.addTask {
+                    FallbackRouter.recordAttemptForTesting(method: "mtMethod", success: false)
+                }
+            }
+        }
+        #expect(FallbackRouter.failureCountForTesting(method: "mtMethod") == 200)
+        FallbackRouter.resetCircuitBreaker(method: "mtMethod")
+    }
+
     @Test("Circuit breaker opens after threshold failures")
     func testCircuitBreakerOpens() {
         // Reset state

@@ -9,6 +9,7 @@ final class DraftPersistenceTests: XCTestCase {
         // Given: a session and some draft text
         let sessionID = "draft-test-session"
         let draftText = "This is my unsent message"
+        try DatabaseManager.shared.insertSession(id: sessionID, projectId: "p", title: "T", directory: "/tmp/p")
 
         // When: the draft is saved
         try DatabaseManager.shared.setSessionDraftText(sessionId: sessionID, text: draftText)
@@ -21,6 +22,7 @@ final class DraftPersistenceTests: XCTestCase {
     func testDraftIsClearedOnSend() throws {
         // Given: a session with a draft
         let sessionID = "draft-clear-session"
+        try DatabaseManager.shared.insertSession(id: sessionID, projectId: "p", title: "T", directory: "/tmp/p")
         try DatabaseManager.shared.setSessionDraftText(sessionId: sessionID, text: "to be cleared")
 
         // When: the draft is cleared (e.g., on send)
@@ -35,6 +37,8 @@ final class DraftPersistenceTests: XCTestCase {
         // Given: two sessions with different drafts
         let sessionA = "session-A"
         let sessionB = "session-B"
+        try DatabaseManager.shared.insertSession(id: sessionA, projectId: "p", title: "A", directory: "/tmp/p")
+        try DatabaseManager.shared.insertSession(id: sessionB, projectId: "p", title: "B", directory: "/tmp/p")
         try DatabaseManager.shared.setSessionDraftText(sessionId: sessionA, text: "draft A")
         try DatabaseManager.shared.setSessionDraftText(sessionId: sessionB, text: "draft B")
 

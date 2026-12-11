@@ -26,9 +26,11 @@ enum AppActionAccessPolicy {
     }
 
     /// Чтения и статусы, разрешённые удалённому пульту.
+    /// `wizard.state`/`wizard.node.status` ЗДЕСЬ НЕТ (F-R6-3): они открывают/
+    /// создают БД проекта по произвольному пути и мутируют состояние мастера —
+    /// удалённо это утечка чужих драфтов и запись в любой каталог.
     static let remoteAllowedActions: Set<String> = [
         "app.state", "project.list", "project.state",
-        "wizard.state", "wizard.node.status",
         "session.list", "session.draft",
         "approval.list", "provider.list", "model.list", "internalModel.list",
         "git.refresh", "ui.tree", "ui.screenshot", "ui.screenshots.list",

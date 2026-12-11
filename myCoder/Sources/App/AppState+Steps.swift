@@ -55,16 +55,23 @@ extension AppState {
     func bindSessionToProject(sessionID: String?, path: String) -> String? {
         guard let sessionID,
               !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let index = sessions.firstIndex(where: { $0.id == sessionID }) else {
+              let original = sessions.first(where: { $0.id == sessionID }) else {
             return nil
         }
         let normalized = ChatSession.normalizedPath(path)
         // Проект регистрируется (если его ещё нет) — workspace и запись в БД.
+        // Внимание: для уже существующего другого проекта addWorkspace вызывает
+        // selectWorkspace, который синхронно делает sessions = [] (F-AMT-1):
+        // индекс в старом массиве после этого вызова недействителен.
         createNewProject(name: (normalized as NSString).lastPathComponent, path: normalized)
-        // Та же сессия, новая папка.
-        let bound = SessionProjectBindLogic.boundSession(sessions[index], to: normalized)
-        sessions[index] = bound
-        selectedSession = bound
+        // Та же сессия, новая папка. Обновляем в памяти только если сессия
+        // всё ещё загружена; иначе строку принесёт асинхронная загрузка
+        // уже после БД-привязки ниже.
+        let bound = SessionProjectBindLogic.boundSession(original, to: normalized)
+        if let index = sessions.firstIndex(where: { $0.id == sessionID }) {
+            sessions[index] = bound
+            selectedSession = bound
+        }
         // Статус «открыт проект»: выбираем workspace проекта без сброса сессии.
         if let workspace = workspaces.first(where: {
             ChatSession.normalizedPath($0.path) == normalized

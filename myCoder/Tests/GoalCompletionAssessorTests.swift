@@ -1,0 +1,106 @@
+import Foundation
+import Testing
+@testable import myCoder
+
+@Suite("Goal completion assessor")
+struct GoalCompletionAssessorTests {
+
+    private func goal() -> UserGoal {
+        UserGoal(title: "Ship feature", plan: [
+            UserGoal.PlanItem(title: "Parser", status: .done),
+            UserGoal.PlanItem(title: "Tests", status: .done),
+        ])
+    }
+
+    @Test("a scored JSON answer becomes the report")
+    func scoredAnswer() async {
+        let assessor = GoalCompletionAssessor { _, _ in
+            #"{"items":[{"title":"Parser","done":true,"quality":97,"defects":[]},{"title":"Tests","done":true,"quality":80,"defects":["нет краевых тестов"]}]}"#
+        }
+        let report = await assessor.assess(
+            goal: goal(), lastAssistantText: "done", toolEvidence: "write_file OK",
+            language: .english)
+        #expect(report?.items.map(\.quality) == [97, 80])
+        #expect(report?.items[1].defects == ["нет краевых тестов"])
+    }
+
+    @Test("a model failure yields nil, never an invented report")
+    func modelFailure() async {
+        let assessor = GoalCompletionAssessor { _, _ in
+            throw NSError(domain: "test", code: 1)
+        }
+        let report = await assessor.assess(
+            goal: goal(), lastAssistantText: "done", toolEvidence: "",
+            language: .english)
+        #expect(report == nil)
+    }
+
+    @Test("garbage yields nil")
+    func garbage() async {
+        let assessor = GoalCompletionAssessor { _, _ in "looks good, ship it" }
+        let report = await assessor.assess(
+            goal: goal(), lastAssistantText: "done", toolEvidence: "",
+            language: .russian)
+        #expect(report == nil)
+    }
+
+    @Test("the prompt demands per-item scored JSON and carries the plan")
+    func promptShape() {
+        let messages = GoalCompletionAssessor.promptMessages(
+            goal: goal(), lastAssistantText: "answer", toolEvidence: "write_file OK",
+            language: .russian)
+        #expect(messages.count == 2)
+        #expect(messages[0].content.contains("адвокат дьявола"))
+        #expect(messages[0].content.contains("\"quality\""))
+        #expect(messages[1].content.contains("Parser"))
+        #expect(messages[1].content.contains("write_file OK"))
+    }
+
+    @Test("huge last answer is bounded in the assessment prompt (F-GO-5)")
+    func hugeAnswerBounded() {
+        let huge = String(repeating: "x", count: 200_000)
+        let messages = GoalCompletionAssessor.promptMessages(
+            goal: goal(), lastAssistantText: huge, toolEvidence: "",
+            language: .english)
+        let user = messages.last?.content ?? ""
+        #expect(user.count < 50_000, "user prompt chars=\(user.count)")
+    }
+
+    @Test("transient model failures are retried until a report parses (owner 2026-12-11)")
+    func assessRetriesTransientFailures() async {
+        let counter = CallCounter()
+        let assessor = GoalCompletionAssessor { _, _ in
+            await counter.bump()
+            if await counter.value < 4 {
+                throw NSError(domain: "test", code: 1)
+            }
+            return #"{"items":[{"title":"Parser","done":true,"quality":97,"defects":[]},{"title":"Tests","done":true,"quality":80,"defects":[]}]}"#
+        }
+        let report = await assessor.assess(
+            goal: goal(), lastAssistantText: "done", toolEvidence: "",
+            language: .english)
+        #expect(await counter.value == 4)
+        #expect(report?.items.map(\.quality) == [97, 80])
+    }
+
+    @Test("ten unusable answers yield nil after exactly ten attempts")
+    func assessExhaustsTenAttempts() async {
+        let counter = CallCounter()
+        let assessor = GoalCompletionAssessor { _, _ in
+            await counter.bump()
+            return "not json at all"
+        }
+        let report = await assessor.assess(
+            goal: goal(), lastAssistantText: "done", toolEvidence: "",
+            language: .english)
+        #expect(report == nil)
+        #expect(await counter.value == 10)
+    }
+
+    @Test("the completion gate fails closed when assessment is unavailable (F-GO-5)")
+    func gateFailsClosed() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+GoalCompletion.swift")
+        #expect(source.contains("assessmentUnavailableText()"))
+        #expect(source.contains("state: .paused"))
+    }
+}

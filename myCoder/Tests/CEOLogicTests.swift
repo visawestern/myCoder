@@ -184,6 +184,17 @@ struct CEOLogicTests {
         #expect(failed.criteria.isEmpty)
     }
 
+    @Test func evidenceParserFailWinsOverPassWord() {
+        // F-GSM-3: строка «FAIL ... did not pass» не должна читаться как PASS.
+        let module = CEOSpecDecomposer.decompose(spec).modules[1]
+        let mixed = CEOEvidenceParser.parse(
+            answer: "TEST_MOD-02: FAIL (2 checks did not pass)", for: module)
+        #expect(mixed.testResult == "FAIL")
+        let negated = CEOEvidenceParser.parse(
+            answer: "TEST_MOD-02: did not pass", for: module)
+        #expect(negated.testResult == "FAIL")
+    }
+
     @Test func auditScoresBelow95AndSuggestsAlternative() {
         let items = [
             CEOAuditItem(id: "A", expected: "x", actual: "x", score: 100),

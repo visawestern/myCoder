@@ -93,7 +93,7 @@ struct TurnDeliveryTests {
         )
         #expect(plan.contains("You are in Plan mode"))
         #expect(plan.contains("### write_file"))
-        #expect(plan.contains("memory-only"))
+        #expect(plan.contains("stored nowhere"))
         #expect(plan != minimal)
 
         // Реальное изменение ресурсов читается заново, а не из кэша прошлого хода.

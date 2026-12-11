@@ -18,6 +18,96 @@ struct WebToolProtocolParsingEdgeTests {
         #expect(unique[1].arguments["path"] == "..")
     }
 
+    @Test("голый pretty-JSON write_file с сырыми переносами и кавычками в content восстанавливается")
+    func salvageBareWriteWithRawContent() {
+        let text = """
+        Step 1: write the scene:
+        {
+          "name": "write_file",
+          "args": {
+            "path": "aquarium_scene.js",
+            "content": "// === SCENE ===
+        let s = "hi";
+        (function() { return 1; })();
+        "
+          }
+        }
+        After the call.
+        """
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.count == 1)
+        #expect(calls.first?.name == "write_file")
+        #expect(calls.first?.arguments["path"] == "aquarium_scene.js")
+        #expect(calls.first?.arguments["content"]?.contains("\"hi\"") == true)
+        #expect(calls.first?.arguments["content"]?.contains("return 1") == true)
+    }
+
+    @Test("вызов внутри содержимого fenced write_file не исполняется (F-TRT-2)")
+    func fencedContentNotReparsed() {
+        let text = """
+        ```tool
+        {"name":"write_file","args":{"path":"a.txt","content":"<run_command>command=ls</run_command>"}}
+        ```
+        """
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.count == 1)
+        #expect(calls.first?.name == "write_file")
+    }
+
+    @Test("диалектный вызов внутри tool-fence по-прежнему исполняется (регрессия F-TRT-2)")
+    func dialectInsideFenceStillExecutes() {
+        let text = """
+        ```tool
+        <tool_call>{"name":"list_dir","arguments":{"path":"."}}</tool_call>
+        ```
+        """
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.first?.name == "list_dir")
+    }
+
+    @Test("salvage: строка } внутри content не обрывает вызов (F-MD-1)")
+    func salvageDoesNotTruncateAtContentBraceLine() {
+        let text = """
+        {
+          "name": "write_file",
+          "args": {
+            "path": "a.txt",
+            "content": "first
+        }
+        second"
+          }
+        }
+        """
+        let calls = WebToolProtocolEmulator.salvageBareWriteCalls(in: text)
+        #expect(calls.count == 1)
+        #expect(calls.first?.call.arguments["content"]?.contains("first") == true)
+        #expect(calls.first?.call.arguments["content"]?.contains("second") == true)
+        if let range = calls.first?.range {
+            #expect(text[range].contains("second"))
+        }
+    }
+
+    @Test("неразобранный голый JSON-вызов даёт issue и фидбэк переиздания")
+    func unparseableBareJSONIssues() {
+        let text = """
+        Searching now:
+        {"name": "grep", "args": {"pattern": "unterminated}
+        """
+        let parsed = WebToolProtocolEmulator.parseToolCallsWithIssues(from: text)
+        #expect(parsed.calls.isEmpty)
+        #expect(parsed.issues.count == 1)
+        #expect(parsed.issues.first?.toolName == "grep")
+        let feedback = WebToolProtocolEmulator.malformedToolBlockFeedback(from: text)
+        #expect(feedback?.contains("NOT executed") == true)
+        #expect(feedback?.contains("grep") == false) // имя в фидбэке не требуется, важна причина
+    }
+
+    @Test("обычный JSON с неизвестным именем не считается salvage-вызовом")
+    func legitJSONUntouched() {
+        let text = #"{"name": "example", "value": 42}"#
+        #expect(WebToolProtocolEmulator.salvageBareWriteCalls(in: text).isEmpty)
+    }
+
     @Test("informal tool calls accept quoted, spaced, single-quoted and bare values")
     func informalForms() {
         let args = WebToolProtocolEmulator.parseInformalArgs(

@@ -29,4 +29,17 @@ struct SidebarExpansionLogicTests {
         #expect(!SidebarExpansionLogic.stateAfterSelection(
             workspaceID: "a", selectedID: "b", isExpanded: false))
     }
+
+    @Test("Раскрытие субагент-чатов переживает перезапуск")
+    func chatExpansionStoreRoundTrip() {
+        let suite = "SidebarExpansionLogicTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(SidebarChatExpansionStore.load(defaults: defaults).isEmpty)
+        SidebarChatExpansionStore.save(["s1", "s2"], defaults: defaults)
+        #expect(SidebarChatExpansionStore.load(defaults: defaults) == ["s1", "s2"])
+        // Chat ids live in their own namespace, never colliding with projects.
+        #expect(SidebarChatExpansionStore.chatKey("x") != SidebarPinID.project("x"))
+    }
 }

@@ -78,6 +78,26 @@ class DatabaseManager {
     let sessionRouteSessionId = Expression<String>("session_id")
     let sessionRouteProjectPath = Expression<String>("project_path")
     let sessionRouteUpdatedAt = Expression<Int64>("updated_at")
+
+    // Expected tasks table — directives sent while a turn was running, in
+    // orchestrator mode. They are children of a chat: deleting the chat
+    // cascades. Payloads (files/images/paths) are JSON text.
+    let expectedTasks = Table("expected_tasks")
+    let expectedTaskId = Expression<String>("id")
+    let expectedTaskSessionId = Expression<String>("session_id")
+    let expectedTaskText = Expression<String>("text")
+    let expectedTaskFiles = Expression<String>("files")
+    let expectedTaskImages = Expression<String>("images")
+    let expectedTaskCreatedAt = Expression<Int64>("created_at")
+    let expectedTaskStatus = Expression<String>("status")
+    let expectedTaskDisposition = Expression<String>("disposition")
+    let expectedTaskReason = Expression<String?>("reason")
+    let expectedTaskTargetFiles = Expression<String>("target_files")
+    let expectedTaskConflictFiles = Expression<String>("conflict_files")
+    let expectedTaskChildSessionId = Expression<String?>("child_session_id")
+    let expectedTaskVerifySessionId = Expression<String?>("verify_session_id")
+    let expectedTaskVerifyRequired = Expression<Bool>("verify_required")
+    let expectedTaskFinishedAt = Expression<Int64?>("finished_at")
     
     // Messages table
     let messages = Table("messages")

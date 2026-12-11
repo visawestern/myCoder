@@ -55,6 +55,40 @@ struct QuotaGateTests {
         #expect(!QuotaGateLogic.allows(policy: policy, window: window, tokenEstimate: 2))
     }
 
+    @Test func recordingReplacesEstimateInsteadOfAdding() {
+        // F-LLM-8: оценка резервируется в acquiring; recording заменяет её
+        // фактическим расходом, а не прибавляет сверху (иначе каждый запрос
+        // считался ~дважды и квотный гейт блокировал раньше времени).
+        let now = Date(timeIntervalSince1970: 1_700_000_130)
+        var window = QuotaGateLogic.currentWindow(now: now)
+        window = QuotaGateLogic.acquiring(window, tokenEstimate: 1000)
+        #expect(window.usedTokens == 1000)
+        let recorded = QuotaGateLogic.recording(window, tokens: 500, estimated: 1000)
+        #expect(recorded.usedTokens == 500)
+    }
+
+    @Test func recordUsageReplacesEstimateInDecisions() async throws {
+        let gate = QuotaGate()
+        var limits = QuotaGate.Limits()
+        limits.provider = QuotaGateLogic.Policy(requestLimit: 0, tokenQuota: 10_000)
+        let now = Date(timeIntervalSince1970: 1_700_000_060)
+        try await gate.acquire(
+            providerID: "p1", model: "m1", apiKey: nil,
+            limits: limits, tokenEstimate: 1000, now: now)
+        await gate.recordUsage(
+            providerID: "p1", model: "m1", apiKey: nil, tokens: 500, now: now)
+        // usedTokens должен стать 500 (замена оценки), не 1500 (прибавление):
+        // запрос на 9400 укладывается в квоту 10000, на 9600 — нет.
+        let fits = await gate.decide(
+            providerID: "p1", model: "m1", primaryKey: nil, pool: [],
+            limits: limits, tokenEstimate: 9400, now: now)
+        #expect(fits.waitSeconds == 0)
+        let blocks = await gate.decide(
+            providerID: "p1", model: "m1", primaryKey: nil, pool: [],
+            limits: limits, tokenEstimate: 9600, now: now)
+        #expect(blocks.waitSeconds > 0)
+    }
+
     @Test func estimatedTokensUseBytesAndMaxOutput() {
         #expect(QuotaGateLogic.estimatedTokens(contextBytes: 400, maxOutputTokens: 2000) == 2100)
         #expect(QuotaGateLogic.estimatedTokens(contextBytes: 0, maxOutputTokens: 100) == 101)

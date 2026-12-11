@@ -86,6 +86,7 @@ struct SidebarView: View {
                                         workspace: node.workspace,
                                         sessions: node.sessions,
                                         isPinned: node.isPinned,
+                                        childrenByParentID: node.childrenByParentID,
                                         startsExpanded: appState.selectedWorkspace?.id == node.id
                                     )
                                 }

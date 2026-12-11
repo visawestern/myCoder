@@ -111,6 +111,16 @@ struct DatabaseBridgeMessagePartsTests {
         #expect(chips == ["openrouter", "free", "high"])
     }
 
+    @Test("saveMessagePart: orchestratorNote — тип и содержимое")
+    func orchestratorNotePart() throws {
+        let collector = collector()
+        try savePart(collector, .orchestratorNote("🧭 answered"), order: 2)
+        let record = try #require(collector.records.first)
+        #expect(record.type == "orchestrator_note")
+        #expect(record.content == "🧭 answered")
+        #expect(record.sequenceOrder == 2)
+    }
+
     @Test("saveMessagePart: broken JSON chips → пустой массив")
     func routeInfoFallback() throws {
         let collector = collector()
@@ -305,6 +315,40 @@ struct DatabaseBridgeMessagePartsTests {
         #expect(DatabaseBridge.shared.loadMessagesFull(sessionId: "no-such-session-\(UUID().uuidString)").isEmpty)
         #expect(DatabaseBridge.shared.messageCount(sessionId: "no-such-session") == 0)
         #expect(DatabaseBridge.shared.userMessageCount(sessionId: "no-such-session") == 0)
+    }
+
+    @Test("saveMessage → loadMessagesFull: orchestratorNote переживает roundtrip на своём месте")
+    func orchestratorNoteRoundTrip() throws {
+        let projectPath = try makeTempProject()
+        defer {
+            ProjectDatabaseManager.evictProject(projectPath: projectPath)
+            try? FileManager.default.removeItem(atPath: projectPath)
+        }
+
+        let sessionID = "note-\(UUID().uuidString)"
+        DatabaseBridge.shared.createSession(
+            id: sessionID, projectId: projectPath, title: "Chat", directory: projectPath)
+
+        let parts: [MessagePartContent] = [
+            .text("before"),
+            .toolCall(name: "ask_user", args: "{}",
+                      result: "answered", callID: "q1"),
+            .orchestratorNote("🧭 answered"),
+            .text("after"),
+        ]
+        DatabaseBridge.shared.saveMessage(
+            Message(id: "msg-note", role: .assistant, content: "before after",
+                    parts: parts, isFinished: true),
+            sessionId: sessionID)
+
+        let loaded = DatabaseBridge.shared.loadMessagesFull(sessionId: sessionID)
+        let message = try #require(loaded.first)
+        #expect(message.parts.count == 4)
+        if case .orchestratorNote(let text) = message.parts[2] {
+            #expect(text == "🧭 answered")
+        } else {
+            Issue.record("expected orchestratorNote at index 2, got \(message.parts)")
+        }
     }
 
     private func makeTempProject() throws -> String {

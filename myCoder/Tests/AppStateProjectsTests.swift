@@ -87,6 +87,29 @@ struct AppStateProjectsTests {
         #expect(DatabaseBridge.shared.loadSpecWizardDraft(projectPath: root.path) == nil)
     }
 
+    // MARK: - bindSessionToProject
+
+    @Test("bindSessionToProject: к уже существующему другому проекту — без краша (F-AMT-1)")
+    func bindToExistingOtherProject() throws {
+        let state = makeState()
+        let rootA = try tempProjectRoot()
+        let rootB = try tempProjectRoot()
+        defer { try? FileManager.default.removeItem(at: rootA) }
+        defer { try? FileManager.default.removeItem(at: rootB) }
+
+        let workspaceA = state.addWorkspace(path: rootA.path)
+        _ = state.addWorkspace(path: rootB.path)
+        state.selectWorkspace(workspaceA)
+        let sessionID = try #require(state.createLocalSessionForSend(title: "s"))
+        #expect(state.sessions.contains { $0.id == sessionID })
+
+        // createNewProject -> addWorkspace -> selectWorkspace(B) синхронно
+        // очищает sessions: индекс из старого массива использовать нельзя.
+        let bound = state.bindSessionToProject(sessionID: sessionID, path: rootB.path)
+        #expect(bound == ChatSession.normalizedPath(rootB.path))
+        #expect(DatabaseBridge.shared.sessionExists(id: sessionID))
+    }
+
     // MARK: - wizard gate
 
     @Test("restoreSpecWizardGate: standalone workspace — guard no-op")

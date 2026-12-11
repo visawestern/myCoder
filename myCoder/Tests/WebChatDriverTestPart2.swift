@@ -8,12 +8,23 @@ struct WebChatApprovalInterruptionTests {
     final class ApprovalBridge: BrowserAutomationBridge, @unchecked Sendable {
         var typed: [String] = []
         var submitted = false
+        var firstText = ""
+        var lastText = ""
 
         func navigate(to url: String) async throws {}
         func typeText(_ text: String, into selector: String, humanized: Bool, pressEnter: Bool) async throws { typed.append(text) }
         func click(selector: String) async throws { submitted = true }
         func readText(selector: String) async throws -> String {
-            submitted ? "```tool\n{\"name\":\"write_file\",\"args\":{\"path\":\"a.txt\",\"content\":\"x\"}}\n```" : ""
+            if submitted {
+                return "```tool\n{\"name\":\"write_file\",\"args\":{\"path\":\"a.txt\",\"content\":\"x\"}}\n```"
+            }
+            return firstText
+        }
+        func readTextLast(selector: String) async throws -> String {
+            if submitted {
+                return "```tool\n{\"name\":\"write_file\",\"args\":{\"path\":\"a.txt\",\"content\":\"x\"}}\n```"
+            }
+            return lastText.isEmpty ? firstText : lastText
         }
         func responseFingerprint(selector: String) async throws -> String { submitted ? "submitted" : "" }
         func exists(selector: String) async throws -> Bool { selector.contains("stop") ? false : true }
@@ -41,6 +52,33 @@ struct WebChatApprovalInterruptionTests {
         let lock = NSLock()
         func append(_ call: WebToolCall) { lock.lock(); storage.append(call); lock.unlock() }
         func snapshot() -> [WebToolCall] { lock.lock(); defer { lock.unlock() }; return storage }
+    }
+
+    @Test("latest response reads the LAST assistant element, not the first (F-LLM-3)")
+    func latestResponseReadsLastElement() async throws {
+        let bridge = ApprovalBridge()
+        bridge.firstText = "OLD ANSWER"
+        bridge.lastText = "NEW ANSWER"
+        let driver = WebChatDriver(
+            bridge: bridge,
+            executor: ClosureWebToolExecutor { _ in "unused" },
+            selectors: WebVendorSelectors(input: "textarea", sendButton: "button.send", responseContainer: "div.response", stopButton: "button.stop"),
+            config: WebProviderConfig(vendor: .kimi, maxToolIterations: 1, acknowledgedToS: true),
+            projectRoot: "/tmp",
+            accessLevel: .askBeforeChanges,
+            pollIntervalMs: 0,
+            stabilityChecks: 1,
+            injectModelAndEffortEnabled: false,
+            approvalWaitSeconds: 0
+        )
+        #expect(try await driver.readLatestResponse() == "NEW ANSWER")
+    }
+
+    @Test("real bridge selects the last matching element via querySelectorAll (F-LLM-3)")
+    func realBridgeReadsLastElement() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Services/AntiBrowserAutomationBridge+Reads.swift")
+        #expect(source.contains("querySelectorAll"))
+        #expect(source.contains("els[els.length - 1]"))
     }
 
     @Test("ask-before-changes: gated tool is not executed and the model receives an honest decline")

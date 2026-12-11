@@ -159,6 +159,35 @@ extension AppActionRouter {
         return ["applied": true, "sessionId": sessionID, "mode": mode]
     }
 
+    /// - Input: состояние приложения.
+    /// - Output: текст отказа или nil.
+    /// - What: механический гейт коммита/пуша: пока у открытого чата есть
+    ///   ожидаемые задачи, способные менять файлы, git-действие не идёт.
+    /// - Dependencies: `CommitGateLogic`, `DatabaseBridge`.
+    static func expectedTaskBlock(appState: AppState) -> String? {
+        let bridge = appState.databaseBridge
+        let all = bridge.allExpectedTasks()
+        let scoped: [ExpectedTask]
+        if let sessionID = appState.selectedSession?.id {
+            // F-MD-7: блокируют задачи этого чата И чатов с тем же каталогом
+            // (воркеры соседнего чата правят тот же проект).
+            let directory = appState.selectedSession?.directory ?? ""
+            let normalizedDirectory = ChatSession.normalizedPath(directory)
+            scoped = all.filter { task in
+                if task.sessionID == sessionID { return true }
+                guard !normalizedDirectory.isEmpty,
+                      let taskDirectory = bridge.sessionDirectory(forSessionID: task.sessionID)
+                else { return false }
+                return ChatSession.normalizedPath(taskDirectory) == normalizedDirectory
+            }
+        } else {
+            // Headless API без выбранного чата: любая летящая работа блокирует.
+            scoped = all
+        }
+        let blocking = CommitGateLogic.blockingTasks(scoped)
+        return blocking.isEmpty ? nil : CommitGateLogic.blockedMessage(blocking)
+    }
+
     /// - Input: `params` действия `subagent.spawn`; `appState`.
     /// - Output: `SubagentRunner.Context` для запуска.
     /// - What: транспорт — как у отправки чата (`SendRouteResolver`), в

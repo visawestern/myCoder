@@ -49,6 +49,8 @@ struct AppActionRouterModeDraftTests {
     func sessionDraftRoundTrip() async throws {
         let state = makeState()
         let id = "draft-test-\(UUID().uuidString)"
+        // Черновик пишется update-only в существующую строку сессии (F-R5-10).
+        try DatabaseManager.shared.insertSession(id: id, projectId: "p", title: "T", directory: "/tmp/p")
         let written = try await AppActionRouter.shared.perform(
             action: "session.draft", params: ["id": id, "text": "черновик через API"], appState: state)
         #expect(written["text"] as? String == "черновик через API")

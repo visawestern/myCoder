@@ -74,11 +74,18 @@ extension DatabaseManager {
         )
     }
     
-    /// Hard delete all archived sessions and their messages
+    /// Hard delete all archived sessions and their dependents. Foreign keys
+    /// are OFF by SQLite default, so declared schema cascades never fire
+    /// (F-R5-1): every session goes through `deleteSession(id:)`, which
+    /// removes messages, parts, tool calls, file changes, undo rows,
+    /// expected tasks and routes explicitly.
     func deleteArchivedSessions() throws -> Int {
         guard let db = db else { throw DatabaseError.notInitialized }
-        let archived = sessions.filter(sessionIsArchived == true)
-        let count = try db.run(archived.delete())
+        let archivedIDs = try SQLiteSafeQuery.rows(
+            db.prepareRowIterator(sessions.filter(sessionIsArchived == true).select(sessionId))
+        ).map { $0[sessionId] }
+        var count = 0
+        for id in archivedIDs where try deleteSession(id: id) { count += 1 }
         return count
     }
 
@@ -103,15 +110,24 @@ extension DatabaseManager {
             try db.run(messages.filter(messageIDs.contains(messageId)).delete())
         }
         try db.run(undoStack.filter(undoSessionId == id).delete())
+        // Expected tasks are children of the chat too; FKs are off by
+        // default, so remove them explicitly or they outlive the chat and
+        // could block commits forever.
+        try db.run(expectedTasks.filter(expectedTaskSessionId == id).delete())
+        try db.run(sessionRoutes.filter(sessionRouteSessionId == id).delete())
         return try db.run(sessions.filter(sessionId == id).delete()) > 0
     }
     
-    /// Hard delete sessions older than N days (including their messages via FK cascade)
+    /// Hard delete sessions older than N days, with all dependents (see
+    /// `deleteArchivedSessions` — FK cascades are inert with foreign_keys OFF).
     func deleteSessionsOlderThan(days: Int) throws -> Int {
         guard let db = db else { throw DatabaseError.notInitialized }
         let cutoff = Int64(Date().timeIntervalSince1970) - Int64(max(0, days) * 86400)
-        let old = sessions.filter(sessionUpdatedAt < cutoff)
-        let count = try db.run(old.delete())
+        let oldIDs = try SQLiteSafeQuery.rows(
+            db.prepareRowIterator(sessions.filter(sessionUpdatedAt < cutoff).select(sessionId))
+        ).map { $0[sessionId] }
+        var count = 0
+        for id in oldIDs where try deleteSession(id: id) { count += 1 }
         return count
     }
     

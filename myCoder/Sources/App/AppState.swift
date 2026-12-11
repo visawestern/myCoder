@@ -339,6 +339,10 @@ class AppState: ObservableObject {
     /// sidebar can show every project's children instead of only the selected
     /// project's (F71).
     @Published var sidebarProjectSessions: [String: [ChatSession]] = [:]
+    /// Sub-agent chats of every loaded sidebar chat, keyed by the parent chat id.
+    @Published var sidebarChildrenByParentID: [String: [ChatSession]] = [:]
+    /// Parent chats whose sub-agent list is expanded in the sidebar.
+    @Published var expandedSidebarChatIDs: Set<String> = []
     /// Chats that belong to no project. Each one becomes its own top-level
     /// sidebar row (F71).
     @Published var sidebarProjectlessSessions: [ChatSession] = []
@@ -424,8 +428,7 @@ class AppState: ObservableObject {
                 .appendingPathComponent("mycoder-test-home-\(UUID().uuidString)", isDirectory: true)
             : FileManager.default.homeDirectoryForCurrentUser
         // Clean slate (user directive): provider rows, API keys and model
-        // selections from an earlier project must never leak into this build.
-        // Runs once, before any persisted provider value is read.
+        // selections from an earlier project must never leak into this build (runs once).
         if !Self.isRunningTests {
             ProviderCleanSlateReset.runIfNeeded(defaults: defaults)
         }
@@ -441,6 +444,7 @@ class AppState: ObservableObject {
         self.mimoClient = MimoServeClient(host: initialHost, port: initialPort)
         self.serverConnectionManager = MimoServeConnectionManager(client: mimoClient)
         self.defaults = defaults
+        self.expandedSidebarChatIDs = SidebarChatExpansionStore.load(defaults: defaults)
         MyCoderAPIServer.appendLog("🆕 AppState.init: id=\(instanceID)")
 
         // Браузерная сессия AntiBrowser пошла в работу — сразу показываем
@@ -466,8 +470,7 @@ class AppState: ObservableObject {
             if let saved = defaults.string(forKey: "com.mycoder.selectedVariant"), !saved.isEmpty {
                 return saved
             }
-            let legacy = defaults.string(forKey: "com.mycoder.thinkingLevel") ?? ""
-            return ProviderSettingsLogic.migrateLegacyThinkingLevel(legacy) ?? "high"
+            return "high"
         }()
         agentMode = {
             let raw = defaults.string(forKey: "com.mycoder.agentMode") ?? ""
@@ -475,7 +478,7 @@ class AppState: ObservableObject {
         }()
         accessLevel = {
             let raw = defaults.string(forKey: "com.mycoder.accessLevel") ?? ""
-            return AccessLevelPermissionLogic.migrateLegacyAccessLevel(raw: raw)
+            return AccessLevel(rawValue: raw) ?? .askBeforeChanges
         }()
         appTheme = {
             let raw = defaults.string(forKey: "com.mycoder.theme") ?? ""
@@ -495,7 +498,6 @@ class AppState: ObservableObject {
         // Sync LocalizationRuntime with the loaded language
         LocalizationRuntime.currentLanguage = appLanguage
 
-        migrateLegacyPreferences()
         providersObserver = NotificationCenter.default.addObserver(
             forName: .providersChanged,
             object: nil,
@@ -513,6 +515,7 @@ class AppState: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refreshSubagentSessions()
+                self?.reloadSidebarChildrenForSelectedProject()
             }
         }
 
@@ -527,12 +530,7 @@ class AppState: ObservableObject {
         }
 
         // Авто-тема: применяем сразу при запуске и дальше каждую минуту.
-        if !Self.isRunningTests, appThemeMode == .automatic {
-            applyAutoTheme()
-            // Присваивание в init не вызывает didSet: палитру синхронизируем явно.
-            Color.mimo.setTheme(appTheme)
-            startAutoThemeTimer()
-        }
+        startAutomaticThemeIfNeeded(isRunningTests: Self.isRunningTests)
 
         guard !Self.isRunningTests else { return }
 

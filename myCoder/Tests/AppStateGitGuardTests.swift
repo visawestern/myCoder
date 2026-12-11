@@ -29,6 +29,26 @@ struct AppStateGitGuardTests {
         #expect(state.gitStatusMessage == nil || state.gitStatusMessage?.isEmpty == true)
     }
 
+    @Test("stale git refresh is discarded after selection change (F-AMT-2)")
+    func staleRefreshDiscarded() {
+        #expect(!SessionContextLoader.shouldApplyGitRefresh(
+            capturedDirectory: "/tmp/a", selectedWorkspacePath: "/tmp/b", selectedSessionDirectory: nil))
+        #expect(SessionContextLoader.shouldApplyGitRefresh(
+            capturedDirectory: "/tmp/a", selectedWorkspacePath: "/tmp/a", selectedSessionDirectory: nil))
+        #expect(SessionContextLoader.shouldApplyGitRefresh(
+            capturedDirectory: "/tmp/a", selectedWorkspacePath: "/tmp/b", selectedSessionDirectory: "/tmp/a"))
+        #expect(!SessionContextLoader.shouldApplyGitRefresh(
+            capturedDirectory: nil, selectedWorkspacePath: "/tmp/a", selectedSessionDirectory: nil))
+    }
+
+    @Test("git apply sites revalidate the selection (F-AMT-2)")
+    func gitApplySitesRevalidate() throws {
+        let git = try RepoRoot.sourceText("myCoder/Sources/App/AppState+Git.swift")
+        #expect(git.contains("shouldApplyGitRefresh"))
+        let ctx = try RepoRoot.sourceText("myCoder/Sources/App/AppState+Context.swift")
+        #expect(ctx.contains("selectedSession?.id == sessionID"))
+    }
+
     @Test("isGitBusy — производное счётчика: парные begin/end, лишние end не в минус")
     func gitBusyCounterSemantics() {
         let state = makeState()

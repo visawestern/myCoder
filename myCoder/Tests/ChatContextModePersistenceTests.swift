@@ -39,7 +39,8 @@ struct ChatContextModePersistenceTests {
     @Test("режим в БД: roundtrip и очистка")
     func dbRoundTrip() throws {
         let manager = DatabaseManager.createInMemory()
-        // Строка сессии создаётся черновиком (insert-fallback), затем режим.
+        // Строка сессии создаётся при создании сессии (draft — update-only, F-R5-10).
+        try manager.insertSession(id: "s1", projectId: "/tmp/p", title: "T", directory: "/tmp/p")
         try manager.setSessionDraft(sessionId: "s1", text: "x", attachmentsJSON: nil)
         try manager.setSessionContextMode(sessionId: "s1", modeRaw: "orchestrator")
         #expect(try manager.getSessionContextMode(sessionId: "s1") == "orchestrator")

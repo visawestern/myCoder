@@ -87,6 +87,12 @@ extension AppState {
         }.value
 
         await MainActor.run {
+            // F-AMT-2: применяем только если выбор всё ещё тот же каталог —
+            // иначе поля (и gitRepositoryPath для commit) уедут чужому проекту.
+            guard SessionContextLoader.shouldApplyGitRefresh(
+                capturedDirectory: resolvedDirectory,
+                selectedWorkspacePath: self.selectedWorkspace?.path,
+                selectedSessionDirectory: self.selectedSession?.directory) else { return }
             if let payload = snapshot.payload, let root = payload.root, let branch = payload.branch,
                let branches = payload.branches, let vcs = payload.vcs {
                 self.gitRepositoryPath = root

@@ -52,6 +52,15 @@ struct ProjectlessChatRow: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            chatRow
+            SubagentDisclosure(parentSessionID: node.id, children: node.children)
+        }
+    }
+
+    /// The row itself, kept out of `body` so the sub-agent disclosure can sit
+    /// under it without touching the row layout.
+    private var chatRow: some View {
         // Вся строка — единый VListItem: аватарка внутри кнопки выбора,
         // кнопка пина — оверлей поверх (owner report 2026-12-06).
         ZStack(alignment: .trailing) {
@@ -361,3 +370,120 @@ struct SessionTaskRow: View {
 /// any project (audit 2026-09-08, user directive: such chats used to disappear
 /// because nothing listed them). Persisted in the global DB; synthetic
 /// workspace keeps SessionTaskRow happy.
+
+// MARK: - Sub-agent chats nested under their parent
+
+/// Disclosure row under a chat that spawned sub-agents: chevron + count.
+/// Collapsed by default; the expanded set lives in `AppState` and survives
+/// relaunches through `SidebarChatExpansionStore`.
+struct SubagentDisclosure: View {
+    let parentSessionID: String
+    let children: [ChatSession]
+    @EnvironmentObject var appState: AppState
+
+    private var isExpanded: Bool {
+        appState.expandedSidebarChatIDs.contains(parentSessionID)
+    }
+
+    var body: some View {
+        if !children.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        appState.toggleSidebarChatExpansion(parentSessionID)
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                            .interfaceFont(size: 8, weight: .semibold)
+                        Image(systemName: "person.2")
+                            .interfaceFont(size: 9)
+                        Text("\(children.count)")
+                            .interfaceFont(size: 10)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundColor(Color.mimo.textMuted)
+                    .padding(.leading, SidebarChatRowLayout.childIndent + 12)
+                    .padding(.trailing, 14)
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(HandCursorButtonStyle())
+                .help(L.t("Sub-agent chats"))
+
+                if isExpanded {
+                    ForEach(children) { child in
+                        SubagentSidebarRow(session: child)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One sub-agent chat in the sidebar. It opens the transcript read-only:
+/// the child is driven by its parent agent, so the composer is disabled.
+struct SubagentSidebarRow: View {
+    let session: ChatSession
+    @EnvironmentObject var appState: AppState
+    @State private var isHovered = false
+
+    private var isSelected: Bool {
+        SidebarSelectionLogic.isSelected(
+            sessionID: session.id,
+            selectedSessionID: appState.selectedSession?.id
+        )
+    }
+
+    private var statusColor: Color {
+        switch session.subagentStatus {
+        case SubagentRunner.statusRunning: return Color.mimo.warning
+        case SubagentRunner.statusFailed: return Color.mimo.error
+        default: return Color.mimo.success
+        }
+    }
+
+    private var statusIcon: String {
+        switch session.subagentStatus {
+        case SubagentRunner.statusRunning: return RightPanelLayout.subagentRunningIcon
+        case SubagentRunner.statusFailed: return RightPanelLayout.subagentFailedIcon
+        default: return RightPanelLayout.subagentDoneIcon
+        }
+    }
+
+    var body: some View {
+        Button(action: { appState.selectSession(session) }) {
+            HStack(spacing: 6) {
+                Image(systemName: statusIcon)
+                    .interfaceFont(size: 9, weight: .semibold)
+                    .foregroundColor(statusColor)
+                    .frame(width: 10, alignment: .center)
+                Text(session.title)
+                    .interfaceFont(size: 11)
+                    .foregroundColor(isSelected ? Color.mimo.textPrimary : Color.mimo.textSecondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "lock.fill")
+                    .interfaceFont(size: 8)
+                    .foregroundColor(Color.mimo.textMuted)
+                Text(session.durationLabel)
+                    .interfaceFont(size: 9)
+                    .foregroundColor(Color.mimo.textMuted)
+            }
+            .padding(.leading, SidebarChatRowLayout.childIndent + 22)
+            .padding(.trailing, 14)
+            .padding(.vertical, 3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                isSelected
+                    ? Color.mimo.brand.opacity(0.14)
+                    : (isHovered ? Color.mimo.surfaceHover : Color.clear)
+            )
+            .cornerRadius(5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HandCursorButtonStyle())
+        .onHover { isHovered = $0 }
+        .help(L.t(AppLocalizationKey.locSubagentChatReadOnly))
+    }
+}

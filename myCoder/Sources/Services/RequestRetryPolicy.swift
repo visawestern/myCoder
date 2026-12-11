@@ -54,6 +54,10 @@ enum RequestRetryPolicy {
                                operation: () async throws -> T) async throws -> T {
         var attempt = 0
         while attempt < attempts {
+            // F-LLM-12: отмена вызывающего обязана прерывать цикл — пауза
+            // ниже бросает CancellationError, а здесь страхуемся на случай
+            // отмены между попытками.
+            if Task.isCancelled { throw CancellationError() }
             do {
                 return try await operation()
             } catch {
@@ -62,7 +66,9 @@ enum RequestRetryPolicy {
                 }
                 attempt += 1
                 let delay = delayBeforeRetry(attempt: attempt)
-                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                // try (не try?): отмена во время паузы пробрасывается наружу,
+                // а не глотается с последующим лишним запросом к провайдеру.
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             }
         }
         // Недостижимо: цикл выходит только через return или итоговый throw.

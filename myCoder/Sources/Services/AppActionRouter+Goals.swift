@@ -131,7 +131,11 @@ extension AppActionRouter {
 
     /// `ui.screenshot`: mirrors the «Скриншоты» menu — the same capture that a
     /// user can trigger from the interface, never an API-only operation.
-    func screenshot(params: [String: Any]) throws -> [String: Any] {
+    /// Remote-путь с `path` запрещён (F-R6-1): `ui.screenshot` классифицирован
+    /// remoteAllowed ради inline-снимка пульта, но запись PNG в файл по пути
+    /// вызывающего с удалённого канала перезаписывала бы произвольные файлы.
+    /// Пульту остаются inline и каталог скриншотов по умолчанию.
+    func screenshot(params: [String: Any], source: ActionCallSource = .local) throws -> [String: Any] {
         // Удалённый пульт запрашивает inline PNG, чтобы показать снимок
         // удалённого окна у себя, не передавая путь к файлу между машинами.
         // `frame: true` — снимок всего окна вместе со строкой заголовка.
@@ -145,6 +149,10 @@ extension AppActionRouter {
                     "method": shot.method, "windowTitle": shot.windowTitle]
         }
         if let rawPath = params["path"] as? String, !rawPath.isEmpty {
+            guard source == .local else {
+                throw AppActionError.accessDenied(
+                    "remote ui.screenshot with a caller-chosen path is denied; use inline=true or the default screenshots store")
+            }
             guard let shot = AppWindowCapture.capture(includeFrame: includeFrame) else {
                 throw AppActionError.failed("capture failed: no visible window content")
             }

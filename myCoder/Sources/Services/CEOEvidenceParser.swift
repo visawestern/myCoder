@@ -16,8 +16,26 @@ enum CEOEvidenceParser {
         for line in answer.split(separator: "\n") {
             let text = line.trimmingCharacters(in: .whitespaces).lowercased()
             guard text.contains(testName) else { continue }
-            if text.contains("pass") { testResult = "PASS" }
-            else if text.contains("fail") { testResult = "FAIL" }
+            // Вердикт у строки читаем у самой строки (F-GSM-3): формат
+            // `TEST_<id>: PASS/FAIL ...` — первое слово после имени теста.
+            // Иначе «FAIL (did not pass)» читалось как PASS, потому что
+            // contains("pass") проверялся раньше contains("fail").
+            var verdictText = text
+            if let nameRange = text.range(of: testName) {
+                verdictText = String(text[nameRange.upperBound...])
+                    .trimmingCharacters(in: CharacterSet(charactersIn: " :-\t"))
+            }
+            if verdictText.hasPrefix("fail") {
+                testResult = "FAIL"
+            } else if verdictText.hasPrefix("pass") {
+                testResult = "PASS"
+            } else if text.contains("fail")
+                || text.contains("did not pass") || text.contains("didn't pass")
+                || text.contains("not pass") {
+                testResult = "FAIL"
+            } else if text.contains("pass") {
+                testResult = "PASS"
+            }
         }
         var criteria: [String: Bool] = [:]
         for line in answer.split(separator: "\n") {

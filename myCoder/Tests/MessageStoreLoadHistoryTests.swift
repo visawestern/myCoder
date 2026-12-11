@@ -83,4 +83,61 @@ struct MessageStoreLoadHistoryTests {
         _ = await store.loadHistory(sessionID: "s1", client: client)
         #expect(!store.isLoadingOlder)
     }
+
+    @Test("navigator jump does not lose the live stream (F-R7-2)")
+    func jumpKeepsDetachedStream() throws {
+        let sid = "jump-\(UUID().uuidString)"
+        let store = MessageStore()
+        store.currentSessionID = sid
+        // 30 завершённых строк + живое стримящееся сообщение в хвосте.
+        for index in 0..<30 {
+            store.append(Message(id: "m\(index)", role: .user, content: "q\(index)",
+                                 isFinished: true), to: sid)
+        }
+        let streamID = "stream-1"
+        store.append(Message(id: streamID, role: .assistant, content: "partial",
+                             isStreaming: true), to: sid)
+        store.resetToTail(sessionId: sid, limit: 5)
+        #expect(store.messages.contains { $0.id == streamID })
+        #expect(store.streamingSessionIDs.contains(sid))
+
+        // Прыжок к началу: окно вокруг m0 вытесняет стрим из видимого feed.
+        #expect(store.jumpToMessage(sessionId: sid, messageID: "m0"))
+        #expect(!store.messages.contains { $0.id == streamID })
+        // Стрим живёт в detached: сессия по-прежнему считается стримящей.
+        #expect(store.streamingSessionIDs.contains(sid))
+
+        // Дельты и финал долетают до него через update (раньше молча терялись).
+        store.update(id: streamID) { $0.content += "more"; $0.isFinished = true; $0.isStreaming = false }
+        store.streamingWriter.flushAll()
+        let tail = DatabaseBridge.shared.loadMessageTail(sessionId: sid, take: 5)
+        #expect(tail.last?.id == streamID)
+        #expect(tail.last?.content.contains("more") == true)
+    }
+
+    @Test("loadFromDatabase preserves a middle window (F-R3-7)")
+    func loadPreservesMiddleWindow() throws {
+        let sid = "win-\(UUID().uuidString)"
+        let store = MessageStore()
+        store.currentSessionID = sid
+        for index in 0..<100 {
+            store.append(Message(id: "w\(index)", role: .user, content: "q\(index)",
+                                 isFinished: true), to: sid)
+        }
+        // Feed длинный: jump сработает только вне загруженного хвоста.
+        store.resetToTail(sessionId: sid, limit: 10)
+        #expect(store.jumpToMessage(sessionId: sid, messageID: "w50"))
+        let startBefore = store.windowStart
+        #expect(startBefore != nil)
+        #expect(store.hasNewerMessages)
+
+        // Re-appear refresh: среднее окно обязано уцелеть как есть.
+        store.loadFromDatabase(sessionId: sid, limit: 20)
+
+        #expect(store.windowStart == startBefore)
+        #expect(store.hasNewerMessages)
+        if let startBefore {
+            #expect(store.messages.first?.id == "w\(startBefore)")
+        }
+    }
 }

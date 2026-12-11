@@ -2,30 +2,59 @@ import Foundation
 
 /// Thread-safe accumulation for the independent stdout/stderr readability
 /// callbacks. All locking stays in synchronous code, never across an await.
+/// Output is capped (F-TRT-4): a verbose command (`yes`, a 10-minute build)
+/// previously grew memory without bound for the process lifetime; the tail
+/// is dropped with an honest truncation marker, and undecodable bytes
+/// become replacement characters instead of losing the whole result.
 final class LockedOutputBuffer: @unchecked Sendable {
     private let lock = NSLock()
     private var buffer = Data()
+    private var droppedBytes = 0
+
+    /// Retention cap across both streams (mirrors BoundedProcessRunner).
+    static let maxBytes = 1_000_000
 
     /// - Input: one output chunk.
     /// - Output: none (mutates the buffer).
-    /// - What: appends stdout/stderr bytes under lock from readability callbacks.
+    /// - What: appends stdout/stderr bytes under lock from readability callbacks,
+    ///   keeping at most `maxBytes` and counting the dropped tail.
     /// - Dependencies: NSLock.
     func append(_ data: Data) {
         lock.lock()
         defer { lock.unlock() }
-        buffer.append(data)
+        appendLocked(data)
     }
 
     /// - Input: leftover stdout and stderr data.
-    /// - Output: combined decoded output string.
-    /// - What: appends leftovers to the accumulated buffer and decodes once.
+    /// - Output: combined lossy-decoded output string, with a truncation
+    ///   marker when bytes were dropped.
+    /// - What: appends leftovers under the cap, decodes lossily (invalid
+    ///   UTF-8 becomes U+FFFD instead of an empty result), marks truncation.
     /// - Dependencies: NSLock.
     func finish(out: Data, err: Data) -> String {
         lock.lock()
         defer { lock.unlock() }
-        buffer.append(out)
-        buffer.append(err)
-        return String(data: buffer, encoding: .utf8) ?? ""
+        appendLocked(out)
+        appendLocked(err)
+        var text = String(decoding: buffer, as: UTF8.self)
+        if droppedBytes > 0 {
+            text += "\n[… вывод обрезан: пропущено \(droppedBytes) байт …]"
+        }
+        return text
+    }
+
+    /// - Input: chunk байтов stdout/stderr.
+    /// - Output: none (буфер под lock, с капом maxBytes).
+    /// - What: добавляет чанк в накопитель, хвост сверх капа считает в droppedBytes.
+    /// - Dependencies: `lock`.
+    private func appendLocked(_ data: Data) {
+        let room = Self.maxBytes - buffer.count
+        if data.count <= room {
+            buffer.append(data)
+        } else {
+            if room > 0 { buffer.append(data.prefix(room)) }
+            droppedBytes += data.count - max(0, room)
+        }
     }
 }
 
@@ -41,10 +70,16 @@ actor BackgroundCommandCenter {
     static let defaultTimeoutSeconds: TimeInterval = 600
 
     private var tasks: [String: BackgroundCommandTask] = [:]
-    private var continuations: [String: [CheckedContinuation<BackgroundCommandTask, Never>]] = [:]
+    private var timeoutTasks: [String: Task<Void, Never>] = [:]
     private var runningProcesses: [String: Process] = [:]
 
-    private init() {}
+    /// Internal (не private): тесты создают свежий центр на тест, чтобы
+    /// тайминговые проверки не страдали от общего синглтона под нагрузкой.
+    init() {}
+
+    /// Сколько завершённых задач держим в памяти (F-TRT-4): раньше каждое
+    /// завершённое задание с полным выводом копилось весь жизненный цикл.
+    private static let maxRetainedFinishedTasks = 50
 
     /// Запустить команду в фоне. Возвращает id задачи.
     ///
@@ -52,6 +87,10 @@ actor BackgroundCommandCenter {
     /// Смысловая проверка внутренней моделью выполняется на входе инструмента
     /// (`ProjectWebToolExecutor.runCommandInBackground`), чтобы не держать
     /// актор фонового терминала на время сетевого вызова.
+    /// - Input: команда, рабочий каталог, сессия чата, таймаут в секундах.
+    /// - Output: id задачи (блокированные команды завершаются сразу с ошибкой).
+    /// - What: старт процесса с дедлайн-убийством по таймауту.
+    /// - Dependencies: `DestructiveCommandGuard`, `ProjectShellRunner`, `LockedOutputBuffer`.
     @discardableResult
     func start(command: String,
                workingDirectory: String,
@@ -94,7 +133,7 @@ actor BackgroundCommandCenter {
         }
 
         let deadline = Date().addingTimeInterval(timeoutSeconds)
-        let center = BackgroundCommandCenter.shared
+        let center = self
         process.terminationHandler = { proc in
             // Чтение остатков пайпов после выхода процесса.
             outputPipe.fileHandleForReading.readabilityHandler = nil
@@ -122,6 +161,14 @@ actor BackgroundCommandCenter {
 
         do {
             try process.run()
+            // Дедлайн (F-TRT-1): раньше timeoutSeconds лишь помечал timedOut
+            // ПОСЛЕ естественного выхода — висящий процесс не убивался никогда,
+            // и синхронный run_command висел до бесконечности.
+            let killer = Task {
+                try? await Task.sleep(nanoseconds: UInt64(max(0, timeoutSeconds) * 1_000_000_000))
+                await center.terminateForTimeout(id: id)
+            }
+            timeoutTasks[id] = killer
         } catch {
             Task {
                 await center.complete(
@@ -136,38 +183,81 @@ actor BackgroundCommandCenter {
     }
 
     /// Задача по id (nil — такой задачи нет).
+    /// - Input: id задачи.
+    /// - Output: снимок задачи или nil.
+    /// - What: чтение словаря задач актора.
+    /// - Dependencies: none.
     func task(id: String) -> BackgroundCommandTask? {
         tasks[id]
     }
 
     /// Ждать завершения задачи и получить её итог.
+    /// Ожидание — polling по словарю задач (F-TRT-1/F-TRT-5): старая схема на
+    /// continuation игнорировала отмену вызывающего Task (Stop не будил
+    /// ожидание), а таймаут-вариант на task group неявно дожидался ребёнка
+    /// на неотменяемом continuation до самого конца процесса.
+    /// - Input: id задачи.
+    /// - Output: завершённая задача; при отмене вызывающего — текущий снимок.
+    /// - What: polling-цикл `pollCompletion` без дедлайна.
+    /// - Dependencies: `pollCompletion`.
     func awaitCompletion(id: String) async -> BackgroundCommandTask {
-        if let task = tasks[id], task.isCompleted {
+        if let task = await pollCompletion(id: id, deadline: nil, snapshotOnCancel: true) {
             return task
         }
-        return await withCheckedContinuation { continuation in
-            continuations[id, default: []].append(continuation)
-        }
+        // Отменённое ожидание несуществующей задачи: синтетический снимок
+        // вместо вечного ожидания (старая схема висела в этом случае навсегда).
+        var gone = BackgroundCommandTask(id: id, command: "", workingDirectory: "", sessionID: nil)
+        gone.state = .terminated
+        gone.output = "error: background task vanished"
+        gone.exitCode = -1
+        gone.finishedAt = Date()
+        return gone
     }
 
     /// Ждать завершения с таймаутом: nil — задача ещё running по истечении
-    /// `timeoutSeconds` (или задачи нет). Несколько ожидающих на один id
-    /// поддерживаются (wait_background из разных ходов).
+    /// `timeoutSeconds` (или задачи нет, или ожидание отменено).
+    /// Несколько ожидающих на один id поддерживаются (wait_background из
+    /// разных ходов): поллинг ничего общего не разделяет.
+    /// - Input: id задачи и таймаут ожидания в секундах.
+    /// - Output: завершённая задача или nil по дедлайну/отмене.
+    /// - What: polling-цикл `pollCompletion` с дедлайном.
+    /// - Dependencies: `pollCompletion`.
     func awaitCompletion(id: String, timeoutSeconds: TimeInterval) async -> BackgroundCommandTask? {
         if let task = tasks[id], task.isCompleted {
             return task
         }
         guard tasks[id] != nil else { return nil }
         guard timeoutSeconds > 0 else { return nil }
-        return await withTaskGroup(of: BackgroundCommandTask?.self) { group in
-            group.addTask { await self.awaitCompletion(id: id) }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+        return await pollCompletion(
+            id: id,
+            deadline: Date().addingTimeInterval(timeoutSeconds),
+            snapshotOnCancel: false)
+    }
+
+    /// Общий цикл ожидания: завершённая задача возвращается сразу; отмена
+    /// вызывающего — снимок (snapshotOnCancel) или nil; дедлайн — nil.
+    /// Задача, исчезнувшая из словаря после завершения (прунинг), отдаёт
+    /// последний виденный снимок.
+    /// - Input: id задачи, дедлайн (nil — без дедлайна), политика отмены.
+    /// - Output: снимок задачи или nil по дедлайну/отмене без снимка.
+    /// - What: поллинг словаря задач с шагом 50 мс.
+    /// - Dependencies: none.
+    private func pollCompletion(id: String, deadline: Date?, snapshotOnCancel: Bool) async -> BackgroundCommandTask? {
+        var lastSeen: BackgroundCommandTask?
+        while true {
+            if let task = tasks[id] {
+                lastSeen = task
+                if task.isCompleted { return task }
+            } else if let lastSeen {
+                return lastSeen
+            }
+            if Task.isCancelled {
+                return snapshotOnCancel ? lastSeen : nil
+            }
+            if let deadline, Date() >= deadline {
                 return nil
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+            try? await Task.sleep(nanoseconds: 50_000_000)
         }
     }
 
@@ -200,28 +290,46 @@ actor BackgroundCommandCenter {
     /// откатом чата, который обязан снять всё активное в этом чате (owner
     /// directive 2026-12-03).
     func cancel(id: String) {
+        timeoutTasks[id]?.cancel()
+        timeoutTasks.removeValue(forKey: id)
         // СНАЧАЛА закрываем задачу, потом убиваем процесс: terminationHandler
         // процессa вызовет `complete`, и без этого он перезаписывает состояние
         // на .completed, а ждущий агент видит обычный результат вместо
         // честной отмены.
-        guard var task = tasks[id], !task.isCompleted else {
+        if !markTerminated(id: id, reason: "[отменено]") {
             runningProcesses[id]?.terminate()
             runningProcesses.removeValue(forKey: id)
-            return
         }
+    }
+
+    /// Дедлайн из `start` (F-TRT-1): помечает задачу таймаутом и убивает процесс.
+    /// - Input: id задачи.
+    /// - Output: none.
+    /// - What: завершает задачу с причиной «таймаут» по истечении дедлайна.
+    /// - Dependencies: `markTerminated`.
+    private func terminateForTimeout(id: String) {
+        timeoutTasks[id]?.cancel()
+        timeoutTasks.removeValue(forKey: id)
+        _ = markTerminated(id: id, reason: "[таймаут]")
+    }
+
+    /// Переводит running-задачу в terminated с честной причиной и убивает
+    /// процесс. Возвращает false, если задачи нет или она уже завершена.
+    /// - Input: id задачи и причина терминации для вывода.
+    /// - Output: true, если задача переведена в terminated.
+    /// - What: общая механика cancel/таймаута: состояние, маркер, terminate.
+    /// - Dependencies: none.
+    private func markTerminated(id: String, reason: String) -> Bool {
+        guard var task = tasks[id], !task.isCompleted else { return false }
         task.state = .terminated
         task.exitCode = -15
         task.finishedAt = Date()
-        task.output += "\n[отменено]"
+        task.output += "\n\(reason)"
         tasks[id] = task
-        if let waiting = continuations.removeValue(forKey: id) {
-            for continuation in waiting {
-                continuation.resume(returning: task)
-            }
-        }
         runningProcesses[id]?.terminate()
         runningProcesses.removeValue(forKey: id)
         NotificationCenter.default.post(name: .backgroundCommandChanged, object: nil)
+        return true
     }
 
     /// Remove a completed task from the right-panel list. A running command
@@ -240,20 +348,43 @@ actor BackgroundCommandCenter {
         guard var task = tasks[id] else { return }
         // Отменённая задача остаётся отменённой: terminationHandler процесса
         // приходит после `cancel`, и перезапись стёрла бы честную отмену.
-        guard task.state == .running else { return }
+        // Но вывод процесса при этом не теряем: подмешиваем его перед маркером
+        // причины, уже стоящим в output (F-TRT-1: таймаут длинной сборки иначе
+        // оставлял бы пустой результат).
+        guard task.state == .running else {
+            if task.state == .terminated, !output.isEmpty {
+                let marker = task.output.hasPrefix("\n") ? String(task.output.dropFirst()) : task.output
+                task.output = marker.isEmpty ? output : output + "\n" + marker
+                tasks[id] = task
+            }
+            return
+        }
         task.state = timedOut ? .terminated : .completed
         task.output = output
         task.exitCode = exitCode
         task.finishedAt = Date()
         tasks[id] = task
         runningProcesses.removeValue(forKey: id)
-        if let waiting = continuations.removeValue(forKey: id) {
-            for continuation in waiting {
-                continuation.resume(returning: task)
-            }
-        }
+        timeoutTasks[id]?.cancel()
+        timeoutTasks.removeValue(forKey: id)
+        pruneFinishedTasks()
         NotificationCenter.default.post(name: .backgroundCommandChanged, object: nil)
         SidebarAttentionNotification.post()
+    }
+
+    /// Держит не более `maxRetainedFinishedTasks` завершённых задач —
+    /// новейшие по finishedAt (F-TRT-4).
+    /// - Input: none.
+    /// - Output: none (удаляет старейшие завершённые из словаря).
+    /// - What: прунинг памяти завершённых задач.
+    /// - Dependencies: none.
+    private func pruneFinishedTasks() {
+        let finished = tasks.values
+            .filter(\.isCompleted)
+            .sorted { ($0.finishedAt ?? .distantPast) > ($1.finishedAt ?? .distantPast) }
+        for stale in finished.dropFirst(Self.maxRetainedFinishedTasks) {
+            tasks.removeValue(forKey: stale.id)
+        }
     }
 }
 

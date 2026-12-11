@@ -2,21 +2,19 @@ import SwiftUI
 import AppKit
 
 extension ChatPanelView {
-    /// Прокрутка чата: только явные переходы к нужному сообщению.
+    /// Прокрутка чата: явные переходы плюс «прилипание» к низу.
     ///
-    /// Раньше здесь жило авто-прикрепление («pin к низу»): ответ модели,
-    /// стриминговые чанки и рост документа тянули ленту назад, и пользователь
-    /// не мог уехать колесом вверх — чат возвращал позицию раз за разом
-    /// (owner report 2026-12-03: «едет вверх, но откатывает назад», «со
-    /// второго сообщения вверх не подняться никак»). Любая авто-прокрутка
-    /// удалена: положение меняется только по явному запросу — открытие чата,
-    /// переход к сообщению из навигатора, кнопка «вниз», фокус из уведомления.
-    /// Поле `isChatBottomVisible` осталось as read-only состоянием для кнопки
-    /// и для прунинга в `MessageStore`, но на позицию скролла больше не влияет.
+    /// Правило владельца: автопрокрутка включена, пока не видна кнопка
+    /// «вниз»; любое движение вверх (колесо мыши или ползунок, хоть на
+    /// миллиметр) её выключает; возврат в самый низ включает снова.
+    /// Рост контента follow НЕ выключает — иначе кнопка мигала бы
+    /// посреди стрима. Поле `isChatBottomVisible` — latch этого правила
+    /// (true = follow включён, кнопки нет), заодно пин для прунинга.
 
-    /// Applies a scroll snapshot to the view state. Never moves the scroll
-    /// position: it only refreshes derived state (at-bottom flag, the visible
-    /// user message) and triggers pagination prefetch.
+    /// Applies a scroll snapshot to the view state: updates the follow latch
+    /// (кнопка «вниз» ⇔ follow выключен), докручивает к низу при включённом
+    /// follow и триггерит подгрузку страниц. Явные переходы (навигатор,
+    /// кнопка) идут через свои пути и follow не трогают, пока не доедут.
     ///
     /// Позиция скролла приходит одним AppKit-наблюдателем. В состоянии
     /// обновляем только изменившиеся производные значения — иначе каждое
@@ -26,13 +24,22 @@ extension ChatPanelView {
                                      proxy: ScrollViewProxy) {
         guard snapshot.viewportHeight > 0 else { return }
         chatViewportHeight = snapshot.viewportHeight
-        // «Прижат» — только для кнопки «вниз» и прунинга в `MessageStore`.
-        // На позицию скролла этот флаг больше не влияет: авто-прикрепления
-        // удалены (owner directive 2026-12-03).
-        if isChatBottomVisible != snapshot.isAtBottom {
-            isChatBottomVisible = snapshot.isAtBottom
-            messageStore.isPinnedToBottom = snapshot.isAtBottom
+        // Latch следования: сдвиг вверх (колесо/ползунок хоть на миллиметр)
+        // выключает follow и показывает кнопку; возврат в самый низ
+        // включает снова. Рост контента latch не трогает.
+        let following = ChatScrollLogic.followingTail(
+            previousOffsetY: lastScrollOffsetY,
+            currentOffsetY: snapshot.offsetY,
+            isAtBottom: snapshot.isAtBottom,
+            wasFollowing: isChatBottomVisible)
+        lastScrollOffsetY = snapshot.offsetY
+        if isChatBottomVisible != following {
+            isChatBottomVisible = following
+            messageStore.isPinnedToBottom = following
         }
+        // Директива владельца (2026-12-11): лента сама НЕ тянется никогда —
+        // ни компенсацией, ни follow-подтяжкой при стриме. Latch выше только
+        // показывает/прячет кнопку; тянет исключительно её нажатие.
         updateCurrentVisibleUserMessage(snapshot: snapshot)
         // Подгрузка начинается заранее, за экран до верха: к моменту, когда
         // читатель дойдёт до края, страница уже в памяти.
@@ -59,6 +66,54 @@ extension ChatPanelView {
         }
     }
 
+    /// Кнопка «вниз» в правом нижнем углу (вынесена из ChatPanelView.swift
+    /// ради лимита 600 строк файла).
+    /// - Input: proxy скролла ленты.
+    /// - Output: представление кнопки или пусто при включённом follow.
+    /// - What: показывает кнопку, пока latch follow выключен; нажатие
+    ///   активирует follow и скроллит к низу (или к хвосту при среднем окне).
+    /// - Dependencies: `activateTailFollow`, `jumpToLatest`, `ChatScrollLogic`.
+    @ViewBuilder
+    func scrollToBottomOverlay(proxy: ScrollViewProxy, messageCount: Int) -> some View {
+        if ChatScrollLogic.showsScrollToBottomButton(
+            isBottomVisible: isChatBottomVisible,
+            messageCount: messageCount
+        ) {
+            ScrollToBottomButton {
+                // Активное сообщение и latch — сразу, до скролла: иначе
+                // транзит и поздняя компенсация пагинации возвращают
+                // вьюпорт в середину истории (owner 2026-12-11).
+                activateTailFollow()
+                if messageStore.hasNewerMessages {
+                    jumpToLatest(proxy: proxy)
+                } else {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
+                    }
+                }
+            }
+            .padding(.trailing, 16)
+            .padding(.bottom, 12)
+            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            .animation(.easeOut(duration: 0.15), value: isChatBottomVisible)
+        }
+    }
+
+    /// Явный переход к самому низу (кнопка «вниз» / jumpToLatest): latch и
+    /// активное сообщение обновляются СРАЗУ, до анимации. Иначе транзитные
+    /// снапшоты разрешают «текущим» промежуточные сообщения, а асинхронная
+    /// компенсация пагинации возвращает вьюпорт к якорю в середине истории —
+    /// пользователь видел откат к 5-му сообщению из 9 (owner report,
+    /// 2026-12-11).
+    func activateTailFollow() {
+        isChatBottomVisible = true
+        messageStore.isPinnedToBottom = true
+        lastScrollOffsetY = ChatScrollBridge.shared.currentSnapshot().offsetY
+        let lastUserID = messageStore.navigatorIndex.last?.id
+            ?? displayMessages.last(where: { $0.role == .user })?.id
+        if let lastUserID { currentUserMessageID = lastUserID }
+    }
+
     /// Кадры пользовательских строк в content-пространстве. Меняются только
     /// при изменении контента; здесь же компенсируется вставка страницы
     /// истории, чтобы вьюпорт не прыгал.
@@ -79,18 +134,11 @@ extension ChatPanelView {
                 shift = ChatNavigatorLayoutLogic.shift(from: chatRowFrames, reported: value)
             }
             if let shift {
-                // Компенсация вставки страницы истории: без неё вьюпорт
-                // прыгает, потому что все строки сдвинулись вниз. Это не
-                // авто-прикрепление к низу — позиция остаётся там, где читал
-                // пользователь, просто ей возвращается тот же якорь.
+                // Директива владельца (2026-12-11): асинхронная компенсация
+                // пагинации НЕ тянет вьюпорт НИКОГДА — она только пересчитывает
+                // кадры строк, чтобы «текущее сообщение» оставалось верным.
+                // Тянет ленту исключительно кнопка «вниз» (activateTailFollow).
                 chatRowFrames = ChatNavigatorLayoutLogic.shifted(chatRowFrames, by: shift)
-                let snapshot = ChatScrollBridge.shared.currentSnapshot()
-                let target = ChatPaginationLogic.preservedOffset(
-                    oldOffset: pending.oldOffset,
-                    anchorShift: shift,
-                    maxOffset: snapshot.maxOffsetY
-                )
-                ChatScrollBridge.shared.setOffset(target)
                 pendingPaginationAnchor = nil
             }
         }
@@ -113,8 +161,8 @@ extension ChatPanelView {
         // считал читателя «прижатым» у него и стягивал обратно вниз (owner
         // report 2026-12-03: колесом вверх не уйти ни на пиксель).
         // Замер последней строки нужен только навигатору (кадры строк). Рост
-        // контента НЕ двигает скролл: авто-прикрепление удалено полностью
-        // (owner directive 2026-12-03).
+        // контента двигает скролл только при включённом follow — кнопка
+        // «вниз» скрыта (правило владельца, см. заголовок файла).
         if let latestID = displayMessages.last?.id, let frame = value[latestID],
            latestContentBottom != frame.maxY {
             latestContentBottom = frame.maxY
@@ -160,6 +208,10 @@ extension ChatPanelView {
         // latestContentBottom первый снапшот новой сессии считал pin по чужой
         // геометрии и мог прокрутить ленту в случайное место.
         latestContentBottom = 0
+        // Scroll-latch прошлого чата (F-MV-1): новый чат открывается у низа,
+        // а прошлый offset принадлежал чужой геометрии.
+        lastScrollOffsetY = 0
+        isChatBottomVisible = true
         currentUserMessageID = nil
         DispatchQueue.main.async {
             proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
@@ -334,6 +386,28 @@ extension ChatPanelView {
             }
         }
         messageQueue.setOnProcess { queued in
+            let target = queued.sessionID.flatMap { id in
+                appState.sessions.first { $0.id == id }
+            } ?? appState.selectedSession
+            guard SubagentChatAccessLogic.canCompose(target) else {
+                appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
+                messageQueue.enqueue(
+                    text: queued.text,
+                    files: queued.files,
+                    images: queued.images,
+                    type: queued.type,
+                    sessionID: queued.sessionID,
+                    expectedTaskID: queued.expectedTaskID
+                )
+                return
+            }
+            // F-ET-5: inline-директива фактически отправляется — задача
+            // завершена (queuedInline → done), а не висит вечно.
+            if let taskID = queued.expectedTaskID, let taskSessionID = queued.sessionID {
+                ExpectedTaskStore.shared.update(id: taskID, sessionID: taskSessionID) { stored in
+                    _ = ExpectedTaskStatusLogic.transition(&stored, to: .done)
+                }
+            }
             Task {
                 await self.sendDirectly(
                     text: queued.text,
@@ -344,6 +418,24 @@ extension ChatPanelView {
                 )
             }
         }
+        // Notes about dispatched parallel tasks are ordinary persisted
+        // messages: the user sees them immediately and the model gets them on
+        // its next call (the in-flight turn's context is never mutated).
+        let store = messageStore
+        ExpectedTaskDispatcher.shared.noteSink = { sessionID, text in
+            let message = Message(role: .assistant, content: text,
+                                  agentName: "orchestrator", isFinished: true)
+            DatabaseBridge.shared.saveMessage(message, sessionId: sessionID)
+            if store.currentSessionID == sessionID {
+                store.append(message, to: sessionID)
+            }
+        }
+        // Orchestrator intake limits come from Settings; applied when idle.
+        ExpectedTaskDispatcher.shared.applyLimits(ExpectedTaskLimits.resolved(
+            maxParallel: appState.settings.expectedTaskMaxParallel,
+            maxPerChat: appState.settings.expectedTaskMaxPerChat,
+            verifyRequired: appState.settings.expectedTaskVerifyRequired
+        ))
         if let sessionID = appState.selectedSession?.id {
             previousSessionID = sessionID
             prepareMarkdownPrewarmProfile()

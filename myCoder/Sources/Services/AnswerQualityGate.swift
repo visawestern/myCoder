@@ -9,6 +9,10 @@ enum NoStopOrderStore {
     private static let lock = NSLock()
     private static var orders: Set<String> = []
 
+    /// - Input: sessionID чата.
+    /// - Output: none (in-memory множество приказов).
+    /// - What: помечает сессию приказом «не останавливайся».
+    /// - Dependencies: `lock`, `orders`.
     static func setOrdered(sessionID: String) {
         lock.lock(); defer { lock.unlock() }
         orders.insert(sessionID)
@@ -110,7 +114,7 @@ enum AnswerQualityGate {
         ПЛАН (текущие статусы):
         \(planText.isEmpty ? "(открытых пунктов нет в тексте)" : planText)
 
-        ОТВЕТ МОДЕЛИ:
+        РАБОТА МОДЕЛИ ЗА ВСЮ СЕССИЮ (все завершённые ответы, newest last):
         \(answer)
         """
         if !toolEvidence.isEmpty {
@@ -121,6 +125,17 @@ enum AnswerQualityGate {
             DirectChatMessage(role: "system", content: system),
             DirectChatMessage(role: "user", content: user)
         ]
+    }
+
+    /// - Input: первый user-ход сессии и текущий запрос хода.
+    /// - Output: запрос для ревьюера: исходная задача + текущий запрос
+    ///   (или только текущий, если первого нет/он тот же).
+    /// - What: композиция живёт в сервисе, чтобы вьюхи не держали
+    ///   захардкоженных строк (lint ui-hardcoded-cyrillic).
+    /// - Dependencies: none.
+    static func effectiveRequest(firstUser: String, current: String) -> String {
+        if firstUser.isEmpty || firstUser == current { return current }
+        return firstUser + "\n\nТекущий запрос:\n" + current
     }
 
     // MARK: - Verdict parsing
@@ -178,6 +193,65 @@ enum AnswerQualityGate {
             }
         }
         return nil
+    }
+
+    // MARK: - Whole-session work aggregation
+
+    /// Честный текст в чат при недоступности локальной модели после повторов.
+    static let localModelUnavailableText =
+        "ошибка локальной (внутренней) модели: нет пригодного ответа после повторов — проверьте «Настройки → Провайдеры → Внутренние модели»"
+
+    /// - Input: none.
+    /// - Output: полная заметка в чат (⚠️ + причина + исход).
+    /// - What: компоновка живёт в сервисе, чтобы вьюхи не держали строк.
+    /// - Dependencies: `localModelUnavailableText`.
+    static func localModelUnavailableNote() -> String {
+        "⚠️ " + localModelUnavailableText + ". Работа не оценивалась."
+    }
+
+    /// Сводка работы за всю сессию для ревьюера (директива владельца
+    /// 2026-12-11): оценка — по всему ходу/проекту, а не по последнему
+    /// сообщению. Ходы берутся с новейших в бюджет, вывод — в хронологии;
+    /// новейший ход при переполнении обрезается, а не отбрасывается.
+    /// - Input: ходы (ответ, доказательства инструментов, сводка успехов)
+    ///   в хронологическом порядке; общий бюджет символов.
+    /// - Output: агрегированные ответ/доказательства/успехи под бюджетом.
+    /// - What: бюджет делится 60/25/15 между полями; внутри поля — целые
+    ///   ходы с новейших, первый не влезающий обрезается только если это
+    ///   новейший ход, остальные старше просто отпадают.
+    /// - Dependencies: none.
+    static func aggregateWork(turns: [(answer: String, evidence: String, alreadyDone: String)],
+                              cap: Int = 24_000) -> (answer: String, evidence: String, alreadyDone: String) {
+        let answerCap = cap * 6 / 10
+        let evidenceCap = cap / 4
+        let doneCap = max(0, cap - answerCap - evidenceCap)
+
+        func accumulate(_ pick: (Int) -> String, limit: Int) -> String {
+            guard limit > 0, !turns.isEmpty else { return "" }
+            var picked: [String] = []
+            var used = 0
+            for index in turns.indices.reversed() {
+                let value = pick(index)
+                guard !value.isEmpty else { continue }
+                let separator = picked.isEmpty ? 0 : 1
+                if used + separator + value.count <= limit {
+                    picked.append(value)
+                    used += separator + value.count
+                } else if picked.isEmpty {
+                    picked.append(String(value.prefix(limit)) + "…[обрезано]")
+                    break
+                } else {
+                    break
+                }
+            }
+            return picked.reversed().joined(separator: "\n")
+        }
+
+        return (
+            answer: accumulate({ turns[$0].answer }, limit: answerCap),
+            evidence: accumulate({ turns[$0].evidence }, limit: evidenceCap),
+            alreadyDone: accumulate({ turns[$0].alreadyDone }, limit: doneCap)
+        )
     }
 
     // MARK: - Decision
@@ -253,6 +327,9 @@ enum AnswerQualityGateRunner {
         /// nil means the gate was skipped honestly (no model, unparsable
         /// answer, or nothing to demand) — never an invented score.
         let verdict: QualityGateVerdict?
+        /// Локальная (внутренняя) модель не ответила после всех повторов:
+        /// вызывающий обязан честно написать об этом в чат (не модели).
+        var localModelUnavailable = false
     }
 
     /// - Input: `reviewWithoutPlan` — оркестратор: разбирать ответ и без
@@ -276,18 +353,21 @@ enum AnswerQualityGateRunner {
             }
         }
         let planText = planItems.map(PlanTodoBridge.planLine(for:)).joined(separator: "\n")
-        let raw: String
-        do {
-            raw = try await complete(
-                AnswerQualityGate.verdictPrompt(
-                    request: request, answer: answer, planText: planText, toolEvidence: toolEvidence)
-            )
-        } catch {
-            return Outcome(decision: .accept(
-                reason: "внутренняя модель недоступна (\(error.localizedDescription)) — гейт пропущен"),
-                verdict: nil)
+        let messages = AnswerQualityGate.verdictPrompt(
+            request: request, answer: answer, planText: planText, toolEvidence: toolEvidence)
+        // Директива владельца 2026-12-11: ошибка/пустой ответ локальной
+        // модели повторяется до 10 раз; сдаёмся только потом — с честным
+        // флагом для чата, а не с выдуманной оценкой и не молча.
+        guard let raw = await InternalModelRunner.retrying(
+            operation: { try await complete(messages) },
+            accept: { AnswerQualityGate.parseVerdict(from: $0) != nil }) else {
+            return Outcome(
+                decision: .accept(reason: "ошибка локальной (внутренней) модели: \(InternalModelRunner.maxCompletionAttempts) попыток без пригодного ответа — гейт пропущен"),
+                verdict: nil,
+                localModelUnavailable: true)
         }
         guard let verdict = AnswerQualityGate.parseVerdict(from: raw) else {
+            // accept гарантировал парсинг; ветка недостижима, но без выдуманной оценки.
             return Outcome(decision: .accept(
                 reason: "ответ внутренней модели не разобран — гейт пропущен"),
                 verdict: nil)

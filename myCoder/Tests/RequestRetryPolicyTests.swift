@@ -107,4 +107,28 @@ final class RequestRetryPolicyTests: XCTestCase {
         }
         XCTAssertEqual(calls, 1)
     }
+
+    func testCancellationDuringBackoffStopsRetries() async {
+        // F-LLM-12: пауза между попытками глотала отмену (try?) — после Stop
+        // долбил провайдера ещё несколько раз. Отмена обязана прерывать цикл.
+        let counter = CallCounter()
+        let task = Task {
+            try await RequestRetryPolicy.withRetries(attempts: 3) { () async throws -> Int in
+                await counter.bump()
+                throw DirectChatError.http(status: 500, body: "boom")
+            }
+        }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("expected CancellationError")
+        } catch is CancellationError {
+            // expected
+        } catch {
+            XCTFail("expected CancellationError, got \(error)")
+        }
+        let calls = await counter.value
+        XCTAssertEqual(calls, 1)
+    }
 }

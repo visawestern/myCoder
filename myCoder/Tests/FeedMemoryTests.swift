@@ -71,7 +71,7 @@ struct FeedMemoryTests {
         // from the chat entirely (owner directive 2026-12-03), so the pin
         // never moves the scroll position anymore.
         #expect(source.contains("applyScrollSnapshot"))
-        #expect(source.contains("messageStore.isPinnedToBottom = snapshot.isAtBottom"))
+        #expect(source.contains("messageStore.isPinnedToBottom = following"))
         #expect(!source.contains("followLatestContent"))
     }
 

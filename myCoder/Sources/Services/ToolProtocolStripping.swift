@@ -94,6 +94,9 @@ enum ToolProtocolStripping {
         // Босые JSON-вызовы без имени перед объектом — тот же класс утечки.
         // После `removeInlineToolCalls`: имя+JSON убирается парой, иначе
         // остаётся голое имя тула.
+        // Pretty-JSON write-вызовы с неэкранированными кавычками в content:
+        // баланс скобок их не берёт, salvage знает точные диапазоны — первым.
+        out = removeSalvagedBareWriteCalls(out)
         out = removeBareJSONToolCalls(out)
         // Одиночный хвост аргументов отдельной частью (`{"limit": 30}`).
         out = removeLoneArgObjectFragments(out)
@@ -351,6 +354,23 @@ enum ToolProtocolStripping {
             out.removeSubrange(range)
         }
         return out
+    }
+
+    /// Убрать salvaged голые write-вызовы (pretty-JSON с неэкранированными
+    /// кавычками в содержимом), которые баланс скобок не осилил.
+    ///
+    /// - Input: текст ответа модели.
+    /// - Output: текст без этих блоков; проза вокруг сохраняется.
+    /// - What: удаляет ровно диапазоны, которые `salvageBareWriteCalls` признал вызовами.
+    /// - Dependencies: `WebToolProtocolEmulator.salvageBareWriteCalls`, `collapseBlankLines`.
+    static func removeSalvagedBareWriteCalls(_ text: String) -> String {
+        let salvaged = WebToolProtocolEmulator.salvageBareWriteCalls(in: text)
+        guard !salvaged.isEmpty else { return text }
+        var out = text
+        for item in salvaged.reversed() {
+            out.removeSubrange(item.range)
+        }
+        return collapseBlankLines(out)
     }
 
     /// Толерантное распознавание объекта-вызова, когда строгий JSON-парсер

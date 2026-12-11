@@ -21,6 +21,25 @@ enum SessionContextLoader {
         return localGitFailed
     }
 
+    /// F-AMT-2: результат git-refresh применяется, только если текущий выбор
+    /// всё ещё указывает на тот же каталог, для которого считали. Без этого
+    /// переключение чата посреди refresh позволяло старому результату
+    /// перезаписать поля нового чата — вплоть до commit в чужой репозиторий
+    /// через устаревший `gitRepositoryPath`.
+    /// - Input: каталог захвата в начале refresh и текущий выбор.
+    /// - Output: true, когда каталоги совпадают (после нормализации).
+    /// - What: тот же `gitDirectoryPath`, что и при захвате; сравнение
+    ///   нормализованных строк.
+    /// - Dependencies: `gitDirectoryPath`, `ChatSession.normalizedPath`.
+    static func shouldApplyGitRefresh(capturedDirectory: String?,
+                                      selectedWorkspacePath: String?,
+                                      selectedSessionDirectory: String?) -> Bool {
+        let captured = capturedDirectory.map { ChatSession.normalizedPath($0) }
+        let current = gitDirectoryPath(workspacePath: selectedWorkspacePath,
+                                       sessionDirectory: selectedSessionDirectory)
+        return current != nil && current == captured
+    }
+
     static func gitTotals(vcsFiles: [MimoVcsFileDiff], sessionSummary: MimoSessionSummary?) -> SessionGitTotals {
         let vcsAdd = vcsFiles.reduce(0) { $0 + $1.additions }
         let vcsDel = vcsFiles.reduce(0) { $0 + $1.deletions }

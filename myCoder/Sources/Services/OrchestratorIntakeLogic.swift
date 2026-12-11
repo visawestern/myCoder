@@ -1,0 +1,113 @@
+import Foundation
+
+/// A proposed outcome for a new directive, before deterministic clamping.
+struct IntakeProposal: Equatable {
+    var disposition: ExpectedTask.Disposition
+    var reason: String
+    var targetFiles: Set<String>
+    /// Target files that overlap the running turn, filled by `clamp`.
+    var conflictFiles: Set<String> = []
+    var parallelPrompt: String?
+    var verifyPrompt: String?
+    var gateCommit: Bool
+}
+
+/// The orchestrator model proposes, this logic disposes: every proposal is
+/// clamped by hard rules so a bad or manipulated model answer can never
+/// corrupt the running turn, exceed the concurrency budget or auto-approve a
+/// critical action.
+enum OrchestratorIntakeLogic {
+
+    static let maxReasonLength = 300
+
+    /// Statuses that occupy a parallel slot.
+    static let activeStatuses: Set<ExpectedTask.Status> = [
+        .assessing, .runningParallel, .verifying,
+    ]
+
+    ///   the project root, the concurrency cap, whether isolated worktrees are
+    ///   available, and the critical-text predicate.
+    ///   disjoint files, a non-mutating directive (or worktree isolation) and
+    ///   a free slot; everything else is deferred, never dropped.
+    /// - Input: the model's proposal, the directive text, the work snapshot,
+    /// - Output: a proposal that respects every invariant.
+    /// - What: critical text always goes to the user; a parallel run needs
+/// - Dependencies: TaskConflictLogic, OrchestratorAutoAnswerLogic, activeStatuses
+    static func clamp(_ proposal: IntakeProposal,
+                      taskText: String,
+                      snapshot: ChatWorkSnapshot,
+                      projectRoot: String,
+                      maxParallelTasks: Int = 3,
+                      worktreeMode: Bool = false,
+                      criticalText: (String) -> Bool = OrchestratorAutoAnswerLogic.isCriticalText)
+        -> IntakeProposal {
+        var result = proposal
+        result.reason = String(proposal.reason.prefix(maxReasonLength))
+
+        let trimmed = taskText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            result.disposition = .none
+            result.reason = "empty directive"
+            return result
+        }
+
+        if criticalText(trimmed) {
+            result.disposition = .askUser
+            result.reason = "critical action: the user decides"
+            return result
+        }
+
+        // Директива владельца (2026-12-11): на ПУСТОМ чате отложенная
+        // директива обязана выполниться в основном потоке — иначе она
+        // висит в очереди вечно: parallel-мутации без worktree морозились
+        // и на простаивающем чате, а planner-defer повторялся на каждом
+        // чекпоинте. Критичные уходят пользователю выше этим путём раньше.
+        let idle = !snapshot.isLoading && snapshot.currentToolName == nil
+        if idle, result.disposition == .deferToCheckpoint || result.disposition == .parallel {
+            result.disposition = .inline
+            result.reason = "chat is idle: run the directive in the main flow"
+            return result
+        }
+
+        guard result.disposition == .parallel else { return result }
+
+        let normalizedTargets = TaskConflictLogic.normalize(
+            result.targetFiles, projectRoot: projectRoot)
+        // Тронутые файлы хода приходят сырыми аргументами инструментов
+        // (обычно относительными): без нормализации пересечение с целями
+        // не находилось, и параллельная запись в тот же файл разрешалась (F-WT-3).
+        let normalizedTouched = TaskConflictLogic.normalize(
+            snapshot.filesTouchedThisTurn, projectRoot: projectRoot)
+        let mutationIntent = TaskConflictLogic.isMutationIntent(trimmed)
+
+        guard TaskConflictLogic.mayRunInParallel(
+            targets: normalizedTargets,
+            touched: normalizedTouched,
+            mutationIntent: mutationIntent,
+            worktreeMode: worktreeMode
+        ) else {
+            result.disposition = .deferToCheckpoint
+            if mutationIntent && !worktreeMode {
+                result.reason = "the directive changes files: wait for the running turn to finish"
+            } else if mutationIntent && normalizedTargets.isEmpty {
+                result.reason = "unknown target files: treated as a conflict"
+            } else {
+                result.reason = "files overlap the running turn"
+            }
+            result.conflictFiles = TaskConflictLogic.overlap(
+                targets: normalizedTargets, touched: normalizedTouched)
+            return result
+        }
+
+        let activeCount = snapshot.expectedTasks.filter {
+            activeStatuses.contains($0.status)
+        }.count
+        guard activeCount < maxParallelTasks else {
+            result.disposition = .deferToCheckpoint
+            result.reason = "parallel limit reached (\(maxParallelTasks))"
+            return result
+        }
+
+        return result
+    }
+}

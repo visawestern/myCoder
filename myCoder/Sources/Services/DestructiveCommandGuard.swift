@@ -13,7 +13,12 @@ enum DestructiveCommandGuard {
     /// Вход: полная shell-команда. Выход: RU-причина блокировки или nil.
     /// Зависимости: нет (чистая эвристика по нормализованным токенам).
     static func blockReason(for command: String) -> String? {
+        // Чистим кавычки/скобки по всем токенам (F-TRT-11): раньше проверка
+        // `contains("rm")` смотрела сырые токены, и `bash -c 'rm -rf /'`
+        // проходила (`'rm` ≠ `rm`).
         let tokens = normalizedTokens(command)
+            .map(cleanToken)
+            .filter { !$0.isEmpty }
 
         if let reason = rootDeletionReason(tokens) { return reason }
         if let reason = deviceWipeReason(tokens) { return reason }
@@ -29,6 +34,8 @@ enum DestructiveCommandGuard {
     private static func normalizedTokens(_ command: String) -> [String] {
         var value = command.lowercased()
         value = value.replacingOccurrences(of: "\n", with: " ")
+        // Экранированные пробелы (`rm\ -rf\ /`) не должны прятать токены.
+        value = value.replacingOccurrences(of: "\\ ", with: " ")
         value = value.split(separator: " ").joined(separator: " ")
         var changed = true
         while changed {
@@ -50,7 +57,8 @@ enum DestructiveCommandGuard {
     /// Зависимости: нет.
     private static func rootDeletionReason(_ tokens: [String]) -> String? {
         guard tokens.contains("rm") else { return nil }
-        let recursive = tokens.contains("-rf") || tokens.contains("-fr")
+        // Слипшиеся кластеры коротких флагов: -rfv, -frba и т.п. (F-TRT-11).
+        let recursive = tokens.contains(where: { $0.hasPrefix("-rf") || $0.hasPrefix("-fr") })
             || (tokens.contains("-r") && tokens.contains("-f"))
             || (tokens.contains("--recursive") && tokens.contains("--force"))
         guard recursive else { return nil }

@@ -34,6 +34,16 @@ struct DestructiveCommandGuardTests {
         expectBlocked("rm -r -f /", reasonContains: "root")
     }
 
+    @Test("Обёртки bash -c и слипшиеся флаги не обходят блокировку (F-TRT-11)")
+    func blocksWrappedDeletions() {
+        expectBlocked("bash -c 'rm -rf /'", reasonContains: "root")
+        expectBlocked("bash -c \"rm -rf /\"", reasonContains: "root")
+        expectBlocked("rm -rfv /", reasonContains: "root")
+        expectBlocked("eval rm -rf /Users", reasonContains: "system")
+        expectAllowed("bash -c 'rm -rf ./build'")
+        expectAllowed("rm -rf ./build")
+    }
+
     @Test("Удаление домашней/системной папки блокируется")
     func blocksHomeAndSystemDeletions() {
         expectBlocked("rm -rf ~", reasonContains: "home")

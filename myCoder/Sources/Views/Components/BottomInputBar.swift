@@ -8,6 +8,8 @@ struct BottomInputBar: View {
     let onStop: () -> Void
     var isLoading: Bool = false
     @ObservedObject var attachmentStore: MessageAttachmentStore
+    /// Directives sent while a turn ran (orchestrator intake).
+    @ObservedObject var expectedTaskStore: ExpectedTaskStore
     @Binding var showFilePicker: Bool
     @ObservedObject var messageQueue: MessageQueue
     var contextUsage: ContextUsage? = nil
@@ -49,6 +51,41 @@ struct BottomInputBar: View {
         )
     }
 
+    /// A sub-agent chat is driven by its parent agent: the composer is
+    /// replaced by a read-only notice (send paths are guarded separately).
+    private var isReadOnlyChat: Bool {
+        SubagentChatAccessLogic.isReadOnly(appState.selectedSession)
+    }
+
+    /// Expected tasks of the open chat: pending directives get a card with
+    /// their status, reason and cancel action.
+    @ViewBuilder
+    private var expectedTasksSection: some View {
+        let tasks = expectedTaskStore.tasks(for: appState.selectedSession?.id ?? "")
+            .filter(ExpectedTaskPresentationLogic.isActionable)
+        if !tasks.isEmpty {
+            ExpectedTasksSection(store: expectedTaskStore)
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+            Divider()
+        }
+    }
+
+    private var readOnlyChatNotice: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "lock.fill")
+                .interfaceFont(size: 10)
+                .foregroundColor(Color.mimo.textMuted)
+            Text(L.t(AppLocalizationKey.locSubagentChatReadOnly))
+                .interfaceFont(size: 11)
+                .foregroundColor(Color.mimo.textSecondary)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 8)
+    }
+
     /// A second send while the context is still compiling would race with the
     /// first. The composer keeps the text and the loader explains the wait.
     private var canSendNow: Bool { canSend && !isCompilingContext }
@@ -85,6 +122,8 @@ struct BottomInputBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            expectedTasksSection
+
             if !messageQueue.pendingMessages.isEmpty {
                 VStack(spacing: 4) {
                     ForEach(Array(messageQueue.pendingMessages.enumerated()), id: \.element.id) { index, queued in
@@ -114,6 +153,9 @@ struct BottomInputBar: View {
 
             GoalStatusPanel(context: goalContext, lastAssistantText: lastAssistantText)
 
+            if isReadOnlyChat {
+                readOnlyChatNotice
+            } else {
             CompactMessageTextField(
                 text: $messageText,
                 placeholder: MiMoCopy.followUpPlaceholder(language: appState.appLanguage),
@@ -181,6 +223,7 @@ struct BottomInputBar: View {
                 disabledReason: sendReason
             )
             .padding(.vertical, InputLayout.toolbarVerticalPadding(scale: interfaceFontScale))
+            }
         }
         .padding(.horizontal, InputLayout.cardContentPadding)
         .background(Color.mimo.surface)

@@ -300,6 +300,21 @@ struct GoalStatusPanel: View {
                     .interfaceFont(size: 10)
                     .foregroundColor(Color.mimo.textMuted)
             } else {
+                if let progress = GoalProgressPresentationLogic.progress(plan: goal.plan) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "square.stack.3d.up")
+                            .interfaceFont(size: 9)
+                        Text("\(L.t(AppLocalizationKey.locGoalWave)) \(progress.waveIndex)/\(progress.waveCount)")
+                            .interfaceFont(size: 10)
+                        if let next = progress.nextStepTitle {
+                            Text("· \(L.t(AppLocalizationKey.locGoalNext)): \(next)")
+                                .interfaceFont(size: 10)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundColor(Color.mimo.textMuted)
+                }
                 ForEach(Array(goal.plan.enumerated()), id: \.offset) { index, item in
                     HStack(spacing: 6) {
                         Image(systemName: icon(for: item.status))

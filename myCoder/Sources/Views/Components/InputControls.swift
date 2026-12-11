@@ -128,7 +128,11 @@ struct ProviderSelectorMenu: View {
     }
 
     private var selectedName: String {
-        options.first(where: { $0.id == appState.selectedProviderID })?.name ?? L.t(AppLocalizationKey.locProvider)
+        let name = options.first(where: { $0.id == appState.selectedProviderID })?.name
+            ?? L.t(AppLocalizationKey.locProvider)
+        // Never render an empty label: an invisible menu looks like the
+        // provider "disappeared" from the toolbar.
+        return name.isEmpty ? L.t(AppLocalizationKey.locProvider) : name
     }
 
     var body: some View {
@@ -167,8 +171,8 @@ struct ProviderSelectorMenu: View {
                     .truncationMode(.middle)
             }
             .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
-            .fixedSize(horizontal: true, vertical: false)
             .clipped()
+            .padding(.trailing, 10)
             .foregroundColor(appState.selectedProviderID.isEmpty ? Color.mimo.textMuted : Color.mimo.textSecondary)
             .help(selectedName)
         }
@@ -336,13 +340,26 @@ struct MessageInputToolbar: View {
             // перенесён в тулбар рядом с остальными селектами.
             ContextModePicker()
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 12)
 
+            // Selectors share the remaining width evenly (space-between via
+            // flexible frames) and never drop below ~10 visible characters:
+            // the card is at most 680pt wide, so fixed 160pt labels used to
+            // squeeze the provider label to zero width.
             // M1: per-role routing selector (single model vs role routes) —
             // перед провайдером (директива владельца 2026-12-05).
             ModelRoutingMenu()
+                .frame(minWidth: 68, maxWidth: .infinity)
+                .padding(.horizontal, 6)
+                .layoutPriority(1)
             ProviderSelectorMenu()
+                .frame(minWidth: 68, maxWidth: .infinity)
+                .padding(.horizontal, 6)
+                .layoutPriority(1)
             ModelPickerDropdown()
+                .frame(minWidth: 68, maxWidth: .infinity)
+                .padding(.horizontal, 6)
+                .layoutPriority(1)
             // Model call-parameters popover (plan Раздел 13 п.14).
             if ModelSelectionPresentationLogic.shouldShowParameters(
                 selectedModel: appState.selectedModel,
@@ -359,6 +376,9 @@ struct MessageInputToolbar: View {
                !appState.isSelectedWebProvider,
                !appState.availableVariantsForSelectedModel.isEmpty {
                 VariantMenu()
+                    .frame(minWidth: 68, maxWidth: .infinity)
+                    .padding(.horizontal, 6)
+                    .layoutPriority(1)
             }
             
             SendStopButton(

@@ -33,13 +33,25 @@ struct RemoteMyCoderTests {
     }
 
     @Test func sealedCallUsesHTTPAndCarriesTokenInside() throws {
-        let request = RemoteMyCoderClient.makeRequest(
+        let request = try RemoteMyCoderClient.makeRequest(
             host: "192.168.1.7", port: 8767, path: "/api/remote/call",
             body: Data("v1.a.b".utf8))
         #expect(request.url?.absoluteString == "http://192.168.1.7:8767/api/remote/call")
         #expect(request.httpMethod == "POST")
         #expect(request.value(forHTTPHeaderField: "X-MyCoder-Token") == nil)
         #expect(request.httpBody == Data("v1.a.b".utf8))
+    }
+
+    @Test func malformedHostThrowsInsteadOfCrashing() {
+        // F-R6-7: опечатка в поле хоста раньше роняла приложение force-unwrap'ом.
+        #expect(throws: (any Error).self) {
+            try RemoteMyCoderClient.makeRequest(
+                host: "bad host", port: 8767, path: "/x", body: Data())
+        }
+        #expect(throws: (any Error).self) {
+            try RemoteMyCoderClient.makeRequest(
+                host: "[::1", port: 8767, path: "/x", body: Data())
+        }
     }
 
     @MainActor

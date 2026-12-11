@@ -44,6 +44,11 @@ actor QuotaGate {
     private var providerWindows: [String: QuotaGateLogic.Window] = [:]
     private var modelWindows: [String: QuotaGateLogic.Window] = [:]
     private var keyWindows: [String: QuotaGateLogic.Window] = [:]
+    /// Оценки, зарезервированные последним acquire по скоупам (F-LLM-8):
+    /// recordUsage заменяет их фактическим расходом, а не прибавляет.
+    private var providerEstimates: [String: Int] = [:]
+    private var modelEstimates: [String: Int] = [:]
+    private var keyEstimates: [String: Int] = [:]
     /// Last decision per provider (for the settings UI's online accounting).
     private var lastKeys: [String: String] = [:]
 
@@ -123,15 +128,18 @@ actor QuotaGate {
             window(for: providerID, in: providerWindows, now: now),
             tokenEstimate: tokenEstimate
         )
+        providerEstimates[providerID] = tokenEstimate
         modelWindows[model] = QuotaGateLogic.acquiring(
             window(for: model, in: modelWindows, now: now),
             tokenEstimate: tokenEstimate
         )
+        modelEstimates[model] = tokenEstimate
         if !key.isEmpty {
             keyWindows[key] = QuotaGateLogic.acquiring(
                 window(for: key, in: keyWindows, now: now),
                 tokenEstimate: tokenEstimate
             )
+            keyEstimates[key] = tokenEstimate
         }
         lastKeys[providerID] = key
     }
@@ -140,15 +148,21 @@ actor QuotaGate {
     /// replaced by the actual prompt+completion tokens).
     func recordUsage(providerID: String, model: String, apiKey: String?,
                      tokens: Int, now: Date = Date()) {
+        // F-LLM-8: заменяем зарезервированную оценку фактом; без сохранённой
+        // оценки (record без acquire) — нейтральный estimated=tokens, чтобы
+        // сиротская запись не раздувала окно.
         if let current = providerWindows[providerID], QuotaGateLogic.isCurrent(current, now: now) {
-            providerWindows[providerID] = QuotaGateLogic.recording(current, tokens: tokens)
+            let estimated = providerEstimates.removeValue(forKey: providerID) ?? tokens
+            providerWindows[providerID] = QuotaGateLogic.recording(current, tokens: tokens, estimated: estimated)
         }
         if let current = modelWindows[model], QuotaGateLogic.isCurrent(current, now: now) {
-            modelWindows[model] = QuotaGateLogic.recording(current, tokens: tokens)
+            let estimated = modelEstimates.removeValue(forKey: model) ?? tokens
+            modelWindows[model] = QuotaGateLogic.recording(current, tokens: tokens, estimated: estimated)
         }
         if let key = apiKey, !key.isEmpty,
            let current = keyWindows[key], QuotaGateLogic.isCurrent(current, now: now) {
-            keyWindows[key] = QuotaGateLogic.recording(current, tokens: tokens)
+            let estimated = keyEstimates.removeValue(forKey: key) ?? tokens
+            keyWindows[key] = QuotaGateLogic.recording(current, tokens: tokens, estimated: estimated)
         }
     }
 

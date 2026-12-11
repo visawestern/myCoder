@@ -332,4 +332,43 @@ struct ProjectDatabaseMaintenanceTests {
         #expect(try db.deleteSessionsOlderThan(days: 0, now: Date().addingTimeInterval(2)) == 1)
         #expect(try db.getAllSessions(includeArchived: true).isEmpty)
     }
+
+    @Test("bulk delete removes messages with the session (F-R5-1)")
+    func bulkDeleteRemovesMessages() throws {
+        let db = try ProjectDatabaseManager.createInMemory(projectPath: "/tmp/maintenance-bulk")
+        try db.insertSession(id: "s1", title: "T", directory: "/tmp/maintenance-bulk")
+        try db.insertMessage(id: "m1", sessionId: "s1", role: "user", content: "hi")
+        _ = try db.archiveSessionsOlderThan(days: 0, now: Date().addingTimeInterval(2))
+
+        #expect(try db.deleteArchivedSessions() == 1)
+        #expect(try db.countMessages(sessionId: "s1") == 0)
+        #expect(try db.getAllSessions(includeArchived: true).isEmpty)
+    }
+
+    @Test("deleteSessionsOlderThan removes messages with the session (F-R5-1)")
+    func deleteOlderRemovesMessages() throws {
+        let db = try ProjectDatabaseManager.createInMemory(projectPath: "/tmp/maintenance-bulk-old")
+        try db.insertSession(id: "s2", title: "T", directory: "/tmp/maintenance-bulk-old")
+        try db.insertMessage(id: "m2", sessionId: "s2", role: "user", content: "hi")
+
+        #expect(try db.deleteSessionsOlderThan(days: 0, now: Date().addingTimeInterval(2)) == 1)
+        #expect(try db.countMessages(sessionId: "s2") == 0)
+    }
+
+    @Test("re-saving a message preserves created_at and row order (F-R5-2)")
+    func resavePreservesOrder() throws {
+        let db = try ProjectDatabaseManager.createInMemory(projectPath: "/tmp/maintenance-order")
+        try db.insertSession(id: "s1", title: "T", directory: "/tmp/maintenance-order")
+        try db.insertMessage(id: "m1", sessionId: "s1", role: "user", content: "one")
+        try db.insertMessage(id: "m2", sessionId: "s1", role: "user", content: "two")
+        try db.insertMessage(id: "m3", sessionId: "s1", role: "user", content: "three")
+        let table = db.tableName(base: "messages")
+        try db.db.run("UPDATE \(table) SET created_at = 1000")
+
+        try db.insertMessage(id: "m1", sessionId: "s1", role: "user", content: "one edited")
+
+        #expect(try db.getMessages(sessionId: "s1").map(\.id) == ["m1", "m2", "m3"])
+        let created = try db.db.scalar("SELECT created_at FROM \(table) WHERE id = 'm1'") as? Int64
+        #expect(created == 1000)
+    }
 }

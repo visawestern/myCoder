@@ -56,7 +56,7 @@ extension WebChatDriver {
             let generating = (try? await bridge.exists(selector: selectors.stopButton)) ?? false
             if generating { stopSeen = true }
             let text = (try? await readLatestResponse()) ?? lastText
-            let fingerprint = (try? await bridge.responseFingerprint(selector: selectors.responseContainer)) ?? text
+            let fingerprint = (try? await bridge.responseFingerprintLast(selector: selectors.responseContainer)) ?? text
             let changed = text != baseline.text || fingerprint != baseline.fingerprint
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if polls % 50 == 0 {
@@ -144,7 +144,9 @@ extension WebChatDriver {
     }
 
     func readLatestResponseRaw() async throws -> String {
-        if let primary = (try? await bridge.readText(selector: selectors.responseContainer)), !primary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        // F-LLM-3: читаем ПОСЛЕДНИЙ элемент (bound-чат копит ответы;
+        // first-match следил за старым и уходил в таймаут на втором ходе).
+        if let primary = (try? await bridge.readTextLast(selector: selectors.responseContainer)), !primary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return primary
         }
         let fallbacks = [
@@ -155,7 +157,7 @@ extension WebChatDriver {
             "[class*='message-content']"
         ]
         for selector in fallbacks {
-            if let text = (try? await bridge.readText(selector: selector)), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if let text = (try? await bridge.readTextLast(selector: selector)), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return text
             }
         }

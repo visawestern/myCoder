@@ -74,7 +74,7 @@ enum ContextUsageLogic {
                 total += tokensPerImage
             case .compiledContext(let text):
                 total += estimateTokens(text)
-            case .stepStart, .stepFinish, .routeInfo:
+            case .stepStart, .stepFinish, .routeInfo, .orchestratorNote:
                 break
             }
         }

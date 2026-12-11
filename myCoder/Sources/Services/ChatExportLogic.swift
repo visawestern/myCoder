@@ -288,6 +288,8 @@ enum ChatExportLogic {
             return ["type": "route_info", "chips": chips]
         case .compiledContext(let text):
             return ["type": "compiled_context", "text": text]
+        case .orchestratorNote(let text):
+            return ["type": "orchestrator_note", "text": text]
         }
     }
 

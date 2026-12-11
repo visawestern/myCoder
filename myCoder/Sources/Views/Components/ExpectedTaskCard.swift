@@ -1,0 +1,117 @@
+import SwiftUI
+
+/// One directive sent while a turn was running: its status, why it was
+/// deferred or dispatched, the files involved, and the actions the user may
+/// take. Rendered above the composer next to the pending-message cards.
+struct ExpectedTaskCard: View {
+    let task: ExpectedTask
+    var onOpenChild: ((String) -> Void)? = nil
+    var onCancel: (() -> Void)? = nil
+
+    private var tone: Color {
+        switch ExpectedTaskPresentationLogic.tone(for: task.status) {
+        case "warning": return Color.mimo.warning
+        case "brand": return Color.mimo.brand
+        case "success": return Color.mimo.success
+        case "error": return Color.mimo.error
+        default: return Color.mimo.textMuted
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: ExpectedTaskPresentationLogic.icon(for: task.status))
+                .interfaceFont(size: 11, weight: .semibold)
+                .foregroundColor(tone)
+                .frame(width: 14, alignment: .center)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(ExpectedTaskPresentationLogic.title(for: task))
+                        .interfaceFont(size: 11, weight: .medium)
+                        .foregroundColor(Color.mimo.textPrimary)
+                        .lineLimit(1)
+                    Text(L.t(ExpectedTaskPresentationLogic.labelKey(for: task.status)))
+                        .interfaceFont(size: 9, weight: .medium)
+                        .foregroundColor(tone)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(tone.opacity(0.12))
+                        .cornerRadius(4)
+                    Spacer(minLength: 0)
+                }
+                if let reason = ExpectedTaskPresentationLogic.reasonText(for: task) {
+                    Text(reason)
+                        .interfaceFont(size: 10)
+                        .foregroundColor(Color.mimo.textMuted)
+                        .lineLimit(2)
+                }
+                if let files = ExpectedTaskPresentationLogic.filesText(for: task) {
+                    Text(files)
+                        .interfaceFont(size: 9)
+                        .foregroundColor(Color.mimo.textMuted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+
+            if let childID = task.childSessionID, let onOpenChild {
+                Button { onOpenChild(childID) } label: {
+                    Image(systemName: "arrow.up.right.square")
+                        .interfaceFont(size: 10)
+                        .foregroundColor(Color.mimo.textMuted)
+                }
+                .buttonStyle(HandCursorButtonStyle())
+                .help(L.t(AppLocalizationKey.subagentsTitle))
+            }
+
+            if let onCancel, ExpectedTaskPresentationLogic.isActionable(task) {
+                Button { onCancel() } label: {
+                    Image(systemName: "xmark")
+                        .interfaceFont(size: 9)
+                        .foregroundColor(Color.mimo.textMuted)
+                }
+                .buttonStyle(HandCursorButtonStyle())
+                .help(L.t(AppLocalizationKey.locCancel))
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Color.mimo.surfaceHover.opacity(0.6))
+        .cornerRadius(6)
+    }
+}
+
+/// The list of actionable expected tasks of the open chat, shared by the
+/// bottom bar and the centered card.
+struct ExpectedTasksSection: View {
+    @ObservedObject var store: ExpectedTaskStore
+    @EnvironmentObject var appState: AppState
+
+    var body: some View {
+        let tasks = store.tasks(for: appState.selectedSession?.id ?? "")
+            .filter(ExpectedTaskPresentationLogic.isActionable)
+        VStack(spacing: 4) {
+            ForEach(tasks) { task in
+                ExpectedTaskCard(
+                    task: task,
+                    onOpenChild: { childID in openSubagentChat(childID) },
+                    onCancel: { ExpectedTaskDispatcher.shared.cancel(taskID: task.id, sessionID: task.sessionID) }
+                )
+            }
+        }
+    }
+
+    /// Opens the child chat linked to an expected task (it is listed in the
+    /// right panel while running).
+/// - Input: child id
+/// - Output: none
+/// - What: opens the child transcript when known
+/// - Dependencies: appState.subagentSessions, sessions
+    private func openSubagentChat(_ childID: String) {
+        if let child = appState.subagentSessions.first(where: { $0.id == childID })
+            ?? appState.sessions.first(where: { $0.id == childID }) {
+            appState.selectSession(child)
+        }
+    }
+}

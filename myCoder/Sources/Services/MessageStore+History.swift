@@ -15,12 +15,17 @@ extension MessageStore {
         // БД может оказаться старше уже показанного в памяти ответа.
         streamingWriter.flushAll()
         self.currentSessionID = sessionId
+        // F-R3-7: активное СРЕДНЕЕ окно (прыжок навигатора) не перезагружаем
+        // хвостом: подмешивание хвоста рвало непрерывность окна, а
+        // пересчёт windowStart как для хвоста делал новые строки недостижимыми.
+        if feeds[sessionId]?.hasNewerMessages == true { return }
         let rawMessages = dbBridge.loadMessageTail(sessionId: sessionId, take: limit)
         // Мёртвые ходы (приложение умерло посреди ответа) ремонтируем при
         // загрузке и пишем ремонт обратно — иначе «Waiting for …» вечно
         // выглядит живым. Живой стрим в памяти не хороним и не перезаписываем.
         let liveStreamingIDs = Set(
-            (feeds[sessionId]?.messages ?? []).filter(\.isStreaming).map(\.id)
+            ((feeds[sessionId]?.messages ?? []) + (feeds[sessionId]?.detachedStreaming ?? []))
+                .filter(\.isStreaming).map(\.id)
         )
         let repairedIDs = Set(InterruptedTurnRepairLogic.changedIDs(in: rawMessages))
             .subtracting(liveStreamingIDs)
@@ -50,6 +55,22 @@ extension MessageStore {
                     indexByID[message.id] = feed.messages.count - 1
                 }
             }
+        }
+
+        // F-R7-2: вытесненные стримы поверх DB-копий, затем stash пуст.
+        if !feed.detachedStreaming.isEmpty {
+            var indexByID = Dictionary(
+                uniqueKeysWithValues: feed.messages.enumerated().map { ($1.id, $0) }
+            )
+            for message in feed.detachedStreaming {
+                if let index = indexByID[message.id] {
+                    feed.messages[index] = message
+                } else {
+                    feed.messages.append(message)
+                    indexByID[message.id] = feed.messages.count - 1
+                }
+            }
+            feed.detachedStreaming = []
         }
 
         let totalCount = dbBridge.messageCount(sessionId: sessionId)
@@ -343,6 +364,20 @@ extension MessageStore {
         objectWillChange.send()
         var feed = feeds[sessionId] ?? SessionFeed()
         feed.messages = mergedMessages
+        // F-R7-2: живые стримы вне окна уходят в detached, а не выбрасываются.
+        let windowIDs = Set(repairedMessages.map(\.id))
+        let evicted = (feeds[sessionId]?.messages ?? []).filter {
+            $0.isStreaming && !windowIDs.contains($0.id)
+        }
+        var stash = feed.detachedStreaming
+        for message in evicted {
+            if let existing = stash.firstIndex(where: { $0.id == message.id }) {
+                stash[existing] = message
+            } else {
+                stash.append(message)
+            }
+        }
+        feed.detachedStreaming = stash
         feed.windowStart = window.startIndex
         feed.hasMoreMessages = window.hasOlder
         feed.hasNewerMessages = window.hasNewer
@@ -409,8 +444,10 @@ extension MessageStore {
         streamingWriter.flushAll()
         guard currentSessionID == sessionId else { return }
         let rawMessages = dbBridge.loadMessageTail(sessionId: sessionId, take: limit)
+        let detachedRows = feeds[sessionId]?.detachedStreaming ?? []
         let liveStreamingIDs = Set(
-            (feeds[sessionId]?.messages ?? []).filter(\.isStreaming).map(\.id)
+            ((feeds[sessionId]?.messages ?? []) + detachedRows)
+                .filter(\.isStreaming).map(\.id)
         )
         let repairedIDs = Set(InterruptedTurnRepairLogic.changedIDs(in: rawMessages))
             .subtracting(liveStreamingIDs)
@@ -421,7 +458,7 @@ extension MessageStore {
         // Живой стрим не хороним DB-копией: in-memory стримящие строки
         // поверх отремонтированного хвоста, как в loadFromDatabase.
         let liveByID = Dictionary(
-            uniqueKeysWithValues: (feeds[sessionId]?.messages ?? [])
+            uniqueKeysWithValues: ((feeds[sessionId]?.messages ?? []) + detachedRows)
                 .filter(\.isStreaming).map { ($0.id, $0) }
         )
         var mergedMessages = repairedMessages
@@ -430,9 +467,15 @@ extension MessageStore {
                 mergedMessages[index] = live
             }
         }
+        // F-R7-2: вытесненные стримы, которых нет в хвосте, — в конец feed.
+        let mergedIDs = Set(mergedMessages.map(\.id))
+        for message in detachedRows where message.isStreaming && !mergedIDs.contains(message.id) {
+            mergedMessages.append(message)
+        }
         objectWillChange.send()
         var feed = feeds[sessionId] ?? SessionFeed()
         feed.messages = mergedMessages
+        feed.detachedStreaming = []
         let totalCount = dbBridge.messageCount(sessionId: sessionId)
         let start = max(0, totalCount - feed.messages.count)
         feed.windowStart = start

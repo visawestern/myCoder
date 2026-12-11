@@ -30,6 +30,8 @@ extension DatabaseBridge {
             partId = "\(messageId)-image-\(base64.hashValue)-\(sequenceOrder)"
         case .compiledContext(let text):
             partId = "\(messageId)-compiled-context-\(text.hashValue)-\(sequenceOrder)"
+        case .orchestratorNote(let text):
+            partId = "\(messageId)-orchestrator-note-\(text.hashValue)-\(sequenceOrder)"
         }
 
         switch part {
@@ -60,6 +62,10 @@ extension DatabaseBridge {
 
         case .compiledContext(let text):
             try insert(partId, messageId, "compiled_context", text,
+                       nil, nil, nil, nil, sequenceOrder)
+
+        case .orchestratorNote(let text):
+            try insert(partId, messageId, "orchestrator_note", text,
                        nil, nil, nil, nil, sequenceOrder)
         }
     }
@@ -260,11 +266,13 @@ extension DatabaseBridge {
             return .routeInfo(chips: [])
         case "compiled_context":
             return .compiledContext(content ?? "")
+        case "orchestrator_note":
+            return .orchestratorNote(content ?? "")
         default:
             return .text("")
         }
     }
-
+    
     /// Конвертировать MessagePartRecord (общая БД) в MessagePartContent
     private func convertPartRecord(_ record: MessagePartRecord) -> MessagePartContent {
         convertPartFields(type: record.type,
@@ -312,6 +320,8 @@ extension DatabaseBridge {
             return .routeInfo(chips: [])
         case "compiled_context":
             return .compiledContext(lite.content ?? "")
+        case "orchestrator_note":
+            return .orchestratorNote(lite.content ?? "")
         default:
             return .text("")
         }

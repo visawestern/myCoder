@@ -1,0 +1,171 @@
+import Foundation
+import Testing
+@testable import myCoder
+
+@Suite("Orchestrator intake clamping")
+struct OrchestratorIntakeLogicTests {
+
+    private func snapshot(touched: Set<String> = [],
+                          tasks: [ExpectedTask] = []) -> ChatWorkSnapshot {
+        ChatWorkStateService.snapshot(
+            sessionID: "s1",
+            isLoading: true,
+            messages: [],
+            expectedTasks: tasks
+        ).withTouched(touched)
+    }
+
+    private func proposal(_ disposition: ExpectedTask.Disposition,
+                          targets: Set<String> = []) -> IntakeProposal {
+        IntakeProposal(disposition: disposition, reason: "model said so",
+                       targetFiles: targets, gateCommit: true)
+    }
+
+    @Test("critical text always goes to the user")
+    func criticalText() {
+        let result = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel), taskText: "сбрось базу данных",
+            snapshot: snapshot(), projectRoot: "/p")
+        #expect(result.disposition == .askUser)
+    }
+
+    @Test("a mutation without worktree isolation is deferred")
+    func mutationDefers() {
+        let result = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel, targets: ["/p/a.swift"]),
+            taskText: "исправь a.swift", snapshot: snapshot(), projectRoot: "/p")
+        #expect(result.disposition == .deferToCheckpoint)
+    }
+
+    @Test("relative touched paths normalize before the overlap check (F-WT-3)")
+    func relativeTouchedOverlapDefers() {
+        let result = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel, targets: ["Sources/A.swift"]),
+            taskText: "посмотри Sources/A.swift",
+            snapshot: snapshot(touched: ["Sources/A.swift"]),
+            projectRoot: "/p")
+        #expect(result.disposition == .deferToCheckpoint)
+    }
+
+    @Test("a mutation runs in parallel when worktree isolation is on")
+    func mutationParallelInWorktreeMode() {
+        let result = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel, targets: ["/p/a.swift"]),
+            taskText: "исправь a.swift", snapshot: snapshot(), projectRoot: "/p",
+            worktreeMode: true)
+        #expect(result.disposition == .parallel)
+    }
+
+    @Test("production assess passes the worktree flag (F-WT-2)")
+    func assessPassesWorktreeMode() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+ExpectedTasks.swift")
+        #expect(source.contains("worktreeMode:"))
+        #expect(source.contains("canLaunch"))
+    }
+
+    @Test("idle chat runs a deferred mutation inline instead of deferring forever (owner 2026-12-11)")
+    func idleChatRunsInline() {
+        let idle = ChatWorkStateService.snapshot(
+            sessionID: "s1", isLoading: false, messages: [], expectedTasks: [])
+        let parallel = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel, targets: ["/p/a.swift"]),
+            taskText: "исправь a.swift", snapshot: idle, projectRoot: "/p")
+        #expect(parallel.disposition == .inline)
+
+        let deferred = OrchestratorIntakeLogic.clamp(
+            proposal(.deferToCheckpoint),
+            taskText: "запусти файл в браузере", snapshot: idle, projectRoot: "/p")
+        #expect(deferred.disposition == .inline)
+
+        // Занятый чат: поведение как раньше — мутация откладывается.
+        let busy = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel, targets: ["/p/a.swift"]),
+            taskText: "исправь a.swift", snapshot: snapshot(), projectRoot: "/p")
+        #expect(busy.disposition == .deferToCheckpoint)
+
+        // Критичная директива на пустом чате всё равно уходит пользователю.
+        let critical = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel), taskText: "сбрось базу данных",
+            snapshot: idle, projectRoot: "/p")
+        #expect(critical.disposition == .askUser)
+    }
+
+    @Test("stopping a turn reevaluates deferred directives (owner 2026-12-11)")
+    func stopReevaluatesDeferred() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Paging.swift")
+        #expect(source.contains("reevaluateDeferredExpectedTasks()"))
+    }
+
+    @Test("overlapping files defer the task")
+    func overlapDefers() {
+        let result = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel, targets: ["a.swift"]),
+            taskText: "посмотри a.swift", snapshot: snapshot(touched: ["/p/a.swift"]),
+            projectRoot: "/p")
+        #expect(result.disposition == .deferToCheckpoint)
+        #expect(result.conflictFiles == ["/p/a.swift"])
+    }
+
+    @Test("the concurrency cap defers the excess")
+    func capDefers() {
+        let active = (0..<3).map { i in
+            ExpectedTask(sessionID: "s1", text: "t\(i)", status: .runningParallel)
+        }
+        let result = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel, targets: ["a.swift"]),
+            taskText: "какие тесты в a.swift?", snapshot: snapshot(tasks: active),
+            projectRoot: "/p", maxParallelTasks: 3)
+        #expect(result.disposition == .deferToCheckpoint)
+    }
+
+    @Test("an independent read-only task may run in parallel")
+    func parallelAllowed() {
+        let result = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel, targets: ["a.swift"]),
+            taskText: "какие тесты в a.swift?", snapshot: snapshot(touched: ["/p/b.swift"]),
+            projectRoot: "/p")
+        #expect(result.disposition == .parallel)
+    }
+
+    @Test("a directive is never dropped by clamping")
+    func neverDropped() {
+        let dispositions: [ExpectedTask.Disposition] = [
+            .parallel, .deferToCheckpoint, .inline, .noteOnly, .askUser, .none,
+        ]
+        for disposition in dispositions {
+            let result = OrchestratorIntakeLogic.clamp(
+                proposal(disposition), taskText: "продолжай", snapshot: snapshot(),
+                projectRoot: "/p")
+            #expect(result.disposition == disposition,
+                    "non-parallel proposals pass through unchanged")
+        }
+    }
+
+    @Test("an empty directive clamps to none")
+    func emptyText() {
+        let result = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel), taskText: "   \n", snapshot: snapshot(), projectRoot: "/p")
+        #expect(result.disposition == .none)
+    }
+}
+
+private extension ChatWorkSnapshot {
+    /// Test-only convenience: the snapshot builder has no AppState inputs for
+    /// touched files, so a test injects them here.
+    func withTouched(_ files: Set<String>) -> ChatWorkSnapshot {
+        ChatWorkSnapshot(
+            sessionID: sessionID,
+            isLoading: isLoading,
+            currentToolName: currentToolName,
+            stage: stage,
+            filesTouchedThisTurn: files,
+            pendingApprovals: pendingApprovals,
+            runningSubagents: runningSubagents,
+            expectedTasks: expectedTasks,
+            goalTitle: goalTitle,
+            goalStep: goalStep,
+            gitBranch: gitBranch,
+            gitDirtyFiles: gitDirtyFiles
+        )
+    }
+}

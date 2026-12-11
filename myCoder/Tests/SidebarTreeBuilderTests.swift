@@ -124,4 +124,66 @@ struct SidebarTreeBuilderTests {
         SidebarPinStore.save(ids, defaults: defaults)
         #expect(SidebarPinStore.load(defaults: defaults) == ids)
     }
+
+    // MARK: - Sub-agent children (nested under their parent chat)
+
+    @Test func subagentChildrenAreAttachedToTheirParentChat() {
+        let p1 = workspace("p1")
+        let childA = session("cA", updatedAt: Date(timeIntervalSince1970: 200))
+        let childB = session("cB", updatedAt: Date(timeIntervalSince1970: 100))
+        let items = SidebarTreeBuilder.build(
+            workspaces: [p1],
+            sessionsByWorkspaceID: ["p1": [session("s1")]],
+            projectlessSessions: [],
+            childrenByParentID: ["s1": [childB, childA]]
+        )
+
+        guard case .project(let node) = items[0] else {
+            Issue.record("expected a project row")
+            return
+        }
+        // Children keep their own recency order and never become top-level.
+        #expect(node.childrenByParentID["s1"]?.map(\.id) == ["cA", "cB"])
+        #expect(node.sessions.map(\.id) == ["s1"])
+    }
+
+    @Test func projectlessChatCarriesItsSubagentChildren() {
+        let child = session("c1", directory: ChatSession.standaloneProjectKey)
+        let items = SidebarTreeBuilder.build(
+            workspaces: [],
+            sessionsByWorkspaceID: [:],
+            projectlessSessions: [session("free", directory: ChatSession.standaloneProjectKey)],
+            childrenByParentID: ["free": [child]]
+        )
+
+        guard case .projectlessChat(let node) = items[0] else {
+            Issue.record("expected a project-less chat row")
+            return
+        }
+        #expect(node.children.map(\.id) == ["c1"])
+    }
+
+    @Test func chatWithoutSubagentsHasNoChildren() {
+        let items = SidebarTreeBuilder.build(
+            workspaces: [workspace("p1")],
+            sessionsByWorkspaceID: ["p1": [session("s1")]],
+            projectlessSessions: []
+        )
+
+        guard case .project(let node) = items[0] else {
+            Issue.record("expected a project row")
+            return
+        }
+        #expect(node.childrenByParentID.isEmpty)
+    }
+
+    @Test func sortedChildrenOrdersByRecencyThenID() {
+        let older = session("b", updatedAt: Date(timeIntervalSince1970: 100))
+        let newer = session("a", updatedAt: Date(timeIntervalSince1970: 200))
+        let tie1 = session("x", updatedAt: Date(timeIntervalSince1970: 150))
+        let tie2 = session("y", updatedAt: Date(timeIntervalSince1970: 150))
+
+        let sorted = SidebarTreeBuilder.sortedChildren([older, newer, tie1, tie2])
+        #expect(sorted.map(\.id) == ["a", "x", "y", "b"])
+    }
 }

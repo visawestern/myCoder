@@ -51,6 +51,17 @@ struct AppActionAccessTests {
         }
     }
 
+    @Test("wizard actions are local-only for remote (F-R6-3)")
+    func wizardDeniedRemote() {
+        for action in ["wizard.state", "wizard.node.status"] {
+            guard case .deny = AppActionAccessPolicy.decision(
+                action: action, source: .remote, params: [:], levels: levels) else {
+                Issue.record("\(action) должен отклоняться удалённо")
+                return
+            }
+        }
+    }
+
     @Test("политика: confirmation требует явный флаг confirm")
     func policyConfirmationFlag() {
         guard case .deny = AppActionAccessPolicy.decision(
@@ -83,6 +94,52 @@ struct AppActionAccessTests {
                 action: "terminal.run", params: ["command": "echo should-not-run"],
                 appState: state, source: .remote)
             Issue.record("remote terminal.run должен бросать accessDenied")
+        } catch let error as AppActionError {
+            guard case .accessDenied = error else {
+                Issue.record("ожидался accessDenied, получено: \(error)")
+                return
+            }
+        }
+    }
+
+    @MainActor
+    @Test("роутер: remote ui.screenshot с чужим путём отклоняется, файл не тронут (F-R6-1)")
+    func routerDeniesRemoteScreenshotPath() async throws {
+        let state = AppState(defaults: UserDefaults(suiteName: "action-access-\(UUID().uuidString)")!)
+        let router = AppActionRouter.shared
+        let victim = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mycoder-victim-\(UUID().uuidString).txt")
+        try Data("ORIGINAL".utf8).write(to: victim)
+        defer { try? FileManager.default.removeItem(at: victim) }
+
+        // ui.screenshot — remoteAllowed (inline-снимок нужен пульту), но запись
+        // по пути вызывающего с удалённого канала запрещена: иначе пульт с
+        // токеном перезаписывает произвольные файлы PNG-байтами.
+        do {
+            _ = try await router.perform(
+                action: "ui.screenshot", params: ["path": victim.path],
+                appState: state, source: .remote)
+            Issue.record("remote ui.screenshot с path должен бросать accessDenied")
+        } catch let error as AppActionError {
+            guard case .accessDenied = error else {
+                Issue.record("ожидался accessDenied, получено: \(error)")
+                return
+            }
+        }
+        #expect((try? String(contentsOf: victim, encoding: .utf8)) == "ORIGINAL")
+    }
+
+    @MainActor
+    @Test("роутер: remote ui.invoke отклоняется целиком, вложенный диспатч недостижим (F-R6-2)")
+    func routerDeniesRemoteInvoke() async throws {
+        let state = AppState(defaults: UserDefaults(suiteName: "action-access-\(UUID().uuidString)")!)
+        let router = AppActionRouter.shared
+        do {
+            _ = try await router.perform(
+                action: "ui.invoke",
+                params: ["action": "terminal.run", "params": ["command": "echo should-not-run"]],
+                appState: state, source: .remote)
+            Issue.record("remote ui.invoke должен бросать accessDenied")
         } catch let error as AppActionError {
             guard case .accessDenied = error else {
                 Issue.record("ожидался accessDenied, получено: \(error)")

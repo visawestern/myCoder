@@ -110,7 +110,7 @@ enum InterruptedTurnRepairLogic {
             switch part {
             case .text(let text):
                 if SendWaitAnswerLogic.isRealAnswer(text) { return true }
-            case .toolCall, .image, .compiledContext:
+            case .toolCall, .image, .compiledContext, .orchestratorNote:
                 return true
             case .reasoning, .stepStart, .stepFinish, .routeInfo:
                 continue

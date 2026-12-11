@@ -61,7 +61,6 @@ struct ModelRoutingMenu: View {
                     .interfaceFont(size: 8, weight: .semibold)
             }
             .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
-            .fixedSize(horizontal: true, vertical: false)
             .clipped()
             .foregroundColor(Color.mimo.textSecondary)
             .help(appState.modelRoutingShortLabel())

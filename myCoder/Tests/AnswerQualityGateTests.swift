@@ -176,6 +176,97 @@ struct AnswerQualityGateTests {
         }
     }
 
+    @Test("Раннер повторяет локальную модель до пригодного вердикта (owner 2026-12-11)")
+    func runnerRetriesUntilModelAnswers() async {
+        let counter = CallCounter()
+        let outcome = await AnswerQualityGateRunner.evaluate(
+            request: "запрос", answer: "ответ", planItems: openPlan,
+            noStopOrdered: true
+        ) { _ in
+            await counter.bump()
+            if await counter.value < 4 {
+                throw NSError(domain: "test", code: 1)
+            }
+            return self.lowVerdictJSON
+        }
+        #expect(await counter.value == 4)
+        #expect(outcome.verdict?.score == 87)
+        #expect(!outcome.localModelUnavailable)
+    }
+
+    @Test("10 пустых ответов локальной модели — честный флаг недоступности, не оценка")
+    func runnerExhaustsTenAttemptsOnEmpty() async {
+        let counter = CallCounter()
+        let outcome = await AnswerQualityGateRunner.evaluate(
+            request: "запрос", answer: "ответ", planItems: openPlan,
+            noStopOrdered: true
+        ) { _ in
+            await counter.bump()
+            return ""
+        }
+        #expect(await counter.value == 10)
+        #expect(outcome.verdict == nil)
+        #expect(outcome.localModelUnavailable)
+    }
+
+    @Test("отмена вызывающего прерывает повторы внутренней модели (F-LLM-12)")
+    func retriesStopOnCancellation() async {
+        let counter = CallCounter()
+        let task = Task {
+            await AnswerQualityGateRunner.evaluate(
+                request: "запрос", answer: "ответ", planItems: openPlan,
+                noStopOrdered: true
+            ) { _ in
+                await counter.bump()
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                throw NSError(domain: "test", code: 1)
+            }
+        }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        task.cancel()
+        let outcome = await task.value
+        #expect(await counter.value == 1)
+        #expect(outcome.localModelUnavailable)
+    }
+
+    @Test("Агрегация работы за всю сессию: новейшие ходы в бюджете, порядок сохранён")
+    func aggregateWorkKeepsNewestWithinCap() {
+        let turns: [(answer: String, evidence: String, alreadyDone: String)] = (0..<5).map { index in
+            (answer: String(repeating: "a\(index)", count: 140),
+             evidence: "e\(index) ok",
+             alreadyDone: "d\(index)")
+        }
+        let aggregated = AnswerQualityGate.aggregateWork(turns: turns, cap: 1000)
+        // answerCap = 600: целиком помещаются два новейших хода (280+1+280).
+        #expect(aggregated.answer.contains("a4a4a4"))
+        #expect(aggregated.answer.contains("a3a3a3"))
+        #expect(!aggregated.answer.contains("a2a2a2"))
+        let olderIndex = aggregated.answer.range(of: "a3a3a3")?.lowerBound
+        let newerIndex = aggregated.answer.range(of: "a4a4a4")?.lowerBound
+        if let olderIndex, let newerIndex {
+            #expect(olderIndex < newerIndex)
+        } else {
+            Issue.record("агрегат должен содержать оба новейших хода")
+        }
+        #expect(aggregated.evidence.contains("e4 ok"))
+    }
+
+    @Test("Огромный новейший ход обрезается под бюджет, а не отбрасывается целиком")
+    func aggregateWorkTruncatesOversizedNewest() {
+        let aggregated = AnswerQualityGate.aggregateWork(
+            turns: [(answer: String(repeating: "z", count: 5000), evidence: "", alreadyDone: "")],
+            cap: 1000)
+        #expect(aggregated.answer.hasPrefix("zzzz"))
+        #expect(aggregated.answer.count <= 700)
+    }
+
+    @Test("Вызывающий пишет в чат об ошибке локальной модели (owner 2026-12-11)")
+    func callerReportsLocalModelError() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+QualityGate.swift")
+        #expect(source.contains("localModelUnavailable"))
+        #expect(source.contains("aggregateWork("))
+    }
+
     @Test("Выполненный план — анализ не запускается вообще")
     func runnerSkipsWhenPlanComplete() async {
         var called = false

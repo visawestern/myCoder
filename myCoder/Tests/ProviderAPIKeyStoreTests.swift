@@ -4,10 +4,8 @@ import Testing
 
 /// Покрытие `ProviderAPIKeyStore` (фактически UserDefaults-стор, несмотря на имя):
 /// saveAPIKey/getAPIKey/deleteAPIKey/hasAPIKey (roundtrip, не-найден →
-/// ProviderAPIKeyError.notFound, удаление), migrateAPIKeysFromPlainStorage
-/// (перенос plain-ключей), getAllProviderIDs (только api_key_*-ключи),
-/// deprecated saveSecret/getSecret/deleteSecret и saveEncryptedData/
-/// getEncryptedData/deleteEncryptedData (roundtrip + notFound).
+/// ProviderAPIKeyError.notFound, удаление), getAllProviderIDs (только
+/// api_key_*-ключи), saveSecret/getSecret/deleteSecret (roundtrip + notFound).
 ///
 /// UserDefaults.standard — единственное хранилище; все ключи с префиксом
 /// тестового UUID и cleanup в defer (как SendRoutingTests с UserDefaults).
@@ -76,20 +74,6 @@ struct ProviderAPIKeyStoreTests {
         expectNotFound { _ = try manager.getAPIKey(for: "nope-\(tag)") }
     }
 
-    @Test("migrateAPIKeysFromPlainStorage: plain-ключи перенесены")
-    func migrate() throws {
-        defer { cleanup() }
-        let first = "mig-\(tag)-1"
-        let second = "mig-\(tag)-2"
-        try manager.migrateAPIKeysFromPlainStorage(providers: [
-            (id: first, key: "k1"), (id: second, key: "k2")
-        ])
-        track("api_key_\(first)")
-        track("api_key_\(second)")
-        #expect(try manager.getAPIKey(for: first) == "k1")
-        #expect(try manager.getAPIKey(for: second) == "k2")
-    }
-
     @Test("getAllProviderIDs: только api_key_* и наши провайдеры")
     func getAllProviderIDs() throws {
         defer { cleanup() }
@@ -106,7 +90,7 @@ struct ProviderAPIKeyStoreTests {
         #expect(ids.allSatisfy { !$0.isEmpty })
     }
 
-    // MARK: - deprecated secrets
+    // MARK: - Local provider passwords
 
     @Test("saveSecret/getSecret/deleteSecret: roundtrip + notFound")
     func secretRoundTrip() throws {
@@ -117,18 +101,6 @@ struct ProviderAPIKeyStoreTests {
         #expect(try manager.getSecret(identifier: id) == "token-\(tag)")
         try manager.deleteSecret(identifier: id)
         expectNotFound { _ = try manager.getSecret(identifier: id) }
-    }
-
-    @Test("saveEncryptedData/getEncryptedData/deleteEncryptedData: roundtrip")
-    func encryptedRoundTrip() throws {
-        defer { cleanup() }
-        let id = "enc-\(tag)"
-        let payload = Data([0x00, 0x01, 0xFF])
-        try manager.saveEncryptedData(payload, identifier: id)
-        track("encrypted_\(id)")
-        #expect(try manager.getEncryptedData(identifier: id) == payload)
-        try manager.deleteEncryptedData(identifier: id)
-        expectNotFound { _ = try manager.getEncryptedData(identifier: id) }
     }
 
     // MARK: - ProviderAPIKeyError

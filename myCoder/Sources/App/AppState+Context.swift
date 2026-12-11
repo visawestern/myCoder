@@ -84,12 +84,16 @@ extension AppState {
             let diff = try await mimoClient.vcsDiff(directory: context.directory, mode: .git)
             let totals = SessionContextLoader.gitTotals(vcsFiles: diff.files, sessionSummary: context.summary)
             await MainActor.run {
+                // F-AMT-2: ответ пришёл для сессии, которую уже сменили, —
+                // не перезаписываем поля нового чата чужим диффом.
+                guard self.selectedSession?.id == sessionID else { return }
                 self.vcsChanges = diff.files
                 self.sessionGitTotals = totals
                 self.gitStatusMessage = nil
             }
         } catch {
             await MainActor.run {
+                guard self.selectedSession?.id == sessionID else { return }
                 if let summary = context.summary {
                     self.sessionGitTotals = SessionContextLoader.gitTotals(vcsFiles: [], sessionSummary: summary)
                 }

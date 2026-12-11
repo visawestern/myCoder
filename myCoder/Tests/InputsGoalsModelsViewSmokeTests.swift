@@ -38,6 +38,7 @@ struct InputsGoalsModelsViewSmokeTests {
                                attachmentStore: MessageAttachmentStore(),
                                showFilePicker: .constant(false),
                                messageQueue: MessageQueue(),
+                               expectedTaskStore: ExpectedTaskStore.shared,
                                onSend: {}, onStop: {},
                                isLoading: false, isLoadingChat: false),
             state: state, sizes: [CGSize(width: 800, height: 600)])
@@ -46,6 +47,7 @@ struct InputsGoalsModelsViewSmokeTests {
                                attachmentStore: MessageAttachmentStore(),
                                showFilePicker: .constant(true),
                                messageQueue: MessageQueue(),
+                               expectedTaskStore: ExpectedTaskStore.shared,
                                onSend: {}, onStop: {},
                                isLoading: true, isLoadingChat: true),
             state: state, sizes: [CGSize(width: 800, height: 600)])
@@ -59,7 +61,8 @@ struct InputsGoalsModelsViewSmokeTests {
                               isLoading: false,
                               attachmentStore: MessageAttachmentStore(),
                               showFilePicker: .constant(false),
-                              messageQueue: MessageQueue()),
+                              messageQueue: MessageQueue(),
+                              expectedTaskStore: ExpectedTaskStore.shared),
             state: state, sizes: [CGSize(width: 800, height: 300)])
         ViewSmokeHarness.render(
             CenteredInputCard(messageText: .constant("запрос"), onSend: {}, onStop: {},
@@ -67,6 +70,7 @@ struct InputsGoalsModelsViewSmokeTests {
                               attachmentStore: MessageAttachmentStore(),
                               showFilePicker: .constant(false),
                               messageQueue: MessageQueue(),
+                              expectedTaskStore: ExpectedTaskStore.shared,
                               requestInputFocus: true, autoGrow: true,
                               maxTextHeight: 200),
             state: state, sizes: [CGSize(width: 800, height: 300)])

@@ -102,4 +102,18 @@ struct DirectWebAPIClientTransportTests {
         #expect(chunks.last?.data == "[DONE]")
         #expect(result.response?.contains("Hello") == true)
     }
+
+    @Test("stream: не-ASCII текст не теряется по байту (F-LLM-2)")
+    func streamKeepsNonASCII() async {
+        let h = host()
+        let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Привет 🔥\"}}]}\n\n"
+                + "data: [DONE]\n\n"
+        FakeDirectProtocol.register(host: h, status: 200, body: Data(sse.utf8))
+        let result = await DirectWebAPIClient.stream(
+            message: "hi", endpoint: endpoint(h), cookies: [], session: session(),
+            onChunk: { _ in })
+        #expect(result.success)
+        #expect(result.response?.contains("Привет 🔥") == true,
+                "response=\(result.response ?? "nil")")
+    }
 }

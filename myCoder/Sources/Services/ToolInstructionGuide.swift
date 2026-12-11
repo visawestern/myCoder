@@ -12,7 +12,7 @@ enum ToolInstructionGuide {
         case .readFile:
             return "path selects the file; offset is 1-based and limit counts lines. Page long files using successive windows. Image files return an ATTACHED_IMAGE marker instead of text."
         case .writeFile:
-            return "path selects the destination and content is its complete replacement text. Parent directories are created if needed. Read existing content before overwriting a file. In plan mode every write/edit is automatically redirected by the host into this chat's memory-only virtual plan workspace (normal paths, nothing reaches disk; editing a real file edits only the virtual copy; such files can never be executed)."
+            return "path selects the destination and content is its complete replacement text. Parent directories are created if needed. Read existing content before overwriting a file. In plan mode only plan files (plan.md, docs/detailed-plan.md, plan:// paths) may be written and they land only in this chat's memory; a write to any other path is rejected and stored nowhere — stop and ask the user to switch to Coding mode."
         case .editFile:
             return "old must match exactly once, including whitespace. new replaces that one occurrence; empty old, identical old/new, missing matches and ambiguous matches return errors. Read the current file before retrying."
         case .listDir:

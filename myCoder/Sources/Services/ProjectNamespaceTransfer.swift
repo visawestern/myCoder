@@ -22,6 +22,8 @@ enum ProjectNamespaceTransfer {
     /// Вход: соединение, префикс проекта (например `p_abcd…`), схема
     /// (`main` — текущая база, `source` — присоединённый бэкап).
     /// Выход: строки sqlite_master (sql, type, name, tbl_name).
+    /// - What: перечисляет объекты namespace в порядке
+    ///   таблицы→индексы→триггеры, исключая FTS5-вспомогательные таблицы.
     /// Зависимости: SQLite.
     static func namespaceObjects(
         _ db: Connection,
@@ -55,49 +57,82 @@ enum ProjectNamespaceTransfer {
     /// Экспорт namespace проекта в отдельный SQLite-файл.
     ///
     /// Вход: менеджер проекта (единая база), URL назначения.
-    /// Выход: нет (dest создаётся/перезаписывается).
+    /// Выход: нет (dest создаётся/перезаписывается атомарно: временный файл
+    /// переименовывается только после полной успешной копии — F-R5-5).
     /// Зависимости: `namespaceObjects`, SQLite.
     static func export(manager: ProjectDatabaseManager, to destinationURL: URL) throws {
         try FileManager.default.createDirectory(
             at: destinationURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        try? FileManager.default.removeItem(at: destinationURL)
-        let dest = try Connection(destinationURL.path)
-        // Исходная единая база — как присоединённая `source` (внутри dest
-        // `main` — это сам целевой файл, читать из него нечего).
-        let escapedPath = manager.databaseFileURL.path.replacingOccurrences(of: "'", with: "''")
-        try dest.execute("ATTACH DATABASE '\(escapedPath)' AS source")
-        defer { try? dest.execute("DETACH DATABASE source") }
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: destinationURL.path, isDirectory: &isDirectory),
+           isDirectory.boolValue {
+            throw NSError(
+                domain: "ProjectNamespaceTransfer", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "backup destination is a directory: \(destinationURL.path)"])
+        }
+        // Атомарно: пишем во временный файл рядом; частичный файл никогда не
+        // становится назначением (раньше он оставался самым свежим бэкапом
+        // и restoreLatestBackup выбирал именно его).
+        let tempURL = destinationURL.appendingPathExtension("tmp-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        try? FileManager.default.removeItem(at: tempURL)
+        do {
+            let dest = try Connection(tempURL.path)
+            // Исходная единая база — как присоединённая `source` (внутри dest
+            // `main` — это сам целевой файл, читать из него нечего).
+            let escapedPath = manager.databaseFileURL.path.replacingOccurrences(of: "'", with: "''")
+            try dest.execute("ATTACH DATABASE '\(escapedPath)' AS source")
 
-        let objects = try namespaceObjects(manager.db, prefix: manager.tablePrefix)
-        // Фаза 1: таблицы (включая FTS5).
-        for object in objects where object.type == "table" {
-            try dest.execute(object.sql)
+            let objects = try namespaceObjects(manager.db, prefix: manager.tablePrefix)
+            // Фаза 1: таблицы (включая FTS5).
+            for object in objects where object.type == "table" {
+                try dest.execute(object.sql)
+            }
+            // Фаза 2: данные (до индексов/триггеров — триггеры FTS5 не должны
+            // дублировать документы, а индексы ускорят перенос).
+            for object in objects where object.type == "table" {
+                let table = object.name
+                try dest.execute("INSERT INTO \(quotedIdentifier(table)) SELECT * FROM \(quotedIdentifier("source")).\(quotedIdentifier(table))")
+            }
+            // Фаза 3: индексы.
+            for object in objects where object.type == "index" {
+                try dest.execute(object.sql)
+            }
+            // Фаза 4: триггеры.
+            for object in objects where object.type == "trigger" {
+                try dest.execute(object.sql)
+            }
+            try rebuildFTS(on: dest, objects: objects)
+            try dest.execute("DETACH DATABASE source")
+            // dest закроется на выходе из do-блока (checkpoint WAL), потом rename.
         }
-        // Фаза 2: данные (до индексов/триггеров — триггеры FTS5 не должны
-        // дублировать документы, а индексы ускорят перенос).
-        for object in objects where object.type == "table" {
-            let table = object.name
-            try dest.execute("INSERT INTO \(quotedIdentifier(table)) SELECT * FROM \(quotedIdentifier("source")).\(quotedIdentifier(table))")
-        }
-        // Фаза 3: индексы.
-        for object in objects where object.type == "index" {
-            try dest.execute(object.sql)
-        }
-        // Фаза 4: триггеры.
-        for object in objects where object.type == "trigger" {
-            try dest.execute(object.sql)
+        try? FileManager.default.removeItem(at: destinationURL)
+        try FileManager.default.moveItem(at: tempURL, to: destinationURL)
+    }
+
+    /// Перестраивает FTS5-индексы из контент-таблиц после копирования
+    /// (F-R5-8): INSERT … SELECT * перенумеровывал rowid FTS независимо от
+    /// messages, и поиск джойнил чужие строки.
+    private static func rebuildFTS(
+        on db: Connection,
+        objects: [(type: String, name: String, tblName: String, sql: String)]
+    ) throws {
+        for object in objects where object.type == "table" && object.sql.contains("USING fts5") {
+            try db.execute("INSERT INTO \(quotedIdentifier(object.name))(\(quotedIdentifier(object.name))) VALUES('rebuild')")
         }
     }
 
     /// Полная замена namespace данными из файла (бэкап-восстановление).
-    /// Существующие таблицы namespace дропаются, затем создаются заново и
-    /// заполняются из источника.
+    /// Транзакционно (F-R5-3): drop и копирование в одной транзакции —
+    /// битый/обрезанный бэкап откатывается, живой namespace остаётся цел.
+    /// После коммита схема доводится до актуальной (`createSchema`):
+    /// бэкап старой сборки не должен оставлять «no such column».
     ///
     /// Вход: менеджер проекта, URL источника.
     /// Выход: нет.
-    /// Зависимости: `namespaceObjects`, SQLite (ATTACH).
+    /// Зависимости: `namespaceObjects`, `rebuildFTS`, SQLite (ATTACH).
     static func replace(from sourceURL: URL, into manager: ProjectDatabaseManager) throws {
         let escapedPath = sourceURL.path.replacingOccurrences(of: "'", with: "''")
         try manager.db.execute("ATTACH DATABASE '\(escapedPath)' AS source")
@@ -110,25 +145,41 @@ enum ProjectNamespaceTransfer {
         )
         guard !sourceObjects.isEmpty else { return }
 
-        try dropNamespace(manager)
+        // Состав бэкапа проверяем ДО транзакции (F-R5-3): отсутствующая
+        // ключевая таблица иначе «восстанавливалась» молча и без неё.
+        let sourceTables = Set(sourceObjects.filter { $0.type == "table" }.map(\.name))
+        for required in ["sessions", "messages"] {
+            let requiredName = manager.tableName(base: required)
+            guard sourceTables.contains(requiredName) else {
+                throw NSError(
+                    domain: "ProjectNamespaceTransfer", code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: "backup is missing required table \(required)"])
+            }
+        }
 
-        // Фаза 1: таблицы.
-        for object in sourceObjects where object.type == "table" {
-            try manager.db.execute(object.sql)
+        try manager.db.transaction {
+            try dropNamespace(manager)
+
+            // Фаза 1: таблицы.
+            for object in sourceObjects where object.type == "table" {
+                try manager.db.execute(object.sql)
+            }
+            // Фаза 2: данные.
+            for object in sourceObjects where object.type == "table" {
+                let table = object.name
+                try manager.db.execute("INSERT INTO \(quotedIdentifier(table)) SELECT * FROM \(quotedIdentifier("source")).\(quotedIdentifier(table))")
+            }
+            // Фаза 3: индексы.
+            for object in sourceObjects where object.type == "index" {
+                try manager.db.execute(object.sql)
+            }
+            // Фаза 4: триггеры.
+            for object in sourceObjects where object.type == "trigger" {
+                try manager.db.execute(object.sql)
+            }
+            try rebuildFTS(on: manager.db, objects: sourceObjects)
         }
-        // Фаза 2: данные.
-        for object in sourceObjects where object.type == "table" {
-            let table = object.name
-            try manager.db.execute("INSERT INTO \(quotedIdentifier(table)) SELECT * FROM \(quotedIdentifier("source")).\(quotedIdentifier(table))")
-        }
-        // Фаза 3: индексы.
-        for object in sourceObjects where object.type == "index" {
-            try manager.db.execute(object.sql)
-        }
-        // Фаза 4: триггеры.
-        for object in sourceObjects where object.type == "trigger" {
-            try manager.db.execute(object.sql)
-        }
+        try manager.createSchema()
     }
 
     /// Удалить все таблицы/индексы/триггеры namespace проекта.

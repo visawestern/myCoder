@@ -346,7 +346,7 @@ enum MessageDisplayLogic {
                     appendReasoning(text, into: &reasoningChunks)
                 case .stepStart, .stepFinish:
                     continue
-                case .text, .toolCall, .image:
+                case .text, .toolCall, .image, .orchestratorNote:
                     extraParts.append(part)
                 case .routeInfo:
                     // Route metadata renders in the header chips only.

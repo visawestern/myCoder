@@ -99,7 +99,7 @@ final class RemoteMyCoderClient: @unchecked Sendable {
             "nonce": Self.makeNonce()
         ])
         let envelope = try RemoteCipher.seal(payload, key: connection.key)
-        let request = Self.makeRequest(
+        let request = try Self.makeRequest(
             host: connection.host, port: connection.port,
             path: "/api/remote/call", body: Data(envelope.utf8))
         let data = try await send(request)
@@ -160,12 +160,19 @@ final class RemoteMyCoderClient: @unchecked Sendable {
     /// Собирает POST-запрос к удалённому листнеру по обычному HTTP.
     ///
     /// - Input: хост, порт, путь и тело (запечатанный конверт).
-    /// - Output: `URLRequest` с `Content-Type: application/octet-stream`.
-    /// - What: URL строится как `http://host:port/path` (принудительное разворачивание: хост приходит из проверенного ввода); токен в заголовки не кладётся — он только внутри конверта.
-    /// - Dependencies: Foundation.
+    /// - Output: `URLRequest` с `Content-Type: application/octet-stream`;
+    ///   бросает `RemoteClientError.badResponse` при невалидном хосте (F-R6-7:
+    ///   раньше force-unwrap ронял приложение на опечатке в поле хоста).
+    /// - What: URL строится как `http://host:port/path`; токен в заголовки не
+    ///   кладётся — он только внутри конверта.
+    /// - Dependencies: Foundation, `RemoteClientError`.
     static func makeRequest(host: String, port: UInt16, path: String,
-                            body: Data) -> URLRequest {
-        let url = URL(string: "http://\(host):\(port)\(path)")!
+                            body: Data) throws -> URLRequest {
+        let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedHost.isEmpty,
+              let url = URL(string: "http://\(trimmedHost):\(port)\(path)") else {
+            throw RemoteClientError.badResponse("invalid remote host: \(host)")
+        }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")

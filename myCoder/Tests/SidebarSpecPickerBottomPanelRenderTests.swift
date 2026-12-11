@@ -48,7 +48,7 @@ struct SidebarSpecPickerBottomPanelRenderTests {
                                  directory: FileManager.default.temporaryDirectory.path)
         for isPinned in [false, true] {
             let node = SidebarProjectlessChatNode(id: session.id, title: session.title,
-                                                  session: session, isPinned: isPinned)
+                                                  session: session, children: [], isPinned: isPinned)
             ViewSmokeHarness.render(ProjectlessChatRow(node: node), state: state)
         }
         state.selectedSession = session
@@ -56,6 +56,7 @@ struct SidebarSpecPickerBottomPanelRenderTests {
             ProjectlessChatRow(node: SidebarProjectlessChatNode(id: session.id,
                                                                 title: session.title,
                                                                 session: session,
+                                                                children: [],
                                                                 isPinned: false)),
             state: state)
     }

@@ -33,6 +33,7 @@ extension ChatPanelView {
             attachmentStore: attachmentStore,
             showFilePicker: $showFilePicker,
             messageQueue: messageQueue,
+            expectedTaskStore: ExpectedTaskStore.shared,
             onSend: sendMessage,
             onStop: stopGeneration,
             isLoading: visibleSessionIsStreaming,
@@ -89,6 +90,25 @@ extension ChatPanelView {
             || OrchestratorQuestionTracker.shared.isFailed(pending.requestID)
     }
 
+    /// Вставить заметку оркестратора сразу после тула вопроса в его сообщении.
+    ///
+    /// - Input: `text` — текст заметки; `sessionID` — чат вопроса.
+    /// - Output: true, когда заметка вставлена внутрь сообщения ассистента.
+    /// - What: ищет с конца последнее сообщение с ask_user-тулом и вставляет
+    ///   `.orchestratorNote` сразу после той части; false — вызывающий
+    ///   добавляет обычное системное сообщение в конец ленты (фолбэк).
+    /// - Dependencies: `OrchestratorAutoAnswerLogic.noteInsertionIndex`, `messageStore.update`.
+    func insertOrchestratorNote(_ text: String, sessionID: String) -> Bool {
+        let messages = messageStore.messages(in: sessionID)
+        for message in messages.reversed() {
+            guard let index = OrchestratorAutoAnswerLogic.noteInsertionIndex(in: message.parts) else { continue }
+            let note = MessagePartContent.orchestratorNote(text)
+            messageStore.update(id: message.id) { $0.parts.insert(note, at: index) }
+            return true
+        }
+        return false
+    }
+
     /// Автоответ оркестратора на висящий вопрос (вызывается из onChange
     /// pendingQuestionRequest): один вызов внутренней модели, затем
     /// существующий путь отправки ответов.
@@ -112,10 +132,16 @@ extension ChatPanelView {
             if let answers = await service.answerQuestions(pending, contextSummary: summary),
                appState.pendingQuestionRequest?.requestID == pending.requestID {
                 tracker.clearInFlight(pending.requestID)
-                messageStore.append(Message(
-                    role: .system,
-                    content: L.t(AppLocalizationKey.locOrchestratorAnswered),
-                    isStreaming: false), to: pending.sessionID)
+                // Заметка — сразу после спойлера вопроса внутри сообщения
+                // ассистента, а не отдельным сообщением в конце ленты
+                // (после всего хода и его разделителя длительности).
+                let noteText = L.t(AppLocalizationKey.locOrchestratorAnswered)
+                if !insertOrchestratorNote(noteText, sessionID: pending.sessionID) {
+                    messageStore.append(Message(
+                        role: .system,
+                        content: noteText,
+                        isStreaming: false), to: pending.sessionID)
+                }
                 submitQuestionAnswers(answers)
             } else {
                 tracker.markFailed(pending.requestID)

@@ -15,10 +15,25 @@ extension DatabaseManager {
             );
         """)
         
-        let currentVersion = try db.scalar("SELECT COALESCE(MAX(version), 0) FROM schema_version") as? Int ?? 0
-        
+        // SQLite.swift возвращает INTEGER как Int64: каст `as? Int` был всегда
+        // nil, версия читалась вечно нулевой, и гейт миграций был мёртв (F-R5-6).
+        let currentVersion = Int((try db.scalar("SELECT COALESCE(MAX(version), 0) FROM schema_version") as? Int64) ?? 0)
+
         guard currentVersion < Self.schemaVersion else { return }
-        
+
+        if currentVersion == 0 {
+            // Fresh database (or a pre-stamp file): createTables() already
+            // built the latest shape. Ensure the last columns/tables, then
+            // stamp the current version directly — no 1→latest chain and no
+            // per-version log spam on every test/reset. Genuinely old stamped
+            // databases (1..<latest) take the sequential chain below.
+            try backupDatabaseBeforeMigrationIfPossible(label: "v9")
+            try ensureLatestSchemaColumns()
+            try db.run("INSERT OR IGNORE INTO schema_version (version, migrated_at) VALUES (?, ?)",
+                      Self.schemaVersion, Int64(Date().timeIntervalSince1970))
+            return
+        }
+
         // Run migrations sequentially
         for version in (currentVersion + 1)...Self.schemaVersion {
             try runMigration(version)
@@ -27,7 +42,91 @@ extension DatabaseManager {
             print("✅ Database migrated to schema version \(version)")
         }
     }
-    
+
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: creates the prompt-archive meta/fragment/term tables and indexes when missing (idempotent DDL shared by migration 7 and the fresh-database path).
+    /// - Dependencies: none.
+    func createPromptArchiveTablesIfNeeded() throws {
+        guard let db = db else { return }
+        try db.execute("""
+            CREATE TABLE IF NOT EXISTS prompt_archive_meta (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                source_url TEXT NOT NULL,
+                commit_sha TEXT NOT NULL,
+                bundle_sha256 TEXT NOT NULL,
+                license TEXT NOT NULL,
+                license_notice TEXT NOT NULL,
+                fragment_count INTEGER NOT NULL,
+                imported_at INTEGER NOT NULL
+            )
+            """)
+        try db.execute("""
+            CREATE TABLE IF NOT EXISTS prompt_fragment (
+                id TEXT PRIMARY KEY,
+                file TEXT NOT NULL,
+                category TEXT NOT NULL,
+                topic TEXT NOT NULL,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL,
+                cc_version TEXT NOT NULL,
+                body TEXT NOT NULL,
+                byte_size INTEGER NOT NULL,
+                is_template INTEGER NOT NULL
+            )
+            """)
+        try db.execute("""
+            CREATE INDEX IF NOT EXISTS prompt_fragment_category
+            ON prompt_fragment(category)
+            """)
+        try db.execute("""
+            CREATE TABLE IF NOT EXISTS prompt_fragment_term (
+                term TEXT NOT NULL,
+                fragment_id TEXT NOT NULL REFERENCES prompt_fragment(id) ON DELETE CASCADE,
+                weight INTEGER NOT NULL,
+                PRIMARY KEY (term, fragment_id)
+            ) WITHOUT ROWID
+            """)
+        try db.execute("""
+            CREATE INDEX IF NOT EXISTS prompt_fragment_term_term
+            ON prompt_fragment_term(term)
+            """)
+    }
+
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: добавляет ВСЕ колонки/таблицы миграций 2–9 при отсутствии
+    ///   (идемпотентно), чтобы и свежая, и старая файловая база без штампа
+    ///   (F-ET-10: раньше здесь были только колонки 5/8/9, и старая БД
+    ///   помечалась v9 без session_goal/draft_text/session_routes/…).
+    /// - Dependencies: `addColumnIfMissing`, `createPromptArchiveTablesIfNeeded`.
+    func ensureLatestSchemaColumns() throws {
+        guard let db = db else { return }
+        // v2
+        try addColumnIfMissing(table: "projects", column: "stable_id", definition: "TEXT")
+        try addColumnIfMissing(table: "projects", column: "auto_import_from_cli", definition: "INTEGER NOT NULL DEFAULT 0")
+        try addColumnIfMissing(table: "sessions", column: "session_goal", definition: "TEXT")
+        // v3
+        try addColumnIfMissing(table: "sessions", column: "draft_text", definition: "TEXT")
+        // v4
+        try db.run(sessionRoutes.create(ifNotExists: true) { t in
+            t.column(sessionRouteSessionId, primaryKey: true)
+            t.column(sessionRouteProjectPath)
+            t.column(sessionRouteUpdatedAt)
+        })
+        // v5
+        try addColumnIfMissing(table: "sessions", column: "subagent_status", definition: "TEXT")
+        // v6
+        try addColumnIfMissing(table: "projects", column: "archived_at", definition: "INTEGER")
+        try addColumnIfMissing(table: "projects", column: "default_provider_id", definition: "TEXT")
+        try addColumnIfMissing(table: "projects", column: "default_model_id", definition: "TEXT")
+        // v7
+        try createPromptArchiveTablesIfNeeded()
+        // v8 + v9
+        try addColumnIfMissing(table: "sessions", column: "draft_attachments", definition: "TEXT")
+        try addColumnIfMissing(table: "sessions", column: "context_mode", definition: "TEXT")
+    }
+
     /// Локальная копия БД перед миграцией, меняющей схему. Ошибка копирования
     /// останавливает миграцию: лучше остаться на прежней версии, чем менять
     /// схему без возможности отката. Копия делается один раз — первый бэкап
@@ -50,55 +149,12 @@ extension DatabaseManager {
         guard let db = db else { return }
         switch version {
         case 7:
-            // Архив промптов Claude Code (Piebald, MIT): таблица метаданных
-            // снапшота, таблица фрагментов и терм-индекс для поиска. Только
-            // новые таблицы, существующие не трогаются. Перед первой попыткой
-            // создаём локальную копию БД рядом с файлом: если миграция упадёт,
-            // восстановление = возврат к этой копии, а не «приложение больше
-            // не открывается». Копию делаем один раз на файл.
+            // Архив промптов Claude Code (Piebald, MIT): таблицы метаданных
+            // снапшота, фрагментов и терм-индекс. Только новые таблицы,
+            // существующие не трогаются. Перед первой попыткой создаём
+            // локальную копию БД рядом с файлом (один раз на файл).
             try backupDatabaseBeforeMigrationIfPossible(label: "v7")
-            try db.execute("""
-                CREATE TABLE IF NOT EXISTS prompt_archive_meta (
-                    id INTEGER PRIMARY KEY CHECK (id = 1),
-                    source_url TEXT NOT NULL,
-                    commit_sha TEXT NOT NULL,
-                    bundle_sha256 TEXT NOT NULL,
-                    license TEXT NOT NULL,
-                    license_notice TEXT NOT NULL,
-                    fragment_count INTEGER NOT NULL,
-                    imported_at INTEGER NOT NULL
-                )
-                """)
-            try db.execute("""
-                CREATE TABLE IF NOT EXISTS prompt_fragment (
-                    id TEXT PRIMARY KEY,
-                    file TEXT NOT NULL,
-                    category TEXT NOT NULL,
-                    topic TEXT NOT NULL,
-                    name TEXT NOT NULL,
-                    description TEXT NOT NULL,
-                    cc_version TEXT NOT NULL,
-                    body TEXT NOT NULL,
-                    byte_size INTEGER NOT NULL,
-                    is_template INTEGER NOT NULL
-                )
-                """)
-            try db.execute("""
-                CREATE INDEX IF NOT EXISTS prompt_fragment_category
-                ON prompt_fragment(category)
-                """)
-            try db.execute("""
-                CREATE TABLE IF NOT EXISTS prompt_fragment_term (
-                    term TEXT NOT NULL,
-                    fragment_id TEXT NOT NULL REFERENCES prompt_fragment(id) ON DELETE CASCADE,
-                    weight INTEGER NOT NULL,
-                    PRIMARY KEY (term, fragment_id)
-                ) WITHOUT ROWID
-                """)
-            try db.execute("""
-                CREATE INDEX IF NOT EXISTS prompt_fragment_term_term
-                ON prompt_fragment_term(term)
-                """)
+            try createPromptArchiveTablesIfNeeded()
         case 1:
             // Initial schema — all tables created in createTables()
             break
@@ -167,7 +223,13 @@ extension DatabaseManager {
     func reset() throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         
-        // Drop all tables
+        // Drop all tables (включая таблицы поздних миграций — иначе reset
+        // оставлял маршруты/задачи/архив от удалённых сессий, F-R5-24).
+        try db.execute("DROP TABLE IF EXISTS prompt_fragment_term")
+        try db.execute("DROP TABLE IF EXISTS prompt_fragment")
+        try db.execute("DROP TABLE IF EXISTS prompt_archive_meta")
+        try db.execute("DROP TABLE IF EXISTS expected_tasks")
+        try db.execute("DROP TABLE IF EXISTS session_routes")
         try db.execute("DROP TABLE IF EXISTS undo_stack")
         try db.execute("DROP TABLE IF EXISTS file_changes")
         try db.execute("DROP TABLE IF EXISTS tool_calls")

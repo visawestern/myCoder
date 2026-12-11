@@ -51,6 +51,38 @@ extension WebToolProtocolEmulator {
             return (firstAttributeValue("name", in: normalized) ?? "tool",
                     "unclosed ernie:tool_call wrapper")
         }
+        // Голый pretty-JSON вызов, не разобравшийся ни строго, ни salvage'ем
+        // (live 2026-12-10): драйвер должен отдать модели «переиздай», а не
+        // показать сырой JSON финальным ответом.
+        if let bare = unparseableBareToolCall(in: responseText) {
+            return bare
+        }
+        return nil
+    }
+
+    /// - Input: response text.
+    /// - Output: (name, problem) для первого канонического голого JSON-вызова, который не разобрался, или nil.
+    /// - What: находит `{"name": "<канонический тул>"}`; вызовы внутри salvaged-диапазонов и успешно распаршенные пропускаются; обычный JSON с неизвестным именем не матчится.
+    /// - Dependencies: `salvageBareWriteCalls`, `parseSingleCall`, `describeJSONProblem`, `balancedJSONObject`.
+    static func unparseableBareToolCall(in responseText: String) -> (name: String, problem: String)? {
+        guard let regex = try? NSRegularExpression(pattern: "\\{\\s*\"name\"\\s*:\\s*\"([^\"]+)\"") else { return nil }
+        let salvagedRanges = salvageBareWriteCalls(in: responseText).map(\.range)
+        let ns = responseText as NSString
+        for match in regex.matches(in: responseText, range: NSRange(location: 0, length: ns.length)) where match.numberOfRanges >= 2 {
+            guard let nameRange = Range(match.range(at: 1), in: responseText),
+                  let canonical = canonicalToolName(String(responseText[nameRange])),
+                  let objectRange = Range(match.range(at: 0), in: responseText),
+                  !salvagedRanges.contains(where: { $0.contains(objectRange.lowerBound) })
+            else { continue }
+            let segment: String
+            if let (_, next) = balancedJSONObject(in: responseText, from: objectRange.lowerBound) {
+                segment = String(responseText[objectRange.lowerBound..<next])
+            } else {
+                segment = String(responseText[objectRange.lowerBound...].prefix(2000))
+            }
+            if parseSingleCall(segment) != nil { continue }
+            return (canonical, describeJSONProblem(segment))
+        }
         return nil
     }
 
@@ -159,6 +191,16 @@ extension WebToolProtocolEmulator {
                 calls.append(call)
             }
             searchStart = next
+        }
+        // Толерантный добор: pretty-JSON write-вызов с сырыми переносами и
+        // неэкранированными кавычками в content строгий парсер не берёт
+        // (live 2026-12-10: сырой JSON утекал в пузырь и не исполнялся).
+        for salvaged in salvageBareWriteCalls(in: normalized) {
+            let exists = calls.contains {
+                $0.name == salvaged.call.name
+                    && $0.arguments["path"] == salvaged.call.arguments["path"]
+            }
+            if !exists { calls.append(salvaged.call) }
         }
         return calls
     }

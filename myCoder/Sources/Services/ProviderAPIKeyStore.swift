@@ -27,12 +27,6 @@ final class ProviderAPIKeyStore {
         defaults.string(forKey: "api_key_\(providerId)") != nil
     }
     
-    func migrateAPIKeysFromPlainStorage(providers: [(id: String, key: String)]) throws {
-        for provider in providers {
-            try saveAPIKey(provider.key, for: provider.id)
-        }
-    }
-    
     func getAllProviderIDs() -> [String] {
         let dict = defaults.dictionaryRepresentation()
         return dict.keys.compactMap { key in
@@ -41,7 +35,7 @@ final class ProviderAPIKeyStore {
         }
     }
     
-    // MARK: - Deprecated (kept for compilation)
+    // MARK: - Local provider passwords
     func saveSecret(_ secret: String, identifier: String) throws {
         defaults.set(secret, forKey: "secret_\(identifier)")
     }
@@ -55,21 +49,6 @@ final class ProviderAPIKeyStore {
     
     func deleteSecret(identifier: String) throws {
         defaults.removeObject(forKey: "secret_\(identifier)")
-    }
-    
-    func saveEncryptedData(_ data: Data, identifier: String) throws {
-        defaults.set(data, forKey: "encrypted_\(identifier)")
-    }
-    
-    func getEncryptedData(identifier: String) throws -> Data {
-        guard let data = defaults.data(forKey: "encrypted_\(identifier)") else {
-            throw ProviderAPIKeyError.notFound
-        }
-        return data
-    }
-    
-    func deleteEncryptedData(identifier: String) throws {
-        defaults.removeObject(forKey: "encrypted_\(identifier)")
     }
 }
 

@@ -55,6 +55,64 @@ struct ProjectNamespaceTransferTests {
         #expect(count == 1)
     }
 
+    @Test("replace rolls back when the backup is broken mid-copy (F-R5-3)")
+    func replaceRollsBackOnCorruptBackup() throws {
+        let env = try makeEnv(name: "rollback")
+        defer { try? FileManager.default.removeItem(at: env.base) }
+        let manager = try seed(env)
+
+        let backupURL = env.base.appendingPathComponent("backup.db")
+        try ProjectNamespaceTransfer.export(manager: manager, to: backupURL)
+        // Портим бэкап: сносим таблицу сообщений внутри файла бэкапа —
+        // копирование обязано упасть ПОСЛЕ dropNamespace живого пространства.
+        do {
+            let backupDB = try Connection(backupURL.path)
+            try backupDB.execute("DROP TABLE \(manager.tableName(base: "messages"))")
+        }
+
+        #expect(throws: (any Error).self) {
+            try ProjectNamespaceTransfer.replace(from: backupURL, into: manager)
+        }
+        // Живой namespace обязан уцелеть: откат транзакции, а не пустота.
+        #expect(try manager.countMessages(sessionId: "s1") == 1)
+        #expect(try manager.getAllSessions(includeArchived: true).map(\.id) == ["s1"])
+    }
+
+    @Test("replace from an older-schema backup restores missing columns (F-R5-3)")
+    func replaceRestoresSchemaColumns() throws {
+        let env = try makeEnv(name: "oldschema")
+        defer { try? FileManager.default.removeItem(at: env.base) }
+        let manager = try seed(env)
+
+        let backupURL = env.base.appendingPathComponent("backup.db")
+        try ProjectNamespaceTransfer.export(manager: manager, to: backupURL)
+        // Бэкап «от старой сборки»: у sessions нет session_goal.
+        do {
+            let backupDB = try Connection(backupURL.path)
+            try backupDB.execute("ALTER TABLE \(manager.tableName(base: "sessions")) DROP COLUMN session_goal")
+        }
+
+        try ProjectNamespaceTransfer.replace(from: backupURL, into: manager)
+        #expect(try manager.getAllSessions(includeArchived: true).map(\.id) == ["s1"])
+    }
+
+    @Test("export refuses a directory destination and leaves no temp file (F-R5-5)")
+    func exportRefusesDirectoryDestination() throws {
+        let env = try makeEnv(name: "atomic")
+        defer { try? FileManager.default.removeItem(at: env.base) }
+        let manager = try seed(env)
+
+        let destDir = env.base.appendingPathComponent("destdir")
+        try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+        #expect(throws: (any Error).self) {
+            try ProjectNamespaceTransfer.export(manager: manager, to: destDir)
+        }
+        var isDir: ObjCBool = false
+        #expect(FileManager.default.fileExists(atPath: destDir.path, isDirectory: &isDir) && isDir.boolValue)
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: env.base.path)
+        #expect(!leftovers.contains { $0.contains(".tmp-") })
+    }
+
     @Test("replace восстанавливает данные после dropNamespace")
     func replaceRestoresAfterDrop() throws {
         let env = try makeEnv(name: "replace")

@@ -1,0 +1,221 @@
+import Foundation
+import SQLite
+
+/// Persistence for `ExpectedTask` rows in the program database. The rows are
+/// children of a chat (cascade delete) and survive relaunches: an in-flight
+/// task is marked `interrupted` on load and re-assessed by the orchestrator.
+extension DatabaseManager {
+
+    // MARK: - Payload DTOs (FileInfo/ClipboardImage are not Codable)
+
+    private struct FileInfoDTO: Codable {
+        let name: String
+        let type: String
+        let path: String?
+    }
+
+    private struct ClipboardImageDTO: Codable {
+        let base64: String
+        let mimeType: String
+    }
+
+    // MARK: - CRUD
+
+/// - Input: task
+/// - Output: none
+/// - What: inserts one row with JSON payloads
+/// - Dependencies: expectedTasks columns, encode helpers
+    func insertExpectedTask(_ task: ExpectedTask) throws {
+        guard let db else { return }
+        try db.run(expectedTasks.insert(
+            expectedTaskId <- task.id.uuidString,
+            expectedTaskSessionId <- task.sessionID,
+            expectedTaskText <- task.text,
+            expectedTaskFiles <- Self.encodeFiles(task.files),
+            expectedTaskImages <- Self.encodeImages(task.images),
+            expectedTaskCreatedAt <- Int64(task.createdAt.timeIntervalSince1970),
+            expectedTaskStatus <- task.status.rawValue,
+            expectedTaskDisposition <- task.disposition.rawValue,
+            expectedTaskReason <- task.reason,
+            expectedTaskTargetFiles <- Self.encodePaths(task.targetFiles),
+            expectedTaskConflictFiles <- Self.encodePaths(task.conflictFiles),
+            expectedTaskChildSessionId <- task.childSessionID,
+            expectedTaskVerifySessionId <- task.verifySessionID,
+            expectedTaskVerifyRequired <- task.verifyRequired,
+            expectedTaskFinishedAt <- task.finishedAt.map { Int64($0.timeIntervalSince1970) }
+        ))
+    }
+
+/// - Input: task
+/// - Output: none
+/// - What: writes the mutable fields by id
+/// - Dependencies: expectedTasks
+    func updateExpectedTask(_ task: ExpectedTask) throws {
+        guard let db else { return }
+        let row = expectedTasks.filter(expectedTaskId == task.id.uuidString)
+        try db.run(row.update(
+            expectedTaskStatus <- task.status.rawValue,
+            expectedTaskDisposition <- task.disposition.rawValue,
+            expectedTaskReason <- task.reason,
+            expectedTaskTargetFiles <- Self.encodePaths(task.targetFiles),
+            expectedTaskConflictFiles <- Self.encodePaths(task.conflictFiles),
+            expectedTaskChildSessionId <- task.childSessionID,
+            expectedTaskVerifySessionId <- task.verifySessionID,
+            expectedTaskVerifyRequired <- task.verifyRequired,
+            expectedTaskFinishedAt <- task.finishedAt.map { Int64($0.timeIntervalSince1970) }
+        ))
+    }
+
+/// - Input: id
+/// - Output: none
+/// - What: removes one row
+/// - Dependencies: expectedTasks
+    func deleteExpectedTask(id: UUID) throws {
+        guard let db else { return }
+        try db.run(expectedTasks.filter(expectedTaskId == id.uuidString).delete())
+    }
+
+/// - Input: sessionId
+/// - Output: tasks in creation order
+/// - What: one chat's rows
+/// - Dependencies: expectedTasks, expectedTask(from:)
+    func expectedTasks(sessionId: String) throws -> [ExpectedTask] {
+        guard let db else { return [] }
+        return try db.prepare(
+            expectedTasks.filter(expectedTaskSessionId == sessionId)
+                .order(expectedTaskCreatedAt)
+        ).map(expectedTask(from:))
+    }
+
+/// - Input: none
+/// - Output: every task
+/// - What: creation order across chats
+/// - Dependencies: expectedTasks, expectedTask(from:)
+    func allExpectedTasks() throws -> [ExpectedTask] {
+        guard let db else { return [] }
+        return try db.prepare(expectedTasks.order(expectedTaskCreatedAt))
+            .map(expectedTask(from:))
+    }
+
+    /// An app quit leaves `assessing|runningParallel|verifying` rows behind;
+    /// on the next launch they are `interrupted` until the orchestrator
+    /// re-assesses them. One statement, no per-row loop.
+/// - Input: none
+/// - Output: none
+/// - What: assessing/running/verifying become interrupted after a crash
+/// - Dependencies: expectedTasks
+    func markInFlightExpectedTasksInterrupted() throws {
+        guard let db else { return }
+        let inFlight = expectedTaskStatus == ExpectedTask.Status.assessing.rawValue
+            || expectedTaskStatus == ExpectedTask.Status.runningParallel.rawValue
+            || expectedTaskStatus == ExpectedTask.Status.verifying.rawValue
+        try db.run(
+            expectedTasks.filter(inFlight)
+                .update(expectedTaskStatus <- ExpectedTask.Status.interrupted.rawValue)
+        )
+    }
+
+    // MARK: - Row mapping
+
+/// - Input: row
+/// - Output: ExpectedTask
+/// - What: decodes enums with fallbacks and JSON payloads
+/// - Dependencies: decode helpers
+    private func expectedTask(from row: Row) -> ExpectedTask {
+        ExpectedTask(
+            id: UUID(uuidString: row[expectedTaskId]) ?? UUID(),
+            sessionID: row[expectedTaskSessionId],
+            text: row[expectedTaskText],
+            files: Self.decodeFiles(row[expectedTaskFiles]),
+            images: Self.decodeImages(row[expectedTaskImages]),
+            createdAt: Date(timeIntervalSince1970: TimeInterval(row[expectedTaskCreatedAt])),
+            status: ExpectedTask.Status(rawValue: row[expectedTaskStatus]) ?? .pending,
+            disposition: ExpectedTask.Disposition(rawValue: row[expectedTaskDisposition]) ?? .none,
+            reason: row[expectedTaskReason],
+            targetFiles: Self.decodePaths(row[expectedTaskTargetFiles]),
+            conflictFiles: Self.decodePaths(row[expectedTaskConflictFiles]),
+            childSessionID: row[expectedTaskChildSessionId],
+            verifySessionID: row[expectedTaskVerifySessionId],
+            verifyRequired: row[expectedTaskVerifyRequired],
+            finishedAt: row[expectedTaskFinishedAt].map {
+                Date(timeIntervalSince1970: TimeInterval($0))
+            }
+        )
+    }
+
+    // MARK: - JSON codecs
+
+/// - Input: files
+/// - Output: JSON
+/// - What: FileInfo DTO array
+/// - Dependencies: FileInfoDTO
+    static func encodeFiles(_ files: [FileInfo]) -> String {
+        let dtos = files.map { FileInfoDTO(name: $0.name, type: $0.type.rawValue, path: $0.path) }
+        return encodeJSON(dtos)
+    }
+
+/// - Input: JSON
+/// - Output: files
+/// - What: never throws; bad JSON is empty
+/// - Dependencies: FileInfoDTO, FileType
+    static func decodeFiles(_ raw: String) -> [FileInfo] {
+        decodeJSON([FileInfoDTO].self, from: raw)?.map {
+            FileInfo(name: $0.name,
+                     type: FileType(rawValue: $0.type) ?? .unknown,
+                     path: $0.path)
+        } ?? []
+    }
+
+/// - Input: images
+/// - Output: JSON
+/// - What: base64 and mime type
+/// - Dependencies: ClipboardImageDTO
+    static func encodeImages(_ images: [ClipboardImage]) -> String {
+        encodeJSON(images.map { ClipboardImageDTO(base64: $0.base64, mimeType: $0.mimeType) })
+    }
+
+/// - Input: JSON
+/// - Output: images
+/// - What: never throws
+/// - Dependencies: ClipboardImageDTO
+    static func decodeImages(_ raw: String) -> [ClipboardImage] {
+        decodeJSON([ClipboardImageDTO].self, from: raw)?.map {
+            ClipboardImage(base64: $0.base64, mimeType: $0.mimeType)
+        } ?? []
+    }
+
+/// - Input: paths
+/// - Output: JSON sorted array
+/// - What: stable order
+/// - Dependencies: JSONEncoder
+    static func encodePaths(_ paths: Set<String>) -> String {
+        encodeJSON(paths.sorted())
+    }
+
+/// - Input: JSON
+/// - Output: set
+/// - What: bad JSON is empty
+/// - Dependencies: JSONDecoder
+    static func decodePaths(_ raw: String) -> Set<String> {
+        Set(decodeJSON([String].self, from: raw) ?? [])
+    }
+
+/// - Input: value
+/// - Output: JSON string
+/// - What: falls back to [] on failure
+/// - Dependencies: JSONEncoder
+    private static func encodeJSON<T: Encodable>(_ value: T) -> String {
+        guard let data = try? JSONEncoder().encode(value),
+              let text = String(data: data, encoding: .utf8) else { return "[]" }
+        return text
+    }
+
+/// - Input: type, raw
+/// - Output: decoded or nil
+/// - What: never throws
+/// - Dependencies: JSONDecoder
+    private static func decodeJSON<T: Decodable>(_ type: T.Type, from raw: String) -> T? {
+        guard let data = raw.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+}

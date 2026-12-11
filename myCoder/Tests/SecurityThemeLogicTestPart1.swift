@@ -83,49 +83,6 @@ struct AccessLevelPermissionLogicTests {
         #expect(AccessLevelPermissionLogic.accessLevel(from: ["webfetch": "allow"]) == .askBeforeChanges)
     }
 
-    // MARK: migrateLegacyAccessLevel
-
-    @Test("legacy Plan mode migrates to askBeforeChanges")
-    func legacyPlanModeMigrates() {
-        #expect(AccessLevelPermissionLogic.migrateLegacyAccessLevel(raw: "Plan mode") == .askBeforeChanges)
-    }
-
-    @Test("legacy Ask before changes raw value maps directly")
-    func legacyAskBeforeChanges() {
-        #expect(AccessLevelPermissionLogic.migrateLegacyAccessLevel(raw: "Ask before changes") == .askBeforeChanges)
-    }
-
-    @Test("legacy Edit automatically raw value maps directly")
-    func legacyEditAutomatically() {
-        #expect(AccessLevelPermissionLogic.migrateLegacyAccessLevel(raw: "Edit automatically") == .editAutomatically)
-    }
-
-    @Test("legacy Full access raw value maps directly")
-    func legacyFullAccess() {
-        #expect(AccessLevelPermissionLogic.migrateLegacyAccessLevel(raw: "Full access") == .fullAccess)
-    }
-
-    @Test("unknown legacy raw value defaults to askBeforeChanges")
-    func unknownLegacyDefaultsToAsk() {
-        #expect(AccessLevelPermissionLogic.migrateLegacyAccessLevel(raw: "") == .askBeforeChanges)
-        #expect(AccessLevelPermissionLogic.migrateLegacyAccessLevel(raw: "invalid") == .askBeforeChanges)
-    }
-
-    // MARK: shouldSwitchToPlanAgent
-
-    @Test("Plan mode triggers plan agent switch")
-    func planModeTriggersSwitch() {
-        #expect(AccessLevelPermissionLogic.shouldSwitchToPlanAgent(legacyRaw: "Plan mode") == true)
-    }
-
-    @Test("non-Plan mode does not trigger switch")
-    func nonPlanModeNoSwitch() {
-        #expect(AccessLevelPermissionLogic.shouldSwitchToPlanAgent(legacyRaw: "Ask before changes") == false)
-        #expect(AccessLevelPermissionLogic.shouldSwitchToPlanAgent(legacyRaw: "Edit automatically") == false)
-        #expect(AccessLevelPermissionLogic.shouldSwitchToPlanAgent(legacyRaw: "Full access") == false)
-        #expect(AccessLevelPermissionLogic.shouldSwitchToPlanAgent(legacyRaw: "") == false)
-    }
-
     // MARK: AccessLevel enum properties
 
     @Test("AccessLevel has three cases")

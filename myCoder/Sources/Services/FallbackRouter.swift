@@ -99,13 +99,24 @@ enum FallbackRouter {
     nonisolated(unsafe) private static var failureCounts: [String: Int] = [:]
     nonisolated(unsafe) private static var lastFailureTimes: [String: Date] = [:]
 
+    /// Сериализация ВСЕХ доступов к словарям выше и persistState (F-LLM-1):
+    /// конкурентные отправки из разных чатов гонялись на Dictionary без
+    /// блокировки (потерянные обновления вплоть до краша). nonisolated(unsafe)
+    /// остаётся только как компиляторный шов; фактическую безопасность даёт lock.
+    private static let circuitLock = NSLock()
+
     /// Logger for diagnostics
     static let logger = FallbackRouterLogger()
 
     // MARK: - Persistence
 
-    /// Load circuit breaker state from UserDefaults (merge, don't replace)
-    private static func loadState() {
+    /// Load circuit breaker state from UserDefaults (merge, don't replace).
+    /// Вызывать только под `circuitLock`.
+    /// - Input: none.
+    /// - Output: none (сливает сохранённое состояние в словари).
+    /// - What: загрузка персистентного состояния circuit breaker.
+    /// - Dependencies: `persistState`, `circuitLock` (вызывающий держит).
+    private static func loadStateLocked() {
         guard persistState else { return }
         guard let data = UserDefaults.standard.data(forKey: circuitBreakerKey),
               let state = try? JSONDecoder().decode([String: CircuitBreakerState].self, from: data) else {
@@ -120,8 +131,13 @@ enum FallbackRouter {
         }
     }
 
-    /// Save circuit breaker state to UserDefaults
-    private static func saveState() {
+    /// Save circuit breaker state to UserDefaults.
+    /// Вызывать только под `circuitLock`.
+    /// - Input: none.
+    /// - Output: none (пишет словари в UserDefaults).
+    /// - What: сохранение персистентного состояния circuit breaker.
+    /// - Dependencies: `persistState`, `circuitLock` (вызывающий держит).
+    private static func saveStateLocked() {
         guard persistState else { return }
         var state: [String: CircuitBreakerState] = [:]
         for (method, count) in failureCounts {
@@ -440,7 +456,9 @@ enum FallbackRouter {
 
     /// Check if circuit is open (method should be skipped)
     private static func isCircuitOpen(method: String) -> Bool {
-        loadState()
+        circuitLock.lock()
+        defer { circuitLock.unlock() }
+        loadStateLocked()
         guard let count = failureCounts[method],
               let lastFailure = lastFailureTimes[method] else {
             return false
@@ -452,7 +470,7 @@ enum FallbackRouter {
             } else {
                 // Cooldown expired, reset
                 failureCounts[method] = 0
-                saveState()
+                saveStateLocked()
                 return false
             }
         }
@@ -461,20 +479,24 @@ enum FallbackRouter {
 
     /// Record attempt result for circuit breaker
     private static func recordAttempt(method: String, success: Bool) {
-        loadState()
+        circuitLock.lock()
+        defer { circuitLock.unlock() }
+        loadStateLocked()
         if success {
             failureCounts[method] = 0
         } else {
             failureCounts[method] = (failureCounts[method] ?? 0) + 1
             lastFailureTimes[method] = Date()
         }
-        saveState()
+        saveStateLocked()
     }
 
     // MARK: - Testing Helpers
 
     /// Reset circuit breaker state for a method (testing only)
     static func resetCircuitBreaker(method: String) {
+        circuitLock.lock()
+        defer { circuitLock.unlock() }
         UserDefaults.standard.removeObject(forKey: circuitBreakerKey)
         failureCounts[method] = nil
         lastFailureTimes[method] = nil
@@ -482,16 +504,22 @@ enum FallbackRouter {
 
     /// Disable persistence for tests
     static func disablePersistenceForTesting() {
+        circuitLock.lock()
+        defer { circuitLock.unlock() }
         persistState = false
     }
 
     /// Re-enable persistence after tests
     static func enablePersistenceForTesting() {
+        circuitLock.lock()
+        defer { circuitLock.unlock() }
         persistState = true
     }
 
     /// Check if circuit is open (testing only) - reads from in-memory state only
     static func isCircuitOpenForTesting(method: String) -> Bool {
+        circuitLock.lock()
+        defer { circuitLock.unlock() }
         guard let count = failureCounts[method],
               let lastFailure = lastFailureTimes[method] else {
             return false
@@ -510,6 +538,8 @@ enum FallbackRouter {
 
     /// Record attempt for testing - writes to in-memory state only
     static func recordAttemptForTesting(method: String, success: Bool) {
+        circuitLock.lock()
+        defer { circuitLock.unlock() }
         if success {
             failureCounts[method] = 0
         } else {
@@ -520,7 +550,16 @@ enum FallbackRouter {
 
     /// Set last failure time for testing - writes to in-memory state only
     static func setLastFailureTimeForTesting(method: String, time: Date) {
+        circuitLock.lock()
+        defer { circuitLock.unlock() }
         lastFailureTimes[method] = time
+    }
+
+    /// Current consecutive-failure count (testing only, F-LLM-1).
+    static func failureCountForTesting(method: String) -> Int {
+        circuitLock.lock()
+        defer { circuitLock.unlock() }
+        return failureCounts[method] ?? 0
     }
 }
 

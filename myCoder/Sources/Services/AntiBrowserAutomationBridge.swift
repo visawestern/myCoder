@@ -5,6 +5,10 @@ import Foundation
 @MainActor
 protocol EngineBootstrapping: Sendable {
     var isReady: Bool { get }
+    /// - Input: none.
+    /// - Output: none; throws when the engine cannot start.
+    /// - What: запуск движка браузера (идемпотентно при готовности).
+    /// - Dependencies: none.
     func start() async
 }
 
@@ -42,6 +46,10 @@ final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     /// Обновляет адрес/профиль после старта движка: мост мог быть создан
     /// раньше готовности (например, экран входа открыли при запуске), и
     /// тогда токен был пустым — все запросы получали 401.
+    /// - Input: порт API и каталог профиля.
+    /// - Output: none (обновляет stored-свойства моста).
+    /// - What: переконфигурация адреса/профиля живого моста.
+    /// - Dependencies: none.
     func configure(apiPort: Int, profileDir: URL) {
         self.apiPort = apiPort
         self.profileDir = profileDir
@@ -157,7 +165,9 @@ final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     }
 
     /// Значение `result` из /page/evaluate.
-    private func evaluate(_ script: String) async throws -> Any? {
+    // Internal (не private): extension в AntiBrowserAutomationBridge+Reads.swift
+    // вызывает его же для readText/fingerprint.
+    func evaluate(_ script: String) async throws -> Any? {
         let result = try await page("evaluate", ["script": script])
         if let errorValue = result["error"] {
             let text = (errorValue as? [String: Any])?["message"] as? String
@@ -330,25 +340,6 @@ final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         }
         _ = try await post("/act/click", ["x": x, "y": y])
         return true
-    }
-
-    func readText(selector: String) async throws -> String {
-        let script = """
-        (() => { const el = document.querySelector(\(WebJSString.encode(selector))); return el ? el.innerText : ''; })()
-        """
-        return (try await evaluate(script) as? String) ?? ""
-    }
-
-    func responseFingerprint(selector: String) async throws -> String {
-        let script = """
-        (() => {
-          const el = document.querySelector(\(WebJSString.encode(selector)));
-          if (!el) return '';
-          const nodes = [...el.querySelectorAll('*')].length;
-          return (el.innerHTML || '').length + ':' + nodes;
-        })()
-        """
-        return (try await evaluate(script) as? String) ?? ""
     }
 
     func exists(selector: String) async throws -> Bool {

@@ -45,6 +45,7 @@ extension WebToolProtocolEmulator {
     ) -> (calls: [WebToolCall], issues: [WebToolCallParseIssue]) {
         var calls: [WebToolCall] = []
         var issues: [WebToolCallParseIssue] = []
+        var maskedFenceRanges: [Range<String.Index>] = []
         // Find ```tool ... ``` fenced blocks. The closing fence may directly
         // follow the JSON (no trailing newline) — tolerate that too.
         let scanner = responseText as NSString
@@ -53,43 +54,52 @@ extension WebToolProtocolEmulator {
             let matches = regex.matches(in: responseText, range: NSRange(location: 0, length: scanner.length))
             for match in matches where match.numberOfRanges >= 2 {
                 let jsonString = scanner.substring(with: match.range(at: 1))
+                guard let fenceRange = Range(match.range(at: 0), in: responseText) else { continue }
                 if let call = parseSingleCall(jsonString) {
                     calls.append(call)
+                    maskedFenceRanges.append(fenceRange)
                     continue
                 }
                 // A stream cut off mid-JSON is answered with "re-emit the
                 // complete block" by the driver's truncated-call branch.
                 if let stub = parseTruncatedToolCallStub(from: jsonString).first {
                     calls.append(stub)
+                    maskedFenceRanges.append(fenceRange)
                     continue
                 }
                 // Тот же блок мог быть вызовом в другом диалекте (Hermes-Pro,
                 // Kimi, DSML, …): диалектные парсеры увидят его ниже в этом
                 // же тексте, поэтому issue «Nothing was executed» был бы
-                // ложью для модели.
+                // ложью для модели. Диапазон НЕ маскируем (F-TRT-2).
                 if dialectParserRecognizes(jsonString) { continue }
                 issues.append(WebToolCallParseIssue(
                     toolName: recoveredToolName(from: jsonString) ?? "tool",
                     reason: describeJSONProblem(jsonString),
                     raw: String(jsonString.prefix(400))
                 ))
+                maskedFenceRanges.append(fenceRange)
             }
         }
+        // F-TRT-2: не-fenced парсеры не должны видеть содержимое уже
+        // разобранных fence-блоков (иначе тег внутри аргумента write_file
+        // исполнялся вторым вызовом). Диалектные блоки внутри fence
+        // не замаскированы и по-прежнему находятся парсерами ниже.
+        let parserText = blankedFenceRanges(in: responseText, ranges: maskedFenceRanges)
         // Then the informal `[tool call: NAME ...]` variant.
-        calls.append(contentsOf: parseInformalCalls(from: responseText))
+        calls.append(contentsOf: parseInformalCalls(from: parserText))
         // Then the XML `<NAME>k=v</NAME>` variant that big-pickle / MiMo-style models emit natively.
-        calls.append(contentsOf: parseTaggedToolCalls(from: responseText))
+        calls.append(contentsOf: parseTaggedToolCalls(from: parserText))
         // Then the SHORT XML form the preamble itself teaches:
         // `<list_dir>path=.</list_dir>` (audit 2026-09-11, Kimi live: the
         // model emits exactly this, the verbose parser ignores it, and the
         // turn dies with raw tool text as the "answer").
-        calls.append(contentsOf: parseShortTaggedCalls(from: responseText))
+        calls.append(contentsOf: parseShortTaggedCalls(from: parserText))
         // Then the XML-подобные форматы других модельных семей:
         // DSML <｜DSML｜ invoke name> (DeepSeek V4.1 Flash / MiMo-style),
         // Anthropic <function_calls><invoke><parameter>, <tool_use><input>,
         // <function_call name arguments="{json}"> (live 2026-11-09).
-        calls.append(contentsOf: DSMLToolCallParser.parseCalls(from: responseText))
-        calls.append(contentsOf: ExtraToolCallFormatParsers.parseAll(from: responseText))
+        calls.append(contentsOf: DSMLToolCallParser.parseCalls(from: parserText))
+        calls.append(contentsOf: ExtraToolCallFormatParsers.parseAll(from: parserText))
 
         // Audit 2026-09-08 (Qwen live): reasoning streams can BREAK the fence
         // itself — the answer arrives as `tool\n1\n{"name":\u{00A0}"list_dir", ...}`
@@ -113,10 +123,44 @@ extension WebToolProtocolEmulator {
         if calls.isEmpty && issues.isEmpty {
             calls.append(contentsOf: parseTruncatedToolCallStub(from: responseText))
         }
+        // salvage/строгий парсер и stub не осилили голый объект-вызов —
+        // честный issue драйверу («переиздай»), а не молчаливый финальный
+        // ответ с сырым JSON в пузыре.
+        if calls.isEmpty, issues.isEmpty,
+           let bare = unparseableBareToolCall(in: responseText) {
+            issues.append(WebToolCallParseIssue(
+                toolName: bare.name,
+                reason: bare.problem,
+                raw: String(responseText.prefix(400))
+            ))
+        }
         // Один и тот же вызов, представленный в нескольких форматах (например,
         // DSML блок, который заодно содержит валидный JSON — оба парсера его
         // увидят), не должен исполняться дважды.
         return (deduplicated(calls), issues)
+    }
+
+    /// Заменяет содержимое диапазонов пробелами (длины и переносы строк
+    /// сохранены): не-fenced парсеры не должны видеть вызовы внутри уже
+    /// разобранных fence-блоков (F-TRT-2).
+    /// - Input: текст и диапазоны разобранных fence-блоков.
+    /// - Output: текст той же длины с замаскированными диапазонами.
+    /// - What: поединичная замена UTF-16 единиц на пробел, кроме CR/LF;
+    ///   индексы вне диапазонов не сдвигаются.
+    /// - Dependencies: none.
+    private static func blankedFenceRanges(in text: String,
+                                           ranges: [Range<String.Index>]) -> String {
+        guard !ranges.isEmpty else { return text }
+        var units = Array(text.utf16)
+        for range in ranges {
+            let nsRange = NSRange(range, in: text)
+            guard nsRange.location + nsRange.length <= units.count else { continue }
+            for index in nsRange.location..<(nsRange.location + nsRange.length)
+            where units[index] != 0x0A && units[index] != 0x0D {
+                units[index] = 0x20
+            }
+        }
+        return String(decoding: units, as: UTF16.self)
     }
 
     /// Распознаёт ли содержимое fence-блока хоть один не-fence парсер.
@@ -439,4 +483,5 @@ extension WebToolProtocolEmulator {
         guard range.location != NSNotFound, range.length > 0 else { return nil }
         return scanner.substring(with: range)
     }
+
 }

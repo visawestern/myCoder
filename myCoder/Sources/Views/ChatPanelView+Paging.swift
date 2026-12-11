@@ -7,6 +7,8 @@ extension ChatPanelView {
     }
 
     func stopGeneration(cancelQueued: Bool) {
+        // A running goal wave stops after its current step.
+        OrchestratorGoalDispatcher.shared.cancel()
         // The running turn belongs to the chat it was started in; stopping it
         // must abort that session even if the user is reading another one.
         let turnSessionID = messageStore.sessionID(owningMessageID: currentAssistantMessageID ?? "")
@@ -70,6 +72,10 @@ extension ChatPanelView {
         streamingText = ""
         appState.notificationService.generationStopped()
         appState.scheduleGitRefresh(sessionID: turnSessionID)
+        // Отложенные директивы переоцениваются и на остановке: ход завершён,
+        // чат свободен — иначе они висят в очереди до следующего хода
+        // (owner 2026-12-11: «запусти файл в браузере» не исполнилась).
+        reevaluateDeferredExpectedTasks()
     }
     
     /// The user message the navigator should mark as current: resolved from
@@ -154,12 +160,9 @@ extension ChatPanelView {
                 if messageStore.messages.count == countBefore {
                     pendingPaginationAnchor = nil
                 }
-                // Fallback: якорь не отчитался кадром (не user-строка).
-                if pendingPaginationAnchor == nil, let anchorMessageID {
-                    DispatchQueue.main.async {
-                        proxy.scrollTo(anchorMessageID, anchor: .top)
-                    }
-                }
+                // Директива владельца (2026-12-11): fallback-скролл к якорю
+                // УДАЛЁН — асинхронная загрузка никогда не тянет вьюпорт;
+                // тянет только кнопка «вниз». Якорь потребят кадры следом.
             }
         }
     }
@@ -252,6 +255,9 @@ extension ChatPanelView {
             sessionId: sessionID,
             limit: MessageHistoryPaginationLogic.initialLimit
         )
+        // Кнопка уже вызвала activateTailFollow(); повторяем после resetToTail
+        // на случай прямого вызова: активное сообщение — последнее в хвосте.
+        activateTailFollow()
         DispatchQueue.main.async {
             proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
             isNavigatorJumpInFlight = false

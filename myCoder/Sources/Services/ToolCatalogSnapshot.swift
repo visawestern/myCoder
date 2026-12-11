@@ -45,9 +45,16 @@ extension ToolInstructionGuide {
                       agentMode: AgentMode = .build,
                       skillIDs: [String] = [],
                       mcpServerIDs: [String] = []) -> String {
-        let allowed = tools.filter {
-            PlanModeToolPolicy.decision(
-                for: WebToolCall(name: $0.rawValue, arguments: [:]),
+        let allowed = tools.filter { tool in
+            // Каталог — не runtime-вызов: write/edit в plan-режиме видны
+            // модели (она может писать файлы плана по plan-пути), а решение
+            // по КОНКРЕТНОМУ пути принимает decision() при исполнении.
+            // Проба с plan-путём: пустой args раньше вырезал write_file из
+            // plan-каталога целиком после смены политики (F-GO-3 сосед).
+            let probeArgs: [String: String] = (tool == .writeFile || tool == .editFile) && agentMode == .plan
+                ? ["path": "plan.md"] : [:]
+            return PlanModeToolPolicy.decision(
+                for: WebToolCall(name: tool.rawValue, arguments: probeArgs),
                 mode: agentMode
             ) == .execute
         }

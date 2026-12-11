@@ -163,19 +163,32 @@ extension ProjectDatabaseManager {
         return try db.run(oldActive.update(sessionIsArchived <- true))
     }
 
-    /// Permanently deletes every archived session in this project DB.
+    /// Permanently deletes every archived session in this project DB, with
+    /// all dependents. Foreign keys are OFF by default on the pooled
+    /// connection (F-R5-1), so each session goes through `deleteSession(id:)`.
     @discardableResult
     func deleteArchivedSessions() throws -> Int {
         touch()
-        return try db.run(sessions.filter(sessionIsArchived == true).delete())
+        let ids = try SQLiteSafeQuery.rows(
+            db.prepareRowIterator(sessions.filter(sessionIsArchived == true).select(sessionId))
+        ).map { $0[sessionId] }
+        var count = 0
+        for id in ids where try deleteSession(id: id) { count += 1 }
+        return count
     }
 
-    /// Permanently deletes sessions older than the supplied age in this project DB.
+    /// Permanently deletes sessions older than the supplied age in this
+    /// project DB, with all dependents (see `deleteArchivedSessions`).
     @discardableResult
     func deleteSessionsOlderThan(days: Int, now: Date = Date()) throws -> Int {
         touch()
         let cutoff = Int64(now.timeIntervalSince1970) - Int64(max(0, days) * 86400)
-        return try db.run(sessions.filter(sessionUpdatedAt < cutoff).delete())
+        let ids = try SQLiteSafeQuery.rows(
+            db.prepareRowIterator(sessions.filter(sessionUpdatedAt < cutoff).select(sessionId))
+        ).map { $0[sessionId] }
+        var count = 0
+        for id in ids where try deleteSession(id: id) { count += 1 }
+        return count
     }
 
     func rowToSessionRecord(_ row: Row) -> ProjectSessionRecord {

@@ -101,12 +101,15 @@ enum QuotaGateLogic {
                usedTokens: window.usedTokens + tokenEstimate)
     }
 
-    /// The window after reporting real token usage from a response (never
-    /// negative; actual usage may be lower than the pre-flight estimate).
-    static func recording(_ window: Window, tokens: Int) -> Window {
+    /// The window after reporting real token usage from a response: the
+    /// pre-flight estimate reserved by `acquiring` is REPLACED by actual
+    /// tokens (used - estimated + actual, never below zero) — F-LLM-8:
+    /// previously actuals ADDED on top of the estimate, counting every
+    /// request roughly twice in the token window.
+    static func recording(_ window: Window, tokens: Int, estimated: Int) -> Window {
         Window(start: window.start,
                usedRequests: window.usedRequests,
-               usedTokens: max(0, window.usedTokens + tokens))
+               usedTokens: max(0, window.usedTokens - estimated + tokens))
     }
 
     /// Estimate of the prompt tokens a request of `contextBytes` will consume:

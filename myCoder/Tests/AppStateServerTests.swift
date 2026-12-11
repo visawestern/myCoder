@@ -115,9 +115,7 @@ import Testing
 @testable import myCoder
 
 /// Покрытие `AppState+Server` (подключение к локальному serve + каталоги):
-/// serverConnectionEnabled (opt-in defaults), migrateLegacyPreferences
-/// (legacy «Plan mode» → agentMode/.plan + перезапись ключей; «mimo-auto» →
-/// удаление; обычные значения — нетронуты), connectToServer (выключено →
+/// serverConnectionEnabled (opt-in defaults), connectToServer (выключено →
 /// false без сети; healthy fake-server → true + syncAccessLevelFromServer
 /// применил permission с /global/config; unhealthy → false),
 /// loadSessionsFromServer (коннект есть → мердж серверных сессий со
@@ -240,39 +238,6 @@ struct AppStateServerConnectionTests {
 
         let off = UserDefaults(suiteName: "srv-off-\(UUID().uuidString)")!
         #expect(AppState.serverConnectionEnabled(defaults: off) == false)
-    }
-
-    // MARK: - migrateLegacyPreferences
-
-    @Test("migrateLegacyPreferences: Plan mode → .plan + перезапись ключей")
-    func migratePlanMode() {
-        let state = makeState()
-        state.defaults.set("Plan mode", forKey: "com.mycoder.accessLevel")
-        state.defaults.set("mimo-auto", forKey: "com.mycoder.selectedProviderID")
-        state.defaults.set("mimo-auto", forKey: "com.mycoder.preferredProviderID")
-
-        state.migrateLegacyPreferences()
-
-        #expect(state.agentMode == .plan)
-        #expect(state.defaults.string(forKey: "com.mycoder.agentMode") == AgentMode.plan.rawValue)
-        #expect(state.defaults.string(forKey: "com.mycoder.accessLevel")
-                == AccessLevel.askBeforeChanges.rawValue)
-        // Затёнённый анонимный провайдер удалён из обоих ключей.
-        #expect(state.defaults.string(forKey: "com.mycoder.selectedProviderID") == nil)
-        #expect(state.defaults.string(forKey: "com.mycoder.preferredProviderID") == nil)
-    }
-
-    @Test("migrateLegacyPreferences: обычные значения — нетронуты")
-    func migrateNoop() {
-        let state = makeState()
-        state.defaults.set(AccessLevel.askBeforeChanges.rawValue, forKey: "com.mycoder.accessLevel")
-        state.defaults.set("real-provider", forKey: "com.mycoder.selectedProviderID")
-
-        state.migrateLegacyPreferences()
-
-        #expect(state.agentMode != .plan, "режим не переключается")
-        #expect(state.defaults.string(forKey: "com.mycoder.selectedProviderID") == "real-provider",
-                "явный выбор провайдера переживает миграцию")
     }
 
     // MARK: - connectToServer

@@ -33,9 +33,10 @@ final class PlanModeToolPolicyTests: XCTestCase {
         }
         // В plan-режиме мутации ФАЙЛОВ/ГИТА запрещены, но ведение плана
         // (task_*/todo_write) разрешено — проверяется отдельным тестом.
-        // write_file/edit_file/write/edit в plan больше НЕ отклоняются:
-        // хост автоматически перенаправляет их в виртуальную память чата
-        // (owner 2026-12-08) — туда же уходят алиасы write/edit.
+        // write_file/edit_file в plan: ФАЙЛЫ ПЛАНА (plan.md, docs/detailed-plan.md,
+        // plan://…) выполняются и уходят в память чата; любой другой путь —
+        // отклонение с требованием остановиться и попросить Coding mode
+        // (директива владельца: в память пишется только план).
         let fileAndGitMutations = [
             "patch", "rename_file",
             "git_commit", "git_push", "git_pull", "git_checkout", "git_branch",
@@ -43,10 +44,19 @@ final class PlanModeToolPolicyTests: XCTestCase {
         ]
         for name in ["write_file", "edit_file", "write", "edit"] {
             XCTAssertEqual(
-                PlanModeToolPolicy.decision(for: call(name), mode: .plan), .execute,
-                "\(name) в plan должен выполняться (авто-перенаправление в память)")
+                PlanModeToolPolicy.decision(for: call(name), mode: .plan),
+                .deny(reason: PlanModeToolPolicy.stopAndAskToSwitchReason),
+                "\(name) без пути плана в plan должен отклоняться")
             XCTAssertEqual(
-                PlanModeToolPolicy.decision(for: call(name), mode: .compose),
+                PlanModeToolPolicy.decision(for: call(name, args: ["path": "plan.md"]), mode: .plan),
+                .execute,
+                "\(name) файла плана в plan должен выполняться")
+            XCTAssertEqual(
+                PlanModeToolPolicy.decision(for: call(name, args: ["path": "Sources/Foo.swift"]), mode: .plan),
+                .deny(reason: PlanModeToolPolicy.stopAndAskToSwitchReason),
+                "\(name) проектного файла в plan должен отклоняться")
+            XCTAssertEqual(
+                PlanModeToolPolicy.decision(for: call(name, args: ["path": "plan.md"]), mode: .compose),
                 .deny(reason: PlanModeToolPolicy.deniedReason),
                 "\(name) в compose должен отклоняться")
         }
@@ -98,11 +108,16 @@ final class PlanModeToolPolicyTests: XCTestCase {
                 "\(name) в compose не исполняется, одобрение не нужно"
             )
         }
-        // write/edit в plan обходят гейт: запись уходит в память, не на диск.
+        // write/edit ФАЙЛА ПЛАНА в plan обходят гейт: запись уходит только
+        // в память. Не-плановый путь гейт не обходит (его отклоняет policy).
         for name in ["write_file", "edit_file"] {
             XCTAssertTrue(
-                PlanModeToolPolicy.bypassesApproval(for: call(name), mode: .plan),
-                "\(name) в plan не должен запрашивать одобрение (перенаправление в память)"
+                PlanModeToolPolicy.bypassesApproval(for: call(name, args: ["path": "plan.md"]), mode: .plan),
+                "\(name) файла плана в plan не должен запрашивать одобрение"
+            )
+            XCTAssertFalse(
+                PlanModeToolPolicy.bypassesApproval(for: call(name, args: ["path": "Sources/Foo.swift"]), mode: .plan),
+                "\(name) проектного файла в plan одобрение не обходит"
             )
         }
         for name in ["git_commit", "run_command"] {

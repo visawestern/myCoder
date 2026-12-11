@@ -33,14 +33,4 @@ enum AccessLevelPermissionLogic {
         return .askBeforeChanges
     }
 
-    static func migrateLegacyAccessLevel(raw: String) -> AccessLevel {
-        if raw == "Plan mode" {
-            return .askBeforeChanges
-        }
-        return AccessLevel(rawValue: raw) ?? .askBeforeChanges
-    }
-
-    static func shouldSwitchToPlanAgent(legacyRaw: String) -> Bool {
-        legacyRaw == "Plan mode"
-    }
 }

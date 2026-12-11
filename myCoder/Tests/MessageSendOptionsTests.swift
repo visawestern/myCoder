@@ -258,12 +258,6 @@ struct PermissionMappingTests {
         #expect(AccessLevelPermissionLogic.accessLevel(from: ["edit": "allow"]) == .editAutomatically)
         #expect(AccessLevelPermissionLogic.accessLevel(from: ["edit": "allow", "bash": "allow"]) == .fullAccess)
     }
-
-    @Test("Legacy plan mode migrates to ask before changes")
-    func legacyPlanMode() {
-        #expect(AccessLevelPermissionLogic.migrateLegacyAccessLevel(raw: "Plan mode") == .askBeforeChanges)
-        #expect(AccessLevelPermissionLogic.shouldSwitchToPlanAgent(legacyRaw: "Plan mode"))
-    }
 }
 
 @MainActor
@@ -290,12 +284,6 @@ struct ProviderSettingsLogicTests {
         #expect(ProviderSettingsLogic.normalizedVariant("high", for: "mycoder-auto-free", in: providers) == "high")
         #expect(ProviderSettingsLogic.normalizedVariant("missing", for: "mycoder-auto-free", in: providers) == "high")
         #expect(ProviderSettingsLogic.normalizedVariant("high", for: "plain-model", in: providers) == nil)
-    }
-
-    @Test("Migrates legacy thinking levels to variant keys")
-    func legacyThinkingMigration() {
-        #expect(ProviderSettingsLogic.migrateLegacyThinkingLevel(ThinkingLevel.noThinking.rawValue) == "low")
-        #expect(ProviderSettingsLogic.migrateLegacyThinkingLevel(ThinkingLevel.max.rawValue) == "high")
     }
 
     private func sampleProviders() -> [MimoProviderResponse] {

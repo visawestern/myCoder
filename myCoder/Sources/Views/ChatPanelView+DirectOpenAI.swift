@@ -98,6 +98,11 @@ extension ChatPanelView {
             transport: routedSubagentTransport(fallback: .openAICompatible(baseURL: URL(string: baseURL) ?? URL(fileURLWithPath: "/"), apiKey: apiKey ?? "", model: model)),
             sessionID: sendSessionID
         )
+        // Mechanical commit gate: read straight from the database so it is
+        // safe off the main actor (the store itself is @MainActor).
+        executor.expectedTaskGate = {
+            DatabaseBridge.shared.allExpectedTasks().filter { $0.sessionID == sendSessionID }
+        }
         let maxIterations = 15
         var conversation = msgs
         var finalText = ""

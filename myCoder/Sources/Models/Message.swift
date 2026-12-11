@@ -296,6 +296,10 @@ enum MessagePartContent: Identifiable {
     /// shown in the message header — NOT part of the answer text
     /// (user directive 2026-09-08: the footer must not pollute the answer).
     case routeInfo(chips: [String])
+    /// Служебная заметка оркестратора внутри сообщения ассистента (например,
+    /// «оркестратор ответил на вопрос модели») — рендерится на своём месте
+    /// в потоке частей, а не отдельным сообщением в конце ленты.
+    case orchestratorNote(String)
     /// The full point context that was compiled locally and sent with this
     /// message (user directive D2: the button shows it in full, no summary).
     case compiledContext(String)
@@ -311,6 +315,7 @@ enum MessagePartContent: Identifiable {
         case .stepFinish: return "step-finish"
         case .image(let b64, _): return "image-\(b64.hashValue)"
         case .routeInfo(let chips): return "route-\(chips.joined(separator: "|").hashValue)"
+        case .orchestratorNote(let text): return "orchestrator-note-\(text.hashValue)"
         case .compiledContext(let text):
             // The compiled context is a 1+ MB payload shown only behind the
             // «Контекст» button — it never affects row layout. Hashing the

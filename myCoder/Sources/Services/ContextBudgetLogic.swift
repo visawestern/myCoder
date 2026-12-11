@@ -162,7 +162,7 @@ enum ContextBudgetLogic {
                 if let result { total += ContextUsageLogic.estimateTokens(result) }
             case .image:
                 total += ContextUsageLogic.tokensPerImage
-            case .stepStart, .stepFinish, .routeInfo:
+            case .stepStart, .stepFinish, .routeInfo, .orchestratorNote:
                 break
             }
         }

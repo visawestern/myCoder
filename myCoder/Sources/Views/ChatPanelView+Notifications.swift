@@ -171,6 +171,14 @@ extension ChatPanelView {
     func handleAPISendRequest(_ notification: Notification) {
         guard let message = notification.userInfo?["message"] as? String, !message.isEmpty else { return }
         let chatId = notification.userInfo?["chatId"] as? String
+        // A sub-agent chat is driven by its parent agent: an API message
+        // addressed to it is refused, never appended to its transcript.
+        if let chatId, !chatId.isEmpty,
+           let target = appState.liveSession(forChatTab: chatId),
+           SubagentChatAccessLogic.isReadOnly(target) {
+            appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
+            return
+        }
         // Запуск цели: только на пустой очереди и никогда поверх текущего
         // хода. Пока чат занят, запоминаем ровно один запуск — задвоения нет.
         if notification.userInfo?["goalLaunch"] as? Bool == true,

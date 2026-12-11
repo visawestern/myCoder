@@ -18,21 +18,40 @@ extension ProjectDatabaseManager {
     ) throws {
         touch()
         let now = Int64(createdAt?.timeIntervalSince1970 ?? Date().timeIntervalSince1970)
-        try db.run(messages.insert(
-            or: .replace,
-            messageId <- id,
+        // UPDATE-or-INSERT вместо INSERT OR REPLACE (F-R5-2): REPLACE
+        // переставлял строку в порядке (created_at,rowid) и осиротевал
+        // FTS-копию. UPDATE сохраняет rowid и created_at (явный createdAt
+        // импорта применяется только при вставке новой строки);
+        // FTS ведёт messages_au.
+        let setters: [SQLite.Setter] = [
             messageSessionId <- sessionIdValue,
             messageRole <- role,
             messageContent <- content,
-            messageCreatedAt <- now,
             messageModelId <- modelId ?? usage?.modelID,
             messageProviderId <- providerId ?? usage?.providerID,
             messagePromptTokens <- usage.map { Int64($0.promptTokens) },
             messageCompletionTokens <- usage.map { Int64($0.completionTokens) },
             messageCostUsd <- usage?.costUSD,
             messageReasoning <- reasoning,
-            messageIsFinished <- isFinished
-        ))
+            messageIsFinished <- isFinished,
+        ]
+        let updatedCount = try db.run(messages.filter(messageId == id).update(setters))
+        if updatedCount == 0 {
+            try db.run(messages.insert(
+                messageId <- id,
+                messageSessionId <- sessionIdValue,
+                messageRole <- role,
+                messageContent <- content,
+                messageCreatedAt <- now,
+                messageModelId <- modelId ?? usage?.modelID,
+                messageProviderId <- providerId ?? usage?.providerID,
+                messagePromptTokens <- usage.map { Int64($0.promptTokens) },
+                messageCompletionTokens <- usage.map { Int64($0.completionTokens) },
+                messageCostUsd <- usage?.costUSD,
+                messageReasoning <- reasoning,
+                messageIsFinished <- isFinished
+            ))
+        }
         if usage != nil {
             try recalculateSessionUsage(id: sessionIdValue)
         }

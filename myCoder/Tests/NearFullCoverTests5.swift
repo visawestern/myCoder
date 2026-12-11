@@ -2,8 +2,7 @@ import Foundation
 import Testing
 @testable import myCoder
 
-/// Пятый батч точечных тестов: AppLanguage.id, ExecutionStepSegment header,
-/// AppState.migrateLegacyPreferences (изолированный UserDefaults).
+/// Пятый батч точечных тестов: AppLanguage.id, ExecutionStepSegment header.
 @Suite("Почти полное покрытие — пятый батч")
 struct NearFullCoverTests5 {
 
@@ -24,17 +23,5 @@ struct NearFullCoverTests5 {
         let plain = ExecutionStepSegment(id: "2", stepNumber: 0, isComplete: false,
                                          isActive: false, parts: [])
         #expect(!plain.showsStepHeader)
-    }
-
-    @Test("migrateLegacyPreferences: читает legacy-ключи без падения")
-    @MainActor
-    func migrateLegacyPreferences() {
-        let defaults = UserDefaults(suiteName: "migrate-\(UUID().uuidString)")!
-        defaults.set("Plan mode", forKey: "com.mycoder.accessLevel")
-        defaults.set("mimo-auto", forKey: "com.mycoder.selectedProviderID")
-        let state = AppState(defaults: defaults)
-        state.migrateLegacyPreferences()
-        // Legacy anonymous provider selection is cleaned up.
-        #expect(defaults.string(forKey: "com.mycoder.selectedProviderID") == nil)
     }
 }

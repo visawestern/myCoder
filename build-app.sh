@@ -32,7 +32,7 @@ INFO_PLIST="$RESOURCES_DIR/Info.plist"
 RUN_TESTS=0
 BUMP_KIND=""
 PARALLEL=0
-X86_ONLY=0
+UNIVERSAL=0
 
 while (($# > 0)); do
     case "$1" in
@@ -68,9 +68,14 @@ while (($# > 0)); do
             shift
             ;;
         --x86-only)
-            # Только текущая архитектура: arm64-слайс не нужен на Intel-машине
-            # и удваивает время сборки.
-            X86_ONLY=1
+            # Дефолт сборки: только x86_64 (быстро). Флаг оставлен для
+            # совместимости — он просто подтверждает дефолт.
+            UNIVERSAL=0
+            shift
+            ;;
+        --universal)
+            # Полная универсальная сборка: x86_64 + arm64 с lipo-мерджем.
+            UNIVERSAL=1
             shift
             ;;
         *)
@@ -150,8 +155,12 @@ else
     echo "━━━ Skipping tests (build-only; use --with-tests to run automatic tests)"
 fi
 
-# ── Build release (universal: x86_64 + arm64) ────────────────
-echo "━━━ Building release (universal)…"
+# ── Build release (default: x86_64 only; --universal adds arm64) ──
+if [ "$UNIVERSAL" -eq 1 ]; then
+    echo "━━━ Building release (universal: x86_64 + arm64)…"
+else
+    echo "━━━ Building release (x86_64 only; use --universal for both archs)…"
+fi
 if [ "$PARALLEL" -eq 1 ]; then
     # Явный запрос количества потоков (например, MYCODER_BUILD_JOBS=14)
     # важнее числа ядер: на машине с большим CPU сборка иначе забирает всё.
@@ -178,11 +187,12 @@ build_release_for() {
     fi
 }
 
-if [ "$X86_ONLY" -eq 1 ]; then
-    ARCH_TRIPLES=("x86_64-apple-macosx")
-    echo "━━━ x86-only mode: arm64 slice disabled"
-else
+if [ "$UNIVERSAL" -eq 1 ]; then
     ARCH_TRIPLES=("x86_64-apple-macosx" "arm64-apple-macosx")
+    echo "━━━ universal mode: x86_64 + arm64"
+else
+    ARCH_TRIPLES=("x86_64-apple-macosx")
+    echo "━━━ x86-only mode (default): arm64 slice disabled"
 fi
 for triple in "${ARCH_TRIPLES[@]}"; do
     build_release_for "$triple"
@@ -193,7 +203,7 @@ INTEL_BIN="$SCRIPT_DIR/.build/x86_64-apple-macosx/release/$APP_NAME"
 ARM_BIN="$SCRIPT_DIR/.build/arm64-apple-macosx/release/$APP_NAME"
 
 UNIVERSAL_BIN="$BUILD_DIR/myCoder-universal"
-if [ "$X86_ONLY" -eq 1 ]; then
+if [ "$UNIVERSAL" -eq 0 ]; then
     # Один слайс: lipo не нужен, но имя оставляем то же, чтобы упаковка ниже
     # не знала о режиме сборки.
     cp "$INTEL_BIN" "$UNIVERSAL_BIN"

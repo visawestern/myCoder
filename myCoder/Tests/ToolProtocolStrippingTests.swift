@@ -21,6 +21,34 @@ struct ToolProtocolStrippingTests {
     </｜DSML｜ calls>
     """
 
+    @Test("голый pretty-JSON write-вызов с кавычками в content вырезается из пузыря целиком")
+    func stripsSalvagedBareWrite() {
+        let text = """
+        Step 1: write the scene:
+        {
+          "name": "write_file",
+          "args": {
+            "path": "aquarium_scene.js",
+            "content": "// === SCENE ===
+        let s = "hi";
+        "
+          }
+        }
+        After the call.
+        """
+        let visible = ToolProtocolStripping.visibleText(from: text)
+        #expect(!visible.contains("aquarium_scene.js"))
+        #expect(!visible.contains("\"content\""))
+        #expect(visible.contains("Step 1: write the scene:"))
+        #expect(visible.contains("After the call."))
+    }
+
+    @Test("обычный JSON с неизвестным именем в прозе не вырезается")
+    func legitJSONKept() {
+        let text = "Ответ: {\"name\": \"example\", \"value\": 42}"
+        #expect(ToolProtocolStripping.visibleText(from: text) == text)
+    }
+
     @Test("DSML-блок удаляется, проза остаётся")
     func stripsDSMLBlock() {
         let text = "Пути не сработали — пробую полные пути.\n\n\(dsmlBlock)"

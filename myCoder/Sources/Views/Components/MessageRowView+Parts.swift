@@ -35,6 +35,13 @@ extension MessageRow {
             EmptyView()
         case .compiledContext(let text):
             compiledContextButton(text)
+        case .orchestratorNote(let text):
+            if !text.isEmpty {
+                Text(text)
+                    .interfaceFont(size: 11)
+                    .foregroundColor(Color.mimo.textMuted)
+                    .padding(.vertical, 2)
+            }
         case .image(let base64, let mimeType):
             if !base64.isEmpty {
                 TappableChatImage(image: ClipboardImage(base64: base64, mimeType: mimeType))

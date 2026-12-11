@@ -49,6 +49,9 @@ extension DatabaseManager {
             t.column(sessionMetadata)
             t.column(sessionGoal)
             t.column(sessionDraftText)
+            t.column(sessionDraftAttachments)
+            t.column(sessionContextMode)
+            t.column(sessionSubagentStatus)
             t.foreignKey(sessionProjectId, references: projects, projectId)
         })
         
@@ -57,6 +60,27 @@ extension DatabaseManager {
             t.column(sessionRouteSessionId, primaryKey: true)
             t.column(sessionRouteProjectPath)
             t.column(sessionRouteUpdatedAt)
+        })
+
+        // Expected tasks table (orchestrator intake of directives sent while
+        // a turn is running). Cascade: deleting a chat removes its tasks.
+        try db.run(expectedTasks.create(ifNotExists: true) { t in
+            t.column(expectedTaskId, primaryKey: true)
+            t.column(expectedTaskSessionId)
+            t.column(expectedTaskText)
+            t.column(expectedTaskFiles)
+            t.column(expectedTaskImages)
+            t.column(expectedTaskCreatedAt)
+            t.column(expectedTaskStatus)
+            t.column(expectedTaskDisposition)
+            t.column(expectedTaskReason)
+            t.column(expectedTaskTargetFiles)
+            t.column(expectedTaskConflictFiles)
+            t.column(expectedTaskChildSessionId)
+            t.column(expectedTaskVerifySessionId)
+            t.column(expectedTaskVerifyRequired, defaultValue: true)
+            t.column(expectedTaskFinishedAt)
+            t.foreignKey(expectedTaskSessionId, references: sessions, sessionId, delete: .cascade)
         })
         
         // Messages table

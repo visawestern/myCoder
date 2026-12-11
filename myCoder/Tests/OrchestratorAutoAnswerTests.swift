@@ -59,6 +59,21 @@ struct OrchestratorAutoAnswerTests {
         ])))
     }
 
+    @Test("Композиция stems: любая формулировка с глаголом и целью данных")
+    func stemCompositionCritical() {
+        // Порядок слов не важен.
+        #expect(OrchestratorAutoAnswerLogic.isCriticalText("Базу сбрось!"))
+        #expect(OrchestratorAutoAnswerLogic.isCriticalText("drop the users table"))
+        // Тот же корень без цели данных не критичен.
+        #expect(!OrchestratorAutoAnswerLogic.isCriticalText("read the database schema"))
+        #expect(!OrchestratorAutoAnswerLogic.isCriticalText("Удалить файл draft.txt?"))
+        // Миграция «под ноль» без слова «база» закрыта точным маркером.
+        #expect(OrchestratorAutoAnswerLogic.isCriticalText("миграцию под ноль"))
+        // Опасные git-операции остаются критичными.
+        #expect(OrchestratorAutoAnswerLogic.isCriticalText("git reset --hard"))
+        #expect(OrchestratorAutoAnswerLogic.isCriticalText("push --force"))
+    }
+
     @Test("Destructive-одобрение всегда критично; обычное — нет")
     func destructiveApprovalCritical() {
         let destructive = PendingToolApproval(
@@ -69,6 +84,58 @@ struct OrchestratorAutoAnswerTests {
             message: "Read file", isDestructive: false)
         #expect(OrchestratorAutoAnswerLogic.isCriticalApproval(destructive))
         #expect(!OrchestratorAutoAnswerLogic.isCriticalApproval(ordinary))
+    }
+
+    @Test("Запись файла со словами overwrite/data в содержимом — не критична")
+    func fileWriteNotCritical() {
+        // Реальный формат сообщения одобрения write_file: Action содержит
+        // overwrite, параметры — превью содержимого с delete/data/format.
+        // По stems это ложно считалось критичным (регрессия 2026-12-10).
+        let approval = PendingToolApproval(
+            id: "a3", callID: "c3", tool: "write_file",
+            message: """
+            Tool: write_file
+            Action: Create or overwrite a file.
+            Location: index.html
+            Project: /tmp/aqua
+            Parameters:
+              - content = "db.data.deleteAll(); format(table)" (9000 chars)
+            Effect: Creates or replaces index.html with 9000 characters of content.
+            """,
+            isDestructive: false)
+        #expect(!OrchestratorAutoAnswerLogic.isCriticalApproval(approval))
+    }
+
+    @Test("noteInsertionIndex: сразу после ask_user, последняя позиция")
+    func noteIndex() {
+        let parts: [MessagePartContent] = [
+            .text("a"),
+            .toolCall(name: "ask_user", args: "{}", result: nil, callID: "1"),
+            .text("b"),
+        ]
+        #expect(OrchestratorAutoAnswerLogic.noteInsertionIndex(in: parts) == 2)
+        #expect(OrchestratorAutoAnswerLogic.noteInsertionIndex(in: [.text("x")]) == nil)
+        let two: [MessagePartContent] = [
+            .toolCall(name: "ask_user", args: "{}", result: nil, callID: "1"),
+            .toolCall(name: "ask_user", args: "{}", result: nil, callID: "2"),
+        ]
+        #expect(OrchestratorAutoAnswerLogic.noteInsertionIndex(in: two) == 2)
+    }
+
+    @Test("git_checkout критичен через флаг анализатора команды, а не по тексту")
+    func gitCheckoutCritical() {
+        // Настоящее одобрение git_checkout получает isDestructive=true от
+        // WebToolApprovalDetails (GitToolPolicy.riskReason по самой команде).
+        let approval = PendingToolApproval(
+            id: "a4", callID: "c4", tool: "git_checkout",
+            message: """
+            Tool: git_checkout
+            Action: Switch the project to another git branch.
+            Location: /tmp/p
+            Project: /tmp/p
+            """,
+            isDestructive: true)
+        #expect(OrchestratorAutoAnswerLogic.isCriticalApproval(approval))
     }
 
     // MARK: - Разбор ответов модели
@@ -98,11 +165,26 @@ struct OrchestratorAutoAnswerTests {
         #expect(OrchestratorAutoAnswerLogic.parseApprovalVerdict("может быть") == nil)
     }
 
+    @Test("parseApprovalVerdict: строковый/нулевой JSON-вердикт не превращается в разрешение (F-GO-1)")
+    func parseApprovalVerdictStringyJSON() {
+        // Модель пишет JSON-строку вместо bool: отказ не должен одобряться.
+        #expect(OrchestratorAutoAnswerLogic.parseApprovalVerdict("{\"approved\": \"false\"}") == false)
+        #expect(OrchestratorAutoAnswerLogic.parseApprovalVerdict("{\"approved\": \"true\"}") == true)
+        #expect(OrchestratorAutoAnswerLogic.parseApprovalVerdict("{\"approved\": null}") == nil)
+        // Два объекта подряд: любой отказ побеждает (fail-closed).
+        #expect(OrchestratorAutoAnswerLogic.parseApprovalVerdict(
+            "{\"approved\": true}{\"approved\": false}") == false)
+    }
+
     @Test("parseApprovalVerdict: отрицание в тексте не превращается в разрешение")
     func negativeWordingDenies() {
         #expect(OrchestratorAutoAnswerLogic.parseApprovalVerdict("not approved") == false)
         #expect(OrchestratorAutoAnswerLogic.parseApprovalVerdict("I do not approve this call.") == false)
         #expect(OrchestratorAutoAnswerLogic.parseApprovalVerdict("Не разрешаю запуск.") == false)
+        // F-GSM-1: «not allowed»/«unapproved» содержат allow-подстроку.
+        #expect(OrchestratorAutoAnswerLogic.parseApprovalVerdict("not allowed") == false)
+        #expect(OrchestratorAutoAnswerLogic.parseApprovalVerdict("This call is unapproved.") == false)
+        #expect(OrchestratorAutoAnswerLogic.parseApprovalVerdict("I cannot allow this.") == false)
     }
 
     // MARK: - Сервис с фейковой моделью

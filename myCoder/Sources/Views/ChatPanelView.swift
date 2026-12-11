@@ -66,12 +66,10 @@ struct ChatPanelView: View {
     @State var currentTask: Task<Void, Never>?
     @State var previousSessionID: String?
     @State var isChatBottomVisible = true
-    /// Последняя известная высота контента: рост при ленивой раскладке
-    /// отличается от пользовательского скролла (offset не меняется, maxY растёт).
-    /// Persistent content-space frames of loaded rows. LazyVStack reports only
-    /// materialised rows, so frames are merged instead of replaced: off-screen
-    /// rows keep their last known position and the navigator never loses the
-    /// active number while the reader is between two messages.
+    /// Предыдущий offsetY моста — по направлению сдвига считается follow ниже.
+    @State var lastScrollOffsetY: CGFloat = 0
+    /// Persistent content-space frames of loaded rows (merged, never replaced,
+    /// so off-screen rows keep their last known position for the navigator).
     @State var chatRowFrames: [String: CGRect] = [:]
     /// True while a navigator jump loads a window and scrolls to it. Prefetch
     /// and auto-scroll are suppressed for that beat so the jump cannot fight
@@ -351,24 +349,7 @@ struct ChatPanelView: View {
                             ChatScrollBridge.shared.detach()
                         }
                         .overlay(alignment: .bottomTrailing) {
-                            if ChatScrollLogic.showsScrollToBottomButton(
-                                isBottomVisible: isChatBottomVisible,
-                                messageCount: feed.count
-                            ) {
-                                ScrollToBottomButton {
-                                    if messageStore.hasNewerMessages {
-                                        jumpToLatest(proxy: proxy)
-                                    } else {
-                                        withAnimation(.easeOut(duration: 0.2)) {
-                                            proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
-                                        }
-                                    }
-                                }
-                                .padding(.trailing, 16)
-                                .padding(.bottom, 12)
-                                .transition(.opacity.combined(with: .scale(scale: 0.8)))
-                                .animation(.easeOut(duration: 0.15), value: isChatBottomVisible)
-                            }
+                            scrollToBottomOverlay(proxy: proxy, messageCount: feed.count)
                         }
                         .overlay(alignment: .trailing) {
                             UserMessageNavigator(
@@ -410,12 +391,21 @@ struct ChatPanelView: View {
                         .padding(.bottom, 6)
                     }
 
+                    if let parent = appState.subagentParentSession {
+                        SubagentParentBreadcrumb(parent: parent) {
+                            appState.selectSession(parent)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 4)
+                    }
+
                     BottomInputBar(
                         messageText: $messageText,
                         onSend: sendMessage,
                         onStop: stopGeneration,
                         isLoading: visibleSessionIsStreaming,
                         attachmentStore: attachmentStore,
+                        expectedTaskStore: ExpectedTaskStore.shared,
                         showFilePicker: $showFilePicker,
                         messageQueue: messageQueue,
                         contextUsage: currentContextUsage,
@@ -502,6 +492,12 @@ struct ChatPanelView: View {
         }
         .onChange(of: appState.isLoading) { loading in
             if !loading {
+                // Deferred directives are re-assessed at the checkpoint
+                // before the plain queue drains.
+                reevaluateDeferredExpectedTasks()
+                // Stage 4: in orchestrator mode, work the next wave of the
+                // active goal plan (read-only analysis + verification).
+                runOrchestratorGoalWaveIfNeeded()
                 messageQueue.processNext()
                 flushPendingSpecNodePrompt()
                 // Цель стартует только на пустой очереди (директива

@@ -131,68 +131,6 @@ extension ChatPanelView {
         }
     }
 
-    /// The post-turn devil's-advocate review. Honest by construction: an
-    /// unfinished turn, a finished plan, a missing internal model or an
-    /// unparsable verdict all SKIP the gate instead of inventing a score.
-    func runAnswerQualityGate(sessionID: String?, request: String, depth: Int) async {
-        guard depth < AnswerQualityGate.maxAutoContinues else { return }
-        guard let sessionID, !sessionID.isEmpty else { return }
-        // The turn must be fully finished: streaming or an unanswered plan
-        // question is an unfinished turn, the gate has nothing to review.
-        let turn = await MainActor.run { () -> (answer: String, toolEvidence: String, alreadyDone: String, projectRoot: String?)? in
-            guard !appState.isStreaming,
-                  appState.pendingQuestionRequest?.sessionID != sessionID else { return nil }
-            let messages = messageStore.messages(in: sessionID)
-            guard let last = messages.last(where: {
-                $0.role == .assistant && $0.isFinished && !$0.content.isEmpty
-            }), !last.content.hasPrefix("Error:"),
-                  !GoalCyclePolicy.isStoppedTurn(answer: last.content) else { return nil }
-            return (last.content,
-                    TurnToolEvidence.toolsSection(parts: last.parts),
-                    TurnToolEvidence.successfulCallsSummary(parts: last.parts),
-                    appState.selectedWorkspace?.path)
-        }
-        guard let turn else { return }
-        let planItems = turn.projectRoot.map { PlanTodoBridge.planItems(projectPath: $0) } ?? []
-        // Оркестратор (режим контекста 2026-12-05) разбирает КАЖДЫЙ ответ,
-        // даже когда плана в проекте нет: проверять надо само задание, а не
-        // только пункты чек-листа. Обычный ход по-прежнему пропускает гейт
-        // при закрытом/пустом плане.
-        let orchestrated = await MainActor.run { appState.runsDevilsAdvocate }
-        guard orchestrated || !AnswerQualityGate.planIsComplete(items: planItems) else { return }
-
-        // В оркестраторе внутренняя модель сама ведёт ход до выполнения
-        // задания: отдельной команды «не останавливайся» не требуется.
-        let noStopOrdered = NoStopOrderStore.isOrdered(sessionID: sessionID) || orchestrated
-        let outcome = await AnswerQualityGateRunner.evaluate(
-            request: request,
-            answer: turn.answer,
-            planItems: planItems,
-            noStopOrdered: noStopOrdered,
-            reviewWithoutPlan: orchestrated,
-            toolEvidence: turn.toolEvidence,
-            alreadyDone: turn.alreadyDone
-        )
-        if let verdict = outcome.verdict {
-            let note = AnswerQualityGate.note(for: verdict, decision: outcome.decision)
-            await MainActor.run {
-                messageStore.append(
-                    Message(id: UUID().uuidString, role: .system, content: note, isStreaming: false),
-                    to: sessionID
-                )
-            }
-        }
-        if case .continueTurn(let feedback) = outcome.decision {
-            await sendDirectly(
-                text: feedback,
-                files: [],
-                agentModeOverride: nil,
-                sessionID: sessionID,
-                qualityGateDepth: depth + 1
-            )
-        }
-    }
-
     /// Post-turn ЦЕЛЬ auto-verification. After the assistant's answer is
     /// complete, an internal model acts as devil's advocate and checks whether
     /// the active goal's plan steps are REALLY done. When not complete, a
@@ -385,6 +323,12 @@ extension ChatPanelView {
     ///   запускает итоговую проверку (или останавливает всё для итоговой).
     /// - Dependencies: `GoalStore`, `GoalFinalizationLogic`, `GoalLauncher`.
     func finishGoal(_ goal: UserGoal, sessionID: String?, home: URL) async {
+        // Оркестратор-адвокат: перед закрытием — сводный отчёт с оценкой по
+        // каждому пункту. Ниже 95/100 — цель не закрывается, пункты уходят
+        // на исправление (подробности — GoalCompletionReportLogic).
+        if await assessGoalCompletionBeforeFinish(goal: goal, sessionID: sessionID) == false {
+            return
+        }
         _ = try? GoalStore.setState(id: goal.id, state: .done, homeDirectory: home)
         // UI обязан увидеть новое состояние сразу: иначе кнопки
         // паузы/стопа остаются «зависшими» у завершённой цели.

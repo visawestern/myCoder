@@ -359,7 +359,7 @@ struct TaskHarnessSelectionTests {
         // Авто-перенаправление 2026-12-08: write_file в plan-контракте есть,
         // но запись уходит в память чата — гайд обязан это говорить.
         #expect(prompt.contains("### write_file"))
-        #expect(prompt.contains("memory-only"))
+        #expect(prompt.contains("stored nowhere"))
     }
 
     @Test("Коммит и пуш остаются доступны, когда их просят")

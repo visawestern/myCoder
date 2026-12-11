@@ -61,40 +61,4 @@ struct AccessLevelPermissionLogicCoverageTests {
         #expect(level == .askBeforeChanges)
     }
 
-    @Test("migrateLegacyAccessLevel plan mode returns askBeforeChanges")
-    func migratePlanMode() {
-        let level = AccessLevelPermissionLogic.migrateLegacyAccessLevel(raw: "Plan mode")
-        #expect(level == .askBeforeChanges)
-    }
-
-    @Test("migrateLegacyAccessLevel valid raw values map correctly")
-    func migrateValidRawValues() {
-        let ask = AccessLevelPermissionLogic.migrateLegacyAccessLevel(raw: "Ask before changes")
-        #expect(ask == .askBeforeChanges)
-
-        let edit = AccessLevelPermissionLogic.migrateLegacyAccessLevel(raw: "Edit automatically")
-        #expect(edit == .editAutomatically)
-
-        let full = AccessLevelPermissionLogic.migrateLegacyAccessLevel(raw: "Full access")
-        #expect(full == .fullAccess)
-    }
-
-    @Test("migrateLegacyAccessLevel unknown raw falls back to askBeforeChanges")
-    func migrateUnknownRaw() {
-        let level = AccessLevelPermissionLogic.migrateLegacyAccessLevel(raw: "Something else")
-        #expect(level == .askBeforeChanges)
-    }
-
-    @Test("shouldSwitchToPlanAgent returns true for Plan mode")
-    func shouldSwitchToPlanAgentTrue() {
-        #expect(AccessLevelPermissionLogic.shouldSwitchToPlanAgent(legacyRaw: "Plan mode"))
-    }
-
-    @Test("shouldSwitchToPlanAgent returns false for non-plan modes")
-    func shouldSwitchToPlanAgentFalse() {
-        #expect(!AccessLevelPermissionLogic.shouldSwitchToPlanAgent(legacyRaw: "Ask before changes"))
-        #expect(!AccessLevelPermissionLogic.shouldSwitchToPlanAgent(legacyRaw: "Edit automatically"))
-        #expect(!AccessLevelPermissionLogic.shouldSwitchToPlanAgent(legacyRaw: "Full access"))
-        #expect(!AccessLevelPermissionLogic.shouldSwitchToPlanAgent(legacyRaw: ""))
-    }
 }

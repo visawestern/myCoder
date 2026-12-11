@@ -1,0 +1,85 @@
+import Foundation
+
+/// Session-tree reads: one project read is split into top-level chats and
+//  sub-agent children grouped by their parent. Children never become sidebar
+/// rows of their own.
+extension DatabaseBridge {
+
+/// - Input: projectId
+/// - Output: roots + children by parent
+/// - What: one project read split into a chat tree
+/// - Dependencies: DatabaseManager.getSessionsByProject, sessionTree
+    func loadSessionTree(projectId: String)
+        -> (roots: [ChatSession], childrenByParentID: [String: [ChatSession]]) {
+        let normalizedProjectPath = ChatSession.normalizedPath(projectId)
+        guard !normalizedProjectPath.isEmpty else { return ([], [:]) }
+        do {
+            let records = try db.getSessionsByProject(
+                projectId: normalizedProjectPath,
+                includeArchived: false
+            )
+            return sessionTree(from: records)
+        } catch {
+            print("❌ Failed to load the session tree from the program database: \(error)")
+            return ([], [:])
+        }
+    }
+
+    /// Same split as `loadSessionTree(projectId:)` for chats without a project.
+/// - Input: none
+/// - Output: roots + children by parent
+/// - What: same split for chats without a project
+/// - Dependencies: DatabaseManager.getAllSessionsAcrossProjects, sessionTree
+    func loadStandaloneSessionTree()
+        -> (roots: [ChatSession], childrenByParentID: [String: [ChatSession]]) {
+        let records = (try? db.getAllSessionsAcrossProjects()) ?? []
+        let standalone = records.filter {
+            $0.projectId == ChatSession.standaloneProjectKey && !$0.isArchived
+        }
+        return sessionTree(from: standalone)
+    }
+
+/// - Input: session records
+/// - Output: roots + children by parent
+/// - What: partitions records by parentSessionId
+/// - Dependencies: chatSession
+    private func sessionTree(from records: [SessionRecord])
+        -> (roots: [ChatSession], childrenByParentID: [String: [ChatSession]]) {
+        var roots: [ChatSession] = []
+        var children: [String: [ChatSession]] = [:]
+        for record in records {
+            if let parentID = record.parentSessionId, !parentID.isEmpty {
+                children[parentID, default: []].append(chatSession(from: record, includeGoal: false))
+            } else {
+                roots.append(chatSession(from: record, includeGoal: true))
+            }
+        }
+        return (roots, children)
+    }
+
+    /// One database row → in-memory chat. `includeGoal` is false for
+    /// sub-agent children: their transcript has no goal of its own and a
+    /// per-row goal query would be wasted work. Internal (not private):
+    /// `DatabaseBridge.swift` maps its own session lists with it.
+/// - Input: record, includeGoal, directoryOverride
+/// - Output: ChatSession
+/// - What: maps one database row
+/// - Dependencies: DatabaseManager.getSessionGoal
+    func chatSession(from record: SessionRecord, includeGoal: Bool,
+                     directoryOverride: String? = nil) -> ChatSession {
+        ChatSession(
+            id: record.id,
+            title: record.title,
+            createdAt: record.createdAt,
+            updatedAt: record.updatedAt,
+            directory: directoryOverride ?? record.directory,
+            branch: record.branch,
+            gitSummary: nil,
+            sessionGoal: includeGoal ? ((try? db.getSessionGoal(sessionId: record.id)) ?? nil) : nil,
+            modelID: record.modelId,
+            providerID: record.providerId,
+            parentSessionID: record.parentSessionId,
+            subagentStatus: record.subagentStatus, contextModeRaw: record.contextMode
+        )
+    }
+}

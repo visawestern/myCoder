@@ -12,6 +12,23 @@ import Testing
 @Suite("MessageQueue — очередь отложенных отправок")
 struct MessageQueueTests {
 
+    @Test("queued expected-task id survives enqueue (F-ET-5)")
+    func expectedTaskIDRoundTrips() {
+        let queue = MessageQueue()
+        let taskID = UUID()
+        queue.enqueue(text: "do it", type: .build, sessionID: "s1", expectedTaskID: taskID)
+        #expect(queue.pendingMessages.first?.expectedTaskID == taskID)
+    }
+
+    @Test("inline expected tasks complete on process and requeue after relaunch (F-ET-5)")
+    func inlineTaskLifecycleWiring() throws {
+        let scroll = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        #expect(scroll.contains("expectedTaskID"))
+        let expected = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+ExpectedTasks.swift")
+        #expect(expected.contains("queuedInline"))
+        #expect(expected.contains("expectedTaskID: task.id"))
+    }
+
     private func makeQueue() -> MessageQueue { MessageQueue() }
 
     /// Минимальный валидный PNG (1×1) — ClipboardImage проверяет подпись.

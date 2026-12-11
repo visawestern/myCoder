@@ -207,6 +207,9 @@ extension ProjectWebToolExecutor {
     /// - What: stores content in this chat's memory workspace under the mapped relative path; never touches disk.
     /// - Dependencies: `PlanWorkspaceStore`.
     func writePlanRedirect(path: String, content: String) async -> String {
+        guard PlanFilePathLogic.isPlanFile(path) else {
+            return PlanModeToolPolicy.stopAndAskToSwitchReason
+        }
         guard let rel = redirectRelativePath(for: path) else {
             return "error: blocked in plan mode: \(path) is outside the project workspace and cannot be redirected to the plan memory workspace; use a project-relative path"
         }
@@ -223,6 +226,9 @@ extension ProjectWebToolExecutor {
         }
         guard !rel.isEmpty else {
             return "error: \(path) is the project folder itself; name a file inside it"
+        }
+        guard PlanFilePathLogic.isPlanFile(path) else {
+            return PlanModeToolPolicy.stopAndAskToSwitchReason
         }
         let exists = await PlanWorkspaceStore.shared.exists(
             sessionID: planWorkspaceSessionID, relativePath: rel)

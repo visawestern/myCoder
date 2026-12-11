@@ -5,23 +5,46 @@ import Foundation
 /// All methods are async and side-effecting on a real browser tab.
 protocol BrowserAutomationBridge {
     /// Navigate the tab to a URL.
+    /// - Input: `url` — адрес перехода.
+    /// - Output: none; throws on transport failure.
+    /// - What: переход вкладки по адресу.
+    /// - Dependencies: none.
     func navigate(to url: String) async throws
     /// Type text into the element matching `selector` (optionally char-by-char).
     /// `pressEnter: false` skips the Enter sequence — Round 30: some vendors
     /// (qwen.ai) clear the input on a synthetic Enter instead of submitting;
     /// button-driven submission with verification is then used.
+    /// - Input: текст, селектор, режим ввода и Enter.
+    /// - Output: none; throws on transport failure.
+    /// - What: печать в элемент по селектору.
+    /// - Dependencies: none.
     func typeText(_ text: String, into selector: String, humanized: Bool, pressEnter: Bool) async throws
     /// Click the element matching `selector`.
+    /// - Input: `selector` элемента.
+    /// - Output: none; throws on transport failure.
+    /// - What: клик по элементу.
+    /// - Dependencies: none.
     func click(selector: String) async throws
     /// Click the first element matching `selector` whose visible text equals
     /// `text` (exact match, then partial fallback). Returns true if matched.
     /// Default implementation falls back to `click(selector:)` for test fakes.
+    /// - Input: селектор и видимый текст.
+    /// - Output: true при совпадении и клике.
+    /// - What: клик по тексту внутри селектора.
+    /// - Dependencies: `click(selector:)` в дефолтной реализации.
     @discardableResult func clickByText(selector: String, text: String) async throws -> Bool
     /// Read the text content of the element matching `selector` (latest response).
     func readText(selector: String) async throws -> String
+    /// Read the text of the LAST element matching `selector` (F-LLM-3): bound
+    /// remote chats accumulate answers, and first-match reads watched the
+    /// oldest assistant message forever. Default falls back to `readText`.
+    func readTextLast(selector: String) async throws -> String
     /// Return a lightweight DOM fingerprint so a newly appended response can be
     /// distinguished from an unchanged response with identical text.
     func responseFingerprint(selector: String) async throws -> String
+    /// Fingerprint of the LAST element matching `selector` (F-LLM-3).
+    /// Default falls back to `responseFingerprint`.
+    func responseFingerprintLast(selector: String) async throws -> String
     /// Whether an element matching `selector` currently exists/visible.
     func exists(selector: String) async throws -> Bool
     /// Full visible page text (for captcha/login inference).
@@ -77,6 +100,17 @@ extension BrowserAutomationBridge {
     /// counts as a new response after a successful submit.
     func responseFingerprint(selector: String) async throws -> String {
         try await readText(selector: selector)
+    }
+
+    /// Default: last-element reads fall back to first-match reads so test
+    /// fakes stay source-compatible; the real bridge overrides with
+    /// querySelectorAll-last (F-LLM-3).
+    func readTextLast(selector: String) async throws -> String {
+        try await readText(selector: selector)
+    }
+
+    func responseFingerprintLast(selector: String) async throws -> String {
+        try await responseFingerprint(selector: selector)
     }
 
     /// Default: no-op for test doubles without a real browser.

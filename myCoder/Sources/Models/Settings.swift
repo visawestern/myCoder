@@ -36,6 +36,15 @@ struct AppSettings: Codable, Equatable {
     var darkCodeTheme: String
     var indexNewFolders: Bool
     var indexRepositories: Bool
+    /// Orchestrator intake limits. Optional so settings saved by an older
+    /// build still decode (a non-optional field would fail the whole decode
+    /// and silently reset every user setting).
+    var expectedTaskMaxParallel: Int?
+    var expectedTaskMaxPerChat: Int?
+    var expectedTaskVerifyRequired: Bool?
+    /// Parallel workers write in isolated git worktrees. Off by default:
+    /// the flag is checked at the launch point, not only in the UI.
+    var workerWorktreesEnabled: Bool?
     
     private static let userDefaultsKey = "com.mycoder.settings"
     
@@ -53,6 +62,10 @@ struct AppSettings: Codable, Equatable {
         self.darkCodeTheme = "GitHub Dark"
         self.indexNewFolders = true
         self.indexRepositories = true
+        self.expectedTaskMaxParallel = nil
+        self.expectedTaskMaxPerChat = nil
+        self.expectedTaskVerifyRequired = nil
+        self.workerWorktreesEnabled = nil
     }
     
     static func load() -> AppSettings {
@@ -309,14 +322,6 @@ enum AccessLevel: String, CaseIterable, Identifiable {
         case .fullAccess: return "bolt.fill"
         }
     }
-}
-
-enum ThinkingLevel: String, CaseIterable, Identifiable {
-    case noThinking = "No thinking"
-    case high = "High"
-    case max = "Max"
-    
-    var id: String { rawValue }
 }
 
 enum AgentMode: String, CaseIterable, Identifiable {

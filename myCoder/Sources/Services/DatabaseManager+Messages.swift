@@ -23,18 +23,16 @@ extension DatabaseManager {
         guard let db = db else { throw DatabaseError.notInitialized }
 
         let now = Int64(Date().timeIntervalSince1970)
-        // Round 30: replace-on-conflict, mirroring ProjectDatabaseManager.
-        // MessageStore.update() re-saves the SAME message id on every
-        // streaming/status change; a plain INSERT threw
-        // `UNIQUE constraint failed: messages.id`, so streamed assistant text
-        // never reached this database (empty bubbles after history reload).
-        try db.run(messages.insert(
-            or: .replace,
-            messageId <- id,
+        // UPDATE-or-INSERT вместо INSERT OR REPLACE (F-R5-2): REPLACE удаляет
+        // и вставляет заново — новый rowid и свежий created_at переставляли
+        // строку в порядке (created_at,rowid), на котором стоит вся пагинация
+        // и навигатор, а FTS-копия осиротевала (DELETE-триггер на REPLACE
+        // не срабатывает). UPDATE сохраняет rowid и created_at; FTS ведёт
+        // messages_au. Вставка — только для новых id.
+        let setters: [SQLite.Setter] = [
             messageSessionId <- sessionId,
             messageRole <- role,
             messageContent <- content,
-            messageCreatedAt <- now,
             messageModelId <- modelId ?? usage?.modelID,
             messageProviderId <- providerId ?? usage?.providerID,
             messagePromptTokens <- usage.map { Int64($0.promptTokens) },
@@ -42,8 +40,26 @@ extension DatabaseManager {
             messageCostUsd <- usage?.costUSD,
             messageReasoning <- reasoning,
             messageMetadata <- metadata,
-            messageIsFinished <- isFinished
-        ))
+            messageIsFinished <- isFinished,
+        ]
+        let updatedCount = try db.run(messages.filter(messageId == id).update(setters))
+        if updatedCount == 0 {
+            try db.run(messages.insert(
+                messageId <- id,
+                messageSessionId <- sessionId,
+                messageRole <- role,
+                messageContent <- content,
+                messageCreatedAt <- now,
+                messageModelId <- modelId ?? usage?.modelID,
+                messageProviderId <- providerId ?? usage?.providerID,
+                messagePromptTokens <- usage.map { Int64($0.promptTokens) },
+                messageCompletionTokens <- usage.map { Int64($0.completionTokens) },
+                messageCostUsd <- usage?.costUSD,
+                messageReasoning <- reasoning,
+                messageMetadata <- metadata,
+                messageIsFinished <- isFinished
+            ))
+        }
 
         if usage != nil {
             try recalculateSessionUsage(id: sessionId)

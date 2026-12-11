@@ -35,6 +35,14 @@ enum SubagentRunner {
         let directory: String
         let projectRoot: String
         let transport: Transport
+        /// Extra instructions appended to the sub-agent system prompt. Empty
+        /// for legacy callers; the orchestrator fills them per task.
+        var directives: [String] = []
+        /// Tools this child may run on its own. Defaults to the read-only set.
+        var allowedTools: Set<String> = SubagentRunner.readOnlyTools
+        /// Isolated worktree this child works in. Nil = the project itself;
+        /// when set, the executor refuses every path outside it.
+        var workingRoot: String? = nil
     }
 
     static func title(for description: String) -> String {
@@ -80,17 +88,22 @@ enum SubagentRunner {
     ///   или лимита итераций; статус сессии обновляется done/failed.
     /// - Dependencies: `callModel`, `ProjectWebToolExecutor`, `DatabaseBridge`.
     static func runChild(_ child: ChatSession, description: String, prompt: String, context: Context) async -> (text: String, failed: Bool) {
-        let systemPrompt = HarnessPromptQuality.subagentSystem(description: description)
+        let basePrompt = HarnessPromptQuality.subagentSystem(description: description)
+        let systemPrompt = context.directives.isEmpty
+            ? basePrompt
+            : basePrompt + "\n\n" + context.directives.joined(separator: "\n")
 
         var conversation: [Message] = [
             Message(role: .system, content: systemPrompt),
             Message(role: .user, content: prompt)
         ]
         var executor = ProjectWebToolExecutor(
-            projectRoot: context.projectRoot,
+            projectRoot: context.workingRoot ?? context.projectRoot,
             accessLevel: .fullAccess
         )
         executor.automaticDiagnostics = true
+        // A worker in an isolated worktree may only touch that worktree.
+        executor.workerWorktreeRoot = context.workingRoot
         var finalText = ""
         var failed = false
 
@@ -116,7 +129,8 @@ enum SubagentRunner {
             var resultsBlock = ""
             for call in calls {
                 let result: String
-                if !isReadOnly(call) {
+                let canonicalName = WebToolProtocolEmulator.canonicalized(call).name
+                if !context.allowedTools.contains(canonicalName) {
                     result = "denied: \(call.name) may not run inside a sub-agent. Ask the parent agent to perform changes; report what you found instead."
                 } else {
                     result = await executor.execute(call, userApproved: true)

@@ -196,6 +196,9 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             name: tool.rawValue,
             arguments: WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
         )
+        if let denial = workerBoundaryDenial(tool: tool, call: call) {
+            return denial
+        }
         switch tool {
         case .readFile:
             guard let path = call.arguments["path"] else { return "error: missing path" }
@@ -390,10 +393,12 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             guard let branch = call.arguments["branch"] else { return "error: missing branch" }
             return ProjectShellRunner.run(command: Self.gitCheckoutCommand(branch: branch), workingDirectory: projectRoot).output
         case .gitCommit:
+            if let blocked = expectedTaskBlock() { return blocked }
             guard let message = call.arguments["message"] else { return "error: missing message" }
             let addAll = WebToolProtocolEmulator.isTruthyFlag(call.arguments["addAll"])
             return ProjectShellRunner.run(command: Self.gitCommitCommand(message: message, addAll: addAll), workingDirectory: projectRoot).output
         case .gitPush:
+            if let blocked = expectedTaskBlock() { return blocked }
             let remote = call.arguments["remote"] ?? "origin"
             let branch = call.arguments["branch"] ?? ""
             return ProjectShellRunner.run(command: Self.gitRemoteRefCommand("\(Self.gitExecutable) push", remote: remote, branch: branch), workingDirectory: projectRoot).output
@@ -535,63 +540,11 @@ struct ProjectWebToolExecutor: WebToolExecutor {
     /// right panel). nil keeps the legacy browser-session path.
     var subagentLauncher: ((String, String) async -> String)?
 
-    /// Запуск команды через фоновый терминал: процесс самостоятелен, UI и
-    /// отправка новых сообщений не блокируются; тут только ждём итог.
-    ///
-    /// Перед запуском команда проходит проверку безопасности внутренней
-    /// моделью (аудит A6). Опасная или непроверенная команда возвращает
-    /// ошибку и не запускается.
+    /// Injected by the chat panel: the chat's expected tasks that may still
+    /// change files. While any is in flight, commit and push are refused.
+    var expectedTaskGate: (() -> [ExpectedTask])?
 
-
-    private func executeTask(call: WebToolCall) async -> String {
-        guard let description = call.arguments["description"],
-              let prompt = call.arguments["prompt"] else {
-            return "error: missing description or prompt"
-        }
-        if let subagentLauncher {
-            return await subagentLauncher(description, prompt)
-        }
-        // Bridge is injected by the chat panel; without it we cannot drive a
-        // browser. Surface the limitation as a catchable error rather than
-        // force-unwrapping (which SIGILLed the process, pre-fix).
-        guard let bridge else {
-            return "error: sub-agent requires an active browser session (bridge not available)"
-        }
-
-        var config = WebProviderConfig(vendor: .kimi, toolCallDelayMs: 800, acknowledgedToS: true)
-        config.selectedModel = "k2"
-        let selectors = WebVendorSelectors(
-            input: "textarea, div[contenteditable='true']",
-            sendButton: "button[type='submit'], button[aria-label*='end'], button[data-testid='send-button']",
-            responseContainer: "div[data-message-author-role='assistant'], div[class*='markdown'], div[class*='message']",
-            stopButton: "button[aria-label*='top'], button[data-testid='stop-button'], button[class*='stop']"
-        )
-
-        let driver = WebChatDriver(bridge: bridge, executor: self, selectors: selectors, config: config, projectRoot: projectRoot, accessLevel: accessLevel)
-
-        let fullPrompt = """
-            \(prompt)
-
-            You are a sub-agent working on a specific task. Your task description:
-            \(description)
-
-            Work autonomously and return a comprehensive result when done.
-            """
-
-        var result = ""
-        await driver.runTurn(userMessage: fullPrompt, isFirstMessage: true) { event in
-            switch event {
-            case .final(let text):
-                result = text
-            case .error(let err):
-                result = "error: \(err)"
-            case .iterationLimitReached:
-                result = "error: iteration limit reached"
-            default:
-                break
-            }
-        }
-
-        return result
-    }
+    /// When set, this executor belongs to a sub-agent working in an isolated
+    /// worktree: every file path and shell command must stay inside it.
+    var workerWorktreeRoot: String?
 }

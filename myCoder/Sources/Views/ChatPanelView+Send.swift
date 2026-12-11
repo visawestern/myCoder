@@ -17,6 +17,9 @@ extension ChatPanelView {
             currentUserMessageID = nil
         }
         messageStore.loadingSessionID = sessionID
+        // Restore the chat's expected tasks (directives sent while a turn ran)
+        // so the queue survives a relaunch and a chat switch.
+        ExpectedTaskStore.shared.load(sessionID: sessionID)
 
         Task {
             defer {
@@ -207,6 +210,12 @@ extension ChatPanelView {
     }
 
     func sendMessage() {
+        // A sub-agent chat is managed by its parent agent: user messages
+        // would race the parent's writes into the same transcript.
+        guard SubagentChatAccessLogic.canCompose(appState.selectedSession) else {
+            appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
+            return
+        }
         guard MessageSendValidation.canSend(
             text: messageText,
             images: attachmentStore.attachedImages,
@@ -332,6 +341,22 @@ extension ChatPanelView {
         restoreStashedDraftIfNeeded()
         
         if appState.isLoading {
+            let sessionID = messageStore.currentSessionID ?? appState.selectedSession?.id ?? ""
+            if ExpectedTaskIntakeLogic.shouldCreateExpectedTask(
+                isLoading: true, mode: appState.effectiveContextMode) {
+                // Orchestrator mode: the directive becomes an expected task
+                // that is assessed against the running turn instead of a
+                // blind queue entry (the orchestrator decides when/how it runs).
+                let task = ExpectedTask(
+                    sessionID: sessionID,
+                    text: text,
+                    files: files,
+                    images: images
+                )
+                ExpectedTaskStore.shared.add(task)
+                assessExpectedTask(task)
+                return
+            }
             messageQueue.enqueue(
                 text: text,
                 files: files,
@@ -394,6 +419,10 @@ extension ChatPanelView {
     /// Remaining queued messages stay visible and resume after the forced send.
     @MainActor
     func forceSendQueued(_ queued: QueuedMessage) {
+        guard SubagentChatAccessLogic.canCompose(appState.selectedSession) else {
+            appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
+            return
+        }
         guard messageQueue.pendingMessages.contains(where: { $0.id == queued.id }) else { return }
         let previousTask = currentTask
         messageQueue.pause()

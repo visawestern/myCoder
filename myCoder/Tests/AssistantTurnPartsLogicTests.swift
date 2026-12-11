@@ -21,6 +21,7 @@ struct AssistantTurnPartsLogicTests {
             case .compiledContext: return "context"
             case .image: return "image"
             case .routeInfo: return "route"
+            case .orchestratorNote: return "orchestratorNote"
             }
         }
     }

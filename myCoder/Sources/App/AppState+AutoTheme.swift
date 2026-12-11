@@ -60,6 +60,21 @@ extension AppState {
     ///   per tick and re-applies the day/night choice, so the 10:00 and
     ///   18:00 boundaries switch without any user action.
     /// - Dependencies: `applyAutoTheme`.
+    /// Applies the automatic theme at launch (skipped under tests) and starts
+    /// the one-minute timer. Extracted from `AppState.init` for the module
+    /// size budget.
+    func startAutomaticThemeIfNeeded(isRunningTests: Bool) {
+        guard !isRunningTests, appThemeMode == .automatic else { return }
+        applyAutoTheme()
+        // Присваивание в init не вызывает didSet: палитру синхронизируем явно.
+        Color.mimo.setTheme(appTheme)
+        startAutoThemeTimer()
+    }
+
+/// - Input: none
+/// - Output: none
+/// - What: keeps exactly one timer task while automatic
+/// - Dependencies: autoThemeTask, applyAutoTheme
     func startAutoThemeTimer() {
         autoThemeTask?.cancel()
         autoThemeTask = Task { @MainActor [weak self] in

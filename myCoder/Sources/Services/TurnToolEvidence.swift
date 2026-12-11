@@ -78,18 +78,35 @@ enum TurnToolEvidence {
     }
 
     /// - Input: части сообщения.
-    /// - Output: строки успешных вызовов (`- name -> OK`), пустая строка если успешных нет.
-    /// - What: итог «уже выполнено» для feedback авто-продолжения, чтобы модель не повторяла сделанное.
-    /// - Dependencies: `MessagePartContent`.
+    /// - Output: строки успешных вызовов (`- name key=value -> OK`), пустая строка если успешных нет.
+    /// - What: итог «уже выполнено» для feedback авто-продолжения, чтобы модель не повторяла сделанное; ключевой аргумент (путь/команда/запрос) делает строки осмысленными, дубли схлопнуты.
+    /// - Dependencies: `MessagePartContent`, `argumentSummary`.
     static func successfulCallsSummary(parts: [MessagePartContent]) -> String {
         var lines: [String] = []
+        var seen = Set<String>()
         for part in parts {
-            guard case .toolCall(let name, _, let result, _) = part,
+            guard case .toolCall(let name, let args, let result, _) = part,
                   let result, !isFailed(result) else { continue }
-            lines.append("- \(name) -> OK")
+            let line = "- \(name)\(argumentSummary(name: name, args: args)) -> OK"
+            guard seen.insert(line).inserted else { continue }
+            lines.append(line)
             if lines.count >= 25 { break }
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// - Input: имя тула и сырые JSON-аргументы.
+    /// - Output: ` key=value` сниппет или пустая строка.
+    /// - What: выбирает самый идентифицирующий аргумент (путь, команду, запрос, url, паттерн), чтобы сводка называла ЧТО сделано, а не только тул.
+    /// - Dependencies: `ChatWorkStateService.arguments`, `snippet`.
+    private static func argumentSummary(name: String, args: String) -> String {
+        guard let dict = ChatWorkStateService.arguments(from: args) else { return "" }
+        for key in ["path", "file_path", "filePath", "command", "query", "url", "pattern", "directory"] {
+            if let value = dict[key], !value.isEmpty {
+                return " \(key)=\(snippet(value, limit: 100))"
+            }
+        }
+        return ""
     }
 
     /// - Input: результат инструмента модельной строкой.

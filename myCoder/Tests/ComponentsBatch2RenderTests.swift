@@ -88,13 +88,15 @@ struct ComponentsBatch2RenderTests {
         ViewSmokeHarness.render(
             CenteredInputCard(messageText: .constant(""), onSend: {}, onStop: {},
                               attachmentStore: attachments, showFilePicker: picker,
-                              messageQueue: MessageQueue()),
+                              messageQueue: MessageQueue(),
+                              expectedTaskStore: ExpectedTaskStore.shared),
             state: state)
         ViewSmokeHarness.render(
             CenteredInputCard(messageText: .constant("Привет, мимо!"),
                               onSend: {}, onStop: {}, isLoading: true,
                               attachmentStore: MessageAttachmentStore(),
                               showFilePicker: picker, messageQueue: queue,
+                              expectedTaskStore: ExpectedTaskStore.shared,
                               requestInputFocus: true, autoGrow: true,
                               maxTextHeight: 200),
             state: state)

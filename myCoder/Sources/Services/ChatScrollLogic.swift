@@ -148,4 +148,26 @@ enum ChatScrollLogic {
     static func showsScrollToBottomButton(isBottomVisible: Bool, messageCount: Int) -> Bool {
         !isBottomVisible && messageCount > 0
     }
+
+    /// Автопрокрутка по правилу владельца: включена, пока не видна кнопка
+    /// «вниз»; выключается от любого сдвига вверх (колесо или ползунок,
+    /// хоть на миллиметр), включается обратно при возврате в самый низ.
+    /// Рост контента сам по себе follow не выключает — иначе кнопка
+    /// мигала бы посреди стрима.
+    ///
+    /// - Input: предыдущий и текущий offsetY, признак «у самого низа», прошлый follow.
+    /// - Output: новый follow.
+    /// - What: у низа → true; сдвиг вверх >0.5pt → false; иначе прежнее значение.
+    ///   Проверка низа идёт первой (F-MV-1): у низа offset может уменьшиться
+    ///   сам (переключение в короткий чат, свёрнутый спойлер, prune-кламп) —
+    ///   это не пользовательский скролл вверх.
+    /// - Dependencies: none.
+    static func followingTail(previousOffsetY: CGFloat,
+                              currentOffsetY: CGFloat,
+                              isAtBottom: Bool,
+                              wasFollowing: Bool) -> Bool {
+        if isAtBottom { return true }
+        if currentOffsetY < previousOffsetY - 0.5 { return false }
+        return wasFollowing
+    }
 }

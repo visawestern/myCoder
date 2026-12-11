@@ -226,33 +226,4 @@ enum ProviderSettingsLogic {
     static func variantLabel(_ variant: String) -> String {
         variant.capitalized
     }
-
-    static func migrateLegacyThinkingLevel(_ raw: String) -> String? {
-        switch raw {
-        case ThinkingLevel.noThinking.rawValue: return "low"
-        case ThinkingLevel.high.rawValue: return "medium"
-        case ThinkingLevel.max.rawValue: return "high"
-        default: return raw.isEmpty ? nil : raw
-        }
-    }
-
-    // Legacy helpers kept for tests during migration
-    static func availableThinkingLevels(for modelID: String, in providers: [MimoProviderResponse]) -> [ThinkingLevel] {
-        guard supportsReasoning(for: modelID, in: providers) else {
-            return [.noThinking]
-        }
-        return ThinkingLevel.allCases
-    }
-
-    static func normalizedThinkingLevel(
-        _ level: ThinkingLevel,
-        for modelID: String,
-        in providers: [MimoProviderResponse]
-    ) -> ThinkingLevel {
-        let available = availableThinkingLevels(for: modelID, in: providers)
-        if available.contains(level) {
-            return level
-        }
-        return available.first ?? .noThinking
-    }
 }

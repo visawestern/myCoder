@@ -58,7 +58,9 @@ struct SubagentsSection: View {
                     ForEach(appState.subagentSessions) { session in
                         SubagentRow(
                             session: session,
-                            isSelected: session.id == appState.selectedSession?.id
+                            isSelected: session.id == appState.selectedSession?.id,
+                            isWorktreeWorker: isWorktreeWorker(session),
+                            onCancel: expectedTaskCancel(for: session)
                         ) {
                             appState.selectSession(session)
                         }
@@ -71,11 +73,39 @@ struct SubagentsSection: View {
         }
     }
 
+    /// True when the child runs in an isolated worktree (its directory is not
+    /// the parent's).
+/// - Input: session
+/// - Output: Bool
+/// - What: directory differs from the parent's
+/// - Dependencies: subagentParentSession, selectedWorkspace
+    private func isWorktreeWorker(_ session: ChatSession) -> Bool {
+        let parentDirectory = appState.subagentParentSession?.directory
+            ?? appState.selectedWorkspace?.path
+            ?? ""
+        guard !parentDirectory.isEmpty, !session.directory.isEmpty else { return false }
+        return session.directory != parentDirectory
+    }
+
+    /// Cancel action when the child belongs to a non-terminal expected task.
+    /// Cancelling stops the pipeline after its current phase (the worker's
+    /// writes stay confined to its worktree, which is then removed).
+/// - Input: session
+/// - Output: cancel closure or nil
+/// - What: only for a non-terminal expected task
+/// - Dependencies: ExpectedTaskStore
+    private func expectedTaskCancel(for session: ChatSession) -> (() -> Void)? {
+        guard let task = ExpectedTaskStore.shared
+            .tasks(for: session.parentSessionID ?? "")
+            .first(where: { $0.childSessionID == session.id }),
+            !task.isTerminal else { return nil }
+        return { ExpectedTaskDispatcher.shared.cancel(taskID: task.id, sessionID: task.sessionID) }
+    }
+
     /// Breadcrumb shown while the user reads a child chat.
     ///
     /// - Parameter parent: the chat that spawned the visible sub-agent.
-    private func parentButton(_ parent: ChatSession) -> some View {
-        Button {
+    private func parentButton(_ parent: ChatSession) -> some View {        Button {
             appState.selectSession(parent)
         } label: {
             HStack(spacing: 5) {
@@ -103,6 +133,10 @@ struct SubagentRow: View {
     let session: ChatSession
     /// Highlighted while its transcript is open in the chat panel.
     var isSelected: Bool = false
+    /// Shows the worktree marker for isolated workers.
+    var isWorktreeWorker: Bool = false
+    /// Present when the row can stop its expected task.
+    var onCancel: (() -> Void)? = nil
     let onOpen: () -> Void
     @State private var hovering = false
 
@@ -135,6 +169,21 @@ struct SubagentRow: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
+                if isWorktreeWorker {
+                    Image(systemName: "arrow.triangle.branch")
+                        .interfaceFont(size: 9)
+                        .foregroundColor(Color.mimo.textMuted)
+                        .help(L.t(AppLocalizationKey.locWorkerWorktreesEnabled))
+                }
+                if let onCancel {
+                    Button(action: onCancel) {
+                        Image(systemName: "xmark")
+                            .interfaceFont(size: 8)
+                            .foregroundColor(Color.mimo.textMuted)
+                    }
+                    .buttonStyle(HandCursorButtonStyle())
+                    .help(L.t(AppLocalizationKey.locCancel))
+                }
                 Text(session.durationLabel)
                     .interfaceFont(size: 10)
                     .foregroundColor(Color.mimo.textMuted)

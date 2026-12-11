@@ -58,6 +58,26 @@ struct TurnToolEvidenceTests {
         #expect(!summary.contains("read_file")) // FAILED не предлагаем как готовое
     }
 
+    @Test("сводка называет путь файла и команду, дубли схлопнуты")
+    func successfulSummaryShowsArgs() {
+        let jsonParts: [MessagePartContent] = [
+            .toolCall(name: "write_file",
+                      args: "{\"path\":\"aquarium.html\",\"content\":\"x\"}",
+                      result: "ok", callID: "1"),
+            .toolCall(name: "write_file",
+                      args: "{\"path\":\"aquarium.html\",\"content\":\"x\"}",
+                      result: "ok", callID: "2"),
+            .toolCall(name: "run_command",
+                      args: "{\"command\":\"swift test --filter X\"}",
+                      result: "ok", callID: "3"),
+        ]
+        let summary = TurnToolEvidence.successfulCallsSummary(parts: jsonParts)
+        #expect(summary.contains("write_file path=aquarium.html -> OK"))
+        #expect(summary.contains("run_command command=swift test"))
+        // Дубли (тот же тул + тот же путь) схлопнуты в одну строку.
+        #expect(summary.components(separatedBy: "write_file").count == 2)
+    }
+
     @Test("промпт ревьюера содержит раздел инструментов и запрет ложных обвинений")
     func verdictPromptHasEvidenceSection() {
         let messages = AnswerQualityGate.verdictPrompt(

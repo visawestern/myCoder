@@ -69,7 +69,7 @@ extension WebChatDriver {
             throw WebChatError.selectorNotFound(selectors.input)
         }
         let baselineText = (try? await readLatestResponse()) ?? ""
-        let baselineFingerprint = (try? await bridge.responseFingerprint(selector: selectors.responseContainer)) ?? baselineText
+        let baselineFingerprint = (try? await bridge.responseFingerprintLast(selector: selectors.responseContainer)) ?? baselineText
         await antiBanDelay()
         // Audit 2026-09-09 (Claude live): pressEnter=true let a synthetic
         // Enter SUBMIT the message, and the button click right after threw

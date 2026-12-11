@@ -175,6 +175,32 @@ struct ChatScrollLogicTests {
         #expect(ChatScrollLogic.wheelEventDelta(direction: .up, pixels: -20) == -20)
     }
 
+    @Test("Follow: сдвиг вверх хоть на миллиметр выключает, у низа — включает")
+    func followingTailRule() {
+        // Дошли до самого низа — follow включён (кнопки нет).
+        #expect(ChatScrollLogic.followingTail(
+            previousOffsetY: 900, currentOffsetY: 1000, isAtBottom: true, wasFollowing: false))
+        // Вверх на 1pt — выключен, даже если был включён.
+        #expect(!ChatScrollLogic.followingTail(
+            previousOffsetY: 1000, currentOffsetY: 999, isAtBottom: false, wasFollowing: true))
+        // Рост контента: offset тот же, до низа далеко — latch сохраняется.
+        #expect(ChatScrollLogic.followingTail(
+            previousOffsetY: 1000, currentOffsetY: 1000, isAtBottom: false, wasFollowing: true))
+        // Вниз, но не до низа, и follow был выключен — остаётся выключен.
+        #expect(!ChatScrollLogic.followingTail(
+            previousOffsetY: 500, currentOffsetY: 800, isAtBottom: false, wasFollowing: false))
+        // Микросдвиг вверх 0.3pt — шум, latch не трогаем.
+        #expect(ChatScrollLogic.followingTail(
+            previousOffsetY: 1000, currentOffsetY: 999.7, isAtBottom: false, wasFollowing: true))
+        // F-MV-1: у самого низа offset может уменьшиться (переключение в чат
+        // короче прошлого, свёрнут высокий спойлер, prune-кламп) — это не
+        // «пользователь поскроллил вверх»: follow остаётся включён.
+        #expect(ChatScrollLogic.followingTail(
+            previousOffsetY: 9000, currentOffsetY: 0, isAtBottom: true, wasFollowing: true))
+        #expect(ChatScrollLogic.followingTail(
+            previousOffsetY: 1000, currentOffsetY: 800, isAtBottom: true, wasFollowing: true))
+    }
+
     @Test("Диагностический wheel API использует ту же карту направления")
     func postWheelUsesDirectionHelper() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Services/ChatScrollBridge+API.swift")
@@ -182,38 +208,50 @@ struct ChatScrollLogicTests {
         #expect(!source.contains("direction == \"up\" ? abs(pixels) : -abs(pixels)"))
     }
 
-    @Test("В чате не осталось ни одного авто-следования")
-    func chatHasNoAutoFollowPaths() throws {
-        // owner directive 2026-12-03: «убери все прикрепления из чата».
-        // Прокрутка двигается только к явно запрошенному сообщению, поэтому
-        // ни один путь в файле не имеет права вызывать follow/pin/scrollBy.
+    @Test("Автоследование: follow только через latch, записи offset — пагинация и докрутка")
+    func chatFollowLatchContract() throws {
+        // Правило владельца (2026-12-11, финальное): лента сама НЕ тянется
+        // никогда — ни компенсацией, ни follow-подтяжкой при стриме. Latch
+        // только показывает/прячет кнопку «вниз»; тянет исключительно её
+        // нажатие (activateTailFollow + scrollTo к низу).
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
-        let forbidden = [
-            "followLatestContent",
-            "autoScrollIfPinned",
-            "settleAtBottom",
-            "pinToBottom",
-            "ChatScrollLogic.shouldFollowContent",
-        ]
-        for marker in forbidden {
-            #expect(!source.contains(marker), "авто-прикрепление всё ещё есть: \(marker)")
-        }
-        // Единственная прямая запись offset'а — компенсация вставки старой
-        // страницы: она СОХРАНЯЕТ позицию читателя, а не тащит к низу.
+        #expect(source.contains("ChatScrollLogic.followingTail("))
+        #expect(!source.contains("func followTailIfNeeded"))
+        // Директива владельца (2026-12-11): ни компенсация пагинации, ни
+        // follow-подтяжка не пишут offset — записей setOffset в файле нет.
         let writes = source.components(separatedBy: "ChatScrollBridge.shared.setOffset(").count - 1
-        #expect(writes == 1)
+        #expect(writes == 0)
+        #expect(!source.contains("ChatPaginationLogic.preservedOffset("))
         #expect(source.contains("pendingPaginationAnchor"))
+        // F-MV-13: чёрный список старых авто-хелперов восстановлен —
+        // возврат безусловного pinToBottom снова будет падением теста.
+        for forbidden in ["pinToBottom(", "followLatestContent", "autoScrollIfPinned",
+                          "settleAtBottom", "shouldFollowContent"] {
+            #expect(!source.contains(forbidden), "запрещённый авто-хелпер: \(forbidden)")
+        }
+        // F-MV-1: смена сессии сбрасывает latch прошлого чата.
+        #expect(source.contains("lastScrollOffsetY = 0"))
+        #expect(source.contains("isChatBottomVisible = true"))
+        // Owner 2026-12-11: кнопка «вниз» активирует follow и обновляет
+        // активное (последнее user-)сообщение СРАЗУ, до скролла; иначе
+        // транзит и поздняя компенсация пагинации откатывают вьюпорт
+        // к 5-му сообщению из 9.
+        #expect(source.contains("func activateTailFollow()"))
+        let panel = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView.swift")
+        #expect(panel.contains("scrollToBottomOverlay(proxy:"))
+        let paging = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Paging.swift")
+        #expect(paging.contains("activateTailFollow()"))
+        #expect(!paging.contains("proxy.scrollTo(anchorMessageID"))
     }
 
     @Test("Смена сессии и открытие чата — единственная авто-прокрутка, один переход")
     func onlySessionSwitchesMoveTheFeed() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
-        // Ровно две точки с одним scrollTo каждая: открытие чата и смена
-        // сессии. Никаких повторов «довести до низа».
+        // Точки scrollTo: открытие чата, смена сессии, кнопка «вниз»
+        // (overlay) и явный фокус на сообщение из уведомления. Больше ничего:
+        // асинхронная компенсация пагинации скролл не двигает (2026-12-11).
         let moves = source.components(separatedBy: "proxy.scrollTo(").count - 1
-        // Низ документа: открытие чата и смена сессии. Плюс явный фокус на
-        // сообщение из уведомления. Больше ничего.
-        #expect(moves == 3)
+        #expect(moves == 4)
     }
 
 }

@@ -1,0 +1,100 @@
+import SwiftUI
+import AppKit
+
+extension ChatPanelView {
+    /// The post-turn devil's-advocate review. Honest by construction: an
+    /// unfinished turn, a finished plan, a missing internal model or an
+    /// unparsable verdict all SKIP the gate instead of inventing a score.
+    /// - Input: сессия, запрос пользователя, глубина авто-продолжений.
+    /// - Output: none (заметка в чат и при необходимости авто-продолжение).
+    /// - What: гейт качества по всей сессии; недоступность локальной модели
+    ///   после повторов пишется в чат пользователю.
+    /// - Dependencies: `AnswerQualityGateRunner`, `TurnToolEvidence`, `messageStore`.
+    func runAnswerQualityGate(sessionID: String?, request: String, depth: Int) async {
+        guard depth < AnswerQualityGate.maxAutoContinues else { return }
+        guard let sessionID, !sessionID.isEmpty else { return }
+        // The turn must be fully finished: streaming or an unanswered plan
+        // question is an unfinished turn, the gate has nothing to review.
+        let turn = await MainActor.run { () -> (answer: String, toolEvidence: String, alreadyDone: String, effectiveRequest: String, projectRoot: String?)? in
+            guard !appState.isStreaming,
+                  appState.pendingQuestionRequest?.sessionID != sessionID else { return nil }
+            let messages = messageStore.messages(in: sessionID)
+            // Свежий ход обязан быть настоящим ответом (не Error:/стоп):
+            // иначе гейт разбирал бы прошлую работу повторно.
+            guard let lastRaw = messages.last(where: {
+                $0.role == .assistant && $0.isFinished && !$0.content.isEmpty
+            }), !lastRaw.content.hasPrefix("Error:"),
+                  !GoalCyclePolicy.isStoppedTurn(answer: lastRaw.content) else { return nil }
+            // Оценка — по всей сессии (директива владельца 2026-12-11): все
+            // завершённые ответы и исполненные инструменты, не только последний.
+            let finished = messages.filter {
+                $0.role == .assistant && $0.isFinished && !$0.content.isEmpty
+                    && !$0.content.hasPrefix("Error:")
+                    && !GoalCyclePolicy.isStoppedTurn(answer: $0.content)
+            }
+            guard !finished.isEmpty else { return nil }
+            let aggregated = AnswerQualityGate.aggregateWork(turns: finished.map { message in
+                (answer: message.content,
+                 evidence: TurnToolEvidence.toolsSection(parts: message.parts),
+                 alreadyDone: TurnToolEvidence.successfulCallsSummary(parts: message.parts))
+            })
+            // Задача пользователя — первый user-ход сессии; текущий запрос дополняет.
+            let firstUser = messages.first(where: { $0.role == .user && !$0.content.isEmpty })?.content ?? ""
+            let effectiveRequest = AnswerQualityGate.effectiveRequest(
+                firstUser: firstUser, current: request)
+            return (aggregated.answer, aggregated.evidence, aggregated.alreadyDone,
+                    effectiveRequest, appState.selectedWorkspace?.path)
+        }
+        guard let turn else { return }
+        let planItems = turn.projectRoot.map { PlanTodoBridge.planItems(projectPath: $0) } ?? []
+        // Оркестратор (режим контекста 2026-12-05) разбирает КАЖДЫЙ ответ,
+        // даже когда плана в проекте нет: проверять надо само задание, а не
+        // только пункты чек-листа. Обычный ход по-прежнему пропускает гейт
+        // при закрытом/пустом плане.
+        let orchestrated = await MainActor.run { appState.runsDevilsAdvocate }
+        guard orchestrated || !AnswerQualityGate.planIsComplete(items: planItems) else { return }
+
+        // В оркестраторе внутренняя модель сама ведёт ход до выполнения
+        // задания: отдельной команды «не останавливайся» не требуется.
+        let noStopOrdered = NoStopOrderStore.isOrdered(sessionID: sessionID) || orchestrated
+        let outcome = await AnswerQualityGateRunner.evaluate(
+            request: turn.effectiveRequest,
+            answer: turn.answer,
+            planItems: planItems,
+            noStopOrdered: noStopOrdered,
+            reviewWithoutPlan: orchestrated,
+            toolEvidence: turn.toolEvidence,
+            alreadyDone: turn.alreadyDone
+        )
+        // Локальная модель молчала все повторы: честно пишем в чат
+        // пользователю (не модели) — оценки не было, работа не оценивалась.
+        if outcome.localModelUnavailable {
+            await MainActor.run {
+                messageStore.append(
+                    Message(id: UUID().uuidString, role: .system,
+                            content: AnswerQualityGate.localModelUnavailableNote(),
+                            isStreaming: false),
+                    to: sessionID
+                )
+            }
+        }
+        if let verdict = outcome.verdict {
+            let note = AnswerQualityGate.note(for: verdict, decision: outcome.decision)
+            await MainActor.run {
+                messageStore.append(
+                    Message(id: UUID().uuidString, role: .system, content: note, isStreaming: false),
+                    to: sessionID
+                )
+            }
+        }
+        if case .continueTurn(let feedback) = outcome.decision {
+            await sendDirectly(
+                text: feedback,
+                files: [],
+                agentModeOverride: nil,
+                sessionID: sessionID,
+                qualityGateDepth: depth + 1
+            )
+        }
+    }
+}

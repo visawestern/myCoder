@@ -6,6 +6,7 @@ struct EmptyChatStateView: View {
     @ObservedObject var attachmentStore: MessageAttachmentStore
     @Binding var showFilePicker: Bool
     @ObservedObject var messageQueue: MessageQueue
+    @ObservedObject var expectedTaskStore: ExpectedTaskStore
     let onSend: () -> Void
     let onStop: () -> Void
     let isLoading: Bool
@@ -58,6 +59,7 @@ struct EmptyChatStateView: View {
                         attachmentStore: attachmentStore,
                         showFilePicker: $showFilePicker,
                         messageQueue: messageQueue,
+                        expectedTaskStore: expectedTaskStore,
                         requestInputFocus: true,
                         autoGrow: true,
                         maxTextHeight: maxTextHeight,

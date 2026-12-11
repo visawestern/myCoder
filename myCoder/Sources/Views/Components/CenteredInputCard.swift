@@ -10,6 +10,8 @@ struct CenteredInputCard: View {
     @ObservedObject var attachmentStore: MessageAttachmentStore
     @Binding var showFilePicker: Bool
     @ObservedObject var messageQueue: MessageQueue
+    /// Directives sent while a turn ran (orchestrator intake).
+    @ObservedObject var expectedTaskStore: ExpectedTaskStore
     @EnvironmentObject var appState: AppState
     var requestInputFocus: Bool = false
     var autoGrow: Bool = false
@@ -20,6 +22,9 @@ struct CenteredInputCard: View {
     @State private var showPlusMenu = false
     @State private var showPhotoPicker = false
     @State private var expansionProgress: CGFloat = 0
+    /// Natural height of the input core, measured after the opening
+    /// animation; the opening runs from 0 to this height over 2 seconds.
+    @State private var inputNaturalHeight: CGFloat = 48
     @State private var hasAttemptedSend = false
 
     private var horizontalPadding: CGFloat {
@@ -77,6 +82,12 @@ struct CenteredInputCard: View {
 
     var body: some View {
         VStack(spacing: InputCardLayoutLogic.sectionSpacing) {
+            if !expectedTaskStore.tasks(for: appState.selectedSession?.id ?? "")
+                .filter(ExpectedTaskPresentationLogic.isActionable).isEmpty {
+                ExpectedTasksSection(store: expectedTaskStore)
+                capsuleDivider
+            }
+
             if !messageQueue.pendingMessages.isEmpty {
                 pendingQueueSection
                 capsuleDivider
@@ -89,18 +100,21 @@ struct CenteredInputCard: View {
             }
 
             workspaceHeader
-                .offset(y: InputCardLayoutLogic.headerExpansionOffset(progress: expansionProgress))
-                .opacity(InputCardLayoutLogic.sectionOpacity(progress: expansionProgress))
-                .frame(maxHeight: expansionProgress < 0.01 ? 0 : nil, alignment: .bottom)
+
+            capsuleDivider
+
+            Group { inputCore }
+                .frame(height: animatedInputHeight)
                 .clipped()
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear
+                            .onAppear { captureInputHeight(proxy.size.height) }
+                            .onChange(of: proxy.size.height) { captureInputHeight($0) }
+                    }
+                )
 
             capsuleDivider
-                .opacity(InputCardLayoutLogic.sectionOpacity(progress: expansionProgress))
-
-            inputCore
-
-            capsuleDivider
-                .opacity(InputCardLayoutLogic.sectionOpacity(progress: expansionProgress))
 
             if let reason = displayedReason, !isLoading {
                 HStack(spacing: 6) {
@@ -117,21 +131,19 @@ struct CenteredInputCard: View {
                 .padding(.bottom, 2)
             }
 
-            MessageInputToolbar(
-                messageText: $messageText,
-                showFilePicker: $showFilePicker,
-                showPlusMenu: $showPlusMenu,
-                showPhotoPicker: $showPhotoPicker,
-                isLoading: isLoading,
-                canSend: canSend,
-                onSend: onSend,
-                onStop: onStop,
-                disabledReason: sendReason
-            )
-            .offset(y: InputCardLayoutLogic.footerExpansionOffset(progress: expansionProgress))
-            .opacity(InputCardLayoutLogic.sectionOpacity(progress: expansionProgress))
-            .frame(maxHeight: expansionProgress < 0.01 ? 0 : nil, alignment: .top)
-            .clipped()
+            if !isReadOnlyChat {
+                MessageInputToolbar(
+                    messageText: $messageText,
+                    showFilePicker: $showFilePicker,
+                    showPlusMenu: $showPlusMenu,
+                    showPhotoPicker: $showPhotoPicker,
+                    isLoading: isLoading,
+                    canSend: canSend,
+                    onSend: onSend,
+                    onStop: onStop,
+                    disabledReason: sendReason
+                )
+            }
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.vertical, 10)
@@ -145,7 +157,9 @@ struct CenteredInputCard: View {
         .shadow(color: Color.mimo.brand.opacity(0.14), radius: 24, x: 0, y: 12)
         .fixedSize(horizontal: false, vertical: !autoGrow)
         .onAppear {
-            withAnimation(InputCardLayoutLogic.expansionAnimation) {
+            // The card appears with header and footer already together; the
+            // middle (input core) opens over 2 seconds.
+            withAnimation(.easeInOut(duration: 2)) {
                 expansionProgress = 1
             }
         }
@@ -186,19 +200,60 @@ struct CenteredInputCard: View {
         .padding(.vertical, 4)
     }
 
+    @ViewBuilder
     private var inputCore: some View {
-        CompactChatPromptField(
-            text: $messageText,
-            placeholder: MiMoCopy.promptPlaceholder(language: appState.appLanguage),
-            onSubmit: {
-                hasAttemptedSend = true
-                guard SendButtonActivationLogic.canInvokeSend(canSend: canSend, isLoading: isLoading) else { return }
-                onSend()
-            },
-            focusRequest: appState.inputFocusRequest,
-            maxHeightOverride: maxTextHeight
-        )
-        .padding(.vertical, 6)
+        if isReadOnlyChat {
+            readOnlyChatNotice
+        } else {
+            CompactChatPromptField(
+                text: $messageText,
+                placeholder: MiMoCopy.promptPlaceholder(language: appState.appLanguage),
+                onSubmit: {
+                    hasAttemptedSend = true
+                    guard SendButtonActivationLogic.canInvokeSend(canSend: canSend, isLoading: isLoading) else { return }
+                    onSend()
+                },
+                focusRequest: appState.inputFocusRequest,
+                maxHeightOverride: maxTextHeight
+            )
+            .padding(.vertical, 6)
+        }
+    }
+
+    /// Height of the input core while the opening animation runs; nil (natural
+    /// height) once it has finished, so the field can still grow with lines.
+    private var animatedInputHeight: CGFloat? {
+        expansionProgress >= 1 ? nil : inputNaturalHeight * expansionProgress
+    }
+
+    /// - Input: measured height of the input core container.
+    /// - Output: none.
+    /// - What: stores the natural height only after the opening animation, so
+    ///   constrained frames never shrink the animation target.
+    /// - Dependencies: `inputNaturalHeight`, `expansionProgress`.
+    private func captureInputHeight(_ height: CGFloat) {
+        guard expansionProgress >= 1, height > 0 else { return }
+        inputNaturalHeight = height
+    }
+
+    /// A sub-agent chat is driven by its parent agent: the composer is
+    /// replaced by a read-only notice (send paths are guarded separately).
+    private var isReadOnlyChat: Bool {
+        SubagentChatAccessLogic.isReadOnly(appState.selectedSession)
+    }
+
+    private var readOnlyChatNotice: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "lock.fill")
+                .interfaceFont(size: 10)
+                .foregroundColor(Color.mimo.textMuted)
+            Text(L.t(AppLocalizationKey.locSubagentChatReadOnly))
+                .interfaceFont(size: 11)
+                .foregroundColor(Color.mimo.textSecondary)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 8)
     }
 
     @ViewBuilder

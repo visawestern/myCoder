@@ -268,6 +268,8 @@ struct WorkspaceSidebarSection: View {
     /// The project's chats, taken from the sidebar tree so every project can
     /// show its own children (F71).
     var sessions: [ChatSession] = []
+    /// Sub-agent chats of these chats, keyed by parent id.
+    var childrenByParentID: [String: [ChatSession]] = [:]
     /// Whether the project is pinned to the top of the sidebar.
     var isPinned: Bool = false
     /// Whether this group should start expanded — only the active project is
@@ -295,11 +297,13 @@ struct WorkspaceSidebarSection: View {
         workspace: Workspace,
         sessions: [ChatSession] = [],
         isPinned: Bool = false,
+        childrenByParentID: [String: [ChatSession]] = [:],
         startsExpanded: Bool = false
     ) {
         self.workspace = workspace
         self.sessions = sessions
         self.isPinned = isPinned
+        self.childrenByParentID = childrenByParentID
         self.startsExpanded = startsExpanded
         _isExpanded = State(initialValue: startsExpanded)
     }
@@ -416,14 +420,20 @@ struct WorkspaceSidebarSection: View {
                             .padding(.vertical, 4)
                     } else {
                         ForEach(workspaceSessions) { session in
-                            SessionTaskRow(
-                                session: session,
-                                workspace: workspace,
-                                groupColor: groupColor,
-                                isHovered: hoveredSessionID == session.id
-                            )
-                            .onHover { hovering in
-                                hoveredSessionID = hovering ? session.id : nil
+                            VStack(alignment: .leading, spacing: 0) {
+                                SessionTaskRow(
+                                    session: session,
+                                    workspace: workspace,
+                                    groupColor: groupColor,
+                                    isHovered: hoveredSessionID == session.id
+                                )
+                                .onHover { hovering in
+                                    hoveredSessionID = hovering ? session.id : nil
+                                }
+                                SubagentDisclosure(
+                                    parentSessionID: session.id,
+                                    children: childrenByParentID[session.id] ?? []
+                                )
                             }
                         }
                     }

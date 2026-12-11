@@ -26,6 +26,12 @@ enum PlanModeToolPolicy {
     static let deniedReason =
         "Plan mode is read-only: this tool call was not executed. Switch to build mode to make changes."
 
+    /// Отказ записи НЕ-планового файла в plan-режиме (директива владельца):
+    /// файл не пишется ни на диск, ни в память — модель останавливается и
+    /// просит пользователя переключить её в Coding mode.
+    static let stopAndAskToSwitchReason =
+        "Plan mode: this is not a plan file, so it was NOT written to memory. STOP. Ask the user to switch to Coding mode to make this change, then continue there. In Plan mode only plan files (for example plan.md, docs/detailed-plan.md, or plan:// paths) may be written, and only into this chat's memory."
+
     /// Виртуальные plan-файлы нельзя запускать: их нет на диске.
     static let virtualExecutionDeniedReason =
         "Plan workspace files (plan://) exist only in this chat's memory: they cannot be executed or read by shell commands. Use read_file/list_dir/grep with plan:// paths instead."
@@ -46,13 +52,18 @@ enum PlanModeToolPolicy {
         }
 
         switch tool {
-        // Авто-перенаправление (owner 2026-12-08): в plan-режиме write/edit
-        // НЕ отклоняются — хост автоматически уводит их в виртуальную память
-        // чата по обычному пути модели (plan:// знать не нужно), а пути вне
-        // проекта блокирует исполнитель. В compose — строгий запрет.
+        // Запись файлов в plan-режиме (правило владельца): файлы ПЛАНА
+        // (plan.md, docs/detailed-plan.md, plan://…) хост уводит в память
+        // чата; любой НЕ-плановый путь отклоняется с требованием остановиться
+        // и попросить пользователя переключить модель в Coding mode — в
+        // память он НЕ пишется. В compose — строгий запрет всего.
         case .writeFile, .editFile:
             if mode == .plan {
-                return .execute
+                let args = WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
+                let path = args["path"] ?? ""
+                return PlanFilePathLogic.isPlanFile(path)
+                    ? .execute
+                    : .deny(reason: stopAndAskToSwitchReason)
             }
             return .deny(reason: deniedReason)
 
@@ -103,9 +114,10 @@ enum PlanModeToolPolicy {
         case .todoWrite, .taskCreate, .taskUpdate:
             return true
         case .writeFile, .editFile:
-            // В plan-режиме запись автоматически уходит в память чата и не
-            // трогает диск — вопрос не нужен для любого пути.
-            return true
+            // В plan-режиме без одобрения — только запись ФАЙЛОВ ПЛАНА в
+            // память чата; не-плановые пути отклоняет decision() выше.
+            let args = WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
+            return PlanFilePathLogic.isPlanFile(args["path"] ?? "")
         default:
             return false
         }

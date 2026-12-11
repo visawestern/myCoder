@@ -76,11 +76,6 @@ struct AccessLevelTests {
         #expect(levels.count == 3)
         #expect(levels.last == .fullAccess)
     }
-
-    @Test("Variant migration from legacy thinking levels")
-    func variantMigration() {
-        #expect(ProviderSettingsLogic.migrateLegacyThinkingLevel("Max") == "high")
-    }
 }
 
 @MainActor

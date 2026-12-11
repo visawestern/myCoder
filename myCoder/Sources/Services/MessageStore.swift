@@ -28,6 +28,11 @@ class MessageStore: ObservableObject {
         /// Every user message of the session, numbered 1…n. Built once per
         /// chat load and kept in memory, independent of the loaded page.
         var navigatorIndex: [UserMessageIndexEntry] = []
+        /// Живые стримы, вытесненные прыжком навигатора из видимого окна
+        /// (F-R7-2): `update(id:)` находит их здесь; loadFromDatabase и
+        /// resetToTail возвращают их поверх DB-копий. В пагинацию и
+        /// windowStart не участвуют.
+        var detachedStreaming: [Message] = []
     }
 
     /// Session currently shown by the panel. Changing it swaps the visible
@@ -245,15 +250,27 @@ class MessageStore: ObservableObject {
     }
 
     func update(id: String, mutate: (inout Message) -> Void) {
-        guard let key = feeds.first(where: { $0.value.messages.contains { $0.id == id } })?.key,
-              let index = feeds[key]?.messages.firstIndex(where: { $0.id == id }) else { return }
-
+        if let key = feeds.first(where: { $0.value.messages.contains { $0.id == id } })?.key,
+           let index = feeds[key]?.messages.firstIndex(where: { $0.id == id }) {
+            objectWillChange.send()
+            mutate(&feeds[key]!.messages[index])
+            let message = feeds[key]!.messages[index]
+            if !key.isEmpty {
+                // Раньше здесь был прямой saveMessage на каждый чанк ответа —
+                // десятки тяжёлых SQLite-транзакций в секунду и дёрганье чата.
+                streamingWriter.note(message, sessionID: key)
+            }
+            refreshStreamingSessions()
+            return
+        }
+        // F-R7-2: стрим, вытесненный прыжком навигатора в detachedStash, —
+        // дельты и финал долетают до него здесь, а не теряются молча.
+        guard let key = feeds.first(where: { $0.value.detachedStreaming.contains { $0.id == id } })?.key,
+              let index = feeds[key]?.detachedStreaming.firstIndex(where: { $0.id == id }) else { return }
         objectWillChange.send()
-        mutate(&feeds[key]!.messages[index])
-        let message = feeds[key]!.messages[index]
+        mutate(&feeds[key]!.detachedStreaming[index])
+        let message = feeds[key]!.detachedStreaming[index]
         if !key.isEmpty {
-            // Раньше здесь был прямой saveMessage на каждый чанк ответа —
-            // десятки тяжёлых SQLite-транзакций в секунду и дёрганье чата.
             streamingWriter.note(message, sessionID: key)
         }
         refreshStreamingSessions()
@@ -368,7 +385,10 @@ class MessageStore: ObservableObject {
     func refreshStreamingSessions() {
         var ids: Set<String> = []
         for (key, feed) in feeds where !key.isEmpty {
-            if feed.messages.contains(where: { $0.isStreaming }) {
+            // Detached-стримы (F-R7-2) тоже держат сессию «живой»:
+            // иначе подтверждение выхода/стоп считали бы чат пустым.
+            if feed.messages.contains(where: { $0.isStreaming })
+                || feed.detachedStreaming.contains(where: { $0.isStreaming }) {
                 ids.insert(key)
             }
         }

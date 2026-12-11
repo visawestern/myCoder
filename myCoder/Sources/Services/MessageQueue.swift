@@ -9,6 +9,20 @@ struct QueuedMessage: Identifiable {
     /// Chat the message was queued in. A queued send must land in that chat
     /// even if the user opened another one before it started.
     let sessionID: String?
+    /// Ожидаемая задача, породившая эту отправку (inline-директива
+    /// оркестратора, F-ET-5): по ней queuedInline переводится в done при
+    /// фактической обработке, а после рестарта переоценивается в очередь.
+    let expectedTaskID: UUID?
+
+    init(text: String, files: [FileInfo], images: [ClipboardImage], type: MessageType,
+         sessionID: String?, expectedTaskID: UUID? = nil) {
+        self.text = text
+        self.files = files
+        self.images = images
+        self.type = type
+        self.sessionID = sessionID
+        self.expectedTaskID = expectedTaskID
+    }
 }
 
 class MessageQueue: ObservableObject {
@@ -34,14 +48,16 @@ class MessageQueue: ObservableObject {
         files: [FileInfo] = [],
         images: [ClipboardImage] = [],
         type: MessageType,
-        sessionID: String? = nil
+        sessionID: String? = nil,
+        expectedTaskID: UUID? = nil
     ) {
         let msg = QueuedMessage(
             text: text,
             files: files,
             images: images,
             type: type,
-            sessionID: sessionID
+            sessionID: sessionID,
+            expectedTaskID: expectedTaskID
         )
         pendingMessages.append(msg)
     }

@@ -227,10 +227,28 @@ enum DirectWebAPIClient {
             let responseHeaders = httpResponse.allHeaderFields as? [String: String] ?? [:]
             var fullResponse = ""
             var buffer = ""
+            var pendingBytes: [UInt8] = []
 
             for try await byte in bytes {
-                guard let char = String(bytes: [byte], encoding: .utf8) else { continue }
-                buffer.append(char)
+                pendingBytes.append(byte)
+                // Инкрементальный UTF-8 (F-LLM-2): символ декодируем только
+                // целиком. Побайтовый String(bytes: [byte]) молча выбрасывал
+                // каждый многобайтный символ (кириллица, CJK, эмодзи).
+                // NB: пустой массив декодируется в "" — нужен guard !isEmpty,
+                // иначе while-цикл крутится вечно на пустом буфере.
+                if !pendingBytes.isEmpty,
+                   let text = String(bytes: pendingBytes, encoding: .utf8) {
+                    buffer.append(text)
+                    pendingBytes.removeAll(keepingCapacity: true)
+                }
+                if pendingBytes.count > 4 {
+                    // Невалидное начало длиннее любого символа — сброс к следующему.
+                    pendingBytes.removeFirst()
+                    if let text = String(bytes: pendingBytes, encoding: .utf8) {
+                        buffer.append(text)
+                        pendingBytes.removeAll(keepingCapacity: true)
+                    }
+                }
 
                 // Process complete SSE events
                 while let range = buffer.range(of: "\n\n") {

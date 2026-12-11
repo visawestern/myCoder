@@ -31,81 +31,16 @@ class DatabaseBridge: ObservableObject, @unchecked Sendable {
     /// (data race, аудит 2026-12-09) — теперь изоляция задаётся экземпляром.
     let projectHomeDirectory: URL?
 
-    // MARK: - Project Management
-    
-    /// Загрузить все проекты из БД
-    func loadProjects() -> [Workspace] {
-        do {
-            let records = try db.getAllProjects()
-            return records.map { record in
-                Workspace(
-                    id: record.id,
-                    name: record.name,
-                    path: record.path,
-                    branch: record.gitBranch,
-                    tasks: [] // Lazy load: sessions → tasks conversion happens in AppState
-                )
-            }
-        } catch {
-            print("❌ Failed to load projects: \(error)")
-            return []
-        }
-    }
-    
-    /// Создать или обновить проект в БД
-    func upsertProject(id: String, name: String, path: String, gitRemote: String? = nil, gitBranch: String? = nil) {
-        do {
-            // Проверяем существование
-            let existing = try? db.getAllProjects().first(where: { $0.id == id })
-            
-            if let existing {
-                // Update mutable fields on existing records (name, branch, remote)
-                // instead of silently ignoring changes.
-                try db.updateProject(
-                    id: id,
-                    name: name,
-                    gitRemote: gitRemote ?? existing.gitRemote,
-                    gitBranch: gitBranch ?? existing.gitBranch
-                )
-                try db.updateProjectLastOpened(id: id)
-            } else {
-                try db.insertProject(
-                    id: id,
-                    name: name,
-                    path: path,
-                    gitRemote: gitRemote,
-                    gitBranch: gitBranch
-                )
-            }
-        } catch {
-            print("❌ Failed to upsert project: \(error)")
-        }
-    }
-    
-    /// Пометить проект как недавно открытый
-    func markProjectAsOpened(id: String) {
-        do {
-            try db.updateProjectLastOpened(id: id)
-        } catch {
-            print("❌ Failed to mark project as opened: \(error)")
-        }
-    }
-    
-    /// Toggle pin статус проекта
-    func toggleProjectPin(id: String) {
-        do {
-            try db.toggleProjectPin(id: id)
-        } catch {
-            print("❌ Failed to toggle pin: \(error)")
-        }
-    }
-    
     // MARK: - Session Management
     
     /// Chats of a project, read from the program database (`~/.mycoder/
     /// mycoder.db`) only. The project folder is never a chat store and is
     /// never read for chats (user directive 2026-10-29: chats must live only
     /// in the program database).
+/// - Input: projectId
+/// - Output: top-level chats
+/// - What: program DB only, sub-agent children filtered out
+/// - Dependencies: DatabaseManager.getSessionsByProject, chatSession
     func loadSessions(projectId: String) -> [ChatSession] {
         let normalizedProjectPath = ChatSession.normalizedPath(projectId)
         guard !normalizedProjectPath.isEmpty else { return [] }
@@ -115,20 +50,7 @@ class DatabaseBridge: ObservableObject, @unchecked Sendable {
                 includeArchived: false
             )
             return records.filter { $0.parentSessionId == nil }.map { record in
-                ChatSession(
-                    id: record.id,
-                    title: record.title,
-                    createdAt: record.createdAt,
-                    updatedAt: record.updatedAt,
-                    directory: record.directory,
-                    branch: record.branch,
-                    gitSummary: nil,
-                    sessionGoal: (try? db.getSessionGoal(sessionId: record.id)) ?? nil,
-                    modelID: record.modelId,
-                    providerID: record.providerId,
-                    parentSessionID: record.parentSessionId,
-                    subagentStatus: record.subagentStatus, contextModeRaw: record.contextMode
-                )
+                chatSession(from: record, includeGoal: true)
             }
         } catch {
             print("❌ Failed to load sessions from the program database: \(error)")
@@ -138,6 +60,10 @@ class DatabaseBridge: ObservableObject, @unchecked Sendable {
 
     /// Каталог чата по номеру сессии. Нужен откату: чат может быть не
     /// выбран в интерфейсе, поэтому проект нельзя брать из сайдбара.
+/// - Input: sessionID
+/// - Output: directory or nil
+/// - What: looks the chat up by id
+/// - Dependencies: DatabaseManager.getSessionDirectory
     func sessionDirectory(forSessionID sessionID: String) -> String? {
         try? db.getSessionDirectory(sessionId: sessionID)
     }
@@ -178,6 +104,32 @@ class DatabaseBridge: ObservableObject, @unchecked Sendable {
         try? db.setSubagentStatus(sessionId: sessionID, status: status)
     }
 
+    // MARK: - Expected tasks (orchestrator intake)
+
+    func insertExpectedTask(_ task: ExpectedTask) {
+        try? db.insertExpectedTask(task)
+    }
+
+    func updateExpectedTask(_ task: ExpectedTask) {
+        try? db.updateExpectedTask(task)
+    }
+
+    func deleteExpectedTask(id: UUID) {
+        try? db.deleteExpectedTask(id: id)
+    }
+
+    func expectedTasks(sessionId: String) -> [ExpectedTask] {
+        (try? db.expectedTasks(sessionId: sessionId)) ?? []
+    }
+
+    func allExpectedTasks() -> [ExpectedTask] {
+        (try? db.allExpectedTasks()) ?? []
+    }
+
+    func markInFlightExpectedTasksInterrupted() {
+        try? db.markInFlightExpectedTasksInterrupted()
+    }
+
     /// Sub-agent chats of `parentID` from the program database.
     func loadChildSessions(parentID: String, projectKey: String) -> [ChatSession] {
         let records = (try? db.childSessions(parentId: parentID)) ?? []
@@ -208,20 +160,8 @@ class DatabaseBridge: ObservableObject, @unchecked Sendable {
         return records
             .filter { $0.projectId == ChatSession.standaloneProjectKey && !$0.isArchived && $0.parentSessionId == nil }
             .map { record in
-                ChatSession(
-                    id: record.id,
-                    title: record.title,
-                    createdAt: record.createdAt,
-                    updatedAt: record.updatedAt,
-                    directory: ChatSession.standaloneProjectKey,
-                    branch: record.branch,
-                    gitSummary: nil,
-                    sessionGoal: nil,
-                    modelID: record.modelId,
-                    providerID: record.providerId,
-                    parentSessionID: record.parentSessionId,
-                    subagentStatus: record.subagentStatus, contextModeRaw: record.contextMode
-                )
+                chatSession(from: record, includeGoal: false,
+                            directoryOverride: ChatSession.standaloneProjectKey)
             }
     }
     

@@ -38,12 +38,17 @@ extension AppState {
             workspaces: displayedWorkspaces,
             sessionsByWorkspaceID: sidebarProjectSessions,
             projectlessSessions: sidebarProjectlessSessions,
-            pinnedIDs: pinnedSidebarItemIDs
+            pinnedIDs: pinnedSidebarItemIDs,
+            childrenByParentID: sidebarChildrenByParentID
         )
     }
 
     /// Chats of one project for the sidebar. The selected project answers
     /// from the in-memory list, other projects from their own database.
+/// - Input: workspace
+/// - Output: that project's chats
+/// - What: selected project answers from memory, others from their DB cache
+/// - Dependencies: sidebarProjectSessions, sessions
     func sidebarSessions(for workspace: Workspace) -> [ChatSession] {
         if let cached = sidebarProjectSessions[workspace.id] {
             return cached
@@ -51,16 +56,45 @@ extension AppState {
         return sessions.filter { $0.belongs(to: workspace) }
     }
 
-    /// Load one project's chats for the sidebar (once per project).
+    /// Load one project's chats for the sidebar (once per project). The same
+    /// read also fills the sub-agent children cache, so a chat with children
+    /// can show its disclosure immediately.
+/// - Input: workspace, force
+/// - Output: none
+/// - What: one project read fills chats and sub-agent children
+/// - Dependencies: DatabaseBridge.loadSessionTree, sidebarProjectSessions, sidebarChildrenByParentID
     @MainActor
-    func loadSidebarSessions(for workspace: Workspace) {
-        guard sidebarProjectSessions[workspace.id] == nil else { return }
+    func loadSidebarSessions(for workspace: Workspace, force: Bool = false) {
+        guard force || sidebarProjectSessions[workspace.id] == nil else { return }
         let path = workspace.path
         let id = workspace.id
         Task { @MainActor in
-            let loaded = databaseBridge.loadSessions(projectId: path)
-            sidebarProjectSessions[id] = loaded
+            let tree = databaseBridge.loadSessionTree(projectId: path)
+            sidebarProjectSessions[id] = tree.roots
+            sidebarChildrenByParentID.merge(tree.childrenByParentID) { _, new in new }
         }
+    }
+
+    /// Re-read the selected project's chats after a sub-agent changed, so the
+    /// sidebar shows fresh child statuses without a relaunch.
+    @MainActor
+    func reloadSidebarChildrenForSelectedProject() {
+        if let workspace = selectedWorkspace {
+            loadSidebarSessions(for: workspace, force: true)
+        } else {
+            refreshSidebarProjectlessSessions()
+        }
+    }
+
+    /// Expand or collapse the sub-agent list of one sidebar chat.
+    @MainActor
+    func toggleSidebarChatExpansion(_ sessionID: String) {
+        if expandedSidebarChatIDs.contains(sessionID) {
+            expandedSidebarChatIDs.remove(sessionID)
+        } else {
+            expandedSidebarChatIDs.insert(sessionID)
+        }
+        SidebarChatExpansionStore.save(expandedSidebarChatIDs, defaults: defaults)
     }
 
     /// Clear all cached sidebar chats. Used after a full database reset so the
@@ -70,6 +104,7 @@ extension AppState {
     func clearSidebarSessionCaches() {
         sidebarProjectSessions = [:]
         sidebarProjectlessSessions = []
+        sidebarChildrenByParentID = [:]
     }
 
     /// Store one project's chats for the sidebar tree.
@@ -87,7 +122,9 @@ extension AppState {
     /// Reload the chats that belong to no project.
     @MainActor
     func refreshSidebarProjectlessSessions() {
-        sidebarProjectlessSessions = databaseBridge.loadStandaloneSessions()
+        let tree = databaseBridge.loadStandaloneSessionTree()
+        sidebarProjectlessSessions = tree.roots
+        sidebarChildrenByParentID.merge(tree.childrenByParentID) { _, new in new }
     }
 
     /// Pin or unpin a sidebar row (project or project-less chat).

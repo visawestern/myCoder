@@ -47,6 +47,25 @@ struct BackgroundToolAsyncTests {
         #expect(waited.contains("exit 0"))
     }
 
+    @Test("commit gate applies by default without injection (F-MD-6)")
+    func commitGateDefaultOn() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = "chat-gate-\(UUID().uuidString)"
+        let exec = makeExecutor(root: root, session: session)
+        let task = ExpectedTask(sessionID: session, text: "fix file", status: .runningParallel)
+        DatabaseBridge.shared.insertExpectedTask(task)
+        defer {
+            var done = task
+            done.status = .done
+            DatabaseBridge.shared.updateExpectedTask(done)
+        }
+
+        let result = await exec.execute(WebToolCall(
+            name: "git_commit", arguments: ["message": "x", "addAll": "true"]))
+        #expect(result.contains("commit/push blocked"), "результат: \(result)")
+    }
+
     @Test("wait_background с неизвестным id — честная ошибка, не зависание")
     func waitUnknownIDErrors() async throws {
         let root = try makeRoot()
@@ -55,6 +74,79 @@ struct BackgroundToolAsyncTests {
         let waited = await exec.execute(WebToolCall(
             name: "wait_background", arguments: ["id": "no-such-task-id"]))
         #expect(waited.contains("error"))
+    }
+
+    @Test("deadline kills a hanging command instead of labelling it after exit (F-TRT-1)")
+    func deadlineKillsHangingCommand() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let center = BackgroundCommandCenter()
+        let id = await center.start(
+            command: "sleep 600", workingDirectory: root.path,
+            sessionID: "chat-deadline", timeoutSeconds: 0.3)
+        let finished = await center.awaitCompletion(id: id)
+        // Поведенческий ассерт без wall-clock: естественное завершение sleep
+        // дало бы completed/exit 0 без маркера; убийца по дедлайну — terminated + маркер.
+        #expect(finished.state == .terminated)
+        #expect(finished.output.contains("таймаут"))
+    }
+
+    @Test("bounded wait returns nil at its deadline, not at process end (F-TRT-5)")
+    func boundedWaitHonoursDeadline() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let center = BackgroundCommandCenter()
+        let id = await center.start(
+            command: "sleep 600", workingDirectory: root.path, sessionID: "chat-bounded")
+        let result = await center.awaitCompletion(id: id, timeoutSeconds: 0.3)
+        // nil ДО завершения процесса (естественное завершение дало бы задачу):
+        // под полной нагрузкой поллинг может проснуться поздно, но процесс
+        // спит 600с — nil доказывает дедлайн-путь без wall-clock ассертов.
+        #expect(result == nil)
+        await center.cancel(id: id)
+    }
+
+    @Test("cancelling the waiter resumes it promptly (F-TRT-1)")
+    func waiterCancellationResumes() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let center = BackgroundCommandCenter()
+        let id = await center.start(
+            command: "sleep 600", workingDirectory: root.path, sessionID: "chat-cancel-waiter")
+        let waiter = Task { await center.awaitCompletion(id: id) }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        waiter.cancel()
+        let snapshot = await waiter.value
+        // Отмена вернула ТЕКУЩИЙ (running) снимок, а не дождалась завершения:
+        // естественное завершение sleep 600 невозможно за время теста.
+        #expect(!snapshot.isCompleted)
+        await center.cancel(id: id)
+    }
+
+    @Test("output buffer is capped with a truncation marker (F-TRT-4)")
+    func outputBufferCapped() {
+        let buffer = LockedOutputBuffer()
+        buffer.append(Data(repeating: 0x61, count: 600_000))
+        buffer.append(Data(repeating: 0x62, count: 600_000))
+        let text = buffer.finish(out: Data(), err: Data())
+        #expect(text.count < 1_100_000)
+        #expect(text.contains("обрезан"))
+    }
+
+    @Test("finished tasks are pruned beyond fifty (F-TRT-4)")
+    func finishedTasksPruned() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let center = BackgroundCommandCenter()
+        var ids: [String] = []
+        for _ in 0..<55 {
+            let id = await center.start(
+                command: "true", workingDirectory: root.path, sessionID: "chat-prune")
+            _ = await center.awaitCompletion(id: id)
+            ids.append(id)
+        }
+        #expect(await center.task(id: ids[0]) == nil)
+        #expect(await center.task(id: ids[54]) != nil)
     }
 
     @Test("list_background показывает задачи своего чата")

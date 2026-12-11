@@ -43,28 +43,6 @@ struct ProviderCapabilitiesExtraTests {
                                              baseURL: "http://x")]))
     }
 
-    @Test("availableThinkingLevels: все уровни и noThinking")
-    func availableThinkingLevels() {
-        let capable = providers(["m1": model("m1", reasoning: true)])
-        #expect(ProviderSettingsLogic.availableThinkingLevels(for: "m1", in: capable)
-            == ThinkingLevel.allCases)
-        let incapable = providers(["m1": model("m1")])
-        #expect(ProviderSettingsLogic.availableThinkingLevels(for: "m1", in: incapable)
-            == [.noThinking])
-        #expect(ProviderSettingsLogic.availableThinkingLevels(for: "ghost", in: incapable)
-            == [.noThinking])
-    }
-
-    @Test("normalizedThinkingLevel: доступный уровень и откат")
-    func normalizedThinkingLevel() {
-        let capable = providers(["m1": model("m1", reasoning: true)])
-        #expect(ProviderSettingsLogic.normalizedThinkingLevel(.high, for: "m1",
-                                                             in: capable) == .high)
-        let incapable = providers(["m1": model("m1")])
-        #expect(ProviderSettingsLogic.normalizedThinkingLevel(.max, for: "m1",
-                                                             in: incapable) == .noThinking)
-    }
-
     // MARK: - toolcall / plan
 
     @Test("supportsToolcall: кастом, явный флаг и по умолчанию")
@@ -118,11 +96,8 @@ struct ProviderCapabilitiesExtraTests {
 
     // MARK: - variants / labels
 
-    @Test("variantLabel и migrateLegacyThinkingLevel")
+    @Test("variantLabel")
     func variantLabels() {
         #expect(ProviderSettingsLogic.variantLabel("high") == "High")
-        #expect(ProviderSettingsLogic.migrateLegacyThinkingLevel("medium") == "medium")
-        // Неизвестное значение проходит как есть (легаси-совместимость).
-        #expect(ProviderSettingsLogic.migrateLegacyThinkingLevel("nope") == "nope")
     }
 }

@@ -20,6 +20,44 @@ struct IndexingSettingsView: View {
         )
     }
 
+    /// Orchestrator intake limits (optional settings with clamped defaults).
+    private var limits: ExpectedTaskLimits {
+        ExpectedTaskLimits.resolved(
+            maxParallel: appState.settings.expectedTaskMaxParallel,
+            maxPerChat: appState.settings.expectedTaskMaxPerChat,
+            verifyRequired: appState.settings.expectedTaskVerifyRequired
+        )
+    }
+
+    private var maxParallelBinding: Binding<Int> {
+        Binding(
+            get: { limits.maxParallel },
+            set: { newValue in appState.updateSettings { $0.expectedTaskMaxParallel = newValue } }
+        )
+    }
+
+    private var maxPerChatBinding: Binding<Int> {
+        Binding(
+            get: { limits.maxPerChat },
+            set: { newValue in appState.updateSettings { $0.expectedTaskMaxPerChat = newValue } }
+        )
+    }
+
+    private var verifyRequiredBinding: Binding<Bool> {
+        Binding(
+            get: { limits.verifyRequired },
+            set: { newValue in appState.updateSettings { $0.expectedTaskVerifyRequired = newValue } }
+        )
+    }
+
+    private var worktreeWorkersBinding: Binding<Bool> {
+        Binding(
+            get: { WorktreeWorkerSettingsLogic.resolved(
+                enabled: appState.settings.workerWorktreesEnabled) },
+            set: { newValue in appState.updateSettings { $0.workerWorktreesEnabled = newValue } }
+        )
+    }
+
     /// - Input: `mode` — кандидат режима контекста.
     /// - Output: привязка тумблера режима.
     /// - What: включённая строка = активный режим; выключение точечного или
@@ -106,6 +144,29 @@ struct IndexingSettingsView: View {
                         && internalModelStore.models.isEmpty
                         && appState.contextMode != mode)
                 }
+
+                // Лимиты интейка оркестратора: сколько директив может идти
+                // параллельно и сколько задач держать на чат.
+                Stepper(value: maxParallelBinding, in: 1...5) {
+                    Text(L.t(AppLocalizationKey.locExpectedTaskMaxParallel))
+                        .interfaceFont(size: 13)
+                        .foregroundColor(Color.mimo.textPrimary)
+                }
+                Stepper(value: maxPerChatBinding, in: 1...50) {
+                    Text(L.t(AppLocalizationKey.locExpectedTaskMaxPerChat))
+                        .interfaceFont(size: 13)
+                        .foregroundColor(Color.mimo.textPrimary)
+                }
+                SettingsToggleRow(
+                    title: L.t(AppLocalizationKey.locExpectedTaskVerifyRequired),
+                    description: L.t(AppLocalizationKey.locExpectedTaskVerifyRequiredDescription),
+                    isOn: verifyRequiredBinding
+                )
+                SettingsToggleRow(
+                    title: L.t(AppLocalizationKey.locWorkerWorktreesEnabled),
+                    description: L.t(AppLocalizationKey.locWorkerWorktreesEnabledDescription),
+                    isOn: worktreeWorkersBinding
+                )
 
                 if ContextModeLogic.requiresInternalModel(appState.contextMode) && internalModelStore.models.isEmpty {
                     internalModelBanner

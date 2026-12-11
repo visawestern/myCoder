@@ -21,32 +21,67 @@ enum OrchestratorAutoAnswerLogic {
         effectiveMode == .orchestrator
     }
 
-    /// Маркеры массового необратимого разрушения и опасных git-операций.
-    private static let criticalMarkers = [
-        "wipe", "drop table", "drop database", "truncate",
-        "migrate:fresh", "migrate --force", "migrate reset", "fresh migration",
-        "database reset", "reset the database", "db:wipe",
-        "delete all data", "delete everything", "удалить все данные",
-        "удалить все", "сброс базы", "сбросить базу", "сброс базы данных",
-        "очистить базу", "миграцией под ноль", "миграцию под ноль",
-        "rm -rf /", "rm -rf ~", "rm -rf $home", "format disk",
-        "отформатировать диск", "снос базы", "удалить базу",
-        // Git actions that can discard uncommitted work: the host requires
-        // DIRECT user permission, so the orchestrator must never answer them.
-        "git_checkout", "git_pull", "git checkout", "git pull",
-        "git reset", "git restore", "git clean", "git rebase", "git switch",
+    /// Stems of verbs that destroy or overwrite. Matching stems instead of
+    /// whole phrases means a new wording («сбрось базу», «базу сбрось»,
+    /// «drop the users table») is covered without enumerating every variant.
+    private static let destructiveVerbStems = [
+        "wipe", "drop", "truncate", "reset", "erase", "destroy", "delete",
+        "remove", "purge", "overwrite", "format",
+        "сброс", "сбро", "удал", "очист", "стёр", "стереть", "сотри",
+        "уничтож", "перезапис", "перезатр", "формат", "дропн", "обнул", "снос",
+    ]
+
+    /// Stems of things whose mass destruction is irreversible.
+    private static let sensitiveTargetStems = [
+        "database", "data", "table", "disk", "schema", "migration", "storage",
+        "баз", "данн", "таблиц", "диск", "схем", "миграц", "хранилищ",
+    ]
+
+    /// Exact markers that are dangerous even without a "data" target: git
+    /// operations that can discard uncommitted work, and whole-disk extremes.
+    /// The host requires DIRECT user permission for these, so the
+    /// orchestrator must never answer them.
+    private static let exactCriticalMarkers = [
+        "git_checkout", "git_pull", "git checkout", "git pull", "git reset",
+        "git restore", "git clean", "git rebase", "git switch",
         "force push", "push --force", "switch branch", "checkout branch",
         "переключ", "сменить ветку", "сброс изменений", "потерять изменения",
+        "rm -rf /", "rm -rf ~", "rm -rf $home", "format disk",
+        "отформатировать диск", "migrate:fresh", "migrate --force",
+        "migrate reset", "fresh migration", "db:wipe",
+        "миграцией под ноль", "миграцию под ноль",
+        "delete everything", "удалить все", "удали все",
     ]
 
     /// - Input: `text` — произвольный текст вопроса/команды.
     /// - Output: true, если текст несёт массовое необратимое разрушение.
-    /// - What: поиск маркеров по нижнему регистру; одиночное удаление
-    ///   файла/записи критичным НЕ считается.
+    /// - What: exact dangerous markers first, then a destructive verb stem
+    ///   combined with a sensitive target stem. Single-file wording
+    ///   («удали файл») stays non-critical. Conservative false positives are
+    ///   acceptable: they only mean the user answers instead of the
+    ///   orchestrator.
     /// - Dependencies: нет.
     static func isCriticalText(_ text: String) -> Bool {
-        let lower = text.lowercased()
-        return criticalMarkers.contains { lower.contains($0) }
+        let normalized = normalizedText(text)
+        if exactCriticalMarkers.contains(where: { normalized.contains($0) }) {
+            return true
+        }
+        let hasDestructiveVerb = destructiveVerbStems.contains { normalized.contains($0) }
+        guard hasDestructiveVerb else { return false }
+        return sensitiveTargetStems.contains { normalized.contains($0) }
+    }
+
+    /// Lowercased text with collapsed whitespace, so matching does not depend
+    /// on capitalisation or line breaks.
+/// - Input: text
+/// - Output: normalized text
+/// - What: lowercase and collapsed whitespace
+/// - Dependencies: none
+    static func normalizedText(_ text: String) -> String {
+        text.lowercased()
+            .replacingOccurrences(of: "\u{00A0}", with: " ")
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
     }
 
     /// - Input: `pending` — запрос вопроса с вопросами и опциями.
@@ -63,13 +98,32 @@ enum OrchestratorAutoAnswerLogic {
     }
 
     /// - Input: `approval` — запрос одобрения инструмента.
-    /// - Output: true, если одобрение деструктивно или критично по тексту.
-    /// - What: флаг `isDestructive` (поставлен эвристикой опасности команды)
-    ///   безусловен; дополнительно — маркеры массового разрушения в
-    ///   имени инструмента и сообщении.
-    /// - Dependencies: нет.
+    /// - Output: true только когда одобрение помечено деструктивным анализом команды.
+    /// - What: только структурированный флаг `isDestructive` (ставится
+    ///   `WebToolAccessGate.destructiveReason` по самой команде: git-политика
+    ///   и анализатор shell-команд). Текст сообщения и списки слов здесь не
+    ///   используются вообще — иначе обычная запись файла (overwrite в
+    ///   Action, data в содержимом) ложно считалась критичной.
+    /// - Dependencies: `PendingToolApproval.isDestructive`.
     static func isCriticalApproval(_ approval: PendingToolApproval) -> Bool {
-        approval.isDestructive || isCriticalText("\(approval.tool)\n\(approval.message)")
+        approval.isDestructive
+    }
+
+    /// - Input: parts of one message.
+    /// - Output: index right after the last ask_user tool call, or nil.
+    /// - What: the orchestrator's answer note belongs immediately after the
+    ///   question's tool spoiler inside the assistant message, not appended
+    ///   at the end of the whole feed after the finished turn.
+    /// - Dependencies: `WebToolProtocolEmulator.canonicalToolName`, `WebEmulatedTool.askUser`.
+    static func noteInsertionIndex(in parts: [MessagePartContent]) -> Int? {
+        var result: Int? = nil
+        for (index, part) in parts.enumerated() {
+            if case .toolCall(let name, _, _, _) = part,
+               WebToolProtocolEmulator.canonicalToolName(name) == WebEmulatedTool.askUser.rawValue {
+                result = index + 1
+            }
+        }
+        return result
     }
 
     /// - Input: `response` — сырой ответ внутренней модели; `questions` — вопросы.
@@ -117,24 +171,89 @@ enum OrchestratorAutoAnswerLogic {
     ///   маркерные слова (approved/одобряю/разрешаю vs denied/отказываю).
     /// - Dependencies: нет.
     static func parseApprovalVerdict(_ response: String) -> Bool? {
-        if let start = response.firstIndex(of: "{"),
-           let end = response.lastIndex(of: "}"),
-           start < end,
-           let data = String(response[start...end]).data(using: .utf8),
-           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let approved = object["approved"] as? Bool {
-            return approved
+        // JSON-ветка: ключ "approved" в любом встреченном объекте решает сам.
+        // Строковое "false"/null/число разбираются строго, а словесный fallback
+        // сюда не добирается: подстрока "approved"/"allow" в JSON-отказе
+        // раньше превращала отказ в разрешение (F-GO-1). Любой отказ в цепочке
+        // объектов побеждает (fail-closed).
+        let objects = balancedJSONObjectTexts(in: response)
+        var sawApprovedKey = false
+        var verdicts: [Bool] = []
+        for text in objects {
+            guard let data = text.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let raw = object["approved"] else { continue }
+            sawApprovedKey = true
+            if let flag = raw as? Bool {
+                verdicts.append(flag)
+            } else if let word = raw as? String {
+                switch word.trimmingCharacters(in: .whitespaces).lowercased() {
+                case "true": verdicts.append(true)
+                case "false": verdicts.append(false)
+                default: break
+                }
+            } else if let number = raw as? NSNumber {
+                verdicts.append(number.boolValue)
+            }
+            // NSNull и прочее — ключ виден, вердикта нет: не одобряем по словам.
+        }
+        if sawApprovedKey {
+            if verdicts.contains(false) { return false }
+            if verdicts.contains(true) { return true }
+            return nil
         }
         let lower = response.lowercased()
         let denyWords = [
             "not approved", "don't approve", "do not approve", "disallow", "deny",
+            "not allowed", "unapproved", "cannot allow", "can't allow",
+            "not permitted", "refuse", "refused",
             "отказываю", "не одобряю", "не разрешаю", "запрещаю", "denied", "reject",
         ]
-        // Проверка отрицаний идёт первой: «not approved» содержит «approved».
+        // Проверка отрицаний идёт первой: «not approved» содержит «approved»,
+        // «not allowed»/«unapproved» содержат «allow»/«approved» (F-GSM-1).
         if denyWords.contains(where: { lower.contains($0) }) { return false }
         let allowWords = ["одобряю", "разрешаю", "approved", "allow"]
         if allowWords.contains(where: { lower.contains($0) }) { return true }
         return nil
+    }
+
+    /// Тексты всех сбалансированных `{...}`-объектов верхнего уровня в ответе
+    /// (модель может вернуть два объекта подряд — срез «первый { … последний }»
+    /// склеивал их в невалидный JSON и уводил в словесный fallback).
+    /// - Input: сырой ответ модели.
+    /// - Output: тексты объектов верхнего уровня в порядке появления.
+    /// - What: скан с балансом скобок и состоянием строк/экранирования.
+    /// - Dependencies: none.
+    private static func balancedJSONObjectTexts(in response: String) -> [String] {
+        var result: [String] = []
+        var depth = 0
+        var start: String.Index?
+        var inString = false
+        var escaped = false
+        for index in response.indices {
+            let char = response[index]
+            if inString {
+                if escaped { escaped = false }
+                else if char == "\\" { escaped = true }
+                else if char == "\"" { inString = false }
+                continue
+            }
+            switch char {
+            case "\"": inString = true
+            case "{":
+                if depth == 0 { start = index }
+                depth += 1
+            case "}":
+                if depth > 0 {
+                    depth -= 1
+                    if depth == 0, let start {
+                        result.append(String(response[start...index]))
+                    }
+                }
+            default: break
+            }
+        }
+        return result
     }
 
     /// Системный промпт оркестратора для вопросов выбора.

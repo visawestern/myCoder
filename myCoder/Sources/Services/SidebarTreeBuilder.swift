@@ -4,6 +4,9 @@ import Foundation
 struct SidebarProjectNode: Identifiable {
     let workspace: Workspace
     let sessions: [ChatSession]
+    /// Sub-agent chats grouped by the chat that spawned them. They render
+    /// under their parent on demand and never as independent sidebar rows.
+    let childrenByParentID: [String: [ChatSession]]
     let isPinned: Bool
 
     var id: String { workspace.id }
@@ -20,6 +23,8 @@ struct SidebarProjectlessChatNode: Identifiable {
     let id: String
     let title: String
     let session: ChatSession
+    /// Sub-agent chats of this project-less chat, in recency order.
+    let children: [ChatSession]
     let isPinned: Bool
 
     var pinID: String { SidebarPinID.chat(id) }
@@ -27,6 +32,10 @@ struct SidebarProjectlessChatNode: Identifiable {
 
 /// Namespaced IDs for pinned sidebar rows.
 enum SidebarPinID {
+/// - Input: id
+/// - Output: pin id
+/// - What: namespaced pin slot
+/// - Dependencies: none
     static func project(_ id: String) -> String { "project:\(id)" }
     static func chat(_ id: String) -> String { "chat:\(id)" }
 }
@@ -71,10 +80,14 @@ enum SidebarTreeBuilder {
         workspaces: [Workspace],
         sessionsByWorkspaceID: [String: [ChatSession]],
         projectlessSessions: [ChatSession],
-        pinnedIDs: Set<String> = []
+        pinnedIDs: Set<String> = [],
+        childrenByParentID: [String: [ChatSession]] = [:]
     ) -> [SidebarTreeItem] {
         var childIDs = Set<String>()
         var projectItems: [SidebarTreeItem] = []
+        // Children are rendered by the view in the order given: normalise the
+        // dictionary once so every project lists its sub-agents newest first.
+        let sortedChildrenByParentID = childrenByParentID.mapValues { sortedChildren($0) }
 
         for workspace in workspaces {
             let sessions = (sessionsByWorkspaceID[workspace.id] ?? [])
@@ -86,6 +99,7 @@ enum SidebarTreeBuilder {
             projectItems.append(.project(SidebarProjectNode(
                 workspace: workspace,
                 sessions: sessions,
+                childrenByParentID: sortedChildrenByParentID,
                 isPinned: pinnedIDs.contains(SidebarPinID.project(workspace.id))
             )))
         }
@@ -103,6 +117,7 @@ enum SidebarTreeBuilder {
                     id: session.id,
                     title: session.title,
                     session: session,
+                    children: sortedChildren(childrenByParentID[session.id] ?? []),
                     isPinned: pinnedIDs.contains(SidebarPinID.chat(session.id))
                 ))
             }
@@ -111,6 +126,17 @@ enum SidebarTreeBuilder {
         let pinned = all.filter(\.isPinned)
         let unpinned = all.filter { !$0.isPinned }
         return pinned + unpinned
+    }
+
+    /// Sub-agent chats of one parent, most recent first. Children never
+    /// become top-level rows, so an orphan (parent not in the visible list)
+    /// simply stays out of the sidebar and remains reachable in the right
+    /// panel.
+    static func sortedChildren(_ children: [ChatSession]) -> [ChatSession] {
+        children.sorted { lhs, rhs in
+            if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
+            return lhs.id < rhs.id
+        }
     }
 }
 

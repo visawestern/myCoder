@@ -303,6 +303,12 @@ final class AppActionRouter {
                 chatId: params["chatId"] as? String,
                 message: message
             )
+            // A sub-agent chat is driven by its parent agent; sending into it
+            // through the API would race the parent's own writes.
+            if let targetSession = appState.liveSession(forChatTab: target.chatID),
+               SubagentChatAccessLogic.isReadOnly(targetSession) {
+                return ["status": "refused", "reason": "subagent chat is read-only"]
+            }
             NotificationCenter.default.post(
                 name: .apiSendRequested,
                 object: nil,
@@ -398,37 +404,8 @@ final class AppActionRouter {
             InternalModelStore.shared.remove(InternalModelRef(providerID: providerID, modelID: modelID))
             return ["models": internalModelRows()]
 
-        case "git.refresh":
-            _ = await appState.refreshGitFromLocal()
-            return ["status": "refreshed", "message": appState.gitStatusMessage ?? ""]
-        case "git.commit":
-            let message = try requireString("message", params)
-            let ok = await appState.commitGitChanges(message: message)
-            return ["committed": ok, "message": appState.gitStatusMessage ?? ""]
-        case "git.push":
-            await appState.pushGitChanges()
-            return ["pushed": true, "message": appState.gitStatusMessage ?? ""]
-        case "git.branch.checkout":
-            let branch = try requireString("branch", params)
-            await appState.checkoutGitBranch(branch)
-            return ["branch": branch, "message": appState.gitStatusMessage ?? ""]
-        case "git.pr.create":
-            let title = try requireString("title", params)
-            let body = params["body"] as? String ?? ""
-            let workspacePath = (params["path"] as? String) ?? appState.selectedWorkspace?.path ?? ""
-            guard !workspacePath.isEmpty else {
-                throw AppActionError.missingParameter("path")
-            }
-            guard let ghPath = GitPublishFlowLogic.ghExecutablePath() else {
-                throw AppActionError.failed("gh CLI not found")
-            }
-            do {
-                let output = try await GitHubCLIService.createPullRequest(
-                    ghPath: ghPath, title: title, body: body, workspacePath: workspacePath)
-                return ["created": true, "output": output]
-            } catch {
-                throw AppActionError.failed(error.localizedDescription)
-            }
+        case "git.refresh", "git.commit", "git.push", "git.branch.checkout", "git.pr.create":
+            return try await gitAction(action: action, params: params, appState: appState)
 
         case "approval.list":
             return ["approvals": ToolApprovalCenter.shared.allPendingApprovals().map { entry in
@@ -484,7 +461,10 @@ final class AppActionRouter {
                 throw AppActionError.failed("ui.invoke cannot invoke itself")
             }
             let nested = params["params"] as? [String: Any] ?? [:]
-            return try await perform(action: target, params: nested, appState: appState)
+            // Канал вызова пробрасывается во вложенный диспатч (F-R6-2):
+            // без этого вложенное действие исполнялось бы как локальное,
+            // и одна правка каталога превратила бы ui.invoke в полный обход.
+            return try await perform(action: target, params: nested, appState: appState, source: source)
 
         // Удалённый myCoder: HTTPS-handshake + сжатый AES-128-GCM обмен.
         // Диспетчер живёт в AppActionRouter+Remote (лимит 600 строк файла).
@@ -554,7 +534,7 @@ final class AppActionRouter {
             return try await verifyGoal(answer: answer, appState: appState, params: params)
 
         case "ui.screenshot":
-            return try screenshot(params: params)
+            return try screenshot(params: params, source: source)
         case "ui.screenshots.list":
             return ["screenshots": ScreenshotsStore.list().map(\.dictionary)]
 

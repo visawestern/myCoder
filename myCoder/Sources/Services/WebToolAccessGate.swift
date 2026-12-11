@@ -213,10 +213,37 @@ enum WebToolAccessGate {
     private static func awkProgramHasSideEffects(_ program: String) -> Bool {
         let lower = program.lowercased()
         if lower.contains("system(") { return true }
+        // F-TRT-9: редирект в переменную/некавыченную цель (`> f`, `>> out`) —
+        // сравнение `$1 > 2` не матчится (после > цифра).
+        if let regex = try? NSRegularExpression(pattern: ">>?\\s*(?![0-9=])[A-Za-z_\"']"),
+           regex.firstMatch(in: program,
+                            range: NSRange(location: 0, length: (program as NSString).length)) != nil {
+            return true
+        }
         let pipeMarkers = ["| \"", "|\"", "| '", "|'"]
-        let redirectMarkers = ["> \"", ">\"", "> '", ">'"]
         return pipeMarkers.contains { lower.contains($0) }
-            || redirectMarkers.contains { lower.contains($0) }
+    }
+
+    /// - Input: токены вызова sed от имени команды.
+    /// - Output: true, если вызов пишет файлы.
+    /// - What: `-i` в любом кластере коротких флагов (`-Ei.bak` = `-E -i`
+    ///   на BSD sed), `--in-place`, а также команда `w` (`sed -n 'w out'`,
+    ///   `s/a/b/w out`) — F-TRT-9.
+    /// - Dependencies: none.
+    private static func sedInvocationMutates(_ tokens: [String]) -> Bool {
+        for token in tokens {
+            if token == "--in-place" || token.hasPrefix("--in-place=") { return true }
+            if token.hasPrefix("-"), !token.hasPrefix("--"),
+               token.dropFirst().contains("i") {
+                return true
+            }
+        }
+        let joined = tokens.joined(separator: " ")
+        guard let regex = try? NSRegularExpression(
+            pattern: #"(^|[\s;{'"])w\s+\S|/[a-z]*w(\s|$)"#) else { return false }
+        return regex.firstMatch(
+            in: joined,
+            range: NSRange(location: 0, length: (joined as NSString).length)) != nil
     }
 
     /// wrappers (`sudo`, `env FOO=1`, `time`, `nice -n 10`, `xargs`, `npx`)
@@ -243,7 +270,6 @@ enum WebToolAccessGate {
         // read-only print form but `sed` CAN mutate files (`sed -i`). Any
         // mutating flag disables the shortcut — only pure print/extraction
         // invocations run without approval.
-        let mutatingSedFlags: Set<String> = ["-i", "--in-place", "-i.bak"]
 
         let scan = ShellCommandScanner.scan(command)
         // Output redirection (>, >>, 2> …) writes to the filesystem — never
@@ -261,8 +287,7 @@ enum WebToolAccessGate {
             if safe.contains(cmd) {
                 // sed is read-only ONLY in print form: `sed -i` rewrites the
                 // file in place. Any in-place flag falls through to approval.
-                if cmd == "sed",
-                   sub[index...].contains(where: { mutatingSedFlags.contains($0) || $0.hasPrefix("-i") }) {
+                if cmd == "sed", sedInvocationMutates(Array(sub[index...])) {
                     return false
                 }
                 // awk can run shell commands through system(...) or an

@@ -84,7 +84,8 @@ extension ChatPanelView {
     func subagentLauncher(
         projectRoot: String,
         transport: SubagentRunner.Transport,
-        sessionID: String?
+        sessionID: String?,
+        workingRoot: String? = nil
     ) -> (String, String) async -> String {
         let parentSessionID = sessionID
             ?? messageStore.currentSessionID
@@ -97,7 +98,8 @@ extension ChatPanelView {
             projectKey: projectKey,
             directory: directory,
             projectRoot: projectRoot,
-            transport: transport
+            transport: transport,
+            workingRoot: workingRoot
         )
         return { description, prompt in
             await SubagentRunner.launch(description: description, prompt: prompt, context: context)
