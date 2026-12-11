@@ -218,10 +218,15 @@ final class ChatThumbnailCache {
     }
 
     /// Insert a decoded thumbnail, evicting the oldest entry past `maxEntries`.
+    /// An existing entry is replaced: it can only be there when it went stale
+    /// (the file changed), and keeping it made every later request reload
+    /// the file without ever caching the new image (audit 2026-12-11, F52).
     private func store(image: NSImage, key: Key) {
         synchronized {
-            guard let identity = ChatImageFileIdentityLogic.identity(for: key.path),
-                  cache[key] == nil else { return }
+            guard let identity = ChatImageFileIdentityLogic.identity(for: key.path) else { return }
+            if cache[key] != nil {
+                order.removeAll { $0 == key }
+            }
             cache[key] = Entry(image: image, identity: identity, createdAt: now())
             order.append(key)
             stats.stores += 1

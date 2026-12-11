@@ -85,7 +85,7 @@
 | F49 | Н | `Services/DirectWebAPIClient.swift` | Полный текст запроса пишется в лог в release-сборке, лог без ограничения | исправлено |
 | F50 | Н | `Services/CodeIndexService.swift` | Удалённые файлы помечаются stale навсегда → полная переиндексация при каждом поиске | исправлено |
 | F51 | Н | `Services/BrowserProcess.swift` | `terminate()` спит до 8 с на главном actor; SIGINT вместо SIGTERM | исправлено |
-| F52 | Н | `Services/ChatThumbnailCache.swift` | Устаревшая миниатюра блокирует запись новой | запланировано |
+| F52 | Н | `Services/ChatThumbnailCache.swift` | Устаревшая миниатюра блокирует запись новой | исправлено |
 | F53 | Н | `Services/ProjectDatabaseManager+Sessions.swift` | `unarchiveSession` обновляет глобальную таблицу `sessions` вместо проектной | исправлено |
 | F54 | Н | `Services/MyCoderAPIServer+Remote.swift` | `Int(skew.rounded())` падает на огромном `ts` | запланировано |
 | F55 | Н | `Views/ChatPanelView+Compaction.swift` | Быстрая повторная смена модели: «A compaction is already running» | запланировано |
@@ -172,3 +172,4 @@
 | 2026-12-11 | F48 | Поиск поля ввода экранирует селектор для JS и принимает булев ответ движка; раньше всегда выбиралась textarea. Тест AppActionRouterGoalRowTests (F48), запуск на Mac. |
 | 2026-12-11 | F49 | smartsend.log больше не содержит текст запроса и query адреса (только адрес и размер тела) и ротируется после 5 МБ; три одинаковых писателя заменены одним SmartSendLogFile. Тест SmartSendLogFileTests (F49), запуск на Mac. |
 | 2026-12-11 | F50 | Удалённые и ставшие нечитаемыми файлы удаляются из индекса кода, а не остаются stale навсегда; поиск больше не переиндексирует проект каждый раз. Тест CodeIndexTests обновлён (F50), запуск на Mac. |
+| 2026-12-11 | F52 | Перезагруженная миниатюра изменённого файла заменяет устаревшую запись в кэше; раньше файл перечитывался при каждом показе. Тест ChatThumbnailCacheTests (F52), запуск на Mac. |
