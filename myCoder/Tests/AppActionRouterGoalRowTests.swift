@@ -54,6 +54,12 @@ struct AppActionRouterGoalRowTests {
         #expect(await FallbackRouter.findInputElement(bridge: bridge) == "textarea")
     }
 
+    @Test("findInputElement: ответ-Bool от движка засчитывается (F48)")
+    func findInputElementAcceptsBool() async {
+        let bridge = ScriptedJSBridge(results: [false, true])
+        #expect(await FallbackRouter.findInputElement(bridge: bridge) == "[contenteditable='true']")
+    }
+
     @Test("findInputElement: ничего → textarea по умолчанию")
     func findInputElementFallback() async {
         let bridge = ScriptedJSBridge(results: [])

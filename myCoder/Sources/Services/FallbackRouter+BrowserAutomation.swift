@@ -216,7 +216,14 @@ extension FallbackRouter {
         return (try? await bridge.evaluateJS(js)) as? Bool ?? false
     }
 
-    /// Find the best input element selector
+    /// Find the best input element selector.
+    /// - Input: the page bridge.
+    /// - Output: the first selector that matches an element, else `textarea`.
+    /// - What: probes each selector. The selector is JS-encoded (the old
+    ///   single-quoted form broke on `[contenteditable='true']`) and a JS
+    ///   boolean answer counts as well as the string "true" (audit
+    ///   2026-12-11, F48: real bridges return Bool, so every probe missed).
+    /// - Dependencies: `WebJSString`, `BrowserAutomationBridge.evaluateJS`.
     static func findInputElement(bridge: BrowserAutomationBridge) async -> String {
         // Try common input selectors
         let selectors = [
@@ -231,9 +238,9 @@ extension FallbackRouter {
         ]
 
         for selector in selectors {
-            let js = "document.querySelector('\(selector)') !== null"
-            if let result = (try? await bridge.evaluateJS(js)) as? String,
-               result == "true" {
+            let js = "document.querySelector(\(WebJSString.encode(selector))) !== null"
+            let result = try? await bridge.evaluateJS(js)
+            if (result as? Bool) == true || (result as? String) == "true" {
                 return selector
             }
         }
