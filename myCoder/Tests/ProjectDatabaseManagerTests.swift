@@ -40,6 +40,34 @@ struct ProjectDatabaseManagerTests {
         #expect(ProjectDatabaseManager.resolveNamespacePrefix(projectPath: projectPath) == fallback)
     }
 
+    @Test("A copied folder gets its own namespace, a renamed one keeps it (D5)")
+    func copiedFolderDoesNotShareNamespace() throws {
+        let original = try makeTempProjectDir()
+        let copy = try makeTempProjectDir()
+        let renamed = try makeTempProjectDir()
+        defer {
+            for path in [original, copy, renamed] { try? FileManager.default.removeItem(atPath: path) }
+        }
+        let prefix = ProjectDatabaseManager.persistNamespaceMarkerIfNeeded(projectPath: original)
+        let originalMarker = ProjectDatabaseManager.namespaceMarkerURL(projectPath: original)
+
+        // Copy: the original still exists with the same marker.
+        let copyMarker = ProjectDatabaseManager.namespaceMarkerURL(projectPath: copy)
+        try FileManager.default.createDirectory(
+            at: copyMarker.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: originalMarker, to: copyMarker)
+        #expect(ProjectDatabaseManager.persistNamespaceMarkerIfNeeded(projectPath: copy) != prefix)
+        #expect(ProjectDatabaseManager.resolveNamespacePrefix(projectPath: original) == prefix)
+
+        // Rename: the marker moves away from the original folder.
+        let renamedMarker = ProjectDatabaseManager.namespaceMarkerURL(projectPath: renamed)
+        try FileManager.default.createDirectory(
+            at: renamedMarker.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: originalMarker, to: renamedMarker)
+        #expect(ProjectDatabaseManager.persistNamespaceMarkerIfNeeded(projectPath: renamed) == prefix)
+        #expect(ProjectDatabaseManager.readNamespaceMarker(projectPath: renamed)?.recordedPath == renamed)
+    }
+
     @Test("Rejects non-existent project paths without creating filesystem side effects")
     func rejectsMissingDirectory() {
         let bogus = "/tmp/mimo-does-not-exist-\(UUID().uuidString)"
