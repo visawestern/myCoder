@@ -122,4 +122,14 @@ struct WebPromptChunkerTests {
             #expect(part.utf8.count <= WebPromptChunker.defaultBudget + 80)
         }
     }
+
+    @Test("split: сегмент ровно на бюджет не даёт пустого первого куска (F44)")
+    func noEmptyChunkForBudgetSizedSegment() {
+        let budget = 100
+        let first = String(repeating: "a", count: budget - 1)
+        let second = String(repeating: "b", count: 50)
+        let parts = WebPromptChunker.split(first + "\n\n" + second, budget: budget)
+        #expect(parts == [first, second])
+        #expect(!parts.contains { $0.isEmpty })
+    }
 }
