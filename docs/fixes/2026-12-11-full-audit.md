@@ -48,7 +48,7 @@
 | F12 | В | `Services/LSPClient.swift` | После смерти LSP-сервера запись в закрытый stdin → SIGPIPE роняет приложение | исправлено |
 | F13 | В | `mycoder-store/crates/api/src/routes.rs` | Стрим, прерванный клиентом или по ошибке, не тарифицируется (бесплатный инференс) | исправлено |
 | F14 | В | `mycoder-store/crates/api/src/store.rs` | ID ключа — 32 бита без проверки коллизий: два ключа могут делить один баланс | исправлено |
-| F15 | В | `mycoder-store/crates/api/src/payments.rs` | Airwallex: зачисление по любому событию `payment_link*`, идемпотентность по id события — двойное зачисление | запланировано |
+| F15 | В | `mycoder-store/crates/api/src/payments.rs` | Airwallex: зачисление по любому событию `payment_link*`, идемпотентность по id события — двойное зачисление | исправлено |
 | F16 | С | `Services/DangerousCommandAnalyzer.swift` | Проверка защищённых путей смотрит только первый `>`; `>>`, второй редирект и `tee` проходят | запланировано |
 | F17 | С | `Services/BackgroundCommandCenter.swift` | `readToEnd()` в terminationHandler виснет, если потомок держит pipe (`server &`) | запланировано |
 | F18 | С | `Services/DatabaseBridge.swift` | `saveMessage` (обновление + удаление частей + вставка) без транзакции — потеря частей при сбое | запланировано |
@@ -75,7 +75,7 @@
 | F39 | С | `Services/ProjectNamespaceTransfer.swift` | Импорт бэкапа исполняет SQL (включая триггеры) из файла архива | запланировано |
 | F40 | С | `crates/api/src/routes.rs` | Потоковые чанки декодируются по отдельности — разрыв многобайтовых символов (кириллица → `�`) | исправлено |
 | F41 | С | `crates/api/src/store.rs` | Обрезанная последняя строка ledger не даёт API запуститься | исправлено |
-| F42 | С | `crates/api/src/payments.rs` | Stripe `async_payment_succeeded` не обрабатывается — оплата без зачисления | запланировано |
+| F42 | С | `crates/api/src/payments.rs` | Stripe `async_payment_succeeded` не обрабатывается — оплата без зачисления | исправлено |
 | F43 | С | `crates/catalog-sync/src/lib.rs`, `crates/site/src/pages/pricing.rs` | Пустой каталог после скрейпа записывается; страница цен паникует на `models[0]` | запланировано |
 | F44 | Н | `Services/WebPromptChunker.swift` | Пустой чанк «[PART 1/N]» при сегменте размером с бюджет | запланировано |
 | F45 | Н | `Services/ToolResultStore.swift` | Кэш результатов инструментов растёт без предела | запланировано |
@@ -135,3 +135,5 @@
 | 2026-12-11 | F13 | При обрыве клиента поток от провайдера дочитывается до конца, usage собирается и списывается. Заодно F40. cargo test ок. |
 | 2026-12-11 | F41 | Обрезанная последняя строка ledger отбрасывается при запуске, файл подрезается; сломанная строка в середине по-прежнему ошибка. Тесты. |
 | 2026-12-11 | F14 | ID ключа — 128 бит, повтор существующего id исключён. Заодно F41. cargo test 47/47. |
+| 2026-12-11 | F42 | Stripe checkout.session.async_payment_succeeded теперь зачисляет; идемпотентность по id сессии. Тест. |
+| 2026-12-11 | F15 | Airwallex зачисляет только payment_intent.succeeded и payment_link.paid; идемпотентность по checkout_id платежа (новое поле metadata), затем по ссылке. Старые ссылки без checkout_id: дубль link/intent ещё возможен. Заодно F42. cargo test 49/49. |

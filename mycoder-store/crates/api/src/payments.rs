@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use crate::config::Config;
 use crate::error::ApiError;
 use crate::store::Store;
-use crate::util::{constant_time_eq, hmac_sha256, now_ms, now_secs};
+use crate::util::{constant_time_eq, hmac_sha256, now_ms, now_secs, random_hex};
 
 const STRIPE_SESSIONS: &str = "https://api.stripe.com/v1/checkout/sessions";
 
@@ -239,7 +239,13 @@ impl Payments {
             "amount": amount_usd as f64,
             "currency": "USD",
             "reference": format!("mycoder:{key_id}:{}", now_secs()),
-            "metadata": { "key_id": key_id, "amount_usd": amount_usd.to_string() },
+            "metadata": {
+                "key_id": key_id,
+                "amount_usd": amount_usd.to_string(),
+                /* One id per checkout: every event about this payment
+                 * carries it, so the credit happens once (F15). */
+                "checkout_id": random_hex::<16>(),
+            },
         });
 
         let response = self
@@ -325,7 +331,13 @@ impl Payments {
 
 /// Credits a paid Stripe Checkout session once.
 pub fn credit_from_stripe(store: &Store, event: &Value) -> Result<bool, ApiError> {
-    if event.get("type").and_then(Value::as_str) != Some("checkout.session.completed") {
+    /* A delayed method (bank debit and the like) completes the session as
+     * "unpaid" and reports the money later in a separate event (F42). */
+    let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
+    if !matches!(
+        kind,
+        "checkout.session.completed" | "checkout.session.async_payment_succeeded"
+    ) {
         return Ok(false);
     }
     let session = &event["data"]["object"];
@@ -362,7 +374,9 @@ pub fn credit_from_stripe(store: &Store, event: &Value) -> Result<bool, ApiError
 /// `key_id` metadata.
 pub fn credit_from_airwallex(store: &Store, event: &Value) -> Result<bool, ApiError> {
     let name = event.get("name").and_then(Value::as_str).unwrap_or("");
-    if !(name == "payment_intent.succeeded" || name.starts_with("payment_link")) {
+    /* Only events that mean "money received". `payment_link.created` and
+     * the like must never credit (audit 2026-12-11, F15). */
+    if !matches!(name, "payment_intent.succeeded" | "payment_link.paid") {
         return Ok(false);
     }
     let object = &event["data"]["object"];
@@ -388,12 +402,31 @@ pub fn credit_from_airwallex(store: &Store, event: &Value) -> Result<bool, ApiEr
         .ok_or_else(|| ApiError::BadRequest("Missing payment amount.".to_string()))?;
 
     let event_id = event.get("id").and_then(Value::as_str).unwrap_or("unknown");
+    /* One payment raises several events (link paid, intent succeeded, and
+     * retries), each with its own event id. Credit by the payment itself:
+     * our checkout id, else the link, else the object (F15). */
+    let payment = object
+        .pointer("/metadata/checkout_id")
+        .or_else(|| object.pointer("/payment_link/metadata/checkout_id"))
+        .map(|id| format!("checkout:{}", id.as_str().unwrap_or_default()))
+        .or_else(|| {
+            object
+                .pointer("/payment_link/id")
+                .or_else(|| object.get("payment_link_id"))
+                .and_then(Value::as_str)
+                .map(|id| format!("link:{id}"))
+        })
+        .or_else(|| {
+            let id = object.get("id").and_then(Value::as_str)?;
+            Some(if name == "payment_link.paid" { format!("link:{id}") } else { format!("object:{id}") })
+        })
+        .unwrap_or_else(|| format!("event:{event_id}"));
     store
         .credit_once(
             key_id,
             amount_micro,
-            format!("airwallex:{event_id}"),
-            json!({ "provider": "airwallex", "event": event_id }),
+            format!("airwallex:{payment}"),
+            json!({ "provider": "airwallex", "event": event_id, "payment": payment }),
         )
         .map(|entry| entry.is_some())
         .map_err(|err| ApiError::Internal(err.to_string()))
@@ -503,6 +536,38 @@ mod tests {
         assert!(credit_from_airwallex(&store, &event).unwrap());
         assert!(!credit_from_airwallex(&store, &event).unwrap());
         assert_eq!(store.balance(&key.id), 25_000_000);
+    }
+
+    #[test]
+    fn airwallex_link_and_intent_events_for_one_payment_credit_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let (_, key) = store.create_key("test").unwrap();
+        let metadata = json!({ "key_id": key.id, "amount_usd": "25", "checkout_id": "c1" });
+        let created = json!({ "id": "evt_0", "name": "payment_link.created",
+            "data": { "object": { "id": "pl_1", "metadata": metadata } } });
+        let paid = json!({ "id": "evt_1", "name": "payment_link.paid",
+            "data": { "object": { "id": "pl_1", "metadata": metadata } } });
+        let intent = json!({ "id": "evt_2", "name": "payment_intent.succeeded",
+            "data": { "object": { "id": "int_1", "metadata": metadata } } });
+        assert!(!credit_from_airwallex(&store, &created).unwrap());
+        assert_eq!(store.balance(&key.id), 0);
+        assert!(credit_from_airwallex(&store, &paid).unwrap());
+        assert!(!credit_from_airwallex(&store, &intent).unwrap());
+        assert_eq!(store.balance(&key.id), 25_000_000);
+    }
+
+    #[test]
+    fn stripe_async_payment_success_credits() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let (_, key) = store.create_key("test").unwrap();
+        let session = json!({ "id": "cs_2", "payment_status": "paid",
+            "metadata": { "key_id": key.id, "amount_usd": "10" } });
+        let event = json!({ "id": "evt_9", "type": "checkout.session.async_payment_succeeded",
+            "data": { "object": session } });
+        assert!(credit_from_stripe(&store, &event).unwrap());
+        assert_eq!(store.balance(&key.id), 10_000_000);
     }
 
     #[test]
