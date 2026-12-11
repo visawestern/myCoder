@@ -62,7 +62,7 @@
 | F26 | С | `Services/LSPManager.swift` | LSP-клиент кэшируется по id сервера без учёта проекта | исправлено |
 | F27 | С | `Services/LSPClient.swift` | Порции stdout идут в actor через отдельные `Task` — возможен разрыв порядка и рамок Content-Length | исправлено |
 | F28 | С | `Services/DatabaseManager.swift` | При сбое миграции БД остаётся на старой схеме → `try!` в SQLite.swift падает при каждом запуске | исправлено |
-| F29 | С | `Services/GoalStore.swift`, `LSPRegistryManager.swift` | Ошибка декодирования → `[]` → следующее сохранение стирает все цели/реестр | запланировано |
+| F29 | С | `Services/GoalStore.swift`, `LSPRegistryManager.swift` | Ошибка декодирования → `[]` → следующее сохранение стирает все цели/реестр | исправлено |
 | F30 | С | `Views/ChatPanelView+Notifications.swift` | Автоматические отправки (API, цели, spec) перетирают черновик и вложения пользователя | запланировано |
 | F31 | С | `Views/Settings/LocalProvidersSettingsView.swift` | Enter в поле имени удаляет сохранённый пароль сервера | запланировано |
 | F32 | С | `Views/BottomPanelView.swift` | `waitUntilExit()` на главном потоке при «Стоп» — зависание UI; «Стоп» пишет «timed out» | запланировано |
@@ -154,3 +154,4 @@
 | 2026-12-11 | F24 | remove удаляет ветку mycoder/<имя> этого worktree (только с этим префиксом), повторный запуск задачи создаёт worktree заново. Тест в WorktreeServiceTests (запустить на Mac). |
 | 2026-12-11 | F25 | Не кэшируются run_command, wait/list_background, web_fetch/search, browser_fetch, task, ask_user и любые результаты «error…». Тесты обновлены (запустить на Mac). |
 | 2026-12-11 | F28 | initialize: миграции идут до индексов, каждый шаг выполняется даже после ошибки предыдущего, недостающие колонки досоздаются при каждом запуске (ensureLatestSchemaColumns идемпотентна). |
+| 2026-12-11 | F29 | Нечитаемый файл целей и реестра LSP переименовывается в <имя>.unreadable-<время> до того, как следующее сохранение его перезапишет (UnreadableFileQuarantine). Тест UnreadableStoreFileTests (запустить на Mac). |

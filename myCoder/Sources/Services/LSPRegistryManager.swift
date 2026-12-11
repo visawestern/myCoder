@@ -33,7 +33,11 @@ enum LSPRegistryManager {
         guard let data = try? Data(contentsOf: url) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let doc = try? decoder.decode(LSPRegistryDocument.self, from: data) else { return [] }
+        guard let doc = try? decoder.decode(LSPRegistryDocument.self, from: data) else {
+            // Keep the unreadable file: the next save would overwrite it (F29).
+            UnreadableFileQuarantine.preserve(url, fileManager: fileManager)
+            return []
+        }
         var unique: [String: InstalledLSPRecord] = [:]
         for record in doc.servers {
             unique[record.id] = record
