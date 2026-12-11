@@ -84,22 +84,22 @@ test('formatMoney renders two decimals', () => {
   assert.equal(formatMoney(12.5), '$12.50');
 });
 
-test('generateApiKey is mc_live_ + 48 hex chars from the given bytes', () => {
+test('generateApiKey is mc_demo_ + 48 hex chars from the given bytes', () => {
   const zeros = new Uint8Array(24);
-  assert.equal(generateApiKey(zeros), `mc_live_${'0'.repeat(48)}`);
-  assert.match(generateApiKey(new Uint8Array(24).fill(0xab)), /^mc_live_[0-9a-f]{48}$/);
+  assert.equal(generateApiKey(zeros), `mc_demo_${'0'.repeat(48)}`);
+  assert.match(generateApiKey(new Uint8Array(24).fill(0xab)), /^mc_demo_[0-9a-f]{48}$/);
   assert.equal(generateApiKey().length, 8 + 48);
 });
 
-test('generateOrderId is ord_ + 16 hex chars', () => {
-  assert.equal(generateOrderId(new Uint8Array(8)), `ord_${'0'.repeat(16)}`);
-  assert.match(generateOrderId(), /^ord_[0-9a-f]{16}$/);
+test('generateOrderId is demo_ + 16 hex chars', () => {
+  assert.equal(generateOrderId(new Uint8Array(8)), `demo_${'0'.repeat(16)}`);
+  assert.match(generateOrderId(), /^demo_[0-9a-f]{16}$/);
 });
 
 test('maskApiKey shows prefix and last 4 only', () => {
-  const key = `mc_live_${'a'.repeat(44)}wxyz`;
+  const key = `mc_demo_${'a'.repeat(44)}wxyz`;
   const masked = maskApiKey(key);
-  assert.ok(masked.startsWith('mc_live_'));
+  assert.ok(masked.startsWith('mc_demo_'));
   assert.ok(masked.endsWith('wxyz'));
   assert.ok(!masked.includes('aaaa'));
 });

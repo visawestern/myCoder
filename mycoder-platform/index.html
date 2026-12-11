@@ -1000,34 +1000,35 @@ resp = client.chat.completions.create(
               </dl>
 
               <button class="nv-btn nv-btn--primary nv-order__buy" id="nvOrderBuy" type="button">
-                Buy tokens instantly
+                Preview order (demo)
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
                   <path d="M13 2L4.5 13.5H11L9.5 22 19 10h-6.5L13 2z" />
                 </svg>
               </button>
 
               <p class="nv-field__hint" style="text-transform: none; letter-spacing: 0.02em; line-height: 1.6">
-                Demo checkout — payment is simulated in your browser and the key below is
-                generated locally. No card is charged.
+                Demo only: nothing is paid, no tokens are credited and the sample key
+                (mc_demo_…) does not work with the API. Real keys and top-ups are sold
+                on the myCoder store's Buy tokens page.
               </p>
             </div>
 
             <div class="nv-order__result" id="nvOrderResult" hidden aria-live="polite">
               <div class="nv-order__success">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 6L9 17l-5-5" /></svg>
-                <span>Order complete — <span id="nvOrderId">ord_…</span></span>
+                <span>Demo preview, nothing was paid — <span id="nvOrderId">demo_…</span></span>
               </div>
 
               <dl class="nv-order__summary">
-                <div><dt>Tokens credited</dt><dd id="nvOrderCredited">—</dd></div>
+                <div><dt>Would credit</dt><dd id="nvOrderCredited">—</dd></div>
                 <div><dt>Model · Effort</dt><dd id="nvOrderChoice">—</dd></div>
-                <div class="nv-order__total"><dt>Paid</dt><dd id="nvOrderPaid">—</dd></div>
+                <div class="nv-order__total"><dt>Would cost</dt><dd id="nvOrderPaid">—</dd></div>
               </dl>
 
               <div class="nv-field">
-                <span class="nv-field__label">Your API key</span>
+                <span class="nv-field__label">Sample key (not valid)</span>
                 <div class="nv-order__key">
-                  <code id="nvOrderKey">mc_live_…</code>
+                  <code id="nvOrderKey">mc_demo_…</code>
                   <button class="nv-code__copy" id="nvOrderKeyToggle" type="button" aria-pressed="false">Show</button>
                   <button class="nv-code__copy" id="nvOrderKeyCopy" type="button">Copy</button>
                 </div>
@@ -1047,7 +1048,7 @@ resp = client.chat.completions.create(
                 </div>
               </div>
 
-              <button class="nv-btn nv-btn--quiet" id="nvOrderAgain" type="button">Buy another pack</button>
+              <button class="nv-btn nv-btn--quiet" id="nvOrderAgain" type="button">Preview another pack</button>
             </div>
           </div>
             </div>

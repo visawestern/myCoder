@@ -2,10 +2,10 @@
  * myCoder — instant token order.
  *
  * Pick a model, an effort tier, and a token pack; the price updates live
- * and checkout issues an API key immediately in the browser. The key,
- * order id, and OpenAI-compatible snippet are generated locally — the
- * payment/API seam is where a real backend plugs in later (standard
- * OpenAI-compatible surface: baseURL + model + reasoning_effort).
+ * and the button shows a DEMO preview of the order. Nothing is paid and
+ * the sample key (mc_demo_…) is not valid: it must never look like a real
+ * live key or a completed payment (audit 2026-12-11, D2). Real keys and
+ * top-ups go through the store's /v1/keys and /v1/checkout.
  */
 
 /* ------------------------------------------------------------------ *
@@ -74,11 +74,11 @@ function bytesToHex(bytes, length) {
 }
 
 export function generateApiKey(bytes) {
-  return `mc_live_${bytesToHex(bytes, 24)}`;
+  return `mc_demo_${bytesToHex(bytes, 24)}`;
 }
 
 export function generateOrderId(bytes) {
-  return `ord_${bytesToHex(bytes, 8)}`;
+  return `demo_${bytesToHex(bytes, 8)}`;
 }
 
 export function maskApiKey(key) {
@@ -206,7 +206,7 @@ export function initOrder(models) {
     })
   );
 
-  /* --- checkout: issue the key instantly --- */
+  /* --- demo preview: nothing is paid, the sample key is not valid --- */
   const keyCode = document.getElementById('nvOrderKey');
   const keyToggle = document.getElementById('nvOrderKeyToggle');
   const keyCopy = document.getElementById('nvOrderKeyCopy');
@@ -220,7 +220,7 @@ export function initOrder(models) {
 
     buyBtn.classList.add('is-loading');
     buyBtn.disabled = true;
-    buyBtn.innerHTML = '<span class="nv-spinner"></span> Processing…';
+    buyBtn.innerHTML = '<span class="nv-spinner"></span> Preparing preview…';
 
     window.setTimeout(() => {
       issuedKey = generateApiKey();
