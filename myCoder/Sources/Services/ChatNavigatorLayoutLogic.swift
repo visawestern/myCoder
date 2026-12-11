@@ -109,6 +109,22 @@ enum ChatNavigatorLayoutLogic {
         return best?.id
     }
 
+    /// - Input: кадр строки в content-пространстве (nil = строка ещё не измерена),
+    ///   offsetY и высота вьюпорта.
+    /// - Output: пересекается ли кадр с видимой областью
+    ///   [offsetY, offsetY + viewportHeight].
+    /// - What: решение о повторном scrollTo при прыжке навигатора: далёкая
+    ///   строка LazyVStack может не материализоваться с первого перехода.
+    /// - Dependencies: нет.
+    static func isFrameVisible(
+        _ frame: CGRect?,
+        offsetY: CGFloat,
+        viewportHeight: CGFloat
+    ) -> Bool {
+        guard let frame, viewportHeight > 0 else { return false }
+        return frame.maxY > offsetY && frame.minY < offsetY + viewportHeight
+    }
+
     /// - Input: видимая область, кадры строк, индекс сообщений, признак «у самого низа».
     /// - Output: id текущего user-сообщения для пагинатора.
     /// - What: у низа — всегда ПОСЛЕДНЕЕ сообщение индекса (директива владельца

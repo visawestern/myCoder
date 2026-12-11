@@ -28,15 +28,6 @@ struct ComposerDraftSnapshot {
     }
 }
 
-/// Точка привязки для подгрузки истории: строка, которая была на экране до
-/// вставки страницы, её прежняя content-relative позиция и прежний offset.
-/// После вставки компенсируем сдвиг строки тем же смещением скролла.
-struct PaginationAnchor {
-    let messageID: String
-    let oldMinY: CGFloat
-    let oldOffset: CGFloat
-}
-
 struct PreparedLocalToolCall {
     let call: WebToolCall
     let callID: String
@@ -73,12 +64,6 @@ struct ChatPanelView: View {
     /// Persistent content-space frames of loaded rows (merged, never replaced,
     /// so off-screen rows keep their last known position for the navigator).
     @State var chatRowFrames: [String: CGRect] = [:]
-    /// True while a navigator jump loads a window and scrolls to it. Prefetch
-    /// and auto-scroll are suppressed for that beat so the jump cannot fight
-    /// the pagination anchor.
-    @State var isNavigatorJumpInFlight = false
-    /// Newer-page load guard after a jump into old history.
-    @State var isLoadingNewerMessages = false
     /// Latest assistant row bottom in content coordinates. Unlike a document
     /// maximum this anchor remains valid when streamed text is replaced by a
     /// much shorter tool card.
@@ -92,10 +77,6 @@ struct ChatPanelView: View {
     /// Отложенный запуск цели: чат был занят, поэтому стартовый промпт ждёт
     /// пустой очереди. Одна запись — задвоения запуска не бывает.
     @State var pendingGoalLaunch: (message: String, chatID: String?)? = nil
-    /// Anchor captured before a history page is prepended. When the anchor row
-    /// reports its new content-relative frame, the scroll offset is shifted by
-    /// the same delta — the viewport stays visually still (messenger behaviour).
-    @State var pendingPaginationAnchor: PaginationAnchor?
     /// Timestamp of the user's last wheel scroll: auto-scroll is suppressed
     /// right after, so reading older messages is never yanked back.
     /// Local AppKit monitor over wheel events. It exists only for the
@@ -107,7 +88,6 @@ struct ChatPanelView: View {
     @State var retryConfirmation: RetryConfirmation?
     @State var scrollEventMonitor: Any?
     @State var currentUserMessageID: String?
-    @State var canLoadOlderMessages = false
     @State var scrolledSessionID: String?
     /// Message to outline after a notification tap jumps to it.
     @State var highlightedMessageID: String?
@@ -187,32 +167,6 @@ struct ChatPanelView: View {
                                             .foregroundColor(Color.mimo.textMuted)
                                         Spacer()
                                     }.padding(.vertical, 8)
-                                } else if messageStore.isLoadingOlder {
-                                    HStack {
-                                        Spacer()
-                                        ProgressView().scaleEffect(0.8)
-                                        Text(L.t(AppLocalizationKey.locLoadingOlderMessages))
-                                            .interfaceFont(size: 12)
-                                            .foregroundColor(Color.mimo.textMuted)
-                                        Spacer()
-                                    }.padding(.vertical, 8)
-                                } else if ChatOlderMessagesVisibilityLogic.shouldShow(
-                                    hasMoreMessages: messageStore.hasMoreMessages,
-                                    windowStart: messageStore.windowStart,
-                                    messageCount: messageStore.messages.count,
-                                    hasSession: appState.selectedSession != nil) {
-                                    Button(L.t(AppLocalizationKey.locLoadingOlderMessages)) {
-                                        loadOlderMessages(proxy: proxy)
-                                    }
-                                    .buttonStyle(HandCursorButtonStyle())
-                                    .interfaceFont(size: 12, weight: .medium)
-                                    .foregroundColor(Color.mimo.cyan)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 8)
-                                    .onAppear {
-                                        guard canLoadOlderMessages else { return }
-                                        loadOlderMessages(proxy: proxy)
-                                    }
                                 }
                                 
                                 ForEach(Array(feed.messages.enumerated()), id: \.element.id) { index, message in

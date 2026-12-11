@@ -3,7 +3,6 @@ import AppKit
 
 extension ChatPanelView {
     func loadSessionMessages(sessionID: String) {
-        canLoadOlderMessages = false
         // Clear only on a real session switch; refreshing the same session
         // merges incrementally so unchanged rows don't blink.
         let isSameSessionRefresh = messageStore.currentSessionID == sessionID
@@ -30,9 +29,10 @@ extension ChatPanelView {
                 }
             }
             appState.scheduleGitRefresh(sessionID: sessionID)
-            let initialLimit = MessageHistoryPaginationLogic.initialLimit
+            // Полная история без пагинации (owner 2026-12-12): лента всегда
+            // содержит всю сессию, навигатор прыгает внутри неё, а скролл
+            // ничего не подгружает и не сбрасывает позиции.
             var messages: [MimoMessageResponse] = []
-            var hasMoreMessages = false
             // When the server has nothing (or is unreachable) we fall back to the
             // local database. That path deals in local `Message` values, not the
             // server `MimoMessageResponse` DTO — the app no longer shells out to
@@ -48,16 +48,12 @@ extension ChatPanelView {
                 if appState.serverConnected {
                     let serverMessages = try await appState.mimoClient.getMessages(
                         sessionID: sessionID,
-                        limit: initialLimit
+                        limit: nil
                     )
                     if serverMessages.isEmpty {
                         useLocalFallback = true
                     } else {
                         messages = serverMessages
-                        hasMoreMessages = MessageHistoryPaginationLogic.hasMore(
-                            receivedCount: serverMessages.count,
-                            requestedLimit: initialLimit
-                        )
                     }
                 } else {
                     useLocalFallback = true
@@ -66,7 +62,6 @@ extension ChatPanelView {
                 useLocalFallback = true
             }
             let loadedMessages = messages
-            let canLoadMore = hasMoreMessages
             let fallbackToLocal = useLocalFallback
             await MainActor.run {
                 guard messageStore.currentSessionID == sessionID else { return }
@@ -75,14 +70,15 @@ extension ChatPanelView {
                     // Load the session's history from the local DB directly as
                     // `Message` values (this also sets hasMoreMessages); no
                     // server-DTO merge, no CLI.
-                    messageStore.loadFromDatabase(sessionId: sessionID, limit: initialLimit)
+                    messageStore.loadFromDatabase(sessionId: sessionID, limit: nil)
                 } else {
                     appState.applySessionPlan(from: loadedMessages)
                     if let selections = SessionSendLogic.restoreSelections(from: loadedMessages) {
                         appState.applySendSelections(selections)
                     }
                     messageStore.mergeLatestMessages(from: loadedMessages)
-                    messageStore.hasMoreMessages = canLoadMore
+                    // Сервер отдал всю историю (limit: nil) — старше нечего.
+                    messageStore.hasMoreMessages = false
                     // The server may return rows that were never persisted
                     // locally; merge them so the navigator lists the whole
                     // session instead of only the tail.
@@ -92,9 +88,6 @@ extension ChatPanelView {
                     )
                 }
 
-                if !isSameSessionRefresh {
-                    messageStore.currentHistoryLimit = initialLimit
-                }
                 // Attach still-pending approval cards to the messages that
                 // were just loaded. Doing it here (not only in the
                 // loadedSessionID observer) keeps the cards alive when the
@@ -110,10 +103,6 @@ extension ChatPanelView {
                 // там, где её оставил пользователь, и переезжает только к
                 // явно запрошенному сообщению (owner directive 2026-12-03).
                 flushPendingSpecNodePrompt()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    guard messageStore.currentSessionID == sessionID else { return }
-                    canLoadOlderMessages = true
-                }
             }
         }
     }

@@ -92,16 +92,11 @@ class MessageStore: ObservableObject {
     /// чанк (подробности — в `StreamingMessageWriter`). Инъекция нужна тестам.
     var streamingWriter: StreamingMessageWriter!
 
-    /// Kept in sync with the chat's bottom anchor. While the user reads old
-    /// history, pruning is deferred so rows never disappear under the cursor;
-    /// the deferred prune runs as soon as the feed is pinned to the bottom again.
-    var isPinnedToBottom = true {
-        didSet {
-            if isPinnedToBottom && !oldValue {
-                pruneIfNeeded()
-            }
-        }
-    }
+    /// Kept in sync with the chat's bottom anchor for the scroll-to-bottom
+    /// button state. It no longer trims anything: the feed is the whole
+    /// session (owner directive 2026-12-12 — no history paging, no pruning,
+    /// so rows can never shift or vanish under the reader).
+    var isPinnedToBottom = true
 
     init(maxVisible: Int = 100,
          pruneBuffer: Int = 30,
@@ -238,7 +233,6 @@ class MessageStore: ObservableObject {
             )
         }
         feeds[key] = feed
-        prune(key)
 
         if key.isEmpty {
             MyCoderAPIServer.appendLog("❌ MessageStore.append: currentSessionID is nil, message \(message.id) not saved")
@@ -352,35 +346,14 @@ class MessageStore: ObservableObject {
         loadedSessionID = nil
     }
 
-    // MARK: - Pruning
+    // MARK: - No pruning (owner directive 2026-12-12)
 
-    /// Hysteresis pruning: the feed may grow `pruneBuffer` messages past
-    /// `maxVisible` before old rows are dropped in one batch. This keeps
-    /// appends cheap (no row shifts on every message) and only trims when the
-    /// user is pinned to the bottom, where removed rows are far off-screen.
-    /// Background feeds are never on screen, so they can always be trimmed.
-    func pruneIfNeeded() {
-        prune(visibleKey)
-    }
-
-    func prune(_ key: String) {
-        guard var feed = feeds[key] else { return }
-        guard feed.messages.count > maxVisible + pruneBuffer else { return }
-        if key == visibleKey && !isPinnedToBottom { return }
-
-        let dropCount = feed.messages.count - maxVisible
-        let dropped = feed.messages.prefix(dropCount)
-        if let start = feed.windowStart {
-            // A windowed feed remembers its global position, so dropping rows
-            // from the top just moves the window forward.
-            feed.windowStart = start + dropCount
-        }
-        feed.olderUserMessageCount += UserMessageNavigatorLogic.userMessageCount(Array(dropped))
-        feed.messages.removeFirst(dropCount)
-        // Dropped history stays reachable through "Load earlier messages".
-        feed.hasMoreMessages = true
-        feeds[key] = feed
-    }
+    /// The feed is the whole session and is never trimmed. The old
+    /// hysteresis prune dropped the head rows past `maxVisible + pruneBuffer`
+    /// and relied on upward paging to reload them — that paging is exactly
+    /// what made the viewport jump while scrolling (rows vanished above,
+    /// then a prepended page shoved the content). `maxVisible`/`pruneBuffer`
+    /// init parameters remain only so existing call sites keep compiling.
 
     func refreshStreamingSessions() {
         var ids: Set<String> = []
@@ -410,7 +383,10 @@ class MessageStore: ObservableObject {
     /// text would therefore build entries no row ever asks for, so the same
     /// split is applied here.
     func scheduleMarkdownPrewarm(for messages: [Message]? = nil) {
-        let source = messages ?? self.messages
+        // Полная история больше не режется пагинатором, поэтому prewarm
+        // греет только хвост: чат открывается у низа, а далёкие строки
+        // рендерятся при первом появлении (owner 2026-12-12).
+        let source = Array((messages ?? self.messages).suffix(50))
         let proseTexts = MarkdownMediaSegmentLogic.proseTexts(
             from: source.filter { !$0.isStreaming }.map(\.content)
         )

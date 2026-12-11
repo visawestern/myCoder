@@ -176,6 +176,21 @@ struct ChatNavigatorLayoutLogicTests {
         #expect(shifted["u3"]?.minY == 1_040)
     }
 
+    @Test("Frame visibility decides whether a navigator jump needs a retry")
+    func frameVisibilityForJumpRetry() {
+        let frame = CGRect(x: 0, y: 400, width: 600, height: 100)
+        // Пересечение с вьюпортом [300, 600] — цель уже видна, повтор не нужен.
+        #expect(ChatNavigatorLayoutLogic.isFrameVisible(frame, offsetY: 300, viewportHeight: 300))
+        // Выше вьюпорта (кадр целиком над offsetY) — нужен повтор.
+        #expect(!ChatNavigatorLayoutLogic.isFrameVisible(frame, offsetY: 600, viewportHeight: 300))
+        // Ниже вьюпорта — нужен повтор.
+        #expect(!ChatNavigatorLayoutLogic.isFrameVisible(frame, offsetY: 0, viewportHeight: 300))
+        // Не измерена (LazyVStack ещё не материализовал строку) — повтор нужен.
+        #expect(!ChatNavigatorLayoutLogic.isFrameVisible(nil, offsetY: 300, viewportHeight: 300))
+        // Нулевой вьюпорт — нечего сравнивать, повтор нужен.
+        #expect(!ChatNavigatorLayoutLogic.isFrameVisible(frame, offsetY: 300, viewportHeight: 0))
+    }
+
     @Test("A common measured row reveals the prepend shift")
     func detectsShiftFromAnyCommonRow() {
         let reported = [

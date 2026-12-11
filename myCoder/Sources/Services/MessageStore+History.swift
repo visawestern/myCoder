@@ -252,7 +252,6 @@ extension MessageStore {
         )
         feeds[visibleKey] = feed
 
-        pruneIfNeeded()
         scheduleMarkdownPrewarm(for: incoming)
         return appendedCount
     }

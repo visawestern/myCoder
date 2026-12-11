@@ -9,12 +9,11 @@ extension ChatPanelView {
     /// миллиметр) её выключает; возврат в самый низ включает снова.
     /// Рост контента follow НЕ выключает — иначе кнопка мигала бы
     /// посреди стрима. Поле `isChatBottomVisible` — latch этого правила
-    /// (true = follow включён, кнопки нет), заодно пин для прунинга.
+    /// (true = follow включён, кнопки нет).
 
     /// Applies a scroll snapshot to the view state: updates the follow latch
-    /// (кнопка «вниз» ⇔ follow выключен), докручивает к низу при включённом
-    /// follow и триггерит подгрузку страниц. Явные переходы (навигатор,
-    /// кнопка) идут через свои пути и follow не трогают, пока не доедут.
+    /// (кнопка «вниз» ⇔ follow выключен) и текущее сообщение навигатора.
+    /// Скролл ничего не подгружает и не двигает: тянет только кнопка вниз.
     ///
     /// Позиция скролла приходит одним AppKit-наблюдателем. В состоянии
     /// обновляем только изменившиеся производные значения — иначе каждое
@@ -41,29 +40,10 @@ extension ChatPanelView {
         // ни компенсацией, ни follow-подтяжкой при стриме. Latch выше только
         // показывает/прячет кнопку; тянет исключительно её нажатие.
         updateCurrentVisibleUserMessage(snapshot: snapshot)
-        // Подгрузка начинается заранее, за экран до верха: к моменту, когда
-        // читатель дойдёт до края, страница уже в памяти.
-        if !isNavigatorJumpInFlight,
-           ChatPaginationLogic.shouldPrefetch(offsetY: snapshot.offsetY,
-                                              viewportHeight: snapshot.viewportHeight),
-           messageStore.hasMoreMessages,
-           canLoadOlderMessages,
-           !messageStore.isLoadingOlder,
-           pendingPaginationAnchor == nil {
-            loadOlderMessages(proxy: proxy)
-        }
-        // After a navigator jump the feed can be a middle window: fill the
-        // newer direction too, otherwise the chat dead-ends at the window edge.
-        if !isNavigatorJumpInFlight,
-           messageStore.hasNewerMessages,
-           !isLoadingNewerMessages,
-           ChatPaginationLogic.shouldPrefetchNewer(
-               offsetY: snapshot.offsetY,
-               viewportHeight: snapshot.viewportHeight,
-               maxOffsetY: snapshot.maxOffsetY
-           ) {
-            loadNewerMessages()
-        }
+        // Без пагинации (owner 2026-12-12): скролл ничего не подгружает.
+        // Лента — вся сессия с открытия чата; раньше префетч страницы при
+        // прокрутке вверх вставлял строки над вьюпортом и уносил его на
+        // страницу назад («прыгает с 9-го на 3-е сообщение»).
     }
 
     /// Кнопка «вниз» в правом нижнем углу (вынесена из ChatPanelView.swift
@@ -71,8 +51,8 @@ extension ChatPanelView {
     /// - Input: proxy скролла ленты.
     /// - Output: представление кнопки или пусто при включённом follow.
     /// - What: показывает кнопку, пока latch follow выключен; нажатие
-    ///   активирует follow и скроллит к низу (или к хвосту при среднем окне).
-    /// - Dependencies: `activateTailFollow`, `jumpToLatest`, `ChatScrollLogic`.
+    ///   жёстко уводит к самому низу полной истории.
+    /// - Dependencies: `activateTailFollow`, `ChatScrollLogic`.
     @ViewBuilder
     func scrollToBottomOverlay(proxy: ScrollViewProxy, messageCount: Int) -> some View {
         if ChatScrollLogic.showsScrollToBottomButton(
@@ -80,16 +60,12 @@ extension ChatPanelView {
             messageCount: messageCount
         ) {
             ScrollToBottomButton {
-                // Активное сообщение и latch — сразу, до скролла: иначе
-                // транзит и поздняя компенсация пагинации возвращают
-                // вьюпорт в середину истории (owner 2026-12-11).
+                // Жёстко вниз (owner 2026-12-12): прошлая позиция забыта —
+                // latch и активное сообщение сбрасываются на последнее
+                // ДО анимации, и ничто потом не тянет вьюпорт обратно.
                 activateTailFollow()
-                if messageStore.hasNewerMessages {
-                    jumpToLatest(proxy: proxy)
-                } else {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
-                    }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
                 }
             }
             .padding(.trailing, 16)
@@ -99,12 +75,10 @@ extension ChatPanelView {
         }
     }
 
-    /// Явный переход к самому низу (кнопка «вниз» / jumpToLatest): latch и
-    /// активное сообщение обновляются СРАЗУ, до анимации. Иначе транзитные
-    /// снапшоты разрешают «текущим» промежуточные сообщения, а асинхронная
-    /// компенсация пагинации возвращает вьюпорт к якорю в середине истории —
-    /// пользователь видел откат к 5-му сообщению из 9 (owner report,
-    /// 2026-12-11).
+    /// Явный переход к самому низу (кнопка «вниз»): latch и активное
+    /// сообщение обновляются СРАЗУ, до анимации, а прошлый offset забыт
+    /// (lastScrollOffsetY := текущий), чтобы транзитные снапшоты не
+    /// разрешили «текущим» промежуточные сообщения по пути вниз.
     func activateTailFollow() {
         isChatBottomVisible = true
         messageStore.isPinnedToBottom = true
@@ -120,29 +94,9 @@ extension ChatPanelView {
     func handleUserRowFrames(_ value: [String: CGRect]) {
         let validIDs = Set(displayMessages.map(\.id))
 
-        // A prepended page moves every remembered row down by the same delta.
-        // Prefer the dedicated anchor; if it was recycled, any row measured in
-        // both passes reveals the same shift. Without a pending anchor this is
-        // ordinary content growth, so nothing is shifted globally.
-        if let pending = pendingPaginationAnchor {
-            var shift: CGFloat?
-            if let newFrame = value[pending.messageID] {
-                let delta = newFrame.minY - pending.oldMinY
-                if abs(delta) > 0.5 { shift = delta }
-            }
-            if shift == nil {
-                shift = ChatNavigatorLayoutLogic.shift(from: chatRowFrames, reported: value)
-            }
-            if let shift {
-                // Директива владельца (2026-12-11): асинхронная компенсация
-                // пагинации НЕ тянет вьюпорт НИКОГДА — она только пересчитывает
-                // кадры строк, чтобы «текущее сообщение» оставалось верным.
-                // Тянет ленту исключительно кнопка «вниз» (activateTailFollow).
-                chatRowFrames = ChatNavigatorLayoutLogic.shifted(chatRowFrames, by: shift)
-                pendingPaginationAnchor = nil
-            }
-        }
-
+        // Без пагинации (owner 2026-12-12) строки никогда не вставляются над
+        // вьюпортом и не урезаются, поэтому сдвигов кадров от prepend нет:
+        // только текущий замер поверх запомненных позиций.
         // Merge, never replace: LazyVStack stops reporting off-screen rows and
         // the navigator must still know where they are.
         let merged = ChatNavigatorLayoutLogic.merged(
@@ -280,34 +234,16 @@ extension ChatPanelView {
         }
     }
 
+    /// Фокус на сообщение, которого нет в ленте: лента теперь всегда полная
+    /// с открытия чата, поэтому попытки догрузить её постранично не нужны —
+    /// один полный перезахват локальной копии, и дальше честный отказ.
     func loadOlderPagesForFocus(_ request: MessageFocusRequest, proxy: ScrollViewProxy) {
         guard focusLoadingTask == nil else { return }
         focusLoadingTask = Task { @MainActor in
             defer { focusLoadingTask = nil }
             guard let sessionID = messageStore.currentSessionID else { return }
-            var attempts = 0
-            while MessageFocusLogic.shouldLoadOlderPage(
-                messageID: request.messageID,
-                messages: messageStore.messages,
-                hasMoreMessages: messageStore.hasMoreMessages,
-                attempts: attempts
-            ) {
-                attempts += 1
-                let countBefore = messageStore.messages.count
-                _ = await messageStore.loadHistory(
-                    sessionID: sessionID,
-                    client: appState.mimoClient,
-                    useServer: appState.serverConnected)
-                // Local/auto-free chats have no server history; page the local
-                // store exactly like "Load earlier messages" does. Решаем по
-                // приросту строк, иначе выход `loadHistory` без изменения
-                // флага оставлял поиск без локальной страницы.
-                if messageStore.messages.count == countBefore {
-                    let loadedPage = messageStore.loadOlderFromDatabase(sessionId: sessionID)
-                    if !loadedPage { break }
-                }
-                guard messageStore.currentSessionID == sessionID else { return }
-            }
+            messageStore.loadFromDatabase(sessionId: sessionID, limit: nil)
+            guard messageStore.currentSessionID == sessionID else { return }
             guard MessageFocusLogic.applies(request, to: messageStore.currentSessionID),
                   MessageFocusLogic.isLoaded(messageID: request.messageID, in: messageStore.messages) else {
                 appState.clearMessageFocus(id: request.id)

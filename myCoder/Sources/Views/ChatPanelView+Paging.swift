@@ -111,112 +111,34 @@ extension ChatPanelView {
         }
     }
 
-    /// Loads one older page and keeps the reader's current question in place.
-    /// Without this anchor, prepending rows pushes the visible turn down and
-    /// the chat appears to jump to unrelated history.
-    func loadOlderMessages(proxy: ScrollViewProxy) {
-        guard let sessionID = messageStore.currentSessionID else { return }
-        // Стартовый экран без чата не должен подгружать историю.
-        guard !messageStore.messages.isEmpty else { return }
-        guard !messageStore.isLoadingOlder else { return }  // Prevent cascade
-        let before = ChatScrollBridge.shared.currentSnapshot()
-        let anchorMessageID = ChatPaginationLogic.visibleAnchor(
-            frames: chatRowFrames,
-            offsetY: before.offsetY
-        )
-            ?? currentUserMessageID
-            ?? displayMessages.last(where: { $0.role == .user })?.id
-        // Первый реально видимый user-row сохраняет позицию. Если на экране
-        // только длинный ответ, используем ближайший известный user-row;
-        // latest-row всё равно измеряется для следящей прокрутки.
-        let countBefore = messageStore.messages.count
-        // Запоминаем точку привязки ДО вставки. После подгрузки та же строка
-        // уедет вниз ровно на высоту страницы — компенсируем это смещением
-        // скролла в том же layout-проходе, без отдельного `scrollTo`.
-        if let anchorMessageID, let frame = chatRowFrames[anchorMessageID] {
-            pendingPaginationAnchor = PaginationAnchor(
-                messageID: anchorMessageID,
-                oldMinY: frame.minY,
-                oldOffset: before.offsetY
-            )
-        } else {
-            pendingPaginationAnchor = nil
-        }
-
-        Task {
-            canLoadOlderMessages = false
-            _ = await messageStore.loadHistory(
-                sessionID: sessionID,
-                client: appState.mimoClient,
-                useServer: appState.serverConnected)
-            // Сервер мог не дать страницу: локальный чат, обрыв, пустой ответ
-            // или `loadHistory` вышел сразу при отключённом сервере. Раньше
-            // локальная подкачка запускалась только при `hasMoreMessages ==
-            // false`, поэтому кнопка «Загрузка старых сообщений» залипала
-            // навсегда (owner bug 2026-12-05). Проверяем факт прироста строк,
-            // а не флаг.
-            let serverAdded = messageStore.messages.count > countBefore
-            if !serverAdded {
-                await MainActor.run { _ = messageStore.loadOlderFromDatabase(sessionId: sessionID) }
-            }
-            await MainActor.run {
-                canLoadOlderMessages = messageStore.hasMoreMessages
-                // Страница не добавилась — якорь не сдвинется, снимаем его,
-                // иначе он навсегда заблокирует prefetch.
-                if messageStore.messages.count == countBefore {
-                    pendingPaginationAnchor = nil
-                }
-                // Директива владельца (2026-12-11): fallback-скролл к якорю
-                // УДАЛЁН — асинхронная загрузка никогда не тянет вьюпорт;
-                // тянет только кнопка «вниз». Якорь потребят кадры следом.
-            }
-        }
-    }
-
     // MARK: - Navigator jump (whole-session list)
 
     /// Jump to a message chosen in the navigator.
     ///
-    /// If the row is already materialised it scrolls instantly. Otherwise the
-    /// database returns a window around the target, so even the FIRST message
-    /// of a 10k-message chat opens in one query instead of paging through
-    /// hundreds of pages. No animation is used: animating a multi-thousand-
-    /// point jump forces SwiftUI to lay out every intermediate row and is what
-    /// made the navigator "rush" before.
+    /// The feed is the whole session (no paging, owner 2026-12-12), so the
+    /// row is normally already there and the jump is a plain scrollTo. If it
+    /// is missing (the session was opened from a server tail while offline),
+    /// one full local reload runs first — never a window, never page-by-page
+    /// loading. No animation: animating a long jump forces SwiftUI to lay
+    /// out every intermediate row.
     ///
     /// - Parameters:
     ///   - messageID: target message id.
     ///   - proxy: chat scroll proxy.
     func jumpToNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy) {
-        // A jump is an explicit navigation act: never let the auto-scroll or
-        // prefetch yank the reader while the target window is being laid out.
         if messageStore.messages.contains(where: { $0.id == messageID }) {
             revealNavigatorMessage(messageID, proxy: proxy)
             return
         }
         guard let sessionID = messageStore.currentSessionID else { return }
-        isNavigatorJumpInFlight = true
         Task { @MainActor in
-            var loaded = messageStore.jumpToMessage(
-                sessionId: sessionID,
-                messageID: messageID
-            )
-            if !loaded {
-                // Server-only history: the local window query found nothing.
-                loaded = await loadOlderPagesUntil(
-                    sessionID: sessionID,
-                    messageID: messageID
-                )
-            }
-            guard loaded else {
-                isNavigatorJumpInFlight = false
-                return
-            }
+            messageStore.loadFromDatabase(sessionId: sessionID, limit: nil)
+            guard messageStore.currentSessionID == sessionID,
+                  messageStore.messages.contains(where: { $0.id == messageID }) else { return }
             revealNavigatorMessage(messageID, proxy: proxy)
             // One layout beat for LazyVStack to materialise the target row.
             try? await Task.sleep(nanoseconds: 120_000_000)
             revealNavigatorMessage(messageID, proxy: proxy)
-            isNavigatorJumpInFlight = false
         }
     }
 
@@ -227,76 +149,28 @@ extension ChatPanelView {
     ///   - proxy: chat scroll proxy.
     func revealNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy) {
         currentUserMessageID = messageID
-        DispatchQueue.main.async {
-            guard messageStore.messages.contains(where: { $0.id == messageID }) else {
-                return
-            }
+        let sessionID = messageStore.currentSessionID
+        let attempt = {
+            guard messageStore.currentSessionID == sessionID,
+                  messageStore.messages.contains(where: { $0.id == messageID }) else { return }
             proxy.scrollTo(messageID, anchor: .top)
         }
-    }
-
-    /// Append one newer page below a middle window.
-    ///
-    /// - Parameter pageSize: rows to append (default 20).
-    func loadNewerMessages(pageSize: Int = 20) {
-        guard !isLoadingNewerMessages,
-              let sessionID = messageStore.currentSessionID else { return }
-        isLoadingNewerMessages = true
-        Task { @MainActor in
-            defer { isLoadingNewerMessages = false }
-            _ = messageStore.loadNewerFromDatabase(
-                sessionId: sessionID,
-                pageSize: pageSize
-            )
-        }
-    }
-
-    /// Replace a middle window with the newest tail (scroll-to-bottom button).
-    ///
-    /// - Parameter proxy: chat scroll proxy.
-    func jumpToLatest(proxy: ScrollViewProxy) {
-        guard let sessionID = messageStore.currentSessionID else { return }
-        isNavigatorJumpInFlight = true
-        messageStore.resetToTail(
-            sessionId: sessionID,
-            limit: MessageHistoryPaginationLogic.initialLimit
-        )
-        // Кнопка уже вызвала activateTailFollow(); повторяем после resetToTail
-        // на случай прямого вызова: активное сообщение — последнее в хвосте.
-        activateTailFollow()
-        DispatchQueue.main.async {
-            proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
-            isNavigatorJumpInFlight = false
-        }
-    }
-
-    /// Fallback for server-only history: page older rows until the target is
-    /// in the feed. Bounded so a stale request can never loop forever.
-    ///
-    /// - Parameters:
-    ///   - sessionID: chat session id.
-    ///   - messageID: target message id.
-    /// - Returns: true when the message is loaded.
-    func loadOlderPagesUntil(sessionID: String, messageID: String) async -> Bool {
-        var attempts = 0
-        while !messageStore.messages.contains(where: { $0.id == messageID }) {
-            guard messageStore.hasMoreMessages, attempts < 200 else { return false }
-            attempts += 1
-            let countBefore = messageStore.messages.count
-            _ = await messageStore.loadHistory(
-                sessionID: sessionID,
-                client: appState.mimoClient,
-                useServer: appState.serverConnected
-            )
-            // Страница не пришла (локальный чат/обрыв/пустой ответ) — идём в
-            // локальную БД по индексу первой строки, а не ждём флаг.
-            if messageStore.messages.count == countBefore {
-                let loaded = messageStore.loadOlderFromDatabase(sessionId: sessionID)
-                if !loaded { return false }
+        DispatchQueue.main.async { attempt() }
+        // Далёкая строка LazyVStack может не материализоваться с первого
+        // scrollTo: повторяем переход, только пока цель вне видимой области
+        // и только в той же сессии. Цель видна — больше ничего не дёргаем,
+        // поэтому поздний повтор никогда не тащит читателя обратно.
+        for delay in [0.15, 0.4] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                let snapshot = ChatScrollBridge.shared.currentSnapshot()
+                guard !ChatNavigatorLayoutLogic.isFrameVisible(
+                    chatRowFrames[messageID],
+                    offsetY: snapshot.offsetY,
+                    viewportHeight: snapshot.viewportHeight
+                ) else { return }
+                attempt()
             }
-            guard messageStore.currentSessionID == sessionID else { return false }
         }
-        return true
     }
 
     func loadMessageIntoComposer(_ message: Message) {

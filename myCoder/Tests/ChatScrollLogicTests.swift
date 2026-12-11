@@ -222,7 +222,11 @@ struct ChatScrollLogicTests {
         let writes = source.components(separatedBy: "ChatScrollBridge.shared.setOffset(").count - 1
         #expect(writes == 0)
         #expect(!source.contains("ChatPaginationLogic.preservedOffset("))
-        #expect(source.contains("pendingPaginationAnchor"))
+        // Директива владельца (2026-12-12): пагинация убрана совсем — якоря
+        // подгрузки больше нет, скролл ничего не догружает и не компенсирует.
+        #expect(!source.contains("pendingPaginationAnchor"))
+        #expect(!source.contains("loadOlderMessages("))
+        #expect(!source.contains("loadNewerMessages("))
         // F-MV-13: чёрный список старых авто-хелперов восстановлен —
         // возврат безусловного pinToBottom снова будет падением теста.
         for forbidden in ["pinToBottom(", "followLatestContent", "autoScrollIfPinned",
@@ -240,7 +244,11 @@ struct ChatScrollLogicTests {
         let panel = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView.swift")
         #expect(panel.contains("scrollToBottomOverlay(proxy:"))
         let paging = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Paging.swift")
-        #expect(paging.contains("activateTailFollow()"))
+        // Кнопка «вниз» живёт в Scroll и жёстко ведёт к низу полной истории;
+        // в Paging остались только переходы навигатора по полной ленте.
+        #expect(source.contains("activateTailFollow()"))
+        #expect(!paging.contains("loadOlderMessages("))
+        #expect(!paging.contains("jumpToLatest("))
         #expect(!paging.contains("proxy.scrollTo(anchorMessageID"))
     }
 
