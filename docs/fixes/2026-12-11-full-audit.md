@@ -45,7 +45,7 @@
 | F09 | В | `Services/WorktreeWorkerCoordinator.swift` | Параллельные воркеры одновременно применяют патчи в один checkout: на каждое слияние создаётся новый actor | исправлено |
 | F10 | В | `Views/ChatPanelView+DirectOpenAI.swift` | Одобрение доступа вне проекта ожидается дважды — ход зависает навсегда | исправлено |
 | F11 | В | `Views/ChatPanelView+Scroll.swift`, `+Paging.swift` | Ходы из очереди и повторные отправки не попадают в `currentTask` — «Стоп» их не останавливает | исправлено |
-| F12 | В | `Services/LSPClient.swift` | После смерти LSP-сервера запись в закрытый stdin → SIGPIPE роняет приложение | запланировано |
+| F12 | В | `Services/LSPClient.swift` | После смерти LSP-сервера запись в закрытый stdin → SIGPIPE роняет приложение | исправлено |
 | F13 | В | `mycoder-store/crates/api/src/routes.rs` | Стрим, прерванный клиентом или по ошибке, не тарифицируется (бесплатный инференс) | запланировано |
 | F14 | В | `mycoder-store/crates/api/src/store.rs` | ID ключа — 32 бита без проверки коллизий: два ключа могут делить один баланс | запланировано |
 | F15 | В | `mycoder-store/crates/api/src/payments.rs` | Airwallex: зачисление по любому событию `payment_link*`, идемпотентность по id события — двойное зачисление | запланировано |
@@ -59,8 +59,8 @@
 | F23 | С | `Services/WorktreeMergeService.swift` | Патч обрезается `trimmingCharacters` и снимается без `--binary` — ложные конфликты | запланировано |
 | F24 | С | `Services/WorktreeService.swift` | Ветка `mycoder/<задача>` не удаляется — повторный запуск задачи падает | запланировано |
 | F25 | С | `Services/ToolCallRepeatCache.swift` | Кэшируются неидемпотентные `run_command`, `wait_background`, web-инструменты и ошибки | запланировано |
-| F26 | С | `Services/LSPManager.swift` | LSP-клиент кэшируется по id сервера без учёта проекта | запланировано |
-| F27 | С | `Services/LSPClient.swift` | Порции stdout идут в actor через отдельные `Task` — возможен разрыв порядка и рамок Content-Length | запланировано |
+| F26 | С | `Services/LSPManager.swift` | LSP-клиент кэшируется по id сервера без учёта проекта | исправлено |
+| F27 | С | `Services/LSPClient.swift` | Порции stdout идут в actor через отдельные `Task` — возможен разрыв порядка и рамок Content-Length | исправлено |
 | F28 | С | `Services/DatabaseManager.swift` | При сбое миграции БД остаётся на старой схеме → `try!` в SQLite.swift падает при каждом запуске | запланировано |
 | F29 | С | `Services/GoalStore.swift`, `LSPRegistryManager.swift` | Ошибка декодирования → `[]` → следующее сохранение стирает все цели/реестр | запланировано |
 | F30 | С | `Views/ChatPanelView+Notifications.swift` | Автоматические отправки (API, цели, spec) перетирают черновик и вложения пользователя | запланировано |
@@ -128,3 +128,6 @@
 | 2026-12-11 | F09 | F09: WorktreeWorkerCoordinator.serializedMerge выстраивает слияния в один репозиторий в очередь (цепочка Task на путь). Тест WorktreeMergeSerializationTests. |
 | 2026-12-11 | F10 | F10: после ответа на карточку доступа вне проекта повторное ожидание того же одобрения пропускается (флаг approvalAlreadyAnswered). Код View, модульного теста нет; проверить на Mac сценарием «прочитать файл вне проекта → Разрешить». |
 | 2026-12-11 | F11 | F11: ход из очереди и повторная отправка сохраняются в currentTask, поэтому «Стоп» их отменяет. Код View, проверить на Mac: поставить сообщение в очередь → «Стоп». |
+| 2026-12-11 | F26 | Клиент LSP кэшируется по паре сервер+проект; мёртвый клиент пересоздаётся (LSPClient.isRunning). Проверить на Mac: LSPManagerTests. |
+| 2026-12-11 | F27 | stdout идёт через один AsyncStream и одну задачу-насос, порядок порций сохраняется. |
+| 2026-12-11 | F12 | handleTermination закрывает stdin и снимает обработчики; SIGPIPE игнорируется в AppDelegate. Заодно F26, F27. |
