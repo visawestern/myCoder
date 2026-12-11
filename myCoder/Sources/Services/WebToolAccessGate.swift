@@ -246,6 +246,44 @@ enum WebToolAccessGate {
             range: NSRange(location: 0, length: (joined as NSString).length)) != nil
     }
 
+    /// - Input: имя команды из allowlist (в нижнем регистре) и её аргументы.
+    /// - Output: true, если вызов запускает другую программу или пишет файл.
+    /// - What: `rg --pre <cmd>` / `--pre-glob` запускает команду на каждом
+    ///   файле; `sort -o <file>` / `--output` / `--compress-program` пишет
+    ///   файл или запускает программу; `uniq in out` перезаписывает `out`.
+    ///   Раньше все они считались read-only (аудит 2026-12-11, F03).
+    /// - Dependencies: нет.
+    private static func listedToolInvocationMutates(_ cmd: String, _ args: [String]) -> Bool {
+        switch cmd {
+        case "rg":
+            return args.contains { $0 == "--pre" || $0.hasPrefix("--pre=") || $0.hasPrefix("--pre-glob") }
+        case "sort":
+            return args.contains { arg in
+                if arg == "--output" || arg.hasPrefix("--output=") { return true }
+                if arg.hasPrefix("--compress-program") { return true }
+                // `-o file`, `-ofile`, or `-o` inside a short-flag cluster (`-uo`).
+                return arg.hasPrefix("-") && !arg.hasPrefix("--") && arg.dropFirst().contains("o")
+            }
+        case "uniq":
+            // The second operand is the output file. Flags with a value
+            // (`-f N`, `-s N`) are skipped together with their value.
+            var operands = 0
+            var index = 0
+            while index < args.count {
+                let arg = args[index]
+                if ["-f", "-s", "-w", "--skip-fields", "--skip-chars", "--check-chars"].contains(arg) {
+                    index += 2
+                    continue
+                }
+                if !arg.hasPrefix("-") || arg == "-" { operands += 1 }
+                index += 1
+            }
+            return operands >= 2
+        default:
+            return false
+        }
+    }
+
     /// wrappers (`sudo`, `env FOO=1`, `time`, `nice -n 10`, `xargs`, `npx`)
     /// are skipped — so `xargs rm -rf` and `env rm -rf` can never smuggle a
     /// mutation through the allowlist.
@@ -279,6 +317,9 @@ enum WebToolAccessGate {
         // this one; its side effects are unknown here, so it is never
         // read-only.
         if !scan.substitutions.isEmpty { return false }
+        // An unterminated quote means the scanner could not see where the
+        // command really ends — fail closed (audit 2026-12-11, F02).
+        if scan.hasUnterminatedQuote { return false }
         guard !scan.subcommands.isEmpty else { return true }
         for sub in scan.subcommands where !sub.isEmpty {
             guard let index = ShellCommandScanner.effectiveCommandIndex(in: sub) else { continue }
@@ -293,6 +334,10 @@ enum WebToolAccessGate {
                 // awk can run shell commands through system(...) or an
                 // output pipe, and write files through a redirect.
                 if cmd == "awk", awkProgramHasSideEffects(sub[index...].joined(separator: " ")) {
+                    return false
+                }
+                // rg/sort/uniq have forms that run programs or write files.
+                if listedToolInvocationMutates(cmd, Array(sub[(index + 1)...])) {
                     return false
                 }
                 continue
