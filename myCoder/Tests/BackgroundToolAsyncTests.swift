@@ -106,6 +106,28 @@ struct BackgroundToolAsyncTests {
         await center.cancel(id: id)
     }
 
+    @Test("cancelling a sync run_command detaches it to background instead of killing (owner 2026-12-12)")
+    func syncCancelDetachesToBackground() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exec = makeExecutor(root: root, session: "chat-detach-\(UUID().uuidString)")
+        let execTask = Task {
+            await exec.execute(WebToolCall(
+                name: "run_command", arguments: ["command": "sleep 600"]))
+        }
+        // Даём команде стартовать в центре.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        execTask.cancel()
+        let rendered = await execTask.value
+        #expect(rendered.contains("detached to background"), "результат: \(rendered)")
+        let id = extractBackgroundID(rendered)
+        let taskID = try #require(id)
+        // Процесс НЕ убит: задача всё ещё running в центре (Ctrl+Z-модель).
+        let snapshot = await BackgroundCommandCenter.shared.task(id: taskID)
+        #expect(snapshot?.state == .running)
+        await BackgroundCommandCenter.shared.cancel(id: taskID)
+    }
+
     @Test("cancelling the waiter resumes it promptly (F-TRT-1)")
     func waiterCancellationResumes() async throws {
         let root = try makeRoot()

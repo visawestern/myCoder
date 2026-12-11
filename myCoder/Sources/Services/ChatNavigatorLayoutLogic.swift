@@ -108,4 +108,22 @@ enum ChatNavigatorLayoutLogic {
         }
         return best?.id
     }
+
+    /// - Input: видимая область, кадры строк, индекс сообщений, признак «у самого низа».
+    /// - Output: id текущего user-сообщения для пагинатора.
+    /// - What: у низа — всегда ПОСЛЕДНЕЕ сообщение индекса (директива владельца
+    ///   2026-12-12: ниже него индикатор держится, пока не придёт новое);
+    ///   иначе прежняя nearest-логика `currentUserMessageID`.
+    /// - Dependencies: `currentUserMessageID`.
+    static func resolvedCurrentUserMessageID(
+        visibleRect: CGRect?,
+        frames: [String: CGRect],
+        entries: [UserMessageIndexEntry],
+        isAtBottom: Bool
+    ) -> String? {
+        if isAtBottom, let last = entries.last {
+            return last.id
+        }
+        return currentUserMessageID(visibleRect: visibleRect, frames: frames, entries: entries)
+    }
 }

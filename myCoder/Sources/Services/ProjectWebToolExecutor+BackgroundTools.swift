@@ -86,12 +86,13 @@ extension ProjectWebToolExecutor {
             sessionID: sessionId
         )
         let task = await BackgroundCommandCenter.shared.awaitCompletion(id: id)
-        // Stop во время синхронного ожидания (F-TRT-1): polling-ожидание
-        // возвращается со снимком running — глушим процесс и честно сообщаем.
+        // Ctrl+Z (owner 2026-12-12): отмена ожидания НЕ убивает процесс —
+        // он уходит в фон и по завершении результат возвращается в основной
+        // поток (инъекция фоновых результатов в цикле хода). Явная остановка
+        // кнопкой гасит процессы сессии отдельно в stopGeneration.
         if Task.isCancelled {
-            await BackgroundCommandCenter.shared.cancel(id: id)
             return BackgroundCommandLogic.renderResult(
-                output: task.output + "\n[остановлено пользователем]",
+                output: task.output + "\n[detached to background id=\(id)]",
                 exitCode: -15)
         }
         return BackgroundCommandLogic.renderResult(output: task.output, exitCode: task.exitCode ?? -1)

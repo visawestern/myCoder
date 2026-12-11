@@ -35,6 +35,28 @@ struct ChatNavigatorLayoutLogicTests {
         ) == "u2")
     }
 
+    @Test("at the bottom the indicator sticks to the LAST user message (owner 2026-12-12)")
+    func atBottomSticksToLast() {
+        // Внизу ленты: ближайшая к середине вьюпорта строка — u2 (длинный ответ
+        // после u3 ниже вьюпорта), но по правилу владельца индикатор обязан
+        // стоять на ПОСЛЕДНЕМ сообщении и держаться, пока не придёт новое.
+        let visible = CGRect(x: 0, y: 5000, width: 600, height: 300)
+        #expect(ChatNavigatorLayoutLogic.resolvedCurrentUserMessageID(
+            visibleRect: visible,
+            frames: frames,
+            entries: entries,
+            isAtBottom: true
+        ) == "u3")
+        // Не внизу — прежняя nearest-логика без изменений.
+        let midVisible = CGRect(x: 0, y: 430, width: 600, height: 300)
+        #expect(ChatNavigatorLayoutLogic.resolvedCurrentUserMessageID(
+            visibleRect: midVisible,
+            frames: frames,
+            entries: entries,
+            isAtBottom: false
+        ) == "u2")
+    }
+
     @Test("Viewport in the gap between rows highlights the NEAREST row")
     func gapHighlightsNearest() {
         // The viewport middle sits between u1 (ends at 100) and u2 (starts at

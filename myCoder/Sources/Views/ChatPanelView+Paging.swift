@@ -72,6 +72,11 @@ extension ChatPanelView {
         streamingText = ""
         appState.notificationService.generationStopped()
         appState.scheduleGitRefresh(sessionID: turnSessionID)
+        // Явная остановка (кнопка Stop, не force-send новой директивой):
+        // процессы сессии убиваются, а не уходят в фон (owner 2026-12-12).
+        if cancelQueued, let sessionID = turnSessionID {
+            Task { await BackgroundCommandCenter.shared.terminateRunningTasks(sessionID: sessionID) }
+        }
         // Отложенные директивы переоцениваются и на остановке: ход завершён,
         // чат свободен — иначе они висят в очереди до следующего хода
         // (owner 2026-12-11: «запусти файл в браузере» не исполнилась).
@@ -93,10 +98,11 @@ extension ChatPanelView {
         let entries = messageStore.navigatorIndex.isEmpty
             ? UserMessageIndexLogic.entries(fromMessages: displayMessages)
             : messageStore.navigatorIndex
-        let resolved = ChatNavigatorLayoutLogic.currentUserMessageID(
+        let resolved = ChatNavigatorLayoutLogic.resolvedCurrentUserMessageID(
             visibleRect: visible,
             frames: chatRowFrames,
-            entries: entries
+            entries: entries,
+            isAtBottom: current.isAtBottom
         )
         // Обновляем только при смене сообщения: иначе скролл перестраивал бы
         // навигатор и весь чат на каждом кадре.

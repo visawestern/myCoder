@@ -320,6 +320,8 @@ actor BackgroundCommandCenter {
     /// - What: общая механика cancel/таймаута: состояние, маркер, terminate.
     /// - Dependencies: none.
     private func markTerminated(id: String, reason: String) -> Bool {
+        timeoutTasks[id]?.cancel()
+        timeoutTasks.removeValue(forKey: id)
         guard var task = tasks[id], !task.isCompleted else { return false }
         task.state = .terminated
         task.exitCode = -15
@@ -330,6 +332,19 @@ actor BackgroundCommandCenter {
         runningProcesses.removeValue(forKey: id)
         NotificationCenter.default.post(name: .backgroundCommandChanged, object: nil)
         return true
+    }
+
+    /// Гасит все running-процессы сессии (явная остановка хода, не detach).
+    /// - Input: id сессии чата.
+    /// - Output: none.
+    /// - What: помечает terminated и убивает процессы этой сессии;
+    ///   задачи других чатов не трогает.
+    /// - Dependencies: `markTerminated`.
+    func terminateRunningTasks(sessionID: String) {
+        guard !sessionID.isEmpty else { return }
+        for task in tasks.values where task.sessionID == sessionID && !task.isCompleted {
+            _ = markTerminated(id: task.id, reason: "[остановлено]")
+        }
     }
 
     /// Remove a completed task from the right-panel list. A running command
