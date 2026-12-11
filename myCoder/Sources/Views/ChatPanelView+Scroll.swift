@@ -63,10 +63,7 @@ extension ChatPanelView {
                 // Жёстко вниз (owner 2026-12-12): прошлая позиция забыта —
                 // latch и активное сообщение сбрасываются на последнее
                 // ДО анимации, и ничто потом не тянет вьюпорт обратно.
-                activateTailFollow()
-                withAnimation(.easeOut(duration: 0.2)) {
-                    proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
-                }
+                jumpToTail(proxy: proxy, animated: true)
             }
             .padding(.trailing, 16)
             .padding(.bottom, 12)
@@ -86,6 +83,34 @@ extension ChatPanelView {
         let lastUserID = messageStore.navigatorIndex.last?.id
             ?? displayMessages.last(where: { $0.role == .user })?.id
         if let lastUserID { currentUserMessageID = lastUserID }
+    }
+
+    /// Переход к самому низу в два этапа (owner 2026-12-12): сначала scrollTo
+    /// к якорю у низа, чтобы LazyVStack материализовал хвост, затем повторные
+    /// прижатия по ЖИВОЙ высоте документа, пока latch включён. Один scrollTo
+    /// по оценённым высотам уезжал в пустую область за ещё не измеренными
+    /// строками — экран оставался белым у самого низа.
+    ///
+    /// - Input: proxy скролла ленты и признак анимации первой фазы.
+    /// - Output: нет.
+    /// - What: фаза 1 — scrollTo к якорю; фаза 2 — pinToBottom по мере замеров строк.
+    /// - Dependencies: `activateTailFollow`, `ChatScrollBridge.pinToBottom`.
+    func jumpToTail(proxy: ScrollViewProxy, animated: Bool) {
+        activateTailFollow()
+        let sessionID = messageStore.currentSessionID
+        let scrollToAnchor = { proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom) }
+        if animated {
+            withAnimation(.easeOut(duration: 0.2)) { scrollToAnchor() }
+        } else {
+            scrollToAnchor()
+        }
+        for delay in [0.12, 0.35, 0.8] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard isChatBottomVisible,
+                      messageStore.currentSessionID == sessionID else { return }
+                ChatScrollBridge.shared.pinToBottom()
+            }
+        }
     }
 
     /// Автопрокрутка за ростом контента (стрим, новые сообщения, смена высоты
@@ -188,7 +213,7 @@ extension ChatPanelView {
         isChatBottomVisible = true
         currentUserMessageID = nil
         DispatchQueue.main.async {
-            proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
+            jumpToTail(proxy: proxy, animated: false)
         }
         loadDraft(for: newID)
     }
@@ -200,7 +225,7 @@ extension ChatPanelView {
         ) else { return }
         scrolledSessionID = messageStore.currentSessionID
         DispatchQueue.main.async {
-            proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
+            jumpToTail(proxy: proxy, animated: false)
         }
     }
 

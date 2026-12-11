@@ -63,8 +63,9 @@ struct ChatScrollLogicTests {
         #expect(tail.contains("latestContentBottom = 0"))
         #expect(tail.contains("chatRowFrames = [:]"))
         // Смена сессии — единственная точка, где чат едет к сообщению сам:
-        // к последнему. Ровно один переход, без цикла «доведения до низа».
-        #expect(tail.contains("proxy.scrollTo(ChatScrollLogic.bottomAnchorID"))
+        // к последнему, двухфазно через jumpToTail (сначала материализовать
+        // хвост, потом прижаться по живому документу).
+        #expect(tail.contains("jumpToTail(proxy: proxy, animated: false)"))
     }
 
     @Test("Сентинел внутри вьюпорта — видим")
@@ -255,6 +256,10 @@ struct ChatScrollLogicTests {
         // транзит и поздняя компенсация пагинации откатывают вьюпорт
         // к 5-му сообщению из 9.
         #expect(source.contains("func activateTailFollow()"))
+        // Двухфазный уход вниз (owner 2026-12-12): сначала scrollTo
+        // материализует хвост, затем pinToBottom прижимает по живому документу.
+        #expect(source.contains("func jumpToTail(proxy:"))
+        #expect(source.contains("pinToBottom()"))
         let panel = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView.swift")
         #expect(panel.contains("scrollToBottomOverlay(proxy:"))
         #expect(panel.contains("followTailOnContentGrowth()"))
@@ -270,11 +275,12 @@ struct ChatScrollLogicTests {
     @Test("Смена сессии и открытие чата — единственная авто-прокрутка, один переход")
     func onlySessionSwitchesMoveTheFeed() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
-        // Точки scrollTo: открытие чата, смена сессии, кнопка «вниз»
-        // (overlay) и явный фокус на сообщение из уведомления. Больше ничего:
-        // асинхронная компенсация пагинации скролл не двигает (2026-12-11).
+        // Все переходы вниз (кнопка, открытие чата, смена сессии) идут через
+        // единственную точку jumpToTail; вторая — явный фокус на сообщение
+        // из уведомления. Больше ничего: асинхронная компенсация пагинации
+        // скролл не двигает, а догрузки страниц больше нет (2026-12-12).
         let moves = source.components(separatedBy: "proxy.scrollTo(").count - 1
-        #expect(moves == 4)
+        #expect(moves == 2)
     }
 
 }
