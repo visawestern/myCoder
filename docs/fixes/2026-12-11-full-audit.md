@@ -56,7 +56,7 @@
 | F20 | С | `Services/DSMLToolCallParser.swift` | Декодирование HTML-сущностей: смещение в Character вместо UTF-16 и `&amp;` первым — порча содержимого файлов | исправлено |
 | F21 | С | `Services/BrowserProcess.swift` | При выходе убивается любой процесс на порту 5390, даже чужой; гонка по `alive` | исправлено |
 | F22 | С | `Services/NetworkInterceptor+RequestBuilder.swift` | Сообщение вставляется в JSON-шаблон без экранирования — невалидный JSON / инъекция полей | исправлено |
-| F23 | С | `Services/WorktreeMergeService.swift` | Патч обрезается `trimmingCharacters` и снимается без `--binary` — ложные конфликты | запланировано |
+| F23 | С | `Services/WorktreeMergeService.swift` | Патч обрезается `trimmingCharacters` и снимается без `--binary` — ложные конфликты | исправлено |
 | F24 | С | `Services/WorktreeService.swift` | Ветка `mycoder/<задача>` не удаляется — повторный запуск задачи падает | запланировано |
 | F25 | С | `Services/ToolCallRepeatCache.swift` | Кэшируются неидемпотентные `run_command`, `wait_background`, web-инструменты и ошибки | запланировано |
 | F26 | С | `Services/LSPManager.swift` | LSP-клиент кэшируется по id сервера без учёта проекта | исправлено |
@@ -150,3 +150,4 @@
 | 2026-12-11 | F51 | terminate шлёт SIGTERM (terminate()) вместо SIGINT; ожидание на главном actor сокращено до 2 + 1 с. |
 | 2026-12-11 | F21 | При выходе убивается только процесс с --user-data-dir нашего профиля; ответ пробы порта читается только после сигнала и под замком. Заодно F51. Тест EngineOwnershipTests (запустить на Mac). |
 | 2026-12-11 | F22 | Сообщение экранируется для строки JSON перед подстановкой в JSON-шаблон. Тест RequestBodyTemplateEscapingTests (запустить на Mac). |
+| 2026-12-11 | F23 | git пишет патч прямо в файл (--output) с --binary, без обрезки вывода; проверено на настоящем git: изменение с пустыми строками в конце и двоичный файл применяются. Юнит-тесты обновлены под --output. |
