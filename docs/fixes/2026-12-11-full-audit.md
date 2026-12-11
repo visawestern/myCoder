@@ -55,7 +55,7 @@
 | F19 | С | `Services/DatabaseManager+Storage.swift`, `ProjectDatabaseManager+Sessions.swift` | `deleteSession` — 6–8 DELETE без транзакции, сироты при сбое | исправлено |
 | F20 | С | `Services/DSMLToolCallParser.swift` | Декодирование HTML-сущностей: смещение в Character вместо UTF-16 и `&amp;` первым — порча содержимого файлов | исправлено |
 | F21 | С | `Services/BrowserProcess.swift` | При выходе убивается любой процесс на порту 5390, даже чужой; гонка по `alive` | исправлено |
-| F22 | С | `Services/NetworkInterceptor+RequestBuilder.swift` | Сообщение вставляется в JSON-шаблон без экранирования — невалидный JSON / инъекция полей | запланировано |
+| F22 | С | `Services/NetworkInterceptor+RequestBuilder.swift` | Сообщение вставляется в JSON-шаблон без экранирования — невалидный JSON / инъекция полей | исправлено |
 | F23 | С | `Services/WorktreeMergeService.swift` | Патч обрезается `trimmingCharacters` и снимается без `--binary` — ложные конфликты | запланировано |
 | F24 | С | `Services/WorktreeService.swift` | Ветка `mycoder/<задача>` не удаляется — повторный запуск задачи падает | запланировано |
 | F25 | С | `Services/ToolCallRepeatCache.swift` | Кэшируются неидемпотентные `run_command`, `wait_background`, web-инструменты и ошибки | запланировано |
@@ -149,3 +149,4 @@
 | 2026-12-11 | F20 | Сущности раскрываются за один проход по строке, каждая ровно один раз. Тест HTMLEntityDecodingTests (запустить на Mac). |
 | 2026-12-11 | F51 | terminate шлёт SIGTERM (terminate()) вместо SIGINT; ожидание на главном actor сокращено до 2 + 1 с. |
 | 2026-12-11 | F21 | При выходе убивается только процесс с --user-data-dir нашего профиля; ответ пробы порта читается только после сигнала и под замком. Заодно F51. Тест EngineOwnershipTests (запустить на Mac). |
+| 2026-12-11 | F22 | Сообщение экранируется для строки JSON перед подстановкой в JSON-шаблон. Тест RequestBodyTemplateEscapingTests (запустить на Mac). |

@@ -78,8 +78,11 @@ extension NetworkInterceptor {
                 body = "{}"
             }
         } else {
-            // Standard template replacement
-            body = endpoint.bodyTemplate.replacingOccurrences(of: "{{message}}", with: message)
+            // Standard template replacement. `{{message}}` stands inside a JSON
+            // string, so the message is JSON-escaped first: a quote, newline
+            // or backslash in it would otherwise break the body or inject
+            // fields (audit 2026-12-11, F22).
+            body = fillBodyTemplate(endpoint.bodyTemplate, message: message)
         }
         
         request.httpBody = body.data(using: .utf8)
@@ -89,6 +92,32 @@ extension NetworkInterceptor {
         request.timeoutInterval = ChatNetworkTimeouts.noTimeout
 
         return request
+    }
+
+    /// - Input: шаблон тела запроса и текст сообщения.
+    /// - Output: тело с подставленным сообщением.
+    /// - What: в JSON-шаблоне (начинается с `{` или `[`) сообщение
+    ///   подставляется экранированным для строки JSON; в остальных — как есть.
+    /// - Dependencies: `jsonStringContent`.
+    static func fillBodyTemplate(_ template: String, message: String) -> String {
+        let trimmed = template.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isJSON = trimmed.hasPrefix("{") || trimmed.hasPrefix("[")
+        let value = isJSON ? jsonStringContent(message) : message
+        return template.replacingOccurrences(of: "{{message}}", with: value)
+    }
+
+    /// - Input: произвольный текст.
+    /// - Output: этот текст, экранированный для вставки между кавычками
+    ///   строки JSON (без самих кавычек).
+    /// - What: кодирует строку как JSON-фрагмент и снимает внешние кавычки.
+    /// - Dependencies: JSONEncoder.
+    static func jsonStringContent(_ text: String) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        guard let data = try? encoder.encode(text),
+              let quoted = String(data: data, encoding: .utf8),
+              quoted.count >= 2 else { return "" }
+        return String(quoted.dropFirst().dropLast())
     }
 
     // MARK: - Private Helpers
