@@ -223,11 +223,16 @@ class AppState: ObservableObject {
             // E04 (Раздел 8 п.48): open-time integrity check — a corrupted
             // per-project DB must surface an offer to restore the latest
             // backup instead of silently crashing or serving stale data.
+            // Only on a real project switch: the workspace is reassigned on
+            // every click and git refresh, and each check read the whole
+            // database (audit 2026-12-11, F37).
             let path = workspace.path
-            Task.detached(priority: .utility) {
-                if case .corrupt(let message) = ProjectOpenIntegrity.checkOnOpen(projectPath: path) {
-                    let alert = ProjectIntegrityAlert(projectPath: path, message: message)
-                    await MainActor.run { self.projectIntegrityAlert = alert }
+            if oldValue?.path != path {
+                Task.detached(priority: .utility) {
+                    if case .corrupt(let message) = ProjectOpenIntegrity.checkOnOpen(projectPath: path) {
+                        let alert = ProjectIntegrityAlert(projectPath: path, message: message)
+                        await MainActor.run { self.projectIntegrityAlert = alert }
+                    }
                 }
             }
 
