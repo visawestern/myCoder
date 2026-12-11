@@ -5,9 +5,14 @@ import AppKit
 /// Режим встроенного сервера.
 extension AppState {
     func loadCustomProviders() {
-        if let data = defaults.data(forKey: "com.mycoder.customProviders"),
-           let providers = try? JSONDecoder().decode([CustomProvider].self, from: data) {
-            customProviders = providers
+        if let data = defaults.data(forKey: "com.mycoder.customProviders") {
+            let decoded = CustomProvider.decodeList(data)
+            if decoded == nil || (decoded?.dropped ?? 0) > 0 {
+                // Keep the original bytes: the next save writes only the
+                // readable providers (audit 2026-12-11, F56).
+                defaults.set(data, forKey: "com.mycoder.customProviders.unreadable")
+            }
+            customProviders = decoded?.providers ?? []
             // Restore apiKey from UserDefaults for any provider that has been migrated
             for i in customProviders.indices {
                 if customProviders[i].apiKey.isEmpty {

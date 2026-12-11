@@ -47,6 +47,8 @@ struct AppSettings: Codable, Equatable {
     var workerWorktreesEnabled: Bool?
     
     private static let userDefaultsKey = "com.mycoder.settings"
+    /// Where unreadable saved settings are kept instead of being lost.
+    static let unreadableBackupKey = "com.mycoder.settings.unreadable"
     
     init() {
         self.theme = .dark
@@ -75,8 +77,11 @@ struct AppSettings: Codable, Equatable {
     /// Load from an injected defaults domain (tests use a dedicated suite so
     /// parallel test runs never race on the shared `.standard` domain).
     static func load(from defaults: UserDefaults) -> AppSettings {
-        guard let data = defaults.data(forKey: userDefaultsKey),
-              let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else {
+        guard let data = defaults.data(forKey: userDefaultsKey) else { return AppSettings() }
+        guard let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else {
+            // Not a settings object at all: keep the bytes before the next
+            // save overwrites them with defaults (audit 2026-12-11, F56).
+            defaults.set(data, forKey: unreadableBackupKey)
             return AppSettings()
         }
         return settings
@@ -91,6 +96,49 @@ struct AppSettings: Codable, Equatable {
         if let data = try? JSONEncoder().encode(self) {
             defaults.set(data, forKey: Self.userDefaultsKey)
         }
+    }
+}
+
+/// Field-by-field decoding (audit 2026-12-11, F56): one field that a newer
+/// or older build wrote differently (an unknown theme, a renamed type) used to
+/// fail the whole decode and reset every setting. Now only that field falls
+/// back to its default.
+extension AppSettings {
+    /// - Input: a decoder holding saved settings.
+    /// - Output: settings; unreadable or missing fields keep their defaults.
+    /// - What: decodes each field on its own.
+    /// - Dependencies: `field(_:_:_:)`.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        var settings = AppSettings()
+        settings.theme = Self.field(container, .theme, settings.theme)
+        settings.language = Self.field(container, .language, settings.language)
+        settings.zoom = Self.field(container, .zoom, settings.zoom)
+        settings.showLineNumbers = Self.field(container, .showLineNumbers, settings.showLineNumbers)
+        settings.wrapLongLines = Self.field(container, .wrapLongLines, settings.wrapLongLines)
+        settings.codeFontSize = Self.field(container, .codeFontSize, settings.codeFontSize)
+        settings.inheritTerminalProfile = Self.field(container, .inheritTerminalProfile, settings.inheritTerminalProfile)
+        settings.terminalFont = Self.field(container, .terminalFont, settings.terminalFont)
+        settings.httpProxy = Self.field(container, .httpProxy, settings.httpProxy)
+        settings.lightCodeTheme = Self.field(container, .lightCodeTheme, settings.lightCodeTheme)
+        settings.darkCodeTheme = Self.field(container, .darkCodeTheme, settings.darkCodeTheme)
+        settings.indexNewFolders = Self.field(container, .indexNewFolders, settings.indexNewFolders)
+        settings.indexRepositories = Self.field(container, .indexRepositories, settings.indexRepositories)
+        settings.expectedTaskMaxParallel = Self.field(container, .expectedTaskMaxParallel, settings.expectedTaskMaxParallel)
+        settings.expectedTaskMaxPerChat = Self.field(container, .expectedTaskMaxPerChat, settings.expectedTaskMaxPerChat)
+        settings.expectedTaskVerifyRequired = Self.field(container, .expectedTaskVerifyRequired, settings.expectedTaskVerifyRequired)
+        settings.workerWorktreesEnabled = Self.field(container, .workerWorktreesEnabled, settings.workerWorktreesEnabled)
+        self = settings
+    }
+
+    /// - Input: the container, a key, the default value.
+    /// - Output: the saved value, or the default when it is missing or unreadable.
+    /// - What: tolerant decoding of one field.
+    /// - Dependencies: none.
+    private static func field<T: Decodable>(_ container: KeyedDecodingContainer<CodingKeys>,
+                                            _ key: CodingKeys,
+                                            _ fallback: T) -> T {
+        (try? container.decodeIfPresent(T.self, forKey: key)) ?? fallback
     }
 }
 
@@ -171,6 +219,33 @@ struct CustomProvider: Identifiable, Codable {
         requestLimitPerMinute = try container.decodeIfPresent(Int.self, forKey: .requestLimitPerMinute) ?? 0
         tokenQuotaPerMinute = try container.decodeIfPresent(Int.self, forKey: .tokenQuotaPerMinute) ?? 0
         apiKeyLimitPerMinute = try container.decodeIfPresent(Int.self, forKey: .apiKeyLimitPerMinute) ?? 0
+    }
+}
+
+extension CustomProvider {
+    /// One list entry that may fail to decode on its own.
+    private struct LossyEntry: Decodable {
+        let provider: CustomProvider?
+
+        /// - Input: a decoder for one saved provider.
+        /// - Output: the provider, or nil when that entry is unreadable.
+        /// - What: isolates a bad entry from the rest of the list.
+        /// - Dependencies: `CustomProvider.init(from:)`.
+        init(from decoder: Decoder) throws {
+            provider = try? CustomProvider(from: decoder)
+        }
+    }
+
+    /// - Input: saved JSON for the provider list.
+    /// - Output: the readable providers and how many entries were dropped,
+    ///   or nil when the data is not a list at all.
+    /// - What: one unreadable provider no longer empties the whole list
+    ///   (audit 2026-12-11, F56).
+    /// - Dependencies: JSONDecoder.
+    static func decodeList(_ data: Data) -> (providers: [CustomProvider], dropped: Int)? {
+        guard let entries = try? JSONDecoder().decode([LossyEntry].self, from: data) else { return nil }
+        let providers = entries.compactMap(\.provider)
+        return (providers, entries.count - providers.count)
     }
 }
 
