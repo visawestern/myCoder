@@ -41,7 +41,7 @@
 | F05 | В | `Services/ProjectWebToolExecutor+GitCommands.swift` | `git_push` без подтверждения принимает `branch: "+main"`, `":main"`, `remote: "--mirror"` — force-push и удаление веток | исправлено |
 | F06 | В | `Services/BrowserFetchTool.swift` / `WebToolAccessGate.swift` | `browser_fetch` с `script`/`click` выполняет JS в браузере с куками пользователя без подтверждения | исправлено |
 | F07 | В | `Services/SubagentRunner.swift` | Read-only субагент работает на `fullAccess` с `userApproved: true` и читает файлы вне проекта без подтверждения | исправлено |
-| F08 | В | `Services/WorkerAccessPolicy.swift` | Проверка путей воркера обходится через `."".`, `//путь`, голый `cd`, `@/путь` | запланировано |
+| F08 | В | `Services/WorkerAccessPolicy.swift` | Проверка путей воркера обходится через `."".`, `//путь`, голый `cd`, `@/путь` | исправлено |
 | F09 | В | `Services/WorktreeWorkerCoordinator.swift` | Параллельные воркеры одновременно применяют патчи в один checkout: на каждое слияние создаётся новый actor | запланировано |
 | F10 | В | `Views/ChatPanelView+DirectOpenAI.swift` | Одобрение доступа вне проекта ожидается дважды — ход зависает навсегда | запланировано |
 | F11 | В | `Views/ChatPanelView+Scroll.swift`, `+Paging.swift` | Ходы из очереди и повторные отправки не попадают в `currentTask` — «Стоп» их не останавливает | запланировано |
@@ -124,3 +124,4 @@
 | 2026-12-11 | F05 | F05: unsafeGitRefArgument отклоняет remote/branch с ведущими -/+, refspec с :, запрещённые git символы; проверка в git_push/pull/checkout/branch create. Тесты GitRefArgumentInjectionTests. |
 | 2026-12-11 | F06 | F06: browser_fetch со script/click требует подтверждения ниже Full access и отклоняется в plan/compose; чтение страницы как раньше. Тесты BrowserFetchInteractionGateTests. |
 | 2026-12-11 | F07 | F07: субагент отказывает в вызовах с путём вне проекта (WebToolAccessGate.outOfProjectPath) до выполнения с userApproved. Модульный тест не добавлен: runChild требует вызова модели; проверка — тот же outOfProjectPath, что покрыт тестами гейта. |
+| 2026-12-11 | F08 | F08: граница команд воркера снимает кавычки и \ перед разбором, вырезает URL и проверяет //путь, пути после флага/@, запрещает cd/pushd без цели или с -, popd. Тесты WorkerCommandBoundaryBypassTests. |
