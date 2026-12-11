@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ImageIO
 
 /// Live counters of the base64 decode cache (tests assert no repeated work).
 struct ChatBase64ImageStats {
@@ -23,8 +24,20 @@ final class ChatBase64ImageCache {
     /// Maximum cached images before LRU eviction.
     var maxEntries = 96
     /// Injectable decoder — production decodes base64 → NSImage.
+    /// Inline rows display at most ~300×200pt (600×400px @2x), so the
+    /// production decode produces a 600px thumbnail instead of the full
+    /// bitmap; the full-size decode happens only in the preview sheet
+    /// (owner 2026-12-12: opening a chat must not decode every attachment).
     var decode: (String) -> NSImage? = { payload in
         guard let data = Data(base64Encoded: payload) else { return nil }
+        if let source = CGImageSourceCreateWithData(data as CFData, nil),
+           let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+               kCGImageSourceCreateThumbnailFromImageAlways: true,
+               kCGImageSourceCreateThumbnailWithTransform: true,
+               kCGImageSourceThumbnailMaxPixelSize: 600
+           ] as CFDictionary) {
+            return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        }
         return NSImage(data: data)
     }
 

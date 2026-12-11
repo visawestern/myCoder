@@ -384,9 +384,10 @@ class MessageStore: ObservableObject {
     /// split is applied here.
     func scheduleMarkdownPrewarm(for messages: [Message]? = nil) {
         // Полная история больше не режется пагинатором, поэтому prewarm
-        // греет только хвост: чат открывается у низа, а далёкие строки
-        // рендерятся при первом появлении (owner 2026-12-12).
-        let source = Array((messages ?? self.messages).suffix(50))
+        // греет только видимый хвост (чат открывается у низа): остальные
+        // строки строятся лениво при первом появлении, а спойлеры не
+        // рендерятся и не грузятся до раскрытия (owner 2026-12-12).
+        let source = Array((messages ?? self.messages).suffix(8))
         let proseTexts = MarkdownMediaSegmentLogic.proseTexts(
             from: source.filter { !$0.isStreaming }.map(\.content)
         )

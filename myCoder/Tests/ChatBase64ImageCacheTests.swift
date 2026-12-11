@@ -61,6 +61,31 @@ struct ChatBase64ImageCacheTests {
         #expect(decodes == 1)
     }
 
+    @Test("Production decode downsamples inline images to thumbnail size")
+    func productionDecodeThumbnails() {
+        let payload = Self.pngBase64(width: 1200, height: 900)
+        let cache = ChatBase64ImageCache()
+        let image = cache.image(forBase64: payload)
+        #expect(image != nil)
+        #expect((image?.size.width ?? 9999) <= 600)
+        #expect((image?.size.height ?? 9999) <= 600)
+    }
+
+    private static func pngBase64(width: Int, height: Int) -> String {
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ), let cg = ctx.makeImage() else { return "" }
+        let rep = NSBitmapImageRep(cgImage: cg)
+        guard let data = rep.representation(using: .png, properties: [:]) else { return "" }
+        return data.base64EncodedString()
+    }
+
     private func makeImage() -> NSImage {
         guard let ctx = CGContext(
             data: nil,
