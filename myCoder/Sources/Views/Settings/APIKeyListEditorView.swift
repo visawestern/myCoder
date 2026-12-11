@@ -20,9 +20,9 @@ struct APIKeyListEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach($keys.indices, id: \.self) { index in
+            ForEach(keys.indices, id: \.self) { index in
                 HStack(spacing: 6) {
-                    TextField(L.t(AppLocalizationKey.locAPIKeyPlaceholder), text: $keys[index])
+                    TextField(L.t(AppLocalizationKey.locAPIKeyPlaceholder), text: field(index))
                         .textFieldStyle(.plain)
                         .interfaceFont(size: 11, design: .monospaced)
                         .padding(.horizontal, 7)
@@ -36,11 +36,12 @@ struct APIKeyListEditorView: View {
                         .onSubmit(onCommit)
                         // Сохранение при любом изменении текста, а не только
                         // по Enter: иначе потеря фокуса теряла бы ввод.
-                        .onChange(of: keys[index]) { _ in
+                        .onChange(of: field(index).wrappedValue) { _ in
                             onCommit()
                         }
 
                     Button(role: .destructive) {
+                        guard keys.indices.contains(index) else { return }
                         keys.remove(at: index)
                         onCommit()
                     } label: {
@@ -65,5 +66,20 @@ struct APIKeyListEditorView: View {
             }
             .buttonStyle(HandCursorButtonStyle())
         }
+    }
+
+    /// - Input: row index.
+    /// - Output: a binding to that key that stays safe after a removal.
+    /// - What: after `remove(at:)` SwiftUI may still render the removed
+    ///   row once; `$keys[index]` then crashed with "index out of range"
+    ///   (audit 2026-12-11, F36). Out of range reads "" and writes nothing.
+    /// - Dependencies: `keys`.
+    private func field(_ index: Int) -> Binding<String> {
+        Binding(
+            get: { keys.indices.contains(index) ? keys[index] : "" },
+            set: { newValue in
+                if keys.indices.contains(index) { keys[index] = newValue }
+            }
+        )
     }
 }

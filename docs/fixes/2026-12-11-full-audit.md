@@ -69,7 +69,7 @@
 | F33 | С | `Views/GitPanelView.swift` | `git push/pull/checkout` синхронно на главном потоке | исправлено |
 | F34 | С | `Views/ChatPanelView+Send.swift`, `+Scroll.swift` | Правка сообщения из очереди + смена чата теряет черновик и переносит его в другой чат | исправлено |
 | F35 | С | `Views/ChatPanelView+WebChat.swift` | Повторный драйвер без `approvalBox` — кнопка «Разрешить» ничего не делает | исправлено |
-| F36 | С | `Views/Settings/APIKeyListEditorView.swift` | `ForEach(indices)` + `remove(at:)` — известный крэш index out of range | запланировано |
+| F36 | С | `Views/Settings/APIKeyListEditorView.swift` | `ForEach(indices)` + `remove(at:)` — известный крэш index out of range | исправлено |
 | F37 | С | `App/AppState.swift` | `quick_check` всей БД при каждом присваивании проекта (каждый клик/обновление git) | запланировано |
 | F38 | С | `App/AppState+Steps.swift` | Привязка чата к существующему проекту стирает его черновик spec-мастера и снимает выбор чата | запланировано |
 | F39 | С | `Services/ProjectNamespaceTransfer.swift` | Импорт бэкапа исполняет SQL (включая триггеры) из файла архива | запланировано |
@@ -161,3 +161,4 @@
 | 2026-12-11 | F32 | «Стоп» и таймаут завершают процесс SIGTERM → SIGKILL с асинхронным ожиданием (без waitUntilExit на главном потоке); «Стоп» больше не пишет «timed out», terminationStatus читается только у завершённого процесса. |
 | 2026-12-11 | F33 | Все вызовы git в панели Git (checkout, push, pull, новая ветка, обновление) выполняются в Task.detached, главный поток не блокируется. |
 | 2026-12-11 | F35 | Повторный драйвер веб-чата получает тот же approvalBox, что и первый; «Разрешить» в повторе работает. |
+| 2026-12-11 | F36 | Поля ключей привязаны через безопасный Binding (вне диапазона читается "" и ничего не пишется), удаление проверяет индекс. |
