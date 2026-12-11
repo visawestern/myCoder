@@ -94,7 +94,7 @@ import PackageDescription
 let package = Package(
     name: "myCoder",
     platforms: [.macOS(.v13)],
-    products: [.library(name: "myCoder", targets: ["MyCoder"])],
+    products: [.library(name: "myCoder", targets: ["myCoder"])],
     targets: [
         .target(name: "myCoder", path: "Sources/MyCoderLogic", resources: [.process("Resources")]),
         .testTarget(name: "myCoderTests", dependencies: ["myCoder"], path: "Tests/MyCoderLogicTests")
@@ -111,7 +111,9 @@ log "swift test --no-parallel"
 set +e
 swift test --no-parallel 2>&1 | tee "$LOG"
 TEST_RC=${PIPESTATUS[0]}
-set -e 2>/dev/null || true
+# No `set -e` from here on: the greps below find nothing when the build
+# fails, and with -e and pipefail that killed the script before it wrote
+# EVAL.md (audit 2026-12-11, F63).
 
 # ── 4. Parse results ────────────────────────────────────────────────────────
 # swift-testing prints e.g. "Test run with 1234 tests passed after ..." or
