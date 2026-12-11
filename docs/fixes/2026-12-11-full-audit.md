@@ -76,7 +76,7 @@
 | F40 | С | `crates/api/src/routes.rs` | Потоковые чанки декодируются по отдельности — разрыв многобайтовых символов (кириллица → `�`) | исправлено |
 | F41 | С | `crates/api/src/store.rs` | Обрезанная последняя строка ledger не даёт API запуститься | исправлено |
 | F42 | С | `crates/api/src/payments.rs` | Stripe `async_payment_succeeded` не обрабатывается — оплата без зачисления | исправлено |
-| F43 | С | `crates/catalog-sync/src/lib.rs`, `crates/site/src/pages/pricing.rs` | Пустой каталог после скрейпа записывается; страница цен паникует на `models[0]` | запланировано |
+| F43 | С | `crates/catalog-sync/src/lib.rs`, `crates/site/src/pages/pricing.rs` | Пустой каталог после скрейпа записывается; страница цен паникует на `models[0]` | исправлено |
 | F44 | Н | `Services/WebPromptChunker.swift` | Пустой чанк «[PART 1/N]» при сегменте размером с бюджет | запланировано |
 | F45 | Н | `Services/ToolResultStore.swift` | Кэш результатов инструментов растёт без предела | запланировано |
 | F46 | Н | `Services/ExpectedTaskDispatcher.swift` | `cancel()` + замена семафора → превышение `maxParallel` | запланировано |
@@ -139,3 +139,4 @@
 | 2026-12-11 | F15 | Airwallex зачисляет только payment_intent.succeeded и payment_link.paid; идемпотентность по checkout_id платежа (новое поле metadata), затем по ссылке. Старые ссылки без checkout_id: дубль link/intent ещё возможен. Заодно F42. cargo test 49/49. |
 | 2026-12-11 | F60 | safe_next отвергает /\host и управляющие символы. Тест. |
 | 2026-12-11 | F61 | success_url/cancel_url в checkout принимаются только с того же сайта (схема, хост, порт). Заодно F60. cargo test ок. |
+| 2026-12-11 | F43 | Пустой каталог не записывается синхронизацией (ошибка, старый файл остаётся) и не загружается сервером; страница цен больше не может получить пустой список. Тест. |
