@@ -29,6 +29,8 @@ enum ShellCommandScanner {
     /// command starts after these words (and their flags/assignments).
     private static let transparentPrefixes: Set<String> = [
         "sudo", "doas", "env", "time", "nice", "xargs", "npx", "bunx",
+        // Shell builtins that just run the next word (audit 2026-12-11, F04).
+        "command", "exec", "builtin", "nohup",
     ]
 
     /// Flags that consume the next token as their value. Needed so

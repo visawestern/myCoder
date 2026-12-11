@@ -36,11 +36,13 @@ enum DestructiveCommandGuard {
         value = value.replacingOccurrences(of: "\n", with: " ")
         // Экранированные пробелы (`rm\ -rf\ /`) не должны прятать токены.
         value = value.replacingOccurrences(of: "\\ ", with: " ")
-        value = value.split(separator: " ").joined(separator: " ")
+        // Табы и переводы каретки — такие же разделители, как пробел (F04).
+        value = value.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\r" })
+            .joined(separator: " ")
         var changed = true
         while changed {
             changed = false
-            for prefix in ["sudo ", "doas ", "env "] {
+            for prefix in ["sudo ", "doas ", "env ", "command ", "exec ", "builtin ", "nohup "] {
                 if value.hasPrefix(prefix) {
                     value = String(value.dropFirst(prefix.count))
                     changed = true
@@ -56,7 +58,7 @@ enum DestructiveCommandGuard {
     /// Вход: токены команды. Выход: причина или nil.
     /// Зависимости: нет.
     private static func rootDeletionReason(_ tokens: [String]) -> String? {
-        guard tokens.contains("rm") else { return nil }
+        guard tokens.contains(where: { commandBaseName($0) == "rm" }) else { return nil }
         // Слипшиеся кластеры коротких флагов: -rfv, -frba и т.п. (F-TRT-11).
         let recursive = tokens.contains(where: { $0.hasPrefix("-rf") || $0.hasPrefix("-fr") })
             || (tokens.contains("-r") && tokens.contains("-f"))
@@ -146,14 +148,15 @@ enum DestructiveCommandGuard {
     /// Вход: токены команды. Выход: причина или nil.
     /// Зависимости: нет.
     private static func deviceWipeReason(_ tokens: [String]) -> String? {
-        if tokens.contains(where: { $0.hasPrefix("mkfs") }) {
+        if tokens.contains(where: { commandBaseName($0).hasPrefix("mkfs") }) {
             return "Formatting a disk is blocked (destructive command)."
         }
-        if tokens.contains(where: { $0.hasPrefix("diskutil") }),
+        if tokens.contains(where: { commandBaseName($0).hasPrefix("diskutil") }),
            tokens.contains(where: { $0.lowercased().contains("erase") }) {
             return "Erasing a disk is blocked (destructive command)."
         }
-        if tokens.contains("dd"), tokens.contains(where: { $0.hasPrefix("of=/dev/") }) {
+        if tokens.contains(where: { commandBaseName($0) == "dd" }),
+           tokens.contains(where: { $0.hasPrefix("of=/dev/") }) {
             return "Overwriting a device is blocked (destructive command)."
         }
         return nil
@@ -165,10 +168,22 @@ enum DestructiveCommandGuard {
     /// Зависимости: нет.
     private static func systemPowerReason(_ tokens: [String]) -> String? {
         let powerTokens = ["shutdown", "reboot", "halt", "poweroff"]
-        if tokens.contains(where: { powerTokens.contains($0) }) {
+        if tokens.contains(where: { powerTokens.contains(commandBaseName($0)) }) {
             return "System reboot/shutdown is blocked (destructive command)."
         }
         return nil
+    }
+
+    /// - Input: один токен команды.
+    /// - Output: имя исполняемого файла без каталога (`/bin/rm` → `rm`);
+    ///   токены без имени (`/`, `dir/`) возвращаются как есть.
+    /// - What: `/bin/rm -rf /` раньше проходил проверку, потому что искался
+    ///   только голый токен `rm` (аудит 2026-12-11, F04).
+    /// - Dependencies: нет.
+    static func commandBaseName(_ token: String) -> String {
+        guard token.contains("/"), !token.hasSuffix("/"),
+              let last = token.split(separator: "/").last else { return token }
+        return String(last)
     }
 
     /// Блокирует fork-бомбы вида `:(){ :|:& };:`.

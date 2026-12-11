@@ -52,7 +52,9 @@ extension DestructiveCommandGuard {
         }
         for words in scan.subcommands where !words.isEmpty {
             let index = ShellCommandScanner.effectiveCommandIndex(in: words) ?? 0
-            let name = words[index].lowercased()
+            // `/bin/rm`, `/usr/bin/rsync` — the classifier works on the
+            // executable name, not on its path (audit 2026-12-11, F04).
+            let name = commandBaseName(words[index]).lowercased()
             let args = Array(words[(index + 1)...])
             if let reason = reasonForCommand(name: name, args: args) {
                 return .destructive(reason: reason)
@@ -204,7 +206,7 @@ extension DestructiveCommandGuard {
     private static func findDeletionReason(_ args: [String]) -> String? {
         if args.contains("-delete") { return deletionReasonText }
         let executes = args.contains("-exec") || args.contains("-execdir") || args.contains("-ok")
-        let deletes = args.contains { $0 == "rm" || $0 == "shred" }
+        let deletes = args.contains { ["rm", "shred"].contains(commandBaseName($0)) }
         return executes && deletes ? deletionReasonText : nil
     }
 
