@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -124,6 +124,40 @@ pub struct Store {
     ledger_path: PathBuf,
 }
 
+/// Parses `ledger.jsonl`. Returns the entries and how many leading bytes
+/// hold them. Only the final line may be broken (a crash mid-append); it is
+/// left out of the count. A broken line anywhere else is real corruption
+/// and stays an error.
+fn parse_ledger(raw: &[u8]) -> Result<(Vec<LedgerEntry>, usize), StoreError> {
+    let mut entries = Vec::new();
+    let mut offset = 0;
+    let mut good_len = 0;
+    while offset < raw.len() {
+        let end = raw[offset..]
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(raw.len(), |pos| offset + pos + 1);
+        let line = &raw[offset..end];
+        let is_last = end == raw.len();
+        let text = String::from_utf8_lossy(line);
+        if text.trim().is_empty() {
+            offset = end;
+            good_len = end;
+            continue;
+        }
+        match serde_json::from_str::<LedgerEntry>(text.trim()) {
+            Ok(entry) => {
+                entries.push(entry);
+                good_len = end;
+            }
+            Err(_) if is_last => break,
+            Err(err) => return Err(err.into()),
+        }
+        offset = end;
+    }
+    Ok((entries, good_len))
+}
+
 impl Store {
     pub fn open(dir: impl Into<PathBuf>) -> Result<Store, StoreError> {
         let dir = dir.into();
@@ -150,13 +184,30 @@ impl Store {
             }
         }
         if ledger_path.exists() {
-            let file = fs::File::open(&ledger_path)?;
-            for line in BufReader::new(file).lines() {
-                let line = line?;
-                if line.trim().is_empty() {
-                    continue;
+            let raw = fs::read(&ledger_path)?;
+            let (entries, good_len) = parse_ledger(&raw)?;
+            if good_len < raw.len() || (!raw.is_empty() && !raw.ends_with(b"\n")) {
+                /* A crash mid-append left a partial last line. Drop it, or
+                 * the API would refuse to start and the next append would
+                 * be glued onto the broken line (audit 2026-12-11, F41). */
+                if good_len < raw.len() {
+                    eprintln!(
+                        "ledger: dropping {} bytes of a partial last line",
+                        raw.len() - good_len
+                    );
                 }
-                let entry: LedgerEntry = serde_json::from_str(&line)?;
+                let mut file = OpenOptions::new().write(true).open(&ledger_path)?;
+                file.set_len(good_len as u64)?;
+                if good_len > 0 && raw[good_len - 1] != b'\n' {
+                    /* The last entry is whole but unterminated: end it, so
+                     * the next append starts on its own line. */
+                    use std::io::{Seek, SeekFrom};
+                    file.seek(SeekFrom::End(0))?;
+                    file.write_all(b"\n")?;
+                }
+                file.sync_data()?;
+            }
+            for entry in entries {
                 let balance = inner.balances.entry(entry.key_id.clone()).or_insert(0);
                 *balance += entry.amount_micro;
                 if let Some(idem) = &entry.idempotency_key {
@@ -204,14 +255,23 @@ impl Store {
     pub fn create_key(&self, name: &str) -> Result<(String, KeyRecord), StoreError> {
         let plaintext = format!("mc_live_{}", random_hex::<24>());
         let record = KeyRecord {
-            id: format!("key_{}", random_hex::<4>()),
+            id: String::new(),
             name: name.to_string(),
             hash: sha256_hex(plaintext.as_bytes()),
             prefix: plaintext.chars().take(12).collect(),
             created_at: now_secs(),
         };
 
+        let mut record = record;
         let mut inner = self.lock()?;
+        /* 128 random bits, and never an id that is already taken: two keys
+         * sharing an id would share one balance (audit 2026-12-11, F14). */
+        record.id = loop {
+            let id = format!("key_{}", random_hex::<16>());
+            if !inner.by_id.contains_key(&id) && id != EMBEDDED_CHECK_KEY_ID {
+                break id;
+            }
+        };
         let mut keys = inner.keys.clone();
         keys.push(record.clone());
         self.persist_keys(&keys)?;
@@ -333,6 +393,42 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_partial_last_ledger_line_is_dropped_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let key_id = {
+            let store = Store::open(dir.path()).unwrap();
+            let (_, key) = store.create_key("test").unwrap();
+            store.append(&key.id, "topup", 5_000_000, None, Value::Null).unwrap();
+            key.id
+        };
+        let ledger = dir.path().join("ledger.jsonl");
+        let mut file = OpenOptions::new().append(true).open(&ledger).unwrap();
+        file.write_all(b"{\"id\":2,\"key_id\":\"").unwrap();
+        drop(file);
+
+        let store = Store::open(dir.path()).unwrap();
+        assert_eq!(store.balance(&key_id), 5_000_000);
+        store.append(&key_id, "usage", -1_000_000, None, Value::Null).unwrap();
+        drop(store);
+        let reopened = Store::open(dir.path()).unwrap();
+        assert_eq!(reopened.balance(&key_id), 4_000_000);
+    }
+
+    #[test]
+    fn a_broken_line_in_the_middle_is_still_an_error() {
+        let raw = b"{broken}\n{\"also\":1}\n";
+        assert!(parse_ledger(raw).is_err());
+    }
+
+    #[test]
+    fn key_ids_carry_128_random_bits() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let (_, record) = store.create_key("test").unwrap();
+        assert_eq!(record.id.len(), "key_".len() + 32);
+    }
 
     #[test]
     fn keys_authenticate_and_reject_garbage() {
