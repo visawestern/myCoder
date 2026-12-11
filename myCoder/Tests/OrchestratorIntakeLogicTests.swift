@@ -96,6 +96,45 @@ struct OrchestratorIntakeLogicTests {
         #expect(source.contains("reevaluateDeferredExpectedTasks()"))
     }
 
+    @Test("deferred mutations carry the after-main-turn trigger (owner 2026-12-11)")
+    func deferCarriesTrigger() {
+        // Clamp-отложка parallel-мутации помечается условием.
+        let mutation = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel, targets: ["/p/a.swift"]),
+            taskText: "исправь a.swift", snapshot: snapshot(), projectRoot: "/p")
+        #expect(mutation.disposition == .deferToCheckpoint)
+        #expect(mutation.deferTrigger == .afterMainTurn)
+
+        // Planner-defer с причиной про основной поток — тоже помечается.
+        var plannerDefer = proposal(.deferToCheckpoint)
+        plannerDefer.reason = "Отложить до окончания основного потока, затем запустить в браузере в основном потоке."
+        let tagged = OrchestratorIntakeLogic.clamp(
+            plannerDefer, taskText: "запусти файл в браузере",
+            snapshot: snapshot(), projectRoot: "/p")
+        #expect(tagged.deferTrigger == .afterMainTurn)
+
+        // Прочий повод — без пометки (переоценка планировщиком остаётся).
+        var otherDefer = proposal(.deferToCheckpoint)
+        otherDefer.reason = "wait for the user to pick a file"
+        let untagged = OrchestratorIntakeLogic.clamp(
+            otherDefer, taskText: "запусти файл в браузере",
+            snapshot: snapshot(), projectRoot: "/p")
+        #expect(untagged.deferTrigger == nil)
+    }
+
+    @Test("shouldExecuteNow: tagged task on idle chat only")
+    func shouldExecuteNowLogic() {
+        var task = ExpectedTask(sessionID: "s1", text: "fix", status: .deferred)
+        task.deferTrigger = .afterMainTurn
+        let idle = ChatWorkStateService.snapshot(
+            sessionID: "s1", isLoading: false, messages: [], expectedTasks: [])
+        #expect(OrchestratorIntakeLogic.shouldExecuteNow(task, snapshot: idle))
+        #expect(!OrchestratorIntakeLogic.shouldExecuteNow(task, snapshot: snapshot()))
+        var untagged = ExpectedTask(sessionID: "s1", text: "fix", status: .deferred)
+        untagged.deferTrigger = nil
+        #expect(!OrchestratorIntakeLogic.shouldExecuteNow(untagged, snapshot: idle))
+    }
+
     @Test("overlapping files defer the task")
     func overlapDefers() {
         let result = OrchestratorIntakeLogic.clamp(

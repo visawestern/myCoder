@@ -42,6 +42,16 @@ struct ExpectedTask: Identifiable {
         case none
     }
 
+    /// Условие отложенной отправки (директива владельца 2026-12-11):
+    /// задача остаётся в очереди с пометкой, при каких обстоятельствах
+    /// её отправлять; снятие из очереди — только фактической отправкой
+    /// при наступлении условия, а не переоценкой планировщиком.
+    enum DeferTrigger: String, Codable {
+        /// Выполнить в основном потоке, когда текущий ход завершится
+        /// (чат свободен: не стримится и нет текущего инструмента).
+        case afterMainTurn = "after_main_turn"
+    }
+
     let id: UUID
     let sessionID: String
     let text: String
@@ -62,6 +72,8 @@ struct ExpectedTask: Identifiable {
     var verifySessionID: String?
     var verifyRequired: Bool
     var finishedAt: Date?
+    /// Условие отложенной отправки; nil — условия нет (обычная переоценка).
+    var deferTrigger: DeferTrigger?
 
     init(id: UUID = UUID(),
          sessionID: String,
@@ -77,7 +89,8 @@ struct ExpectedTask: Identifiable {
          childSessionID: String? = nil,
          verifySessionID: String? = nil,
          verifyRequired: Bool = true,
-         finishedAt: Date? = nil) {
+         finishedAt: Date? = nil,
+         deferTrigger: DeferTrigger? = nil) {
         self.id = id
         self.sessionID = sessionID
         self.text = text
@@ -93,6 +106,7 @@ struct ExpectedTask: Identifiable {
         self.verifySessionID = verifySessionID
         self.verifyRequired = verifyRequired
         self.finishedAt = finishedAt
+        self.deferTrigger = deferTrigger
     }
 
     var isTerminal: Bool { ExpectedTaskStatusLogic.isTerminal(status) }

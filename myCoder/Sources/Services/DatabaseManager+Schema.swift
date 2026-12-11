@@ -80,6 +80,7 @@ extension DatabaseManager {
             t.column(expectedTaskVerifySessionId)
             t.column(expectedTaskVerifyRequired, defaultValue: true)
             t.column(expectedTaskFinishedAt)
+            t.column(expectedTaskDeferTrigger)
             t.foreignKey(expectedTaskSessionId, references: sessions, sessionId, delete: .cascade)
         })
         

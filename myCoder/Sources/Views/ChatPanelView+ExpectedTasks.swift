@@ -109,6 +109,7 @@ extension ChatPanelView {
                 }
                 stored.disposition = proposal.disposition
                 stored.reason = proposal.reason
+                stored.deferTrigger = proposal.deferTrigger
                 stored.targetFiles = proposal.targetFiles
                 stored.conflictFiles = proposal.conflictFiles
             }
@@ -200,7 +201,15 @@ extension ChatPanelView {
         // после краха (F-ET-3, страховка на случай прямой загрузки в обход стора).
         let tasks = ExpectedTaskStore.shared.tasks(for: sessionID)
         for task in tasks where task.status == .deferred || task.status == .interrupted {
-            assessExpectedTask(task)
+            // Директива владельца (2026-12-11): помеченная условием задача
+            // исполняется детерминированно при наступлении условия (чат
+            // свободен) — без перепланирования моделью на каждом чекпоинте.
+            // Остаётся новая причина в карточке не перетирается.
+            if OrchestratorIntakeLogic.shouldExecuteNow(task, snapshot: expectedTaskSnapshot(for: task)) {
+                executeDeferredInline(task)
+            } else {
+                assessExpectedTask(task)
+            }
         }
         // F-ET-5: очередь in-memory, после рестарта queuedInline-директивы
         // потеряны из очереди, но живы в БД — переоцениваем в очередь
@@ -219,6 +228,34 @@ extension ChatPanelView {
             requeued = true
         }
         if requeued, !appState.isLoading { messageQueue.processNext() }
+    }
+
+    /// Исполнение отложенной по условию директивы без перепланирования:
+    /// условие (after_main_turn) уже наступило — чат свободен, директива
+    /// уходит в очередь основного потока из своей очереди, а не снимается.
+    /// - Input: задача с пометкой условия.
+    /// - Output: none.
+    /// - What: enqueue с expectedTaskID; задача → queuedInline (триггер снят).
+    /// - Dependencies: `messageQueue`, `ExpectedTaskStore`, `ExpectedTaskStatusLogic`.
+    private func executeDeferredInline(_ task: ExpectedTask) {
+        // Уже стоит в очереди (повторная переоценка) — не дублируем.
+        guard !messageQueue.pendingMessages.contains(where: { $0.expectedTaskID == task.id }) else { return }
+        messageQueue.enqueue(
+            text: task.text,
+            files: task.files,
+            images: task.images,
+            type: MessageType(from: appState.agentMode),
+            sessionID: task.sessionID,
+            expectedTaskID: task.id
+        )
+        ExpectedTaskStore.shared.update(id: task.id, sessionID: task.sessionID) { stored in
+            stored.deferTrigger = nil
+            if stored.status == .interrupted {
+                _ = ExpectedTaskStatusLogic.transition(&stored, to: .assessing)
+            }
+            _ = ExpectedTaskStatusLogic.transition(&stored, to: .queuedInline)
+        }
+        if !appState.isLoading { messageQueue.processNext() }
     }
 
     // MARK: - Goal waves (Stage 4)

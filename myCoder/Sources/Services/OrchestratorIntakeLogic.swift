@@ -10,6 +10,8 @@ struct IntakeProposal: Equatable {
     var parallelPrompt: String?
     var verifyPrompt: String?
     var gateCommit: Bool
+    /// Условие отложенной отправки из ответа планировщика (owner 2026-12-11).
+    var deferTrigger: ExpectedTask.DeferTrigger? = nil
 }
 
 /// The orchestrator model proposes, this logic disposes: every proposal is
@@ -66,7 +68,22 @@ enum OrchestratorIntakeLogic {
         if idle, result.disposition == .deferToCheckpoint || result.disposition == .parallel {
             result.disposition = .inline
             result.reason = "chat is idle: run the directive in the main flow"
+            result.deferTrigger = nil
             return result
+        }
+
+        // Пометка условия planner-defer про основной ход (owner 2026-12-11):
+        // задача остаётся в очереди с условием; чекпоинт исполнит её
+        // детерминированно (`shouldExecuteNow`), без перепланирования.
+        if result.disposition == .deferToCheckpoint && result.deferTrigger == nil {
+            let lower = result.reason.lowercased()
+            let mainTurnMarkers = [
+                "main turn", "main flow", "current turn", "after the turn",
+                "основного потока", "основном потоке", "текущего хода", "после окончания хода",
+            ]
+            if mainTurnMarkers.contains(where: { lower.contains($0) }) {
+                result.deferTrigger = .afterMainTurn
+            }
         }
 
         guard result.disposition == .parallel else { return result }
@@ -87,6 +104,9 @@ enum OrchestratorIntakeLogic {
             worktreeMode: worktreeMode
         ) else {
             result.disposition = .deferToCheckpoint
+            // Clamp-отложка (мутация без worktree / пересечение с ходом):
+            // условие — окончание основного хода (owner 2026-12-11).
+            result.deferTrigger = .afterMainTurn
             if mutationIntent && !worktreeMode {
                 result.reason = "the directive changes files: wait for the running turn to finish"
             } else if mutationIntent && normalizedTargets.isEmpty {
@@ -109,5 +129,17 @@ enum OrchestratorIntakeLogic {
         }
 
         return result
+    }
+
+    /// - Input: задача и снимок чата.
+    /// - Output: true, когда отложенная по условию директива исполнима теперь:
+    ///   пометка after_main_turn и чат свободен (не стримится, нет текущего инструмента).
+    /// - What: детерминированная проверка условия без перепланирования моделью
+    ///   (директива владельца 2026-12-11: задача остаётся в очереди с пометкой).
+    /// - Dependencies: `ExpectedTask.DeferTrigger`, `ChatWorkSnapshot`.
+    static func shouldExecuteNow(_ task: ExpectedTask, snapshot: ChatWorkSnapshot) -> Bool {
+        task.deferTrigger == .afterMainTurn
+            && !snapshot.isLoading
+            && snapshot.currentToolName == nil
     }
 }

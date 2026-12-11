@@ -152,7 +152,7 @@ struct DatabaseManagerMaintenanceTests {
         #expect(columns.contains("context_mode"))
         let conn = try #require(db.db)
         let version = try conn.scalar("SELECT MAX(version) FROM schema_version") as? Int64
-        #expect(version == 9)
+        #expect(version == Int64(DatabaseManager.schemaVersion))
     }
 
     @Test("reset drops routes and expected tasks too (F-R5-24)")

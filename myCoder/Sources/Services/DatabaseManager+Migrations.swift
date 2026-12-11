@@ -125,6 +125,8 @@ extension DatabaseManager {
         // v8 + v9
         try addColumnIfMissing(table: "sessions", column: "draft_attachments", definition: "TEXT")
         try addColumnIfMissing(table: "sessions", column: "context_mode", definition: "TEXT")
+        // v10
+        try addColumnIfMissing(table: "expected_tasks", column: "defer_trigger", definition: "TEXT")
     }
 
     /// Локальная копия БД перед миграцией, меняющей схему. Ошибка копирования
@@ -205,6 +207,10 @@ extension DatabaseManager {
             // нормальный/точечный/оркестратор запоминается в строке сессии.
             try backupDatabaseBeforeMigrationIfPossible(label: "v9")
             try addColumnIfMissing(table: "sessions", column: "context_mode", definition: "TEXT")
+        case 10:
+            // Условие отложенной директивы (директива владельца 2026-12-11):
+            // задача остаётся в очереди с пометкой обстоятельства отправки.
+            try addColumnIfMissing(table: "expected_tasks", column: "defer_trigger", definition: "TEXT")
         default:
             break
         }

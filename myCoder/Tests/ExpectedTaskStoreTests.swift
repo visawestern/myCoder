@@ -82,6 +82,16 @@ struct ExpectedTaskStoreTests {
         #expect(source.contains(".interrupted"))
     }
 
+    @Test("defer trigger persists through the store (owner 2026-12-11)")
+    func deferTriggerRoundTrip() throws {
+        let (bridge, store) = try makeSetup()
+        var new = task(status: .deferred)
+        new.deferTrigger = .afterMainTurn
+        store.add(new)
+        let reloaded = try #require(bridge.expectedTasks(sessionId: "s1").first)
+        #expect(reloaded.deferTrigger == .afterMainTurn)
+    }
+
     @Test("a fresh store restores the queue from disk")
     func restore() throws {
         let (bridge, first) = try makeSetup()

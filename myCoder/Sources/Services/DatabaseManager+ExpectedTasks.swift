@@ -42,7 +42,8 @@ extension DatabaseManager {
             expectedTaskChildSessionId <- task.childSessionID,
             expectedTaskVerifySessionId <- task.verifySessionID,
             expectedTaskVerifyRequired <- task.verifyRequired,
-            expectedTaskFinishedAt <- task.finishedAt.map { Int64($0.timeIntervalSince1970) }
+            expectedTaskFinishedAt <- task.finishedAt.map { Int64($0.timeIntervalSince1970) },
+            expectedTaskDeferTrigger <- task.deferTrigger?.rawValue
         ))
     }
 
@@ -62,7 +63,8 @@ extension DatabaseManager {
             expectedTaskChildSessionId <- task.childSessionID,
             expectedTaskVerifySessionId <- task.verifySessionID,
             expectedTaskVerifyRequired <- task.verifyRequired,
-            expectedTaskFinishedAt <- task.finishedAt.map { Int64($0.timeIntervalSince1970) }
+            expectedTaskFinishedAt <- task.finishedAt.map { Int64($0.timeIntervalSince1970) },
+            expectedTaskDeferTrigger <- task.deferTrigger?.rawValue
         ))
     }
 
@@ -139,7 +141,8 @@ extension DatabaseManager {
             verifyRequired: row[expectedTaskVerifyRequired],
             finishedAt: row[expectedTaskFinishedAt].map {
                 Date(timeIntervalSince1970: TimeInterval($0))
-            }
+            },
+            deferTrigger: row[expectedTaskDeferTrigger].flatMap { ExpectedTask.DeferTrigger(rawValue: $0) }
         )
     }
 

@@ -76,13 +76,13 @@ enum OrchestratorIntakePlanner {
                 + "Реши, можно ли выполнить директиву параллельным read-only субагентом, не задевая текущие правки, или её нужно отложить/пустить в основной поток. "
                 + "Сомневаешься — откладывай. Отвечай ТОЛЬКО JSON: "
                 + "{\"disposition\":\"parallel|defer|inline|note|ask_user\",\"reason\":\"...\",\"targetFiles\":[\"...\"],"
-                + "\"parallelPrompt\":\"...\",\"verifyPrompt\":\"...\",\"gateCommit\":true}"
+                + "\"parallelPrompt\":\"...\",\"verifyPrompt\":\"...\",\"gateCommit\":true,\"deferTrigger\":\"after_main_turn\"}"
         }
         return "You are the dispatcher of the myCoder orchestrator. You get a new user directive and a snapshot of the running chat. "
             + "Decide whether it can run in a parallel read-only sub-agent without touching the running edits, or must be deferred / sent to the main flow. "
             + "When in doubt, defer. Reply with JSON ONLY: "
             + "{\"disposition\":\"parallel|defer|inline|note|ask_user\",\"reason\":\"...\",\"targetFiles\":[\"...\"],"
-            + "\"parallelPrompt\":\"...\",\"verifyPrompt\":\"...\",\"gateCommit\":true}"
+            + "\"parallelPrompt\":\"...\",\"verifyPrompt\":\"...\",\"gateCommit\":true,\"deferTrigger\":\"after_main_turn\"}"
     }
 
 /// - Input: task, snapshot
@@ -141,13 +141,16 @@ enum OrchestratorIntakePlanner {
         let parallelPrompt = (json["parallelPrompt"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let verifyPrompt = (json["verifyPrompt"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let gateCommit = json["gateCommit"] as? Bool ?? true
+        let deferTrigger = (json["deferTrigger"] as? String)
+            .flatMap { ExpectedTask.DeferTrigger(rawValue: $0) }
         return IntakeProposal(
             disposition: disposition,
             reason: reason,
             targetFiles: Set(paths),
             parallelPrompt: parallelPrompt,
             verifyPrompt: verifyPrompt,
-            gateCommit: gateCommit
+            gateCommit: gateCommit,
+            deferTrigger: deferTrigger
         )
     }
 

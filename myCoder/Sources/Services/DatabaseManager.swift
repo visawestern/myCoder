@@ -7,7 +7,7 @@ class DatabaseManager {
     static let shared = DatabaseManager()
     
     /// Current schema version — increment when tables change
-    static let schemaVersion: Int = 9
+    static let schemaVersion: Int = 10
     
     var db: Connection?
     let dbPath: String
@@ -98,6 +98,7 @@ class DatabaseManager {
     let expectedTaskVerifySessionId = Expression<String?>("verify_session_id")
     let expectedTaskVerifyRequired = Expression<Bool>("verify_required")
     let expectedTaskFinishedAt = Expression<Int64?>("finished_at")
+    let expectedTaskDeferTrigger = Expression<String?>("defer_trigger")
     
     // Messages table
     let messages = Table("messages")
