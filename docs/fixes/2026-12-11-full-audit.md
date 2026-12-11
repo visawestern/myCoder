@@ -50,7 +50,7 @@
 | F14 | В | `mycoder-store/crates/api/src/store.rs` | ID ключа — 32 бита без проверки коллизий: два ключа могут делить один баланс | исправлено |
 | F15 | В | `mycoder-store/crates/api/src/payments.rs` | Airwallex: зачисление по любому событию `payment_link*`, идемпотентность по id события — двойное зачисление | исправлено |
 | F16 | С | `Services/DangerousCommandAnalyzer.swift` | Проверка защищённых путей смотрит только первый `>`; `>>`, второй редирект и `tee` проходят | исправлено |
-| F17 | С | `Services/BackgroundCommandCenter.swift` | `readToEnd()` в terminationHandler виснет, если потомок держит pipe (`server &`) | запланировано |
+| F17 | С | `Services/BackgroundCommandCenter.swift` | `readToEnd()` в terminationHandler виснет, если потомок держит pipe (`server &`) | исправлено |
 | F18 | С | `Services/DatabaseBridge.swift` | `saveMessage` (обновление + удаление частей + вставка) без транзакции — потеря частей при сбое | запланировано |
 | F19 | С | `Services/DatabaseManager+Storage.swift`, `ProjectDatabaseManager+Sessions.swift` | `deleteSession` — 6–8 DELETE без транзакции, сироты при сбое | запланировано |
 | F20 | С | `Services/DSMLToolCallParser.swift` | Декодирование HTML-сущностей: смещение в Character вместо UTF-16 и `&amp;` первым — порча содержимого файлов | запланировано |
@@ -142,3 +142,4 @@
 | 2026-12-11 | F43 | Пустой каталог не записывается синхронизацией (ошибка, старый файл остаётся) и не загружается сервером; страница цен больше не может получить пустой список. Тест. |
 | 2026-12-11 | F62 | В памяти держатся только последние 100 записей каждого ключа; /v1/usage берёт их без обхода всего журнала. Баланс по-прежнему считается по всему файлу при запуске. cargo test ок. |
 | 2026-12-11 | F16 | Проверяются цели всех редиректов (включая >>) и операнды tee, кавычки снимаются. Тест ProtectedRedirectTargetTests (запустить на Mac). |
+| 2026-12-11 | F17 | После выхода процесса пайпы дочитываются без блокировки (только уже записанное) и закрываются. Тест BackgroundChildHoldsPipeTests (запустить на Mac). |

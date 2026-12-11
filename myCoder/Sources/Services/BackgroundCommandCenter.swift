@@ -138,8 +138,11 @@ actor BackgroundCommandCenter {
             // Чтение остатков пайпов после выхода процесса.
             outputPipe.fileHandleForReading.readabilityHandler = nil
             errorPipe.fileHandleForReading.readabilityHandler = nil
-            let leftoverOut = (try? outputPipe.fileHandleForReading.readToEnd()) ?? Data()
-            let leftoverErr = (try? errorPipe.fileHandleForReading.readToEnd()) ?? Data()
+            // `readToEnd()` ждал бы EOF, а потомок вроде `server &` держит
+            // пайп открытым — обработчик висел бы вечно (аудит 2026-12-11,
+            // F17). Забираем только то, что уже лежит в пайпе.
+            let leftoverOut = BackgroundCommandCenter.drainAvailable(outputPipe.fileHandleForReading)
+            let leftoverErr = BackgroundCommandCenter.drainAvailable(errorPipe.fileHandleForReading)
             let text = accumulator.finish(out: leftoverOut, err: leftoverErr)
             let lines = text
                 .split(separator: "\n", omittingEmptySubsequences: false)
@@ -180,6 +183,26 @@ actor BackgroundCommandCenter {
             }
         }
         return id
+    }
+
+    /// - Input: читающий конец пайпа.
+    /// - Output: все байты, уже лежащие в пайпе (может быть пусто).
+    /// - What: переводит дескриптор в неблокирующий режим и читает до
+    ///   EAGAIN/EOF, затем закрывает его. Никогда не ждёт писателя.
+    /// - Dependencies: fcntl, read (Darwin).
+    static func drainAvailable(_ handle: FileHandle) -> Data {
+        let fd = handle.fileDescriptor
+        let flags = fcntl(fd, F_GETFL)
+        if flags >= 0 { _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK) }
+        var collected = Data()
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        while true {
+            let count = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
+            if count <= 0 { break }
+            collected.append(contentsOf: buffer[0..<count])
+        }
+        try? handle.close()
+        return collected
     }
 
     /// Задача по id (nil — такой задачи нет).
