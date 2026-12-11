@@ -1,8 +1,8 @@
 import AppKit
 import CoreGraphics
 
-/// Одноразовый приём: как только у приложения появляется первый key-окно,
-/// клампим его frame к видимой области экрана.
+/// Как только окно становится key (и при смене экранов), клампим его
+/// frame к видимой области экрана.
 ///
 /// Зачем: SwiftUI/AppKit восстанавливает сохранённый frame как есть. Окно,
 /// сохранённое шире экрана (живой прогон 2026-11-21 — intrinsic-ширина
@@ -11,18 +11,21 @@ import CoreGraphics
 /// (`WindowFrameFitLogic`), этот класс только применяет её к `NSWindow`.
 ///
 /// Правила:
-/// - срабатывает ровно один раз за пуск приложения;
-/// - листы, панели и прочие неосновные окна не трогаем — не тратим шанс;
-/// - если сохранённый frame уже влезает, окно не двигаем вообще.
+/// - срабатывает при каждом key-окне и при смене параметров экранов:
+///   окно может разрастись/уехать за край уже после запуска (смена
+///   монитора, зум, восстановленный frame с другого дисплея);
+/// - листы, панели и прочие неосновные окна не трогаем;
+/// - окно, целиком влезающее хотя бы на один экран или растянутое на
+///   несколько экранов, не двигаем вообще.
 @MainActor
 final class WindowFrameFitter {
-    private var didFit = false
-    private var observer: NSObjectProtocol?
+    private var keyObserver: NSObjectProtocol?
+    private var screenObserver: NSObjectProtocol?
 
-    /// Начинает наблюдать за key-окнами. Идемпотентно.
+    /// Начинает наблюдать за key-окнами и сменой экранов. Идемпотентно.
     func start() {
-        guard observer == nil else { return }
-        observer = NotificationCenter.default.addObserver(
+        guard keyObserver == nil else { return }
+        keyObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification,
             object: nil,
             queue: .main
@@ -33,35 +36,47 @@ final class WindowFrameFitter {
                 self?.fit(window)
             }
         }
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.fitAllWindows()
+            }
+        }
     }
 
-    /// Снимает наблюдателя. Вызывается на выходе и после успешной подгонки.
+    /// Снимает наблюдателей. Вызывается на выходе.
     func stop() {
-        if let observer {
-            NotificationCenter.default.removeObserver(observer)
+        if let keyObserver {
+            NotificationCenter.default.removeObserver(keyObserver)
         }
-        observer = nil
+        keyObserver = nil
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+        }
+        screenObserver = nil
     }
 
-    /// Применяет `WindowFrameFitLogic.fit` к окну.
+    /// Применяет `WindowFrameFitLogic.fittedFrame` ко всем подходящим окнам.
+    ///
+    /// - Input: нет (окна и экраны берутся из NSApp/NSScreen).
+    /// - Output: нет — окна прижимаются к видимым областям при необходимости.
+    /// - What: после смены экранов ни одно окно не остаётся шире/вне дисплея.
+    /// - Dependencies: `WindowFrameFitLogic.fittedFrame`.
+    private func fitAllWindows() {
+        for window in NSApp.windows where window.isEligibleForFit {
+            fit(window)
+        }
+    }
+
+    /// Применяет `WindowFrameFitLogic.fittedFrame` к окну по всем экранам.
     func fit(_ window: NSWindow) {
-        guard !didFit else { return }
-        guard let screen = window.screen ?? NSScreen.main else { return }
-        let visible = screen.visibleFrame
-        guard WindowFrameFitLogic.needsFit(window.frame, visible: visible) else {
-            finish()
-            return
-        }
-        let fitted = WindowFrameFitLogic.fit(window.frame, visible: visible)
+        let visibles = NSScreen.screens.map(\.visibleFrame)
+        let fitted = WindowFrameFitLogic.fittedFrame(window.frame, visibles: visibles)
+        guard fitted != window.frame else { return }
         window.setFrame(fitted, display: true)
-        finish()
-    }
-
-    /// Тратить одно срабатывание только на основное окно контента: листы,
-    /// всплывающие меню и панели не должны съедать шанс.
-    private func finish() {
-        didFit = true
-        stop()
     }
 }
 

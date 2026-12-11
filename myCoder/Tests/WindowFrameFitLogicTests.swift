@@ -110,6 +110,28 @@ struct WindowFrameFitLogicTests {
                                               visible: .zero))
     }
 
+    @Test("fittedFrame: влезающее на любом экране окно не трогается")
+    func fittedFrameLeavesFittingOnAnyScreen() {
+        let second = CGRect(x: 1920, y: 0, width: 1280, height: 800)
+        let frame = CGRect(x: 2000, y: 100, width: 1000, height: 700)
+        #expect(WindowFrameFitLogic.fittedFrame(frame, visibles: [visible, second]) == frame)
+    }
+
+    @Test("fittedFrame: растянутое на два экрана окно не трогается")
+    func fittedFrameLeavesSpanningWindow() {
+        let second = CGRect(x: 1920, y: 0, width: 1280, height: 800)
+        let spanning = CGRect(x: 1500, y: 100, width: 1200, height: 700)
+        #expect(WindowFrameFitLogic.fittedFrame(spanning, visibles: [visible, second]) == spanning)
+    }
+
+    @Test("fittedFrame: после отключения монитора окно ужимается в оставшийся экран")
+    func fittedFrameClampsAfterDisconnect() {
+        let frame = CGRect(x: -200, y: 100, width: 2600, height: 900)
+        let fitted = WindowFrameFitLogic.fittedFrame(frame, visibles: [visible])
+        #expect(WindowFrameFitLogic.fits(fitted, visible: visible))
+        #expect(fitted.width == visible.width)
+    }
+
     @Test("Fitting never grows a small frame")
     func neverGrows() {
         let frame = CGRect(x: 10, y: 10, width: 400, height: 300)

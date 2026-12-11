@@ -22,6 +22,7 @@ enum WindowFrameFitLogic {
     ///
     /// Вход: frame окна и видимая область экрана (`NSScreen.visibleFrame`).
     /// Выход: `true`, если frame полностью внутри и не больше области.
+    /// - What: предикат для `fits`/`needsFit` и мультиэкранной подгонки.
     /// Зависимости: только `CoreGraphics`.
     static func fits(_ frame: CGRect, visible: CGRect) -> Bool {
         guard isUsable(visible) else { return false }
@@ -60,6 +61,22 @@ enum WindowFrameFitLogic {
         let y = min(max(frame.minY, visible.minY), maxY)
 
         return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    /// Подгонка под набор экранов: окно, целиком влезающее хотя бы на один
+    /// экран или намеренно растянутое на несколько, не трогается; иначе
+    /// ужимается/сдвигается в первый пересекающийся экран (или главный).
+    ///
+    /// Вход: frame окна и видимые области всех экранов.
+    /// Выход: исходный frame, если он уже допустим, иначе подогнанный.
+    /// Зависимости: `fits`, `fit`.
+    static func fittedFrame(_ frame: CGRect, visibles: [CGRect]) -> CGRect {
+        let usable = visibles.filter(isUsable)
+        guard let first = usable.first else { return frame }
+        if usable.contains(where: { fits(frame, visible: $0) }) { return frame }
+        let intersecting = usable.filter { frame.intersects($0) }
+        if intersecting.count > 1 { return frame }
+        return fit(frame, visible: intersecting.first ?? first)
     }
 
     /// Экран известен и имеет положительные размеры.
