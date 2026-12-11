@@ -4,7 +4,7 @@
 //! process-wide mutex makes "check idempotency, append, update balance"
 //! atomic for this deployment shape.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -112,9 +112,25 @@ struct Inner {
     by_hash: HashMap<String, String>,
     by_id: HashMap<String, KeyRecord>,
     balances: HashMap<String, i64>,
-    ledger: Vec<LedgerEntry>,
+    /// The newest entries of each key, at most `RECENT_PER_KEY`. The full
+    /// history stays on disk only, so memory and `/v1/usage` no longer grow
+    /// with the whole ledger (audit 2026-12-11, F62).
+    recent: HashMap<String, VecDeque<LedgerEntry>>,
     idempotency: HashSet<String>,
     next_ledger_id: u64,
+}
+
+/// How many entries per key `recent` can return (`/v1/usage` asks for 50).
+const RECENT_PER_KEY: usize = 100;
+
+impl Inner {
+    fn remember(&mut self, entry: LedgerEntry) {
+        let entries = self.recent.entry(entry.key_id.clone()).or_default();
+        entries.push_back(entry);
+        if entries.len() > RECENT_PER_KEY {
+            entries.pop_front();
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -214,7 +230,7 @@ impl Store {
                     inner.idempotency.insert(idem.clone());
                 }
                 inner.next_ledger_id = inner.next_ledger_id.max(entry.id);
-                inner.ledger.push(entry);
+                inner.remember(entry);
             }
         }
 
@@ -348,7 +364,7 @@ impl Store {
 
         inner.next_ledger_id += 1;
         inner.balances.insert(key_id.to_string(), balance_after);
-        inner.ledger.push(entry.clone());
+        inner.remember(entry.clone());
         if let Some(idem) = idempotency_key {
             inner.idempotency.insert(idem);
         }
@@ -380,13 +396,10 @@ impl Store {
             return Vec::new();
         };
         inner
-            .ledger
-            .iter()
-            .rev()
-            .filter(|entry| entry.key_id == key_id)
-            .take(limit)
-            .cloned()
-            .collect()
+            .recent
+            .get(key_id)
+            .map(|entries| entries.iter().rev().take(limit).cloned().collect())
+            .unwrap_or_default()
     }
 }
 
