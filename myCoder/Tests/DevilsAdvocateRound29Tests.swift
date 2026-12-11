@@ -210,10 +210,12 @@ struct DevilsAdvocateRound29Tests {
                                         userApproved: true)
         #expect(!FileManager.default.fileExists(atPath: marker.path),
                 "command substitution in branch must NOT execute; got: \(result)")
-        // Either the literal ref reaches git (host has no wrapper) or the
-        // machine-level git guard blocks the whole subcommand. Both are safe;
-        // only an executed substitution would be a failure.
-        #expect(result.contains("b1") || result.contains("BLOCKED"),
+        // Either the literal ref reaches git (host has no wrapper), the
+        // machine-level git guard blocks the whole subcommand, or F05 ref
+        // validation refuses it before git. All are safe; only an executed
+        // substitution would be a failure.
+        #expect(result.contains("b1") || result.contains("BLOCKED")
+                || result.contains("forbidden sequence"),
                 "literal branch should reach git or be blocked, got: \(result)")
     }
 

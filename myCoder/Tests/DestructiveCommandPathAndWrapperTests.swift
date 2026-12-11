@@ -28,6 +28,7 @@ struct DestructiveCommandPathAndWrapperTests {
         #expect(DestructiveCommandGuard.blockReason(for: "/bin/rm -rf /") != nil)
         #expect(DestructiveCommandGuard.blockReason(for: "rm\t-rf\t/") != nil)
         #expect(DestructiveCommandGuard.blockReason(for: "command rm -rf /") != nil)
+        #expect(DestructiveCommandGuard.blockReason(for: "/bin/rm -rf /bin") != nil)
         #expect(DestructiveCommandGuard.blockReason(for: "/sbin/shutdown -h now") != nil)
     }
 
@@ -43,5 +44,7 @@ struct DestructiveCommandPathAndWrapperTests {
     func safeCommandsStaySafe() {
         #expect(!DestructiveCommandGuard.risk(for: "/bin/ls -la").isDestructive)
         #expect(DestructiveCommandGuard.blockReason(for: "/bin/rm -rf ./build") == nil)
+        #expect(DestructiveCommandGuard.blockReason(for: "/usr/bin/sudo /bin/rm -rf ./build") == nil)
+        #expect(DestructiveCommandGuard.blockReason(for: "bash -c '/bin/rm -rf ./build'") == nil)
     }
 }

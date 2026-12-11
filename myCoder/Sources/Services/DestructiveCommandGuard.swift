@@ -80,8 +80,12 @@ enum DestructiveCommandGuard {
             }
         }
 
-        for token in tokens {
+        for (index, token) in tokens.enumerated() {
             let value = cleanToken(token)
+            // Исполняемый файл (`/bin/rm`, `/usr/bin/sudo`) — не цель удаления:
+            // без этого F04-распознавание считало `/bin`/`/usr` системными
+            // папками и блокировало безопасный `/bin/rm -rf ./build`.
+            if isExecutableToken(at: index, in: tokens) { continue }
             if value == "/" || value == "/*" || value == "//" {
                 return rootReason
             }
@@ -93,6 +97,23 @@ enum DestructiveCommandGuard {
             }
         }
         return nil
+    }
+
+    /// Токен в позиции исполняемого файла: начало команды, после
+    /// `bash -c`/`-exec`, разделителя цепочки или обёртки
+    /// (`sudo`, `eval`, …). Токены-цели после флагов сюда не попадают.
+    /// Что: токены в исполнительной позиции не являются целями удаления.
+    ///
+    /// Вход: индекс токена и все токены команды.
+    /// Выход: true, если токен — исполняемый файл, а не цель удаления.
+    /// Зависимости: `commandBaseName`, `cleanToken`.
+    private static func isExecutableToken(at index: Int, in tokens: [String]) -> Bool {
+        if index == 0 { return true }
+        let previous = cleanToken(tokens[index - 1])
+        let separators: Set<String> = ["&&", "||", "|", "&", ";", "-c", "-exec", "-execdir", "-ok", "-okdir"]
+        if separators.contains(previous) { return true }
+        let wrappers: Set<String> = ["sudo", "doas", "env", "command", "exec", "builtin", "nohup", "eval", "xargs"]
+        return wrappers.contains(commandBaseName(previous))
     }
 
     private static let rootReason = "Deleting the filesystem root is blocked (destructive command)."
