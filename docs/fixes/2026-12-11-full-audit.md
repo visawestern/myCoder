@@ -38,7 +38,7 @@
 | F02 | В | `Services/ShellCommandScanner.swift` | Сканер не понимает `\"`, `$'…'`, `<(…)`: `echo \"; python3 …; echo \"` считается одной read-only командой и выполняется без подтверждения | исправлено |
 | F03 | В | `Services/WebToolAccessGate.swift` | `rg --pre`, `sort -o`/`--compress-program`, `uniq in out` считаются read-only и выполняются без подтверждения | исправлено |
 | F04 | В | `Services/DestructiveCommandGuard*.swift` | `/bin/rm -rf …`, `command rm …`, табы вместо пробелов не распознаются как разрушительные | исправлено |
-| F05 | В | `Services/ProjectWebToolExecutor+GitCommands.swift` | `git_push` без подтверждения принимает `branch: "+main"`, `":main"`, `remote: "--mirror"` — force-push и удаление веток | запланировано |
+| F05 | В | `Services/ProjectWebToolExecutor+GitCommands.swift` | `git_push` без подтверждения принимает `branch: "+main"`, `":main"`, `remote: "--mirror"` — force-push и удаление веток | исправлено |
 | F06 | В | `Services/BrowserFetchTool.swift` / `WebToolAccessGate.swift` | `browser_fetch` с `script`/`click` выполняет JS в браузере с куками пользователя без подтверждения | запланировано |
 | F07 | В | `Services/SubagentRunner.swift` | Read-only субагент работает на `fullAccess` с `userApproved: true` и читает файлы вне проекта без подтверждения | запланировано |
 | F08 | В | `Services/WorkerAccessPolicy.swift` | Проверка путей воркера обходится через `."".`, `//путь`, голый `cd`, `@/путь` | запланировано |
@@ -121,3 +121,4 @@
 | 2026-12-11 | F02 | F02: ShellCommandScanner понимает \, $'…', <(…)/>(…)/=(…), отмечает незакрытую кавычку; isReadOnlyCommand при незакрытой кавычке отказывает. Тесты ShellEscapeAndAllowlistBypassTests. |
 | 2026-12-11 | F03 | F03: rg --pre/--pre-glob, sort -o/--output/--compress-program, uniq in out больше не read-only. Тесты в том же файле. |
 | 2026-12-11 | F04 | F04: DestructiveCommandGuard сравнивает имя исполняемого файла без каталога (/bin/rm, find -exec /bin/rm), делит токены по табам; command/exec/builtin/nohup — прозрачные префиксы. Тесты DestructiveCommandPathAndWrapperTests. |
+| 2026-12-11 | F05 | F05: unsafeGitRefArgument отклоняет remote/branch с ведущими -/+, refspec с :, запрещённые git символы; проверка в git_push/pull/checkout/branch create. Тесты GitRefArgumentInjectionTests. |

@@ -86,6 +86,31 @@ extension ProjectWebToolExecutor {
         return "\(addPart)\(gitExecutable) commit -m \(shellQuoted(message))"
     }
 
+    /// - Input: model-supplied remote (`isRemote == true`) or branch name.
+    /// - Output: an `error: …` tool result when the value is unsafe, else nil.
+    /// - What: quoting stops shell injection but not git option/refspec
+    ///   injection: `branch: "+main"` force-pushes, `":main"` deletes the
+    ///   remote branch, `remote: "--mirror"` becomes a push option. Refuses a
+    ///   leading `-`/`+`, and for branches `:`, whitespace, control characters
+    ///   and the characters `git check-ref-format` forbids (audit 2026-12-11,
+    ///   F05).
+    /// - Dependencies: none.
+    static func unsafeGitRefArgument(_ value: String, isRemote: Bool) -> String? {
+        let kind = isRemote ? "remote" : "branch"
+        if value.hasPrefix("-") || value.hasPrefix("+") {
+            return "error: \(kind) must not start with '-' or '+'"
+        }
+        if value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
+            return "error: \(kind) contains control characters"
+        }
+        guard !isRemote else { return nil }
+        let forbidden: [String] = [":", " ", "~", "^", "?", "*", "[", "\\", "..", "@{"]
+        if let bad = forbidden.first(where: { value.contains($0) }) {
+            return "error: branch contains forbidden sequence '\(bad)'"
+        }
+        return nil
+    }
+
     /// `git push|pull <remote> [branch]`.
     ///
     /// - Input: verb, remote and optional branch.

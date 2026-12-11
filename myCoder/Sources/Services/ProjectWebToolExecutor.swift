@@ -386,11 +386,15 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             let limit = call.arguments["limit"] ?? "10"
             return ProjectShellRunner.run(command: Self.gitLogCommand(limit: limit), workingDirectory: projectRoot).output
         case .gitBranch:
+            if WebToolProtocolEmulator.isTruthyFlag(call.arguments["create"]),
+               let branch = call.arguments["branch"],
+               let refused = Self.unsafeGitRefArgument(branch, isRemote: false) { return refused }
             return ProjectShellRunner.run(
                 command: Self.gitBranchCommand(branch: call.arguments["branch"], create: WebToolProtocolEmulator.isTruthyFlag(call.arguments["create"])),
                 workingDirectory: projectRoot).output
         case .gitCheckout:
             guard let branch = call.arguments["branch"] else { return "error: missing branch" }
+            if let refused = Self.unsafeGitRefArgument(branch, isRemote: false) { return refused }
             return ProjectShellRunner.run(command: Self.gitCheckoutCommand(branch: branch), workingDirectory: projectRoot).output
         case .gitCommit:
             if let blocked = expectedTaskBlock() { return blocked }
@@ -401,10 +405,14 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             if let blocked = expectedTaskBlock() { return blocked }
             let remote = call.arguments["remote"] ?? "origin"
             let branch = call.arguments["branch"] ?? ""
+            if let refused = Self.unsafeGitRefArgument(remote, isRemote: true)
+                ?? Self.unsafeGitRefArgument(branch, isRemote: false) { return refused }
             return ProjectShellRunner.run(command: Self.gitRemoteRefCommand("\(Self.gitExecutable) push", remote: remote, branch: branch), workingDirectory: projectRoot).output
         case .gitPull:
             let remote = call.arguments["remote"] ?? "origin"
             let branch = call.arguments["branch"] ?? ""
+            if let refused = Self.unsafeGitRefArgument(remote, isRemote: true)
+                ?? Self.unsafeGitRefArgument(branch, isRemote: false) { return refused }
             return ProjectShellRunner.run(command: Self.gitRemoteRefCommand("\(Self.gitExecutable) pull", remote: remote, branch: branch), workingDirectory: projectRoot).output
         case .gitInit:
             return ProjectShellRunner.run(command: Self.gitInitCommand(), workingDirectory: projectRoot).output
