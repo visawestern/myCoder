@@ -69,7 +69,7 @@ final class OrchestratorGoalDispatcher: ObservableObject {
             // (planIndex) устаревает за время ходов — план могли перекомпоновать
             // (todo-sync) или шаг заблокировал пользователь. Заголовок — ключ,
             // дубли потребляются по порядку; done/blocked не перезаписываем.
-            try? GoalStore.mutate(id: goalID, homeDirectory: homeDirectory, fileManager: fileManager) { stored in
+            _ = try? GoalStore.mutate(id: goalID, homeDirectory: homeDirectory, fileManager: fileManager) { stored in
                 var used = Set<Int>()
                 for (waveItem, outcome) in outcomes {
                     let key = waveItem.item.title.trimmingCharacters(in: .whitespacesAndNewlines)

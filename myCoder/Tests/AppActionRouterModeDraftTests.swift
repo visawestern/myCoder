@@ -86,7 +86,7 @@ struct AppActionRouterModeDraftTests {
         let box = Box()
         let token = NotificationCenter.default.addObserver(
             forName: .composerInputRequested, object: nil, queue: nil) { note in
-            box.lock.lock(); box.info = note.userInfo; box.lock.unlock()
+            box.lock.withLock { box.info = note.userInfo }
         }
         defer { NotificationCenter.default.removeObserver(token) }
 
@@ -100,7 +100,7 @@ struct AppActionRouterModeDraftTests {
             appState: state)
         #expect(result["applied"] as? Bool == true)
         #expect(result["sessionId"] as? String == session.id)
-        box.lock.lock(); let info = box.info; box.lock.unlock()
+        let info = box.lock.withLock { box.info }
         #expect(info?["text"] as? String == "привет")
         #expect(info?["mode"] as? String == "append")
         #expect((info?["images"] as? [[String: Any]])?.count == 1)
@@ -131,7 +131,7 @@ struct AppActionRouterModeDraftTests {
         let box = Box()
         let token = NotificationCenter.default.addObserver(
             forName: .submitPlanQuestionAnswers, object: nil, queue: nil) { note in
-            box.lock.lock(); box.answers = note.userInfo?["answers"] as? [[String]]; box.lock.unlock()
+            box.lock.withLock { box.answers = note.userInfo?["answers"] as? [[String]] }
         }
         defer { NotificationCenter.default.removeObserver(token) }
 
@@ -141,7 +141,7 @@ struct AppActionRouterModeDraftTests {
             appState: state)
         #expect(result["submitted"] as? Bool == true)
         #expect(result["count"] as? Int == 2)
-        box.lock.lock(); let answers = box.answers; box.lock.unlock()
+        let answers = box.lock.withLock { box.answers }
         #expect(answers == [["opt-a"], ["opt-b", "opt-c"]])
     }
 

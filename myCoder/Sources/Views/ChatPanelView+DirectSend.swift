@@ -125,7 +125,6 @@ extension ChatPanelView {
         let mergedPlan = TurnContextCompiler.merged(ContextQueryPlanner.plan(for: text), with: localPlan?.plan)
         let boundedQuery = PointContextQueryLogic.bounded(message: text, plan: mergedPlan)
         let contextQuery = boundedQuery.searchText
-        let evidenceQuery = boundedQuery.searchText
         let indexedFileCount = pointContextRecords.count
         // Plan item 9: the point-context budget uses the model's FULL context
         // window (effective limit from the catalog/overrides). The compiler

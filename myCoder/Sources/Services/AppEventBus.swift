@@ -10,7 +10,12 @@ import Foundation
 /// действиями `toolApproval.resolve` / `question.answer` / `goal.*`.
 /// Потокобезопасна: публикация возможна с любого потока, читатели ждут на
 /// продолжениях без блокировки потоков.
-final class AppEventBus {
+/// `@unchecked Sendable`: разделяемое состояние либо под `lock`
+/// (`buffer`/`nextSeq`/`waiters`, у каждого waiter свой лок), либо
+/// трогается только на главном акторе (`cancellables`/`goalObserver` в
+/// `install`, трекеры — через sink на main). Это и требуется
+/// NotificationCenter-наблюдателю с любого потока.
+final class AppEventBus: @unchecked Sendable {
 
     static let shared = AppEventBus()
 

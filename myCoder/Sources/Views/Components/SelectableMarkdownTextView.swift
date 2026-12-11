@@ -79,8 +79,8 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
         textView.menuCoordinator = context.coordinator
         // Делегат перехватывает активацию .link путей (clickedOnLink):
         // без этого NSTextView открывает mycoder-file системным диалогом.
-        if let pathView = textView as? PathClickTextView, pathView.delegate !== pathView {
-            pathView.delegate = pathView
+        if textView.delegate !== textView {
+            textView.delegate = textView
         }
         return textView
     }

@@ -33,8 +33,9 @@ struct ToolResultMeta: Equatable {
 final class ToolResultStore {
     static let shared = ToolResultStore()
 
-    /// Default cap: 32 MB of result text.
-    static let defaultByteLimit = 32 * 1024 * 1024
+    /// Default cap: 32 MB of result text. `nonisolated`: неизменяемая
+    /// константа, а значение по умолчанию init — не изолированный контекст.
+    nonisolated static let defaultByteLimit = 32 * 1024 * 1024
 
     let byteLimit: Int
     private(set) var results: [String: String] = [:]

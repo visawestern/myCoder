@@ -269,7 +269,7 @@ extension ChatPanelView {
                 // shell-команда) исполняются конкурентно; результаты
                 // применяются ниже в исходном порядке. Последовательные
                 // вызовы (мутации, одобрения, интерактив) идут как раньше.
-                var parallelResults = await parallelToolResults(
+                let parallelResults = await parallelToolResults(
                     prepared, executor: executor, repeatCache: &repeatCache)
 
                 var resultsBlock = ""
