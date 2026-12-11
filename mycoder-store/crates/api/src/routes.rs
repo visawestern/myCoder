@@ -146,6 +146,13 @@ pub async fn checkout(
     let cancel = request
         .cancel_url
         .unwrap_or_else(|| format!("{}/buy/cancel", state.public_base));
+    /* After paying, the buyer lands on these pages: only our own site, or the
+     * checkout becomes an open redirect (audit 2026-12-11, F61). */
+    if !same_origin(&success, &state.public_base) || !same_origin(&cancel, &state.public_base) {
+        return Err(ApiError::BadRequest(
+            "success_url and cancel_url must be on this site.".into(),
+        ));
+    }
 
     let url = state
         .payments
@@ -454,5 +461,34 @@ mod sse_relay_tests {
         let (tail, usage) = relay.finish();
         assert!(tail.is_empty());
         assert!(!usage.is_empty());
+    }
+}
+
+/// True when `url` has the same scheme, host and port as `base`.
+fn same_origin(url: &str, base: &str) -> bool {
+    match (reqwest::Url::parse(url), reqwest::Url::parse(base)) {
+        (Ok(url), Ok(base)) => {
+            url.scheme() == base.scheme()
+                && url.host_str() == base.host_str()
+                && url.port_or_known_default() == base.port_or_known_default()
+                && url.username().is_empty()
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod same_origin_tests {
+    use super::same_origin;
+
+    #[test]
+    fn only_our_own_site_is_a_valid_return_page() {
+        let base = "https://mycoder.example";
+        assert!(same_origin("https://mycoder.example/buy/success", base));
+        assert!(!same_origin("https://evil.example/buy/success", base));
+        assert!(!same_origin("https://mycoder.example.evil.example/", base));
+        assert!(!same_origin("https://mycoder.example@evil.example/", base));
+        assert!(!same_origin("http://mycoder.example/", base));
+        assert!(!same_origin("javascript:alert(1)", base));
     }
 }

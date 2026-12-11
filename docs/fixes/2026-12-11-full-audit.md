@@ -93,8 +93,8 @@
 | F57 | Н | `Views/Components/ScreencastController.swift` | Сильная ссылка на self в бесконечном цикле — контроллер не освобождается | запланировано |
 | F58 | Н | `App/AppState.swift` | Токен наблюдателя `.antiBrowserSessionDidStart` не сохраняется и не снимается | запланировано |
 | F59 | Н | `Lint/LintRules.swift` | Правило `unchecked-sendable` принимает любое упоминание `DispatchQueue` в файле | запланировано |
-| F60 | Н | `crates/site/src/pages/mod.rs` | Открытый редирект через `/\evil.example` | запланировано |
-| F61 | Н | `crates/api/src/routes.rs` | Произвольные `success_url`/`cancel_url` в checkout — открытый редирект | запланировано |
+| F60 | Н | `crates/site/src/pages/mod.rs` | Открытый редирект через `/\evil.example` | исправлено |
+| F61 | Н | `crates/api/src/routes.rs` | Произвольные `success_url`/`cancel_url` в checkout — открытый редирект | исправлено |
 | F62 | Н | `crates/api/src/store.rs` | Весь ledger в памяти, `/v1/usage` сканирует его целиком | запланировано |
 | F63 | Н | `scripts/logic-harness.sh`, `scripts/test-logic.sh` | `set -e` + grep без совпадений → скрипт падает; продукт ссылается на `MyCoder` вместо `myCoder` | запланировано |
 | F64 | Н | `build-app.sh` | `--bump` меняет Info.plist до сборки — повторный запуск после ошибки пропускает версию | запланировано |
@@ -137,3 +137,5 @@
 | 2026-12-11 | F14 | ID ключа — 128 бит, повтор существующего id исключён. Заодно F41. cargo test 47/47. |
 | 2026-12-11 | F42 | Stripe checkout.session.async_payment_succeeded теперь зачисляет; идемпотентность по id сессии. Тест. |
 | 2026-12-11 | F15 | Airwallex зачисляет только payment_intent.succeeded и payment_link.paid; идемпотентность по checkout_id платежа (новое поле metadata), затем по ссылке. Старые ссылки без checkout_id: дубль link/intent ещё возможен. Заодно F42. cargo test 49/49. |
+| 2026-12-11 | F60 | safe_next отвергает /\host и управляющие символы. Тест. |
+| 2026-12-11 | F61 | success_url/cancel_url в checkout принимаются только с того же сайта (схема, хост, порт). Заодно F60. cargo test ок. |
