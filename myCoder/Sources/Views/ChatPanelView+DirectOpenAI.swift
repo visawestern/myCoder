@@ -136,7 +136,7 @@ extension ChatPanelView {
                         reportedBackgroundIDs.insert(task.id)
                         let rendered = BackgroundCommandLogic.renderResult(
                             output: task.output, exitCode: task.exitCode ?? -1)
-                        timelineParts.append(.text("[\(L.t(AppLocalizationKey.locBackgroundFinished)) id=\(task.id)]\n" + rendered))
+                        timelineParts.append(BackgroundCommandLogic.completionPart(for: task))
                         conversation.append(DirectChatMessage(
                             role: "user",
                             content: "[background result id=\(task.id)]\n" + rendered))
@@ -529,8 +529,7 @@ extension ChatPanelView {
                 let finished = await BackgroundCommandCenter.shared.snapshot(sessionID: bgSessionID)
                 for task in finished where task.isCompleted && !reportedBackgroundIDs.contains(task.id) {
                     reportedBackgroundIDs.insert(task.id)
-                    timelineParts.append(.text("[\(L.t(AppLocalizationKey.locBackgroundFinished)) id=\(task.id)]\n" + BackgroundCommandLogic.renderResult(
-                        output: task.output, exitCode: task.exitCode ?? -1)))
+                    timelineParts.append(BackgroundCommandLogic.completionPart(for: task))
                 }
             }
             await MainActor.run {

@@ -368,7 +368,11 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             if cmd.contains(PlanWorkspacePath.scheme) {
                 return "error: \(PlanModeToolPolicy.virtualExecutionDeniedReason)"
             }
-            if WebToolProtocolEmulator.isTruthyFlag(call.arguments["background"]) {
+            // Фон — только в определенных случаях (owner 2026-12-12):
+            // серверы, вотчеры и длинные сборки. Короткие команды с
+            // background=true выполняются синхронно и сразу возвращают вывод.
+            if WebToolProtocolEmulator.isTruthyFlag(call.arguments["background"]),
+               BackgroundCommandLogic.isBackgroundWorthy(command: cmd) {
                 return await startBackgroundCommand(cmd, workingDirectory: projectRoot)
             }
             return await runCommandInBackground(cmd, workingDirectory: projectRoot)

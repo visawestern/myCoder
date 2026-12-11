@@ -119,7 +119,7 @@ enum WebEmulatedTool: String, CaseIterable {
         case .editFile: return "Replace an exact substring in a file."
         case .listDir: return "List entries of a directory."
         case .grep: return "Search files for a regex pattern."
-        case .runCommand: return "Run a shell command (requires approval). With \"background\": true it starts asynchronously and returns the task id at once; fetch the result later with wait_background."
+        case .runCommand: return "Run a shell command (requires approval). With \"background\": true it starts asynchronously and returns the task id at once — only for long-running servers, watchers and builds; short commands run synchronously regardless. Fetch the result later with wait_background."
         case .waitBackground: return "Wait for a background task (started via run_command background=true) and return its output and exit code."
         case .listBackground: return "List this chat's background tasks with ids and states."
         case .gitStatus: return "Show git status (modified, staged, untracked files)."

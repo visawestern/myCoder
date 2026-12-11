@@ -57,6 +57,62 @@ enum BackgroundCommandLogic {
         return text
     }
 
+    /// Команды, которым фон разрешён: долгоживущие серверы/вотчеры и
+    /// длинные сборки. Короткие команды (echo/wc/ls/…) фоном не запускаются:
+    /// их результат приходит сразу и не засоряет чат инъекциями.
+    private static let backgroundWorthyPatterns: [String] = [
+        #"(?:^|[;&|]\s*)(?:npm|pnpm|yarn|bun)(?:\s+run)?\s+dev\b"#,
+        #"(?:^|[;&|]\s*)(?:npx\s+|bunx\s+)?vite(?:\s|$)"#,
+        #"\b(?:webpack|next|astro)\s+(?:dev|serve)\b"#,
+        #"\bng\s+serve\b"#,
+        #"http\.server"#,
+        #"(?:^|[;&|]\s*)(?:npx\s+|bunx\s+)?serve\b"#,
+        #"\btail\b[^|;&]*\s-[a-z]*f\b"#,
+        #"(?:^|[;&|]\s*)watch\b"#,
+        #"\bnodemon\b"#,
+        #"\bentr\b"#,
+        #"\bxcodebuild\b"#,
+        #"\bswift\s+build\b"#,
+        #"\bcargo\s+(?:build|test)\b"#,
+        #"\bgo\s+build\b"#,
+        #"\b(?:npm|pnpm|yarn|bun)(?:\s+run)?\s+build\b"#,
+        #"\bnext\s+build\b"#,
+        #"(?:^|[;&|]\s*)make\b"#
+    ]
+
+    /// Достойна ли команда фонового запуска (сервер/вотчер/длинная сборка).
+    ///
+    /// - Input: shell-команда из вызова run_command.
+    /// - Output: true только для долгоживущих процессов и длинных сборок.
+    /// - What: фон — в определенных случаях (owner 2026-12-12); короткое
+    ///   выполняется синхронно и не плодит инъекций в чат по завершении.
+    /// - Dependencies: нет (чистая функция по регуляркам).
+    static func isBackgroundWorthy(command: String) -> Bool {
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let range = NSRange(location: 0, length: (trimmed as NSString).length)
+        return backgroundWorthyPatterns.contains { pattern in
+            (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]))?
+                .firstMatch(in: trimmed, range: range) != nil
+        }
+    }
+
+    /// Часть таймлайна для завершившейся фоновой задачи: вызов инструмента
+    /// (спойлер инспектора), а не текстовая простыня в чате.
+    ///
+    /// - Input: завершённая задача центра.
+    /// - Output: `.toolCall` run_command с командой в аргументах и результатом.
+    /// - What: вывод фона пользователь открывает сам в спойлере; в ленту
+    ///   инъекции идёт только компактная строка завершения.
+    /// - Dependencies: `renderResult`.
+    static func completionPart(for task: BackgroundCommandTask) -> MessagePartContent {
+        let rendered = renderResult(output: task.output, exitCode: task.exitCode ?? -1)
+        let object: [String: Any] = ["command": task.command, "background": "true"]
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
+        let args = String(data: data, encoding: .utf8) ?? #"{"background":"true","command":""}"#
+        return .toolCall(name: "run_command", args: args, result: rendered, callID: task.id)
+    }
+
     /// Активные задачи — новые сверху.
     static func sortedActive(_ tasks: [BackgroundCommandTask]) -> [BackgroundCommandTask] {
         tasks.sorted { $0.createdAt > $1.createdAt }

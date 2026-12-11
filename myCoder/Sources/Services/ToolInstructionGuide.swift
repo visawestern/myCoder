@@ -20,7 +20,7 @@ enum ToolInstructionGuide {
         case .grep:
             return "pattern is the search expression; path scopes the search to a file or directory and defaults to the working directory. Inspect returned matches before editing."
         case .runCommand:
-            return "command is shell text executed in the configured working directory with bounded execution. Check output and exit status. Read-only recognition is host policy; do not assume a command bypasses approval. With background=true the command starts asynchronously and the result immediately carries id=<uuid>; collect it later with wait_background (other independent calls can run meanwhile). Shell commands never see plan:// virtual plan files."
+            return "command is shell text executed in the configured working directory with bounded execution. Check output and exit status. Read-only recognition is host policy; do not assume a command bypasses approval. With background=true the command starts asynchronously and the result immediately carries id=<uuid>; collect it later with wait_background (other independent calls can run meanwhile). Background is allowed only for long-running servers, watchers and builds — short commands always run synchronously even with background=true. Shell commands never see plan:// virtual plan files."
         case .waitBackground:
             return "id is the background task id returned by a background run_command start (id=<uuid>). Waits for completion and returns output plus exit code; timeout_seconds optionally bounds the wait and reports still-running instead of blocking forever. Unknown or another chat's id is an error; use list_background to see this chat's ids."
         case .listBackground:

@@ -29,22 +29,38 @@ struct BackgroundToolAsyncTests {
         return token.map(String.init)
     }
 
-    @Test("run_command background=true возвращается сразу с id, wait_background забирает результат")
-    func backgroundStartWaitRoundtrip() async throws {
+    @Test("Короткая команда с background=true выполняется синхронно, без фонового id")
+    func shortBackgroundFlagRunsSynchronously() async throws {
+        // Гейт фона (owner 2026-12-12): echo — короткая команда, фон запрещён;
+        // результат приходит здесь же, инъекций в чат не будет.
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let exec = makeExecutor(root: root, session: "chat-bg-1")
-        let started = await exec.execute(WebToolCall(
+        let result = await exec.execute(WebToolCall(
             name: "run_command",
             arguments: ["command": "echo bg-hello", "background": "true"]))
-        #expect(started.contains("background"), "старт должен честно говорить про фон: \(started)")
+        #expect(result.contains("bg-hello"), "синхронный вывод: \(result)")
+        #expect(result.contains("exit 0"))
+        #expect(!result.contains("background task started"), "короткая команда ушла в фон: \(result)")
+    }
+
+    @Test("Долгоживущая команда с background=true стартует с id, wait_background забирает итог")
+    func longRunningBackgroundStartWaitRoundtrip() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exec = makeExecutor(root: root, session: "chat-bg-long")
+        let started = await exec.execute(WebToolCall(
+            name: "run_command",
+            arguments: ["command": "echo bg-hello; tail -f /dev/null", "background": "true"]))
+        #expect(started.contains("background task started"), "старт должен честно говорить про фон: \(started)")
         let id = extractBackgroundID(started)
         #expect(id != nil)
         guard let id else { return }
+        await BackgroundCommandCenter.shared.cancel(id: id)
         let waited = await exec.execute(WebToolCall(
             name: "wait_background", arguments: ["id": id]))
         #expect(waited.contains("bg-hello"), "wait_background должен вернуть вывод: \(waited)")
-        #expect(waited.contains("exit 0"))
+        #expect(waited.contains("отменено"), "после cancel задача завершена отменой: \(waited)")
     }
 
     @Test("commit gate applies by default without injection (F-MD-6)")
@@ -178,10 +194,13 @@ struct BackgroundToolAsyncTests {
         let exec = makeExecutor(root: root, session: "chat-bg-3")
         let started = await exec.execute(WebToolCall(
             name: "run_command",
-            arguments: ["command": "echo listed", "background": "true"]))
-        #expect(started.contains("background"))
+            arguments: ["command": "tail -f /dev/null", "background": "true"]))
+        #expect(started.contains("background task started"))
         let list = await exec.execute(WebToolCall(name: "list_background", arguments: [:]))
-        #expect(list.contains("listed"), "список должен показать команду: \(list)")
+        #expect(list.contains("tail -f"), "список должен показать команду: \(list)")
+        if let id = extractBackgroundID(started) {
+            await BackgroundCommandCenter.shared.cancel(id: id)
+        }
     }
 
     @Test("алиасы новых тулов канонизируются, схема требует id")
@@ -235,13 +254,15 @@ struct BackgroundToolAsyncTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let exec = makeExecutor(root: root, session: "chat-bg-multi")
         let s1 = await exec.execute(WebToolCall(name: "run_command",
-            arguments: ["command": "echo one", "background": "true"]))
+            arguments: ["command": "echo one; tail -f /dev/null", "background": "true"]))
         let s2 = await exec.execute(WebToolCall(name: "run_command",
-            arguments: ["command": "echo two", "background": "true"]))
+            arguments: ["command": "echo two; tail -f /dev/null", "background": "true"]))
         guard let id1 = extractBackgroundID(s1), let id2 = extractBackgroundID(s2), id1 != id2 else {
             Issue.record("background старты должны дать разные id: \(s1) / \(s2)")
             return
         }
+        await BackgroundCommandCenter.shared.cancel(id: id1)
+        await BackgroundCommandCenter.shared.cancel(id: id2)
         let w2 = await exec.execute(WebToolCall(name: "wait_background", arguments: ["id": id2]))
         let w1 = await exec.execute(WebToolCall(name: "wait_background", arguments: ["id": id1]))
         #expect(w1.contains("one"))

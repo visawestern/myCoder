@@ -240,4 +240,33 @@ struct BackgroundCommandLogicTests {
         let allAgain = await center.snapshot()
         #expect(allAgain.first(where: { $0.id == id })?.state == .terminated)
     }
+
+    @Test("Фон разрешён только серверам, вотчерам и длинным сборкам (owner 2026-12-12)")
+    func backgroundGateAllowsOnlyLongRunning() {
+        for cmd in ["npm run dev", "pnpm dev", "vite", "npx serve dist", "python3 -m http.server 8000",
+                    "tail -f app.log", "watch ls", "xcodebuild build", "swift build -c release",
+                    "cargo build", "npm run build", "make all", "npm run dev -- --port 5173"] {
+            #expect(BackgroundCommandLogic.isBackgroundWorthy(command: cmd), "фон разрешён: \(cmd)")
+        }
+        for cmd in ["echo bg-hello", "wc -c *.js", "ls -la", "grep -rn foo .", "cat file.txt", "sleep 5", "pwd", ""] {
+            #expect(!BackgroundCommandLogic.isBackgroundWorthy(command: cmd), "фон запрещён короткой команде: \(cmd)")
+        }
+    }
+
+    @Test("Завершение фона — часть вызова инструмента для спойлера, не текст")
+    func backgroundCompletionPartIsToolCall() {
+        var task = BackgroundCommandTask(id: "task-1", command: "tail -f app.log", workingDirectory: "/tmp")
+        task.output = "started"
+        task.exitCode = 0
+        let part = BackgroundCommandLogic.completionPart(for: task)
+        guard case .toolCall(let name, let args, let result, let callID) = part else {
+            Issue.record("ожидался .toolCall")
+            return
+        }
+        #expect(name == "run_command")
+        #expect(args.contains("tail -f app.log"))
+        #expect(result?.contains("started") == true)
+        #expect(result?.contains("exit 0") == true)
+        #expect(callID == "task-1")
+    }
 }
