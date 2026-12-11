@@ -120,6 +120,15 @@ struct RemoteHardeningTests {
         #expect(counter.value == 1)
     }
 
+    @Test("C2: огромный или нечисловой ts отвергается без падения (F54)")
+    func hugeTimestampDoesNotTrap() {
+        let runtime = RemoteServerRuntime()
+        let huge = runtime.freshnessRejection(for: ["ts": NSNumber(value: 1e300), "nonce": "n1"])
+        #expect(huge?.contains("clock skew") == true)
+        let nan = runtime.freshnessRejection(for: ["ts": NSNumber(value: Double.nan), "nonce": "n2"])
+        #expect(nan == "replay protection: missing ts")
+    }
+
     @Test("C2: кэш nonce ограничен и забывает записи только после окна")
     func nonceCacheExpiresAfterWindow() {
         let cache = RemoteReplayGuard(capacity: 3)
