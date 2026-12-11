@@ -22,6 +22,9 @@ final class ExpectedTaskDispatcher: ObservableObject {
     private var semaphore: AsyncSemaphore
     private let worker: Worker
     private var running: [UUID: Task<Void, Never>] = [:]
+    /// Tasks started and not yet finished, cancelled ones included: a
+    /// cancelled run still holds its permit until its worker returns.
+    private var inFlight = 0
 
     /// Effective intake limits (settings). Applied when the dispatcher is idle.
     private(set) var limits: ExpectedTaskLimits = .default
@@ -59,14 +62,17 @@ final class ExpectedTaskDispatcher: ObservableObject {
     }
 
     /// Apply settings limits. The semaphore is only rebuilt while idle: tasks
-    /// already waiting on it must never be stranded.
+    /// already waiting on it must never be stranded. Idle means no run is in
+    /// flight, a cancelled one still finishing included (audit 2026-12-11,
+    /// F46): `cancel` drops the handle at once, so `running` alone could
+    /// look empty while a permit was still held.
 /// - Input: limits
 /// - Output: none
 /// - What: rebuilds the semaphore only when idle
 /// - Dependencies: AsyncSemaphore, limits
     func applyLimits(_ limits: ExpectedTaskLimits) {
         self.limits = limits
-        guard running.isEmpty else { return }
+        guard inFlight == 0 else { return }
         semaphore = AsyncSemaphore(limit: limits.maxParallel)
     }
 
@@ -87,18 +93,19 @@ final class ExpectedTaskDispatcher: ObservableObject {
             OrchestratorIntakeLogic.activeStatuses.contains($0.status)
         }
         guard active.count < limits.maxPerChat else { return nil }
+        // The run acquires and releases the SAME semaphore even if
+        // `applyLimits` swaps it meanwhile (F46).
+        let gate = semaphore
+        inFlight += 1
         let handle = Task { [weak self] in
-            guard let self else { return }
-            await self.semaphore.acquire()
-            guard !Task.isCancelled else {
-                self.running[taskID] = nil
-                await self.semaphore.release()
-                return
+            await gate.acquire()
+            if let self, !Task.isCancelled {
+                await self.run(taskID: taskID, sessionID: sessionID,
+                               context: context, prompt: prompt)
             }
-            await self.run(taskID: taskID, sessionID: sessionID,
-                           context: context, prompt: prompt)
-            await self.semaphore.release()
-            self.running[taskID] = nil
+            await gate.release()
+            self?.running[taskID] = nil
+            self?.inFlight -= 1
         }
         running[taskID] = handle
         return handle
