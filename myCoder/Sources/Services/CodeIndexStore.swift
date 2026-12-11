@@ -204,6 +204,24 @@ struct CodeIndexStore {
         }
     }
 
+    /// - Input: paths of files that are gone from the project or can no
+    ///   longer be indexed (binary/unreadable).
+    /// - Output: none.
+    /// - What: deletes their file rows and symbols. Edges are rebuilt from
+    ///   active files by the caller. Marking them stale instead left them
+    ///   stale forever, so every search re-ran a full index (audit
+    ///   2026-12-11, F50).
+    /// - Dependencies: SQLite.
+    func remove(paths: [String]) throws {
+        guard !paths.isEmpty else { return }
+        try db.transaction {
+            for path in paths {
+                try db.run("DELETE FROM code_symbols WHERE path = ?", [path])
+                try db.run("DELETE FROM code_files WHERE path = ?", [path])
+            }
+        }
+    }
+
     /// A file whose content hash is unchanged but whose mtime moved is not
     /// re-parsed; only its timestamp is refreshed.
     func touch(path: String, mtime: Double) throws {
