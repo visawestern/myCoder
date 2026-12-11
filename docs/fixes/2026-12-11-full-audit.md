@@ -63,11 +63,11 @@
 | F27 | С | `Services/LSPClient.swift` | Порции stdout идут в actor через отдельные `Task` — возможен разрыв порядка и рамок Content-Length | исправлено |
 | F28 | С | `Services/DatabaseManager.swift` | При сбое миграции БД остаётся на старой схеме → `try!` в SQLite.swift падает при каждом запуске | исправлено |
 | F29 | С | `Services/GoalStore.swift`, `LSPRegistryManager.swift` | Ошибка декодирования → `[]` → следующее сохранение стирает все цели/реестр | исправлено |
-| F30 | С | `Views/ChatPanelView+Notifications.swift` | Автоматические отправки (API, цели, spec) перетирают черновик и вложения пользователя | запланировано |
+| F30 | С | `Views/ChatPanelView+Notifications.swift` | Автоматические отправки (API, цели, spec) перетирают черновик и вложения пользователя | исправлено |
 | F31 | С | `Views/Settings/LocalProvidersSettingsView.swift` | Enter в поле имени удаляет сохранённый пароль сервера | запланировано |
 | F32 | С | `Views/BottomPanelView.swift` | `waitUntilExit()` на главном потоке при «Стоп» — зависание UI; «Стоп» пишет «timed out» | запланировано |
 | F33 | С | `Views/GitPanelView.swift` | `git push/pull/checkout` синхронно на главном потоке | запланировано |
-| F34 | С | `Views/ChatPanelView+Send.swift`, `+Scroll.swift` | Правка сообщения из очереди + смена чата теряет черновик и переносит его в другой чат | запланировано |
+| F34 | С | `Views/ChatPanelView+Send.swift`, `+Scroll.swift` | Правка сообщения из очереди + смена чата теряет черновик и переносит его в другой чат | исправлено |
 | F35 | С | `Views/ChatPanelView+WebChat.swift` | Повторный драйвер без `approvalBox` — кнопка «Разрешить» ничего не делает | запланировано |
 | F36 | С | `Views/Settings/APIKeyListEditorView.swift` | `ForEach(indices)` + `remove(at:)` — известный крэш index out of range | запланировано |
 | F37 | С | `App/AppState.swift` | `quick_check` всей БД при каждом присваивании проекта (каждый клик/обновление git) | запланировано |
@@ -155,3 +155,5 @@
 | 2026-12-11 | F25 | Не кэшируются run_command, wait/list_background, web_fetch/search, browser_fetch, task, ask_user и любые результаты «error…». Тесты обновлены (запустить на Mac). |
 | 2026-12-11 | F28 | initialize: миграции идут до индексов, каждый шаг выполняется даже после ошибки предыдущего, недостающие колонки досоздаются при каждом запуске (ensureLatestSchemaColumns идемпотентна). |
 | 2026-12-11 | F29 | Нечитаемый файл целей и реестра LSP переименовывается в <имя>.unreadable-<время> до того, как следующее сохранение его перезапишет (UnreadableFileQuarantine). Тест UnreadableStoreFileTests (запустить на Mac). |
+| 2026-12-11 | F34 | При смене чата правка из очереди возвращается в очередь своего чата, а отложенный черновик записывается обратно своему чату (parkQueuedEditIfLeaving). Проверить на Mac вручную: правка из очереди → смена чата → возврат. |
+| 2026-12-11 | F30 | API, запуск цели и spec-промпт отправляются через sendAutomatically: черновик и вложения пользователя откладываются и возвращаются, правка из очереди уходит обратно в очередь. Заодно F34. Проверить на Mac вручную. |

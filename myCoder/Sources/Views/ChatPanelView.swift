@@ -60,6 +60,8 @@ struct ChatPanelView: View {
     @State var stashedComposerDraft: ComposerDraftSnapshot?
     @State var restoreStashedDraftAfterSend = false
     @State var composerHoldsQueuedMessage = false
+    /// Chat whose queued message is open in the composer (F34).
+    @State var queuedEditSessionID: String?
     @State var showFilePicker = false
     @State var streamingText = ""
     @State var currentAssistantMessageID: String?

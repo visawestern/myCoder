@@ -13,6 +13,7 @@ extension ChatPanelView {
     ///   восстановленным снапшотом, чтобы onChange не переписал то же самое.
     /// - Dependencies: `ChatDraftWriter`, `ChatDraftPayload`, `MessageAttachmentStore`.
     func loadDraft(for sessionID: String?) {
+        parkQueuedEditIfLeaving(for: sessionID)
         guard let sessionID = sessionID, !sessionID.isEmpty else {
             messageText = ""
             return
@@ -34,6 +35,42 @@ extension ChatPanelView {
                 isRestoringDraft = false
             }
         }
+    }
+
+    /// - Input: чат, который сейчас открывается (nil — ни один).
+    /// - Output: нет.
+    /// - What: если в композере правится сообщение из очереди другого чата,
+    ///   возвращает его в очередь того чата, а отложенный черновик того чата
+    ///   записывает обратно как его черновик. Раньше смена чата теряла
+    ///   правку, а черновик первого чата появлялся во втором после отправки
+    ///   (аудит 2026-12-11, F34).
+    /// - Dependencies: `messageQueue`, `ChatDraftWriter`, состояние композера.
+    func parkQueuedEditIfLeaving(for newSessionID: String?) {
+        guard let editSession = queuedEditSessionID, editSession != newSessionID else { return }
+        if composerHoldsQueuedMessage {
+            let editing = ComposerDraftSnapshot(
+                text: messageText,
+                files: attachmentStore.attachedFiles,
+                images: attachmentStore.attachedImages)
+            if !editing.isEmpty {
+                messageQueue.enqueue(
+                    text: editing.text,
+                    files: editing.files,
+                    images: editing.images,
+                    type: MessageType(from: appState.agentMode),
+                    sessionID: editSession)
+            }
+        }
+        let draft = stashedComposerDraft
+        ChatDraftWriter.shared.save(
+            sessionID: editSession,
+            text: draft?.text ?? "",
+            images: draft?.images ?? [],
+            files: draft?.files ?? [])
+        stashedComposerDraft = nil
+        restoreStashedDraftAfterSend = false
+        composerHoldsQueuedMessage = false
+        queuedEditSessionID = nil
     }
 
     /// - Input: нет — читает `messageText`, вложения и текущую сессию.

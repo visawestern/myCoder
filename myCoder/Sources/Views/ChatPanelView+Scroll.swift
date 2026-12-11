@@ -324,6 +324,7 @@ extension ChatPanelView {
             // Detach, do not clear: a model turn started in another chat keeps
             // streaming into its own feed and must survive "no chat selected".
             messageStore.detach()
+            parkQueuedEditIfLeaving(for: nil)
             messageText = ""
             attachmentStore.clear()
             stashedComposerDraft = nil

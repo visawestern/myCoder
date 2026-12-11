@@ -191,8 +191,49 @@ extension ChatPanelView {
         if let chatId, !chatId.isEmpty {
             messageStore.currentSessionID = chatId
         }
-        messageText = message
+        sendAutomatically(message)
+    }
+
+    /// Sends text that did not come from the composer (HTTP API, goal launch,
+    /// spec-node prompt) without touching what the user is typing.
+    ///
+    /// - Input: the text to send.
+    /// - Output: none.
+    /// - What: stashes the composer's text and attachments, sends `text` alone
+    ///   through the normal send path, then puts the user's draft back. A
+    ///   queued message being edited goes back to the queue. Before, the
+    ///   automatic text replaced the draft and the user's attachments were
+    ///   sent along with it (audit 2026-12-11, F30).
+    /// - Dependencies: `sendMessage`, `restoreStashedDraftIfNeeded`,
+    ///   `stashedComposerDraft`, `messageQueue`.
+    @MainActor
+    func sendAutomatically(_ text: String) {
+        let current = ComposerDraftSnapshot(
+            text: messageText,
+            files: attachmentStore.attachedFiles,
+            images: attachmentStore.attachedImages
+        )
+        if composerHoldsQueuedMessage, !current.isEmpty {
+            messageQueue.enqueue(
+                text: current.text,
+                files: current.files,
+                images: current.images,
+                type: MessageType(from: appState.agentMode),
+                sessionID: queuedEditSessionID
+                    ?? messageStore.currentSessionID
+                    ?? appState.selectedSession?.id
+            )
+            composerHoldsQueuedMessage = false
+        } else if !current.isEmpty, stashedComposerDraft == nil {
+            stashedComposerDraft = current
+        }
+        restoreStashedDraftAfterSend = stashedComposerDraft != nil
+        attachmentStore.clear()
+        messageText = text
         sendMessage()
+        // A send refused before it consumed the composer must still give the
+        // user their draft back (no-op when the send already restored it).
+        restoreStashedDraftIfNeeded()
     }
 
     /// Отправляет отложенный запуск цели, когда очередь чата опустела.
@@ -213,8 +254,7 @@ extension ChatPanelView {
         if let chatID = pending.chatID, !chatID.isEmpty {
             messageStore.currentSessionID = chatID
         }
-        messageText = pending.message
-        sendMessage()
+        sendAutomatically(pending.message)
     }
 
     /// Stop / roll back / repeat the model-switch compaction from outside the
@@ -390,7 +430,6 @@ extension ChatPanelView {
             isBusy: appState.isLoading
         ) else { return }
         appState.pendingSpecNodePrompt = nil
-        messageText = pending.text
-        sendMessage()
+        sendAutomatically(pending.text)
     }
 }
