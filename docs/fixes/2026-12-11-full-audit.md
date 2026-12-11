@@ -88,7 +88,7 @@
 | F52 | Н | `Services/ChatThumbnailCache.swift` | Устаревшая миниатюра блокирует запись новой | исправлено |
 | F53 | Н | `Services/ProjectDatabaseManager+Sessions.swift` | `unarchiveSession` обновляет глобальную таблицу `sessions` вместо проектной | исправлено |
 | F54 | Н | `Services/MyCoderAPIServer+Remote.swift` | `Int(skew.rounded())` падает на огромном `ts` | исправлено |
-| F55 | Н | `Views/ChatPanelView+Compaction.swift` | Быстрая повторная смена модели: «A compaction is already running» | запланировано |
+| F55 | Н | `Views/ChatPanelView+Compaction.swift` | Быстрая повторная смена модели: «A compaction is already running» | исправлено |
 | F56 | Н | `App/AppState+Serve.swift`, `Models/Settings.swift` | Одна нечитаемая запись провайдера/настроек → весь список сбрасывается и перезаписывается | запланировано |
 | F57 | Н | `Views/Components/ScreencastController.swift` | Сильная ссылка на self в бесконечном цикле — контроллер не освобождается | запланировано |
 | F58 | Н | `App/AppState.swift` | Токен наблюдателя `.antiBrowserSessionDidStart` не сохраняется и не снимается | запланировано |
@@ -174,3 +174,4 @@
 | 2026-12-11 | F50 | Удалённые и ставшие нечитаемыми файлы удаляются из индекса кода, а не остаются stale навсегда; поиск больше не переиндексирует проект каждый раз. Тест CodeIndexTests обновлён (F50), запуск на Mac. |
 | 2026-12-11 | F52 | Перезагруженная миниатюра изменённого файла заменяет устаревшую запись в кэше; раньше файл перечитывался при каждом показе. Тест ChatThumbnailCacheTests (F52), запуск на Mac. |
 | 2026-12-11 | F54 | Удалённый вызов с огромным или нечисловым ts отвергается сообщением, а не роняет приложение. Тест RemoteHardeningTests (F54), запуск на Mac. |
+| 2026-12-11 | F55 | Автосжатие после смены модели ждёт, пока завершится только что отменённое, вместо ошибки «A compaction is already running». Автотеста нет (SwiftUI View) — проверить на Mac: две быстрые смены модели подряд. |
