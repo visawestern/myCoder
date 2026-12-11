@@ -76,6 +76,17 @@ for v in fresh {
     print("\(v.path):\(v.line): \(v.rule): \(v.message)")
 }
 if fresh.isEmpty {
+    /* D6: the ratchet tightens itself. Fixed violations lower the baseline,
+     * so they cannot quietly come back up to the old number. */
+    if let lowered = LintBaseline.tightened(violations, baseline: baseline) {
+        do {
+            try LintBaseline.write(table: lowered, url: baselineURL)
+            print("Baseline lowered to the current counts; commit scripts/lint-baseline.json.")
+        } catch {
+            print("❌ Cannot lower the baseline: \(error.localizedDescription)")
+            exit(1)
+        }
+    }
     print("✅ Lint passed: 0 new violations "
         + "(\(violations.count) legacy violations baselined; rules: file size, "
         + "function contracts, localization, concurrency, architecture, root hygiene).")

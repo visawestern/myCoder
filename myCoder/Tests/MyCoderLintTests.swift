@@ -172,6 +172,17 @@ struct MyCoderLintTests {
         #expect(LintBaseline.newViolations([a, b], baseline: baseline).count == 1)
     }
 
+    @Test("baseline tightens to the current counts and never rises (D6)")
+    func baselineTightens() {
+        let v = LintViolation(rule: "function-contract", path: "A.swift", line: 1, message: "m")
+        let baseline: LintBaseline.Table = [
+            "function-contract": ["A.swift": 3, "Gone.swift": 2],
+            "file-max-lines": ["A.swift": 1],
+        ]
+        #expect(LintBaseline.tightened([v], baseline: baseline) == ["function-contract": ["A.swift": 1]])
+        #expect(LintBaseline.tightened([v, v], baseline: ["function-contract": ["A.swift": 1]]) == nil)
+    }
+
     @Test func reducedCountPasses() {
         let baseline: LintBaseline.Table = ["function-contract": ["A.swift": 2]]
         #expect(LintBaseline.newViolations([], baseline: baseline).isEmpty)
