@@ -66,7 +66,7 @@
 | F30 | С | `Views/ChatPanelView+Notifications.swift` | Автоматические отправки (API, цели, spec) перетирают черновик и вложения пользователя | исправлено |
 | F31 | С | `Views/Settings/LocalProvidersSettingsView.swift` | Enter в поле имени удаляет сохранённый пароль сервера | исправлено |
 | F32 | С | `Views/BottomPanelView.swift` | `waitUntilExit()` на главном потоке при «Стоп» — зависание UI; «Стоп» пишет «timed out» | исправлено |
-| F33 | С | `Views/GitPanelView.swift` | `git push/pull/checkout` синхронно на главном потоке | запланировано |
+| F33 | С | `Views/GitPanelView.swift` | `git push/pull/checkout` синхронно на главном потоке | исправлено |
 | F34 | С | `Views/ChatPanelView+Send.swift`, `+Scroll.swift` | Правка сообщения из очереди + смена чата теряет черновик и переносит его в другой чат | исправлено |
 | F35 | С | `Views/ChatPanelView+WebChat.swift` | Повторный драйвер без `approvalBox` — кнопка «Разрешить» ничего не делает | запланировано |
 | F36 | С | `Views/Settings/APIKeyListEditorView.swift` | `ForEach(indices)` + `remove(at:)` — известный крэш index out of range | запланировано |
@@ -159,3 +159,4 @@
 | 2026-12-11 | F30 | API, запуск цели и spec-промпт отправляются через sendAutomatically: черновик и вложения пользователя откладываются и возвращаются, правка из очереди уходит обратно в очередь. Заодно F34. Проверить на Mac вручную. |
 | 2026-12-11 | F31 | Пароль сохраняется только если он введён; Enter в поле имени больше не стирает сохранённый пароль. |
 | 2026-12-11 | F32 | «Стоп» и таймаут завершают процесс SIGTERM → SIGKILL с асинхронным ожиданием (без waitUntilExit на главном потоке); «Стоп» больше не пишет «timed out», terminationStatus читается только у завершённого процесса. |
+| 2026-12-11 | F33 | Все вызовы git в панели Git (checkout, push, pull, новая ветка, обновление) выполняются в Task.detached, главный поток не блокируется. |

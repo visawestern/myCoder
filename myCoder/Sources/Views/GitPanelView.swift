@@ -50,13 +50,17 @@ struct GitPanelView: View {
     }
 
     // MARK: - Git Operations
+    //
+    // These `Task`s inherit the main actor from the view; every git call runs
+    // in `Task.detached` so a slow push/pull/checkout never freezes the
+    // window (audit 2026-12-11, F33).
 
     private func checkoutBranch(_ branch: String) {
         guard let repoPath = appState.gitRepositoryPath else { return }
         appState.beginGitBusy()
         Task {
             do {
-                let result = try GitRepository.checkout(branch: branch, in: repoPath)
+                let result = try await Task.detached { try GitRepository.checkout(branch: branch, in: repoPath) }.value
                 await MainActor.run {
                     appState.gitBranch = branch
                     appState.endGitBusy()
@@ -80,7 +84,7 @@ struct GitPanelView: View {
         appState.beginGitBusy()
         Task {
             do {
-                let result = try GitRepository.push(in: repoPath)
+                let result = try await Task.detached { try GitRepository.push(in: repoPath) }.value
                 await MainActor.run {
                     appState.endGitBusy()
                     appState.gitStatusMessage = result.success ? "Pushed successfully" : nil
@@ -99,7 +103,7 @@ struct GitPanelView: View {
         appState.beginGitBusy()
         Task {
             do {
-                let output = try GitRepository.run(["pull"], in: repoPath)
+                let output = try await Task.detached { try GitRepository.run(["pull"], in: repoPath) }.value
                 await MainActor.run {
                     appState.endGitBusy()
                     let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -124,7 +128,7 @@ struct GitPanelView: View {
         appState.beginGitBusy()
         Task {
             do {
-                _ = try GitRepository.run(["checkout", "-b", branchName], in: repoPath)
+                _ = try await Task.detached { try GitRepository.run(["checkout", "-b", branchName], in: repoPath) }.value
                 await MainActor.run {
                     appState.endGitBusy()
                     appState.gitBranch = branchName
@@ -148,9 +152,11 @@ struct GitPanelView: View {
         guard let repoPath = appState.gitRepositoryPath else { return }
         Task {
             do {
-                let changes = try GitRepository.workingTreeChanges(in: repoPath)
-                let branch = GitRepository.currentBranch(in: repoPath)
-                let branches = try? GitRepository.branches(in: repoPath)
+                let (changes, branch, branches) = try await Task.detached {
+                    (try GitRepository.workingTreeChanges(in: repoPath),
+                     GitRepository.currentBranch(in: repoPath),
+                     try? GitRepository.branches(in: repoPath))
+                }.value
                 let additions = changes.reduce(0) { $0 + $1.additions }
                 let deletions = changes.reduce(0) { $0 + $1.deletions }
 
