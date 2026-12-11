@@ -63,6 +63,15 @@ struct TaskInstructionCatalogTests {
                 "смена хранилища должна требовать проверить UI-разделы")
     }
 
+    @Test("Исследование требует глубину: 50 источников, 5 уровней, по 10 (owner 2026-12-12)")
+    func researchInstructionsDemandDeepBreadth() {
+        let joined = TaskInstructionCatalog.instructions(for: .research, message: "исследуй тему")
+            .joined(separator: " ")
+        #expect(joined.contains("50 источников"))
+        #expect(joined.contains("5 ссылок"))
+        #expect(joined.contains("10 на каждом уровне"))
+    }
+
     @Test("Неизвестный интент — честно пусто, выдумывать нельзя")
     func unknownIntentIsEmpty() {
         #expect(TaskInstructionCatalog.intent(for: "…") == .other)

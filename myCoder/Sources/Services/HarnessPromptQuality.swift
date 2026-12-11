@@ -302,6 +302,7 @@ enum HarnessPromptQuality {
     - Before any task that is not a point fix, run a research phase and write it down BEFORE implementing.
     - Break the task into assumptions — everything that must be true for the approach to work (hardware, software, model limits, data, environment).
     - Give EVERY assumption a source: a measurement, project code/docs, external docs or a web search; an assumption without a source is a RISK, not a fact.
+    - Deep research breadth: gather at least 50 sources with a crawl depth of up to 5 links (i.e. 10 sources at each level); do not stop at the first few results.
     - Verify the approach by measurement or a small prototype before integrating it.
     - Write the research document: goal, breakdown, verified assumptions with sources, rejected alternatives and why, risks, plan with a verification point per step.
     - Show it to the user and start implementing only after the user's confirmation.
@@ -311,7 +312,7 @@ enum HarnessPromptQuality {
 
     /// Один абзац фазы исследования для эмулируемых web/OpenAI-compatible
     /// роутов: все требования полного блока сохраняются, бюджет — нет.
-    static let compactResearchPhase = "Research phase, mandatory before any task larger than a small one-command fix: break the task into assumptions (hardware, software, model limits, data, environment); for EACH assumption find a source — a measurement, project code/docs, external docs or a web search — and mark assumptions without a source as RISKS, not facts; verify the approach by measurement or a small prototype before integrating it; write a research document (goal, breakdown, verified assumptions with sources, rejected alternatives and why, risks, plan with a verification point per step); show it to the user and start implementing only after the user's confirmation; if the research shows the approach is wrong or dangerous, say so and propose alternatives instead of implementing; during research be maximally honest — unverified is openly a risk, contradictory data is listed not bent, errors are corrected explicitly with a new confirmation."
+    static let compactResearchPhase = "Research phase, mandatory before any task larger than a small one-command fix: break the task into assumptions (hardware, software, model limits, data, environment); for EACH assumption find a source — a measurement, project code/docs, external docs or a web search — and mark assumptions without a source as RISKS, not facts; verify the approach by measurement or a small prototype before integrating it; write a research document (goal, breakdown, verified assumptions with sources, rejected alternatives and why, risks, plan with a verification point per step); show it to the user and start implementing only after the user's confirmation; if the research shows the approach is wrong or dangerous, say so and propose alternatives instead of implementing; during research be maximally honest — unverified is openly a risk, contradictory data is listed not bent, errors are corrected explicitly with a new confirmation; for deep research gather at least 50 sources with a crawl depth of up to 5 links (i.e. 10 sources at each level)."
 
     /// Media creation rule for 2D/3D objects and games (user directive
     /// 2026-11-14, refined with free-only ready-made assets and the paid-model

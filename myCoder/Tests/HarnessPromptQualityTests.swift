@@ -286,6 +286,10 @@ struct HarnessPromptQualityTests {
         #expect(research.contains("confirmation"), "старт только после подтверждения")
         #expect(research.contains("alternative"), "неверный подход — альтернативы, а не реализация")
         #expect(research.contains("honest") || research.contains("contradict"), "правила честности на фазе исследования")
+        // Директива владельца (2026-12-12): глубина глубокого исследования.
+        #expect(research.contains("50 sources"), "не менее 50 источников")
+        #expect(research.contains("5 links"), "глубина до 5 ссылок")
+        #expect(research.contains("10 sources at each level"), "по 10 на каждом уровне")
     }
 
     @Test func compactResearchPhaseKeepsEveryRequirement() {
@@ -295,6 +299,8 @@ struct HarnessPromptQualityTests {
         #expect(compact.contains("risk"))
         #expect(compact.contains("confirm"))
         #expect(compact.contains("alternative"))
+        #expect(compact.contains("50 sources"), "compact: не менее 50 источников")
+        #expect(compact.contains("10 sources at each level"), "compact: по 10 на каждом уровне")
     }
 
     // MARK: - Safety guardrail (restores/rollbacks/DB/GitHub/irreversible)
