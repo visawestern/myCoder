@@ -114,6 +114,21 @@ extension ProjectDatabaseManager {
     @discardableResult
     func deleteSession(id: String) throws -> Bool {
         touch()
+        // Один атомарный шаг: сбой посреди удаления больше не оставляет
+        // сирот (аудит 2026-12-11, F19).
+        var deleted = false
+        try db.transaction {
+            deleted = try deleteSessionRows(id: id)
+        }
+        return deleted
+    }
+
+    /// - Input: id чата.
+    /// - Output: true, если строка чата была удалена.
+    /// - What: удаляет чат проекта со всеми зависимыми строками; вызывается
+    ///   внутри транзакции `deleteSession`.
+    /// - Dependencies: таблицы проекта с префиксом `tablePrefix`.
+    private func deleteSessionRows(id: String) throws -> Bool {
         let messageIDs = try SQLiteSafeQuery.rows(
             db.prepareRowIterator(messages.filter(messageSessionId == id).select(messageId))
         ).map { $0[messageId] }
@@ -148,7 +163,8 @@ extension ProjectDatabaseManager {
         // crash on a missing row or a NULL `is_archived` (SQLite.swift force
         // unwraps the scalar binding) and would race with a concurrent write.
         try db.run(
-            "UPDATE sessions SET is_archived = 0, updated_at = ? WHERE id = ? AND is_archived IS NOT 0",
+            // Таблица проекта, а не глобальная `sessions` (аудит 2026-12-11, F53).
+            "UPDATE \"\(tablePrefix)_sessions\" SET is_archived = 0, updated_at = ? WHERE id = ? AND is_archived IS NOT 0",
             Int64(Date().timeIntervalSince1970),
             id
         )

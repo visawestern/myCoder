@@ -51,8 +51,8 @@
 | F15 | В | `mycoder-store/crates/api/src/payments.rs` | Airwallex: зачисление по любому событию `payment_link*`, идемпотентность по id события — двойное зачисление | исправлено |
 | F16 | С | `Services/DangerousCommandAnalyzer.swift` | Проверка защищённых путей смотрит только первый `>`; `>>`, второй редирект и `tee` проходят | исправлено |
 | F17 | С | `Services/BackgroundCommandCenter.swift` | `readToEnd()` в terminationHandler виснет, если потомок держит pipe (`server &`) | исправлено |
-| F18 | С | `Services/DatabaseBridge.swift` | `saveMessage` (обновление + удаление частей + вставка) без транзакции — потеря частей при сбое | запланировано |
-| F19 | С | `Services/DatabaseManager+Storage.swift`, `ProjectDatabaseManager+Sessions.swift` | `deleteSession` — 6–8 DELETE без транзакции, сироты при сбое | запланировано |
+| F18 | С | `Services/DatabaseBridge.swift` | `saveMessage` (обновление + удаление частей + вставка) без транзакции — потеря частей при сбое | исправлено |
+| F19 | С | `Services/DatabaseManager+Storage.swift`, `ProjectDatabaseManager+Sessions.swift` | `deleteSession` — 6–8 DELETE без транзакции, сироты при сбое | исправлено |
 | F20 | С | `Services/DSMLToolCallParser.swift` | Декодирование HTML-сущностей: смещение в Character вместо UTF-16 и `&amp;` первым — порча содержимого файлов | запланировано |
 | F21 | С | `Services/BrowserProcess.swift` | При выходе убивается любой процесс на порту 5390, даже чужой; гонка по `alive` | запланировано |
 | F22 | С | `Services/NetworkInterceptor+RequestBuilder.swift` | Сообщение вставляется в JSON-шаблон без экранирования — невалидный JSON / инъекция полей | запланировано |
@@ -86,7 +86,7 @@
 | F50 | Н | `Services/CodeIndexService.swift` | Удалённые файлы помечаются stale навсегда → полная переиндексация при каждом поиске | запланировано |
 | F51 | Н | `Services/BrowserProcess.swift` | `terminate()` спит до 8 с на главном actor; SIGINT вместо SIGTERM | запланировано |
 | F52 | Н | `Services/ChatThumbnailCache.swift` | Устаревшая миниатюра блокирует запись новой | запланировано |
-| F53 | Н | `Services/ProjectDatabaseManager+Sessions.swift` | `unarchiveSession` обновляет глобальную таблицу `sessions` вместо проектной | запланировано |
+| F53 | Н | `Services/ProjectDatabaseManager+Sessions.swift` | `unarchiveSession` обновляет глобальную таблицу `sessions` вместо проектной | исправлено |
 | F54 | Н | `Services/MyCoderAPIServer+Remote.swift` | `Int(skew.rounded())` падает на огромном `ts` | запланировано |
 | F55 | Н | `Views/ChatPanelView+Compaction.swift` | Быстрая повторная смена модели: «A compaction is already running» | запланировано |
 | F56 | Н | `App/AppState+Serve.swift`, `Models/Settings.swift` | Одна нечитаемая запись провайдера/настроек → весь список сбрасывается и перезаписывается | запланировано |
@@ -143,3 +143,6 @@
 | 2026-12-11 | F62 | В памяти держатся только последние 100 записей каждого ключа; /v1/usage берёт их без обхода всего журнала. Баланс по-прежнему считается по всему файлу при запуске. cargo test ок. |
 | 2026-12-11 | F16 | Проверяются цели всех редиректов (включая >>) и операнды tee, кавычки снимаются. Тест ProtectedRedirectTargetTests (запустить на Mac). |
 | 2026-12-11 | F17 | После выхода процесса пайпы дочитываются без блокировки (только уже записанное) и закрываются. Тест BackgroundChildHoldsPipeTests (запустить на Mac). |
+| 2026-12-11 | F19 | deleteSession (глобальная и проектная БД) выполняется в одной транзакции. |
+| 2026-12-11 | F53 | unarchiveSession обновляет таблицу проекта <префикс>_sessions. Тест SessionDeleteAndUnarchiveTests (запустить на Mac). |
+| 2026-12-11 | F18 | saveMessage пишет сообщение и его части в одной транзакции (DatabaseManager.inTransaction). Заодно F19, F53. |

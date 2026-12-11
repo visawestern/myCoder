@@ -95,6 +95,31 @@ extension DatabaseManager {
     @discardableResult
     func deleteSession(id: String) throws -> Bool {
         guard let db = db else { throw DatabaseError.notInitialized }
+        // Один атомарный шаг: сбой посреди удаления больше не оставляет
+        // сирот (аудит 2026-12-11, F19).
+        var deleted = false
+        try db.transaction {
+            deleted = try deleteSessionRows(id: id, db: db)
+        }
+        return deleted
+    }
+
+    /// - Input: блок записей.
+    /// - Output: none; ошибка блока откатывает все его записи.
+    /// - What: выполняет блок в одной транзакции SQLite.
+    /// - Dependencies: `db` (SQLite.swift `Connection.transaction`).
+    func inTransaction(_ body: () throws -> Void) throws {
+        guard let db = db else { throw DatabaseError.notInitialized }
+        try db.transaction { try body() }
+    }
+
+    /// - Input: id чата и открытое соединение.
+    /// - Output: true, если строка чата была удалена.
+    /// - What: удаляет чат со всеми зависимыми строками; вызывается внутри
+    ///   транзакции `deleteSession`.
+    /// - Dependencies: таблицы сообщений, частей, вызовов, изменений файлов,
+    ///   undo, ожидаемых задач и маршрутов.
+    private func deleteSessionRows(id: String, db: Connection) throws -> Bool {
         let messageIDs = try SQLiteSafeQuery.rows(
             db.prepareRowIterator(messages.filter(messageSessionId == id).select(messageId))
         ).map { $0[messageId] }
