@@ -37,6 +37,7 @@ enum ExtraToolCallFormatParsers {
         calls.append(contentsOf: parseGemmaFunctionCalls(from: text))
         calls.append(contentsOf: parseKimiK2Calls(from: text))
         calls.append(contentsOf: parseHermesProCalls(from: text))
+        calls.append(contentsOf: parseToolNameJSONCalls(from: text))
         calls.append(contentsOf: parseCohereActionCalls(from: text))
         calls.append(contentsOf: parsePhiFunctoolsCalls(from: text))
         return calls
@@ -241,6 +242,75 @@ enum ExtraToolCallFormatParsers {
         }
         if match.numberOfRanges >= 3, match.range(at: 2).location != NSNotFound {
             return scanner.substring(with: match.range(at: 2))
+        }
+        return nil
+    }
+
+    // MARK: - <tool_name>NAME</tool_name>{json} (Qwen live 2026-12-11)
+
+    /// - Input: текст ответа модели.
+    /// - Output: вызовы, где имя — в `<tool_name>NAME</tool_name>`, а аргументы —
+    ///   JSON-объект сразу за закрывающим тегом (только пробелы между ними).
+    /// - What: локальный qwen печатает вызовы именно так обычным текстом, и
+    ///   раньше они показывались сырым текстом вместо исполнения; оборванный
+    ///   JSON вызова не даёт.
+    /// - Dependencies: `decodeJSONObjectString`, `WebToolProtocolEmulator.canonicalToolName`.
+    static func parseToolNameJSONCalls(from text: String) -> [WebToolCall] {
+        guard text.contains("<tool_name>") || text.contains("⟨tool_name⟩") else { return [] }
+        let pattern = "<tool_name>\\s*([A-Za-z_][A-Za-z0-9_.-]*)\\s*</tool_name>"
+            + "|⟨tool_name⟩\\s*([A-Za-z_][A-Za-z0-9_.-]*)\\s*⟨/tool_name⟩"
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let scanner = text as NSString
+        var calls: [WebToolCall] = []
+        let fullRange = NSRange(location: 0, length: scanner.length)
+        for match in regex.matches(in: text, range: fullRange) where match.numberOfRanges >= 3 {
+            guard let rawName = substring(at: 1, in: match, of: scanner)
+                    ?? substring(at: 2, in: match, of: scanner),
+                  let canonical = WebToolProtocolEmulator.canonicalToolName(rawName) else {
+                continue
+            }
+            let rest = scanner.substring(from: match.range(at: 0).location + match.range(at: 0).length)
+            guard let json = immediateJSONObject(in: rest) else { continue }
+            calls.append(WebToolCall(name: canonical, arguments: decodeJSONObjectString(json)))
+        }
+        return calls
+    }
+
+    /// - Input: текст сразу после `</tool_name>`.
+    /// - Output: подстрока JSON-объекта, если первым не-пробельным символом
+    ///   идёт `{` и скобки сбалансированы; иначе nil.
+    /// - What: баланс считается с учётом строк и escape — фигурные скобки
+    ///   внутри content не рвут объект, а обрезанный поток даёт nil.
+    /// - Dependencies: нет.
+    private static func immediateJSONObject(in text: String) -> String? {
+        var index = text.startIndex
+        while index < text.endIndex, text[index].isWhitespace {
+            index = text.index(after: index)
+        }
+        guard index < text.endIndex, text[index] == "{" else { return nil }
+        let start = index
+        var depth = 0
+        var inString = false
+        var escaped = false
+        while index < text.endIndex {
+            let character = text[index]
+            if inString {
+                if escaped {
+                    escaped = false
+                } else if character == "\\" {
+                    escaped = true
+                } else if character == "\"" {
+                    inString = false
+                }
+            } else if character == "\"" {
+                inString = true
+            } else if character == "{" {
+                depth += 1
+            } else if character == "}" {
+                depth -= 1
+                if depth == 0 { return String(text[start...index]) }
+            }
+            index = text.index(after: index)
         }
         return nil
     }

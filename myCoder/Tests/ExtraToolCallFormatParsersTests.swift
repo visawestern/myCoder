@@ -295,4 +295,59 @@ struct ExtraToolCallFormatParsersTests {
         """
         #expect(ExtraToolCallFormatParsers.parseAll(from: text).isEmpty)
     }
+
+    // MARK: - <tool_name>NAME</tool_name>{json} (Qwen live 2026-12-11)
+
+    @Test("<tool_name> с JSON-аргументами парсится в живой вызов")
+    func parsesToolNameJSONDialect() {
+        // Дословно живой кейс: локальный qwen печатает вызов write_file текстом,
+        // и файл не создавался — парсер знал только DSML/теговые диалекты.
+        let text = """
+        Now I'll create a clean, single Python assembler and a complete scene script, then run it.
+        <tool_name>write_file</tool_name>
+        {"path": "build_aquarium.py", "content": "#!/usr/bin/env python3\\ndef main():\\n    pass\\n"}
+        """
+        let calls = ExtraToolCallFormatParsers.parseAll(from: text)
+        #expect(calls.count == 1)
+        #expect(calls.first?.name == "write_file")
+        #expect(args(calls[0], "path") == "build_aquarium.py")
+        #expect(args(calls[0], "content") == "#!/usr/bin/env python3\ndef main():\n    pass\n")
+        // И через общий конвейер эмуляции — иначе вызов не дойдёт до исполнения.
+        let piped = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(piped.first?.name == "write_file")
+        #expect(args(piped[0], "path") == "build_aquarium.py")
+        #expect(args(piped[0], "content") == "#!/usr/bin/env python3\ndef main():\n    pass\n")
+    }
+
+    @Test("<tool_name> с оборванным JSON не создаёт вызов")
+    func toolNameTruncatedJSONYieldsNoCall() {
+        // Тот же живой текст, обрезанный потоком посреди content.
+        let text = """
+        <tool_name>write_file</tool_name>
+        {"path": "build_aquarium.py", "content": "#!/usr/bin/env python3\\nimport os\\ndef main():
+        """
+        #expect(ExtraToolCallFormatParsers.parseToolNameJSONCalls(from: text).isEmpty)
+    }
+
+    @Test("Манглед-скобки ⟨tool_name⟩ и нестроковые значения JSON")
+    func parsesMangledToolNameDialect() {
+        let text = #"⟨tool_name⟩run_command⟨/tool_name⟩ {"command": "ls -la", "timeout": 30}"#
+        let calls = ExtraToolCallFormatParsers.parseToolNameJSONCalls(from: text)
+        #expect(calls.count == 1)
+        #expect(calls.first?.name == "run_command")
+        #expect(args(calls[0], "command") == "ls -la")
+        #expect(args(calls[0], "timeout") == "30")
+    }
+
+    @Test("Проза между </tool_name> и JSON не превращается в вызов")
+    func toolNameProseBeforeJSONSkipped() {
+        let text = #"<tool_name>list_dir</tool_name> вот результат: {"path": "."}"#
+        #expect(ExtraToolCallFormatParsers.parseToolNameJSONCalls(from: text).isEmpty)
+    }
+
+    @Test("Неизвестный инструмент в <tool_name> пропускается")
+    func toolNameUnknownToolSkipped() {
+        let text = #"<tool_name>no_such_tool</tool_name> {"path": "."}"#
+        #expect(ExtraToolCallFormatParsers.parseToolNameJSONCalls(from: text).isEmpty)
+    }
 }
