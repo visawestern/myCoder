@@ -29,7 +29,7 @@ enum LintRules {
         "NSRecursiveLock", "NSCondition"
     ]
     static let rootAllowedFiles: Set<String> = [
-        ".DS_Store", ".gitignore", ".gitattributes", "LICENSE",
+        ".DS_Store", ".gitignore", ".gitattributes", "LICENSE", "CHANGELOG.md",
         "Package.swift", "Package.resolved", "README.md",
         "TECHNICAL_SPECIFICATION.md", "build-app.sh", "logo.png",
         "compare-x99-vs-mac.html", "library-updates-2026-11-19.md",
