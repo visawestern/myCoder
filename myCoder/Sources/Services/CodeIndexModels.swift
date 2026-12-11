@@ -218,7 +218,7 @@ enum CodeIndexExtractor {
         switch language {
         case "swift":
             patterns = [#"^[ \t]*(?:@testable[ \t]+)?import[ \t]+([A-Za-z_][A-Za-z0-9_]*)"#]
-        case "javascript", "typescript":
+        case "javascript", "typescript", "html", "htm":
             patterns = [
                 #"^[ \t]*import[ \t]+(?:[^'"]*?[ \t]+from[ \t]+)?['"]([^'"]+)['"]"#,
                 #"^[ \t]*(?:const|let|var)[ \t]+[A-Za-z_$][A-Za-z0-9_$]*[ \t]*=[ \t]*require\([ \t]*['"]([^'"]+)['"]"#

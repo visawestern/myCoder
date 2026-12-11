@@ -140,7 +140,16 @@ enum TurnEvidence {
             records: records
         )
         guard !hits.isEmpty else {
-            return ContextSection(title: "Граф кода", body: "нет символов, подходящих под запрос")
+            // Проект может состоять из файлов без извлекаемых символов под
+            // этот запрос (standalone HTML и т.п.): показываем совпавшие
+            // файлы индекса вместо честного, но бесполезного «граф пуст».
+            let files = graphFallbackFiles(query: query, records: records)
+            guard !files.isEmpty else {
+                return ContextSection(title: "Граф кода", body: "нет символов, подходящих под запрос")
+            }
+            var lines = ["Символы по запросу не найдены в графе; файлы индекса, совпадающие с запросом:"]
+            lines.append(contentsOf: files.map { "- file \($0.path)" })
+            return ContextSection(title: "Граф кода", body: lines.joined(separator: "\n"))
         }
         var lines: [String] = []
         for hit in hits {
@@ -155,6 +164,37 @@ enum TurnEvidence {
             }
         }
         return ContextSection(title: "Граф кода", body: lines.joined(separator: "\n"))
+    }
+
+    /// Файлы индекса, совпадающие с запросом, когда символы не нашлись:
+    /// вхождение термина в путь весит больше, чем в текст.
+    ///
+    /// - Input: запрос и записи файлового индекса проекта.
+    /// - Output: до 8 файлов, ранжированных по числу совпадений терминов.
+    /// - What: проект из одних файлов не должен выглядеть как «граф пуст»,
+    ///   если его файлы есть в индексе и совпадают с запросом.
+    /// - Dependencies: `CodeIndexQuery.terms`.
+    static func graphFallbackFiles(query: String, records: [FileIndexRecord]) -> [FileIndexRecord] {
+        let terms = CodeIndexQuery.terms(query)
+        guard !terms.isEmpty else { return [] }
+        return records
+            .map { record -> (record: FileIndexRecord, score: Int) in
+                let path = record.path.lowercased()
+                let text = (record.searchableText ?? "").lowercased()
+                var score = 0
+                for term in terms {
+                    if path.contains(term) { score += 3 }
+                    if text.contains(term) { score += 1 }
+                }
+                return (record, score)
+            }
+            .filter { $0.score > 0 }
+            .sorted {
+                if $0.score != $1.score { return $0.score > $1.score }
+                return $0.record.path < $1.record.path
+            }
+            .prefix(8)
+            .map(\.record)
     }
 
     /// Explicit gap section used when the graph build exceeded its budget. The

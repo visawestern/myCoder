@@ -249,7 +249,9 @@ enum SymbolNameExtractor {
                 ("func", #"^[ \t]*def[ \t]+([A-Za-z_][A-Za-z0-9_]*)"#),
                 ("type", #"^[ \t]*class[ \t]+([A-Za-z_][A-Za-z0-9_]*)"#)
             ]
-        case "javascript", "typescript":
+        case "javascript", "typescript", "html", "htm":
+            // HTML: символы берутся только из содержимого <script> — маска
+            // ниже зануляет всё вне скриптов, поэтому JS-правила безопасны.
             patterns = [
                 ("func", #"^[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?function[ \t]*\*?[ \t]*([A-Za-z_$][A-Za-z0-9_$]*)"#),
                 ("type", #"^[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:declare[ \t]+)?(?:abstract[ \t]+)?class[ \t]+([A-Za-z_$][A-Za-z0-9_$]*)"#),
@@ -305,15 +307,22 @@ enum SymbolNameExtractor {
         // and the real board needed 22.8 s (live preview audit 2026-11-11).
         // Tokens are converted to bytes once; replacing a non-newline byte
         // with a space keeps the output valid UTF-8.
-        let bytes = Array(text.utf8)
+        var bytes = Array(text.utf8)
         guard !bytes.isEmpty else { return text }
+        // Standalone HTML: индексируется только JavaScript внутри <script>;
+        // разметка и проза вне скриптов зануляются до обычной JS-маски.
+        let isHTML = language == "html" || language == "htm"
+        if isHTML {
+            bytes = blankOutsideScriptContents(bytes)
+        }
+        let effectiveLanguage = isHTML ? "javascript" : language
         var out = bytes
-        let lineTokens = lineCommentTokens(for: language).map { Array($0.utf8) }
-        let blockTokens = blockCommentTokens(for: language).map {
+        let lineTokens = lineCommentTokens(for: effectiveLanguage).map { Array($0.utf8) }
+        let blockTokens = blockCommentTokens(for: effectiveLanguage).map {
             (Array($0.0.utf8), Array($0.1.utf8))
         }
-        let quotes = Set(quoteCharacters(for: language).compactMap { $0.asciiValue })
-        let tripleTokens: [[UInt8]] = language == "python"
+        let quotes = Set(quoteCharacters(for: effectiveLanguage).compactMap { $0.asciiValue })
+        let tripleTokens: [[UInt8]] = effectiveLanguage == "python"
             ? [Array("\"\"\"".utf8), Array("'''".utf8)]
             : []
 
@@ -402,6 +411,74 @@ enum SymbolNameExtractor {
         default:
             return []
         }
+    }
+
+    /// - Input: байты HTML-документа.
+    /// - Output: те же байты, где всё вне содержимого `<script>…</script>`
+    ///   заменено пробелами (переводы строк сохранены, номера строк не едут).
+    /// - What: standalone-HTML индексируется как JavaScript внутри скриптов,
+    ///   а разметка и проза вне их символами не становятся.
+    /// - Dependencies: нет.
+    private static func blankOutsideScriptContents(_ bytes: [UInt8]) -> [UInt8] {
+        var out = bytes
+        let blank = { (start: Int, end: Int) in
+            for index in start..<min(end, out.count) where out[index] != 10 {
+                out[index] = 32
+            }
+        }
+        let openTag = Array("<script".utf8)
+        let closeTag = Array("</script".utf8)
+        var cursor = 0
+        while cursor < out.count {
+            guard let open = findInsensitive(out, from: cursor, token: openTag) else {
+                blank(cursor, out.count)
+                break
+            }
+            blank(cursor, open)
+            guard let gt = findByte(out, from: open, byte: 62) else {
+                blank(open, out.count)
+                break
+            }
+            blank(open, gt + 1)
+            guard let close = findInsensitive(out, from: gt + 1, token: closeTag) else { break }
+            cursor = close
+        }
+        return out
+    }
+
+    /// - Input: байты, стартовая позиция и токен в нижнем регистре.
+    /// - Output: индекс первого совпадения без учёта регистра ASCII или nil.
+    /// - What: поиск тегов `<script` в HTML с любым регистром букв.
+    /// - Dependencies: нет.
+    private static func findInsensitive(_ bytes: [UInt8], from start: Int, token: [UInt8]) -> Int? {
+        guard !token.isEmpty else { return nil }
+        var index = max(0, start)
+        while index + token.count <= bytes.count {
+            var matched = true
+            for offset in 0..<token.count {
+                var a = bytes[index + offset]
+                var b = token[offset]
+                if a >= 65 && a <= 90 { a += 32 }
+                if b >= 65 && b <= 90 { b += 32 }
+                if a != b { matched = false; break }
+            }
+            if matched { return index }
+            index += 1
+        }
+        return nil
+    }
+
+    /// - Input: байты, стартовая позиция и искомый байт.
+    /// - Output: индекс первого вхождения байта с позиции или nil.
+    /// - What: поиск конца открывающего тега `<script …>`.
+    /// - Dependencies: нет.
+    private static func findByte(_ bytes: [UInt8], from start: Int, byte: UInt8) -> Int? {
+        var index = max(0, start)
+        while index < bytes.count {
+            if bytes[index] == byte { return index }
+            index += 1
+        }
+        return nil
     }
 
     private static func matches(_ bytes: [UInt8], at index: Int, token: [UInt8]) -> Bool {

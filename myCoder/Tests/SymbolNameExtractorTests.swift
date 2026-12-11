@@ -205,4 +205,38 @@ struct SymbolNameExtractorTests {
         let source = "func whatever() {}"
         #expect(SymbolNameExtractor.declarations(in: source, language: "markdown").isEmpty)
     }
+
+    @Test("HTML: JS-символы берутся только из <script>, с верными строками")
+    func htmlScriptSymbols() {
+        // Живой кейс: standalone aquarium.html с инлайн-JS целиком не попадал
+        // в граф кода — для html правил не было вовсе.
+        let source = """
+        <!DOCTYPE html>
+        <html><body>
+        <p>function proseOnly() { return "не символ"; }</p>
+        <script>
+        const scenePath = "aquarium";
+        function createScene() {
+          const local = "function fakeInString() {}";
+          return scenePath + local;
+        }
+        class AquariumRenderer { }
+        </script>
+        <script type="module">
+        function animate() { createScene(); }
+        </script>
+        </body></html>
+        """
+        let declarations = SymbolNameExtractor.declarations(in: source, language: "html")
+        let names = declarations.map(\.name)
+        #expect(names.contains("createScene"))
+        #expect(names.contains("scenePath"))
+        #expect(names.contains("AquariumRenderer"))
+        #expect(names.contains("animate"))
+        #expect(!names.contains("proseOnly"), "проза вне <script> — не символ")
+        #expect(!names.contains("fakeInString"), "строка внутри скрипта — не символ")
+        #expect(declarations.first(where: { $0.name == "createScene" })?.line == 6)
+        let blocks = SymbolNameExtractor.blocks(in: source, language: "html")
+        #expect(blocks.first(where: { $0.name == "createScene" })?.endLine == 9)
+    }
 }
