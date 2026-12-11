@@ -110,19 +110,47 @@ enum DangerousCommandAnalyzer {
         return false
     }
 
-    /// Запись через `>`/`>>` в системный или домашний путь.
+    /// Запись через `>`, `>>`, любой следующий редирект или `tee` в
+    /// системный или домашний путь.
     ///
-    /// Вход: команда в нижнем регистре. Выход: true, если цель перенаправления
-    /// защищена. Зависимости: нет.
+    /// Вход: команда в нижнем регистре. Выход: true, если хоть одна цель
+    /// записи защищена. Раньше смотрелась только цель первого `>`, и `>>`
+    /// (пустой кусок между `>` и `>`) проходил — аудит 2026-12-11, F16.
+    /// Зависимости: `isProtectedWriteTarget`.
     private static func writesToProtectedPath(_ lower: String) -> Bool {
-        guard lower.contains(">") else { return false }
-        let parts = lower.components(separatedBy: ">")
-        guard parts.count > 1 else { return false }
-        let target = parts[1]
-            .trimmingCharacters(in: .whitespaces)
-            .split(separator: " ")
-            .first
-            .map(String.init) ?? ""
+        let redirectTargets = lower
+            .split(separator: ">", omittingEmptySubsequences: true)
+            .dropFirst()
+            .compactMap { part in
+                part.trimmingCharacters(in: .whitespaces)
+                    .split(separator: " ")
+                    .first
+                    .map(String.init)
+            }
+        if redirectTargets.contains(where: isProtectedWriteTarget) { return true }
+
+        var normalized = lower
+        for separator in [";", "&", "\n", "(", ")", "`"] {
+            normalized = normalized.replacingOccurrences(of: separator, with: " ")
+        }
+        for segment in normalized.split(separator: "|") {
+            let words = segment.split(whereSeparator: { $0 == " " || $0 == "\t" })
+                .map(String.init)
+            guard let teeIndex = words.firstIndex(where: {
+                ($0 as NSString).lastPathComponent == "tee"
+            }) else { continue }
+            let operands = words[(teeIndex + 1)...].filter { !$0.hasPrefix("-") }
+            if operands.contains(where: isProtectedWriteTarget) { return true }
+        }
+        return false
+    }
+
+    /// Вход: цель записи (слово после `>` или операнд `tee`), нижний регистр.
+    /// Выход: true для домашнего каталога и системных путей.
+    /// Что: снимает кавычки; `/dev/null` и `&1`-подобные цели безопасны.
+    /// Зависимости: нет.
+    private static func isProtectedWriteTarget(_ raw: String) -> Bool {
+        let target = raw.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
         guard !target.isEmpty, !target.hasPrefix("/dev/null") else { return false }
         if target.hasPrefix("~") { return true }
         if target.hasPrefix("$home") || target.hasPrefix("${home}") { return true }
