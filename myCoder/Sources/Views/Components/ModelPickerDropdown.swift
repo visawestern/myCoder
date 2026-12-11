@@ -80,9 +80,9 @@ struct ModelPickerDropdown: View {
             .help(displayName ?? "")
         }
         .buttonStyle(HandCursorButtonStyle())
-        // Не давать HStack сжимать метку: иначе 20 символов режутся даже при
-        // правильном лимите длины. Остальные селекты уступают место через Spacer.
-        .fixedSize()
+        // Без fixedSize: метку урезает фрейм тулбара (минимум ~10 символов
+        // гарантирован InputLayout.selectorMinWidth), а не вылезает за него
+        // поверх кнопки отправки (owner 2026-12-12).
         .layoutPriority(1)
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
             dropdownContent

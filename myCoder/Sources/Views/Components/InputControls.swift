@@ -64,7 +64,6 @@ struct AccessLevelMenu: View {
             .foregroundColor(Color.mimo.textSecondary)
         }
         .menuStyle(.borderlessButton)
-        .fixedSize()
         .help(appState.accessLevel.displayName)
     }
 }
@@ -110,7 +109,6 @@ struct AgentModeMenu: View {
             .foregroundColor(Color.mimo.textSecondary)
         }
         .menuStyle(.borderlessButton)
-        .fixedSize()
         .help(canSelectPlan ? appState.agentMode.displayName : (ProviderCapabilityGates.planAgentDisabledReason(
             modelID: appState.effectiveSelectedModel(),
             providerID: appState.selectedProviderID.isEmpty ? nil : appState.selectedProviderID,
@@ -233,7 +231,6 @@ struct VariantMenu: View {
             .foregroundColor(availableVariants.isEmpty ? Color.mimo.textMuted : Color.mimo.textSecondary)
         }
         .menuStyle(.borderlessButton)
-        .fixedSize()
         .disabled(availableVariants.isEmpty)
         .help(disabledReason ?? "")
     }
@@ -307,9 +304,43 @@ struct MessageInputToolbar: View {
     let onStop: () -> Void
     /// Round 8 P1: why sending is currently blocked (shown on the send button).
     var disabledReason: String? = nil
+
+    /// Измеренная ширина тулбара: по ней селектам раздаются равные ширины
+    /// (InputLayout.allocatedSelectorWidth), а не идеальные лейблов.
+    @State private var toolbarWidth: CGFloat = 0
+
+    private var showsVariantMenu: Bool {
+        appState.availableWebEffortsForSelectedProvider.isEmpty
+            && !appState.isSelectedWebProvider
+            && !appState.availableVariantsForSelectedModel.isEmpty
+    }
+
+    private var showsParametersButton: Bool {
+        ModelSelectionPresentationLogic.shouldShowParameters(
+            selectedModel: appState.selectedModel,
+            effectiveModel: appState.effectiveSelectedModel()
+        )
+    }
+
+    /// Текстовые селекты тулбара: режим, доступ (не в read-only режимах),
+    /// маршрутизация, провайдер, модель и вариант при его наличии.
+    private var textSelectorCount: Int {
+        var count = 4
+        if !PlanModeToolPolicy.isReadOnlyMode(appState.agentMode) { count += 1 }
+        if showsVariantMenu { count += 1 }
+        return count
+    }
+
+    private var selectorWidth: CGFloat {
+        InputLayout.allocatedSelectorWidth(
+            containerWidth: toolbarWidth,
+            textSelectorCount: textSelectorCount,
+            reservedExtra: showsParametersButton ? 28 : 0
+        )
+    }
     
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: InputLayout.toolbarSpacing) {
             Button(action: { showPlusMenu = true }) {
                 Image(systemName: "plus")
                     .interfaceFont(size: 16, weight: .medium)
@@ -330,15 +361,18 @@ struct MessageInputToolbar: View {
             // in read-only modes (plan/compose), where no approval prompts are
             // shown at all (user directive 2026-11-05).
             AgentModeMenu()
+                .frame(width: selectorWidth)
 
             if !PlanModeToolPolicy.isReadOnlyMode(appState.agentMode) {
                 AccessLevelMenu()
+                    .frame(width: selectorWidth)
             }
 
             // Селект режима контекста (owner report 2026-12-06): раньше жил
             // оверлеем на поле ввода и не рендерился в новом композере —
             // перенесён в тулбар рядом с остальными селектами.
             ContextModePicker()
+                .frame(width: InputLayout.iconSelectorMinWidth)
 
             Spacer(minLength: 12)
 
@@ -349,22 +383,13 @@ struct MessageInputToolbar: View {
             // M1: per-role routing selector (single model vs role routes) —
             // перед провайдером (директива владельца 2026-12-05).
             ModelRoutingMenu()
-                .frame(minWidth: 68, maxWidth: .infinity)
-                .padding(.horizontal, 6)
-                .layoutPriority(1)
+                .frame(width: selectorWidth)
             ProviderSelectorMenu()
-                .frame(minWidth: 68, maxWidth: .infinity)
-                .padding(.horizontal, 6)
-                .layoutPriority(1)
+                .frame(width: selectorWidth)
             ModelPickerDropdown()
-                .frame(minWidth: 68, maxWidth: .infinity)
-                .padding(.horizontal, 6)
-                .layoutPriority(1)
+                .frame(width: selectorWidth)
             // Model call-parameters popover (plan Раздел 13 п.14).
-            if ModelSelectionPresentationLogic.shouldShowParameters(
-                selectedModel: appState.selectedModel,
-                effectiveModel: appState.effectiveSelectedModel()
-            ) {
+            if showsParametersButton {
                 ModelParametersButton()
             }
             // Audit 2026-09-06 (user directive): NO effort/brain button for
@@ -372,13 +397,9 @@ struct MessageInputToolbar: View {
             // (probe cycle) and injected by the driver automatically. The
             // server-variant menu also stays hidden for web providers so a
             // brain icon NEVER appears next to a web model.
-            if appState.availableWebEffortsForSelectedProvider.isEmpty,
-               !appState.isSelectedWebProvider,
-               !appState.availableVariantsForSelectedModel.isEmpty {
+            if showsVariantMenu {
                 VariantMenu()
-                    .frame(minWidth: 68, maxWidth: .infinity)
-                    .padding(.horizontal, 6)
-                    .layoutPriority(1)
+                    .frame(width: selectorWidth)
             }
             
             SendStopButton(
@@ -389,6 +410,13 @@ struct MessageInputToolbar: View {
                 disabledReason: disabledReason
             )
         }
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { toolbarWidth = proxy.size.width }
+                    .onChange(of: proxy.size.width) { toolbarWidth = $0 }
+            }
+        )
     }
 
     @EnvironmentObject private var appState: AppState
