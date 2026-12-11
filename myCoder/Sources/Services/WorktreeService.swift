@@ -205,12 +205,19 @@ enum WorktreeService {
     /// - Input: repository root, worktree path, force flag.
     /// - Output: none; the worktree is gone from disk and from git.
     /// - What: refuses a dirty worktree unless `force`, exactly like git.
-/// - Dependencies: resolvedRunner
+    ///   Then deletes the worker's own `mycoder/<name>` branch: left behind,
+    ///   it made the next run of the same task fail on `worktree add -b`
+    ///   (audit 2026-12-11, F24). Other branches are never touched.
+/// - Dependencies: resolvedRunner, list
     static func remove(repoRoot: URL,
                        path: URL,
                        force: Bool = false,
                        runner: GitRunner? = nil) throws {
         let run = resolvedRunner(runner)
+        let target = path.resolvingSymlinksInPath().standardizedFileURL.path
+        let branch = (try? list(repoRoot: repoRoot, runner: runner))?
+            .first { URL(fileURLWithPath: $0.path).resolvingSymlinksInPath().standardizedFileURL.path == target }?
+            .branch
         var arguments = ["worktree", "remove"]
         if force { arguments.append("--force") }
         arguments.append(path.path)
@@ -219,6 +226,10 @@ enum WorktreeService {
         } catch {
             throw WorktreeError.commandFailed(
                 (error as? LocalizedError)?.errorDescription ?? String(describing: error))
+        }
+        if let branch, branch.hasPrefix("refs/heads/mycoder/") {
+            _ = try? run(["branch", "-D", String(branch.dropFirst("refs/heads/".count))],
+                         repoRoot.path)
         }
     }
 
