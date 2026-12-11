@@ -15,13 +15,8 @@ import AppKit
 class AppState: ObservableObject {
     let instanceID = UUID().uuidString.prefix(8)
     deinit {
-        if let observer = subagentObserver {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        if let observer = providersObserver {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        if let observer = modelMetadataObserver {
+        let observers = [subagentObserver, providersObserver, modelMetadataObserver, browserSessionObserver]
+        for observer in observers.compactMap({ $0 }) {
             NotificationCenter.default.removeObserver(observer)
         }
         MyCoderAPIServer.appendLog("💀 AppState.deinit: id=\(instanceID)")
@@ -371,6 +366,8 @@ class AppState: ObservableObject {
     private var providersObserver: NSObjectProtocol? = nil
     private var subagentObserver: NSObjectProtocol? = nil
     private var modelMetadataObserver: NSObjectProtocol? = nil
+    /// Kept so `deinit` can remove it (audit 2026-12-11, F58).
+    private var browserSessionObserver: NSObjectProtocol? = nil
     /// Режим выбора темы: вручную или «Авто» (owner directive 2026-12-07).
     /// В «Авто» приложение само переключает Sci-Fi Light (10:00–18:00) и
     /// Dark (остальное время) и перепроверяет каждую минуту.
@@ -455,7 +452,7 @@ class AppState: ObservableObject {
         // Браузерная сессия AntiBrowser пошла в работу — сразу показываем
         // миниокно браузера (CHROMECAST), не дожидаясь конца вызова
         // (owner directive 2026-12-03).
-        NotificationCenter.default.addObserver(
+        browserSessionObserver = NotificationCenter.default.addObserver(
             forName: .antiBrowserSessionDidStart, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
