@@ -227,13 +227,12 @@ final class BrowserProcess {
         var req = URLRequest(url: url)
         req.timeoutInterval = 0.5
         let sem = DispatchSemaphore(value: 0)
-        var alive = false
+        let probeResult = LockedFlag()
         URLSession.shared.dataTask(with: req) { _, response, _ in
-            alive = (response as? HTTPURLResponse)?.statusCode != nil
+            probeResult.set((response as? HTTPURLResponse)?.statusCode != nil)
             sem.signal()
         }.resume()
-        _ = sem.wait(timeout: .now() + 0.6)
-        guard alive else { return }
+        guard sem.wait(timeout: .now() + 0.6) == .success, probeResult.value else { return }
         // Порт отвечает — ищем PID через lsof и шлём SIGTERM.
         let task = Process()
         task.launchPath = "/usr/sbin/lsof"
@@ -252,13 +251,52 @@ final class BrowserProcess {
             }
             let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
             for line in out.split(separator: "\n") {
-                if let pid = Int(line.trimmingCharacters(in: .whitespaces)) {
+                // Порт может слушать чужая программа: убиваем только движок
+                // с НАШИМ профилем (аудит 2026-12-11, F21).
+                if let pid = Int(line.trimmingCharacters(in: .whitespaces)),
+                   commandLineBelongsToOurEngine(commandLine(of: pid_t(pid)),
+                                                 profileDir: Config.defaultProfileDir.path) {
                     posixKill(pid: pid_t(pid))
                 }
             }
         } catch {
             // lsof недоступен — двигаемся дальше, EngineStatusCenter уже остановлен.
         }
+    }
+
+    /// - Input: командная строка процесса и путь профиля движка.
+    /// - Output: true, если процесс запущен с `--user-data-dir=<профиль>`.
+    /// - What: отличает наш движок от любой другой программы на том же порту.
+    /// - Dependencies: нет (чистая функция).
+    static func commandLineBelongsToOurEngine(_ commandLine: String, profileDir: String) -> Bool {
+        let flag = "--user-data-dir=\(profileDir)"
+        guard let range = commandLine.range(of: flag) else { return false }
+        // Сразу после пути — конец строки или пробел, а не продолжение имени
+        // (`…/AntiBrowserProfile-other`).
+        return range.upperBound == commandLine.endIndex
+            || commandLine[range.upperBound] == " "
+    }
+
+    /// - Input: PID.
+    /// - Output: командная строка процесса или пустая строка.
+    /// - What: читает её через `/bin/ps -o command=`, ждёт не дольше 2 с.
+    /// - Dependencies: `/bin/ps`.
+    private static func commandLine(of pid: pid_t) -> String {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/ps")
+        task.arguments = ["-o", "command=", "-p", String(pid)]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = FileHandle.nullDevice
+        guard (try? task.run()) != nil else { return "" }
+        let deadline = Date().addingTimeInterval(2)
+        while task.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        if task.isRunning { task.terminate(); return "" }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return String(decoding: data, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func posixKill(pid: Int32) {
@@ -278,13 +316,17 @@ final class BrowserProcess {
         let pid = process.processIdentifier
         if process.isRunning {
             log("terminate: отправляю SIGTERM pid=\(pid)")
-            process.interrupt() // SIGTERM: мягкое завершение.
+            // SIGTERM: мягкое завершение. Раньше здесь был `interrupt()`,
+            // то есть SIGINT (аудит 2026-12-11, F51).
+            process.terminate()
         }
         // Даём шанс корректно закрыться. Опрос ТОЛЬКО на уровне ОС:
         // `Process.isRunning` требует прокачки run loop, а под нагрузкой
         // (полный прогон тысяч параллельных тестов) доставка уведомления
         // может не произойти — цикл завис бы навсегда.
-        var deadline = Date().addingTimeInterval(5)
+        // Метод блокирует главный actor, поэтому ожидание короткое:
+        // до 2 с на SIGTERM и до 1 с на SIGKILL (было 5 + 3, F51).
+        var deadline = Date().addingTimeInterval(2)
         while Darwin.kill(pid, 0) == 0 && Date() < deadline {
             Thread.sleep(forTimeInterval: 0.2)
         }
@@ -293,7 +335,7 @@ final class BrowserProcess {
             // Некоторые процессы игнорируют SIGTERM (напр. python с SIG_IGN):
             // добиваем SIGKILL напрямую на уровне ОС.
             _ = Darwin.kill(pid, SIGKILL)
-            deadline = Date().addingTimeInterval(3)
+            deadline = Date().addingTimeInterval(1)
             while Darwin.kill(pid, 0) == 0 && Date() < deadline {
                 Thread.sleep(forTimeInterval: 0.05)
             }
@@ -391,5 +433,25 @@ enum BrowserLaunchModeLogic {
     ///   Тогда движок обязан быть видимым — иначе вводить логин негде.
     static func isHeadless(isLoginRequest: Bool) -> Bool {
         !isLoginRequest
+    }
+}
+
+/// Потокобезопасный флаг для ответа пробы порта: колбэк URLSession пишет
+/// его на своём потоке, а читает вызывающий поток (F21).
+private final class LockedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = false
+
+    /// - Input: новое значение. - Output: none.
+    /// - What: запись под замком. - Dependencies: NSLock.
+    func set(_ newValue: Bool) {
+        lock.lock(); stored = newValue; lock.unlock()
+    }
+
+    /// - Input: none. - Output: текущее значение.
+    /// - What: чтение под замком. - Dependencies: NSLock.
+    var value: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return stored
     }
 }

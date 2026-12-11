@@ -54,7 +54,7 @@
 | F18 | С | `Services/DatabaseBridge.swift` | `saveMessage` (обновление + удаление частей + вставка) без транзакции — потеря частей при сбое | исправлено |
 | F19 | С | `Services/DatabaseManager+Storage.swift`, `ProjectDatabaseManager+Sessions.swift` | `deleteSession` — 6–8 DELETE без транзакции, сироты при сбое | исправлено |
 | F20 | С | `Services/DSMLToolCallParser.swift` | Декодирование HTML-сущностей: смещение в Character вместо UTF-16 и `&amp;` первым — порча содержимого файлов | исправлено |
-| F21 | С | `Services/BrowserProcess.swift` | При выходе убивается любой процесс на порту 5390, даже чужой; гонка по `alive` | запланировано |
+| F21 | С | `Services/BrowserProcess.swift` | При выходе убивается любой процесс на порту 5390, даже чужой; гонка по `alive` | исправлено |
 | F22 | С | `Services/NetworkInterceptor+RequestBuilder.swift` | Сообщение вставляется в JSON-шаблон без экранирования — невалидный JSON / инъекция полей | запланировано |
 | F23 | С | `Services/WorktreeMergeService.swift` | Патч обрезается `trimmingCharacters` и снимается без `--binary` — ложные конфликты | запланировано |
 | F24 | С | `Services/WorktreeService.swift` | Ветка `mycoder/<задача>` не удаляется — повторный запуск задачи падает | запланировано |
@@ -84,7 +84,7 @@
 | F48 | Н | `Services/FallbackRouter+BrowserAutomation.swift` | Селектор в JS без экранирования и неверный тип результата — всегда `textarea` | запланировано |
 | F49 | Н | `Services/DirectWebAPIClient.swift` | Полный текст запроса пишется в лог в release-сборке, лог без ограничения | запланировано |
 | F50 | Н | `Services/CodeIndexService.swift` | Удалённые файлы помечаются stale навсегда → полная переиндексация при каждом поиске | запланировано |
-| F51 | Н | `Services/BrowserProcess.swift` | `terminate()` спит до 8 с на главном actor; SIGINT вместо SIGTERM | запланировано |
+| F51 | Н | `Services/BrowserProcess.swift` | `terminate()` спит до 8 с на главном actor; SIGINT вместо SIGTERM | исправлено |
 | F52 | Н | `Services/ChatThumbnailCache.swift` | Устаревшая миниатюра блокирует запись новой | запланировано |
 | F53 | Н | `Services/ProjectDatabaseManager+Sessions.swift` | `unarchiveSession` обновляет глобальную таблицу `sessions` вместо проектной | исправлено |
 | F54 | Н | `Services/MyCoderAPIServer+Remote.swift` | `Int(skew.rounded())` падает на огромном `ts` | запланировано |
@@ -147,3 +147,5 @@
 | 2026-12-11 | F53 | unarchiveSession обновляет таблицу проекта <префикс>_sessions. Тест SessionDeleteAndUnarchiveTests (запустить на Mac). |
 | 2026-12-11 | F18 | saveMessage пишет сообщение и его части в одной транзакции (DatabaseManager.inTransaction). Заодно F19, F53. |
 | 2026-12-11 | F20 | Сущности раскрываются за один проход по строке, каждая ровно один раз. Тест HTMLEntityDecodingTests (запустить на Mac). |
+| 2026-12-11 | F51 | terminate шлёт SIGTERM (terminate()) вместо SIGINT; ожидание на главном actor сокращено до 2 + 1 с. |
+| 2026-12-11 | F21 | При выходе убивается только процесс с --user-data-dir нашего профиля; ответ пробы порта читается только после сигнала и под замком. Заодно F51. Тест EngineOwnershipTests (запустить на Mac). |
