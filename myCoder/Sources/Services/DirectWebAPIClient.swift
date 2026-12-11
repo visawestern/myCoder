@@ -39,20 +39,7 @@ private struct DirectWebAPIClientLogger {
         #if DEBUG
         print(formatted)
         #endif
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss.SSS"
-        let line = "[\(formatter.string(from: Date()))] \(formatted)\n"
-        if let data = line.data(using: .utf8) {
-            let url = MyCoderPaths.logFile(name: "smartsend.log", homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if let handle = try? FileHandle(forWritingTo: url) {
-                handle.seekToEndOfFile()
-                handle.write(data)
-                handle.closeFile()
-            } else {
-                try? data.write(to: url)
-            }
-        }
+        SmartSendLogFile.write(formatted)
     }
 }
 
@@ -128,7 +115,10 @@ enum DirectWebAPIClient {
             endpoint: endpoint, cookies: cookies, message: message
         )
         
-        logger.log("DirectWebAPIClient.send: url=\(request.url?.absoluteString ?? "nil"), method=\(request.httpMethod ?? "nil"), body=\(String(data: request.httpBody ?? Data(), encoding: .utf8) ?? "nil")")
+        // Only the endpoint and the body size: the body is the user's prompt
+        // and the query may carry tokens, and this log is written in release
+        // builds too (audit 2026-12-11, F49).
+        logger.log("DirectWebAPIClient.send: endpoint=\(Self.loggableEndpoint(request.url)), method=\(request.httpMethod ?? "nil"), bodyBytes=\(request.httpBody?.count ?? 0)")
 
         do {
             logger.log("DirectWebAPIClient.send: starting URLSession request")
@@ -374,5 +364,20 @@ enum DirectWebAPIClient {
     /// - Returns: Token value
     public static func extractToken(from cookies: [BrowserCookie], tokenName: String) -> String? {
         cookies.first { $0.name == tokenName }?.value
+    }
+
+    /// - Input: the request URL.
+    /// - Output: scheme, host and path only, or "nil".
+    /// - What: drops the query, fragment and user info before logging.
+    /// - Dependencies: URLComponents.
+    static func loggableEndpoint(_ url: URL?) -> String {
+        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return "nil"
+        }
+        parts.query = nil
+        parts.fragment = nil
+        parts.user = nil
+        parts.password = nil
+        return parts.string ?? "nil"
     }
 }

@@ -85,6 +85,11 @@ actor LSPClient {
     private var openedDocuments: [String: OpenedDocument] = [:]
     private var isInitialized = false
     private var isStopping = false
+    /// stdout chunks in arrival order; one pump task feeds them to `consume`
+    /// so a message split across chunks is never reassembled out of order
+    /// (audit 2026-12-11, F27).
+    private var stdoutFeed: AsyncStream<Data>.Continuation?
+    private var stdoutPump: Task<Void, Never>?
 
     init(configuration: Configuration) {
         self.configuration = configuration
@@ -115,10 +120,17 @@ actor LSPClient {
         proc.standardOutput = stdoutPipe
         proc.standardError = stderrPipe
 
-        stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+        let (stdoutStream, feed) = AsyncStream<Data>.makeStream()
+        stdoutFeed = feed
+        stdoutPump = Task { [weak self] in
+            for await chunk in stdoutStream {
+                await self?.consume(chunk)
+            }
+        }
+        stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             guard !data.isEmpty else { return }
-            Task { await self?.consume(data) }
+            feed.yield(data)
         }
         stderrPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
@@ -196,6 +208,8 @@ actor LSPClient {
         }
         stdoutHandle?.readabilityHandler = nil
         stderrHandle?.readabilityHandler = nil
+        stdoutFeed?.finish()
+        stdoutFeed = nil
         try? stdinHandle?.close()
         if let proc = process, proc.isRunning {
             proc.terminate()
@@ -455,6 +469,14 @@ actor LSPClient {
         }
     }
 
+    /// - Input: none (called when the server process exits on its own).
+    /// - Output: none.
+    /// - What: fails pending requests and releases the pipes: the readability
+    ///   handlers are removed and stdin is closed and dropped, so the next
+    ///   request fails with `notRunning` instead of writing into a dead pipe
+    ///   (SIGPIPE) — audit 2026-12-11, F12. `isRunning` turns false, and
+    ///   `LSPManager` starts a fresh client on the next use.
+    /// - Dependencies: `failAllPending`, `LSPProcessRegistry`.
     private func handleTermination() {
         guard !isStopping else { return }
         let tail = String(decoding: stderrTail.suffix(600), as: UTF8.self)
@@ -466,7 +488,21 @@ actor LSPClient {
             LSPProcessRegistry.shared.unregister(proc.processIdentifier)
         }
         process = nil
+        stdoutHandle?.readabilityHandler = nil
+        stderrHandle?.readabilityHandler = nil
+        stdoutFeed?.finish()
+        stdoutFeed = nil
+        try? stdinHandle?.close()
+        stdinHandle = nil
+        stdoutHandle = nil
+        stderrHandle = nil
     }
+
+    /// - Input: none.
+    /// - Output: true while the server process is alive and not stopping.
+    /// - What: lets `LSPManager` drop a client whose server died.
+    /// - Dependencies: `process`, `isStopping`.
+    var isRunning: Bool { process != nil && !isStopping }
 
     private func failAllPending(with error: LSPClientError) {
         let continuations = pending.values

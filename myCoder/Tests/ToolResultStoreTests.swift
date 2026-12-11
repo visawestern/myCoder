@@ -75,4 +75,19 @@ struct ToolResultStoreTests {
         let loaded = ToolResultLoader.load(for: steps)
         #expect(loaded["call-1"] == "{\"ok\":true}")
     }
+
+    @Test("предел объёма: вытесняются самые старые записи (F45)")
+    func evictsOldestOverLimit() {
+        let store = ToolResultStore(byteLimit: 10)
+        store.insert(["a": "12345"])
+        store.insert(["b": "12345"])
+        store.insert(["c": "123"])
+        #expect(store.results["a"] == nil)
+        #expect(store.results["b"] == "12345")
+        #expect(store.results["c"] == "123")
+        #expect(store.totalBytes == 8)
+        // Перезапись ключа учитывает только новый текст.
+        store.insert(["b": "1"])
+        #expect(store.totalBytes == 4)
+    }
 }

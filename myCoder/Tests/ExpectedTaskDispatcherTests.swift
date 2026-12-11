@@ -183,6 +183,42 @@ struct ExpectedTaskDispatcherTests {
         #expect(cancelled?.verifySessionID == nil)
     }
 
+    @Test("отменённый, но ещё работающий воркер держит лимит: applyLimits не обходит его (F46)")
+    func cancelledRunStillHoldsPermit() async throws {
+        let (store, tasks) = try makeStore(count: 3)
+        let tracker = ConcurrencyTracker()
+        let gate = WorkerGate()
+        let dispatcher = ExpectedTaskDispatcher(store: store, maxConcurrent: 1) { description, _, _ in
+            await tracker.enter()
+            if description == "Task: Task 0" {
+                await gate.wait()
+            } else {
+                try? await Task.sleep(nanoseconds: 20_000_000)
+            }
+            await tracker.leave()
+            return ("child", "VERDICT: PASS", false)
+        }
+        let first = dispatcher.enqueue(taskID: tasks[0].id, sessionID: "s1",
+                                       context: context(), prompt: "first")
+        var waited = 0
+        while await tracker.peak == 0, waited < 200 {
+            try await Task.sleep(nanoseconds: 5_000_000)
+            waited += 1
+        }
+        dispatcher.cancel(taskID: tasks[0].id, sessionID: "s1")
+        dispatcher.applyLimits(ExpectedTaskLimits.resolved(
+            maxParallel: 1, maxPerChat: 8, verifyRequired: true))
+        let others = tasks.dropFirst().compactMap {
+            dispatcher.enqueue(taskID: $0.id, sessionID: "s1", context: context(), prompt: "p")
+        }
+        try await Task.sleep(nanoseconds: 60_000_000)
+        #expect(await tracker.peak == 1)
+        gate.open()
+        await first?.value
+        for handle in others { await handle.value }
+        #expect(await tracker.peak == 1)
+    }
+
     /// Детерминированный гейт воркера: тест отпускает continuation вручную,
     /// поэтому отмена гарантированно происходит ДО возврата воркера —
     /// без гонок на sleeps под нагрузкой полного прогона.

@@ -393,14 +393,16 @@ struct CodeIndexTests {
         #expect(changed.parsed == 1)
         #expect(changed.unchanged == 2)
 
-        // A deleted file is marked stale and disappears from search.
+        // A deleted file is dropped from the index and disappears from
+        // search; nothing stays stale, so later searches do not re-index (F50).
         try FileManager.default.removeItem(at: root.appendingPathComponent("Sources/App.swift"))
         let afterDelete = records(in: root)
         let deleted = try CodeIndexService.ensureIndexed(
             projectPath: root.path, records: afterDelete
         )
         #expect(deleted.stale == 1)
-        #expect(try store.fileState(path: "Sources/App.swift")?.isStale == true)
+        #expect(try store.fileState(path: "Sources/App.swift") == nil)
+        #expect(try store.counts().staleFiles == 0)
         let bootHits = try CodeIndexService.search(
             projectPath: root.path, query: "bootstrap", records: afterDelete
         )

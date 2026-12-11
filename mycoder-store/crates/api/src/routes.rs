@@ -146,6 +146,13 @@ pub async fn checkout(
     let cancel = request
         .cancel_url
         .unwrap_or_else(|| format!("{}/buy/cancel", state.public_base));
+    /* After paying, the buyer lands on these pages: only our own site, or the
+     * checkout becomes an open redirect (audit 2026-12-11, F61). */
+    if !same_origin(&success, &state.public_base) || !same_origin(&cancel, &state.public_base) {
+        return Err(ApiError::BadRequest(
+            "success_url and cancel_url must be on this site.".into(),
+        ));
+    }
 
     let url = state
         .payments
@@ -295,37 +302,29 @@ async fn proxy(
         let requested = requested.clone();
         let model_id = model.id.clone();
         tokio::spawn(async move {
-            let mut builder = UsageBuilder::default();
-            let mut buffer = String::new();
+            let mut relay = SseRelay::new(requested);
             let mut upstream = response.bytes_stream();
+            let mut client_gone = false;
 
             while let Some(chunk) = upstream.next().await {
                 let Ok(chunk) = chunk else { break };
-                buffer.push_str(&String::from_utf8_lossy(&chunk));
-                let mut out = String::new();
-                while let Some(pos) = buffer.find('\n') {
-                    let line: String = buffer.drain(..=pos).collect();
-                    let trimmed = line.trim_end();
-                    match sse_payload(trimmed) {
-                        Some(mut value) => {
-                            builder.observe(&value);
-                            rewrite_model(&mut value, &requested);
-                            out.push_str("data: ");
-                            out.push_str(&value.to_string());
-                            out.push('\n');
-                        }
-                        None => out.push_str(&line),
-                    }
+                let out = relay.push(&chunk);
+                /* A client that hangs up mid-stream still costs us upstream
+                 * tokens, and usage arrives only in the final event: keep
+                 * reading so the request is billed (audit 2026-12-11, F13). */
+                if client_gone || out.is_empty() {
+                    continue;
                 }
-                if !out.is_empty() && tx.send(Ok(bytes::Bytes::from(out))).await.is_err() {
-                    break;
+                if tx.send(Ok(bytes::Bytes::from(out))).await.is_err() {
+                    client_gone = true;
                 }
             }
-            if !buffer.is_empty() {
-                let _ = tx.send(Ok(bytes::Bytes::from(buffer))).await;
+            let (tail, usage) = relay.finish();
+            if !client_gone && !tail.is_empty() {
+                let _ = tx.send(Ok(bytes::Bytes::from(tail))).await;
             }
             if let Some(model) = catalog.find(&model_id) {
-                charge(&store, &key_id, model, builder.finish(), &request_id);
+                charge(&store, &key_id, model, usage, &request_id);
             }
         });
 
@@ -391,4 +390,105 @@ pub async fn embeddings(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     proxy(&state, &headers, UpstreamKind::OpenAiEmbeddings, body).await
+}
+
+/// Rewrites an upstream SSE stream line by line and collects its usage.
+///
+/// Bytes are buffered until a full line is in hand, and only whole lines are
+/// decoded as UTF-8, so a multi-byte character split across two network
+/// chunks is never turned into `\u{FFFD}` (audit 2026-12-11, F40).
+struct SseRelay {
+    requested: String,
+    buffer: Vec<u8>,
+    usage: UsageBuilder,
+}
+
+impl SseRelay {
+    fn new(requested: String) -> Self {
+        Self { requested, buffer: Vec::new(), usage: UsageBuilder::default() }
+    }
+
+    /// Feeds one network chunk; returns the rewritten complete lines.
+    fn push(&mut self, chunk: &[u8]) -> String {
+        self.buffer.extend_from_slice(chunk);
+        let mut out = String::new();
+        while let Some(pos) = self.buffer.iter().position(|byte| *byte == b'\n') {
+            let raw: Vec<u8> = self.buffer.drain(..=pos).collect();
+            let line = String::from_utf8_lossy(&raw);
+            match sse_payload(line.trim_end()) {
+                Some(mut value) => {
+                    self.usage.observe(&value);
+                    rewrite_model(&mut value, &self.requested);
+                    out.push_str("data: ");
+                    out.push_str(&value.to_string());
+                    out.push('\n');
+                }
+                None => out.push_str(&line),
+            }
+        }
+        out
+    }
+
+    /// Ends the stream: the unterminated tail (passed through) and the usage.
+    fn finish(self) -> (String, Usage) {
+        let tail = String::from_utf8_lossy(&self.buffer).into_owned();
+        (tail, self.usage.finish())
+    }
+}
+
+#[cfg(test)]
+mod sse_relay_tests {
+    use super::*;
+
+    #[test]
+    fn a_character_split_across_chunks_survives() {
+        let mut relay = SseRelay::new("m".into());
+        let line = "data: {\"choices\":[{\"delta\":{\"content\":\"Привет\"}}]}\n";
+        let bytes = line.as_bytes();
+        /* Cut inside the two-byte "П". */
+        let cut = line.find('П').unwrap() + 1;
+        let mut out = relay.push(&bytes[..cut]);
+        assert!(out.is_empty());
+        out.push_str(&relay.push(&bytes[cut..]));
+        assert!(out.contains("Привет"), "{out}");
+        assert!(!out.contains('\u{FFFD}'));
+    }
+
+    #[test]
+    fn usage_from_the_last_event_is_collected() {
+        let mut relay = SseRelay::new("m".into());
+        relay.push(b"data: {\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":5}}\n\n");
+        let (tail, usage) = relay.finish();
+        assert!(tail.is_empty());
+        assert!(!usage.is_empty());
+    }
+}
+
+/// True when `url` has the same scheme, host and port as `base`.
+fn same_origin(url: &str, base: &str) -> bool {
+    match (reqwest::Url::parse(url), reqwest::Url::parse(base)) {
+        (Ok(url), Ok(base)) => {
+            url.scheme() == base.scheme()
+                && url.host_str() == base.host_str()
+                && url.port_or_known_default() == base.port_or_known_default()
+                && url.username().is_empty()
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod same_origin_tests {
+    use super::same_origin;
+
+    #[test]
+    fn only_our_own_site_is_a_valid_return_page() {
+        let base = "https://mycoder.example";
+        assert!(same_origin("https://mycoder.example/buy/success", base));
+        assert!(!same_origin("https://evil.example/buy/success", base));
+        assert!(!same_origin("https://mycoder.example.evil.example/", base));
+        assert!(!same_origin("https://mycoder.example@evil.example/", base));
+        assert!(!same_origin("http://mycoder.example/", base));
+        assert!(!same_origin("javascript:alert(1)", base));
+    }
 }

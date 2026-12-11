@@ -101,12 +101,24 @@ enum MarkdownDocumentParser {
         return isTableSeparatorRow(lines[i + 1])
     }
 
+    /// - Input: `lines` — строки документа; `i` — индекс заголовка таблицы,
+    ///   для которого `isTableStart` вернул `true`.
+    /// - Output: строки таблицы без строки-разделителя; `i` сдвинут за таблицу.
+    /// - What: заголовок и разделитель читаются всегда (так гарантирован
+    ///   прогресс), дальше — строки, пока в них есть ячейки через `|`. Строки
+    ///   без ведущей `|` (`A | B`) тоже часть таблицы: раньше на них парсер
+    ///   зацикливался на главном потоке (аудит 2026-12-11, F01).
+    /// - Dependencies: `splitTableRow`, `isTableSeparatorRow`.
     private static func parseTable(_ lines: [String], at i: inout Int) -> [[String]] {
         var rows: [[String]] = []
-        while i < lines.count && lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("|") {
-            let cells = splitTableRow(lines[i])
+        let headerIndex = i
+        while i < lines.count {
+            let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
+            let isHeaderOrSeparator = i <= headerIndex + 1
+            let isRow = trimmed.hasPrefix("|") || splitTableRow(lines[i]).count > 1
+            guard isHeaderOrSeparator || (!trimmed.isEmpty && isRow) else { break }
             if !isTableSeparatorRow(lines[i]) {
-                rows.append(cells)
+                rows.append(splitTableRow(lines[i]))
             }
             i += 1
         }

@@ -141,6 +141,9 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
         signal(SIGTERM, SIG_IGN)
         signal(SIGINT, SIG_IGN)
         signal(SIGHUP, SIG_IGN)
+        // A write into a pipe whose reader died (language server, git, gh)
+        // must fail with EPIPE, not kill the whole app (audit 2026-12-11, F12).
+        signal(SIGPIPE, SIG_IGN)
     }
 
     private var signalSources: [DispatchSourceSignal] = []

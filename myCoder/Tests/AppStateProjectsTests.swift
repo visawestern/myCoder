@@ -110,6 +110,26 @@ struct AppStateProjectsTests {
         #expect(DatabaseBridge.shared.sessionExists(id: sessionID))
     }
 
+    @Test("bindSessionToProject: существующий проект сохраняет драфт мастера и выбранный чат (F38)")
+    func bindToExistingKeepsDraftAndSelection() throws {
+        let state = makeState()
+        let rootA = try tempProjectRoot()
+        let rootB = try tempProjectRoot()
+        defer { try? FileManager.default.removeItem(at: rootA) }
+        defer { try? FileManager.default.removeItem(at: rootB) }
+
+        let workspaceA = state.addWorkspace(path: rootA.path)
+        _ = state.addWorkspace(path: rootB.path)
+        DatabaseBridge.shared.saveSpecWizardDraft(
+            SpecWizardDraft(status: .draft), projectPath: rootB.path)
+        state.selectWorkspace(workspaceA)
+        let sessionID = try #require(state.createLocalSessionForSend(title: "s"))
+
+        _ = state.bindSessionToProject(sessionID: sessionID, path: rootB.path)
+        #expect(DatabaseBridge.shared.loadSpecWizardDraft(projectPath: rootB.path) != nil)
+        #expect(state.selectedSession?.id == sessionID)
+    }
+
     // MARK: - wizard gate
 
     @Test("restoreSpecWizardGate: standalone workspace — guard no-op")

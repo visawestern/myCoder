@@ -326,7 +326,9 @@ extension ChatPanelView {
             return
         }
 
-        Task {
+        // Tracked in `currentTask` so Stop cancels a resend too (audit
+        // 2026-12-11, F11).
+        currentTask = Task {
             await sendDirectly(
                 text: draft.text,
                 files: draft.files,

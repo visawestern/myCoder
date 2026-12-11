@@ -66,15 +66,15 @@ enum CodeIndexService {
         let existing = try store.fileStates()
         var parsed = 0
         var unchanged = 0
-        var stalePaths: [String] = []
+        var removedPaths: [String] = []
         var seen = Set<String>()
 
         for record in records.sorted(by: { $0.path < $1.path }) {
             // Binary/unreadable files cannot produce symbols. If one used to
-            // be indexed, mark it stale instead of leaving old line numbers.
+            // be indexed, drop it instead of leaving old line numbers.
             guard let recordedText = record.searchableText, !recordedText.isEmpty else {
-                if existing[record.path] != nil, !stalePaths.contains(record.path) {
-                    stalePaths.append(record.path)
+                if existing[record.path] != nil, !removedPaths.contains(record.path) {
+                    removedPaths.append(record.path)
                 }
                 continue
             }
@@ -110,13 +110,16 @@ enum CodeIndexService {
             parsed += 1
         }
 
-        for (path, state) in existing where !state.isStale && !seen.contains(path) {
-            if !stalePaths.contains(path) { stalePaths.append(path) }
+        // Files gone from the project are removed, stale or not: a stale row
+        // for a deleted file never got re-parsed, so it stayed stale and
+        // made every search re-index (audit 2026-12-11, F50).
+        for path in existing.keys where !seen.contains(path) {
+            if !removedPaths.contains(path) { removedPaths.append(path) }
         }
-        try store.markStale(paths: stalePaths)
+        try store.remove(paths: removedPaths)
 
         let before = try store.counts()
-        if parsed > 0 || !stalePaths.isEmpty || before.edges == 0 {
+        if parsed > 0 || !removedPaths.isEmpty || before.edges == 0 {
             let active = try store.allActiveExtractions()
             // Unresolved candidates never enter the database, so they cannot
             // leak into search, neighbors or evidence.
@@ -128,7 +131,7 @@ enum CodeIndexService {
         return CodeIndexSummary(
             parsed: parsed,
             unchanged: unchanged,
-            stale: stalePaths.count,
+            stale: removedPaths.count,
             counts: try store.counts()
         )
     }

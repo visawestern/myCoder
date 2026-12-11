@@ -446,7 +446,7 @@ final class RemoteServerRuntime: @unchecked Sendable {
     /// Проверяет `ts`/`nonce` вызова. nil — вызов свежий и nonce записан.
     func freshnessRejection(for call: [String: Any]) -> String? {
         let now = clock()
-        guard let ts = (call["ts"] as? NSNumber)?.doubleValue else {
+        guard let ts = (call["ts"] as? NSNumber)?.doubleValue, ts.isFinite else {
             return "replay protection: missing ts"
         }
         guard let nonce = call["nonce"] as? String, !nonce.isEmpty, nonce.count <= 128 else {
@@ -454,7 +454,9 @@ final class RemoteServerRuntime: @unchecked Sendable {
         }
         let skew = now.timeIntervalSince1970 - ts
         guard abs(skew) <= RemoteReplayGuard.window else {
-            return "clock skew too large: \(Int(skew.rounded())) s (allowed ±\(Int(RemoteReplayGuard.window)) s); sync the clocks of both machines"
+            // `%.0f`, not `Int(_:)`: a huge `ts` from the caller must not
+            // trap the server (audit 2026-12-11, F54).
+            return "clock skew too large: \(String(format: "%.0f", skew)) s (allowed ±\(Int(RemoteReplayGuard.window)) s); sync the clocks of both machines"
         }
         guard replayGuard.register(nonce, now: now) else {
             return "replay detected: nonce already used"

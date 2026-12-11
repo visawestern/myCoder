@@ -12,6 +12,10 @@ struct ShellCommandScan: Equatable {
     /// full command that runs BEFORE the outer command, so both the read-only
     /// allowlist and the destructive classifier must inspect them.
     let substitutions: [String]
+    /// True when a quote is still open at the end of the line. The shell
+    /// would refuse or reinterpret such a line, so callers must not treat
+    /// it as safe (audit 2026-12-11, F02).
+    var hasUnterminatedQuote: Bool = false
 }
 
 /// Quote-aware shell command scanner shared by the read-only allowlist
@@ -25,6 +29,8 @@ enum ShellCommandScanner {
     /// command starts after these words (and their flags/assignments).
     private static let transparentPrefixes: Set<String> = [
         "sudo", "doas", "env", "time", "nice", "xargs", "npx", "bunx",
+        // Shell builtins that just run the next word (audit 2026-12-11, F04).
+        "command", "exec", "builtin", "nohup",
     ]
 
     /// Flags that consume the next token as their value. Needed so
@@ -40,9 +46,14 @@ enum ShellCommandScanner {
     /// (`$(…)`, backticks) are collected separately — they execute before the
     /// outer command and must be classified too.
     ///
-    /// Вход: полная командная строка.
-    /// Выход: подкоманды + признак перенаправления + подстановки.
-    /// Зависимости: нет (чистый разбор строки).
+    /// - Input: полная командная строка.
+    /// - Output: подкоманды + признак перенаправления + подстановки +
+    ///   признак незакрытой кавычки.
+    /// - What: разбор как в zsh/bash: `\` экранирует следующий символ (вне
+    ///   одинарных кавычек), `$'…'` — ANSI-C строка, `<(…)`, `>(…)`, `=(…)` —
+    ///   подстановки процессов. Без этого `echo \"; python3 …; echo \"`
+    ///   выглядел одной командой `echo` (аудит 2026-12-11, F02).
+    /// - Dependencies: нет (чистый разбор строки).
     static func scan(_ command: String) -> ShellCommandScan {
         let chars = Array(command)
         var index = 0
@@ -52,6 +63,7 @@ enum ShellCommandScanner {
         var subcommands: [[String]] = []
         var substitutions: [String] = []
         var hasOutputRedirection = false
+        var hasUnterminatedQuote = false
 
         func flushWord() {
             let trimmed = current.trimmingCharacters(in: .whitespaces)
@@ -109,7 +121,37 @@ enum ShellCommandScanner {
                 inner.append(chars[index])
                 index += 1
             }
-            if index < chars.count { index += 1 }   // closing backtick
+            if index < chars.count {
+                index += 1   // closing backtick
+            } else {
+                hasUnterminatedQuote = true
+            }
+            return inner
+        }
+
+        /// - Input: `index` указывает на `$` перед `'`.
+        /// - Output: содержимое ANSI-C строки `$'…'` (escape-последовательности
+        ///   сохраняются как есть); `index` сдвинут за закрывающую кавычку.
+        /// - What: `\'` внутри не закрывает строку.
+        /// - Dependencies: нет.
+        func readAnsiCString() -> String {
+            var inner = ""
+            index += 2
+            while index < chars.count, chars[index] != "'" {
+                if chars[index] == "\\", index + 1 < chars.count {
+                    inner.append(chars[index])
+                    inner.append(chars[index + 1])
+                    index += 2
+                    continue
+                }
+                inner.append(chars[index])
+                index += 1
+            }
+            if index < chars.count {
+                index += 1   // closing quote
+            } else {
+                hasUnterminatedQuote = true
+            }
             return inner
         }
 
@@ -118,6 +160,20 @@ enum ShellCommandScanner {
             if let quote = inQuote {
                 // Single quotes are literal; double quotes still execute
                 // substitutions.
+                if quote == "\"", ch == "\\", index + 1 < chars.count {
+                    // Inside double quotes `\` escapes only `"`, `\`, `$`
+                    // and the backtick; elsewhere it stays literal.
+                    let next = chars[index + 1]
+                    if next == "\"" || next == "\\" || next == "$" || next == "`" {
+                        current.append(next)
+                        index += 2
+                        continue
+                    }
+                    if next == "\n" {
+                        index += 2
+                        continue
+                    }
+                }
                 if ch == quote {
                     inQuote = nil
                     index += 1
@@ -138,6 +194,32 @@ enum ShellCommandScanner {
                 }
                 current.append(ch)
                 index += 1
+                continue
+            }
+            if ch == "\\" {
+                // Outside quotes a backslash makes the next character
+                // literal; `\<newline>` is a line continuation.
+                if index + 1 < chars.count {
+                    if chars[index + 1] != "\n" { current.append(chars[index + 1]) }
+                    index += 2
+                } else {
+                    index += 1
+                }
+                continue
+            }
+            if ch == "$", index + 1 < chars.count, chars[index + 1] == "'" {
+                current.append(readAnsiCString())
+                continue
+            }
+            if ch == "<" || ch == ">" || (ch == "=" && current.isEmpty),
+               index + 1 < chars.count, chars[index + 1] == "(" {
+                // Process substitution: the body is a full command that runs
+                // alongside this one. `>(…)` also writes, so it counts as
+                // output redirection.
+                if ch == ">" { hasOutputRedirection = true }
+                let inner = readDollarParen()
+                substitutions.append(inner)
+                current.append("$(\(inner))")
                 continue
             }
             if ch == "'" || ch == "\"" {
@@ -176,11 +258,13 @@ enum ShellCommandScanner {
             index += 1
         }
         flushSubcommand()
+        if inQuote != nil { hasUnterminatedQuote = true }
 
         return ShellCommandScan(
             subcommands: subcommands,
             hasOutputRedirection: hasOutputRedirection,
-            substitutions: substitutions
+            substitutions: substitutions,
+            hasUnterminatedQuote: hasUnterminatedQuote
         )
     }
 

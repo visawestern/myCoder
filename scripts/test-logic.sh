@@ -8,7 +8,8 @@
 # EVAL.md. This script is kept only for a fast local subset run.
 set -e
 export PATH=/opt/swift-6.0.3-RELEASE-ubuntu24.04/usr/bin:$PATH
-REPO=~/.cache/openresearch/repos/visawestern/myCoder
+# The repo this script lives in, not a path from another machine (F63).
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PKG=/tmp/opencode/mimo-logic-test
 
 # Recreate the ephemeral package skeleton if /tmp was cleared.
@@ -21,7 +22,7 @@ import PackageDescription
 let package = Package(
     name: "myCoder",
     platforms: [.macOS(.v13)],
-    products: [.library(name: "myCoder", targets: ["MyCoder"])],
+    products: [.library(name: "myCoder", targets: ["myCoder"])],
     targets: [
         .target(name: "myCoder", path: "Sources/MiMoLogic", resources: [.process("Resources")]),
         .testTarget(name: "myCoderTests", dependencies: ["myCoder"], path: "Tests/MiMoLogicTests")

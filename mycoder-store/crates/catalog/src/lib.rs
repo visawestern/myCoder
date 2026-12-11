@@ -187,6 +187,11 @@ fn read_catalog(path: &Path) -> Option<(Catalog, (SystemTime, u64))> {
     let modified = meta.modified().ok()?;
     let bytes = std::fs::read(path).ok()?;
     let catalog: Catalog = serde_json::from_slice(&bytes).ok()?;
+    /* An empty file is a failed sync, not a real catalog: keep serving the
+     * current one (pages index `models[0]`) — audit 2026-12-11, F43. */
+    if catalog.models.is_empty() {
+        return None;
+    }
     Some((catalog, (modified, meta.len())))
 }
 
@@ -305,6 +310,16 @@ pub fn format_context(tokens: Option<u64>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_empty_catalog_file_is_not_loaded() {
+        let dir = std::env::temp_dir().join(format!("mycoder-empty-catalog-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("catalog.json");
+        std::fs::write(&path, r#"{"generated_at":"2026-12-11","models":[]}"#).unwrap();
+        let live = super::LiveCatalog::from_path(&path);
+        assert!(!live.snapshot().models.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     use super::*;
 
     fn model(tiers: Vec<PriceTier>) -> Model {

@@ -272,6 +272,14 @@ extension ChatPanelView {
         running.phase = .running
         appState.modelSwitchCompactionNotice = running
         modelSwitchCompactionTask = Task { @MainActor in
+            // A compaction that was just cancelled (a fast second switch, a
+            // stop then retry) keeps `isCompacting` until its summary request
+            // returns. Wait for it instead of failing with "already running"
+            // (audit 2026-12-11, F55).
+            while isCompacting && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            guard !Task.isCancelled else { return }
             let outcome = await performCompaction(
                 reason: "model switch to \(notice.newModel)",
                 sessionID: notice.sessionID

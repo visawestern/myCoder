@@ -289,9 +289,15 @@ extension ChatPanelView {
                         ))
                         continue
                     }
+                    // The out-of-project card IS this call's approval. Once
+                    // it is answered the same approval id is gone from
+                    // ToolApprovalCenter, so awaiting it again parked the
+                    // turn forever (audit 2026-12-11, F10).
+                    var approvalAlreadyAnswered = false
                     if let validationError = item.validationError {
                         switch await resolveOutOfProjectAccess(item, assistantID: assistantID) {
                         case .allowed(let grantedRoots):
+                            approvalAlreadyAnswered = true
                             if let error = WebToolProtocolEmulator.validate(
                                 item.call,
                                 projectRoot: projectRoot,
@@ -329,7 +335,7 @@ extension ChatPanelView {
                             continue
                         }
                     }
-                    if let approval = item.approval {
+                    if let approval = item.approval, !approvalAlreadyAnswered {
                         let approved = await awaitLocalToolApproval(
                             approval,
                             assistantID: assistantID

@@ -23,7 +23,11 @@ enum GoalStore {
         guard let data = try? Data(contentsOf: url) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let doc = try? decoder.decode(GoalStoreDocument.self, from: data) else { return [] }
+        guard let doc = try? decoder.decode(GoalStoreDocument.self, from: data) else {
+            // Keep the unreadable file: the next save would overwrite it (F29).
+            UnreadableFileQuarantine.preserve(url, fileManager: fileManager)
+            return []
+        }
         return doc.goals.sorted { $0.updatedAt > $1.updatedAt }
     }
 

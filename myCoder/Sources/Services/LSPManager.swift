@@ -31,7 +31,14 @@ actor LSPManager {
         guard let record = LSPServerSelection.select(records: records, path: path) else {
             return nil
         }
-        if let client = clients[record.id] { return client }
+        // One server per (server, project): a server started with project A's
+        // rootUri answers wrongly for project B (audit 2026-12-11, F26). A
+        // client whose server died is replaced, not reused (F12).
+        let clientKey = record.id + "|" + projectRoot
+        if let client = clients[clientKey] {
+            if await client.isRunning { return client }
+            clients.removeValue(forKey: clientKey)
+        }
         if failures[record.id] != nil { return nil }
         let searchPath = ProcessInfo.processInfo.environment["PATH"] ?? ""
         guard let executable = LSPDiscovery.resolveExecutable(
@@ -48,7 +55,7 @@ actor LSPManager {
         ))
         do {
             try await client.start()
-            clients[record.id] = client
+            clients[clientKey] = client
             return client
         } catch {
             failures[record.id] = error.localizedDescription

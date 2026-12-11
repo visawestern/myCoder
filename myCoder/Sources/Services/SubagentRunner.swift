@@ -97,8 +97,9 @@ enum SubagentRunner {
             Message(role: .system, content: systemPrompt),
             Message(role: .user, content: prompt)
         ]
+        let boundaryRoot = context.workingRoot ?? context.projectRoot
         var executor = ProjectWebToolExecutor(
-            projectRoot: context.workingRoot ?? context.projectRoot,
+            projectRoot: boundaryRoot,
             accessLevel: .fullAccess
         )
         executor.automaticDiagnostics = true
@@ -132,6 +133,11 @@ enum SubagentRunner {
                 let canonicalName = WebToolProtocolEmulator.canonicalized(call).name
                 if !context.allowedTools.contains(canonicalName) {
                     result = "denied: \(call.name) may not run inside a sub-agent. Ask the parent agent to perform changes; report what you found instead."
+                } else if let outside = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: boundaryRoot) {
+                    // The child runs pre-approved, so it must never reach a
+                    // path the parent could only touch after the user's
+                    // verdict (audit 2026-12-11, F07).
+                    result = "denied: \(outside) is outside the project. A sub-agent may only read inside the project; ask the parent agent."
                 } else {
                     result = await executor.execute(call, userApproved: true)
                 }

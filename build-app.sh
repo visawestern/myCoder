@@ -123,9 +123,10 @@ if [ -n "$BUMP_KIND" ]; then
         patch) NEW_SHORT="${MAJOR}.${MINOR}.$((PATCH + 1))" ;;
     esac
     NEW_BUILD=$((BUILD_NUM + 1))
-    echo "━━━ Release bump ($BUMP_KIND): v$SHORT_VER → v$NEW_SHORT; build $BUILD_NUM → $NEW_BUILD"
-    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $NEW_SHORT" "$INFO_PLIST"
-    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NEW_BUILD" "$INFO_PLIST"
+    # Written to Info.plist only after a successful build (below): a failed
+    # build used to leave the bumped version behind, so the re-run skipped
+    # a version (audit 2026-12-11, F64).
+    echo "━━━ Release bump ($BUMP_KIND): v$SHORT_VER → v$NEW_SHORT; build $BUILD_NUM → $NEW_BUILD (applied after a successful build)"
 else
     NEW_SHORT="$SHORT_VER"
     NEW_BUILD="$BUILD_NUM"
@@ -222,6 +223,13 @@ else
         exit 1
     fi
     echo "━━━ ✅ Universal binary: $(lipo -archs "$UNIVERSAL_BIN" | tr '\n' ' ')"
+fi
+
+# ── Apply the version bump now that the build succeeded ───────
+if [ -n "$BUMP_KIND" ]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $NEW_SHORT" "$INFO_PLIST"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NEW_BUILD" "$INFO_PLIST"
+    echo "━━━ Version set: v$NEW_SHORT (build $NEW_BUILD)"
 fi
 
 # ── Assemble the .app bundle in the repo root ────────────────

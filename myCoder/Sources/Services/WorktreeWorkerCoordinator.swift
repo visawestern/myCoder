@@ -36,6 +36,9 @@ final class WorktreeWorkerCoordinator {
 
     var dependencies: Dependencies = WorktreeWorkerCoordinator.productionDependencies()
 
+    /// Last merge started per repository root; the next one waits for it.
+    private var mergeChains: [String: Task<WorktreeMergeResult, Never>] = [:]
+
 /// - Input: none
 /// - Output: dependencies
 /// - What: real git, sub-agents and the merge service
@@ -132,7 +135,9 @@ final class WorktreeWorkerCoordinator {
             return .notMerged("cancelled before merge")
         }
 
-        let mergeResult = await deps.merge(worktree, repoRoot)
+        let mergeResult = await serializedMerge(repoRoot: repoRoot) {
+            await deps.merge(worktree, repoRoot)
+        }
         try? deps.removeWorktree(repoRoot, worktree)
         switch mergeResult {
         case .merged:
@@ -146,5 +151,27 @@ final class WorktreeWorkerCoordinator {
         case .rollbackFailed(let reason):
             return .notMerged("rollback failed: \(reason)")
         }
+    }
+
+    /// - Input: the repository root and the merge to run.
+    /// - Output: that merge's result.
+    /// - What: merges into one checkout run strictly one after another, from
+    ///   `apply --check` through tests and rollback. Workers run in parallel
+    ///   tasks, and a new merge actor per call did not serialize anything:
+    ///   worker A's tests ran with worker B's patch applied (audit
+    ///   2026-12-11, F09).
+    /// - Dependencies: `mergeChains`.
+    func serializedMerge(repoRoot: URL,
+                         _ operation: @escaping () async -> WorktreeMergeResult) async -> WorktreeMergeResult {
+        let key = repoRoot.standardizedFileURL.path
+        let previous = mergeChains[key]
+        let next = Task { @MainActor in
+            _ = await previous?.value
+            return await operation()
+        }
+        mergeChains[key] = next
+        let result = await next.value
+        if mergeChains[key] == next { mergeChains[key] = nil }
+        return result
     }
 }

@@ -411,6 +411,9 @@ extension ChatPanelView {
         attachmentStore.replaceImages(queued.images)
         attachmentStore.replaceFiles(queued.files)
         composerHoldsQueuedMessage = true
+        queuedEditSessionID = queued.sessionID
+            ?? messageStore.currentSessionID
+            ?? appState.selectedSession?.id
         restoreStashedDraftAfterSend = stashedComposerDraft != nil
         appState.inputFocusRequest += 1
     }
@@ -492,6 +495,7 @@ extension ChatPanelView {
 
     func restoreStashedDraftIfNeeded() {
         composerHoldsQueuedMessage = false
+        queuedEditSessionID = nil
         guard restoreStashedDraftAfterSend, let draft = stashedComposerDraft else { return }
         messageText = draft.text
         attachmentStore.replaceImages(draft.images)

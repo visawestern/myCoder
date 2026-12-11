@@ -1,4 +1,5 @@
 import SwiftUI
+import Darwin
 
 struct BottomPanelView: View {
     @EnvironmentObject var appState: AppState
@@ -323,29 +324,45 @@ struct TerminalView: View {
 
                 // Wait with timeout
                 let deadline = Date().addingTimeInterval(timeoutSeconds)
+                var stoppedByUser = false
 
                 while shellProcess.isRunning, Date() < deadline {
                     if Task.isCancelled {
-                        shellProcess.terminate()
+                        stoppedByUser = true
                         break
                     }
                     try? await Task.sleep(nanoseconds: 50_000_000) // 50ms poll
                 }
 
-                // Timeout check
+                // Stop or timeout: SIGTERM, then SIGKILL, waiting with async
+                // sleeps. `waitUntilExit()` here blocked the main thread, and
+                // a user "Stop" was reported as a timeout (audit 2026-12-11, F32).
                 if shellProcess.isRunning {
+                    let pid = shellProcess.processIdentifier
                     shellProcess.terminate()
-                    shellProcess.waitUntilExit()  // Ensure process fully exits before reading status
-                    appendLine("⚠️ Command timed out after \(Int(timeoutSeconds))s and was killed", type: .error)
+                    // The task may be cancelled, and a cancelled `Task.sleep`
+                    // returns at once: wait on a timer instead (up to 2 s).
+                    for _ in 0..<40 where Darwin.kill(pid, 0) == 0 {
+                        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                            DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) { done.resume() }
+                        }
+                    }
+                    if Darwin.kill(pid, 0) == 0 { _ = Darwin.kill(pid, SIGKILL) }
+                    if !stoppedByUser {
+                        appendLine("⚠️ Command timed out after \(Int(timeoutSeconds))s and was killed", type: .error)
+                    }
                 }
 
                 // Clean up handlers
                 outHandle.readabilityHandler = nil
                 errHandle.readabilityHandler = nil
 
-                let exitCode = shellProcess.terminationStatus
-                if exitCode != 0, exitCode != 15 /* SIGTERM */ {
-                    appendLine("exit code: \(exitCode)", type: .error)
+                // `terminationStatus` throws while the process still runs.
+                if !stoppedByUser, !shellProcess.isRunning {
+                    let exitCode = shellProcess.terminationStatus
+                    if exitCode != 0, exitCode != 15 /* SIGTERM */ {
+                        appendLine("exit code: \(exitCode)", type: .error)
+                    }
                 }
 
             } catch {

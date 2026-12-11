@@ -96,6 +96,32 @@ struct ProjectNamespaceTransferTests {
         #expect(try manager.getAllSessions(includeArchived: true).map(\.id) == ["s1"])
     }
 
+    @Test("replace не исполняет SQL из бэкапа: чужой триггер не попадает в базу (F39)")
+    func replaceIgnoresBackupSchemaSQL() throws {
+        let env = try makeEnv(name: "tampered")
+        defer { try? FileManager.default.removeItem(at: env.base) }
+        let manager = try seed(env)
+
+        let backupURL = env.base.appendingPathComponent("backup.db")
+        try ProjectNamespaceTransfer.export(manager: manager, to: backupURL)
+        let evil = manager.tableName(base: "evil")
+        do {
+            let backupDB = try Connection(backupURL.path)
+            try backupDB.execute("""
+                CREATE TRIGGER \(evil) AFTER INSERT ON \(manager.tableName(base: "sessions"))
+                BEGIN DELETE FROM other_project_data; END
+                """)
+        }
+
+        try ProjectNamespaceTransfer.replace(from: backupURL, into: manager)
+        let triggers = (try? manager.db.scalar(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = ?", evil)) as? Int64
+        #expect(triggers == 0)
+        #expect(try manager.messageCount() == 1)
+        // FTS заполняется триггерами приложения и совпадает с messages по rowid.
+        #expect(try manager.searchMessages(query: "x") == ["m1"])
+    }
+
     @Test("export refuses a directory destination and leaves no temp file (F-R5-5)")
     func exportRefusesDirectoryDestination() throws {
         let env = try makeEnv(name: "atomic")

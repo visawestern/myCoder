@@ -98,6 +98,16 @@ struct MyCoderLintTests {
         #expect(LintRules.uncheckedSendable(path: "A.swift", lines: lines(text)).isEmpty)
     }
 
+    @Test func uncheckedSendableWithOnlyMainQueueCallIsReported() {
+        let text = "final class Box: @unchecked Sendable {\n    func f() { DispatchQueue.main.async {} }\n}"
+        #expect(LintRules.uncheckedSendable(path: "A.swift", lines: lines(text)).count == 1)
+    }
+
+    @Test func uncheckedSendableWithSerialQueueIsAccepted() {
+        let text = "final class Box: @unchecked Sendable {\n    let queue = DispatchQueue(label: \"box\")\n}"
+        #expect(LintRules.uncheckedSendable(path: "A.swift", lines: lines(text)).isEmpty)
+    }
+
     @Test func uncheckedSendableInsideStringLiteralIsIgnored() {
         let text = "let rule = \"\"\"\nno @unchecked Sendable without real synchronization\n\"\"\""
         #expect(LintRules.uncheckedSendable(path: "A.swift", lines: lines(text)).isEmpty)

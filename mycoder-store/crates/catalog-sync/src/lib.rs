@@ -641,6 +641,11 @@ pub fn refresh_to(out_path: &Path, extra_path: &Path) -> Result<usize> {
     let competitors = fetch_competitors();
     println!("competitor prices matched for {} models", competitors.matched());
     let mut entries = build_catalog(&explorer, &contexts, &competitors);
+    /* A changed page layout parses to nothing; writing that would empty the
+     * live catalog. Keep the old file instead (audit 2026-12-11, F43). */
+    if entries.is_empty() {
+        anyhow::bail!("the models page parsed to zero models; catalog left unchanged");
+    }
     let mut seen: HashSet<String> = entries.iter().map(|m| m.id.clone()).collect();
 
     /* Owner-added models the sync must never drop (mercury-3 and friends). */

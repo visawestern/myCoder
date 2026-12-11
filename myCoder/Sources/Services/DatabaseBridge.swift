@@ -368,25 +368,30 @@ class DatabaseBridge: ObservableObject, @unchecked Sendable {
     func saveMessage(_ message: Message, sessionId: String) {
         MyCoderAPIServer.appendLog("💾 saveMessage: id=\(message.id), session=\(sessionId)")
         do {
-            try db.insertMessage(
-                id: message.id,
-                sessionId: sessionId,
-                role: roleToString(message.role),
-                content: message.content,
-                reasoning: message.reasoning.isEmpty ? nil : message.reasoning,
-                usage: message.usage,
-                metadata: MessageMetadataCodec.encode(
-                    sendInfo: message.sendInfo,
-                    contextSummary: message.contextSummary
-                ),
-                isFinished: message.isFinished
-            )
-            // Persist every part (text, reasoning, tool_call, steps, images).
-            // Stale rows are cleared first: a message is re-saved on every
-            // update and a removed part must not linger next to the fresh set.
-            try db.deleteMessageParts(messageId: message.id)
-            for (index, part) in message.parts.enumerated() {
-                try saveMessagePart(part, messageId: message.id, sequenceOrder: index, insert: db.insertMessagePart)
+            // Обновление сообщения, удаление старых частей и вставка новых —
+            // один шаг: сбой посередине больше не оставляет сообщение без
+            // частей (аудит 2026-12-11, F18).
+            try db.inTransaction {
+                try db.insertMessage(
+                    id: message.id,
+                    sessionId: sessionId,
+                    role: roleToString(message.role),
+                    content: message.content,
+                    reasoning: message.reasoning.isEmpty ? nil : message.reasoning,
+                    usage: message.usage,
+                    metadata: MessageMetadataCodec.encode(
+                        sendInfo: message.sendInfo,
+                        contextSummary: message.contextSummary
+                    ),
+                    isFinished: message.isFinished
+                )
+                // Persist every part (text, reasoning, tool_call, steps, images).
+                // Stale rows are cleared first: a message is re-saved on every
+                // update and a removed part must not linger next to the fresh set.
+                try db.deleteMessageParts(messageId: message.id)
+                for (index, part) in message.parts.enumerated() {
+                    try saveMessagePart(part, messageId: message.id, sequenceOrder: index, insert: db.insertMessagePart)
+                }
             }
             MyCoderAPIServer.appendLog("💾 saveMessage: insertMessage + \(message.parts.count) parts succeeded")
         } catch {

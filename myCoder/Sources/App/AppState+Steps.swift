@@ -63,15 +63,27 @@ extension AppState {
         // Внимание: для уже существующего другого проекта addWorkspace вызывает
         // selectWorkspace, который синхронно делает sessions = [] (F-AMT-1):
         // индекс в старом массиве после этого вызова недействителен.
-        createNewProject(name: (normalized as NSString).lastPathComponent, path: normalized)
+        // An existing project keeps its spec-wizard draft and the chat stays
+        // selected: `createNewProject` clears the draft and, via
+        // `addWorkspace`, reselects the project and empties `sessions`
+        // (audit 2026-12-11, F38). Only a new folder is created as a project.
+        if let existing = workspaces.first(where: {
+            ChatSession.normalizedPath($0.path) == normalized
+        }) {
+            // Keep the DB row in step, as `addWorkspace` does, without reselecting.
+            createOrUpdateProject(id: existing.id, name: existing.name,
+                                  path: normalized, gitBranch: existing.branch)
+        } else {
+            createNewProject(name: (normalized as NSString).lastPathComponent, path: normalized)
+        }
         // Та же сессия, новая папка. Обновляем в памяти только если сессия
         // всё ещё загружена; иначе строку принесёт асинхронная загрузка
         // уже после БД-привязки ниже.
         let bound = SessionProjectBindLogic.boundSession(original, to: normalized)
         if let index = sessions.firstIndex(where: { $0.id == sessionID }) {
             sessions[index] = bound
-            selectedSession = bound
         }
+        selectedSession = bound
         // Статус «открыт проект»: выбираем workspace проекта без сброса сессии.
         if let workspace = workspaces.first(where: {
             ChatSession.normalizedPath($0.path) == normalized

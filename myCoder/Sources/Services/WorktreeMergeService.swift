@@ -70,27 +70,25 @@ actor WorktreeMergeService {
     /// - What: stages everything in the worktree, takes the diff against
 /// - Dependencies: runGit, runTests, patch file
     func merge(worktree: URL, into repoRoot: URL) async -> WorktreeMergeResult {
-        let patch: String
-        do {
-            _ = try dependencies.runGit(["add", "-A"], worktree.path)
-            patch = try dependencies.runGit(["diff", "--cached", "HEAD"], worktree.path)
-        } catch {
-            return .conflict(errorText(error))
-        }
-        guard !patch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return .merged
-        }
-
+        // git writes the patch straight to the file: the runner trims its
+        // output, which cut trailing blank context lines and made `git apply`
+        // see a corrupt patch, and binary changes need `--binary`
+        // (audit 2026-12-11, F23).
         let patchFile = FileManager.default.temporaryDirectory
             .appendingPathComponent("mycoder-merge-\(UUID().uuidString).patch")
         defer { try? FileManager.default.removeItem(at: patchFile) }
         do {
-            // git output is trimmed by the runner; a patch must end with a
-            // newline or `git apply` rejects it as corrupt.
-            let normalized = patch.hasSuffix("\n") ? patch : patch + "\n"
-            try normalized.write(to: patchFile, atomically: true, encoding: .utf8)
+            _ = try dependencies.runGit(["add", "-A"], worktree.path)
+            _ = try dependencies.runGit(
+                ["diff", "--cached", "--binary", "--output=\(patchFile.path)", "HEAD"],
+                worktree.path)
         } catch {
             return .conflict(errorText(error))
+        }
+        let patch = (try? Data(contentsOf: patchFile)) ?? Data()
+        guard !String(decoding: patch, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return .merged
         }
 
         do {

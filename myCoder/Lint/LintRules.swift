@@ -21,12 +21,15 @@ enum LintRules {
         ("input", "вход"), ("output", "выход"),
         ("what", "что"), ("dependencies", "зависимост")
     ]
+    /// `DispatchQueue(label` and not any `DispatchQueue`: a file that only
+    /// calls `DispatchQueue.main.async` has no queue guarding its state, yet
+    /// it used to pass (audit 2026-12-11, F59).
     static let syncEvidence = [
-        "NSLock", "os_unfair_lock", "DispatchQueue", "ManagedAtomic",
+        "NSLock", "os_unfair_lock", "DispatchQueue(label", "ManagedAtomic",
         "NSRecursiveLock", "NSCondition"
     ]
     static let rootAllowedFiles: Set<String> = [
-        ".DS_Store", ".gitignore", ".gitattributes", "LICENSE",
+        ".DS_Store", ".gitignore", ".gitattributes", "LICENSE", "CHANGELOG.md",
         "Package.swift", "Package.resolved", "README.md",
         "TECHNICAL_SPECIFICATION.md", "build-app.sh", "logo.png",
         "compare-x99-vs-mac.html", "library-updates-2026-11-19.md",

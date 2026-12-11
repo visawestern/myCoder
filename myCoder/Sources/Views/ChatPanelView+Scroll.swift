@@ -324,6 +324,7 @@ extension ChatPanelView {
             // Detach, do not clear: a model turn started in another chat keeps
             // streaming into its own feed and must survive "no chat selected".
             messageStore.detach()
+            parkQueuedEditIfLeaving(for: nil)
             messageText = ""
             attachmentStore.clear()
             stashedComposerDraft = nil
@@ -408,7 +409,9 @@ extension ChatPanelView {
                     _ = ExpectedTaskStatusLogic.transition(&stored, to: .done)
                 }
             }
-            Task {
+            // Tracked in `currentTask` so Stop cancels a queued turn too
+            // (audit 2026-12-11, F11).
+            self.currentTask = Task {
                 await self.sendDirectly(
                     text: queued.text,
                     files: queued.files,

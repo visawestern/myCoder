@@ -133,6 +133,9 @@ struct ChatThumbnailCacheTests {
         now = now.addingTimeInterval(10)
         _ = await store.thumbnail(for: file.path, side: 150)
         #expect(loads == 2, "изменённый файл должен декодироваться заново")
+        // Новая миниатюра закэширована: следующий запрос не грузит файл (F52).
+        _ = await store.thumbnail(for: file.path, side: 150)
+        #expect(loads == 2, "после перезагрузки новая миниатюра должна попасть в кэш")
     }
 
     @Test("LRU eviction drops the oldest entry")

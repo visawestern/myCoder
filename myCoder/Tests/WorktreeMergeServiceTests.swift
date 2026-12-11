@@ -27,6 +27,16 @@ private final class GitScript: @unchecked Sendable {
     }
 }
 
+/// The service asks git to write the patch with `--output=<file>`; the fake
+/// git writes the scripted text there (audit 2026-12-11, F23).
+private func writePatch(_ arguments: [String], _ text: String) -> String {
+    if let output = arguments.first(where: { $0.hasPrefix("--output=") }) {
+        try? text.write(toFile: String(output.dropFirst("--output=".count)),
+                        atomically: true, encoding: .utf8)
+    }
+    return ""
+}
+
 @Suite("Worktree merge")
 struct WorktreeMergeServiceTests {
 
@@ -44,7 +54,7 @@ struct WorktreeMergeServiceTests {
 
     private func happyGit() -> GitScript {
         GitScript { arguments in
-            if arguments.first == "diff" { return "patch" }
+            if arguments.first == "diff" { return writePatch(arguments, "patch\n") }
             return ""
         }
     }
@@ -63,7 +73,7 @@ struct WorktreeMergeServiceTests {
     @Test("an apply conflict changes nothing")
     func conflict() async {
         let git = GitScript { arguments in
-            if arguments.first == "diff" { return "patch" }
+            if arguments.first == "diff" { return writePatch(arguments, "patch\n") }
             if arguments.count > 1 && arguments[1] == "--check" {
                 throw NSError(domain: "git", code: 1,
                               userInfo: [NSLocalizedDescriptionKey: "patch does not apply"])
@@ -89,7 +99,7 @@ struct WorktreeMergeServiceTests {
     @Test("a failed reverse apply is reported, not hidden")
     func rollbackFails() async {
         let git = GitScript { arguments in
-            if arguments.first == "diff" { return "patch" }
+            if arguments.first == "diff" { return writePatch(arguments, "patch\n") }
             if arguments.count > 1 && arguments[1] == "-R" {
                 throw NSError(domain: "git", code: 1,
                               userInfo: [NSLocalizedDescriptionKey: "cannot reverse"])
@@ -118,7 +128,7 @@ struct WorktreeMergeServiceTests {
     @Test("an empty diff is a no-op merge")
     func emptyDiff() async {
         let git = GitScript { arguments in
-            arguments.first == "diff" ? "   \n" : ""
+            arguments.first == "diff" ? writePatch(arguments, "   \n") : ""
         }
         let service = WorktreeMergeService(dependencies: dependencies(git: git))
         #expect(await service.merge(worktree: worktree, into: repo) == .merged)

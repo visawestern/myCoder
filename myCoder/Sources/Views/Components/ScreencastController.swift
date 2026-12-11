@@ -25,17 +25,23 @@ final class ScreencastController: ObservableObject {
     func start() {
         guard task == nil else { return }
         isActive = true
+        let bridge = bridge
+        let interval = frameIntervalNanoseconds
+        // `self` is looked up weakly on every frame: holding it for the whole
+        // loop kept the controller (and its bridge) alive forever when the
+        // view went away without `stop()`, so `deinit` never cancelled the
+        // loop (audit 2026-12-11, F57).
         task = Task { [weak self] in
-            guard let self else { return }
-            while !Task.isCancelled {
-                if let shot = try? await self.bridge.screenshotFrame(),
+            while !Task.isCancelled, self != nil {
+                if let shot = try? await bridge.screenshotFrame(),
                    let image = NSImage(data: shot.data)?.cgImage(forProposedRect: nil,
                                                                 context: nil,
                                                                 hints: nil) {
+                    guard let self else { return }
                     self.frame = image
                     self.viewportSize = shot.cssSize
                 }
-                try? await Task.sleep(nanoseconds: frameIntervalNanoseconds)
+                try? await Task.sleep(nanoseconds: interval)
             }
         }
     }

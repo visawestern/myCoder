@@ -54,6 +54,21 @@ struct WorktreeServiceTests {
         #expect(try WorktreeService.list(repoRoot: repo).contains { $0.path == path.path } == false)
     }
 
+    @Test("removing a worker drops its branch, so the same task can run again (F24)")
+    func removeDropsWorkerBranchAndAllowsRerun() throws {
+        let repo = try makeRepo()
+        defer { cleanup(repo) }
+
+        let first = try WorktreeService.create(repoRoot: repo, name: "rerun")
+        try WorktreeService.remove(repoRoot: repo, path: first, force: true)
+        let branches = try GitRepository.run(["branch", "--list", "mycoder/rerun"], in: repo.path)
+        #expect(branches.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+        let second = try WorktreeService.create(repoRoot: repo, name: "rerun")
+        defer { try? WorktreeService.remove(repoRoot: repo, path: second, force: true) }
+        #expect(FileManager.default.fileExists(atPath: second.path))
+    }
+
     @Test("creating twice fails with alreadyExists")
     func duplicateCreate() throws {
         let repo = try makeRepo()

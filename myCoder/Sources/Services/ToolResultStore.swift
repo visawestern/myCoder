@@ -21,6 +21,11 @@ struct ToolResultMeta: Equatable {
 /// переиспользуются при повторном открытии, переключении чатов и
 /// ресайкле строк — база не опрашивается повторно.
 ///
+/// Объём ограничен `byteLimit` (UTF-8 байты текстов): при превышении
+/// вытесняются самые старые записи (аудит 2026-12-11, F45). Раньше кэш
+/// рос без предела за всю жизнь процесса. Вытесненный результат просто
+/// перечитывается из БД при следующем открытии.
+///
 /// Вход: `insert` — пара «callID → текст результата»; `get` — callID.
 /// Выход: текст результата; счётчики попаданий/промахов/вставок.
 /// Зависимости: нет (чистое хранилище, MainActor).
@@ -28,10 +33,25 @@ struct ToolResultMeta: Equatable {
 final class ToolResultStore {
     static let shared = ToolResultStore()
 
+    /// Default cap: 32 MB of result text.
+    static let defaultByteLimit = 32 * 1024 * 1024
+
+    let byteLimit: Int
     private(set) var results: [String: String] = [:]
+    private(set) var totalBytes = 0
     private(set) var hits = 0
     private(set) var misses = 0
     private(set) var inserts = 0
+    /// Keys in insertion order, oldest first (eviction order).
+    private var order: [String] = []
+
+    /// - Input: предел объёма в байтах UTF-8.
+    /// - Output: пустое хранилище.
+    /// - What: создаёт хранилище с заданным пределом.
+    /// - Dependencies: нет.
+    init(byteLimit: Int = ToolResultStore.defaultByteLimit) {
+        self.byteLimit = byteLimit
+    }
 
     /// Достать результат по callID. Считает попадание/промах.
     func get(_ key: String) -> String? {
@@ -43,17 +63,41 @@ final class ToolResultStore {
         return nil
     }
 
-    /// Пакетно сохранить результаты (перезаписывает существующие ключи).
+    /// Пакетно сохранить результаты (перезаписывает существующие ключи),
+    /// затем вытеснить самые старые записи сверх `byteLimit`.
     func insert(_ values: [String: String]) {
         for (key, value) in values {
+            if let old = results[key] {
+                totalBytes -= old.utf8.count
+                order.removeAll { $0 == key }
+            }
             results[key] = value
+            totalBytes += value.utf8.count
+            order.append(key)
         }
         inserts += values.count
+        evictOverLimit()
+    }
+
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: удаляет самые старые записи, пока объём больше `byteLimit`.
+    /// - Dependencies: нет.
+    private func evictOverLimit() {
+        var dropCount = 0
+        while totalBytes > byteLimit, dropCount < order.count {
+            let key = order[dropCount]
+            totalBytes -= results.removeValue(forKey: key)?.utf8.count ?? 0
+            dropCount += 1
+        }
+        if dropCount > 0 { order.removeFirst(dropCount) }
     }
 
     /// Полностью очистить хранилище (тесты/выход).
     func reset() {
         results = [:]
+        order = []
+        totalBytes = 0
         hits = 0
         misses = 0
         inserts = 0

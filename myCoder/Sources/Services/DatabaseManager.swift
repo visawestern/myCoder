@@ -222,16 +222,38 @@ class DatabaseManager {
         initialize()
     }
     
+    /// - Input: none (uses `dbPath`).
+    /// - Output: none; `db` is open when the file could be opened.
+    /// - What: opens the database, creates missing tables, brings the schema
+    ///   up to date, then builds indexes and the search index. Migrations run
+    ///   BEFORE the indexes: an index over a new column used to fail on an old
+    ///   file, which aborted start-up before the migration that adds the
+    ///   column, every launch (audit 2026-12-11, F28). Each later step runs
+    ///   even if an earlier one failed, and missing columns are re-added on
+    ///   every start, so a half-migrated file heals itself.
+    /// - Dependencies: SQLite.swift, `createTables`, `runMigrationsIfNeeded`,
+    ///   `ensureLatestSchemaColumns`, `createIndexes`, `createFTS5Index`.
     func initialize() {
         do {
             db = try Connection(dbPath)
             db?.busyTimeout = 5.0
-            try createTables()
-            try createIndexes()
-            try createFTS5Index()
-            try runMigrationsIfNeeded()
         } catch {
-            print("❌ DatabaseManager init error: \(error)")
+            print("❌ DatabaseManager open error: \(error)")
+            return
+        }
+        let steps: [(String, () throws -> Void)] = [
+            ("tables", createTables),
+            ("migrations", runMigrationsIfNeeded),
+            ("schema columns", ensureLatestSchemaColumns),
+            ("indexes", createIndexes),
+            ("search index", createFTS5Index),
+        ]
+        for (name, step) in steps {
+            do {
+                try step()
+            } catch {
+                print("❌ DatabaseManager init error (\(name)): \(error)")
+            }
         }
     }
     

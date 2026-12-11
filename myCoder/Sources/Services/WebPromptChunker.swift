@@ -93,7 +93,10 @@ enum WebPromptChunker {
                 chunks.append(contentsOf: hardSplitByLines(seg, budget: budget))
                 continue
             }
-            if currentBytes() + segBytes(seg) + 2 > budget {
+            // `!current.isEmpty`: a segment that only just fits the budget
+            // used to push an empty "[PART 1/N]" message first (audit
+            // 2026-12-11, F44).
+            if !current.isEmpty && currentBytes() + segBytes(seg) + 2 > budget {
                 chunks.append(current)
                 current = seg
             } else {
