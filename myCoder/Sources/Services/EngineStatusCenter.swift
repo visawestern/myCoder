@@ -36,6 +36,9 @@ final class EngineStatusCenter: ObservableObject {
     private var browserProcess: BrowserProcess?
     private var watchdogTask: Task<Void, Never>?
     private var didConfigureTabs = false
+    /// The start currently in progress: a second lazy start waits for it
+    /// instead of launching another engine (audit 2026-12-11, F47).
+    private var pendingStart: Task<Void, Never>?
 
     private init() {}
 
@@ -78,7 +81,24 @@ final class EngineStatusCenter: ObservableObject {
     /// с профилем по умолчанию и писал бы в реальный профиль пользователя.
     func start(isLoginRequest: Bool = false, config: BrowserProcess.Config? = nil) async {
         guard !isReady else { return }
+        if config == nil, let pendingStart {
+            await pendingStart.value
+            return
+        }
+        let attempt = Task { await self.launch(isLoginRequest: isLoginRequest, config: config) }
+        pendingStart = attempt
+        await attempt.value
+        if pendingStart == attempt { pendingStart = nil }
+    }
 
+    /// - Input: признак входа (видимое окно), явный конфиг (тесты).
+    /// - Output: нет; результат — `phase`.
+    /// - What: поиск → запуск → готовность → конфигурация вкладок. Запуск,
+    ///   который за время ожидания заменили (новый `start` или `stop`),
+    ///   гасит свой процесс и не трогает `phase` — раньше он оставался
+    ///   сиротой (F47).
+    /// - Dependencies: `EngineLocator`, `BrowserProcess`, `AntiBrowserTabManager`.
+    private func launch(isLoginRequest: Bool, config: BrowserProcess.Config?) async {
         phase = .locating
         var effectiveConfig: BrowserProcess.Config
         if let config {
@@ -101,7 +121,12 @@ final class EngineStatusCenter: ObservableObject {
         do {
             try await process.ensureRunning()
         } catch {
+            guard browserProcess === process else { return }
             phase = .error(error.localizedDescription)
+            return
+        }
+        guard browserProcess === process else {
+            process.terminate()
             return
         }
 
