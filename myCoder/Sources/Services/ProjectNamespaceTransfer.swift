@@ -125,14 +125,21 @@ enum ProjectNamespaceTransfer {
     }
 
     /// Полная замена namespace данными из файла (бэкап-восстановление).
-    /// Транзакционно (F-R5-3): drop и копирование в одной транзакции —
+    /// Транзакционно (F-R5-3): drop, схема и копирование в одной транзакции —
     /// битый/обрезанный бэкап откатывается, живой namespace остаётся цел.
-    /// После коммита схема доводится до актуальной (`createSchema`):
-    /// бэкап старой сборки не должен оставлять «no such column».
     ///
-    /// Вход: менеджер проекта, URL источника.
-    /// Выход: нет.
-    /// Зависимости: `namespaceObjects`, `rebuildFTS`, SQLite (ATTACH).
+    /// Схема строится только самим приложением (`createSchema`), из бэкапа
+    /// переносятся лишь строки общих колонок (аудит 2026-12-11, F39): SQL из
+    /// `sqlite_master` файла бэкапа больше не исполняется, поэтому изменённый
+    /// бэкап не может подсунуть триггер или второй оператор, который тронет
+    /// данные других проектов в единой базе. FTS заполняется триггерами
+    /// приложения при вставке сообщений, rowid совпадают с `messages`.
+    ///
+    /// - Input: менеджер проекта, URL источника.
+    /// - Output: нет.
+    /// - What: заменяет данные namespace строками из бэкапа.
+    /// - Dependencies: `namespaceObjects`, `dropNamespace`, `copyRows`,
+    ///   `ProjectDatabaseManager.createSchema`, SQLite (ATTACH).
     static func replace(from sourceURL: URL, into manager: ProjectDatabaseManager) throws {
         let escapedPath = sourceURL.path.replacingOccurrences(of: "'", with: "''")
         try manager.db.execute("ATTACH DATABASE '\(escapedPath)' AS source")
@@ -147,7 +154,9 @@ enum ProjectNamespaceTransfer {
 
         // Состав бэкапа проверяем ДО транзакции (F-R5-3): отсутствующая
         // ключевая таблица иначе «восстанавливалась» молча и без неё.
-        let sourceTables = Set(sourceObjects.filter { $0.type == "table" }.map(\.name))
+        let sourceTables = Set(sourceObjects.filter {
+            $0.type == "table" && !$0.sql.contains("USING fts5")
+        }.map(\.name))
         for required in ["sessions", "messages"] {
             let requiredName = manager.tableName(base: required)
             guard sourceTables.contains(requiredName) else {
@@ -159,27 +168,40 @@ enum ProjectNamespaceTransfer {
 
         try manager.db.transaction {
             try dropNamespace(manager)
-
-            // Фаза 1: таблицы.
-            for object in sourceObjects where object.type == "table" {
-                try manager.db.execute(object.sql)
+            try manager.createSchema()
+            let ownTables = try namespaceObjects(manager.db, prefix: manager.tablePrefix)
+                .filter { $0.type == "table" && !$0.sql.contains("USING fts5") }
+            for table in ownTables where sourceTables.contains(table.name) {
+                try copyRows(of: table.name, in: manager.db)
             }
-            // Фаза 2: данные.
-            for object in sourceObjects where object.type == "table" {
-                let table = object.name
-                try manager.db.execute("INSERT INTO \(quotedIdentifier(table)) SELECT * FROM \(quotedIdentifier("source")).\(quotedIdentifier(table))")
-            }
-            // Фаза 3: индексы.
-            for object in sourceObjects where object.type == "index" {
-                try manager.db.execute(object.sql)
-            }
-            // Фаза 4: триггеры.
-            for object in sourceObjects where object.type == "trigger" {
-                try manager.db.execute(object.sql)
-            }
-            try rebuildFTS(on: manager.db, objects: sourceObjects)
         }
-        try manager.createSchema()
+    }
+
+    /// - Input: соединение с присоединённой схемой `source`, имя таблицы,
+    ///   которая есть и в `main`, и в `source`.
+    /// - Output: нет.
+    /// - What: копирует строки по общим колонкам; имена колонок берутся из
+    ///   `PRAGMA table_info` и всегда экранируются.
+    /// - Dependencies: SQLite, `columnNames`, `quotedIdentifier`.
+    private static func copyRows(of table: String, in db: Connection) throws {
+        let target = try columnNames(of: table, schema: "main", in: db)
+        let available = Set(try columnNames(of: table, schema: "source", in: db))
+        let shared = target.filter { available.contains($0) }
+        guard !shared.isEmpty else { return }
+        let columns = shared.map(quotedIdentifier).joined(separator: ", ")
+        try db.run("""
+            INSERT INTO \(quotedIdentifier("main")).\(quotedIdentifier(table)) (\(columns))
+            SELECT \(columns) FROM \(quotedIdentifier("source")).\(quotedIdentifier(table))
+            """)
+    }
+
+    /// - Input: имя таблицы, схема (`main`/`source`), соединение.
+    /// - Output: имена колонок в порядке объявления.
+    /// - What: читает `PRAGMA <schema>.table_info`.
+    /// - Dependencies: SQLite, `SQLiteSafeQuery`, `quotedIdentifier`.
+    private static func columnNames(of table: String, schema: String, in db: Connection) throws -> [String] {
+        let sql = "PRAGMA \(quotedIdentifier(schema)).table_info(\(quotedIdentifier(table)))"
+        return try SQLiteSafeQuery.rows(db.prepare(sql)).compactMap { $0[1] as? String }
     }
 
     /// Удалить все таблицы/индексы/триггеры namespace проекта.
