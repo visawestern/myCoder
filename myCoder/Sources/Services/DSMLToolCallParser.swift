@@ -73,33 +73,51 @@ enum DSMLToolCallParser {
     }
 
     /// Раскрыть HTML-entities в значениях параметров.
+    ///
+    /// - Input: значение параметра из разметки модели.
+    /// - Output: значение с раскрытыми `&amp; &lt; &gt; &quot; &#39; &apos;`
+    ///   и числовыми `&#NN;` / `&#xHH;`.
+    /// - What: один проход слева направо, каждая сущность раскрывается
+    ///   ровно один раз. Раньше `&amp;` раскрывалось первым (`&amp;lt;`
+    ///   превращалось в `<`), а числовые сущности сдвигались по счёту
+    ///   Character против UTF-16 и портили текст после эмодзи — аудит
+    ///   2026-12-11, F20. Нераспознанный `&` остаётся как есть.
+    /// - Dependencies: нет.
     static func decodeHTMLEntities(_ value: String) -> String {
-        var out = value
-            .replacingOccurrences(of: "&amp;", with: "&")
-            .replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">")
-            .replacingOccurrences(of: "&quot;", with: "\"")
-            .replacingOccurrences(of: "&#39;", with: "'")
-        // Числовые entities &#NN; (и &#xHH;).
-        if let regex = try? NSRegularExpression(pattern: "&#(x?)([0-9a-fA-F]+);") {
-            let scanner = out as NSString
-            var converted = out
-            var offset = 0
-            for match in regex.matches(in: out, range: NSRange(location: 0, length: scanner.length))
-            where match.numberOfRanges >= 3 {
-                let isHex = scanner.substring(with: match.range(at: 1)).lowercased() == "x"
-                let digits = scanner.substring(with: match.range(at: 2))
-                guard let scalar = isHex
-                    ? UInt32(digits, radix: 16)
-                    : UInt32(digits),
-                    let unicode = UnicodeScalar(scalar) else { continue }
-                let fullRange = NSRange(location: match.range.location + offset, length: match.range.length)
-                if let range = Range(fullRange, in: converted) {
-                    converted.replaceSubrange(range, with: String(unicode))
-                    offset += String(unicode).count - match.range.length
+        guard value.contains("&") else { return value }
+        let named: [Substring: String] = [
+            "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'"
+        ]
+        var out = ""
+        var index = value.startIndex
+        while index < value.endIndex {
+            let character = value[index]
+            guard character == "&",
+                  let semicolon = value[index...].prefix(12).firstIndex(of: ";") else {
+                out.append(character)
+                index = value.index(after: index)
+                continue
+            }
+            let name = value[value.index(after: index)..<semicolon]
+            var decoded: String?
+            if let text = named[name] {
+                decoded = text
+            } else if name.hasPrefix("#") {
+                let digits = name.dropFirst()
+                let scalarValue = digits.first == "x" || digits.first == "X"
+                    ? UInt32(digits.dropFirst(), radix: 16)
+                    : UInt32(digits)
+                if let scalarValue, let scalar = Unicode.Scalar(scalarValue) {
+                    decoded = String(Character(scalar))
                 }
             }
-            out = converted
+            if let decoded {
+                out += decoded
+                index = value.index(after: semicolon)
+            } else {
+                out.append(character)
+                index = value.index(after: index)
+            }
         }
         return out
     }
