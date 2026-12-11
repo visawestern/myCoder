@@ -42,7 +42,7 @@ cargo run -p mycoder-api -- serve
 | `MYCODER_DATA_DIR` | `data` | Ключи и леджер (`keys.json`, `ledger.jsonl`) |
 | `UPSTREAM_API_KEY` | — | Ключ инференс-бэкенда (LiveLLM) |
 | `UPSTREAM_BASE` | `https://api.livellmapi.com/v1` | База инференса: `/chat/completions`, `/responses`, `/messages`, `/embeddings` |
-| `STEERING_MODEL` | — | Модель для steering-сэмплера (пусто = без подмены) |
+| `STEERING_MODEL` | — | Модель для steering-сэмплера (пусто = без подмены). Ответ и цена — по модели, которая реально ответила; она же в заголовке `x-mycoder-served-model` |
 | `PUBLIC_BASE_URL` | `https://mycoder.store` | Публичный адрес |
 | `STRIPE_SECRET_KEY` | — | Stripe Checkout |
 | `STRIPE_WEBHOOK_SECRET` | — | Проверка подписи Stripe |

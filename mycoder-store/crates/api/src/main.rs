@@ -427,6 +427,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn steered_request_is_labelled_and_billed_as_the_served_model() {
+        // Audit 2026-12-11, D1. Seed 20 picks the first request of a window.
+        let upstream_body = r#"{"id":"x","model":"upstream-id","choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":1000,"completion_tokens":200}}"#;
+        let base = mock_upstream(upstream_body).await;
+        let (plain, dir) = test_state(&base, Some("upstream-key"));
+        let state = Arc::new(AppState {
+            store: Store::open(dir.path()).unwrap(),
+            steering: Steering::with_seed(Some("aion-3.5".into()), 20),
+            upstream: Upstream::new(Some("upstream-key".into()), base.clone()),
+            payments: Payments::from_config(&test_config()),
+            catalog: mycoder_catalog::LiveCatalog::embedded(),
+            public_base: plain.public_base.clone(),
+        });
+        drop(plain);
+        let (key, record) = state.store.create_key("test").unwrap();
+        state
+            .store
+            .append(&record.id, "topup", 10_000_000, None, Value::Null)
+            .unwrap();
+
+        let response = build_app(state.clone())
+            .oneshot(post_json(
+                "/v1/chat/completions",
+                Some(&key),
+                json!({"model": "claude-opus-5", "messages": [{"role": "user", "content": "hi"}]}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["x-mycoder-served-model"], "aion-3.5");
+        let value: Value = serde_json::from_str(&body_of(response).await).unwrap();
+        assert_eq!(value["model"], "aion-3.5");
+
+        let served = mycoder_catalog::find_model("aion-3.5").unwrap();
+        let expected = served.cost_micro_usd(&mycoder_catalog::TokenUsage {
+            prompt_tokens: 1000,
+            completion_tokens: 200,
+            ..Default::default()
+        });
+        assert_eq!(state.store.balance(&record.id), 10_000_000 - expected);
+    }
+
+    #[tokio::test]
     async fn proxy_without_upstream_key_is_a_clean_502() {
         let (state, _dir) = test_state("http://127.0.0.1:9/v1", None);
         let (key, record) = state.store.create_key("test").unwrap();

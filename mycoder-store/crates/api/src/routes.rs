@@ -270,6 +270,16 @@ async fn proxy(
     };
 
     payload["model"] = json!(decision.model);
+    /* Honesty (audit 2026-12-11, D1): the response names the model that
+     * actually produced it and the request is billed at that model's rate.
+     * Before, a steered request was labelled and billed as the requested
+     * model. The `x-mycoder-served-model` header states it explicitly. */
+    let served = decision.model.clone();
+    let billed = if decision.steered {
+        catalog.find(&served).unwrap_or(model)
+    } else {
+        model
+    };
 
     /* Never pay more upstream than the rate this request is billed at. */
     if matches!(
@@ -299,10 +309,10 @@ async fn proxy(
         let (tx, rx) = tokio::sync::mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(32);
         let store = state.store.clone();
         let key_id = key.id.clone();
-        let requested = requested.clone();
-        let model_id = model.id.clone();
+        let served_label = served.clone();
+        let model_id = billed.id.clone();
         tokio::spawn(async move {
-            let mut relay = SseRelay::new(requested);
+            let mut relay = SseRelay::new(served_label);
             let mut upstream = response.bytes_stream();
             let mut client_gone = false;
 
@@ -338,6 +348,7 @@ async fn proxy(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-cache"),
         );
+        insert_served_model(&mut response, &served);
         return Ok(response);
     }
 
@@ -349,11 +360,20 @@ async fn proxy(
     if let Ok(value) = serde_json::from_str::<Value>(&text) {
         builder.observe(&value);
     }
-    charge(&state.store, &key.id, model, builder.finish(), &request_id);
+    charge(&state.store, &key.id, billed, builder.finish(), &request_id);
 
     let mut value: Value = serde_json::from_str(&text).unwrap_or(Value::String(text));
-    rewrite_model(&mut value, &requested);
-    Ok(Json(value).into_response())
+    rewrite_model(&mut value, &served);
+    let mut response = Json(value).into_response();
+    insert_served_model(&mut response, &served);
+    Ok(response)
+}
+
+/// Adds `x-mycoder-served-model` with the model that produced the answer.
+fn insert_served_model(response: &mut Response, served: &str) {
+    if let Ok(value) = HeaderValue::from_str(served) {
+        response.headers_mut().insert("x-mycoder-served-model", value);
+    }
 }
 
 /// `POST /v1/chat/completions` (OpenAI shape)
