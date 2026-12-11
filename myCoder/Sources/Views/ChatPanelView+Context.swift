@@ -388,8 +388,10 @@ extension ChatPanelView {
         if let config = appState.webBrowserPanelConfig {
             appState.webBrowserCast.activate(config)
             Task {
+                // Навигация — в ТОТ ЖЕ таб, что показывает каст: ключ обязан
+                // совпадать с tabKey(config); голый chatID заводил пустой дубль.
                 try? await AntiBrowserTabManager.shared
-                    .bridge(tabKey: config.chatID)
+                    .bridge(tabKey: WebBrowserCastLogic.tabKey(for: config))
                     .navigate(to: url.absoluteString)
             }
         }
