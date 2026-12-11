@@ -358,12 +358,21 @@ struct LocalProviderRow: View {
         }
     }
 
+    /// - Input: none (reads the username and password fields).
+    /// - Output: none.
+    /// - What: saves the username, and the password only when one was typed:
+    ///   the password field is always empty after a save, so Enter in the
+    ///   username field used to overwrite the stored password with ""
+    ///   (audit 2026-12-11, F31).
+    /// - Dependencies: `onUpdate`, `onPassword`.
     private func commitCredentials() {
         var updated = config
         updated.username = username.trimmingCharacters(in: .whitespacesAndNewlines)
         onUpdate(updated)
-        onPassword(updated, password)
-        password = ""
+        if !password.isEmpty {
+            onPassword(updated, password)
+            password = ""
+        }
     }
 
     private func isSelected(_ model: String) -> Bool {
