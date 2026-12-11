@@ -1,0 +1,856 @@
+/* ==========================================================================
+   myCoder — Sections: hero, backdrops, reveal, stats, use cases, CTA
+   ========================================================================== */
+
+/* ==========================================================================
+   BACKDROP LAYER (shared by every cinematic section)
+   ========================================================================== */
+
+.nv-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.nv-backdrop__media {
+  position: absolute;
+  inset: -6%;
+  width: 112%;
+  height: 112%;
+  object-fit: cover;
+  opacity: var(--nv-backdrop-opacity);
+  transform: scale(1.04);
+  will-change: transform;
+  filter: var(--nv-backdrop-filter);
+}
+
+.nv-backdrop__scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--nv-scrim);
+}
+
+.nv-backdrop__grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.35;
+  mix-blend-mode: overlay;
+  background-image: var(--nv-grain);
+  background-size: 190px 190px;
+}
+
+/* Vignette + scanline overlay for the whole page */
+.nv-film {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.nv-film::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--nv-film-vignette);
+}
+
+.nv-film::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--nv-film-scanlines);
+}
+
+/* ==========================================================================
+   SCROLL PROGRESS
+   ========================================================================== */
+
+.nv-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 2px;
+  width: 100%;
+  transform-origin: left;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, var(--nv-cyan-deep), var(--nv-cyan), var(--nv-amber));
+  z-index: calc(var(--nv-z-nav) + 1);
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   HERO — 01 THE INTELLIGENCE
+   ========================================================================== */
+
+.nv-hero {
+  position: relative;
+  min-height: 100svh;
+  display: flex;
+  align-items: center;
+  padding-top: clamp(7rem, 14vh, 10rem);
+  padding-bottom: clamp(3.5rem, 8vh, 6rem);
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.nv-hero .nv-backdrop__media {
+  opacity: var(--nv-backdrop-opacity-hero);
+  filter: var(--nv-backdrop-filter-hero);
+}
+
+/* Animated light sweep across the hero */
+.nv-hero__sweep {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--nv-hero-sweep);
+  transform: translateX(-100%);
+  animation: nv-sweep 11s var(--nv-ease-io) infinite;
+}
+
+@keyframes nv-sweep {
+  0%,
+  62% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.nv-hero__inner {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+}
+
+.nv-hero__meta {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  flex-wrap: wrap;
+  margin-bottom: clamp(1.4rem, 3vw, 2.2rem);
+}
+
+.nv-hero__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: var(--nv-font-mono);
+  font-size: var(--nv-t-micro);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--nv-text-soft);
+}
+
+.nv-hero__status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #4ade9f;
+  box-shadow: 0 0 10px #4ade9f;
+  display: block;
+  animation: nv-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes nv-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+.nv-hero__title {
+  font-size: var(--nv-t-hero);
+  text-transform: uppercase;
+  line-height: 0.9;
+  letter-spacing: -0.028em;
+  margin-bottom: clamp(1.4rem, 3vw, 2rem);
+  max-width: 15ch;
+}
+
+.nv-hero__title em {
+  font-style: normal;
+  color: transparent;
+  -webkit-text-stroke: 1px var(--nv-hero-outline);
+  text-shadow: var(--nv-hero-glow);
+}
+
+.nv-hero__title strong {
+  font-weight: 600;
+  color: var(--nv-text);
+}
+
+.nv-hero__title .line-2 {
+  color: var(--nv-cyan);
+  text-shadow: var(--nv-hero-glow-strong);
+}
+
+.nv-hero__body {
+  max-width: 54ch;
+  margin-bottom: clamp(2rem, 4vw, 2.8rem);
+}
+
+.nv-hero__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  margin-bottom: clamp(2.5rem, 6vw, 4rem);
+}
+
+/* Hero stat rail */
+.nv-hero__rail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 1px;
+  background: var(--nv-line);
+  border: 1px solid var(--nv-line);
+  max-width: 58rem;
+}
+
+.nv-hero__stat {
+  background: var(--nv-card-bg);
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+  padding: 1.15rem 1.25rem;
+}
+
+.nv-hero__stat dt {
+  font-family: var(--nv-font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.19em;
+  text-transform: uppercase;
+  color: var(--nv-text-faint);
+  margin-bottom: 0.45rem;
+}
+
+.nv-hero__stat dd {
+  font-family: var(--nv-font-display);
+  font-size: clamp(1.25rem, 2.3vw, 1.65rem);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--nv-text);
+  line-height: 1;
+}
+
+.nv-hero__stat dd small {
+  font-family: var(--nv-font-mono);
+  font-size: 0.62rem;
+  font-weight: 400;
+  color: var(--nv-cyan);
+  letter-spacing: 0.1em;
+  margin-left: 0.3rem;
+}
+
+/* Scroll cue */
+.nv-hero__cue {
+  position: absolute;
+  bottom: clamp(1.5rem, 4vh, 2.6rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--nv-font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--nv-text-faint);
+}
+
+.nv-hero__cue-line {
+  width: 1px;
+  height: 2.6rem;
+  background: linear-gradient(180deg, var(--nv-cyan), transparent);
+  animation: nv-cue 2.2s var(--nv-ease-io) infinite;
+}
+
+@keyframes nv-cue {
+  0% {
+    transform: scaleY(0);
+    transform-origin: top;
+  }
+  50% {
+    transform: scaleY(1);
+    transform-origin: top;
+  }
+  51% {
+    transform: scaleY(1);
+    transform-origin: bottom;
+  }
+  100% {
+    transform: scaleY(0);
+    transform-origin: bottom;
+  }
+}
+
+/* ==========================================================================
+   REVEAL ANIMATIONS
+   ========================================================================== */
+
+/* Hidden until revealed only when JS runs (inline gate adds `.js` before
+   first paint); without JS everything stays visible. */
+html.js .nv-reveal {
+  opacity: 0;
+  transform: translateY(1.6rem);
+  transition:
+    opacity 0.85s var(--nv-ease),
+    transform 0.85s var(--nv-ease);
+  transition-delay: var(--nv-delay, 0ms);
+}
+
+html.js .nv-reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+
+/*
+ * Inside a chapter, elements only fade — no diagonal/staircase motion.
+ * The chapter conveyor itself is scroll-linked in navigation.js
+ * (initParallax): shells travel right-to-left across the viewport.
+ */
+html.js .nv-section .nv-reveal {
+  transform: none;
+}
+
+html.js .nv-section .nv-reveal.is-in {
+  transform: none;
+}
+
+/* Masked text reveal for headings */
+.nv-mask-line {
+  display: block;
+  overflow: hidden;
+}
+
+html.js .nv-mask-line > span {
+  display: block;
+  transform: translateY(105%);
+  transition: transform 1s var(--nv-ease);
+  transition-delay: var(--nv-delay, 0ms);
+}
+
+html.js .nv-mask-line.is-in > span {
+  transform: none;
+}
+
+/* ==========================================================================
+   THE MODELS — 02
+   ========================================================================== */
+
+.nv-models {
+  position: relative;
+  isolation: isolate;
+}
+
+.nv-models__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  margin-bottom: clamp(1.5rem, 3vw, 2.2rem);
+}
+
+.nv-models__count {
+  font-family: var(--nv-font-mono);
+  font-size: var(--nv-t-micro);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--nv-text-faint);
+}
+
+.nv-models__count b {
+  color: var(--nv-cyan);
+  font-weight: 600;
+}
+
+.nv-model[hidden] {
+  display: none;
+}
+
+/* ==========================================================================
+   THE GATEWAY — 03
+   ========================================================================== */
+
+.nv-gateway {
+  position: relative;
+  isolation: isolate;
+}
+
+.nv-gateway__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  gap: clamp(2rem, 5vw, 4rem);
+  align-items: start;
+}
+
+.nv-gateway__steps {
+  display: grid;
+  gap: 1px;
+  background: var(--nv-line);
+  border: 1px solid var(--nv-line);
+  margin-top: 2rem;
+}
+
+.nv-gateway__step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1.15rem;
+  padding: 1.25rem 1.35rem;
+  background: var(--nv-graphite-900);
+  transition: background-color 0.35s var(--nv-ease);
+}
+
+.nv-gateway__step:hover {
+  background: var(--nv-graphite-800);
+}
+
+.nv-gateway__step-num {
+  font-family: var(--nv-font-mono);
+  font-size: var(--nv-t-micro);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--nv-cyan);
+  padding-top: 0.22rem;
+  min-width: 1.9rem;
+}
+
+.nv-gateway__step h3 {
+  font-family: var(--nv-font-display);
+  font-size: 1.06rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  margin-bottom: 0.35rem;
+}
+
+.nv-gateway__step p {
+  font-size: 0.88rem;
+  line-height: 1.62;
+  color: var(--nv-text-dim);
+}
+
+/* Compatibility badges */
+.nv-compat {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1.8rem;
+}
+
+.nv-compat__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--nv-font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--nv-text-dim);
+  border: 1px solid var(--nv-line);
+  border-radius: 2px;
+  padding: 0.48rem 0.75rem;
+  transition:
+    color 0.3s var(--nv-ease),
+    border-color 0.3s var(--nv-ease);
+}
+
+.nv-compat__item:hover {
+  color: var(--nv-cyan);
+  border-color: var(--nv-line-bright);
+}
+
+.nv-compat__item svg {
+  width: 0.88rem;
+  height: 0.88rem;
+  color: var(--nv-cyan);
+  flex: none;
+}
+
+/* ==========================================================================
+   THE ECOSYSTEM — 06
+   ========================================================================== */
+
+.nv-uses {
+  position: relative;
+  isolation: isolate;
+}
+
+.nv-uses__grid {
+  display: grid;
+  /* Fixed column counts keep every row complete for the 8 cards:
+     4x2 desktop, 2x4 tablet, 1 column phones — no empty cells. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--nv-line);
+  border: 1px solid var(--nv-line);
+}
+
+.nv-use {
+  position: relative;
+  padding: clamp(1.6rem, 2.6vw, 2.1rem);
+  background: var(--nv-graphite-900);
+  transition:
+    background-color 0.4s var(--nv-ease),
+    transform 0.4s var(--nv-ease);
+  overflow: hidden;
+}
+
+.nv-use:hover {
+  background: var(--nv-graphite-800);
+}
+
+.nv-use__icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--nv-cyan);
+  margin-bottom: 1.15rem;
+  transition:
+    color 0.35s var(--nv-ease),
+    transform 0.45s var(--nv-ease);
+}
+
+.nv-use:hover .nv-use__icon {
+  transform: translateY(-3px);
+  color: var(--nv-cyan-bright);
+}
+
+.nv-use h3 {
+  font-family: var(--nv-font-display);
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin-bottom: 0.55rem;
+}
+
+.nv-use p {
+  font-size: 0.875rem;
+  line-height: 1.62;
+  color: var(--nv-text-dim);
+}
+
+.nv-use__code {
+  display: inline-block;
+  margin-top: 1.05rem;
+  font-family: var(--nv-font-mono);
+  font-size: 0.63rem;
+  letter-spacing: 0.11em;
+  color: var(--nv-text-faint);
+  border: 1px solid var(--nv-line);
+  padding: 0.28rem 0.5rem;
+  border-radius: 2px;
+  transition:
+    color 0.3s var(--nv-ease),
+    border-color 0.3s var(--nv-ease);
+}
+
+.nv-use:hover .nv-use__code {
+  color: var(--nv-cyan);
+  border-color: var(--nv-line-bright);
+}
+
+/* ==========================================================================
+   ACCESS GRANTED — 07
+   ========================================================================== */
+
+.nv-access {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.nv-access__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(2rem, 5vw, 4.5rem);
+  align-items: center;
+}
+
+.nv-access__form {
+  padding: clamp(1.6rem, 3vw, 2.4rem);
+  background: var(--nv-card-bg-strong);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--nv-line-strong);
+  border-radius: 3px;
+  box-shadow: var(--nv-shadow-strong);
+}
+
+.nv-access__aside {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.nv-access__perk {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.95rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid var(--nv-line);
+}
+
+.nv-access__perk:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.nv-access__perk svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+  color: var(--nv-cyan);
+  margin-top: 0.25rem;
+}
+
+.nv-access__perk h3 {
+  font-family: var(--nv-font-display);
+  font-size: 1.02rem;
+  font-weight: 600;
+  margin-bottom: 0.28rem;
+}
+
+.nv-access__perk p {
+  font-size: 0.86rem;
+  line-height: 1.6;
+  color: var(--nv-text-dim);
+}
+
+/* ==========================================================================
+   DOCUMENTATION
+   ========================================================================== */
+
+.nv-docs {
+  position: relative;
+  isolation: isolate;
+}
+
+.nv-docs__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(1.8rem, 4vw, 3rem);
+  align-items: start;
+}
+
+.nv-docs__aside {
+  position: sticky;
+  top: 7rem;
+  display: grid;
+  gap: 0.35rem;
+  padding: 1.35rem;
+  border: 1px solid var(--nv-line);
+  background: var(--nv-card-bg);
+  border-radius: 3px;
+}
+
+.nv-docs__aside h4 {
+  font-family: var(--nv-font-mono);
+  font-size: var(--nv-t-micro);
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--nv-text-faint);
+  margin-bottom: 0.9rem;
+}
+
+.nv-docs__aside a {
+  font-family: var(--nv-font-mono);
+  font-size: 0.76rem;
+  letter-spacing: 0.05em;
+  color: var(--nv-text-dim);
+  padding: 0.42rem 0.6rem;
+  border-left: 1px solid var(--nv-line);
+  transition:
+    color 0.28s var(--nv-ease),
+    border-color 0.28s var(--nv-ease),
+    background-color 0.28s var(--nv-ease);
+}
+
+.nv-docs__aside a:hover {
+  color: var(--nv-cyan);
+  border-left-color: var(--nv-cyan);
+  background: var(--nv-ghost-hover-bg);
+}
+
+/* ==========================================================================
+   RESPONSIVE
+   ========================================================================== */
+
+@media (max-width: 1080px) {
+  .nv-gateway__grid,
+  .nv-playground,
+  .nv-estimator,
+  .nv-access__grid,
+  .nv-docs__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nv-docs__aside {
+    position: static;
+  }
+
+  .nv-pg__pane + .nv-pg__pane {
+    border-left: none;
+    border-top: 1px solid var(--nv-line);
+  }
+
+  .nv-footer__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .nv-uses__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Brand + links + toggle + actions no longer fit on one row */
+@media (max-width: 1240px) {
+  .nv-nav__dash {
+    display: none;
+  }
+
+  .nv-nav__links {
+    gap: 0.2rem;
+  }
+}
+
+@media (max-width: 900px) {
+  .nv-nav__links {
+    display: none;
+  }
+
+  .nv-burger {
+    display: flex;
+  }
+
+  .nv-nav__dash {
+    display: none;
+  }
+}
+
+@media (max-width: 620px) {
+  .nv-nav__actions .nv-btn--primary {
+    padding: 0.72rem 1.05rem;
+    font-size: 0.62rem;
+    letter-spacing: 0.16em;
+  }
+
+  .nv-hero__cue {
+    display: none;
+  }
+
+  .nv-hero__rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .nv-footer__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+  }
+
+  .nv-uses__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nv-footer__bottom {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .nv-endpoints__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.45rem;
+    padding: 1rem;
+  }
+
+  .nv-endpoints__row--head {
+    display: none;
+  }
+
+  .nv-endpoints__desc {
+    font-size: 0.8rem;
+  }
+}
+
+/* Tab pages — only the active page is shown (router toggles the class).
+   Kept last in the file so these win over .nv-hero/.nv-section display. */
+[data-pages] {
+  display: none;
+}
+
+[data-pages].is-page-active {
+  display: block;
+  animation: nv-page-in-right 0.65s var(--nv-ease) both;
+}
+
+body[data-nav-dir="prev"] [data-pages].is-page-active {
+  animation-name: nv-page-in-left;
+}
+
+@keyframes nv-page-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(4.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nv-page-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-4.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.nv-hero.is-page-active {
+  display: flex;
+}
+
+/* Outgoing page slides away before the incoming one lands. */
+[data-pages].is-page-leaving {
+  animation: nv-page-out-left 0.48s var(--nv-ease) both;
+}
+
+body[data-nav-dir="prev"] [data-pages].is-page-leaving {
+  animation-name: nv-page-out-right;
+}
+
+@keyframes nv-page-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-4.5rem);
+  }
+}
+
+@keyframes nv-page-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(4.5rem);
+  }
+}
+
+/* Footer belongs to the header tab pages only — never on the landing. */
+.nv-footer {
+  display: none;
+}
+
+body[data-route]:not([data-route="home"]) .nv-footer {
+  display: block;
+}

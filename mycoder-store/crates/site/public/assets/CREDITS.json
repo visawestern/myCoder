@@ -1,0 +1,103 @@
+{
+ "note": "Backdrop photography from Unsplash, licensed under the Unsplash License. Graded and cropped locally to a single cinematic art direction. Photographer links below. Light-theme *-light.jpg backdrops use the same license; graded bright with tools/grade_light.py.",
+ "images": [
+  {
+   "file": "hero-poster.jpg",
+   "unsplash_id": "DO1u-d9W6Tk",
+   "photographer": "Matthew Robin Dix",
+   "source": "https://unsplash.com/photos/two-people-are-walking-down-a-blue-walkway-DO1u-d9W6Tk",
+   "description": "two people are walking down a blue walkway"
+  },
+  {
+   "file": "models.jpg",
+   "unsplash_id": "tlM7c3eYTys",
+   "photographer": "Getty Images",
+   "source": "https://unsplash.com/photos/data-center-with-abstract-connections-tlM7c3eYTys",
+   "description": "Data center with abstract connections"
+  },
+  {
+   "file": "gateway.jpg",
+   "unsplash_id": "fpuzyrkUtKE",
+   "photographer": "Oscar Mackey",
+   "source": "https://unsplash.com/photos/a-room-that-has-a-lot-of-squares-on-the-floor-fpuzyrkUtKE",
+   "description": "A room that has a lot of squares on the floor"
+  },
+  {
+   "file": "pricing.jpg",
+   "unsplash_id": "NT52yr60WJI",
+   "photographer": "Theo Eilertsen Photography",
+   "source": "https://unsplash.com/photos/a-picture-of-some-blue-lights-in-the-dark-NT52yr60WJI",
+   "description": "a picture of some blue lights in the dark"
+  },
+  {
+   "file": "ecosystem.jpg",
+   "unsplash_id": "gt4q9UOXZVg",
+   "photographer": "Zyanya Citlalli",
+   "source": "https://unsplash.com/photos/a-security-officer-monitors-multiple-surveillance-screens-gt4q9UOXZVg",
+   "description": "A security officer monitors multiple surveillance screens"
+  },
+  {
+   "file": "access.jpg",
+   "unsplash_id": "wRLft1h9Okk",
+   "photographer": "Chamfjord.",
+   "source": "https://unsplash.com/photos/industrial-space-with-fog-and-light-wRLft1h9Okk",
+   "description": "A dark industrial space with thick fog and light streaming through a ceiling gap"
+  },
+  {
+   "file": "gateway-alt.jpg",
+   "unsplash_id": "dx76EucBxaQ",
+   "photographer": "A Chosen Soul",
+   "source": "https://unsplash.com/photos/person-in-dark-room-with-multiple-computer-screens-dx76EucBxaQ",
+   "description": "Person in dark room with multiple computer screens"
+  },
+  {
+   "file": "access-alt.jpg",
+   "unsplash_id": "sTv38REYWg8",
+   "photographer": "Zoshua Colah",
+   "source": "https://unsplash.com/photos/rows-of-metal-bars-illuminated-with-blue-light-sTv38REYWg8",
+   "description": "Rows of metal bars illuminated with blue light"
+  },
+  {
+   "file": "hero-poster-light.jpg",
+   "unsplash_id": "ocCm2Q6YvZY",
+   "photographer": "Kharl Anthony Paica",
+   "source": "https://unsplash.com/photos/a-man-is-walking-down-a-long-hallway-ocCm2Q6YvZY",
+   "description": "a man is walking down a long hallway"
+  },
+  {
+   "file": "models-light.jpg",
+   "unsplash_id": "lVZjvw-u9V8",
+   "photographer": "\u0130smail Enes Ayhan",
+   "source": "https://unsplash.com/photos/server-room-aisle-with-metal-equipment-racks-lVZjvw-u9V8",
+   "description": "server room aisle with metal equipment racks"
+  },
+  {
+   "file": "gateway-light.jpg",
+   "unsplash_id": "LCJ9iOli-uE",
+   "photographer": "Amanda Marie",
+   "source": "https://unsplash.com/photos/photo-of-white-painted-building-LCJ9iOli-uE",
+   "description": "photo of white painted building"
+  },
+  {
+   "file": "pricing-light.jpg",
+   "unsplash_id": "pkP-McsKqvc",
+   "photographer": "John Sin",
+   "source": "https://unsplash.com/photos/blue-dotted-ripple-pattern-pkP-McsKqvc",
+   "description": "A 3D render of a blue dotted ripple pattern on a white background"
+  },
+  {
+   "file": "ecosystem-light.jpg",
+   "unsplash_id": "kE0JmtbvXxM",
+   "photographer": "ZHENYU LUO",
+   "source": "https://unsplash.com/photos/white-robotic-arm-in-display-showroom-kE0JmtbvXxM",
+   "description": "white robotic arm in display showroom"
+  },
+  {
+   "file": "access-light.jpg",
+   "unsplash_id": "A4TtfFo_qRw",
+   "photographer": "Daniel Stone",
+   "source": "https://unsplash.com/photos/white-and-blue-spiral-stairs-A4TtfFo_qRw",
+   "description": "white and blue spiral stairs"
+  }
+ ]
+}

@@ -1,0 +1,520 @@
+/* ==========================================================================
+   myCoder — AI Infrastructure Platform
+   Design tokens (sci-fi light by default, cinematic dark behind the toggle),
+   reset, and base typography
+   ========================================================================== */
+
+/*
+ * Theme tokens. The sci-fi LIGHT palette (from the myCoder app's
+ * "Sci-Fi Light" / lightGlass theme in MiMoColors.swift) is the default on
+ * bare :root; the cinematic dark palette lives under [data-theme="dark"].
+ * Non-color tokens (type, spacing, motion) are shared and stay on :root.
+ */
+:root {
+  color-scheme: light;
+
+  /* ---- Core surfaces: glacial whites (app lightGlass) ----------------- */
+  --nv-void: #f5faff;
+  --nv-abyss: #eaf1fa;
+  --nv-graphite-900: #e6eef7;
+  --nv-graphite-800: #d9e4f2;
+  --nv-graphite-700: #c7d8ec;
+  --nv-graphite-600: #a9bedd;
+  --nv-graphite-500: #8fa6c6;
+
+  /* ---- Accents: deepened plasma cyan + signal amber (readable on white) */
+  --nv-cyan: #0e7490;
+  --nv-cyan-bright: #0b7a99;
+  --nv-cyan-deep: #155e75;
+  --nv-cyan-glow: rgba(8, 145, 178, 0.14);
+  --nv-amber: #b45309;
+  --nv-amber-bright: #d97706;
+  --nv-amber-glow: rgba(217, 119, 6, 0.14);
+  --nv-violet: #7c3aed;
+  --nv-on-accent: #ffffff;
+  --nv-on-accent-track: rgba(255, 255, 255, 0.35);
+
+  /* ---- Type colors --------------------------------------------------- */
+  --nv-text: #0f1a2e;
+  --nv-text-soft: #2e476b;
+  --nv-text-dim: #476185;
+  --nv-text-faint: #546a84;
+
+  /* ---- Lines & glass ------------------------------------------------- */
+  --nv-line: rgba(15, 42, 78, 0.16);
+  --nv-line-strong: rgba(15, 42, 78, 0.3);
+  --nv-line-bright: rgba(8, 145, 178, 0.5);
+  --nv-glass: rgba(252, 254, 255, 0.72);
+  --nv-glass-strong: rgba(252, 254, 255, 0.9);
+
+  /* ---- Semantic surfaces & states ------------------------------------- */
+  --nv-nav-bg: rgba(245, 250, 255, 0.85);
+  --nv-drawer-bg: rgba(245, 250, 255, 0.97);
+  --nv-card-bg: rgba(255, 255, 255, 0.72);
+  --nv-card-bg-strong: rgba(252, 254, 255, 0.92);
+  --nv-input-bg: #f4f9fe;
+  --nv-input-bg-focus: #ffffff;
+  --nv-focus-ring: rgba(8, 145, 178, 0.2);
+  --nv-ghost-bg: rgba(255, 255, 255, 0.55);
+  --nv-ghost-hover-bg: rgba(8, 145, 178, 0.08);
+  --nv-shadow: 0 8px 30px rgba(15, 42, 78, 0.16);
+  --nv-shadow-strong: 0 40px 100px -40px rgba(15, 42, 78, 0.35);
+
+  /* ---- Code (light codeBg from the app palette) ----------------------- */
+  --nv-code-bg: #e0e8f5;
+  --nv-code-bar-bg: #cfd9e9;
+  --nv-code-text: #1e2f47;
+  --nv-tok-key: #155e75;
+  --nv-tok-string: #166534;
+  --nv-tok-num: #92400e;
+  --nv-tok-com: #51637c;
+  --nv-tok-fn: #7c3aed;
+  --nv-tok-punc: #51637c;
+  --nv-tok-prompt: #155e75;
+  --nv-tok-flag: #92400e;
+
+  /* ---- Status ---------------------------------------------------------- */
+  --nv-success: #15803d;
+  --nv-success-text: #166534;
+  --nv-success-bg: rgba(21, 128, 61, 0.1);
+  --nv-success-border: rgba(21, 128, 61, 0.35);
+  --nv-error: #db2777;
+  --nv-error-text: #9d174d;
+  --nv-error-bg: rgba(219, 39, 119, 0.08);
+  --nv-error-border: rgba(219, 39, 119, 0.35);
+  --nv-amber-bg: rgba(217, 119, 6, 0.08);
+  --nv-amber-line: rgba(180, 83, 9, 0.35);
+  --nv-amber-text: #92400e;
+
+  /* ---- Atmosphere: scrims, film, hero light ---------------------------- */
+  --nv-scrim: linear-gradient(
+      180deg,
+      rgba(245, 250, 255, 0.8) 0%,
+      rgba(245, 250, 255, 0.4) 32%,
+      rgba(245, 250, 255, 0.48) 68%,
+      rgba(245, 250, 255, 0.88) 100%
+    ),
+    radial-gradient(130% 85% at 12% 8%, rgba(8, 145, 178, 0.12), transparent 58%);
+  --nv-backdrop-opacity: 0.62;
+  --nv-backdrop-opacity-hero: 0.78;
+  --nv-film-vignette: radial-gradient(
+    130% 92% at 50% 42%,
+    transparent 55%,
+    rgba(56, 89, 130, 0.16) 100%
+  );
+  --nv-film-scanlines: repeating-linear-gradient(
+    180deg,
+    rgba(15, 42, 78, 0.02) 0px,
+    rgba(15, 42, 78, 0.02) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  --nv-hero-sweep: linear-gradient(
+    105deg,
+    transparent 34%,
+    rgba(8, 145, 178, 0.05) 47%,
+    rgba(11, 122, 153, 0.09) 50%,
+    rgba(8, 145, 178, 0.05) 53%,
+    transparent 66%
+  );
+  --nv-hero-outline: rgba(8, 145, 178, 0.55);
+  --nv-hero-glow: 0 0 42px rgba(8, 145, 178, 0.16);
+  --nv-hero-glow-strong: 0 0 58px rgba(8, 145, 178, 0.22);
+  --nv-backdrop-filter: saturate(0.85) contrast(0.96) brightness(1.07);
+  --nv-backdrop-filter-hero: saturate(0.8) contrast(1) brightness(1.04);
+
+  /* ---- Typography ---------------------------------------------------- */
+  --nv-font-display: "Chakra Petch", "Avenir Next Condensed", "Helvetica Neue", sans-serif;
+  --nv-font-body: "Sora", "Avenir Next", "Segoe UI", sans-serif;
+  --nv-font-mono: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+
+  /* Fluid type scale */
+  --nv-t-hero: clamp(3.1rem, 9.2vw, 9.5rem);
+  --nv-t-display: clamp(2.3rem, 6.1vw, 5.4rem);
+  --nv-t-section: clamp(1.85rem, 4.2vw, 3.5rem);
+  --nv-t-lead: clamp(1.02rem, 1.5vw, 1.3rem);
+  --nv-t-body: clamp(0.94rem, 1.05vw, 1.05rem);
+  --nv-t-small: 0.82rem;
+  --nv-t-micro: 0.695rem;
+
+  /* ---- Space / layout ------------------------------------------------ */
+  --nv-max: 1360px;
+  --nv-gutter: clamp(1.15rem, 4.4vw, 4.5rem);
+  --nv-section-pad: clamp(5.5rem, 11vw, 11rem);
+
+  /* ---- Motion -------------------------------------------------------- */
+  --nv-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --nv-ease-io: cubic-bezier(0.65, 0, 0.35, 1);
+  --nv-dur: 0.55s;
+
+  --nv-z-nav: 100;
+  --nv-z-overlay: 200;
+  --nv-z-menu: 300;
+}
+
+/* ---- Cinematic dark theme (the original look, behind the toggle) ------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --nv-void: #04060a;
+  --nv-abyss: #070a10;
+  --nv-graphite-900: #0b0f16;
+  --nv-graphite-800: #11161f;
+  --nv-graphite-700: #171d28;
+  --nv-graphite-600: #1f2632;
+  --nv-graphite-500: #2a323f;
+
+  --nv-cyan: #5ce1e6;
+  --nv-cyan-bright: #8ff4f7;
+  --nv-cyan-deep: #1d7f8c;
+  --nv-cyan-glow: rgba(92, 225, 230, 0.14);
+  --nv-amber: #f0a44a;
+  --nv-amber-bright: #ffc887;
+  --nv-amber-glow: rgba(240, 164, 74, 0.14);
+  --nv-violet: #8b7bd8;
+  --nv-on-accent: #04060a;
+  --nv-on-accent-track: rgba(4, 6, 10, 0.3);
+
+  --nv-text: #eef2f7;
+  --nv-text-soft: #a9b4c4;
+  --nv-text-dim: #6c7789;
+  --nv-text-faint: #47505f;
+
+  --nv-line: rgba(180, 205, 225, 0.11);
+  --nv-line-strong: rgba(180, 205, 225, 0.2);
+  --nv-line-bright: rgba(92, 225, 230, 0.34);
+  --nv-glass: rgba(12, 16, 23, 0.62);
+  --nv-glass-strong: rgba(9, 12, 18, 0.86);
+
+  --nv-nav-bg: rgba(5, 7, 11, 0.82);
+  --nv-drawer-bg: rgba(4, 6, 10, 0.97);
+  --nv-card-bg: rgba(6, 9, 14, 0.72);
+  --nv-card-bg-strong: rgba(7, 10, 16, 0.82);
+  --nv-input-bg: rgba(6, 9, 14, 0.75);
+  --nv-input-bg-focus: rgba(8, 12, 18, 0.9);
+  --nv-focus-ring: rgba(92, 225, 230, 0.1);
+  --nv-ghost-bg: rgba(255, 255, 255, 0.012);
+  --nv-ghost-hover-bg: rgba(92, 225, 230, 0.06);
+  --nv-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  --nv-shadow-strong: 0 40px 100px -40px rgba(0, 0, 0, 0.95);
+
+  --nv-code-bg: #0b0f16;
+  --nv-code-bar-bg: #11161f;
+  --nv-code-text: #a9b4c4;
+  --nv-tok-key: #5ce1e6;
+  --nv-tok-string: #9fd6a8;
+  --nv-tok-num: #f0a44a;
+  --nv-tok-com: #47505f;
+  --nv-tok-fn: #b8a4f0;
+  --nv-tok-punc: #47505f;
+  --nv-tok-prompt: #5ce1e6;
+  --nv-tok-flag: #f0a44a;
+
+  --nv-success: #4ade9f;
+  --nv-success-text: #b9f5d6;
+  --nv-success-bg: rgba(74, 222, 159, 0.07);
+  --nv-success-border: rgba(74, 222, 159, 0.32);
+  --nv-error: #f06292;
+  --nv-error-text: #ffc2d6;
+  --nv-error-bg: rgba(240, 98, 146, 0.07);
+  --nv-error-border: rgba(240, 98, 146, 0.32);
+  --nv-amber-bg: rgba(240, 164, 74, 0.055);
+  --nv-amber-line: rgba(240, 164, 74, 0.24);
+  --nv-amber-text: #f0d0a8;
+
+  --nv-scrim: linear-gradient(
+      180deg,
+      rgba(4, 6, 10, 0.86) 0%,
+      rgba(4, 6, 10, 0.55) 32%,
+      rgba(4, 6, 10, 0.62) 68%,
+      rgba(4, 6, 10, 0.92) 100%
+    ),
+    radial-gradient(130% 85% at 12% 8%, rgba(92, 225, 230, 0.07), transparent 58%);
+  --nv-backdrop-opacity: 0.42;
+  --nv-backdrop-opacity-hero: 0.58;
+  --nv-film-vignette: radial-gradient(
+    130% 92% at 50% 42%,
+    transparent 48%,
+    rgba(2, 3, 6, 0.62) 100%
+  );
+  --nv-film-scanlines: repeating-linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.014) 0px,
+    rgba(255, 255, 255, 0.014) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  --nv-hero-sweep: linear-gradient(
+    105deg,
+    transparent 34%,
+    rgba(92, 225, 230, 0.07) 47%,
+    rgba(143, 244, 247, 0.11) 50%,
+    rgba(92, 225, 230, 0.07) 53%,
+    transparent 66%
+  );
+  --nv-hero-outline: rgba(143, 244, 247, 0.5);
+  --nv-hero-glow: 0 0 42px rgba(92, 225, 230, 0.22);
+  --nv-hero-glow-strong: 0 0 58px rgba(92, 225, 230, 0.35);
+  --nv-backdrop-filter: saturate(0.62) contrast(1.12) brightness(0.82);
+  --nv-backdrop-filter-hero: saturate(0.55) contrast(1.2) brightness(0.72);
+}
+
+/* Cross-fade only during an explicit toggle (class added by theme.js). */
+html.is-theme-switching *,
+html.is-theme-switching *::before,
+html.is-theme-switching *::after {
+  transition:
+    background-color 0.45s var(--nv-ease),
+    color 0.45s var(--nv-ease),
+    border-color 0.45s var(--nv-ease),
+    box-shadow 0.45s var(--nv-ease),
+    fill 0.45s var(--nv-ease),
+    stroke 0.45s var(--nv-ease) !important;
+}
+
+/* ==========================================================================
+   Reset
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+  scroll-padding-top: 6.5rem;
+}
+
+body {
+  background: var(--nv-void);
+  color: var(--nv-text);
+  font-family: var(--nv-font-body);
+  font-size: var(--nv-t-body);
+  font-weight: 300;
+  line-height: 1.72;
+  letter-spacing: 0.006em;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body.nv-menu-open {
+  overflow: hidden;
+}
+
+img,
+video,
+svg,
+canvas {
+  display: block;
+  max-width: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+::selection {
+  background: var(--nv-cyan);
+  color: var(--nv-void);
+}
+
+/*
+ * Page scrollbar hidden — scrolling itself is unaffected, there is just
+ * no visible bar. Inner scrollers (code blocks, playground stream,
+ * drawer) keep their own thin bars via the rules below.
+ */
+html {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* legacy Edge */
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none; /* WebKit / Blink */
+}
+
+::-webkit-scrollbar-track {
+  background: var(--nv-void);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--nv-graphite-600);
+  border-radius: 99px;
+  border: 2px solid var(--nv-void);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--nv-cyan-deep);
+}
+
+/* ==========================================================================
+   Typography primitives
+   ========================================================================== */
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--nv-font-display);
+  font-weight: 600;
+  line-height: 1.02;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+
+.nv-eyebrow {
+  font-family: var(--nv-font-mono);
+  font-size: var(--nv-t-micro);
+  font-weight: 500;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: var(--nv-cyan);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.nv-eyebrow::before {
+  content: "";
+  width: clamp(1.6rem, 4vw, 3.4rem);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--nv-cyan));
+  flex: none;
+}
+
+.nv-chapter {
+  font-family: var(--nv-font-mono);
+  font-size: var(--nv-t-micro);
+  letter-spacing: 0.28em;
+  color: var(--nv-text-faint);
+  text-transform: uppercase;
+}
+
+.nv-lead {
+  font-size: var(--nv-t-lead);
+  font-weight: 300;
+  line-height: 1.62;
+  color: var(--nv-text-soft);
+  max-width: 62ch;
+}
+
+.nv-mono {
+  font-family: var(--nv-font-mono);
+  font-size: var(--nv-t-small);
+  letter-spacing: 0.02em;
+}
+
+/* ==========================================================================
+   Layout helpers
+   ========================================================================== */
+
+.nv-shell {
+  width: 100%;
+  max-width: var(--nv-max);
+  margin-inline: auto;
+  padding-inline: var(--nv-gutter);
+}
+
+.nv-section {
+  position: relative;
+  padding-block: var(--nv-section-pad);
+}
+
+.nv-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 1.4rem;
+  margin-bottom: clamp(2.8rem, 6vw, 5rem);
+}
+
+.nv-section-head__row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 2rem;
+  flex-wrap: wrap;
+}
+
+.nv-display {
+  font-size: var(--nv-t-display);
+  text-transform: uppercase;
+}
+
+.nv-section-title {
+  font-size: var(--nv-t-section);
+  text-transform: uppercase;
+  letter-spacing: -0.012em;
+}
+
+.nv-accent {
+  color: var(--nv-cyan);
+}
+
+.nv-amber {
+  color: var(--nv-amber);
+}
+
+/* Screen-reader only */
+.nv-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ==========================================================================
+   Focus & accessibility
+   ========================================================================== */
+
+:focus-visible {
+  outline: 2px solid var(--nv-cyan);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

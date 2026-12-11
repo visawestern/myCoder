@@ -1,0 +1,477 @@
+/* myCoder site additions: details-based spoilers, CSS-only menu, forms,
+   page transitions (driven by motion.js). */
+
+/* ---------- brand marks ---------- */
+
+.nv-vitem__tile--img {
+  padding: 0.35rem;
+}
+
+.nv-vitem__tile--img img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* ---------- details / summary spoilers ---------- */
+
+summary.nv-vitem__head,
+summary.nv-vgroup__head,
+summary.nv-faq__q {
+  list-style: none;
+}
+
+summary.nv-vitem__head::-webkit-details-marker,
+summary.nv-vgroup__head::-webkit-details-marker,
+summary.nv-faq__q::-webkit-details-marker {
+  display: none;
+}
+
+.nv-vitem[open] .nv-vitem__chev,
+.nv-vgroup[open] .nv-vgroup__chev {
+  transform: rotate(180deg);
+}
+
+.nv-faq__item[open] .nv-faq__icon {
+  transform: rotate(180deg);
+}
+
+.nv-faq__item[open] .nv-faq__icon::after {
+  transform: rotate(0deg);
+}
+
+/* Without JS the panel just follows the native details state; motion.js
+   animates the height explicitly when it is present. */
+html:not(.js) details.nv-faq__item .nv-faq__a {
+  height: auto;
+  overflow: visible;
+}
+
+summary:focus-visible {
+  outline: 2px solid var(--nv-cyan);
+  outline-offset: -2px;
+}
+
+/* ---------- page transitions (motion.js sets data-nav-dir) ---------- */
+
+main.is-page-leaving {
+  animation: nv-page-out-left 0.48s var(--nv-ease) both;
+}
+
+body[data-nav-dir="prev"] main.is-page-leaving {
+  animation-name: nv-page-out-right;
+}
+
+main.is-page-entering {
+  animation: nv-page-in-right 0.65s var(--nv-ease) both;
+}
+
+body[data-nav-dir="prev"] main.is-page-entering {
+  animation-name: nv-page-in-left;
+}
+
+/* ---------- chips as links ---------- */
+
+a.nv-chip {
+  text-decoration: none;
+}
+
+/* ---------- mobile drawer without JavaScript ---------- */
+
+.nv-menu-check {
+  position: fixed;
+  top: 1rem;
+  left: -100px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.nv-menu-check:focus-visible + .nv-burger {
+  outline: 2px solid var(--nv-cyan);
+  outline-offset: 2px;
+}
+
+body:has(.nv-menu-check:checked) {
+  overflow: hidden;
+}
+
+body:has(.nv-menu-check:checked) .nv-drawer {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+body:has(.nv-menu-check:checked) .nv-burger span:nth-child(1) {
+  transform: translateY(6px) rotate(45deg);
+}
+
+body:has(.nv-menu-check:checked) .nv-burger span:nth-child(2) {
+  opacity: 0;
+}
+
+body:has(.nv-menu-check:checked) .nv-burger span:nth-child(3) {
+  transform: translateY(-6px) rotate(-45deg);
+}
+
+/* ---------- language switcher ---------- */
+
+.nv-lang-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.nv-lang-form select {
+  appearance: none;
+  background: transparent;
+  color: var(--nv-text);
+  border: 1px solid var(--nv-line);
+  border-radius: 2px;
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.nv-lang-form select:focus-visible {
+  outline: 2px solid var(--nv-cyan);
+  outline-offset: 2px;
+}
+
+.nv-lang-form button {
+  background: transparent;
+  border: 1px solid var(--nv-line);
+  border-radius: 2px;
+  color: var(--nv-text-soft);
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.nv-lang-form button:hover {
+  color: var(--nv-text);
+  border-color: var(--nv-cyan);
+}
+
+.nv-lang-form--drawer {
+  margin-top: 1rem;
+}
+
+@media (max-width: 900px) {
+  .nv-nav__actions .nv-lang-form {
+    display: none;
+  }
+}
+
+/* ---------- scroll progress without JavaScript ---------- */
+
+@supports (animation-timeline: scroll()) {
+  .nv-progress {
+    transform-origin: 0 50%;
+    animation: nv-progress-grow linear;
+    animation-timeline: scroll(root);
+  }
+
+  @keyframes nv-progress-grow {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+}
+
+/* ---------- form controls ---------- */
+
+.nv-input {
+  width: 100%;
+  font: inherit;
+  font-size: 0.92rem;
+  color: var(--nv-text);
+  background: var(--nv-glass);
+  border: 1px solid var(--nv-line);
+  border-radius: 2px;
+  padding: 0.85rem 1rem;
+  transition: border-color 0.3s var(--nv-ease);
+}
+
+.nv-input::placeholder {
+  color: var(--nv-text-faint);
+}
+
+.nv-input:focus-visible {
+  outline: none;
+  border-color: var(--nv-cyan);
+}
+
+form.nv-estimator__controls {
+  align-items: end;
+}
+
+form.nv-estimator__controls .nv-btn {
+  align-self: end;
+  justify-content: center;
+}
+
+/* ---------- price bracket table ---------- */
+
+.nv-tier-wrap {
+  margin-bottom: 1.1rem;
+}
+
+.nv-tier-title {
+  font-family: var(--nv-font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--nv-text-faint);
+  margin-bottom: 0.5rem;
+}
+
+.nv-tier-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--nv-line);
+  font-size: 0.82rem;
+}
+
+.nv-tier-table th,
+.nv-tier-table td {
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--nv-line);
+  font-family: var(--nv-font-mono);
+}
+
+.nv-tier-table th {
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--nv-text-faint);
+}
+
+.nv-tier-table td:first-child {
+  color: var(--nv-text-soft);
+  font-family: var(--nv-font-body);
+}
+
+.nv-tier-table tr:last-child td {
+  border-bottom: none;
+}
+
+/* ---------- inline result boxes ---------- */
+
+.nv-result {
+  margin-top: 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--nv-line);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.nv-result--ok {
+  border-color: #2f9e6f;
+  background: rgba(47, 158, 111, 0.08);
+}
+
+.nv-result--err {
+  border-color: var(--nv-amber);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+/* ---------- documentation prose ---------- */
+
+.nv-doc-p {
+  font-size: 0.93rem;
+  line-height: 1.75;
+  color: var(--nv-text-soft);
+  max-width: 72ch;
+  margin-bottom: 0.9rem;
+}
+
+.nv-link {
+  color: var(--nv-cyan);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------- balance calculator ---------- */
+
+.nv-calc {
+  margin-top: 1.6rem;
+  border: 1px solid var(--nv-line);
+  background: var(--nv-graphite-900);
+  padding: 1.5rem;
+}
+
+.nv-calc__head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.nv-calc__title {
+  font-family: var(--nv-font-display);
+  font-size: clamp(1.15rem, 2.2vw, 1.5rem);
+  font-weight: 600;
+  color: var(--nv-text);
+}
+
+.nv-calc__form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+  align-items: end;
+  margin: 1.3rem 0;
+}
+
+.nv-calc__result {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1px;
+  background: var(--nv-line);
+  border: 1px solid var(--nv-line);
+}
+
+.nv-calc__cell {
+  background: var(--nv-graphite-900);
+  padding: 1rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.nv-calc__cell span {
+  font-family: var(--nv-font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--nv-text-faint);
+}
+
+.nv-calc__cell strong {
+  font-family: var(--nv-font-display);
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 600;
+  color: var(--nv-cyan);
+}
+
+.nv-calc__cell small {
+  font-size: 0.75rem;
+  color: var(--nv-text-dim);
+}
+
+.nv-calc__note {
+  grid-column: 1 / -1;
+  background: var(--nv-graphite-900);
+  padding: 0.9rem 1.1rem;
+  font-size: 0.82rem;
+  line-height: 1.6;
+  color: var(--nv-text-dim);
+}
+
+/* ==========================================================================
+   RESPONSIVE FIXES
+   Device matrix and audit log: docs/responsive-checklist.md
+   ========================================================================== */
+
+/* Header must fit brand + actions at phone widths: shrink the brand,
+   tighten gaps, and drop the header Buy button below 480px (the drawer
+   and hero both carry the same CTA). */
+@media (max-width: 900px) {
+  .nv-nav__inner {
+    gap: 0.75rem;
+  }
+
+  .nv-brand__mark {
+    width: 2rem;
+  }
+
+  .nv-brand__text {
+    font-size: 1.05rem;
+  }
+
+  .nv-nav__actions {
+    gap: 0.5rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .nv-nav__actions .nv-btn--primary {
+    display: none;
+  }
+}
+
+/* iOS Safari/iPadOS zoom into inputs under 16px on focus; keep form
+   text at 16px on every touch-sized viewport (phones landscape and
+   tablets included). */
+@media (max-width: 1366px) {
+  .nv-input,
+  .nv-select,
+  .nv-textarea {
+    font-size: 16px;
+  }
+}
+
+/* Hero type on very narrow screens (Galaxy Fold front 280px): the clamp
+   floor otherwise overflows the mask lines. */
+@media (max-width: 400px) {
+  .nv-hero__title {
+    font-size: clamp(2.1rem, 12vw, 3.1rem);
+  }
+}
+
+/* Catalog heads: let the price block wrap under the title instead of
+   pushing the row past the viewport on phones. */
+@media (max-width: 620px) {
+  .nv-vgroup__head,
+  .nv-vitem__head {
+    flex-wrap: wrap;
+    padding: 0.9rem 0.85rem;
+    gap: 0.7rem;
+  }
+
+  .nv-vgroup__append,
+  .nv-vitem__append {
+    margin-left: auto;
+  }
+
+  .nv-vitem__tile {
+    width: 2.2rem;
+    height: 2.2rem;
+  }
+
+  .nv-vitem__title {
+    font-size: 0.98rem;
+  }
+
+  .nv-vitem__price small {
+    display: none;
+  }
+
+  /* Longest prices ("$7.8732 in / $39.3336 out") must shrink instead of
+     widening the row past a 280px viewport. */
+  .nv-vitem__append {
+    min-width: 0;
+  }
+
+  .nv-vitem__price {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Very narrow screens: the price sits on its own full-width row. */
+@media (max-width: 400px) {
+  .nv-vitem__append {
+    flex-basis: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+}

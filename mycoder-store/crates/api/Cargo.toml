@@ -1,0 +1,27 @@
+[package]
+name = "mycoder-api"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "mycoder-api"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+bytes = "1"
+catalog-sync = { path = "../catalog-sync" }
+futures-util = "0.3"
+hex = "0.4"
+mycoder-catalog = { path = "../catalog" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "fs", "sync", "time"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }

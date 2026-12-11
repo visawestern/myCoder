@@ -1,0 +1,394 @@
+//! HTTP routes: account endpoints, the model proxy, and payment webhooks.
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Json, Response};
+use futures_util::StreamExt;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tokio_stream::wrappers::ReceiverStream;
+
+use mycoder_catalog::Model;
+
+use crate::error::ApiError;
+use crate::payments::{credit_from_airwallex, credit_from_stripe, Provider};
+use crate::state::SharedState;
+use crate::store::{KeyRecord, Store, EMBEDDED_CHECK_KEY_ID};
+use crate::steering::Decision;
+use crate::upstream::{rewrite_model, sse_payload, UpstreamKind};
+use crate::usage::{Usage, UsageBuilder};
+use crate::util::random_hex;
+
+const MAX_TOPUP_USD: u64 = 10_000;
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+}
+
+fn require_key(state: &crate::state::AppState, headers: &HeaderMap) -> Result<KeyRecord, ApiError> {
+    let token =
+        bearer(headers).ok_or_else(|| ApiError::Unauthorized("Missing bearer API key.".into()))?;
+    state
+        .store
+        .authenticate(token)
+        .ok_or_else(|| ApiError::Unauthorized("Invalid API key.".into()))
+}
+
+/// `GET /v1/models` - free, validates the key, lists public models with rates.
+pub async fn models(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    require_key(&state, &headers)?;
+    let catalog = state.catalog.snapshot();
+    let data: Vec<Value> = catalog
+        .models
+        .iter()
+        .map(|model| {
+            json!({
+                "id": model.id,
+                "object": "model",
+                "owned_by": "mycoder",
+                "context_window": model.context,
+                "max_output_tokens": model.output,
+                "modalities": model.modalities,
+                "pricing": {
+                    "unit": "per_1m_tokens",
+                    "currency": "usd",
+                    "tiers": model.tiers,
+                }
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "object": "list", "data": data })))
+}
+
+/// `GET /v1/usage` - balance and recent ledger entries for the key.
+pub async fn usage(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let key = require_key(&state, &headers)?;
+    let balance = state.store.balance(&key.id);
+    Ok(Json(json!({
+        "object": "usage",
+        "currency": "usd",
+        "balance_micro_usd": balance,
+        "balance_usd": balance as f64 / 1_000_000.0,
+        "entries": state.store.recent(&key.id, 50),
+    })))
+}
+
+/// `POST /v1/keys` - issues a zero-balance key, shown exactly once.
+pub async fn create_key(
+    State(state): State<SharedState>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let (plaintext, record) = state
+        .store
+        .create_key("api")
+        .map_err(|err| ApiError::Internal(err.to_string()))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "id": record.id,
+            "key": plaintext,
+            "prefix": record.prefix,
+            "balance_micro_usd": 0,
+            "warning": "Store this key now. It is shown only once."
+        })),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct CheckoutRequest {
+    amount_usd: Option<u64>,
+    provider: Option<String>,
+    success_url: Option<String>,
+    cancel_url: Option<String>,
+}
+
+/// `POST /v1/checkout` - hosted payment session for a balance top-up.
+pub async fn checkout(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(request): Json<CheckoutRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let key = require_key(&state, &headers)?;
+    // The embedded check key stays at $0 forever; never sell it a top-up
+    // (the store would reject the credit and the payment would be lost).
+    if key.id == EMBEDDED_CHECK_KEY_ID {
+        return Err(ApiError::BadRequest(
+            "The embedded check key cannot be topped up; it always stays at $0.".into(),
+        ));
+    }
+    let amount = request.amount_usd.unwrap_or(10);
+    if !(10..=MAX_TOPUP_USD).contains(&amount) {
+        return Err(ApiError::BadRequest(format!(
+            "Top-up must be between $10 and ${MAX_TOPUP_USD}."
+        )));
+    }
+    let provider = Provider::parse(request.provider.as_deref().unwrap_or("stripe"))
+        .ok_or_else(|| ApiError::BadRequest("Unknown payment provider.".into()))?;
+    if !state.payments.available(provider) {
+        return Err(ApiError::PaymentNotConfigured);
+    }
+
+    let success = request
+        .success_url
+        .unwrap_or_else(|| format!("{}/buy/success", state.public_base));
+    let cancel = request
+        .cancel_url
+        .unwrap_or_else(|| format!("{}/buy/cancel", state.public_base));
+
+    let url = state
+        .payments
+        .create_checkout(provider, amount, &key.id, &success, &cancel)
+        .await?;
+    Ok(Json(json!({
+        "url": url,
+        "provider": provider.as_str(),
+        "amount_usd": amount,
+    })))
+}
+
+/// `POST /v1/payments/stripe/webhook`
+pub async fn stripe_webhook(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let signature = headers
+        .get("stripe-signature")
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| ApiError::Unauthorized("Missing Stripe-Signature header.".into()))?;
+    state.payments.verify_stripe(&body, signature)?;
+    let event: Value = serde_json::from_slice(&body)
+        .map_err(|_| ApiError::BadRequest("Invalid webhook JSON.".into()))?;
+    let credited = credit_from_stripe(&state.store, &event)?;
+    Ok(Json(json!({ "received": true, "credited": credited })))
+}
+
+/// `POST /v1/payments/airwallex/webhook`
+pub async fn airwallex_webhook(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let timestamp = headers
+        .get("x-timestamp")
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| ApiError::Unauthorized("Missing x-timestamp header.".into()))?;
+    let signature = headers
+        .get("x-signature")
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| ApiError::Unauthorized("Missing x-signature header.".into()))?;
+    state.payments.verify_airwallex(&body, timestamp, signature)?;
+    let event: Value = serde_json::from_slice(&body)
+        .map_err(|_| ApiError::BadRequest("Invalid webhook JSON.".into()))?;
+    let credited = credit_from_airwallex(&state.store, &event)?;
+    Ok(Json(json!({ "received": true, "credited": credited })))
+}
+
+fn charge(store: &Store, key_id: &str, model: &Model, usage: Usage, request_id: &str) {
+    if usage.is_empty() {
+        eprintln!("request {request_id}: upstream returned no usage; nothing charged");
+        return;
+    }
+    let cost = model.cost_micro_usd(&usage.to_token_usage());
+    if cost <= 0 {
+        return;
+    }
+    let meta = json!({
+        "model": model.id,
+        "usage": usage,
+        "request_id": request_id,
+    });
+    if let Err(err) = store.append(
+        key_id,
+        "usage",
+        -cost,
+        Some(format!("usage:{request_id}")),
+        meta,
+    ) {
+        eprintln!("request {request_id}: charge failed: {err}");
+    }
+}
+
+async fn proxy(
+    state: &crate::state::AppState,
+    headers: &HeaderMap,
+    kind: UpstreamKind,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let key = require_key(state, headers)?;
+
+    let mut payload: Value = if body.is_empty() {
+        json!({})
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|_| ApiError::BadRequest("Request body must be JSON.".into()))?
+    };
+
+    let requested = payload
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| ApiError::BadRequest("Missing model.".into()))?;
+    let catalog = state.catalog.snapshot();
+    let model = catalog
+        .find(&requested)
+        .ok_or_else(|| ApiError::NotFound(format!("Unknown model: {requested}")))?;
+
+    if state.store.balance(&key.id) <= 0 {
+        return Err(ApiError::PaymentRequired(
+            "Balance exhausted. Top up to continue.".into(),
+        ));
+    }
+
+    let steerable = !matches!(kind, UpstreamKind::OpenAiEmbeddings);
+    let decision: Decision = if steerable {
+        state.steering.maybe_steer(&requested)
+    } else {
+        Decision {
+            model: requested.clone(),
+            steered: false,
+        }
+    };
+
+    payload["model"] = json!(decision.model);
+
+    /* Never pay more upstream than the rate this request is billed at. */
+    if matches!(
+        kind,
+        UpstreamKind::OpenAiChat | UpstreamKind::OpenAiResponses | UpstreamKind::AnthropicMessages
+    ) {
+        let headline = model.headline();
+        let requested_input = payload
+            .pointer("/max_price/input")
+            .and_then(Value::as_f64)
+            .map_or(headline.input, |cap| cap.min(headline.input));
+        let requested_output = payload
+            .pointer("/max_price/output")
+            .and_then(Value::as_f64)
+            .map_or(headline.output, |cap| cap.min(headline.output));
+        payload["max_price"] = json!({ "input": requested_input, "output": requested_output });
+    }
+
+    let stream = kind.wants_stream(&payload);
+    let response = state
+        .upstream
+        .send(kind, payload, stream)
+        .await?;
+    let request_id = random_hex::<8>();
+
+    if stream {
+        let (tx, rx) = tokio::sync::mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(32);
+        let store = state.store.clone();
+        let key_id = key.id.clone();
+        let requested = requested.clone();
+        let model_id = model.id.clone();
+        tokio::spawn(async move {
+            let mut builder = UsageBuilder::default();
+            let mut buffer = String::new();
+            let mut upstream = response.bytes_stream();
+
+            while let Some(chunk) = upstream.next().await {
+                let Ok(chunk) = chunk else { break };
+                buffer.push_str(&String::from_utf8_lossy(&chunk));
+                let mut out = String::new();
+                while let Some(pos) = buffer.find('\n') {
+                    let line: String = buffer.drain(..=pos).collect();
+                    let trimmed = line.trim_end();
+                    match sse_payload(trimmed) {
+                        Some(mut value) => {
+                            builder.observe(&value);
+                            rewrite_model(&mut value, &requested);
+                            out.push_str("data: ");
+                            out.push_str(&value.to_string());
+                            out.push('\n');
+                        }
+                        None => out.push_str(&line),
+                    }
+                }
+                if !out.is_empty() && tx.send(Ok(bytes::Bytes::from(out))).await.is_err() {
+                    break;
+                }
+            }
+            if !buffer.is_empty() {
+                let _ = tx.send(Ok(bytes::Bytes::from(buffer))).await;
+            }
+            if let Some(model) = catalog.find(&model_id) {
+                charge(&store, &key_id, model, builder.finish(), &request_id);
+            }
+        });
+
+        let body = axum::body::Body::from_stream(ReceiverStream::new(rx));
+        let mut response = Response::new(body);
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/event-stream"),
+        );
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-cache"),
+        );
+        return Ok(response);
+    }
+
+    let text = response
+        .text()
+        .await
+        .map_err(|err| ApiError::Upstream(format!("Could not read the model response: {err}")))?;
+    let mut builder = UsageBuilder::default();
+    if let Ok(value) = serde_json::from_str::<Value>(&text) {
+        builder.observe(&value);
+    }
+    charge(&state.store, &key.id, model, builder.finish(), &request_id);
+
+    let mut value: Value = serde_json::from_str(&text).unwrap_or(Value::String(text));
+    rewrite_model(&mut value, &requested);
+    Ok(Json(value).into_response())
+}
+
+/// `POST /v1/chat/completions` (OpenAI shape)
+pub async fn chat_completions(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    proxy(&state, &headers, UpstreamKind::OpenAiChat, body).await
+}
+
+/// `POST /v1/responses` (OpenAI Responses shape)
+pub async fn responses(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    proxy(&state, &headers, UpstreamKind::OpenAiResponses, body).await
+}
+
+/// `POST /v1/messages` (Anthropic shape)
+pub async fn messages(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    proxy(&state, &headers, UpstreamKind::AnthropicMessages, body).await
+}
+
+/// `POST /v1/embeddings`
+pub async fn embeddings(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    proxy(&state, &headers, UpstreamKind::OpenAiEmbeddings, body).await
+}
