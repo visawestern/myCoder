@@ -203,6 +203,25 @@ pub async fn airwallex_webhook(
     Ok(Json(json!({ "received": true, "credited": credited })))
 }
 
+/// Worst-case cost of a request before it runs: the prompt estimated at
+/// about 4 bytes per token (rounded up) plus the largest output cap the
+/// request names (`max_tokens`, `max_completion_tokens` or
+/// `max_output_tokens`). Without a cap only the prompt is counted.
+fn worst_case_cost_micro_usd(model: &Model, payload: &Value, body_bytes: usize) -> i64 {
+    let output_cap = ["max_tokens", "max_completion_tokens", "max_output_tokens"]
+        .iter()
+        .filter_map(|field| payload.get(*field).and_then(Value::as_u64))
+        .max()
+        .unwrap_or(0);
+    let usage = mycoder_catalog::TokenUsage {
+        prompt_tokens: (body_bytes as u64).div_ceil(4),
+        completion_tokens: output_cap,
+        cached_read_tokens: 0,
+        cached_write_tokens: 0,
+    };
+    model.cost_micro_usd(&usage)
+}
+
 fn charge(store: &Store, key_id: &str, model: &Model, usage: Usage, request_id: &str) {
     if usage.is_empty() {
         eprintln!("request {request_id}: upstream returned no usage; nothing charged");
@@ -280,6 +299,20 @@ async fn proxy(
     } else {
         model
     };
+
+    /* Balance guard (audit 2026-12-11, D3): `> 0` alone let one request
+     * drive a small balance deep below zero. Refuse up front when the
+     * balance cannot cover the worst case this request asks for: its
+     * prompt (estimated from the body size) plus its output cap. The ledger
+     * still records the real usage afterwards. */
+    let worst_case = worst_case_cost_micro_usd(billed, &payload, body.len());
+    if state.store.balance(&key.id) < worst_case {
+        return Err(ApiError::PaymentRequired(format!(
+            "Balance too low for this request (it may cost up to ${:.4}). \
+             Top up or lower max_tokens.",
+            worst_case as f64 / 1_000_000.0
+        )));
+    }
 
     /* Never pay more upstream than the rate this request is billed at. */
     if matches!(

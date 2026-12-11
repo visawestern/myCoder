@@ -277,6 +277,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn request_the_balance_cannot_cover_is_402() {
+        let (state, _dir) = test_state("http://127.0.0.1:9/v1", None);
+        let (key, record) = state.store.create_key("test").unwrap();
+        // One cent: far below 1M output tokens of any model.
+        state
+            .store
+            .append(&record.id, "topup", 10_000, None, Value::Null)
+            .unwrap();
+        let app = build_app(state);
+        let response = app
+            .oneshot(post_json(
+                "/v1/chat/completions",
+                Some(&key),
+                json!({"model": "claude-opus-5", "messages": [], "max_tokens": 1_000_000}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PAYMENT_REQUIRED);
+    }
+
+    #[tokio::test]
     async fn unknown_models_are_404() {
         let (state, _dir) = test_state("http://127.0.0.1:9/v1", None);
         let (key, record) = state.store.create_key("test").unwrap();
