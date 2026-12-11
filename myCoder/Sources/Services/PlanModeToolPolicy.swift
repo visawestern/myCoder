@@ -90,6 +90,12 @@ enum PlanModeToolPolicy {
             }
             return WebToolAccessGate.isReadOnlyCommand(command) ? .execute : .deny(reason: deniedReason)
 
+        // browser_fetch со `script`/`click` действует на сайте от имени
+        // пользователя — это не чтение (аудит 2026-12-11, F06).
+        case .browserFetch:
+            let args = WebToolProtocolEmulator.normalizedArguments(for: .browserFetch, from: call.arguments)
+            return WebToolAccessGate.browserFetchInteracts(args) ? .deny(reason: deniedReason) : .execute
+
         // Read-only тулы (read_file/list_dir/grep/glob/git_status/git_log/
         // git_diff/todo_read/code_search/read_symbol/web_fetch/browser_fetch/
         // skill/task_list) — выполняются как обычно.

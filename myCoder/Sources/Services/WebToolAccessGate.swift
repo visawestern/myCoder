@@ -60,8 +60,17 @@ enum WebToolAccessGate {
         // Read-only tools — always allowed inside the project.
         // wait/list_background только читают реестр фоновых задач своего чата.
         case .readFile, .listDir, .grep, .gitStatus, .gitDiff, .gitLog, .glob, .todoRead,
-             .webFetch, .browserFetch, .webSearch, .skill, .taskList, .codeSearch, .readSymbol, .lsp,
+             .webFetch, .webSearch, .skill, .taskList, .codeSearch, .readSymbol, .lsp,
              .waitBackground, .listBackground:
+            return .allow
+        // browser_fetch reads a page, but `script`/`click` act on it inside
+        // the shared browser profile that holds the user's logins — that is
+        // a change outside the project, so it needs the user's verdict below
+        // Full access (audit 2026-12-11, F06).
+        case .browserFetch:
+            if browserFetchInteracts(args), accessLevel != .fullAccess {
+                return .requireApproval
+            }
             return .allow
         // Interactive question — never mutates the machine; the host shows the
         // choice card and blocks the loop until the user answers.
@@ -244,6 +253,18 @@ enum WebToolAccessGate {
         return regex.firstMatch(
             in: joined,
             range: NSRange(location: 0, length: (joined as NSString).length)) != nil
+    }
+
+    /// - Input: нормализованные аргументы `browser_fetch`.
+    /// - Output: true, если вызов выполняет JS (`script`) или кликает
+    ///   (`click`), а не только читает страницу.
+    /// - What: такие вызовы действуют от имени пользователя на сайтах, где
+    ///   он залогинен (аудит 2026-12-11, F06).
+    /// - Dependencies: нет.
+    static func browserFetchInteracts(_ args: [String: String]) -> Bool {
+        ["script", "click"].contains { key in
+            !(args[key]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
     }
 
     /// - Input: имя команды из allowlist (в нижнем регистре) и её аргументы.
