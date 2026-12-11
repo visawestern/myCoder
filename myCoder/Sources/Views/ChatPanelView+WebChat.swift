@@ -432,9 +432,14 @@ extension ChatPanelView {
             let refreshedConfig = WebProviderStore.load().first(where: { $0.id == effectiveConfig.id }) ?? effectiveConfig
             finalConfig = refreshedConfig
             if !refreshedConfig.discoveredModels.isEmpty {
+                // The retry shares the turn's approval mailbox: without it an
+                // approval card posted by the retry had no driver listening,
+                // and "Allow" did nothing (audit 2026-12-11, F35).
                 let retryDriver = WebChatDriver(bridge: bridge, executor: executor, selectors: selectors,
                                                 config: refreshedConfig, projectRoot: workspacePath,
-                                                accessLevel: appState.accessLevel, preparedSystemPrompt: webTurnSystemPrompt)
+                                                accessLevel: appState.accessLevel,
+                                                approvalBox: approvalBox,
+                                                preparedSystemPrompt: webTurnSystemPrompt)
                 await retryDriver.runTurn(
                     userMessage: text,
                     isFirstMessage: WebRetryContextLogic.isFirstMessageForRetry(originalIsFirst: isFirst),
