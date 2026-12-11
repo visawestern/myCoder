@@ -58,7 +58,7 @@
 | F22 | С | `Services/NetworkInterceptor+RequestBuilder.swift` | Сообщение вставляется в JSON-шаблон без экранирования — невалидный JSON / инъекция полей | исправлено |
 | F23 | С | `Services/WorktreeMergeService.swift` | Патч обрезается `trimmingCharacters` и снимается без `--binary` — ложные конфликты | исправлено |
 | F24 | С | `Services/WorktreeService.swift` | Ветка `mycoder/<задача>` не удаляется — повторный запуск задачи падает | исправлено |
-| F25 | С | `Services/ToolCallRepeatCache.swift` | Кэшируются неидемпотентные `run_command`, `wait_background`, web-инструменты и ошибки | запланировано |
+| F25 | С | `Services/ToolCallRepeatCache.swift` | Кэшируются неидемпотентные `run_command`, `wait_background`, web-инструменты и ошибки | исправлено |
 | F26 | С | `Services/LSPManager.swift` | LSP-клиент кэшируется по id сервера без учёта проекта | исправлено |
 | F27 | С | `Services/LSPClient.swift` | Порции stdout идут в actor через отдельные `Task` — возможен разрыв порядка и рамок Content-Length | исправлено |
 | F28 | С | `Services/DatabaseManager.swift` | При сбое миграции БД остаётся на старой схеме → `try!` в SQLite.swift падает при каждом запуске | запланировано |
@@ -152,3 +152,4 @@
 | 2026-12-11 | F22 | Сообщение экранируется для строки JSON перед подстановкой в JSON-шаблон. Тест RequestBodyTemplateEscapingTests (запустить на Mac). |
 | 2026-12-11 | F23 | git пишет патч прямо в файл (--output) с --binary, без обрезки вывода; проверено на настоящем git: изменение с пустыми строками в конце и двоичный файл применяются. Юнит-тесты обновлены под --output. |
 | 2026-12-11 | F24 | remove удаляет ветку mycoder/<имя> этого worktree (только с этим префиксом), повторный запуск задачи создаёт worktree заново. Тест в WorktreeServiceTests (запустить на Mac). |
+| 2026-12-11 | F25 | Не кэшируются run_command, wait/list_background, web_fetch/search, browser_fetch, task, ask_user и любые результаты «error…». Тесты обновлены (запустить на Mac). |

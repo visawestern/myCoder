@@ -18,11 +18,27 @@ struct ToolCallRepeatCacheTests {
 
     @Test("алиасы и порядки аргументов дают один ключ")
     func aliasesShareKey() {
+        #expect(ToolCallRepeatCache.key(
+            for: WebToolCall(name: "Bash", arguments: ["command": "ls", "background": "true"]))
+            == ToolCallRepeatCache.key(
+                for: WebToolCall(name: "run_command", arguments: ["background": "true", "command": "ls"])))
+    }
+
+    @Test("команды, ожидание, сеть и ошибки не кэшируются (F25)")
+    func nonIdempotentCallsAndErrorsAreNotCached() {
         var cache = ToolCallRepeatCache()
-        cache.record(call: WebToolCall(name: "Bash", arguments: ["command": "ls", "background": "true"]),
-                     result: "started")
-        #expect(cache.cachedResult(
-            for: WebToolCall(name: "run_command", arguments: ["background": "true", "command": "ls"])) == "started")
+        let calls = [
+            WebToolCall(name: "run_command", arguments: ["command": "date"]),
+            WebToolCall(name: "wait_background", arguments: ["id": "1"]),
+            WebToolCall(name: "web_fetch", arguments: ["url": "https://example.com"]),
+        ]
+        for call in calls {
+            cache.record(call: call, result: "output")
+            #expect(cache.cachedResult(for: call) == nil)
+        }
+        let read = WebToolCall(name: "read_file", arguments: ["path": "missing.md"])
+        cache.record(call: read, result: "error: cannot read missing.md")
+        #expect(cache.cachedResult(for: read) == nil)
     }
 
     @Test("другой аргумент — другой ключ")

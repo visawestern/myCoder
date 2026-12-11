@@ -20,6 +20,14 @@ struct ToolCallRepeatCache {
         .todoWrite, .taskCreate, .taskUpdate, .task,
     ]
 
+    /// Тулы, чей повтор с теми же аргументами законно даёт другой результат:
+    /// команда (часы, сеть, файлы вне проекта), ожидание фоновой задачи,
+    /// сеть и подагент. Их результат не запоминается (аудит 2026-12-11, F25).
+    static let uncacheableTools: Set<WebEmulatedTool> = [
+        .runCommand, .waitBackground, .listBackground,
+        .webFetch, .webSearch, .browserFetch, .task, .askUser,
+    ]
+
     /// - Input: model tool call.
     /// - Output: cached result text, or nil when this exact call has not
     ///   already succeeded in this turn (or was invalidated by a mutation).
@@ -27,21 +35,33 @@ struct ToolCallRepeatCache {
     ///   interactive questions are never served from cache.
     /// - Dependencies: `WebToolProtocolEmulator` canonicalization.
     func cachedResult(for call: WebToolCall) -> String? {
-        guard Self.canonicalTool(call) != .askUser else { return nil }
+        guard let tool = Self.canonicalTool(call),
+              !Self.uncacheableTools.contains(tool) else { return nil }
         return entries[Self.key(for: call)]
     }
 
     /// - Input: executed call and its result text.
     /// - Output: none (mutates the cache).
     /// - What: a mutating call clears prior entries first (state changed),
-    ///   then every executed call's own result is memoized by repeat key.
+    ///   then the call's own result is memoized by repeat key, unless the
+    ///   tool is uncacheable or the result is an error (a retry may succeed).
     /// - Dependencies: `WebToolProtocolEmulator` canonicalization.
     mutating func record(call: WebToolCall, result: String) {
-        guard let tool = Self.canonicalTool(call), tool != .askUser else { return }
+        guard let tool = Self.canonicalTool(call) else { return }
         if Self.invalidatingTools.contains(tool) {
             entries.removeAll()
         }
+        guard !Self.uncacheableTools.contains(tool), !Self.isErrorResult(result) else { return }
         entries[Self.key(for: call)] = result
+    }
+
+    /// - Input: tool result text.
+    /// - Output: true for the executor's `error: …` results.
+    /// - What: errors are never served from cache.
+    /// - Dependencies: none.
+    static func isErrorResult(_ result: String) -> Bool {
+        result.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased().hasPrefix("error")
     }
 
     /// - Input: model tool call (any alias spelling).
