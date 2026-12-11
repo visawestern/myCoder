@@ -262,6 +262,7 @@ struct ChatPanelView: View {
                             handleUserRowFrames(value)
                         }
                         .onChange(of: ChatScrollLogic.revision(messages: feed.messages)) { _ in
+                            followTailOnContentGrowth()
                             updateCurrentVisibleUserMessage()
                         }
                         .onChange(of: messageStore.currentSessionID) { newID in

@@ -170,4 +170,17 @@ enum ChatScrollLogic {
         if currentOffsetY < previousOffsetY - 0.5 { return false }
         return wasFollowing
     }
+
+    /// Тянет ли ленту к низу при росте контента: только пока включён latch
+    /// следования (кнопки «вниз» нет) и вьюпорт ещё не у самого низа.
+    ///
+    /// - Input: latch следования, текущий offsetY и максимальный offsetY.
+    /// - Output: true — нужно прижать к низу; false — скролл не трогать
+    ///   (читатель наверху истории или уже у низа).
+    /// - What: автопрокрутка стрима работает ровно пока нет кнопки «вниз»;
+    ///   как только пользователь ушёл вверх (latch выключен), лента не тянется.
+    /// - Dependencies: `ChatScrollMath.isAtBottom`.
+    static func shouldPinToBottom(isFollowing: Bool, offsetY: CGFloat, maxOffsetY: CGFloat) -> Bool {
+        isFollowing && !ChatScrollMath.isAtBottom(offset: offsetY, maxOffset: maxOffsetY, slack: 2)
+    }
 }

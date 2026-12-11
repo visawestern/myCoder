@@ -201,6 +201,18 @@ struct ChatScrollLogicTests {
             previousOffsetY: 1000, currentOffsetY: 800, isAtBottom: true, wasFollowing: true))
     }
 
+    @Test("Автоприжатие к низу: только при включённом latch и не у самого низа (owner 2026-12-12)")
+    func shouldPinToBottomRule() {
+        // Latch включён (кнопки «вниз» нет), контент вырос — тянемся к низу.
+        #expect(ChatScrollLogic.shouldPinToBottom(isFollowing: true, offsetY: 800, maxOffsetY: 1000))
+        // Уже у низа — дёргать нечего.
+        #expect(!ChatScrollLogic.shouldPinToBottom(isFollowing: true, offsetY: 1000, maxOffsetY: 1000))
+        #expect(!ChatScrollLogic.shouldPinToBottom(isFollowing: true, offsetY: 999, maxOffsetY: 1000))
+        // Latch выключен (кнопка видна, читатель наверху) — лента не тянется.
+        #expect(!ChatScrollLogic.shouldPinToBottom(isFollowing: false, offsetY: 0, maxOffsetY: 1000))
+        #expect(!ChatScrollLogic.shouldPinToBottom(isFollowing: false, offsetY: 800, maxOffsetY: 1000))
+    }
+
     @Test("Диагностический wheel API использует ту же карту направления")
     func postWheelUsesDirectionHelper() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Services/ChatScrollBridge+API.swift")
@@ -210,10 +222,9 @@ struct ChatScrollLogicTests {
 
     @Test("Автоследование: follow только через latch, записи offset — пагинация и докрутка")
     func chatFollowLatchContract() throws {
-        // Правило владельца (2026-12-11, финальное): лента сама НЕ тянется
-        // никогда — ни компенсацией, ни follow-подтяжкой при стриме. Latch
-        // только показывает/прячет кнопку «вниз»; тянет исключительно её
-        // нажатие (activateTailFollow + scrollTo к низу).
+        // Правило владельца (2026-12-12): пока кнопки «вниз» нет (latch
+        // включён), рост контента прижимает ленту к низу; как только читатель
+        // ушёл вверх и кнопка появилась — лента сама больше не тянется.
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
         #expect(source.contains("ChatScrollLogic.followingTail("))
         #expect(!source.contains("func followTailIfNeeded"))
@@ -227,12 +238,15 @@ struct ChatScrollLogicTests {
         #expect(!source.contains("pendingPaginationAnchor"))
         #expect(!source.contains("loadOlderMessages("))
         #expect(!source.contains("loadNewerMessages("))
-        // F-MV-13: чёрный список старых авто-хелперов восстановлен —
-        // возврат безусловного pinToBottom снова будет падением теста.
-        for forbidden in ["pinToBottom(", "followLatestContent", "autoScrollIfPinned",
+        // F-MV-13: чёрный список старых БЕЗУСЛОВНЫХ авто-хелперов. Условный
+        // pinToBottom за latch-гейтом — обязателен (см. проверки ниже).
+        for forbidden in ["followLatestContent", "autoScrollIfPinned",
                           "settleAtBottom", "shouldFollowContent"] {
             #expect(!source.contains(forbidden), "запрещённый авто-хелпер: \(forbidden)")
         }
+        #expect(source.contains("func followTailOnContentGrowth()"))
+        #expect(source.contains("ChatScrollLogic.shouldPinToBottom("))
+        #expect(source.contains("ChatScrollBridge.shared.pinToBottom()"))
         // F-MV-1: смена сессии сбрасывает latch прошлого чата.
         #expect(source.contains("lastScrollOffsetY = 0"))
         #expect(source.contains("isChatBottomVisible = true"))
@@ -243,6 +257,7 @@ struct ChatScrollLogicTests {
         #expect(source.contains("func activateTailFollow()"))
         let panel = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView.swift")
         #expect(panel.contains("scrollToBottomOverlay(proxy:"))
+        #expect(panel.contains("followTailOnContentGrowth()"))
         let paging = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Paging.swift")
         // Кнопка «вниз» живёт в Scroll и жёстко ведёт к низу полной истории;
         // в Paging остались только переходы навигатора по полной ленте.

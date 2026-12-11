@@ -88,6 +88,25 @@ extension ChatPanelView {
         if let lastUserID { currentUserMessageID = lastUserID }
     }
 
+    /// Автопрокрутка за ростом контента (стрим, новые сообщения, смена высоты
+    /// строк): работает ТОЛЬКО при включённом latch (кнопки «вниз» нет).
+    /// Стоит читателю уйти вверх — latch гаснет в applyScrollSnapshot, и
+    /// лента больше не тянется (owner 2026-12-12).
+    ///
+    /// - Input: нет (latch и снапшот читаются из состояния и моста).
+    /// - Output: нет — при включённом latch лента прижимается к низу.
+    /// - What: пока кнопки «вниз» нет, вьюпорт следует за новым контентом.
+    /// - Dependencies: `ChatScrollLogic.shouldPinToBottom`, `ChatScrollBridge.pinToBottom`.
+    func followTailOnContentGrowth() {
+        let snapshot = ChatScrollBridge.shared.currentSnapshot()
+        guard ChatScrollLogic.shouldPinToBottom(
+            isFollowing: isChatBottomVisible,
+            offsetY: snapshot.offsetY,
+            maxOffsetY: snapshot.maxOffsetY
+        ) else { return }
+        ChatScrollBridge.shared.pinToBottom()
+    }
+
     /// Кадры пользовательских строк в content-пространстве. Меняются только
     /// при изменении контента; здесь же компенсируется вставка страницы
     /// истории, чтобы вьюпорт не прыгал.
@@ -121,6 +140,7 @@ extension ChatPanelView {
            latestContentBottom != frame.maxY {
             latestContentBottom = frame.maxY
         }
+        followTailOnContentGrowth()
         updateCurrentVisibleUserMessage()
     }
 
