@@ -90,6 +90,11 @@ pub async fn usage(
 pub async fn create_key(
     State(state): State<SharedState>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
+    if !state.key_issuance.try_acquire() {
+        return Err(ApiError::RateLimited(
+            "Too many new keys right now. Retry in a minute.".into(),
+        ));
+    }
     let (plaintext, record) = state
         .store
         .create_key("api")

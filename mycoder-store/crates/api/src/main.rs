@@ -53,6 +53,7 @@ fn state_from_config(config: &Config) -> SharedState {
         payments: Payments::from_config(config),
         catalog: mycoder_catalog::LiveCatalog::from_path(config.data_dir.join("catalog.json")),
         public_base: config.public_base.clone(),
+        key_issuance: Default::default(),
     })
 }
 
@@ -185,6 +186,7 @@ mod tests {
             payments: Payments::from_config(&test_config()),
             catalog: mycoder_catalog::LiveCatalog::embedded(),
             public_base: "http://localhost".to_string(),
+            key_issuance: Default::default(),
         });
         (state, dir)
     }
@@ -460,6 +462,7 @@ mod tests {
             payments: Payments::from_config(&test_config()),
             catalog: mycoder_catalog::LiveCatalog::embedded(),
             public_base: plain.public_base.clone(),
+            key_issuance: Default::default(),
         });
         drop(plain);
         let (key, record) = state.store.create_key("test").unwrap();
