@@ -318,7 +318,9 @@ struct ChatMarkdownCacheTests {
 
     @Test("Кэш разметки ограничен по числу записей")
     func cacheIsBounded() {
-        for index in 0..<150 {
+        let limit = MarkdownAttributedStringBuilder.maxCacheEntries
+        #expect(limit >= 800, "лента на всю сессию: малый кэш вытесняется за один проход")
+        for index in 0..<(limit + 30) {
             _ = MarkdownAttributedStringBuilder.cachedBuild(
                 text: "bounded-\(index)-\(UUID().uuidString)",
                 fontSize: 14,
@@ -327,7 +329,7 @@ struct ChatMarkdownCacheTests {
                 isLightInterface: true
             )
         }
-        #expect(MarkdownAttributedStringBuilder.statsSnapshot().cacheEntries <= 120)
+        #expect(MarkdownAttributedStringBuilder.statsSnapshot().cacheEntries <= limit)
     }
 
     @Test("Параллельные чтения и записи кэша не ломают результат")
@@ -365,7 +367,8 @@ struct ChatMarkdownCacheTests {
                 #expect(ok)
             }
         }
-        #expect(MarkdownAttributedStringBuilder.statsSnapshot().cacheEntries <= 120)
+        #expect(MarkdownAttributedStringBuilder.statsSnapshot().cacheEntries
+                <= MarkdownAttributedStringBuilder.maxCacheEntries)
     }
 
     @Test("MessageStore ставит в prewarm только prose и профиль панели")

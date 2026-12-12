@@ -434,12 +434,16 @@ enum MarkdownAttributedStringBuilder {
     static var cache: [RenderKey: NSAttributedString] = [:]
     static var cacheOrder: [RenderKey] = []
     static var cacheCharacters = 0
-    static let maxCacheEntries = 120
+    /// C5 (2026-12-12): лента — вся сессия, без пагинации. 120 разметок и
+    /// 300 высот вытеснялись за один проход по длинному чату, и прокрутка
+    /// назад заново парсила и мерила текст на главном потоке. Память по-
+    /// прежнему держит `maxCacheCharacters`.
+    static let maxCacheEntries = 800
     static let maxCacheCharacters = 16_000_000
 
     static var heightCache: [HeightKey: CGFloat] = [:]
     static var heightOrder: [HeightKey] = []
-    static let maxHeightEntries = 300
+    static let maxHeightEntries = 4000
 
     static var stats = MarkdownRenderStats()
 
