@@ -54,7 +54,8 @@ final class SerialInputQueue {
 }
 
 /// NSView, рисующий последний кадр каста и ловящий мышь/колесо.
-final class CastNSView: NSView {    var frameImage: CGImage?
+final class CastNSView: NSView {
+    var frameImage: CGImage?
     /// CSS-размер страницы (то, в чём /act/* принимает координаты).
     var viewportSize: CGSize?
     var onClick: ((CGPoint) -> Void)?
@@ -72,9 +73,17 @@ final class CastNSView: NSView {    var frameImage: CGImage?
         super.draw(dirtyRect)
         guard let image = frameImage else { return }
         let rect = contentRect(for: bounds.size, image: image)
-        let context = NSGraphicsContext.current?.cgContext
-        context?.interpolationQuality = .high
-        context?.draw(image, in: rect)
+        // `CGContext.draw` игнорирует flipped-систему координат NSView и
+        // переворачивал весь каст вверх ногами (owner report 2026-12-12:
+        // страница Local file отображалась вертикально зеркальной).
+        // `NSImage.draw` с `respectFlipped: true` учитывает flippedness
+        // вью и рисует кадр как есть; вариант с `from:` без этого флага
+        // flippedness игнорирует так же, как CGContext (проверено тестом).
+        let nsImage = NSImage(cgImage: image,
+                              size: NSSize(width: image.width, height: image.height))
+        NSGraphicsContext.current?.imageInterpolation = .high
+        nsImage.draw(in: rect, from: .zero, operation: .copy, fraction: 1.0,
+                     respectFlipped: true, hints: nil)
     }
 
     /// Прямоугольник картинки при aspect-fit.
