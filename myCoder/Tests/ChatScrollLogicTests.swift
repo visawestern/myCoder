@@ -276,11 +276,12 @@ struct ChatScrollLogicTests {
     func onlySessionSwitchesMoveTheFeed() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
         // Все переходы вниз (кнопка, открытие чата, смена сессии) идут через
-        // единственную точку jumpToTail; вторая — явный фокус на сообщение
-        // из уведомления. Больше ничего: асинхронная компенсация пагинации
-        // скролл не двигает, а догрузки страниц больше нет (2026-12-12).
+        // jumpToTail (последняя строка + fallback-якорь); ещё одна точка —
+        // явный фокус на сообщение из уведомления. Больше ничего:
+        // асинхронная компенсация пагинации скролл не двигает, а догрузки
+        // страниц больше нет (2026-12-12).
         let moves = source.components(separatedBy: "proxy.scrollTo(").count - 1
-        #expect(moves == 2)
+        #expect(moves == 3)
     }
 
 }

@@ -98,13 +98,23 @@ extension ChatPanelView {
     func jumpToTail(proxy: ScrollViewProxy, animated: Bool) {
         activateTailFollow()
         let sessionID = messageStore.currentSessionID
-        let scrollToAnchor = { proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom) }
-        if animated {
-            withAnimation(.easeOut(duration: 0.2)) { scrollToAnchor() }
-        } else {
-            scrollToAnchor()
+        // Фаза 1 — к ПОСЛЕДНЕЙ СТРОКЕ, а не к сентинелу-якорю: по оценкам
+        // LazyVStack сентинел уезжал в пустоту за материализованными
+        // строками (пустой экран у самого низа). Последняя строка обязана
+        // материализоваться с реальной высотой.
+        let scrollToTail = {
+            if let lastID = displayMessages.last?.id {
+                proxy.scrollTo(lastID, anchor: .bottom)
+            } else {
+                proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
+            }
         }
-        for delay in [0.12, 0.35, 0.8] {
+        if animated {
+            withAnimation(.easeOut(duration: 0.2)) { scrollToTail() }
+        } else {
+            scrollToTail()
+        }
+        for delay in [0.12, 0.35, 0.8, 1.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 guard isChatBottomVisible,
                       messageStore.currentSessionID == sessionID else { return }
