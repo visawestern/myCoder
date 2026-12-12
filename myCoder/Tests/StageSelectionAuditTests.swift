@@ -68,7 +68,7 @@ struct StageSelectionAuditTests {
         #expect(!statusBar.contains("Text(ProviderConnectionStatusLogic.endpointLabel("))
 
         // Журнал сборки: сводка — тултип кнопки, не видимый текст.
-        let inputViews = try RepoRoot.sourceText("myCoder/Sources/Views/Components/InputViews.swift")
+        let inputViews = try RepoRoot.inputViewsSourceText
         #expect(inputViews.contains(".help(log.summary.isEmpty"))
 
         // Терминал без команд — пустой секции нет вовсе.

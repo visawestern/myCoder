@@ -1,0 +1,282 @@
+import SwiftUI
+import AppKit
+
+/// The composer status line, turned into an upward spoiler over the full
+/// context-assembly journal (user directive 2026-11-07). One line shows what
+/// is happening right now; expanding it lists every action of the run, and
+/// every action opens into what was requested, how it was processed and what
+/// actually came back.
+struct ContextAssemblyStatusPanel: View {
+    let log: ContextAssemblyLogLogic.Log
+    var isCompiling: Bool = false
+    var currentStage: String = ""
+    var isLoadingMessages: Bool = false
+    @State private var isExpanded: Bool
+    @State private var expandedEntryID: UUID?
+
+    /// `startsExpanded` нужен регрессионному тесту раскладки: раскрытый
+    /// журнал не должен увеличивать высоту панели.
+    init(log: ContextAssemblyLogLogic.Log,
+         isCompiling: Bool = false,
+         currentStage: String = "",
+         isLoadingMessages: Bool = false,
+         startsExpanded: Bool = false) {
+        self.log = log
+        self.isCompiling = isCompiling
+        self.currentStage = currentStage
+        self.isLoadingMessages = isLoadingMessages
+        _isExpanded = State(initialValue: startsExpanded)
+    }
+
+    private var showsJournal: Bool { log.hasEntries || isCompiling }
+
+    /// C7 (2026-12-12): строка состояния всегда занимает одну и ту же
+    /// высоту. Раньше она появлялась на время сборки контекста или загрузки
+    /// истории и исчезала после — композер менял высоту, лента сдвигалась.
+    /// Невидимый шаблон держит место; содержимое рисуется поверх него.
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            statusLineTemplate
+                .hidden()
+                .accessibilityHidden(true)
+            statusLine
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Шаблон высоты: самые высокие элементы любой из строк (индикатор
+    /// прогресса, иконка, текст 11 pt) с теми же отступами.
+    private var statusLineTemplate: some View {
+        HStack(spacing: 6) {
+            ProgressView()
+                .controlSize(.small)
+                .scaleEffect(0.7)
+            Image(systemName: "checkmark.circle.fill")
+                .interfaceFont(size: 10)
+            Text(verbatim: " ")
+                .interfaceFont(size: 11)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private var statusLine: some View {
+        if showsJournal {
+            header
+                .background(Color.mimo.surface.opacity(0.5))
+                .overlay(alignment: .top) {
+                    Rectangle().fill(Color.mimo.border.opacity(0.5)).frame(height: 0.5)
+                }
+                // Журнал — всплывающий слой НАД чатом, а не ещё одна строка
+                // в стеке композера (owner report 2026-12-12). Раскрытие не
+                // меняет высоту нижней панели, поэтому лента не прыгает.
+                // Нижняя кромка карточки прижата к верхней кромке строки
+                // состояния через alignment guide.
+                .overlay(alignment: .topLeading) {
+                    if isExpanded {
+                        floatingJournal
+                            .padding(.horizontal, 8)
+                            .alignmentGuide(.top) { $0[.bottom] }
+                            .offset(y: -6)
+                    }
+                }
+        } else if isLoadingMessages {
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(0.7)
+                Text(L.t(AppLocalizationKey.locLoadingMessages))
+                    .interfaceFont(size: 11)
+                    .foregroundColor(Color.mimo.textMuted)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var header: some View {
+        Button {
+            isExpanded.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                if isCompiling {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.7)
+                } else {
+                    Image(systemName: log.hasProblems ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .interfaceFont(size: 10)
+                        .foregroundColor(log.hasProblems ? Color.mimo.warning : Color.mimo.success)
+                }
+                if isCompiling {
+                    Text(headerText)
+                        .lineLimit(1)
+                        .interfaceFont(size: 11)
+                        .foregroundColor(Color.mimo.textMuted)
+                }
+                Spacer(minLength: 4)
+                Text(L.t(AppLocalizationKey.locContextActionsCount, log.entries.count))
+                    .interfaceFont(size: 10)
+                    .foregroundColor(Color.mimo.textMuted)
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.up")
+                    .interfaceFont(size: 9, weight: .semibold)
+                    .foregroundColor(Color.mimo.textMuted)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HandCursorButtonStyle())
+        .help(log.summary.isEmpty ? L.t(AppLocalizationKey.locContextAssemblyLog) : log.summary)
+    }
+
+    private var headerText: String {
+        if isCompiling {
+            return currentStage.isEmpty ? L.t(AppLocalizationKey.locCompilingPointContext) : currentStage
+        }
+        if !log.summary.isEmpty { return log.summary }
+        return currentStage.isEmpty ? L.t(AppLocalizationKey.locCompilingPointContext) : currentStage
+    }
+
+    /// Всплывающая карточка журнала над строкой состояния. Живёт в overlay,
+    /// поэтому не участвует в раскладке нижней панели.
+    private var floatingJournal: some View {
+        journal
+            .background(Color.mimo.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color.mimo.border, lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.22), radius: 14, y: 5)
+    }
+
+    private var journal: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(log.entries) { entry in
+                    ContextAssemblyEntryRow(
+                        entry: entry,
+                        isExpanded: expandedEntryID == entry.id
+                    ) {
+                        expandedEntryID = expandedEntryID == entry.id ? nil : entry.id
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        // В overlay нет высокого proposal от панели: fixedSize заставляет
+        // журнал принять высоту содержимого, а frame ограничивает её 260.
+        .frame(maxHeight: 260)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// One action of the assembly journal. Clicking it opens the three parts the
+/// user asked for: what was requested, how it was processed, what came back.
+struct ContextAssemblyEntryRow: View {
+    let entry: ContextAssemblyLogLogic.Entry
+    var isExpanded: Bool = false
+    let onToggle: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button(action: onToggle) {
+                HStack(spacing: 6) {
+                    Image(systemName: statusIcon)
+                        .interfaceFont(size: 10)
+                        .foregroundColor(statusColor)
+                    Text(entry.title)
+                        .interfaceFont(size: 11, weight: .medium)
+                        .foregroundColor(Color.mimo.textPrimary)
+                    Text(statusLabel)
+                        .interfaceFont(size: 10)
+                        .foregroundColor(statusColor)
+                    Spacer(minLength: 4)
+                    if let duration = entry.durationMilliseconds {
+                        Text(L.t("%d ms", duration))
+                            .interfaceFont(size: 10)
+                            .foregroundColor(Color.mimo.textMuted)
+                    }
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .interfaceFont(size: 8, weight: .semibold)
+                        .foregroundColor(Color.mimo.textMuted)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(HandCursorButtonStyle())
+
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    detail(L.t(AppLocalizationKey.locContextRequestLabel), entry.request)
+                    detail(L.t(AppLocalizationKey.locContextProcessingLabel), entry.processing)
+                    detail(L.t(AppLocalizationKey.locContextResultLabel), entry.result.isEmpty ? "—" : entry.result)
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
+            }
+        }
+    }
+
+    /// Одна подпись раскрытой записи журнала.
+    ///
+    /// - Input: заголовок поля и его текст.
+    /// - Output: вертикальный блок «подпись + значение».
+    /// - What: показывает, что запрошено, как обработано и что вернулось.
+    /// - Dependencies: нет.
+    private func detail(_ label: String, _ body: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .interfaceFont(size: 10, weight: .semibold)
+                .foregroundColor(Color.mimo.textMuted)
+            Text(body)
+                .interfaceFont(size: 10, design: .monospaced)
+                .foregroundColor(Color.mimo.textSecondary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(6)
+        .background(Color.mimo.codeBg.opacity(0.55))
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+    }
+
+    private var statusLabel: String {
+        switch entry.status {
+        case .running: return L.t(AppLocalizationKey.locContextStatusRunning)
+        case .done: return L.t(AppLocalizationKey.locContextStatusDone)
+        case .warning: return L.t(AppLocalizationKey.locContextStatusWarning)
+        case .failed: return L.t(AppLocalizationKey.locContextStatusFailed)
+        case .skipped: return L.t(AppLocalizationKey.locContextStatusSkipped)
+        }
+    }
+
+    private var statusIcon: String {
+        switch entry.status {
+        case .running: return "circle.dotted"
+        case .done: return "checkmark.circle.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .failed: return "xmark.octagon.fill"
+        case .skipped: return "minus.circle"
+        }
+    }
+
+    private var statusColor: Color {
+        switch entry.status {
+        case .running: return Color.mimo.brand
+        case .done: return Color.mimo.success
+        case .warning: return Color.mimo.warning
+        case .failed: return Color.mimo.error
+        case .skipped: return Color.mimo.textMuted
+        }
+    }
+}
+

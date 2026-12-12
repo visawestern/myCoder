@@ -45,4 +45,31 @@ struct ContextAssemblyStatusPanelLayoutTests {
         #expect(abs(collapsedHeight - expandedHeight) < 0.5,
                 "раскрытие сдвигает чат: \(collapsedHeight) → \(expandedHeight)")
     }
+
+    /// C7 (2026-12-12): строка состояния появлялась на время сборки или
+    /// загрузки истории и исчезала — композер менял высоту, чат прыгал.
+    @Test("Пустая строка, загрузка и сборка занимают одну высоту")
+    func statusLineHeightIsConstant() {
+        func height(_ panel: ContextAssemblyStatusPanel) -> CGFloat {
+            NSHostingView(rootView: panel.frame(width: 500)).fittingSize.height
+        }
+        let empty = height(ContextAssemblyStatusPanel(log: .empty))
+        let loading = height(ContextAssemblyStatusPanel(log: .empty, isLoadingMessages: true))
+        let compiling = height(ContextAssemblyStatusPanel(log: .empty, isCompiling: true,
+                                                          currentStage: "Читаю память"))
+        #expect(empty > 0, "пустая строка обязана держать место")
+        #expect(abs(empty - loading) < 0.5, "загрузка сдвигает чат: \(empty) → \(loading)")
+        #expect(abs(empty - compiling) < 0.5, "сборка сдвигает чат: \(empty) → \(compiling)")
+    }
+
+    /// C8 (2026-12-12): раскрытая цель вставлялась в стек композера, и
+    /// нижняя панель вырастала. Теперь она обязана быть overlay-карточкой.
+    @Test("Раскрытая цель рисуется поверх, а не в стеке композера")
+    func goalDetailsFloatAboveComposer() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/GoalStatusPanel.swift")
+        #expect(source.contains(".overlay(alignment: .topLeading) {\n                        if isExpanded {\n                            floatingDetails(for: goal)"))
+        #expect(source.contains(".alignmentGuide(.top) { $0[.bottom] }"))
+        #expect(!source.contains("if isExpanded {\n                        Divider()"))
+    }
 }
+

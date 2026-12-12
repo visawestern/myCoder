@@ -153,6 +153,7 @@ struct ChatFileOpenLogicEdgeTests {
             "myCoder/Sources/App/MyCoderApp.swift",
             "myCoder/Sources/Views/SidebarSheets.swift",
             "myCoder/Sources/Views/Components/InputViews.swift",
+            "myCoder/Sources/Views/Components/InputViews+ContextAssembly.swift",
             "myCoder/Sources/Views/Components/SelectableMarkdownTextView.swift",
             "myCoder/Sources/Views/Components/MarkdownImageMessageView.swift",
             "myCoder/Sources/Views/Components/ChatImagePathCollageView.swift",

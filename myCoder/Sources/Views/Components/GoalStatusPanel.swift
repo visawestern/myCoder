@@ -23,25 +23,22 @@ struct GoalStatusPanel: View {
     var body: some View {
         Group {
             if let goal {
-                VStack(alignment: .leading, spacing: 0) {
-                    header(for: goal)
-                    if isExpanded {
-                        Divider()
-                        planList(for: goal)
-                        Divider()
-                        actions(for: goal)
-                        Divider()
-                        GoalPromptView(text: GoalPromptBuilder.fullPrompt(goal: goal, lastAssistantText: lastAssistantText, language: language),
-                                       language: language,
-                                       projectRoot: goal.projectPath ?? context.projectPath)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
+                // C8 (2026-12-12): раскрытая цель — всплывающая карточка НАД
+                // композером, как журнал сборки. Раньше план, кнопки и полный
+                // промпт вставлялись в стек композера, нижняя панель вырастала
+                // на сотни пунктов, и лента чата прыгала.
+                header(for: goal)
+                    .background(Color.mimo.backgroundAlt)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(alignment: .topLeading) {
+                        if isExpanded {
+                            floatingDetails(for: goal)
+                                .alignmentGuide(.top) { $0[.bottom] }
+                                .offset(y: -6)
+                        }
                     }
-                }
-                .background(Color.mimo.backgroundAlt)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 2)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 2)
             }
         }
         .onAppear { reload(context: context) }
@@ -64,6 +61,40 @@ struct GoalStatusPanel: View {
             }
             Button(L.t(AppLocalizationKey.locGoalCancel), role: .cancel) {}
         }
+    }
+
+    /// Раскрытая часть цели: план, быстрые действия и полный промпт.
+    ///
+    /// - Input: видимая цель.
+    /// - Output: карточка со своим скроллом, не выше 360 pt.
+    /// - What: рисуется overlay'ем над строкой цели, поэтому раскрытие не
+    ///   меняет высоту композера и не двигает чат (C8).
+    /// - Dependencies: `planList`, `actions`, `GoalPromptView`.
+    private func floatingDetails(for goal: UserGoal) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                planList(for: goal)
+                Divider()
+                actions(for: goal)
+                Divider()
+                GoalPromptView(text: GoalPromptBuilder.fullPrompt(goal: goal, lastAssistantText: lastAssistantText, language: language),
+                               language: language,
+                               projectRoot: goal.projectPath ?? context.projectPath)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+            }
+        }
+        // В overlay нет высокого proposal: fixedSize берёт высоту
+        // содержимого, frame ограничивает её.
+        .frame(maxHeight: 360)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color.mimo.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.mimo.border, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.22), radius: 14, y: 5)
     }
 
     private var language: AppLanguage {
