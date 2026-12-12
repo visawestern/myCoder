@@ -204,26 +204,47 @@ struct FlowLayout: View {
     var textColor: Color = Color.mimo.textPrimary
 
     var body: some View {
-        parts.reduce(Text("")) { result, part in
+        // macOS 26: склейка `Text + Text` устарела — строка собирается
+        // одним AttributedString с атрибутами каждого фрагмента.
+        Text(attributedLine)
+            .font(.system(size: fontSize))
+    }
+
+    /// - Input: `parts`, `fontSize`, `textColor`.
+    /// - Output: одна строка со стилями фрагментов.
+    /// - What: замена устаревшей склейки `Text + Text` (macOS 26).
+    /// - Dependencies: `AttributedString`, `Color.mimo`.
+    var attributedLine: AttributedString {
+        var line = AttributedString()
+        for part in parts {
+            var piece: AttributedString
             switch part {
             case .text(let t):
-                return result + Text(t).foregroundColor(textColor)
+                piece = AttributedString(t)
+                piece.foregroundColor = textColor
             case .bold(let t):
-                return result + Text(t).bold().foregroundColor(textColor)
+                piece = AttributedString(t)
+                piece.inlinePresentationIntent = .stronglyEmphasized
+                piece.foregroundColor = textColor
             case .italic(let t):
-                return result + Text(t).italic().foregroundColor(textColor)
+                piece = AttributedString(t)
+                piece.inlinePresentationIntent = .emphasized
+                piece.foregroundColor = textColor
             case .code(let t):
-                return result + Text(" \(t) ")
-                    .font(.system(size: max(10, fontSize - 1), design: .monospaced))
-                    .foregroundColor(Color.mimo.brand)
+                piece = AttributedString(" \(t) ")
+                piece.font = Font.system(size: max(10, fontSize - 1), design: .monospaced)
+                piece.foregroundColor = Color.mimo.brand
             case .link(let title, let url):
-                return result + Text("[\(title)](\(url))")
-                    .underline()
-                    .foregroundColor(Color.mimo.link)
+                piece = AttributedString("[\(title)](\(url))")
+                piece.underlineStyle = .single
+                piece.foregroundColor = Color.mimo.link
             case .mathInline(let latex):
-                return result + Text(latex).italic().foregroundColor(textColor)
+                piece = AttributedString(latex)
+                piece.inlinePresentationIntent = .emphasized
+                piece.foregroundColor = textColor
             }
+            line.append(piece)
         }
-        .font(.system(size: fontSize))
+        return line
     }
 }

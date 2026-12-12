@@ -151,7 +151,7 @@ struct ModelSettingsProviderColumns: View {
                     : appState.selectedProviderID
             }
         }
-        .onChange(of: appState.selectedProviderID) { newValue in
+        .onChange(of: appState.selectedProviderID) { _, newValue in
             if !newValue.isEmpty {
                 detailProviderID = newValue
             }
@@ -301,7 +301,7 @@ struct AddProviderSheet: View {
                         .pickerStyle(.menu)
                         .labelsHidden()
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .onChange(of: type) { newType in
+                        .onChange(of: type) { _, newType in
                             url = newType.defaultURL
                             requiresAPIKey = ProviderEndpointLogic.defaultRequiresAPIKey(for: newType)
                             if newType == .openCodeZen,

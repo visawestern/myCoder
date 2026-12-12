@@ -20,7 +20,8 @@ enum AppAccessibilityBridge {
         // Headless/CLI (SwiftPM-тесты): NSApp там nil — IUO ронял бы процесс
         // (AX-suite крошила раннер, найдено тестом 2026-11-19).
         if let app = NSApp {
-            app.activate(ignoringOtherApps: true)
+            // macOS 14+: «игнорировать другие приложения» устарело.
+            app.activate()
         }
         NSRunningApplication.current.activate(options: [.activateAllWindows])
     }

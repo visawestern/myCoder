@@ -206,7 +206,7 @@ struct SessionTaskRow: View {
                         .focused($isRenameFocused)
                         .onAppear { isRenameFocused = true }
                         .onSubmit(commitRename)
-                        .onChange(of: isRenameFocused) { focused in
+                        .onChange(of: isRenameFocused) { _, focused in
                             if !focused, isRenaming { commitRename() }
                         }
                         .onExitCommand { isRenaming = false }

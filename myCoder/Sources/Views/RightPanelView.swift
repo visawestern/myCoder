@@ -114,7 +114,7 @@ struct GitToolsSection: View {
             refreshGit()
             checkRepositoryState()
         }
-        .onChange(of: appState.selectedSession?.id) { _ in
+        .onChange(of: appState.selectedSession?.id) { _, _ in
             refreshGit()
             checkRepositoryState()
         }
@@ -528,7 +528,7 @@ struct ProgressSection: View {
             .frame(height: PlanListLogic.listHeight(total: steps.count))
             .clipped()
             .onAppear { revealCurrentStep(proxy: proxy) }
-            .onChange(of: currentStepID) { _ in
+            .onChange(of: currentStepID) { _, _ in
                 revealCurrentStep(proxy: proxy)
             }
         }

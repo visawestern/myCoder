@@ -164,6 +164,9 @@ struct ComponentsSmokeTests {
             FlowLayout(parts: [.text("a"), .bold("b"), .code("c")], fontSize: 12,
                        textColor: Color.mimo.textPrimary),
             sizes: [CGSize(width: 300, height: 120)])
+        // macOS 26: без склейки Text + Text текст строки не теряется.
+        let line = FlowLayout(parts: [.text("a"), .bold("b"), .code("c")], fontSize: 12).attributedLine
+        #expect(String(line.characters) == "ab c ")
         ViewSmokeHarness.renderStandalone(
             MarkdownText(text: "# H\n\nтекст", fontSize: 13,
                          textColor: Color.mimo.textSecondary),

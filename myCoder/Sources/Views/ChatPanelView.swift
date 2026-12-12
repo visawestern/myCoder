@@ -247,27 +247,10 @@ struct ChatPanelView: View {
                             .coordinateSpace(name: ChatScrollSpace.content)
                         }
                         .chatScrollSpaceReporter()
-                        // macOS 26 (owner 2026-12-12): штатные API прокрутки
-                        // SwiftUI. Чат открывается сразу у низа, без кадра
-                        // наверху и прыжка вниз.
-                        .defaultScrollAnchor(.bottom, for: .initialOffset)
-                        // Высота вьюпорта (нижний запас 20%) — из геометрии
-                        // прокрутки, а не из preference: меняется только при
-                        // изменении размера окна.
-                        .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                            geometry.containerSize.height
-                        } action: { _, height in
-                            guard height > 0, abs(height - chatViewportHeight) > 0.5 else { return }
-                            chatViewportHeight = height
-                        }
-                        // Фаза прокрутки — штатный сигнал жеста пользователя
-                        // (трекпад, колесо, ползунок, клавиши): только он
-                        // выключает следование за низом во время стрима.
-                        .onScrollPhaseChange { _, phase in
-                            if ChatScrollLogic.isUserDrivenPhase(phase) {
-                                ChatScrollBridge.shared.noteUserScrollIntent()
-                            }
-                        }
+                        // Штатные сигналы прокрутки SwiftUI (macOS 26): старт у
+                        // низа, высота вьюпорта, фаза жеста. Вынесены в
+                        // модификатор, чтобы не утяжелять проверку типов body.
+                        .modifier(ChatScrollSystemSignals(viewportHeight: $chatViewportHeight))
                         .background(
                             // Live scroll diagnostics: the probe climbs to the
                             // enclosing NSScrollView and registers it with the
@@ -280,20 +263,20 @@ struct ChatPanelView: View {
                         .onPreferenceChange(ChatRowFrameKey.self) { value in
                             handleUserRowFrames(value, latestID: feed.lastMessageID)
                         }
-                        .onChange(of: ChatScrollLogic.revision(messages: feed.messages)) { _ in
+                        .onChange(of: ChatScrollLogic.revision(messages: feed.messages)) { _, _ in
                             followTailOnContentGrowth()
                             updateCurrentVisibleUserMessage()
                         }
-                        .onChange(of: messageStore.currentSessionID) { newID in
+                        .onChange(of: messageStore.currentSessionID) { _, newID in
                             handleSessionChange(newID, proxy: proxy)
                         }
-                        .onChange(of: appState.messageFocusRequest?.token) { _ in
+                        .onChange(of: appState.messageFocusRequest?.token) { _, _ in
                             applyPendingMessageFocus(proxy: proxy)
                         }
-                        .onChange(of: messageStore.loadedSessionID) { _ in
+                        .onChange(of: messageStore.loadedSessionID) { _, _ in
                             applyPendingMessageFocus(proxy: proxy)
                         }
-                        .onChange(of: messageText) { _ in
+                        .onChange(of: messageText) { _, _ in
                             saveDraftImmediately()
                         }
                         .onAppear {
@@ -416,7 +399,7 @@ struct ChatPanelView: View {
             GeometryReader { proxy in
                 Color.clear
                     .onAppear { panelHeight = proxy.size.height }
-                    .onChange(of: proxy.size.height) { panelHeight = $0 }
+                    .onChange(of: proxy.size.height) { _, newValue in panelHeight = newValue }
             }
         )
         .overlay(alignment: .bottomTrailing) {
@@ -458,24 +441,24 @@ struct ChatPanelView: View {
         .sheet(item: $captchaSolverContext) { context in
             WebCaptchaSolverView(context: context)
         }
-        .onChange(of: appState.selectedSession?.id) { newSessionID in
+        .onChange(of: appState.selectedSession?.id) { _, newSessionID in
             handleSelectedSessionChange(newSessionID)
         }
-        .onChange(of: appState.selectedWorkspace?.path) { _ in
+        .onChange(of: appState.selectedWorkspace?.path) { _, _ in
             // M1: switching project changes which project-default routing
             // applies, so reload configuration + journal for the new root.
             reloadModelRouting()
         }
-        .onChange(of: appState.appTheme) { _ in
+        .onChange(of: appState.appTheme) { _, _ in
             // Rows re-render through the colorScheme environment; refresh the
             // prewarm profile too, otherwise messages loaded after a theme
             // switch would prewarm the old palette.
             prepareMarkdownPrewarmProfile()
         }
-        .onChange(of: appState.effectiveSelectedModel()) { newModel in
+        .onChange(of: appState.effectiveSelectedModel()) { _, newModel in
             handleModelSwitch(to: newModel)
         }
-        .onChange(of: appState.isLoading) { loading in
+        .onChange(of: appState.isLoading) { _, loading in
             if !loading {
                 // Deferred directives are re-assessed at the checkpoint
                 // before the plain queue drains.
@@ -490,19 +473,19 @@ struct ChatPanelView: View {
                 flushPendingGoalLaunch()
             }
         }
-        .onChange(of: messageStore.streamingSessionIDs) { _ in
+        .onChange(of: messageStore.streamingSessionIDs) { _, _ in
             syncBackgroundActivity()
         }
-        .onChange(of: appState.pendingQuestionRequest) { _ in
+        .onChange(of: appState.pendingQuestionRequest) { _, _ in
             syncBackgroundActivity(); handleOrchestratorQuestion()
         }
-        .onChange(of: appState.pendingSpecNodePrompt?.id) { _ in
+        .onChange(of: appState.pendingSpecNodePrompt?.id) { _, _ in
             flushPendingSpecNodePrompt()
         }
-        .onChange(of: messageStore.loadedSessionID) { sessionID in
+        .onChange(of: messageStore.loadedSessionID) { _, sessionID in
             handleLoadedSessionChange(sessionID)
         }
-        .onChange(of: messageStore.loadingSessionID) { newID in
+        .onChange(of: messageStore.loadingSessionID) { _, newID in
             appState.loadingChatSessionID = newID
             flushPendingSpecNodePrompt()
         }

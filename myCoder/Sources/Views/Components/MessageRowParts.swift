@@ -372,13 +372,13 @@ struct SplitToolInspectorView: View {
             // onChange при этом не срабатывает — грузим из onAppear.
             ensureLoadedSelected()
         }
-        .onChange(of: isExpanded) { expanded in
+        .onChange(of: isExpanded) { _, expanded in
             if expanded { ensureLoadedSelected() }
         }
-        .onChange(of: selectedStepID) { _ in
+        .onChange(of: selectedStepID) { _, _ in
             ensureLoadedSelected()
         }
-        .onChange(of: isActive) { active in
+        .onChange(of: isActive) { _, active in
             // Нетронутый следует за активностью; тронутый пользователем —
             // не трогаем: он сам не закрывается и не открывается. Присваиваем
             // только при смене: лишняя инвалидация на каждой перерисовке

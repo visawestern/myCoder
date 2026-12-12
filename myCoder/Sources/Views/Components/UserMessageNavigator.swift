@@ -137,7 +137,7 @@ struct UserMessageNavigator: View {
                     }
                     // Держим текущий номер по центру списка навигатора:
                     // активная запись всегда в окне, поэтому scrollTo находит её.
-                    .onChange(of: currentMessageID) { newID in
+                    .onChange(of: currentMessageID) { _, newID in
                         // Ручной скролл чата сбрасывает курсор выбора: дальше
                         // пагинатор снова следует за текущим сообщением.
                         if let selected = cursorID, selected != newID {
@@ -145,7 +145,7 @@ struct UserMessageNavigator: View {
                         }
                         scheduleCenter(using: scrollProxy)
                     }
-                    .onChange(of: entries.first?.id) { _ in
+                    .onChange(of: entries.first?.id) { _, _ in
                         // Новый чат — курсор прежнего чата недействителен.
                         cursorID = nil
                     }

@@ -235,7 +235,7 @@ final class BrowserProcess {
         guard sem.wait(timeout: .now() + 0.6) == .success, probeResult.value else { return }
         // Порт отвечает — ищем PID через lsof и шлём SIGTERM.
         let task = Process()
-        task.launchPath = "/usr/sbin/lsof"
+        task.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
         task.arguments = ["-nP", "-iTCP:\(apiPort)", "-sTCP:LISTEN", "-t"]
         let pipe = Pipe()
         task.standardOutput = pipe

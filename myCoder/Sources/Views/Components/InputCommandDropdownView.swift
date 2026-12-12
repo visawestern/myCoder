@@ -51,7 +51,7 @@ struct InputCommandDropdownView: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
             .frame(maxWidth: 420)
-            .onChange(of: messageText) { _ in
+            .onChange(of: messageText) { _, _ in
                 highlighted = DropdownKeyboardLogic.clamp(highlighted, count: flatItems.count)
             }
             // Arrow-key navigation (macOS 13-compatible), Enter commits.

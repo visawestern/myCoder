@@ -436,7 +436,7 @@ Follow any repository instructions in AGENTS.md or miagents.md. If it instructs 
         .background(Color.mimo.surface)
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.mimo.border, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 8))
-        .onChange(of: config) { _ in
+        .onChange(of: config) { _, _ in
             onSave()
         }
     }

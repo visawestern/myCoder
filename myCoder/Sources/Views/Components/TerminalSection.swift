@@ -50,7 +50,7 @@ struct TerminalSection: View {
         .onReceive(NotificationCenter.default.publisher(for: .backgroundCommandChanged)) { _ in
             refresh()
         }
-        .onChange(of: appState.selectedSession?.id) { _ in
+        .onChange(of: appState.selectedSession?.id) { _, _ in
             // The panel belongs to one chat: switching chats must immediately
             // replace the list and close a row expanded in the previous chat.
             expandedID = nil

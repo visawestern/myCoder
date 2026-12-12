@@ -55,7 +55,7 @@ extension ModelSettingsProviderColumns {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.mimo.border, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .onAppear { loadProviderDrafts() }
-        .onChange(of: detailProviderID) { _ in loadProviderDrafts() }
+        .onChange(of: detailProviderID) { _, _ in loadProviderDrafts() }
     }
 
     func providerDetailHeader(_ option: ProviderOption) -> some View {

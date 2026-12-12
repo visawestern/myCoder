@@ -346,14 +346,14 @@ struct NativeTitlebarTabsContent: View {
                alignment: .leading)
         .clipped()
         .onAppear { revealSelected(tabs: tabs) }
-        .onChange(of: appState.selectedSession?.id) { _ in revealSelected(tabs: tabs) }
-        .onChange(of: tabs.count) { newCount in
+        .onChange(of: appState.selectedSession?.id) { _, _ in revealSelected(tabs: tabs) }
+        .onChange(of: tabs.count) { _, newCount in
             // Вкладки закрыли/открыли: сдвиг не должен указывать за пределы.
             let updated = TitlebarTabsLogic.carouselLayout(
                 windowWidth: windowWidth, count: newCount, start: carouselStart)
             carouselStart = updated.start
         }
-        .onChange(of: windowWidth) { _ in
+        .onChange(of: windowWidth) { _, _ in
             // Окно сузили — видимых вкладок стало меньше, сдвиг зажимаем.
             let updated = TitlebarTabsLogic.carouselLayout(
                 windowWidth: windowWidth, count: tabs.count, start: carouselStart)
@@ -407,12 +407,12 @@ struct TitlebarTabsToolbar: ViewModifier {
             .background(GeometryReader { proxy in
                 Color.clear
                     .onAppear { windowWidth = proxy.size.width }
-                    .onChange(of: proxy.size.width) { windowWidth = $0 }
+                    .onChange(of: proxy.size.width) { _, newValue in windowWidth = newValue }
             })
-            .onChange(of: appState.selectedSession?.id) { _ in
+            .onChange(of: appState.selectedSession?.id) { _, _ in
                 if let session = appState.selectedSession { appState.registerChatTab(for: session) }
             }
-            .onChange(of: appState.selectedSession?.title) { _ in
+            .onChange(of: appState.selectedSession?.title) { _, _ in
                 if let session = appState.selectedSession { appState.registerChatTab(for: session) }
             }
             .onAppear {

@@ -25,7 +25,7 @@ struct QuotaStatusView: View {
             }
         }
         .onAppear(perform: refresh)
-        .onChange(of: providerID) { _ in refresh() }
+        .onChange(of: providerID) { _, _ in refresh() }
     }
 
     private func refresh() {

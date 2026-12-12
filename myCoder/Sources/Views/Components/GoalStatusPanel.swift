@@ -41,7 +41,7 @@ struct GoalStatusPanel: View {
         .onReceive(NotificationCenter.default.publisher(for: .init("myCoderGoalStoreChanged"))) { _ in
             reload(context: context)
         }
-        .onChange(of: context) { newContext in
+        .onChange(of: context) { _, newContext in
             // NB: reload обязан брать контекст АРГУМЕНТОМ: чтение `context`
             // из захваченного self в onChange даёт СТАРОЕ значение —
             // панель отставала на одно переключение чата (live 2026-12-06).

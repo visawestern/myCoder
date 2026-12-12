@@ -281,7 +281,7 @@ struct CompactMessageTextField: View {
             GeometryReader { proxy in
                 Color.clear
                     .onAppear { contentWidth = proxy.size.width }
-                    .onChange(of: proxy.size.width) { width in
+                    .onChange(of: proxy.size.width) { _, width in
                         contentWidth = width
                     }
             }
@@ -414,7 +414,7 @@ struct MessageInputToolbar: View {
             GeometryReader { proxy in
                 Color.clear
                     .onAppear { toolbarWidth = proxy.size.width }
-                    .onChange(of: proxy.size.width) { toolbarWidth = $0 }
+                    .onChange(of: proxy.size.width) { _, newValue in toolbarWidth = newValue }
             }
         )
     }

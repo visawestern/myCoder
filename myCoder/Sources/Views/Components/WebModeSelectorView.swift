@@ -39,7 +39,7 @@ struct WebModeSelectorView: View {
                 featureModesSection
             }
         }
-        .onChange(of: selectedModel) { newValue in
+        .onChange(of: selectedModel) { _, newValue in
             config.selectedModel = newValue
             let efforts = effortsForSelectedModel
             if let first = efforts.first {
@@ -54,7 +54,7 @@ struct WebModeSelectorView: View {
                 config.effort = .medium
             }
         }
-        .onChange(of: selectedThinking) { newValue in
+        .onChange(of: selectedThinking) { _, newValue in
             if let effort = effortsForSelectedModel.first(where: { $0.rawValue == newValue }) {
                 config.effort = effort
             }

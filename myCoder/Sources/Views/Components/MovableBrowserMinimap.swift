@@ -28,7 +28,7 @@ struct MovableBrowserMinimap: ViewModifier {
             .background(GeometryReader { proxy in
                 Color.clear
                     .onAppear { panelSize = proxy.size }
-                    .onChange(of: proxy.size) { panelSize = $0 }
+                    .onChange(of: proxy.size) { _, newValue in panelSize = newValue }
             })
             .offset(offset)
             .gesture(

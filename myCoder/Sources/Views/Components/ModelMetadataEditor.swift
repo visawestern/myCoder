@@ -99,8 +99,8 @@ struct ModelMetadataEditor: View {
         .background(Color.mimo.backgroundAlt.opacity(0.45))
         .clipShape(RoundedRectangle(cornerRadius: 7))
         .onAppear { loadOverride() }
-        .onChange(of: modelID) { _ in loadOverride() }
-        .onChange(of: providerID) { _ in loadOverride() }
+        .onChange(of: modelID) { _, _ in loadOverride() }
+        .onChange(of: providerID) { _, _ in loadOverride() }
     }
 
     private func capabilityToggle(

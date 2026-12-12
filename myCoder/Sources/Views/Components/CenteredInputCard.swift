@@ -110,7 +110,7 @@ struct CenteredInputCard: View {
                     GeometryReader { proxy in
                         Color.clear
                             .onAppear { captureInputHeight(proxy.size.height) }
-                            .onChange(of: proxy.size.height) { captureInputHeight($0) }
+                            .onChange(of: proxy.size.height) { _, newValue in captureInputHeight(newValue) }
                     }
                 )
 

@@ -122,7 +122,7 @@ struct SpecWizardContent: View {
                 }
                 // Jumping to another step must not leave the user in the
                 // middle of a long task list.
-                .onChange(of: visibleStep) { _ in
+                .onChange(of: visibleStep) { _, _ in
                     proxy.scrollTo("wizardTop", anchor: .top)
                 }
             }
@@ -133,8 +133,8 @@ struct SpecWizardContent: View {
                 .frame(width: 300)
         }
         .background(Color.mimo.background)
-        .onChange(of: session.draft) { _ in scheduleSave() }
-        .onChange(of: session.draft.visibleStep) { step in
+        .onChange(of: session.draft) { _, _ in scheduleSave() }
+        .onChange(of: session.draft.visibleStep) { _, step in
             if step == .interview {
                 Task { await session.startInterviewIfNeeded() }
             }

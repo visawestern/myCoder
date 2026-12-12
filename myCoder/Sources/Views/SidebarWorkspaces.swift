@@ -446,7 +446,7 @@ struct WorkspaceSidebarSection: View {
         .task(id: workspace.id) {
             appState.loadSidebarSessions(for: workspace)
         }
-        .onChange(of: appState.selectedWorkspace?.id) { newSelectionID in
+        .onChange(of: appState.selectedWorkspace?.id) { _, newSelectionID in
             withAnimation(.easeInOut(duration: 0.2)) {
                 isExpanded = SidebarExpansionLogic.stateAfterSelection(
                     workspaceID: workspace.id,

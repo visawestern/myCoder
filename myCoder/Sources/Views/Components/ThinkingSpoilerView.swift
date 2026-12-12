@@ -116,7 +116,7 @@ struct ThinkingSpoilerView: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .animation(SpoilerExpandLogic.animation, value: isExpanded)
-        .onChange(of: isThinking) { thinking in
+        .onChange(of: isThinking) { _, thinking in
             // Нетронутый следует за стримом; тронутый пользователем —
             // остаётся как он решил: сам не закрывается и не открывается.
             // Только при реальной смене — иначе лишние инвалидации циклами.

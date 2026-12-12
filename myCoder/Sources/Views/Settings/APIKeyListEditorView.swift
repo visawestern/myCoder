@@ -36,7 +36,7 @@ struct APIKeyListEditorView: View {
                         .onSubmit(onCommit)
                         // Сохранение при любом изменении текста, а не только
                         // по Enter: иначе потеря фокуса теряла бы ввод.
-                        .onChange(of: field(index).wrappedValue) { _ in
+                        .onChange(of: field(index).wrappedValue) { _, _ in
                             onCommit()
                         }
 
