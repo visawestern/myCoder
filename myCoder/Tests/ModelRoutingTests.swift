@@ -192,7 +192,15 @@ struct ModelRoutingTests {
             .planning: assignment("p1", "m1"),
             .execution: assignment("p1", "m2")
         ])
-        #expect(state.modelRoutingShortLabel().contains("Маршруты: 2"))
+        // S12: счётчик — роли цепочки с моделью (своей или основной) из всей цепочки.
+        let roles = TurnRouteGraph.build(agentMode: state.agentMode).initialRoles
+        let ready = ModelRoutingPanelLogic.readyRoleCount(
+            configuration: state.modelRoutingConfiguration,
+            primary: state.primaryModelAssignment(),
+            roles: roles
+        )
+        #expect(ready >= 2)
+        #expect(state.modelRoutingShortLabel() == "Маршруты: \(ready)/\(roles.count)")
     }
 
     @Test("saveModelRouting: область чата и проекта")

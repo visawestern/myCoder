@@ -32,6 +32,17 @@ enum ModelRoutingLabelLogic {
         perRolePrefix + "\(count)"
     }
 
+    /// «Маршруты: готово/всего» (S12).
+    ///
+    /// Вход: число ролей цепочки с моделью и длина цепочки.
+    /// Выход: «Маршруты: 6/6»; при пустой цепочке — как `perRole(count:)`.
+    /// Что: ярлык считает роли цепочки, получившие модель (свою или основную).
+    /// Зависимости: нет.
+    static func perRole(ready: Int, total: Int) -> String {
+        guard total > 0 else { return perRole(count: ready) }
+        return perRolePrefix + "\(ready)/\(total)"
+    }
+
     /// Обрезка строки посередине с многоточием; не удлиняет исходную строку.
     ///
     /// Вход: строка и предел длины.

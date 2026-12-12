@@ -340,11 +340,15 @@ struct MessageInputToolbar: View {
     /// Второстепенные селекты тулбара: режим, доступ (не в read-only
     /// режимах), маршрутизация, провайдер и вариант при его наличии.
     private var secondarySelectorCount: Int {
-        var count = 3
+        var count = routesPerRole ? 2 : 3
         if !PlanModeToolPolicy.isReadOnlyMode(appState.agentMode) { count += 1 }
-        if showsVariantMenu { count += 1 }
+        if showsVariantMenu && !routesPerRole { count += 1 }
         return count
     }
+
+    /// S12: в «Маршрутах по ролям» модель выбирается у каждой роли, поэтому
+    /// провайдер, модель, параметры и вариант в тулбаре скрыты.
+    private var routesPerRole: Bool { appState.modelRoutingConfiguration.mode == .perRole }
 
     /// S11: раскладка по ширине и масштабу — кнопки не вылезают за края.
     private var layout: ComposerToolbarLayout {
@@ -352,7 +356,7 @@ struct MessageInputToolbar: View {
             containerWidth: toolbarWidth,
             scale: interfaceFontScale,
             secondaryCount: secondarySelectorCount,
-            hasParameters: showsParametersButton,
+            hasParameters: showsParametersButton && !routesPerRole,
             isLoading: isLoading
         )
     }
@@ -403,13 +407,15 @@ struct MessageInputToolbar: View {
             // M1: per-role routing selector (single model vs role routes) —
             // перед провайдером (директива владельца 2026-12-05).
             ModelRoutingMenu()
-                .composerSelectorChrome(maxWidth: selectorWidth)
-            ProviderSelectorMenu()
-                .composerSelectorChrome(maxWidth: selectorWidth)
-            ModelPickerDropdown()
-                .composerSelectorChrome(maxWidth: layout.modelWidth)
+                .composerSelectorChrome(maxWidth: routesPerRole ? layout.modelWidth : selectorWidth)
+            if !routesPerRole {
+                ProviderSelectorMenu()
+                    .composerSelectorChrome(maxWidth: selectorWidth)
+                ModelPickerDropdown()
+                    .composerSelectorChrome(maxWidth: layout.modelWidth)
+            }
             // Model call-parameters popover (plan Раздел 13 п.14).
-            if showsParametersButton {
+            if showsParametersButton && !routesPerRole {
                 ModelParametersButton()
             }
             // Audit 2026-09-06 (user directive): NO effort/brain button for
@@ -417,7 +423,7 @@ struct MessageInputToolbar: View {
             // (probe cycle) and injected by the driver automatically. The
             // server-variant menu also stays hidden for web providers so a
             // brain icon NEVER appears next to a web model.
-            if showsVariantMenu {
+            if showsVariantMenu && !routesPerRole {
                 VariantMenu()
                     .composerSelectorChrome(maxWidth: selectorWidth)
             }

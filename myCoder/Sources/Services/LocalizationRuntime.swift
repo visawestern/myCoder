@@ -346,7 +346,7 @@ enum LocalizationRuntime {
         if localized != key || language != .russian {
             return localized
         }
-        return russian[key] ?? key
+        return russian[key] ?? routingRussian[key] ?? key
     }
 
     static func t(_ key: String, _ args: CVarArg...) -> String {
@@ -359,7 +359,7 @@ enum LocalizationRuntime {
             localizedFormat = AppLocalization.string(localizationKey, language: currentLanguage)
         } else {
             let localized = AppLocalization.string(forEnglish: key, language: currentLanguage)
-            localizedFormat = localized == key && currentLanguage == .russian ? (russian[key] ?? key) : localized
+            localizedFormat = localized == key && currentLanguage == .russian ? (russian[key] ?? routingRussian[key] ?? key) : localized
         }
         return String(format: localizedFormat, arguments: args)
     }

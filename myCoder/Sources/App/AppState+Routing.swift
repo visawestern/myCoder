@@ -106,7 +106,7 @@ extension AppState {
     }
 
     /// Short label for the composer selector: «Единая: provider/model» or
-    /// «Маршруты: N» (M1 UX spec).
+    /// «Маршруты: готово/всего» по ролям цепочки текущего режима (S12).
     ///
     /// Вход: нет. Выход: строка состояния селекта.
     /// Зависимости: `modelRoutingConfiguration`, `primaryModelAssignment`.
@@ -117,7 +117,16 @@ extension AppState {
             let assignment = primaryModelAssignment()
             return ModelRoutingLabelLogic.single(model: assignment.modelID)
         case .perRole:
-            return ModelRoutingLabelLogic.perRole(count: modelRoutingConfiguration.configuredRoleCount)
+            // S12: роль без своего назначения работает на основной модели —
+            // она тоже готова. Раньше считались только явные назначения
+            // («Маршруты: 0» при шести ролях с моделью).
+            let roles = TurnRouteGraph.build(agentMode: agentMode).initialRoles
+            let ready = ModelRoutingPanelLogic.readyRoleCount(
+                configuration: modelRoutingConfiguration,
+                primary: primaryModelAssignment(),
+                roles: roles
+            )
+            return ModelRoutingLabelLogic.perRole(ready: ready, total: roles.count)
         }
     }
 
