@@ -162,7 +162,7 @@ struct TerminalView: View {
                     .padding(8)
                 }
                 .background(Color.mimo.codeBg)
-                .onChange(of: output.count) { _ in
+                .onChange(of: output.count) { _, _ in
                     withAnimation(.linear(duration: 0.05)) {
                         proxy.scrollTo("cursor", anchor: .bottom)
                     }
@@ -184,7 +184,7 @@ struct TerminalView: View {
             .background(Color.mimo.surface)
         }
         .onAppear(perform: seedWelcomeLinesIfNeeded)
-        .onChange(of: appState.settings.language) { _ in
+        .onChange(of: appState.settings.language) { _, _ in
             reseedWelcomeLines()
         }
     }

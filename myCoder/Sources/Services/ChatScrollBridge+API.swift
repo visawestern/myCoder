@@ -232,7 +232,7 @@ extension ChatScrollBridge {
     /// - Dependencies: `NSRunningApplication`.
     private func activateApplication() {
         if let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.mycoder.app").first {
-            app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+            app.activate(options: [.activateAllWindows])
         }
     }
 

@@ -53,10 +53,10 @@ extension ChatPanelView {
             attachmentStore.onChange = nil
             removeComposerInputObserver()
         }
-        .onChange(of: messageText) { _ in
+        .onChange(of: messageText) { _, _ in
             saveDraftImmediately()
         }
-        .onChange(of: messageStore.currentSessionID) { newID in
+        .onChange(of: messageStore.currentSessionID) { _, newID in
             loadDraft(for: newID)
         }
     }

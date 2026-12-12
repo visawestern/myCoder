@@ -138,6 +138,14 @@ struct ChatPanelView: View {
         // Внутри `ForEach` эти значения обязаны быть готовыми — иначе
         // каждая строка заново пересобирает весь фид (фриз 2026-12-07).
         let feed = ChatFeedRenderLogic.snapshot(from: messageStore.messages)
+        // Вынесено из цепочки модификаторов: инлайн-Binding в общем теле
+        // вьюхи вызывал type-check timeout компилятора (build x86, c7ec92f).
+        let resendAlertBinding = Binding<Bool>(
+            get: { retryConfirmation != nil },
+            set: { newValue in
+                if !newValue { retryConfirmation = nil }
+            }
+        )
         VStack(spacing: 0) {
             // User directive 2026-09-09: for a web provider the live vendor
             // page is VISIBLE in the chat — a small minimap thumbnail by
@@ -441,10 +449,7 @@ struct ChatPanelView: View {
                 }
             }
         }
-        .alert(L.t(AppLocalizationKey.locResendTitle), isPresented: Binding(
-            get: { retryConfirmation != nil },
-            set: { if !$0 { retryConfirmation = nil } }
-        )) {
+        .alert(L.t(AppLocalizationKey.locResendTitle), isPresented: resendAlertBinding) {
             Button(L.t(AppLocalizationKey.locCancel), role: .cancel) { retryConfirmation = nil }
             Button(L.t(AppLocalizationKey.locResendConfirm)) { confirmRetrySend() }
         } message: {
