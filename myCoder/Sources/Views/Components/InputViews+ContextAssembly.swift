@@ -73,14 +73,12 @@ struct ContextAssemblyStatusPanel: View {
                 // в стеке композера (owner report 2026-12-12). Раскрытие не
                 // меняет высоту нижней панели, поэтому лента не прыгает.
                 // Нижняя кромка карточки прижата к верхней кромке строки
-                // состояния через alignment guide.
-                .overlay(alignment: .topLeading) {
-                    if isExpanded {
-                        floatingJournal
-                            .padding(.horizontal, 8)
-                            .alignmentGuide(.top) { $0[.bottom] }
-                            .offset(y: -6)
-                    }
+                // состояния. Alignment guide в overlay на живой сборке
+                // игнорировался — карточка рисовалась вниз, поверх поля ввода
+                // (скриншот владельца 2026-12-12); теперь — `floatingAbove`.
+                .floatingAbove(isPresented: isExpanded) {
+                    floatingJournal
+                        .padding(.horizontal, 8)
                 }
         } else if isLoadingMessages {
             HStack(spacing: 6) {
@@ -280,3 +278,45 @@ struct ContextAssemblyEntryRow: View {
     }
 }
 
+/// Карточка, всплывающая НАД видом: её нижняя кромка стоит над верхней
+/// кромкой вида, а сама она растёт вверх, поверх ленты чата, не меняя
+/// высоту композера.
+private struct FloatingAboveModifier<Card: View>: ViewModifier {
+    let isPresented: Bool
+    let gap: CGFloat
+    let card: Card
+
+    /// - Input: вид-хозяин.
+    /// - Output: хозяин с карточкой над ним (если показана).
+    /// - What: нулевая полоска у верхней кромки хозяина; карточка выровнена
+    ///   по её низу и поэтому растёт вверх. Без alignment guide — он в
+    ///   overlay терялся, и карточка ложилась вниз, на поле ввода.
+    /// - Dependencies: нет.
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            Color.clear
+                .frame(height: 0)
+                .overlay(alignment: .bottom) {
+                    if isPresented {
+                        card
+                            .offset(y: -gap)
+                    }
+                }
+        }
+    }
+}
+
+extension View {
+    /// Показать карточку над видом, поверх ленты чата.
+    ///
+    /// - Input: флаг показа, зазор, сама карточка.
+    /// - Output: вид с всплывающей карточкой.
+    /// - What: журнал сборки и раскрытая цель открываются вверх и не
+    ///   меняют высоту композера (C7, C8, F1).
+    /// - Dependencies: `FloatingAboveModifier`.
+    func floatingAbove<Card: View>(isPresented: Bool,
+                                   gap: CGFloat = 6,
+                                   @ViewBuilder card: () -> Card) -> some View {
+        modifier(FloatingAboveModifier(isPresented: isPresented, gap: gap, card: card()))
+    }
+}

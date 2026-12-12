@@ -88,8 +88,27 @@ enum OrchestratorIntakeLogic {
 
         guard result.disposition == .parallel else { return result }
 
+        // F4 (owner 2026-12-12): фон — только когда он не влияет на
+        // последовательность действий. Директива, продолжающая текущую
+        // работу («ещё», «также», «после этого», «в том же»), идёт в
+        // основной поток следом за ходом — как очередь сообщений opencode.
+        if refersToRunningWork(trimmed) {
+            result.disposition = .inline
+            result.reason = "the directive continues the running work: queue it in the main flow"
+            result.deferTrigger = nil
+            return result
+        }
+
         let normalizedTargets = TaskConflictLogic.normalize(
             result.targetFiles, projectRoot: projectRoot)
+        // Неизвестные цели — нельзя доказать независимость от хода: итог
+        // фонового чтения мог бы опереться на полуправленные файлы.
+        if normalizedTargets.isEmpty && !worktreeMode {
+            result.disposition = .deferToCheckpoint
+            result.deferTrigger = .afterMainTurn
+            result.reason = "unknown target files: run after the main turn"
+            return result
+        }
         // Тронутые файлы хода приходят сырыми аргументами инструментов
         // (обычно относительными): без нормализации пересечение с целями
         // не находилось, и параллельная запись в тот же файл разрешалась (F-WT-3).
@@ -129,6 +148,26 @@ enum OrchestratorIntakeLogic {
         }
 
         return result
+    }
+
+    /// Слова, которыми директива продолжает уже идущую работу.
+    static let continuationMarkers: [String] = [
+        "ещё ", "еще ", "также", "так же", "тоже", "заодно", "после этого", "потом ",
+        "в том же", "в этом же", "там же", "дальше", "продолж", "доделай", "вместо этого",
+        "стоп", "погоди", "подожди",
+        "also ", "as well", "then ", "after that", "instead", "same file", "continue", "stop",
+    ]
+
+    /// Продолжает ли директива текущую работу основного хода.
+    ///
+    /// - Input: текст директивы.
+    /// - Output: true, если текст ссылается на идущую работу.
+    /// - What: F4 — такая директива меняет последовательность хода и
+    ///   не может уйти в параллельного воркера.
+    /// - Dependencies: `continuationMarkers`.
+    static func refersToRunningWork(_ text: String) -> Bool {
+        let lower = " " + text.lowercased() + " "
+        return continuationMarkers.contains { lower.contains($0) }
     }
 
     /// - Input: задача и снимок чата.

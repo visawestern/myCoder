@@ -329,6 +329,64 @@ enum OrchestratorAutoAnswerLogic {
     }
 }
 
+/// F7 (owner 2026-12-12): заметка автоответа в чате — «внутренняя модель
+/// думает» пока идёт вызов, затем итог со спойлером рассуждения.
+enum OrchestratorNoteLogic {
+    /// Признак заметки «думает» — вьюха рисует рядом индикатор.
+    static let thinkingPrefix = "⏳"
+    /// Разделитель заголовка и тела спойлера.
+    static let detailsSeparator = "\n\n"
+    static let maxReasoningCharacters = 4_000
+    static let maxAnswerCharacters = 1_200
+
+    /// - Input: текст заметки.
+    /// - Output: true для заметки «модель думает».
+    /// - What: по префиксу `thinkingPrefix`.
+    /// - Dependencies: нет.
+    static func isThinking(_ text: String) -> Bool {
+        text.hasPrefix(thinkingPrefix)
+    }
+
+    /// - Input: текст заметки.
+    /// - Output: заголовок и тело спойлера (пустое — спойлера нет).
+    /// - What: старые заметки в одну строку остаются заголовком.
+    /// - Dependencies: `detailsSeparator`.
+    static func parts(_ text: String) -> (header: String, details: String) {
+        guard let range = text.range(of: detailsSeparator) else { return (text, "") }
+        let header = String(text[..<range.lowerBound])
+        let details = String(text[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return (header, details)
+    }
+
+    /// - Input: заголовок, модель, рассуждение и ответ модели.
+    /// - Output: текст заметки «заголовок + спойлер».
+    /// - What: рассуждение и ответ обрезаются, пустые куски пропускаются.
+    /// - Dependencies: `InternalModelRef`.
+    static func withDetails(header: String,
+                            model: InternalModelRef?,
+                            reasoning: String?,
+                            answer: String?) -> String {
+        var blocks: [String] = []
+        if let model { blocks.append("• \(model.providerID)/\(model.modelID)") }
+        if let reasoning = reasoning?.trimmingCharacters(in: .whitespacesAndNewlines), !reasoning.isEmpty {
+            blocks.append(clip(reasoning, to: maxReasoningCharacters))
+        }
+        if let answer = answer?.trimmingCharacters(in: .whitespacesAndNewlines), !answer.isEmpty {
+            blocks.append("→ " + clip(answer, to: maxAnswerCharacters))
+        }
+        guard !blocks.isEmpty else { return header }
+        return header + detailsSeparator + blocks.joined(separator: detailsSeparator)
+    }
+
+    /// - Input: текст и предел символов.
+    /// - Output: текст не длиннее предела (с «…» при обрезке).
+    /// - What: держит спойлер заметки компактным.
+    /// - Dependencies: нет.
+    private static func clip(_ text: String, to limit: Int) -> String {
+        text.count > limit ? String(text.prefix(limit)) + "…" : text
+    }
+}
+
 /// Состояние автоответов на вопросы в этом запуске (память процесса):
 /// какие запросы уже в полёте к внутренней модели и какие оркестратор
 /// не смог ответить (тогда карточка показывается пользователю).
@@ -413,6 +471,38 @@ struct OrchestratorAutoAnswerService {
         } catch {
             return nil
         }
+    }
+
+    /// Автоответ с трассой для чата (F6/F7): повторы и переключение
+    /// моделей списка делает `InternalModelRunner`; ответ, который не
+    /// разбирается, запрашивается ещё раз.
+    ///
+    /// - Input: вопрос, контекст чата, наблюдатель попыток (модель, проход).
+    /// - Output: ответы (nil — отдать пользователю) и сам ответ модели.
+    /// - What: до двух обращений, пока ответ не разберётся.
+    /// - Dependencies: `InternalModelRunner.completeDetailed`.
+    static func answerQuestionsTraced(
+        _ pending: PendingQuestionRequest,
+        contextSummary: String,
+        onAttempt: @escaping @Sendable (InternalModelRef, Int) -> Void
+    ) async -> (answers: [[String]]?, completion: InternalModelRunner.Completion?) {
+        let messages = [
+            DirectChatMessage(role: "system", content: OrchestratorAutoAnswerLogic.questionSystemPrompt),
+            DirectChatMessage(role: "user", content: OrchestratorAutoAnswerLogic.questionUserContent(
+                pending, contextSummary: contextSummary))
+        ]
+        var last: InternalModelRunner.Completion?
+        for _ in 1...2 {
+            if Task.isCancelled { break }
+            guard let completion = try? await InternalModelRunner.completeDetailed(
+                messages: messages, onAttempt: onAttempt) else { break }
+            last = completion
+            if let answers = OrchestratorAutoAnswerLogic.parseQuestionAnswers(
+                completion.text, questions: pending.questions) {
+                return (answers, completion)
+            }
+        }
+        return (nil, last)
     }
 
     /// - Input: `approval` — запрос одобрения; `contextSummary` — контекст.

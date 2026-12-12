@@ -241,12 +241,16 @@ struct BackgroundCommandLogicTests {
         #expect(allAgain.first(where: { $0.id == id })?.state == .terminated)
     }
 
-    @Test("Фон разрешён только серверам, вотчерам и длинным сборкам (owner 2026-12-12)")
+    @Test("Фон — только серверам и вотчерам; сборки и тесты синхронно (F4, owner 2026-12-12)")
     func backgroundGateAllowsOnlyLongRunning() {
         for cmd in ["npm run dev", "pnpm dev", "vite", "npx serve dist", "python3 -m http.server 8000",
-                    "tail -f app.log", "watch ls", "xcodebuild build", "swift build -c release",
-                    "cargo build", "npm run build", "make all", "npm run dev -- --port 5173"] {
+                    "tail -f app.log", "watch ls", "npm run dev -- --port 5173", "nodemon server.js",
+                    "php artisan serve", "tsc --watch"] {
             #expect(BackgroundCommandLogic.isBackgroundWorthy(command: cmd), "фон разрешён: \(cmd)")
+        }
+        for cmd in ["xcodebuild build", "swift build -c release", "cargo build", "cargo test",
+                    "npm run build", "make all", "swift test", "vite build", "npx vitest run"] {
+            #expect(!BackgroundCommandLogic.isBackgroundWorthy(command: cmd), "сборка/тест синхронно: \(cmd)")
         }
         for cmd in ["echo bg-hello", "wc -c *.js", "ls -la", "grep -rn foo .", "cat file.txt", "sleep 5", "pwd", ""] {
             #expect(!BackgroundCommandLogic.isBackgroundWorthy(command: cmd), "фон запрещён короткой команде: \(cmd)")

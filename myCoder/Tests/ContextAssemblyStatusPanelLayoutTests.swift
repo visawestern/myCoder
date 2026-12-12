@@ -67,9 +67,19 @@ struct ContextAssemblyStatusPanelLayoutTests {
     @Test("Раскрытая цель рисуется поверх, а не в стеке композера")
     func goalDetailsFloatAboveComposer() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/GoalStatusPanel.swift")
-        #expect(source.contains(".overlay(alignment: .topLeading) {\n                        if isExpanded {\n                            floatingDetails(for: goal)"))
-        #expect(source.contains(".alignmentGuide(.top) { $0[.bottom] }"))
+        #expect(source.contains(".floatingAbove(isPresented: isExpanded) {\n                        floatingDetails(for: goal)"))
+        // F1: alignment guide в overlay игнорировался — карточка ложилась на поле ввода.
+        #expect(!source.contains("alignmentGuide(.top)"))
+        let journal = try RepoRoot.inputViewsSourceText
+        #expect(journal.contains(".floatingAbove(isPresented: isExpanded)"))
+        #expect(!journal.contains("alignmentGuide(.top) { $0[.bottom] }"))
         #expect(!source.contains("if isExpanded {\n                        Divider()"))
     }
-}
 
+    /// F2 (2026-12-12): широкий центр выталкивал сайдбары за край экрана.
+    @Test("Центр окна сжимается и не раздвигает рамки")
+    func centerColumnNeverPushesSidebars() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ContentView.swift")
+        #expect(source.contains(".frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)\n            .clipped()\n            .layoutPriority(-1)"))
+    }
+}

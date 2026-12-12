@@ -130,15 +130,33 @@ enum TurnEvidence {
     /// neighbours (who calls them, what they call, what tests them). This is
     /// the part the flat context board cannot give — it has symbols but no
     /// edges.
+    ///
+    /// - Input: корень проекта, запрос, записи индекса и `focusTerms` —
+    ///   имена символов и файлов отобранных кандидатов.
+    /// - Output: секция «Граф кода».
+    /// - What: F3 — запрос на русском почти никогда не совпадает с именами
+    ///   символов, и граф выходил пустым, хотя кандидаты уже найдены по
+    ///   тексту. Тогда граф строится по символам/файлам кандидатов.
+    /// - Dependencies: `CodeIndexService.search`, `graphFocusQuery`.
     static func graph(projectPath: String,
                       query: String,
-                      records: [FileIndexRecord]) throws -> ContextSection {
-        let hits = try CodeIndexService.search(
+                      records: [FileIndexRecord],
+                      focusTerms: [String] = []) throws -> ContextSection {
+        var hits = try CodeIndexService.search(
             projectPath: projectPath,
             query: query,
             limit: maxGraphHits,
             records: records
         )
+        let focusQuery = graphFocusQuery(focusTerms)
+        if hits.isEmpty, !focusQuery.isEmpty {
+            hits = try CodeIndexService.search(
+                projectPath: projectPath,
+                query: focusQuery,
+                limit: maxGraphHits,
+                records: records
+            )
+        }
         guard !hits.isEmpty else {
             // Проект может состоять из файлов без извлекаемых символов под
             // этот запрос (standalone HTML и т.п.): показываем совпавшие
@@ -164,6 +182,27 @@ enum TurnEvidence {
             }
         }
         return ContextSection(title: "Граф кода", body: lines.joined(separator: "\n"))
+    }
+
+    /// F3: запасной запрос графа из имён кандидатов.
+    ///
+    /// - Input: имена символов и пути файлов кандидатов.
+    /// - Output: строка терминов (до 12) или пустая строка.
+    /// - What: путь сводится к имени файла без расширения, повторы и
+    ///   короткие куски отбрасываются.
+    /// - Dependencies: нет.
+    static func graphFocusQuery(_ focusTerms: [String]) -> String {
+        var seen = Set<String>()
+        var terms: [String] = []
+        for raw in focusTerms {
+            let name = (raw as NSString).lastPathComponent
+            let stem = (name as NSString).deletingPathExtension
+            let term = stem.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard term.count >= 3, seen.insert(term.lowercased()).inserted else { continue }
+            terms.append(term)
+            if terms.count >= 12 { break }
+        }
+        return terms.joined(separator: " ")
     }
 
     /// Файлы индекса, совпадающие с запросом, когда символы не нашлись:

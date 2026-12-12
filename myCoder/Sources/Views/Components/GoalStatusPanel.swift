@@ -30,12 +30,8 @@ struct GoalStatusPanel: View {
                 header(for: goal)
                     .background(Color.mimo.backgroundAlt)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .overlay(alignment: .topLeading) {
-                        if isExpanded {
-                            floatingDetails(for: goal)
-                                .alignmentGuide(.top) { $0[.bottom] }
-                                .offset(y: -6)
-                        }
+                    .floatingAbove(isPresented: isExpanded) {
+                        floatingDetails(for: goal)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 2)

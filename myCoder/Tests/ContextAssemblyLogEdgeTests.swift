@@ -164,6 +164,46 @@ struct ContextAssemblyLogEdgeTests {
         #expect(full.0 == "func foo")
     }
 
+    @Test("F3: graphResult показывает настоящую ошибку графа")
+    func graphResultShowsRealFailure() {
+        let failed = ContextAssemblyLogLogic.graphResult(
+            sections: [], unknowns: ["граф кода недоступен: database is locked"])
+        #expect(failed.1 == .failed)
+        #expect(failed.0.contains("database is locked"))
+    }
+
+    @Test("F5: пустое состояние задачи на первом ходе — не предупреждение")
+    func ledgerResultFirstTurn() {
+        #expect(ContextAssemblyLogLogic.ledgerResult(summary: nil, isFirstTurn: true).1 == .done)
+        #expect(ContextAssemblyLogLogic.ledgerResult(summary: "", isFirstTurn: false).1 == .warning)
+        #expect(ContextAssemblyLogLogic.ledgerResult(summary: "цель", isFirstTurn: false).1 == .done)
+    }
+
+    @Test("F3: запасной запрос графа из имён кандидатов")
+    func graphFocusQueryFromCandidates() {
+        let query = TurnEvidence.graphFocusQuery([
+            "myCoder/Sources/Views/ChatPanelView+Window.swift", "loadOlderPage", "ab", "loadOlderPage"
+        ])
+        #expect(query == "ChatPanelView+Window loadOlderPage")
+        #expect(TurnEvidence.graphFocusQuery([]).isEmpty)
+    }
+
+    @Test("F3: граф кода переиндексируется, когда отстал от файлового индекса")
+    func codeIndexFreshness() {
+        let state = CodeIndexFileState(path: "a.swift", language: "swift", hash: "h1",
+                                       size: 3, mtime: 0, isStale: false)
+        let same = FileIndexRecord(path: "a.swift", hash: "h1", size: 3, lastModified: 0,
+                                   language: "swift", searchableText: "foo")
+        let changed = FileIndexRecord(path: "a.swift", hash: "h2", size: 3, lastModified: 0,
+                                      language: "swift", searchableText: "foo")
+        let added = FileIndexRecord(path: "b.swift", hash: "h3", size: 3, lastModified: 0,
+                                    language: "swift", searchableText: "bar")
+        #expect(!CodeIndexFreshness.needsReindex(states: ["a.swift": state], records: [same]))
+        #expect(CodeIndexFreshness.needsReindex(states: ["a.swift": state], records: [changed]))
+        #expect(CodeIndexFreshness.needsReindex(states: ["a.swift": state], records: [same, added]))
+        #expect(!CodeIndexFreshness.needsReindex(states: ["a.swift": state], records: []))
+    }
+
     @Test("filesResult: include + dropped + unknowns")
     func filesResultAllFields() {
         let manifest = ContextManifest(

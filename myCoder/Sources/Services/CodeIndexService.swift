@@ -176,9 +176,18 @@ enum CodeIndexService {
         // a later search must heal it. We re-index only when the store has
         // stale files — in steady state that count is 0, so the performance
         // win of the event-driven model is preserved.
+        //
+        // F3 (owner 2026-12-12, «код граф часто не собирается»): правки
+        // агента и новые файлы раньше в граф не попадали вовсе — watcher
+        // обновляет файловый индекс, но не граф. Теперь дешёвая сверка
+        // хэшей файлового индекса с графом запускает инкрементальный
+        // проход, разбирающий только изменённые файлы.
+        let fileRecords = records ?? PointContextIndexLogic.records(projectPath: projectPath)
         if (try? store.counts().symbols == 0) == true
-            || (try? store.counts().staleFiles > 0) == true {
-            let fileRecords = records ?? PointContextIndexLogic.records(projectPath: projectPath)
+            || (try? store.counts().staleFiles > 0) == true
+            || ((try? store.fileStates()).map {
+                CodeIndexFreshness.needsReindex(states: $0, records: fileRecords)
+            } ?? false) {
             _ = try index(store: store, projectPath: projectPath, records: fileRecords)
         }
 
@@ -360,3 +369,27 @@ enum CodeIndexService {
         """
     }
 }
+
+/// F3: дешёвая проверка, отстал ли граф кода от файлового индекса.
+enum CodeIndexFreshness {
+    /// - Input: состояния файлов графа и записи файлового индекса.
+    /// - Output: true — граф отстал и нужен инкрементальный проход.
+    /// - What: новый текстовый файл, изменённый хэш или удалённый файл.
+    ///   Сравнение по словарю, без чтения диска.
+    /// - Dependencies: нет.
+    static func needsReindex(states: [String: CodeIndexFileState],
+                             records: [FileIndexRecord]) -> Bool {
+        var seen = Set<String>()
+        for record in records {
+            guard let text = record.searchableText, !text.isEmpty else { continue }
+            seen.insert(record.path)
+            guard let state = states[record.path] else { return true }
+            if state.hash != record.hash || state.size != record.size { return true }
+        }
+        // Пустой файловый индекс — не повод стирать граф: это сбой/старт
+        // индекса, а не удаление всех файлов проекта.
+        guard !seen.isEmpty else { return false }
+        return states.keys.contains { !seen.contains($0) }
+    }
+}
+

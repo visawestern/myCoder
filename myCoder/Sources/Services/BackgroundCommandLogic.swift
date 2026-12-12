@@ -57,44 +57,58 @@ enum BackgroundCommandLogic {
         return text
     }
 
-    /// Команды, которым фон разрешён: долгоживущие серверы/вотчеры и
-    /// длинные сборки. Короткие команды (echo/wc/ls/…) фоном не запускаются:
-    /// их результат приходит сразу и не засоряет чат инъекциями.
-    private static let backgroundWorthyPatterns: [String] = [
-        #"(?:^|[;&|]\s*)(?:npm|pnpm|yarn|bun)(?:\s+run)?\s+dev\b"#,
-        #"(?:^|[;&|]\s*)(?:npx\s+|bunx\s+)?vite(?:\s|$)"#,
-        #"\b(?:webpack|next|astro)\s+(?:dev|serve)\b"#,
+    /// Долгоживущие процессы: серверы, вотчеры, `tail -f`. Сами они не
+    /// завершаются, их вывод не решает следующий шаг — синхронный запуск
+    /// просто подвешивает ход до таймаута центра (10 минут).
+    private static let longLivedPatterns: [String] = [
+        #"(?:^|[;&|]\s*)(?:npm|pnpm|yarn|bun)(?:\s+run)?\s+(?:dev|start|serve|watch)\b"#,
+        #"(?:^|[;&|]\s*)(?:npx\s+|bunx\s+)?vite(?:\s+(?:dev|serve|preview))?(?:\s+-|\s*$)"#,
+        #"\b(?:webpack|next|astro|nuxt)\s+(?:dev|serve|start)\b"#,
+        #"\bwebpack-dev-server\b"#,
         #"\bng\s+serve\b"#,
         #"http\.server"#,
         #"(?:^|[;&|]\s*)(?:npx\s+|bunx\s+)?serve\b"#,
+        #"\b(?:php\s+artisan\s+serve|rails\s+s(?:erver)?|flask\s+run|uvicorn|gunicorn)\b"#,
+        #"\bmanage\.py\s+runserver\b"#,
+        #"\bphp\s+-S\b"#,
         #"\btail\b[^|;&]*\s-[a-z]*f\b"#,
         #"(?:^|[;&|]\s*)watch\b"#,
         #"\bnodemon\b"#,
         #"\bentr\b"#,
-        #"\bxcodebuild\b"#,
-        #"\bswift\s+build\b"#,
-        #"\bcargo\s+(?:build|test)\b"#,
-        #"\bgo\s+build\b"#,
-        #"\b(?:npm|pnpm|yarn|bun)(?:\s+run)?\s+build\b"#,
-        #"\bnext\s+build\b"#,
-        #"(?:^|[;&|]\s*)make\b"#
+        #"\b(?:tsc|cargo)\s+(?:-w|--watch|watch)\b"#,
+        #"\bswift\s+run\b"#
     ]
 
-    /// Достойна ли команда фонового запуска (сервер/вотчер/длинная сборка).
+    /// Долгоживущий ли процесс (сервер/вотчер) — его нельзя ждать синхронно.
     ///
     /// - Input: shell-команда из вызова run_command.
-    /// - Output: true только для долгоживущих процессов и длинных сборок.
-    /// - What: фон — в определенных случаях (owner 2026-12-12); короткое
-    ///   выполняется синхронно и не плодит инъекций в чат по завершении.
-    /// - Dependencies: нет (чистая функция по регуляркам).
-    static func isBackgroundWorthy(command: String) -> Bool {
+    /// - Output: true для серверов, вотчеров и `tail -f`.
+    /// - What: F4 (owner 2026-12-12, «фон — только когда мешает доделке и
+    ///   не влияет на последовательность»). Такие команды уходят в фон
+    ///   ВСЕГДА, даже без `background=true`.
+    /// - Dependencies: нет (чистая функция по регулярным выражениям).
+    static func isLongLived(command: String) -> Bool {
         let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         let range = NSRange(location: 0, length: (trimmed as NSString).length)
-        return backgroundWorthyPatterns.contains { pattern in
+        return longLivedPatterns.contains { pattern in
             (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]))?
                 .firstMatch(in: trimmed, range: range) != nil
         }
+    }
+
+    /// Достойна ли команда фонового запуска.
+    ///
+    /// - Input: shell-команда из вызова run_command.
+    /// - Output: true только для долгоживущих процессов.
+    /// - What: F4 — как в opencode, сборки и тесты (`swift build`,
+    ///   `xcodebuild`, `make`, `npm run build`, `cargo test`) идут
+    ///   синхронно даже при `background=true`: следующий шаг зависит от их
+    ///   итога, фон ломал последовательность (модель шла дальше, а ошибки
+    ///   сборки приходили потом отдельной инъекцией).
+    /// - Dependencies: `isLongLived`.
+    static func isBackgroundWorthy(command: String) -> Bool {
+        isLongLived(command: command)
     }
 
     /// Имя tool-части завершившейся фоновой задачи. Отличается от

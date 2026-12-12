@@ -186,6 +186,7 @@ enum AppLocalizationKey: String, CaseIterable {
     case locGoalPause, locGoalResume, locGoalDeleteQuestion, locGoalDelete
     case locGoalCancel, locGoalDeleteHint, locGoalEdit, locGoalEditTitle
     case locGoalSave, locGoalFullPrompt, locGoalTitlePlaceholder, locGoalNoneInChat, locOrchestratorAnswered
+    case locOrchestratorThinking, locOrchestratorThinkingRetry, locOrchestratorNoAnswer, locOrchestratorDetails
     case locGoalStop, locGoalStopHint, locGoalDeleteConfirm
     case locTerminalTitle, locTerminalEmpty, locTerminalOpen, locTerminalCancel
     case locTerminalCopyCommand, locTerminalCopyOutput, locTerminalRemove, locTerminalCopied

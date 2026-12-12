@@ -37,10 +37,7 @@ extension MessageRow {
             compiledContextButton(text)
         case .orchestratorNote(let text):
             if !text.isEmpty {
-                Text(text)
-                    .interfaceFont(size: 11)
-                    .foregroundColor(Color.mimo.textMuted)
-                    .padding(.vertical, 2)
+                OrchestratorNoteView(text: text)
             }
         case .image(let base64, let mimeType):
             if !base64.isEmpty {

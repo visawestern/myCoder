@@ -308,7 +308,9 @@ enum TurnContextCompiler {
                 let graph = try TurnEvidence.graph(
                     projectPath: projectRoot,
                     query: query,
-                    records: records
+                    records: records,
+                    focusTerms: candidates.flatMap { $0.matchedSymbols.map(\.name) }
+                        + candidates.map(\.path)
                 )
                 if !graph.body.isEmpty {
                     sections.append(graph)

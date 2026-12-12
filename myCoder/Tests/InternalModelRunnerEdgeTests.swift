@@ -72,6 +72,7 @@ struct InternalModelRunnerEdgeTests {
             _ = try await InternalModelRunner.complete(
                 messages: [DirectChatMessage(role: "user", content: "hi")],
                 store: store(refs),
+                rounds: 1,
                 completer: { _ in
                     let n = attempts.update { $0 += 1; return $0 }
                     throw n == 1 ? TestError.first : TestError.second
@@ -84,5 +85,45 @@ struct InternalModelRunnerEdgeTests {
         } catch {
             Issue.record("wrong error: \(error)")
         }
+    }
+
+    @Test("F6: пустой ответ первой модели → переключение на вторую")
+    func emptyAnswerSwitchesModel() async throws {
+        let refs = [
+            InternalModelRef(providerID: "p1", modelID: "m1"),
+            InternalModelRef(providerID: "p2", modelID: "m2")
+        ]
+        let out = try await InternalModelRunner.completeDetailed(
+            messages: [DirectChatMessage(role: "user", content: "hi")],
+            store: store(refs),
+            roundDelay: 0,
+            completer: { request in
+                if case .openAICompatible(_, _, let model) = request.route, model == "m1" { return "  " }
+                return "answer"
+            },
+            routeResolver: { self.route($0) })
+        #expect(out.text == "answer")
+        #expect(out.model.modelID == "m2")
+    }
+
+    @Test("F6: весь список упал — второй проход по списку (ретрай)")
+    func secondRoundRetries() async throws {
+        enum TestError: Error { case down }
+        let attempts = SendableBox(0)
+        let tried = SendableBox<[Int]>([])
+        let out = try await InternalModelRunner.completeDetailed(
+            messages: [DirectChatMessage(role: "user", content: "hi")],
+            store: store([InternalModelRef(providerID: "p", modelID: "m")]),
+            roundDelay: 0,
+            completer: { _ in
+                let n = attempts.update { $0 += 1; return $0 }
+                if n == 1 { throw TestError.down }
+                return "ok"
+            },
+            routeResolver: { self.route($0) },
+            onAttempt: { _, round in tried.mutate { $0.append(round) } })
+        #expect(out.text == "ok")
+        #expect(attempts.value == 2)
+        #expect(tried.value == [1, 2])
     }
 }

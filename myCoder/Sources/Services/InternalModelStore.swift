@@ -188,38 +188,106 @@ enum InternalModelRunner {
     /// реальный `InternalModelResolver.route` (прод-поведение не меняется).
     typealias RouteResolver = @Sendable (InternalModelRef) -> SpecPlannerRoute?
 
-    /// `timeout` bounds a single call. `nil` removes the per-call timeout —
-    /// used by the point planner, which applies only an OVERALL budget
-    /// (`InternalContextPlanner.defaultBudget`) and retries a failed part
-    /// instead of silently skipping it. Default `600` preserves prior behavior
-    /// for other callers.
-    static func complete(messages: [DirectChatMessage],
-                         store: InternalModelStore = .shared,
-                         timeout: TimeInterval? = 600,
-                         completer: Completer? = nil,
-                         routeResolver: RouteResolver? = nil) async throws -> String {
+    /// F6 (owner 2026-12-12, «если внутренняя модель не ответила — ретраи
+    /// и автопереключение по списку моделей»): сколько секунд модель может
+    /// молчать, прежде чем ход переключится на следующую модель списка.
+    /// Это тишина в канале, а не общий потолок: модель, которая отвечает
+    /// (или стримит), не обрывается.
+    static let noAnswerTimeout: TimeInterval = 300
+
+    /// Сколько раз проходится весь список моделей, прежде чем сдаться.
+    static let defaultRounds = 2
+
+    /// Один ответ внутренней модели с рассуждением и именем модели.
+    struct Completion: Equatable, Sendable {
+        let text: String
+        let reasoning: String?
+        let model: InternalModelRef
+    }
+
+    /// Полный ответ с повторами и переключением моделей.
+    ///
+    /// - Input: сообщения, хранилище списка, общий `timeout` вызова (nil —
+    ///   без общего потолка), `answerTimeout` — допустимая тишина модели,
+    ///   `rounds` — проходов по списку, `roundDelay` — пауза между ними,
+    ///   `onAttempt` — какая модель и какой проход сейчас пробуется.
+    /// - Output: первый непустой ответ с рассуждением и моделью.
+    /// - What: модели пробуются по порядку списка; ошибка, молчание дольше
+    ///   `answerTimeout` или пустой ответ — переход к следующей модели;
+    ///   после всего списка — повторный проход. Отмена вызывающего — стоп.
+    /// - Dependencies: `InternalModelResolver`, `LiveSpecCompletionProvider`.
+    static func completeDetailed(messages: [DirectChatMessage],
+                                 store: InternalModelStore = .shared,
+                                 timeout: TimeInterval? = 600,
+                                 answerTimeout: TimeInterval = noAnswerTimeout,
+                                 rounds: Int = defaultRounds,
+                                 roundDelay: TimeInterval = 2,
+                                 completer: Completer? = nil,
+                                 routeResolver: RouteResolver? = nil,
+                                 onAttempt: (@Sendable (InternalModelRef, Int) -> Void)? = nil)
+        async throws -> Completion {
         let refs = store.models
         guard !refs.isEmpty else { throw NoModelError() }
+        let resolve = routeResolver ?? { (r: InternalModelRef) in InternalModelResolver.route(for: r) }
         var lastError: Error?
-        for ref in refs {
-            let resolve = routeResolver ?? { (r: InternalModelRef) in InternalModelResolver.route(for: r) }
-            guard let route = resolve(ref) else { continue }
-            do {
-                if let completer {
-                    return try await completer(SpecCompletionRequest(route: route, messages: messages))
+        for round in 1...max(1, rounds) {
+            if round > 1, roundDelay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(roundDelay * 1_000_000_000))
+            }
+            for ref in refs {
+                if Task.isCancelled { throw CancellationError() }
+                guard let route = resolve(ref) else { continue }
+                onAttempt?(ref, round)
+                do {
+                    let request = SpecCompletionRequest(route: route, messages: messages)
+                    let answer: (content: String, reasoning: String?)
+                    if let completer {
+                        answer = (try await completer(request), nil)
+                    } else {
+                        // nil — без общего потолка (директива 2026-12-03),
+                        // но тишина дольше `answerTimeout` = «не ответила».
+                        let effective = timeout ?? TimeInterval.infinity
+                        answer = try await LiveSpecCompletionProvider(
+                            timeout: effective,
+                            idleTimeout: min(answerTimeout, effective)
+                        ).completeDetailed(request)
+                    }
+                    guard !answer.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                        lastError = SpecPlannerServiceError.emptyResponse
+                        continue
+                    }
+                    return Completion(text: answer.content, reasoning: answer.reasoning, model: ref)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    lastError = error
                 }
-                // nil means NO timeout: the transport waits until the model
-                // answers or the connection itself fails (user directive
-                // 2026-12-03). Any finite value bounds a single call.
-                let effective = timeout ?? TimeInterval.infinity
-                return try await LiveSpecCompletionProvider(timeout: effective).complete(
-                    SpecCompletionRequest(route: route, messages: messages)
-                )
-            } catch {
-                lastError = error
             }
         }
         throw lastError ?? NoModelError()
+    }
+
+    /// `timeout` bounds a single call. `nil` removes the overall per-call
+    /// timeout (the point planner); silence longer than `answerTimeout`
+    /// still switches to the next model (F6).
+    /// - Input: messages, store, timeout and the DI seams.
+    /// - Output: the first non-empty answer text.
+    /// - What: thin wrapper over `completeDetailed`.
+    /// - Dependencies: `completeDetailed`.
+    static func complete(messages: [DirectChatMessage],
+                         store: InternalModelStore = .shared,
+                         timeout: TimeInterval? = 600,
+                         rounds: Int = defaultRounds,
+                         roundDelay: TimeInterval = 2,
+                         completer: Completer? = nil,
+                         routeResolver: RouteResolver? = nil) async throws -> String {
+        try await completeDetailed(messages: messages,
+                                   store: store,
+                                   timeout: timeout,
+                                   rounds: rounds,
+                                   roundDelay: roundDelay,
+                                   completer: completer,
+                                   routeResolver: routeResolver).text
     }
 
     /// Потолок повторов одного обращения к внутренней модели (директива

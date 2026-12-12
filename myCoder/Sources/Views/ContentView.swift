@@ -53,7 +53,14 @@ struct ContentView: View {
                 StatusBarView(isStreaming: appState.isStreaming, isLoading: appState.isLoading)
                     .frame(height: 24)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // F2 (owner 2026-12-12): центр не диктует ширину окна. Раньше
+            // широкое содержимое (панель композера, длинная строка) поднимало
+            // минимальную ширину центра, HStack переполнялся, и сайдбары
+            // уезжали за края экрана. Теперь центр сжимается до любой ширины,
+            // а лишнее обрезается внутри него; боковые панели всегда целы.
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .layoutPriority(-1)
             
             // Правая панель — только внутри открытого чата: на стартовом
             // экране (чат не выбран) там чужие цель/план/терминал другого

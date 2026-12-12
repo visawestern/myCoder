@@ -49,13 +49,31 @@ struct LiveSpecCompletionProvider: SpecCompletionProviding {
     /// Дефолт nil сохраняет прод-поведение (реальный сетевой транспорт).
     let transport: (any DirectChatTransport)?
 
+    /// Допустимая тишина канала (между байтами ответа). F6: внутренние
+    /// вызовы ставят её короче, чтобы молчащая модель уступала следующей.
+    let idleTimeout: TimeInterval
+
     init(timeout: TimeInterval = ChatNetworkTimeouts.plannerTimeout,
+         idleTimeout: TimeInterval = ChatNetworkTimeouts.plannerIdleTimeout,
          transport: (any DirectChatTransport)? = nil) {
         self.timeout = timeout
+        self.idleTimeout = idleTimeout
         self.transport = transport
     }
 
+    /// - Input: request.
+    /// - Output: answer text.
+    /// - What: protocol entry point; drops the reasoning.
+    /// - Dependencies: `completeDetailed`.
     func complete(_ request: SpecCompletionRequest) async throws -> String {
+        try await completeDetailed(request).content
+    }
+
+    /// - Input: request.
+    /// - Output: answer text and the model's reasoning when the API returns it.
+    /// - What: F6 — reasoning goes to the auto-answer spoiler in the chat.
+    /// - Dependencies: `DirectChatClient`, `OpenCodeServeClient`.
+    func completeDetailed(_ request: SpecCompletionRequest) async throws -> (content: String, reasoning: String?) {
         switch request.route {
         case .openAICompatible(let baseURL, let apiKey, let model):
             let result = try await DirectChatClient.send(
@@ -64,10 +82,10 @@ struct LiveSpecCompletionProvider: SpecCompletionProviding {
                 model: model,
                 messages: request.messages,
                 transport: transport ?? URLSessionDirectChatTransport(
-                    requestTimeout: ChatNetworkTimeouts.plannerIdleTimeout,
+                    requestTimeout: idleTimeout,
                     resourceTimeout: timeout)
             )
-            return result.content
+            return (result.content, result.reasoning)
 
         case .openCodeServe(let baseURL, let headers, let providerID, let model):
             let text = request.messages
@@ -80,10 +98,10 @@ struct LiveSpecCompletionProvider: SpecCompletionProviding {
                 text: text,
                 providerID: providerID,
                 transport: transport ?? URLSessionDirectChatTransport(
-                    requestTimeout: ChatNetworkTimeouts.plannerIdleTimeout,
+                    requestTimeout: idleTimeout,
                     resourceTimeout: timeout)
             )
-            return result.content
+            return (result.content, nil)
 
         }
     }

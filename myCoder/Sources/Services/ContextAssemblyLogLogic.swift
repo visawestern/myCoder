@@ -338,7 +338,7 @@ enum ContextAssemblyLogLogic {
                              status: skillsStatus,
                              now: now,
                              in: updated)
-            let (graphText, graphStatus) = graphResult(sections: pack.sections)
+            let (graphText, graphStatus) = graphResult(sections: pack.sections, unknowns: pack.unknowns)
             updated = settle(key: graphKey,
                              title: "Граф кода",
                              result: graphText,
@@ -443,8 +443,39 @@ enum ContextAssemblyLogLogic {
         return (lines.joined(separator: "\n"), .done)
     }
 
-    static func graphResult(sections: [ContextSection]) -> (String, Status) {
+    /// Итог шага «Состояние задачи».
+    ///
+    /// - Input: текст состояния (nil — не найдено) и признак первого хода.
+    /// - Output: текст и статус шага.
+    /// - What: F5 — пустое состояние на первом ходе чата — норма (done);
+    ///   пустое на продолжении — предупреждение.
+    /// - Dependencies: нет.
+    static func ledgerResult(summary: String?, isFirstTurn: Bool) -> (String, Status) {
+        if let summary, !summary.isEmpty {
+            return ("Состояние задачи: \(summary.count) символов.", .done)
+        }
+        if isFirstTurn {
+            return ("Первый ход чата: состояние задачи начнёт копиться с ответов.", .done)
+        }
+        return (summary == nil ? "Состояние задачи не найдено." : "Состояние задачи пустое.", .warning)
+    }
+
+    /// Итог стадии «Граф кода» для панели шагов.
+    ///
+    /// - Input: секции пакета и пробелы контекста (`pack.unknowns`).
+    /// - Output: текст и статус шага.
+    /// - What: F3 — при сбое графа показывает настоящую ошибку
+    ///   («граф кода недоступен: …») статусом failed, а не общую фразу
+    ///   «индекс пуст или стадия не запускалась».
+    /// - Dependencies: нет.
+    static func graphResult(sections: [ContextSection], unknowns: [String] = []) -> (String, Status) {
         guard let graph = sections.first(where: { $0.title == "Граф кода" }) else {
+            if let failure = unknowns.first(where: { $0.hasPrefix("граф кода недоступен") }) {
+                return ("Граф кода не собран: \(failure)", .failed)
+            }
+            if let trimmed = unknowns.first(where: { $0.lowercased().contains("граф") }) {
+                return ("Секция графа не вошла в пакет: \(trimmed)", .warning)
+            }
             return ("Секция графа не добавлена: индекс пуст или стадия не запускалась.", .warning)
         }
         if graph.body.contains("нет символов, подходящих под запрос") {

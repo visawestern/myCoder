@@ -109,16 +109,35 @@ extension ChatPanelView {
         return false
     }
 
+    /// Заменяет текст заметки оркестратора внутри сообщения ассистента.
+    ///
+    /// - Input: старый и новый текст заметки, чат.
+    /// - Output: true, когда заметка найдена и заменена.
+    /// - What: F7 — «думает…» превращается в итог на том же месте ленты.
+    /// - Dependencies: `messageStore.update`.
+    @discardableResult
+    func replaceOrchestratorNote(_ old: String, with new: String, sessionID: String) -> Bool {
+        for message in messageStore.messages(in: sessionID).reversed() {
+            guard let index = message.parts.firstIndex(where: { part in
+                if case .orchestratorNote(let text) = part { return text == old }
+                return false
+            }) else { continue }
+            messageStore.update(id: message.id) { $0.parts[index] = .orchestratorNote(new) }
+            return true
+        }
+        return false
+    }
+
     /// Автоответ оркестратора на висящий вопрос (вызывается из onChange
-    /// pendingQuestionRequest): один вызов внутренней модели, затем
-    /// существующий путь отправки ответов.
+    /// pendingQuestionRequest).
     ///
     /// - Input: нет — читает `appState.pendingQuestionRequest`.
     /// - Output: нет.
-    /// - What: помечает in-flight, спрашивает модель с контекстом чата,
-    ///   при валидном ответе отправляет его и пишет системную пометку;
-    ///   при провале помечает failed — карточка появится пользователю.
-    /// - Dependencies: `OrchestratorAutoAnswerService`, `submitQuestionAnswers`.
+    /// - What: F7 — сразу показывает в ленте «внутренняя модель думает»
+    ///   (с моделью и номером прохода, пока идут повторы и переключения),
+    ///   затем на том же месте — итог со спойлером рассуждения модели. При
+    ///   провале всех моделей — честная заметка, вопрос уходит пользователю.
+    /// - Dependencies: `OrchestratorAutoAnswerService`, `OrchestratorNoteLogic`, `submitQuestionAnswers`.
     func handleOrchestratorQuestion() {
         guard let pending = appState.pendingQuestionRequest,
               orchestratorShouldHandle(pending) else { return }
@@ -127,26 +146,56 @@ extension ChatPanelView {
               !tracker.isFailed(pending.requestID) else { return }
         tracker.markInFlight(pending.requestID)
         let summary = orchestratorContextSummary(sessionID: pending.sessionID)
+        let sessionID = pending.sessionID
+        let note = OrchestratorNoteHandle(text: L.t(AppLocalizationKey.locOrchestratorThinking))
+        if !insertOrchestratorNote(note.text, sessionID: sessionID) {
+            messageStore.append(Message(role: .system, content: note.text, isStreaming: false), to: sessionID)
+            note.inMessageParts = false
+        }
         Task { @MainActor in
-            let service = OrchestratorAutoAnswerService()
-            if let answers = await service.answerQuestions(pending, contextSummary: summary),
-               appState.pendingQuestionRequest?.requestID == pending.requestID {
+            let result = await OrchestratorAutoAnswerService.answerQuestionsTraced(
+                pending, contextSummary: summary,
+                onAttempt: { ref, round in
+                    Task { @MainActor in
+                        guard round > 1 || ref != InternalModelStore.shared.models.first else { return }
+                        let next = L.t(AppLocalizationKey.locOrchestratorThinkingRetry, ref.modelID, "\(round)")
+                        self.updateOrchestratorNote(note, to: next, sessionID: sessionID)
+                    }
+                })
+            let answered = result.answers != nil
+                && appState.pendingQuestionRequest?.requestID == pending.requestID
+            let header = answered
+                ? L.t(AppLocalizationKey.locOrchestratorAnswered)
+                : L.t(AppLocalizationKey.locOrchestratorNoAnswer)
+            let final = OrchestratorNoteLogic.withDetails(
+                header: header,
+                model: result.completion?.model,
+                reasoning: result.completion?.reasoning,
+                answer: result.completion?.text)
+            updateOrchestratorNote(note, to: final, sessionID: sessionID)
+            if answered, let answers = result.answers {
                 tracker.clearInFlight(pending.requestID)
-                // Заметка — сразу после спойлера вопроса внутри сообщения
-                // ассистента, а не отдельным сообщением в конце ленты
-                // (после всего хода и его разделителя длительности).
-                let noteText = L.t(AppLocalizationKey.locOrchestratorAnswered)
-                if !insertOrchestratorNote(noteText, sessionID: pending.sessionID) {
-                    messageStore.append(Message(
-                        role: .system,
-                        content: noteText,
-                        isStreaming: false), to: pending.sessionID)
-                }
                 submitQuestionAnswers(answers)
             } else {
                 tracker.markFailed(pending.requestID)
             }
         }
+    }
+
+    /// - Input: дескриптор заметки, новый текст, чат.
+    /// - Output: нет.
+    /// - What: меняет заметку в частях сообщения или системное сообщение-фолбэк.
+    /// - Dependencies: `replaceOrchestratorNote`, `messageStore`.
+    func updateOrchestratorNote(_ note: OrchestratorNoteHandle, to text: String, sessionID: String) {
+        guard note.text != text else { return }
+        if note.inMessageParts {
+            replaceOrchestratorNote(note.text, with: text, sessionID: sessionID)
+        } else if let message = messageStore.messages(in: sessionID).last(where: {
+            $0.role == .system && $0.content == note.text
+        }) {
+            messageStore.update(id: message.id) { $0.content = text }
+        }
+        note.text = text
     }
 
     /// Должно ли одобрение инструмента уйти оркестратору.
@@ -396,5 +445,16 @@ extension ChatPanelView {
             }
         }
         webBrowserPanelExpanded = true
+    }
+}
+
+/// Текущий текст заметки оркестратора, пока модель думает (F7).
+@MainActor
+final class OrchestratorNoteHandle {
+    var text: String
+    var inMessageParts = true
+
+    init(text: String) {
+        self.text = text
     }
 }

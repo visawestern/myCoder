@@ -186,16 +186,17 @@ extension ChatPanelView {
                             .compactMap { $0 }.joined(separator: "\n")
                     }
                 }
+                // F5 (owner 2026-12-12, «все пункты панели шагов»): на первом
+                // ходе чата состояния задачи ещё нет — это норма, а не сбой;
+                // жёлтый шаг пугал на каждом новом чате.
+                let ledgerOutcome = ContextAssemblyLogLogic.ledgerResult(
+                    summary: taskLedger?.summaryText,
+                    isFirstTurn: priorTurnsForContext.isEmpty)
                 await MainActor.run {
                     appState.finishContextAction(
                         key: ContextAssemblyLogLogic.ledgerKey,
-                        result: taskLedger.map { ledger in
-                            let summary = ledger.summaryText
-                            return summary.isEmpty
-                                ? "Состояние задачи пустое."
-                                : "Состояние задачи: \(summary.count) символов."
-                        } ?? "Состояние задачи не найдено.",
-                        status: (taskLedger?.summaryText.isEmpty ?? true) ? .warning : .done,
+                        result: ledgerOutcome.0,
+                        status: ledgerOutcome.1,
                         sessionID: sendSessionID
                     )
                 }

@@ -166,6 +166,26 @@ struct OrchestratorIntakeLogicTests {
         #expect(result.disposition == .parallel)
     }
 
+    @Test("F4: a directive that continues the running work goes to the main flow")
+    func continuationGoesInline() {
+        let result = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel, targets: ["a.swift"]),
+            taskText: "и ещё проверь тесты в a.swift", snapshot: snapshot(touched: ["/p/b.swift"]),
+            projectRoot: "/p")
+        #expect(result.disposition == .inline)
+        #expect(result.deferTrigger == nil)
+    }
+
+    @Test("F4: unknown target files never run in the background")
+    func unknownTargetsDefer() {
+        let result = OrchestratorIntakeLogic.clamp(
+            proposal(.parallel),
+            taskText: "какие тесты есть в проекте?", snapshot: snapshot(touched: ["/p/b.swift"]),
+            projectRoot: "/p")
+        #expect(result.disposition == .deferToCheckpoint)
+        #expect(result.deferTrigger == .afterMainTurn)
+    }
+
     @Test("a directive is never dropped by clamping")
     func neverDropped() {
         let dispositions: [ExpectedTask.Disposition] = [
@@ -175,8 +195,13 @@ struct OrchestratorIntakeLogicTests {
             let result = OrchestratorIntakeLogic.clamp(
                 proposal(disposition), taskText: "продолжай", snapshot: snapshot(),
                 projectRoot: "/p")
-            #expect(result.disposition == disposition,
-                    "non-parallel proposals pass through unchanged")
+            if disposition == .parallel {
+                // F4: «продолжай» — в основной поток, не в фон и не потеряно.
+                #expect(result.disposition == .inline)
+            } else {
+                #expect(result.disposition == disposition,
+                        "non-parallel proposals pass through unchanged")
+            }
         }
     }
 
