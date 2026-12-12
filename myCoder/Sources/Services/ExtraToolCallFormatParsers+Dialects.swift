@@ -86,14 +86,22 @@ extension ExtraToolCallFormatParsers {
         guard text.contains("<function=") || text.contains("<parameter=") else { return [] }
         var calls: [WebToolCall] = []
         let scanner = text as NSString
+        // Qwen3-Coder часто теряет `</function>` (сразу следующий
+        // `<function=` или конец ответа) и `</parameter>` перед следующим
+        // параметром. Блок заканчивается на закрывающем теге, на следующем
+        // `<function=` или в конце текста; незакрытый блок принимается,
+        // только если все его параметры закрыты (иначе это обрыв стрима и
+        // исполнять обрезанный write_file нельзя).
         if let regex = try? NSRegularExpression(
-            pattern: "<function=([A-Za-z_][A-Za-z0-9_.-]*)>([\\s\\S]*?)</(?:function|tool_call)>") {
+            pattern: "<function=\\s*([A-Za-z_][A-Za-z0-9_.-]*)\\s*>([\\s\\S]*?)(</(?:function|tool_call)\\s*>|(?=<function=)|\\z)") {
             for match in regex.matches(in: text, range: NSRange(location: 0, length: scanner.length))
-            where match.numberOfRanges >= 3 {
+            where match.numberOfRanges >= 4 {
                 let rawName = scanner.substring(with: match.range(at: 1))
                 guard let canonical = WebToolProtocolEmulator.canonicalToolName(rawName) else { continue }
                 let body = scanner.substring(with: match.range(at: 2))
-                calls.append(WebToolCall(name: canonical, arguments: parseGLMParameters(in: body)))
+                let closed = match.range(at: 3).length > 0
+                guard closed || GLMParameterLogic.allParametersClosed(in: body) else { continue }
+                calls.append(WebToolCall(name: canonical, arguments: parseGLMParameters(in: body, closed: closed)))
             }
         }
         if let regex = try? NSRegularExpression(
@@ -116,9 +124,12 @@ extension ExtraToolCallFormatParsers {
     /// - Output: словарь аргументов.
     /// - What: регулярный поиск параметров с обрезкой значений.
     /// - Dependencies: нет.
-    private static func parseGLMParameters(in body: String) -> [String: String] {
+    private static func parseGLMParameters(in body: String, closed: Bool = true) -> [String: String] {
+        // Значение без `</parameter>` заканчивается на следующем параметре;
+        // последнее — на конце тела, только если сам блок был закрыт.
+        let tail = closed ? "|\\z" : ""
         guard let regex = try? NSRegularExpression(
-            pattern: "<parameter=([A-Za-z_][A-Za-z0-9_.-]*)>([\\s\\S]*?)</parameter>") else { return [:] }
+            pattern: "<parameter=\\s*([A-Za-z_][A-Za-z0-9_.-]*)\\s*>([\\s\\S]*?)(?:</parameter\\s*>|(?=<parameter=)\(tail))") else { return [:] }
         let scanner = body as NSString
         var args: [String: String] = [:]
         for match in regex.matches(in: body, range: NSRange(location: 0, length: scanner.length))

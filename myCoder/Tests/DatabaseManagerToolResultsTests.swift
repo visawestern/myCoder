@@ -51,6 +51,23 @@ struct DatabaseManagerToolResultsTests {
         #expect(!text.hasToolResult)
     }
 
+    @Test("Пакетное lite-чтение совпадает с поштучным и группирует по сообщениям")
+    func batchedLiteMatchesSingle() throws {
+        let db = try makeDB()
+        try db.insertMessage(id: "m3", sessionId: "s1", role: "user", content: "вопрос")
+        try db.insertMessagePart(
+            id: "p-m3", messageId: "m3", type: "text",
+            content: "вопрос", toolName: nil, toolArgs: nil,
+            toolResult: nil, toolCallId: nil, sequenceOrder: 0
+        )
+        let grouped = try db.getMessagePartsLite(messageIds: ["m1", "m3", "m1", "absent"])
+        let single = try db.getMessagePartsLite(messageId: "m1")
+        #expect(grouped["m1"]?.map(\.id) == single.map(\.id))
+        #expect(grouped["m3"]?.map(\.id) == ["p-m3"])
+        #expect(grouped["absent"] == nil)
+        #expect(try db.getMessagePartsLite(messageIds: []).isEmpty)
+    }
+
     @Test("Пакетный запрос возвращает только реально существующие результаты")
     func batchFetchReturnsExistingOnly() throws {
         let db = try makeDB()

@@ -253,10 +253,13 @@ extension WebToolProtocolEmulator {
 
     static func decodeSingleCall(_ jsonString: String) -> WebToolCall? {
         guard let data = jsonString.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let name = obj["name"] as? String else {
+              let rawObject = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil
         }
+        // Qwen печатает сырой элемент OpenAI `tool_calls[]` в content:
+        // {"type":"function","function":{"name":…,"arguments":"{…}"}}.
+        let obj = QwenCallShapeLogic.unwrapped(rawObject)
+        guard let name = obj["name"] as? String else { return nil }
         var args: [String: String] = [:]
         // Cohere/Phi-грамматики называют аргументы "parameters" — тот же
         // слот, что args/arguments у остальных диалектов. Без него обрезанный

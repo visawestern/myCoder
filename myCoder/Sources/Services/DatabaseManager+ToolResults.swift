@@ -68,4 +68,51 @@ extension DatabaseManager {
         }
         return results
     }
+
+    /// Lite-части сразу многих сообщений — пакетными запросами вместо
+    /// одного запроса на сообщение (owner 2026-12-12: «долгая загрузка
+    /// чата и сообщений»; открытие окна из 60 сообщений делало 60 запросов).
+    ///
+    /// Вход: `messageIds` — id сообщений (пустой массив → пустой словарь).
+    /// Выход: «id сообщения → его части в порядке `sequence_order`».
+    /// Что: тот же SELECT, что у поштучного чтения, с `IN (…)`.
+    /// Зависимости: SQLite, `SQLiteSafeQuery`; пачки по 400 id держат
+    /// число параметров ниже лимита SQLite (999).
+    func getMessagePartsLite(messageIds: [String]) throws -> [String: [MessagePartRecordLite]] {
+        guard let db = db else { throw DatabaseError.notInitialized }
+        let unique = Array(Set(messageIds))
+        guard !unique.isEmpty else { return [:] }
+        var grouped: [String: [MessagePartRecordLite]] = [:]
+        var start = 0
+        while start < unique.count {
+            let chunk = Array(unique[start..<min(start + 400, unique.count)])
+            start += chunk.count
+            let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+            let sql = """
+                SELECT id, message_id, type, content, tool_name, tool_args,
+                       tool_call_id, sequence_order,
+                       (tool_result IS NOT NULL) AS has_tool_result,
+                       COALESCE(LENGTH(tool_result), 0) AS tool_result_length
+                FROM message_parts
+                WHERE message_id IN (\(placeholders))
+                ORDER BY message_id, sequence_order ASC
+            """
+            for row in try SQLiteSafeQuery.rows(db.prepare(sql, chunk)) {
+                guard let id = row[0] as? String, let messageId = row[1] as? String else { continue }
+                grouped[messageId, default: []].append(MessagePartRecordLite(
+                    id: id,
+                    messageId: messageId,
+                    type: (row[2] as? String) ?? "",
+                    content: row[3] as? String,
+                    toolName: row[4] as? String,
+                    toolArgs: row[5] as? String,
+                    toolCallId: row[6] as? String,
+                    sequenceOrder: (row[7] as? Int64).map(Int.init) ?? 0,
+                    hasToolResult: (row[8] as? Int64) == 1,
+                    toolResultLength: (row[9] as? Int64).map(Int.init) ?? 0
+                ))
+            }
+        }
+        return grouped
+    }
 }

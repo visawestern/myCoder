@@ -77,6 +77,7 @@ enum ToolProtocolStripping {
         out = removeDeepSeekToolTokens(out)
         out = removeMarkerJSONBlocks(out)
         out = removeGLMFunctionBlocks(out)
+        out = removeQwenAgentBlocks(out)
         out = removeHermesNameArgsBlocks(out)
         out = removeShortTaggedToolCalls(out)
         out = removeInformalToolCalls(out)

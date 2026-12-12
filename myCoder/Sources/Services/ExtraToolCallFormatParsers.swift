@@ -20,6 +20,8 @@ import Foundation
 ///    DeepSeek-спецтокены `<｜tool▁call▁begin｜>function<｜tool▁sep｜>…`.
 /// 7. Атрибутная форма `<tool_call name="…">{json}</tool_call>`.
 /// 8. Gemma: `<start_function_call>call:name{k:<|"|>v<|"|>}<end_function_call>`.
+/// 9. Qwen-Agent: `✿FUNCTION✿: name ✿ARGS✿: {json}` (+Qwen-допуски, см.
+///    ExtraToolCallFormatParsers+Qwen.swift).
 enum ExtraToolCallFormatParsers {
 
     /// Все дополнительные форматы сразу.
@@ -40,6 +42,7 @@ enum ExtraToolCallFormatParsers {
         calls.append(contentsOf: parseToolNameJSONCalls(from: text))
         calls.append(contentsOf: parseCohereActionCalls(from: text))
         calls.append(contentsOf: parsePhiFunctoolsCalls(from: text))
+        calls.append(contentsOf: parseQwenAgentCalls(from: text))
         return calls
     }
 

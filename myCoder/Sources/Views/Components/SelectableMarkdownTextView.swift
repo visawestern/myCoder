@@ -105,7 +105,13 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
             codeSettings: codeSettings,
             isLightInterface: resolvedIsLight
         )
-        guard pathView.attributedString() != attributed else { return }
+        // Быстрый выход по идентичности кэшированной строки: прежнее
+        // `attributedString() != attributed` КОПИРОВАЛО всё хранилище текста
+        // и сравнивало его посимвольно на каждом обновлении каждой видимой
+        // строки (во время стрима — до 30 раз в секунду).
+        guard pathView.renderedAttributed !== attributed else { return }
+        pathView.renderedAttributed = attributed
+        if pathView.textStorage?.isEqual(to: attributed) == true { return }
 
         // Keep the user's selection while the answer keeps streaming in.
         let selectedRange = pathView.selectedRange()
@@ -158,6 +164,9 @@ final class PathClickTextView: NSTextView, NSTextViewDelegate {
     /// Ключ пула рендера (профиль attributed-строки): нужен, чтобы вернуть
     /// view в `RenderedTextViewPool` из статического `dismantleNSView`.
     var renderPoolKey: MarkdownAttributedStringBuilder.RenderKey?
+    /// Последняя установленная строка (экземпляр из кэша рендера): по ней
+    /// `updateNSView` без копирования понимает, что менять нечего.
+    var renderedAttributed: NSAttributedString?
     private var mouseDownLocation: NSPoint = .zero
 
     override func mouseDown(with event: NSEvent) {

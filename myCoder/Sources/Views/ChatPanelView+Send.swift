@@ -45,7 +45,13 @@ extension ChatPanelView {
                 // empty for a minute. A disconnected server fails fast, but a
                 // half-open one does not — probe cheaply and go straight to
                 // the local DB when the server is known-down.
-                if appState.serverConnected {
+                // Локальный чат (UUID-id) на сервере не живёт: при живом
+                // сервере открытие всё равно ждало сетевой ответ «пусто» и
+                // только потом читало БД (owner 2026-12-12: долгая загрузка).
+                if SessionHistorySourceLogic.asksServer(
+                    sessionID: sessionID,
+                    serverConnected: appState.serverConnected
+                ) {
                     let serverMessages = try await appState.mimoClient.getMessages(
                         sessionID: sessionID,
                         limit: ChatWindowLogic.initialTail
@@ -83,13 +89,9 @@ extension ChatPanelView {
                     messageStore.hasMoreMessages = MessageHistoryPaginationLogic.hasMore(
                         receivedCount: loadedMessages.count,
                         requestedLimit: ChatWindowLogic.initialTail)
-                    // The server may return rows that were never persisted
-                    // locally; merge them so the navigator lists the whole
-                    // session instead of only the tail.
-                    messageStore.refreshNavigatorIndex(
-                        sessionId: sessionID,
-                        using: loadedMessages.map { MessageStore.message(from: $0) }
-                    )
+                    // Навигатор уже собран в mergeLatestMessages (индекс БД +
+                    // все строки сервера в ленте); второй полный запрос
+                    // индекса на главном потоке был лишним.
                 }
 
                 // Attach still-pending approval cards to the messages that

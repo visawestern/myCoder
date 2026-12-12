@@ -174,8 +174,34 @@ extension ToolProtocolStripping {
         var out = removeBlocks(
             text,
             open: "<function=\\s*[^>]*>",
-            close: "</function\\s*>")
+            close: "</(?:function|tool_call)\\s*>")
         out = removeUnclosedBlocks(out, open: "<function=\\s*[^>]*>")
+        return out
+    }
+
+    /// Qwen-Agent: `✿FUNCTION✿: name ✿ARGS✿: {json}` и выдуманные моделью
+    /// `✿RESULT✿`/`✿RETURN✿` до конца строки.
+    ///
+    /// - Input: текст ответа модели.
+    /// - Output: текст без этих блоков; проза сохраняется.
+    /// - What: от маркера FUNCTION до конца сбалансированного JSON после
+    ///   ARGS; незакрытый (обрезанный) — до конца текста.
+    /// - Dependencies: `ExtraToolCallFormatParsers.balancedJSONRange`.
+    static func removeQwenAgentBlocks(_ text: String) -> String {
+        guard text.contains("✿") else { return text }
+        var ranges: [Range<String.Index>] = []
+        var searchStart = text.startIndex
+        while let marker = text.range(of: "✿FUNCTION✿", range: searchStart..<text.endIndex) {
+            guard let open = text[marker.upperBound...].firstIndex(of: "{"),
+                  let json = ExtraToolCallFormatParsers.balancedJSONRange(in: text, from: open) else {
+                ranges.append(marker.lowerBound..<text.endIndex)
+                break
+            }
+            ranges.append(marker.lowerBound..<json.upperBound)
+            searchStart = json.upperBound
+        }
+        var out = removing(ranges, from: text)
+        out = removeSelfClosingTags(out, pattern: "✿(?:RESULT|RETURN)✿[^\\n]*")
         return out
     }
 

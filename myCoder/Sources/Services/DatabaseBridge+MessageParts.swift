@@ -93,8 +93,10 @@ extension DatabaseBridge {
     func loadMessages(sessionId: String, limit: Int? = nil, offset: Int = 0) -> [Message] {
         do {
             let records = try db.getMessagesBySession(sessionId: sessionId, limit: limit, offset: offset)
+            // Одним пакетом на всё окно, а не запросом на каждое сообщение.
+            let partsByMessage = (try? db.getMessagePartsLite(messageIds: records.map(\.id))) ?? [:]
             return records.map { record in
-                let liteParts = (try? db.getMessagePartsLite(messageId: record.id)) ?? []
+                let liteParts = partsByMessage[record.id] ?? []
                 let metadata = MessageMetadataCodec.decode(record.metadata)
                 var parts: [MessagePartContent] = []
                 var toolResultMeta: [String: ToolResultMeta] = [:]
