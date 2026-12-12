@@ -1,0 +1,134 @@
+import SwiftUI
+import AppKit
+
+/// W1 (owner 2026-12-12): лента — окно сообщений, а не вся сессия в памяти.
+/// Чат открывается хвостом, старые страницы подгружаются заранее при
+/// прокрутке вверх, вставка сверху не двигает видимые строки, а при возврате
+/// к низу голова ленты снова срезается (`MessageStore.prune`).
+extension ChatPanelView {
+    /// Подключить ленту к якорю вставки сверху.
+    ///
+    /// - Input: нет.
+    /// - Output: нет — store взводит якорь моста перед каждой вставкой
+    ///   старой страницы.
+    /// - What: якорь взводится в том же проходе главного потока, что и
+    ///   мутация ленты, поэтому компенсация попадает в первую же раскладку.
+    /// - Dependencies: `MessageStore.onWillPrependOlder`, `ChatScrollBridge`.
+    func installWindowHooks() {
+        messageStore.onWillPrependOlder = {
+            ChatScrollBridge.shared.armPrependAnchor()
+        }
+    }
+
+    /// Снять хук якоря при уходе панели.
+    ///
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: store переживает панель; висящий хук держал бы её захват.
+    /// - Dependencies: `MessageStore.onWillPrependOlder`.
+    func removeWindowHooks() {
+        messageStore.onWillPrependOlder = nil
+    }
+
+    /// Проверить на тике скролла, не пора ли подгрузить старую страницу.
+    ///
+    /// - Input: снимок скролла.
+    /// - Output: нет.
+    /// - What: грузит, когда читатель ушёл от низа и до верха меньше
+    ///   полутора экранов — страница встаёт до того, как верх покажется.
+    /// - Dependencies: `ChatWindowLogic.shouldLoadOlder`, `loadOlderPage`.
+    func maybeLoadOlderPage(snapshot: ChatScrollBridge.Snapshot) {
+        guard ChatWindowLogic.shouldLoadOlder(
+            offsetY: snapshot.offsetY,
+            viewportHeight: snapshot.viewportHeight,
+            hasMore: messageStore.hasMoreMessages,
+            isLoading: messageStore.isLoadingOlder,
+            isFollowing: isChatBottomVisible
+        ) else { return }
+        loadOlderPage()
+    }
+
+    /// Подгрузка по колесу, когда короткой ленте некуда крутиться.
+    ///
+    /// - Input: событие колеса.
+    /// - Output: нет.
+    /// - What: offset не меняется — снимка скролла нет; жест вверх над
+    ///   лентой у самого верха сам служит сигналом.
+    /// - Dependencies: `ChatWindowLogic.shouldLoadOlderOnWheel`.
+    func loadOlderOnWheelIfNeeded(_ event: NSEvent) {
+        let bridge = ChatScrollBridge.shared
+        guard bridge.isEventOverChat(event) else { return }
+        let snapshot = bridge.currentSnapshot()
+        guard ChatWindowLogic.shouldLoadOlderOnWheel(
+            deltaY: event.scrollingDeltaY,
+            offsetY: snapshot.offsetY,
+            viewportHeight: snapshot.viewportHeight,
+            hasMore: messageStore.hasMoreMessages,
+            isLoading: messageStore.isLoadingOlder
+        ) else { return }
+        loadOlderPage()
+    }
+
+    /// Подгрузить одну старую страницу.
+    ///
+    /// - Input: нет (видимый чат).
+    /// - Output: нет.
+    /// - What: локальная лента читает страницу из базы синхронно; лента с
+    ///   сервера просит у сервера хвост длиннее и, если он ничего не дал,
+    ///   добирает из базы. Видимые строки держит якорь моста.
+    /// - Dependencies: `MessageStore.loadOlderFromDatabase`, `loadHistory`.
+    func loadOlderPage() {
+        guard let sessionID = messageStore.currentSessionID,
+              !messageStore.messages.isEmpty else { return }
+        if messageStore.visibleWindowStart != nil {
+            _ = messageStore.loadOlderFromDatabase(
+                sessionId: sessionID, pageSize: ChatWindowLogic.pageSize)
+            return
+        }
+        guard appState.serverConnected else {
+            _ = messageStore.loadOlderFromDatabase(
+                sessionId: sessionID, pageSize: ChatWindowLogic.pageSize)
+            return
+        }
+        let countBefore = messageStore.messages.count
+        Task { @MainActor in
+            _ = await messageStore.loadHistory(
+                sessionID: sessionID,
+                client: appState.mimoClient,
+                useServer: true)
+            guard messageStore.currentSessionID == sessionID,
+                  messageStore.messages.count == countBefore else { return }
+            _ = messageStore.loadOlderFromDatabase(
+                sessionId: sessionID, pageSize: ChatWindowLogic.pageSize)
+        }
+    }
+
+    /// Догрузить ленту до нужного сообщения (навигатор, фокус).
+    ///
+    /// - Input: id сессии и сообщения.
+    /// - Output: true, если сообщение теперь в ленте.
+    /// - What: сначала крупные страницы из локальной базы, затем — для
+    ///   истории только на сервере — страницы сервера. Лишние строки
+    ///   срежутся, когда чат вернётся к низу.
+    /// - Dependencies: `MessageStore.loadOlderUntilContains`, `loadHistory`.
+    @MainActor
+    func seekMessage(_ messageID: String, sessionID: String) async -> Bool {
+        if messageStore.loadOlderUntilContains(sessionId: sessionID, messageID: messageID) {
+            return true
+        }
+        guard appState.serverConnected else { return false }
+        var pages = 0
+        while !messageStore.messages.contains(where: { $0.id == messageID }) {
+            guard messageStore.currentSessionID == sessionID,
+                  messageStore.hasMoreMessages,
+                  pages < ChatWindowLogic.seekPageLimit else { return false }
+            pages += 1
+            let loaded = await messageStore.loadHistory(
+                sessionID: sessionID,
+                client: appState.mimoClient,
+                useServer: true)
+            if !loaded { return false }
+        }
+        return messageStore.currentSessionID == sessionID
+    }
+}

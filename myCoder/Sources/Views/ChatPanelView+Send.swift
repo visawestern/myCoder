@@ -29,9 +29,9 @@ extension ChatPanelView {
                 }
             }
             appState.scheduleGitRefresh(sessionID: sessionID)
-            // Полная история без пагинации (owner 2026-12-12): лента всегда
-            // содержит всю сессию, навигатор прыгает внутри неё, а скролл
-            // ничего не подгружает и не сбрасывает позиции.
+            // W1 (owner 2026-12-12): чат открывается хвостом, старые
+            // страницы подгружаются при прокрутке вверх, а в памяти живёт
+            // окно сообщений, а не вся сессия.
             var messages: [MimoMessageResponse] = []
             // When the server has nothing (or is unreachable) we fall back to the
             // local database. That path deals in local `Message` values, not the
@@ -48,7 +48,7 @@ extension ChatPanelView {
                 if appState.serverConnected {
                     let serverMessages = try await appState.mimoClient.getMessages(
                         sessionID: sessionID,
-                        limit: nil
+                        limit: ChatWindowLogic.initialTail
                     )
                     if serverMessages.isEmpty {
                         useLocalFallback = true
@@ -70,15 +70,19 @@ extension ChatPanelView {
                     // Load the session's history from the local DB directly as
                     // `Message` values (this also sets hasMoreMessages); no
                     // server-DTO merge, no CLI.
-                    messageStore.loadFromDatabase(sessionId: sessionID, limit: nil)
+                    messageStore.loadFromDatabase(sessionId: sessionID, limit: ChatWindowLogic.initialTail)
                 } else {
                     appState.applySessionPlan(from: loadedMessages)
                     if let selections = SessionSendLogic.restoreSelections(from: loadedMessages) {
                         appState.applySendSelections(selections)
                     }
                     messageStore.mergeLatestMessages(from: loadedMessages)
-                    // Сервер отдал всю историю (limit: nil) — старше нечего.
-                    messageStore.hasMoreMessages = false
+                    // Сервер отдал хвост: полная страница — значит, выше есть ещё.
+                    messageStore.currentHistoryLimit = max(
+                        messageStore.messages.count, ChatWindowLogic.initialTail)
+                    messageStore.hasMoreMessages = MessageHistoryPaginationLogic.hasMore(
+                        receivedCount: loadedMessages.count,
+                        requestedLimit: ChatWindowLogic.initialTail)
                     // The server may return rows that were never persisted
                     // locally; merge them so the navigator lists the whole
                     // session instead of only the tail.

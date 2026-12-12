@@ -16,14 +16,14 @@ struct FeedMemoryTests {
         #expect(store.messages.first?.id == "m0")
     }
 
-    @Test("Crossing the old threshold keeps every row — no trimming (owner 2026-12-12)")
+    @Test("Crossing the buffer trims old messages back to maxVisible in one batch")
     func batchPruneOnThreshold() {
         let store = MessageStore(maxVisible: 30, pruneBuffer: 10)
         for i in 0..<41 {
             store.append(Message(id: "m\(i)", role: .user, content: "Msg \(i)"))
         }
-        #expect(store.messages.count == 41)
-        #expect(store.messages.first?.id == "m0")
+        #expect(store.messages.count == 30)
+        #expect(store.messages.first?.id == "m11")
         #expect(store.messages.last?.id == "m40")
     }
 
@@ -38,7 +38,7 @@ struct FeedMemoryTests {
         #expect(store.messages.first?.id == "m0")
     }
 
-    @Test("Returning to the bottom keeps every row — pin no longer prunes")
+    @Test("Returning to the bottom applies the deferred prune")
     func deferredPruneAfterReturningToBottom() {
         let store = MessageStore(maxVisible: 30, pruneBuffer: 10)
         store.isPinnedToBottom = false
@@ -46,20 +46,19 @@ struct FeedMemoryTests {
             store.append(Message(id: "m\(i)", role: .user, content: "Msg \(i)"))
         }
         store.isPinnedToBottom = true
-        #expect(store.messages.count == 60)
-        #expect(store.messages.first?.id == "m0")
+        #expect(store.messages.count == 30)
         #expect(store.messages.last?.id == "m59")
     }
 
-    @Test("Whole history stays in the feed — no reload paging needed")
+    @Test("Pruned history can be paged back in via load-earlier")
     func prunedHistoryReloadable() {
         let store = MessageStore(maxVisible: 30, pruneBuffer: 10)
         store.hasMoreMessages = false
         for i in 0..<41 {
             store.append(Message(id: "m\(i)", role: .user, content: "Msg \(i)"))
         }
-        #expect(store.messages.count == 41)
-        #expect(store.hasMoreMessages == false)
+        #expect(store.messages.count == 30)
+        #expect(store.hasMoreMessages == true)
     }
 
     @Test("Chat panel keeps the store's bottom-pin state in sync")

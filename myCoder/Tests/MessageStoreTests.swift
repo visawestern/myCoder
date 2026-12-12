@@ -71,15 +71,15 @@ struct MessageStoreTests {
         #expect(store.messages[0].isStreaming == false)
     }
 
-    @Test("No pruning: appends keep every row even over maxVisible (owner 2026-12-12)")
+    @Test("Prune removes oldest when over maxVisible")
     func pruneOldest() {
         let store = MessageStore(maxVisible: 5, pruneBuffer: 0)
         for i in 0..<10 {
             store.append(Message(role: .user, content: "Msg \(i)"))
         }
-        #expect(store.messages.count == 10)
-        #expect(store.messages[0].content == "Msg 0")
-        #expect(store.messages[9].content == "Msg 9")
+        #expect(store.messages.count == 5)
+        #expect(store.messages[0].content == "Msg 5")
+        #expect(store.messages[4].content == "Msg 9")
     }
 
     @Test("Prune keeps all when under maxVisible")
@@ -91,28 +91,28 @@ struct MessageStoreTests {
         #expect(store.messages.count == 5)
     }
 
-    @Test("Full feed: nothing is unloaded, pin state never shifts rows (owner 2026-12-12)")
+    @Test("Dynamic unload keeps upward paging reachable and defers while reading older history")
     func pruneUnloadsHeadKeepsEarlierPages() {
         let store = MessageStore(maxVisible: 5, pruneBuffer: 0)
         for i in 0..<10 {
             store.append(Message(role: .user, content: "Msg \(i)"))
         }
 
-        // Без пагинации голова ленты никогда не сбрасывается: вся история
-        // остаётся в фиде, подгружать нечего.
-        #expect(store.hasMoreMessages == false)
-        #expect(store.messages.count == 10)
+        // F79: the dropped head must stay reachable through upward pagination.
+        #expect(store.hasMoreMessages == true)
 
-        // Ни pin, ни его отсутствие не двигают строки под курсором.
+        // While the reader is scrolling older history the feed must not
+        // shift under the cursor.
         store.isPinnedToBottom = false
         store.append(Message(role: .user, content: "unpinned append"))
-        #expect(store.messages.count == 11)
+        #expect(store.messages.count == 6)
 
+        // Back at the bottom the deferred prune trims the window again.
         store.isPinnedToBottom = true
         store.append(Message(role: .user, content: "pinned append"))
-        #expect(store.messages.count == 12)
-        #expect(store.messages[0].content == "Msg 0")
-        #expect(store.hasMoreMessages == false)
+        #expect(store.messages.count == 5)
+        #expect(store.messages[0].content == "Msg 7")
+        #expect(store.hasMoreMessages == true)
     }
 
     @Test("Current session ID is tracked")

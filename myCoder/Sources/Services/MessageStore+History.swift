@@ -121,6 +121,7 @@ extension MessageStore {
             objectWillChange.send()
             return false
         }
+        if sessionId == visibleKey { onWillPrependOlder?() }
         objectWillChange.send()
         feed.messages = fresh + feed.messages
         feed.windowStart = max(0, start - fresh.count)
@@ -194,6 +195,7 @@ extension MessageStore {
             return false
         }
 
+        onWillPrependOlder?()
         objectWillChange.send()
         var feed = feeds[visibleKey] ?? SessionFeed()
         if let start = feed.windowStart {
@@ -294,6 +296,35 @@ extension MessageStore {
             hasMoreMessages = false
             return false
         }
+    }
+
+    /// W1: global position of the visible feed's first row in the local
+    /// database; nil for a feed that came from the server.
+    var visibleWindowStart: Int? {
+        feeds[visibleKey]?.windowStart
+    }
+
+    /// Page older rows from the local database until a message is loaded.
+    ///
+    /// - Input: session id, target message id.
+    /// - Output: true when the target is in the feed.
+    /// - What: W1 — the feed is a window now, so a navigator or focus jump to
+    ///   an older message pages it in (big pages, synchronous local reads);
+    ///   the extra rows are trimmed again once the chat is back at the bottom.
+    /// - Dependencies: `loadOlderFromDatabase`, `ChatWindowLogic`.
+    @MainActor
+    @discardableResult
+    func loadOlderUntilContains(sessionId: String, messageID: String) -> Bool {
+        var pages = 0
+        while !(feeds[sessionId]?.messages.contains(where: { $0.id == messageID }) ?? false) {
+            guard pages < ChatWindowLogic.seekPageLimit,
+                  feeds[sessionId]?.hasMoreMessages ?? true,
+                  loadOlderFromDatabase(sessionId: sessionId, pageSize: ChatWindowLogic.seekPageSize) else {
+                return false
+            }
+            pages += 1
+        }
+        return true
     }
 
     // MARK: - Navigator jump and bidirectional paging

@@ -1,0 +1,68 @@
+import Foundation
+import CoreGraphics
+
+/// Окно ленты чата в памяти (W1, owner 2026-12-12, «как в Telegram»).
+///
+/// Чат открывается хвостом, старые страницы подгружаются заранее, пока
+/// пользователь крутит вверх, а при возврате к низу голова ленты снова
+/// срезается до `MessageStore.maxVisible`. Вставка страницы сверху не двигает
+/// видимые строки: мост скролла компенсирует прирост высоты документа
+/// синхронно, до отрисовки (`ChatScrollBridge.armPrependAnchor`).
+enum ChatWindowLogic {
+    /// Сколько последних сообщений грузится при открытии чата.
+    static let initialTail = 60
+    /// Размер одной подгружаемой страницы из локальной базы.
+    static let pageSize = 40
+    /// Размер страницы при поиске цели навигатора или фокуса.
+    static let seekPageSize = 200
+    /// Предел страниц при поиске цели: защита от бесконечного цикла.
+    static let seekPageLimit = 200
+    /// Подгрузка начинается, когда до верха меньше стольких экранов.
+    static let prefetchScreens: CGFloat = 1.5
+    /// Не чаще одной публикации изменений стрима на кадр (~30 к/с).
+    static let streamingPublishInterval: TimeInterval = 1.0 / 30.0
+
+    /// Пора ли подгрузить старую страницу при прокрутке.
+    ///
+    /// - Input: offset и высота вьюпорта, флаги ленты.
+    /// - Output: true — грузить страницу сейчас.
+    /// - What: грузим только когда лента не следует за низом (читатель ушёл
+    ///   вверх) и до верха осталось меньше `prefetchScreens` экранов, чтобы
+    ///   страница успела встать до того, как верх покажется.
+    /// - Dependencies: нет.
+    static func shouldLoadOlder(offsetY: CGFloat,
+                                viewportHeight: CGFloat,
+                                hasMore: Bool,
+                                isLoading: Bool,
+                                isFollowing: Bool) -> Bool {
+        guard hasMore, !isLoading, !isFollowing, viewportHeight > 0 else { return false }
+        return offsetY < viewportHeight * prefetchScreens
+    }
+
+    /// Пора ли подгрузить страницу по колесу, когда ленте некуда крутиться.
+    ///
+    /// - Input: дельта колеса (плюс — к началу чата), offset, вьюпорт, флаги.
+    /// - Output: true — грузить страницу.
+    /// - What: короткий хвост целиком помещается в окно, offset не меняется
+    ///   и снимок скролла не приходит; жест вверх у верха — сам сигнал.
+    /// - Dependencies: нет.
+    static func shouldLoadOlderOnWheel(deltaY: CGFloat,
+                                       offsetY: CGFloat,
+                                       viewportHeight: CGFloat,
+                                       hasMore: Bool,
+                                       isLoading: Bool) -> Bool {
+        guard deltaY > 0, hasMore, !isLoading, viewportHeight > 0 else { return false }
+        return offsetY < viewportHeight * prefetchScreens
+    }
+
+    /// Публиковать изменение стрима сейчас или отложить до следующего кадра.
+    ///
+    /// - Input: время последней публикации и текущее время.
+    /// - Output: true — публиковать сразу.
+    /// - What: дельты стрима приходят десятками в секунду; перерисовка чаще
+    ///   кадра не видна глазу, но съедает главный поток (S2).
+    /// - Dependencies: нет.
+    static func shouldPublishStreamingNow(lastPublish: TimeInterval, now: TimeInterval) -> Bool {
+        now - lastPublish >= streamingPublishInterval
+    }
+}

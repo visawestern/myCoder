@@ -298,6 +298,9 @@ struct ChatPanelView: View {
                             ChatScrollBridge.shared.onGeometryChange = {
                                 followTailOnContentGrowth()
                             }
+                            // W1: вставка старой страницы сверху не двигает
+                            // видимые строки.
+                            installWindowHooks()
                             // Один AppKit-наблюдатель вместо трёх
                             // GeometryReader-preferences на каждый кадр.
                             ChatScrollBridge.shared.onScroll = { snapshot in
@@ -311,6 +314,7 @@ struct ChatPanelView: View {
                             removeScrollWheelMonitor()
                             ChatScrollBridge.shared.onScroll = nil
                             ChatScrollBridge.shared.onGeometryChange = nil
+                            removeWindowHooks()
                             ChatScrollBridge.shared.clearAnchorJumper()
                             ChatScrollBridge.shared.detach()
                         }

@@ -1,0 +1,176 @@
+import AppKit
+import Combine
+import Foundation
+import Testing
+@testable import myCoder
+
+/// W1/S1/S2 (owner 2026-12-12): лента — окно сообщений «как в Telegram»,
+/// вставка старой страницы сверху не двигает видимые строки, стрим не
+/// перерисовывает чат чаще кадра.
+@MainActor
+@Suite("Окно ленты чата и стрим без тормозов")
+struct ChatWindowTests {
+
+    /// Локальная база из `total` сообщений m0…m(total-1).
+    private final class PagedBridge: MessageHistoryBridging {
+        let all: [Message]
+        init(total: Int) {
+            all = (0..<total).map { Message(id: "m\($0)", role: .user, content: "m\($0)") }
+        }
+        func loadMessageTail(sessionId: String, take: Int?) -> [Message] {
+            take.map { Array(all.suffix($0)) } ?? all
+        }
+        func messageCount(sessionId: String) -> Int { all.count }
+        func userMessageCountBefore(sessionId: String, index: Int) -> Int { index }
+        func loadNavigatorIndex(sessionId: String) -> [UserMessageIndexEntry] { [] }
+        func loadOlderPage(sessionId: String, beforeIndex: Int, pageSize: Int) -> (messages: [Message], hasMore: Bool) {
+            let start = max(0, beforeIndex - pageSize)
+            return (Array(all[start..<beforeIndex]), start > 0)
+        }
+        func loadNewerPage(sessionId: String, afterIndex: Int, pageSize: Int) -> (messages: [Message], hasMore: Bool) { ([], false) }
+        func loadMessageWindow(sessionId: String, messageID: String, before: Int, after: Int) -> MessageWindow? { nil }
+        func saveMessage(_ message: Message, sessionId: String) {}
+        func deleteMessage(id: String) {}
+    }
+
+    @Test("Подгрузка вверх: только вне следования и у верха")
+    func loadOlderRule() {
+        #expect(ChatWindowLogic.shouldLoadOlder(offsetY: 100, viewportHeight: 600,
+                                                hasMore: true, isLoading: false, isFollowing: false))
+        #expect(!ChatWindowLogic.shouldLoadOlder(offsetY: 100, viewportHeight: 600,
+                                                 hasMore: true, isLoading: false, isFollowing: true))
+        #expect(!ChatWindowLogic.shouldLoadOlder(offsetY: 2000, viewportHeight: 600,
+                                                 hasMore: true, isLoading: false, isFollowing: false))
+        #expect(!ChatWindowLogic.shouldLoadOlder(offsetY: 0, viewportHeight: 600,
+                                                 hasMore: false, isLoading: false, isFollowing: false))
+        #expect(!ChatWindowLogic.shouldLoadOlder(offsetY: 0, viewportHeight: 600,
+                                                 hasMore: true, isLoading: true, isFollowing: false))
+        // Колесо: короткая лента не скроллится, жест вверх сам просит страницу.
+        #expect(ChatWindowLogic.shouldLoadOlderOnWheel(deltaY: 3, offsetY: 0, viewportHeight: 600,
+                                                       hasMore: true, isLoading: false))
+        #expect(!ChatWindowLogic.shouldLoadOlderOnWheel(deltaY: -3, offsetY: 0, viewportHeight: 600,
+                                                        hasMore: true, isLoading: false))
+    }
+
+    @Test("Якорь вставки сверху сдвигает offset ровно на прирост высоты")
+    func prependAnchorCompensation() {
+        let anchor = ChatPrependAnchor(documentHeight: 1000, expiresAt: Date().addingTimeInterval(1))
+        #expect(anchor.compensatedOffset(newDocumentHeight: 1400, currentOffsetY: 50) == 450)
+        #expect(anchor.compensatedOffset(newDocumentHeight: 1000.2, currentOffsetY: 50) == nil)
+    }
+
+    @Test("Мост компенсирует вставку синхронно на смене кадра документа")
+    func bridgeCompensatesPrepend() {
+        _ = NSApplication.shared
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        let document = FlippedDocument(frame: NSRect(x: 0, y: 0, width: 300, height: 1000))
+        scroll.documentView = document
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 100))
+        let bridge = ChatScrollBridge.shared
+        bridge.detach()
+        bridge.onGeometryChange = nil
+        bridge.attach(from: document)
+        defer { bridge.prependAnchor = nil; bridge.detach() }
+
+        bridge.armPrependAnchor()
+        #expect(bridge.prependAnchor != nil)
+        // Наблюдатель кадра документа применяет компенсацию синхронно.
+        document.setFrameSize(NSSize(width: 300, height: 1300))
+        _ = bridge.compensatePrependIfNeeded(NSView.frameDidChangeNotification)
+        #expect(abs(scroll.contentView.bounds.origin.y - 400) < 0.5,
+                "видимые строки остались на месте: offset сдвинут на прирост 300")
+        // Истёкший якорь ничего не трогает и снимается.
+        bridge.prependAnchor = ChatPrependAnchor(documentHeight: 1300, expiresAt: Date().addingTimeInterval(-1))
+        #expect(!bridge.compensatePrependIfNeeded(NSView.frameDidChangeNotification))
+        #expect(bridge.prependAnchor == nil)
+    }
+
+    private final class FlippedDocument: NSView {
+        override var isFlipped: Bool { true }
+    }
+
+    @Test("Открытие хвостом, страница вверх, срез при возврате к низу")
+    func windowLifecycle() {
+        let bridge = PagedBridge(total: 500)
+        let store = MessageStore(maxVisible: 100, pruneBuffer: 30, bridge: bridge)
+        var prepends = 0
+        store.onWillPrependOlder = { prepends += 1 }
+        store.loadFromDatabase(sessionId: "s1", limit: ChatWindowLogic.initialTail)
+        #expect(store.messages.count == ChatWindowLogic.initialTail)
+        #expect(store.hasMoreMessages)
+
+        store.isPinnedToBottom = false
+        for _ in 0..<3 {
+            _ = store.loadOlderFromDatabase(sessionId: "s1", pageSize: ChatWindowLogic.pageSize)
+        }
+        #expect(prepends == 3, "каждая вставка сверху взводит якорь")
+        #expect(store.messages.count == 180, "пока читают историю, ничего не срезается")
+        #expect(store.messages.first?.id == "m320")
+
+        store.isPinnedToBottom = true
+        #expect(store.messages.count == 100, "у низа окно снова 100 строк")
+        #expect(store.messages.last?.id == "m499")
+        #expect(store.windowStart == 400)
+        #expect(store.hasMoreMessages)
+    }
+
+    @Test("Переход к старому сообщению догружает страницы до цели")
+    func seekPagesToTarget() {
+        let bridge = PagedBridge(total: 2000)
+        let store = MessageStore(bridge: bridge)
+        store.loadFromDatabase(sessionId: "s1", limit: ChatWindowLogic.initialTail)
+        #expect(store.loadOlderUntilContains(sessionId: "s1", messageID: "m5"))
+        #expect(store.messages.contains { $0.id == "m5" })
+        #expect(!store.loadOlderUntilContains(sessionId: "s1", messageID: "missing"))
+    }
+
+    @Test("Стримящая строка в голове ленты не срезается")
+    func pruneKeepsStreamingHead() {
+        let store = MessageStore(maxVisible: 2, pruneBuffer: 0, bridge: PagedBridge(total: 0))
+        store.append(Message(id: "s", role: .assistant, content: "", isStreaming: true, isFinished: false), to: "bg")
+        for i in 0..<4 {
+            store.append(Message(id: "u\(i)", role: .user, content: "q"), to: "bg")
+        }
+        #expect(store.messages(in: "bg").first?.id == "s")
+    }
+
+    @Test("Дельты стрима публикуются не чаще кадра; финал — тоже доходит")
+    func streamingPublishIsCoalesced() async {
+        let store = MessageStore(bridge: PagedBridge(total: 0))
+        store.currentSessionID = "s1"
+        store.append(Message(id: "a", role: .assistant, content: "", isStreaming: true, isFinished: false), to: "s1")
+        var count = 0
+        let cancellable = store.objectWillChange.sink { count += 1 }
+        defer { cancellable.cancel() }
+        for i in 0..<20 {
+            store.update(id: "a") { $0.content += "\(i)" }
+        }
+        #expect(count == 1, "20 дельт подряд — одна публикация сразу")
+        try? await Task.sleep(nanoseconds: 120_000_000)
+        #expect(count == 2, "и одна отложенная на следующий кадр")
+        #expect(store.messages.last?.content.hasSuffix("19") == true)
+    }
+
+    @Test("Поиск строки для дельты: видимая лента, с конца")
+    func locateVisibleFirst() {
+        let store = MessageStore(bridge: PagedBridge(total: 0))
+        store.append(Message(id: "x", role: .user, content: "bg"), to: "bg")
+        store.currentSessionID = "s1"
+        store.append(Message(id: "x", role: .user, content: "vis"), to: "s1")
+        #expect(store.locateFeedMessage(id: "x")?.0 == "s1")
+        #expect(store.locateFeedMessage(id: "none") == nil)
+    }
+
+    @Test("Чат открывается хвостом, навигатор и фокус ищут цель страницами")
+    func wiringUsesWindow() throws {
+        let send = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Send.swift")
+        #expect(send.contains("limit: ChatWindowLogic.initialTail"))
+        #expect(!send.contains("limit: nil"))
+        let paging = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Paging.swift")
+        #expect(paging.contains("await seekMessage(messageID, sessionID: sessionID)"))
+        let scroll = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        #expect(scroll.contains("maybeLoadOlderPage(snapshot: snapshot)"))
+        #expect(scroll.contains("loadOlderOnWheelIfNeeded(event)"))
+        #expect(!scroll.contains("loadFromDatabase(sessionId: sessionID, limit: nil)"))
+    }
+}

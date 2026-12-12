@@ -41,6 +41,9 @@ class MessageStore: ObservableObject {
         didSet {
             if oldValue != currentSessionID {
                 objectWillChange.send()
+                // W1: ушедший из вида чат больше не на экране — его голову
+                // можно срезать до окна, не двигая ничьих строк.
+                if let oldValue { prune(oldValue) }
             }
         }
     }
@@ -92,11 +95,27 @@ class MessageStore: ObservableObject {
     /// чанк (подробности — в `StreamingMessageWriter`). Инъекция нужна тестам.
     var streamingWriter: StreamingMessageWriter!
 
-    /// Kept in sync with the chat's bottom anchor for the scroll-to-bottom
-    /// button state. It no longer trims anything: the feed is the whole
-    /// session (owner directive 2026-12-12 — no history paging, no pruning,
-    /// so rows can never shift or vanish under the reader).
-    var isPinnedToBottom = true
+    /// Kept in sync with the chat's bottom anchor. While the user reads old
+    /// history the head is never trimmed (rows must not vanish under the
+    /// cursor); once the feed is pinned to the bottom again the window is
+    /// trimmed back to `maxVisible` (W1, owner 2026-12-12: Telegram-like
+    /// window instead of the whole session in memory).
+    var isPinnedToBottom = true {
+        didSet {
+            if isPinnedToBottom && !oldValue {
+                pruneIfNeeded()
+            }
+        }
+    }
+
+    /// W1: called right before older rows are inserted at the TOP of the
+    /// visible feed. The chat arms the scroll anchor here so the visible
+    /// rows stay exactly where they are.
+    var onWillPrependOlder: (() -> Void)?
+    /// S2: time of the last streaming publish and whether a trailing one is
+    /// scheduled (see `publishChange(coalescing:)`).
+    var lastStreamingPublishAt: TimeInterval = 0
+    var isStreamingPublishScheduled = false
 
     init(maxVisible: Int = 100,
          pruneBuffer: Int = 30,
@@ -233,6 +252,7 @@ class MessageStore: ObservableObject {
             )
         }
         feeds[key] = feed
+        prune(key)
 
         if key.isEmpty {
             MyCoderAPIServer.appendLog("❌ MessageStore.append: currentSessionID is nil, message \(message.id) not saved")
@@ -244,9 +264,11 @@ class MessageStore: ObservableObject {
     }
 
     func update(id: String, mutate: (inout Message) -> Void) {
-        if let key = feeds.first(where: { $0.value.messages.contains { $0.id == id } })?.key,
-           let index = feeds[key]?.messages.firstIndex(where: { $0.id == id }) {
-            objectWillChange.send()
+        // S1: стримящееся сообщение почти всегда последнее в видимой ленте —
+        // ищем с конца и сначала там, а не перебором всех лент на каждый чанк.
+        if let (key, index) = locateFeedMessage(id: id) {
+            let wasStreaming = feeds[key]!.messages[index].isStreaming
+            publishChange(coalescing: wasStreaming)
             mutate(&feeds[key]!.messages[index])
             let message = feeds[key]!.messages[index]
             if !key.isEmpty {
@@ -254,7 +276,10 @@ class MessageStore: ObservableObject {
                 // десятки тяжёлых SQLite-транзакций в секунду и дёрганье чата.
                 streamingWriter.note(message, sessionID: key)
             }
-            refreshStreamingSessions()
+            // Полный обход лент нужен, только когда сменился флаг стрима.
+            if wasStreaming != message.isStreaming {
+                refreshStreamingSessions()
+            }
             return
         }
         // F-R7-2: стрим, вытесненный прыжком навигатора в detachedStash, —
@@ -346,14 +371,98 @@ class MessageStore: ObservableObject {
         loadedSessionID = nil
     }
 
-    // MARK: - No pruning (owner directive 2026-12-12)
+    // MARK: - Window pruning (W1, owner 2026-12-12)
 
-    /// The feed is the whole session and is never trimmed. The old
-    /// hysteresis prune dropped the head rows past `maxVisible + pruneBuffer`
-    /// and relied on upward paging to reload them — that paging is exactly
-    /// what made the viewport jump while scrolling (rows vanished above,
-    /// then a prepended page shoved the content). `maxVisible`/`pruneBuffer`
-    /// init parameters remain only so existing call sites keep compiling.
+    /// Hysteresis pruning: the feed may grow `pruneBuffer` messages past
+    /// `maxVisible` before old rows are dropped in one batch. This keeps
+    /// appends cheap and only trims the visible chat when it is pinned to
+    /// the bottom, where removed rows are far off-screen. Background feeds
+    /// are never on screen, so they can always be trimmed.
+    ///
+    /// - Input: none (the visible feed).
+    /// - Output: none; the visible feed may lose its oldest rows.
+    /// - What: trims the visible chat once it is pinned to the bottom.
+    /// - Dependencies: `prune(_:)`.
+    func pruneIfNeeded() {
+        prune(visibleKey)
+    }
+
+    /// Trim one feed's head back to `maxVisible`.
+    ///
+    /// - Input: feed key (session id).
+    /// - Output: none; the feed keeps its newest `maxVisible` rows.
+    /// - What: dropped history stays reachable through upward paging
+    ///   (`hasMoreMessages`, `windowStart`). A middle window (navigator jump)
+    ///   and a head that still holds a running stream are left alone.
+    /// - Dependencies: `UserMessageNavigatorLogic.userMessageCount`.
+    func prune(_ key: String) {
+        guard var feed = feeds[key], !feed.hasNewerMessages else { return }
+        guard feed.messages.count > maxVisible + pruneBuffer else { return }
+        if key == visibleKey && !isPinnedToBottom { return }
+
+        let dropCount = feed.messages.count - maxVisible
+        let dropped = feed.messages.prefix(dropCount)
+        guard !dropped.contains(where: \.isStreaming) else { return }
+        if let start = feed.windowStart {
+            // A windowed feed remembers its global position, so dropping rows
+            // from the top just moves the window forward.
+            feed.windowStart = start + dropCount
+        }
+        feed.olderUserMessageCount += UserMessageNavigatorLogic.userMessageCount(Array(dropped))
+        feed.messages.removeFirst(dropCount)
+        feed.hasMoreMessages = true
+        // Server paging asks for "the newest N"; N restarts from what is left.
+        feed.historyLimit = feed.messages.count
+        if key == visibleKey { objectWillChange.send() }
+        feeds[key] = feed
+    }
+
+    /// Find a message in the feeds, visible feed first, searching from the end.
+    ///
+    /// - Input: message id.
+    /// - Output: feed key and index, or nil.
+    /// - What: S1 — a streamed chunk updates the last row of the visible
+    ///   chat; scanning every feed front to back on every chunk was O(all
+    ///   messages) per token.
+    /// - Dependencies: `feeds`, `visibleKey`.
+    func locateFeedMessage(id: String) -> (String, Int)? {
+        if let index = feeds[visibleKey]?.messages.lastIndex(where: { $0.id == id }) {
+            return (visibleKey, index)
+        }
+        for (key, feed) in feeds where key != visibleKey {
+            if let index = feed.messages.lastIndex(where: { $0.id == id }) {
+                return (key, index)
+            }
+        }
+        return nil
+    }
+
+    /// Publish a change, at most once per frame while a reply streams.
+    ///
+    /// - Input: `coalescing` — true for a delta of a streaming message.
+    /// - Output: none; `objectWillChange` fires now or once more next frame.
+    /// - What: S2 — tokens arrive dozens of times a second; re-rendering the
+    ///   chat for each one starved the main thread and the stream stuttered.
+    ///   Every other change publishes immediately.
+    /// - Dependencies: `ChatWindowLogic.shouldPublishStreamingNow`.
+    func publishChange(coalescing: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard coalescing,
+              !ChatWindowLogic.shouldPublishStreamingNow(lastPublish: lastStreamingPublishAt, now: now) else {
+            lastStreamingPublishAt = now
+            objectWillChange.send()
+            return
+        }
+        guard !isStreamingPublishScheduled else { return }
+        isStreamingPublishScheduled = true
+        let delay = max(0, ChatWindowLogic.streamingPublishInterval - (now - lastStreamingPublishAt))
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.isStreamingPublishScheduled = false
+            self.lastStreamingPublishAt = ProcessInfo.processInfo.systemUptime
+            self.objectWillChange.send()
+        }
+    }
 
     func refreshStreamingSessions() {
         var ids: Set<String> = []

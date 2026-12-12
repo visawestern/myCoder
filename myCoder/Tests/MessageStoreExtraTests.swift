@@ -3,7 +3,7 @@ import Testing
 @testable import myCoder
 
 /// Дополнительное покрытие MessageStore: cross-session доступоры, remove,
-/// detach, refreshStreamingSessions, сеттеры, setPendingApprovals,
+/// detach, refreshStreamingSessions, сеттеры, pruneIfNeeded, setPendingApprovals,
 /// hasDisplayChanges, writer-note через update.
 @MainActor
 @Suite("MessageStore — дополнение покрытия")
@@ -136,18 +136,20 @@ struct MessageStoreExtraTests {
         #expect(store.windowStart == nil)
     }
 
-    @Test("prune отменён (owner 2026-12-12): pin к низу ничего не режет")
+    @Test("prune: режет при isPinnedToBottom и сдвигает windowStart")
     func prunePinnedTrims() {
         let store = makeStore(maxVisible: 2, pruneBuffer: 0)
         store.isPinnedToBottom = true
         for i in 0..<5 {
             store.append(msg(id: "m\(i)"), to: "s1")
         }
-        #expect(store.messages(in: "s1").count == 5)
-        #expect(store.messages(in: "s1")[0].id == "m0")
+        // 5 сообщений > 2+0 → режется до 2.
+        #expect(store.messages(in: "s1").count == 2)
+        #expect(store.messages(in: "s1")[0].id == "m3")
+        #expect(store.hasMoreMessages)
     }
 
-    @Test("prune отменён: без pin строки тоже целы, pin их не трогает")
+    @Test("prune: не режет, когда не прижат к низу")
     func pruneNotPinnedKeeps() {
         let store = makeStore(maxVisible: 2, pruneBuffer: 0)
         store.currentSessionID = "s1"
@@ -157,17 +159,18 @@ struct MessageStoreExtraTests {
         }
         #expect(store.messages.count == 5)
         store.isPinnedToBottom = true
-        #expect(store.messages.count == 5, "pin больше не запускает пересборку ленты")
+        #expect(store.messages.count == 2, "deferred prune срабатывает при pin")
     }
 
-    @Test("append никогда не урезает visible-фид")
+    @Test("pruneIfNeeded: использует visible-фид")
     func pruneIfNeededVisible() {
         let store = makeStore(maxVisible: 1, pruneBuffer: 0)
         store.isPinnedToBottom = true
         store.currentSessionID = "s1"
         store.append(msg(id: "a"), to: "s1")
         store.append(msg(id: "b"), to: "s1")
-        #expect(store.messages.count == 2)
+        store.pruneIfNeeded()
+        #expect(store.messages.count == 1)
     }
 
     @Test("detach: очищает выборку, но сохраняет фиды")

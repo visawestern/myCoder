@@ -118,12 +118,10 @@ extension ChatPanelView {
 
     /// Jump to a message chosen in the navigator.
     ///
-    /// The feed is the whole session (no paging, owner 2026-12-12), so the
-    /// row is normally already there and the jump is a plain scrollTo. If it
-    /// is missing (the session was opened from a server tail while offline),
-    /// one full local reload runs first — never a window, never page-by-page
-    /// loading. No animation: animating a long jump forces SwiftUI to lay
-    /// out every intermediate row.
+    /// The feed is a window (W1, owner 2026-12-12). A loaded row is a plain
+    /// scrollTo; an older one is paged in first (big local pages, then the
+    /// server for server-only history). No animation: animating a long jump
+    /// forces SwiftUI to lay out every intermediate row.
     ///
     /// - Parameters:
     ///   - messageID: target message id.
@@ -135,7 +133,7 @@ extension ChatPanelView {
         }
         guard let sessionID = messageStore.currentSessionID else { return }
         Task { @MainActor in
-            messageStore.loadFromDatabase(sessionId: sessionID, limit: nil)
+            _ = await seekMessage(messageID, sessionID: sessionID)
             guard messageStore.currentSessionID == sessionID,
                   messageStore.messages.contains(where: { $0.id == messageID }) else { return }
             revealNavigatorMessage(messageID, proxy: proxy)

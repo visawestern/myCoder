@@ -142,7 +142,75 @@ extension ChatScrollBridge {
             isLiveScrolling = false
             noteUserScrollIntent()
         } else {
+            if compensatePrependIfNeeded(name) { return }
             onGeometryChange?()
         }
+    }
+
+    /// Запомнить положение ленты перед вставкой строк СВЕРХУ.
+    ///
+    /// - Input: нет (текущий scroll view моста).
+    /// - Output: нет — `prependAnchor` взведён на 0,3 с.
+    /// - What: W1, как в мессенджере: старая страница вставляется над
+    ///   вьюпортом, а видимые строки остаются на месте. Вызывается прямо
+    ///   перед мутацией ленты, в том же проходе главного потока.
+    /// - Dependencies: `scrollView`, `ChatPrependAnchor`.
+    func armPrependAnchor(now: Date = Date()) {
+        guard let scrollView, let document = scrollView.documentView else { return }
+        prependAnchor = ChatPrependAnchor(
+            documentHeight: document.frame.height,
+            expiresAt: now.addingTimeInterval(ChatPrependAnchor.lifetime))
+    }
+
+    /// Сдвинуть offset на прирост высоты документа после вставки сверху.
+    ///
+    /// - Input: имя уведомления о смене кадра.
+    /// - Output: true, если компенсация применена (прижатие к низу не нужно).
+    /// - What: синхронно, внутри раскладки AppKit, до отрисовки — поэтому
+    ///   видимая строка не дёргается. Якорь живёт 0,3 с: LazyVStack может
+    ///   домерить вставленные строки вторым проходом, его прирост тоже
+    ///   компенсируется.
+    /// - Dependencies: `prependAnchor`, `ChatPrependAnchor.compensatedOffset`.
+    func compensatePrependIfNeeded(_ name: Notification.Name, now: Date = Date()) -> Bool {
+        guard name == NSView.frameDidChangeNotification,
+              var anchor = prependAnchor else { return false }
+        guard now < anchor.expiresAt,
+              let scrollView, let document = scrollView.documentView else {
+            prependAnchor = nil
+            return false
+        }
+        let height = document.frame.height
+        let clip = scrollView.contentView
+        guard let target = anchor.compensatedOffset(
+            newDocumentHeight: height,
+            currentOffsetY: clip.bounds.origin.y) else {
+            return true
+        }
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: target))
+        scrollView.reflectScrolledClipView(clip)
+        anchor.documentHeight = height
+        prependAnchor = anchor
+        return true
+    }
+}
+
+/// Положение ленты до вставки строк сверху (W1).
+struct ChatPrependAnchor: Equatable {
+    static let lifetime: TimeInterval = 0.3
+    var documentHeight: CGFloat
+    var expiresAt: Date
+
+    /// Новый offset, при котором видимые строки остались на месте.
+    ///
+    /// - Input: высота документа после вставки, текущий offset.
+    /// - Output: целевой offset или nil, если высота не менялась.
+    /// - What: вставка сверху сдвигает всё видимое вниз ровно на прирост
+    ///   высоты; тот же сдвиг offset возвращает картинку на место. Берётся
+    ///   ТЕКУЩИЙ offset: жест колеса между проходами раскладки не теряется.
+    /// - Dependencies: нет.
+    func compensatedOffset(newDocumentHeight: CGFloat, currentOffsetY: CGFloat) -> CGFloat? {
+        let delta = newDocumentHeight - documentHeight
+        guard abs(delta) > 0.5 else { return nil }
+        return max(0, currentOffsetY + delta)
     }
 }

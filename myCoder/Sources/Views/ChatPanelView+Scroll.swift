@@ -54,10 +54,10 @@ extension ChatPanelView {
             bridge.pinToBottom()
         }
         updateCurrentVisibleUserMessage(snapshot: snapshot)
-        // Без пагинации (owner 2026-12-12): скролл ничего не подгружает.
-        // Лента — вся сессия с открытия чата; раньше префетч страницы при
-        // прокрутке вверх вставлял строки над вьюпортом и уносил его на
-        // страницу назад («прыгает с 9-го на 3-е сообщение»).
+        // W1 (owner 2026-12-12): лента — окно, старые страницы подгружаются
+        // заранее при прокрутке вверх. Вставка сверху больше не уносит
+        // вьюпорт: мост компенсирует прирост высоты до отрисовки.
+        maybeLoadOlderPage(snapshot: snapshot)
     }
 
     /// Кнопка «вниз» в правом нижнем углу (вынесена из ChatPanelView.swift
@@ -239,6 +239,9 @@ extension ChatPanelView {
             // Счётчик диагностики + отметка жеста пользователя над лентой:
             // только такой сдвиг вверх выключает следование за низом (C1).
             ChatScrollBridge.shared.noteWheelEvent(event)
+            // W1: короткая лента не скроллится — жест вверх сам просит
+            // старую страницу.
+            loadOlderOnWheelIfNeeded(event)
             return event
         }
         ChatScrollBridge.shared.noteScrollMonitorInstalled()
@@ -343,15 +346,14 @@ extension ChatPanelView {
         }
     }
 
-    /// Фокус на сообщение, которого нет в ленте: лента теперь всегда полная
-    /// с открытия чата, поэтому попытки догрузить её постранично не нужны —
-    /// один полный перезахват локальной копии, и дальше честный отказ.
+    /// Фокус на сообщение, которого нет в ленте: лента — окно (W1), поэтому
+    /// она догружается страницами до цели; не нашлось — честный отказ.
     func loadOlderPagesForFocus(_ request: MessageFocusRequest, proxy: ScrollViewProxy) {
         guard focusLoadingTask == nil else { return }
         focusLoadingTask = Task { @MainActor in
             defer { focusLoadingTask = nil }
             guard let sessionID = messageStore.currentSessionID else { return }
-            messageStore.loadFromDatabase(sessionId: sessionID, limit: nil)
+            _ = await seekMessage(request.messageID, sessionID: sessionID)
             guard messageStore.currentSessionID == sessionID else { return }
             guard MessageFocusLogic.applies(request, to: messageStore.currentSessionID),
                   MessageFocusLogic.isLoaded(messageID: request.messageID, in: messageStore.messages) else {

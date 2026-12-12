@@ -168,6 +168,10 @@ final class ChatScrollBridge {
     var notificationSink: ChatScrollNotificationSink?
     /// Документ, на кадр которого подписан приёмник.
     weak var observedDocumentView: NSView?
+    /// W1 (2026-12-12): якорь подгрузки старой страницы сверху — высота
+    /// документа и offset до вставки. Компенсируется синхронно на смене
+    /// кадра документа, до отрисовки (см. ChatScrollBridge+Follow).
+    var prependAnchor: ChatPrependAnchor?
 
     func noteWheelEvent() {
         wheelEventsObserved += 1
