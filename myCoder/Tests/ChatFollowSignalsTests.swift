@@ -106,7 +106,7 @@ struct ChatFollowSignalsTests {
     func programmaticJumpsReleaseFollow() throws {
         let scroll = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
         let paging = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Paging.swift")
-        let panel = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView.swift")
+        let panel = try RepoRoot.chatPanelSourceText
         #expect(scroll.contains("func releaseTailFollow()"))
         let focus = try #require(scroll.range(of: "func revealFocusedMessage"))
         #expect(scroll[focus.lowerBound...].prefix(400).contains("releaseTailFollow()"))

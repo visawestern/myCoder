@@ -262,7 +262,7 @@ struct ChatScrollLogicTests {
         // материализует хвост, затем pinToBottom прижимает по живому документу.
         #expect(source.contains("func jumpToTail(proxy:"))
         #expect(source.contains("pinToBottom()"))
-        let panel = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView.swift")
+        let panel = try RepoRoot.chatPanelSourceText
         #expect(panel.contains("scrollToBottomOverlay(proxy:"))
         #expect(panel.contains("followTailOnContentGrowth()"))
         let paging = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Paging.swift")

@@ -75,7 +75,7 @@ struct ChatFeedRenderLogicTests {
 
     @Test("ChatPanelView не пересчитывает фид внутри ForEach")
     func viewBuildsFeedOnceOutsideRows() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView.swift")
+        let source = try RepoRoot.chatPanelSourceText
         #expect(source.contains("let feed = ChatFeedRenderLogic.snapshot(from: messageStore.messages)"))
         #expect(source.contains("feed.separators[index]"))
         #expect(source.contains("pairIndex: feed.pairIndices[message.id]"))

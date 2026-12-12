@@ -1,0 +1,289 @@
+import SwiftUI
+
+/// Лента чата и колонка с полем ввода, вынесенные из `ChatPanelView.body`.
+/// Каждый кусок — отдельная функция с явным типом результата: так
+/// компилятор проверяет их по отдельности, а не одной огромной цепочкой
+/// (type-check timeout в сборке x86, owner 2026-12-12).
+extension ChatPanelView {
+    /// - Input: снимок фида.
+    /// - Output: колонка: лента, карточки, панель ввода.
+    /// - What: обычный режим чата (не центрированный ввод и не браузер).
+    /// - Dependencies: `chatScrollArea`, `BottomInputBar`, сторы панели.
+    func chatColumn(feed: ChatFeedSnapshot) -> some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                chatScrollArea(feed: feed, proxy: proxy)
+            }
+
+            ComposerAttachmentPreview(store: attachmentStore)
+
+            if let pending = appState.pendingQuestionRequest,
+               pending.sessionID == messageStore.currentSessionID,
+               orchestratorQuestionCardVisible(pending) {
+                PlanQuestionCardView(questions: pending.questions) { answers in
+                    submitQuestionAnswers(answers)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+
+            // A model switch into a smaller context window compacts
+            // the chat before it continues. The banner is the visible
+            // control of that compaction: stop, rollback, retry, or
+            // pick a model with a larger window.
+            if let notice = appState.modelSwitchCompactionNotice {
+                ModelSwitchCompactionBanner(
+                    notice: notice,
+                    onStop: { stopModelSwitchCompaction() },
+                    onRollback: { rollbackModelSwitchCompaction() },
+                    onRetry: { retryModelSwitchCompaction() },
+                    onChooseModel: { chooseLargerModel($0) },
+                    onDismiss: { dismissModelSwitchCompactionNotice() }
+                )
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+            }
+
+            if let parent = appState.subagentParentSession {
+                SubagentParentBreadcrumb(parent: parent) {
+                    appState.selectSession(parent)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 4)
+            }
+
+            BottomInputBar(
+                messageText: $messageText,
+                onSend: sendMessage,
+                onStop: stopGeneration,
+                isLoading: visibleSessionIsStreaming,
+                attachmentStore: attachmentStore,
+                expectedTaskStore: ExpectedTaskStore.shared,
+                showFilePicker: $showFilePicker,
+                messageQueue: messageQueue,
+                contextUsage: currentContextUsage,
+                isCompilingContext: appState.isCompilingContext,
+                contextPreparationStage: appState.contextPreparationStage,
+                isLoadingMessages: messageStore.isLoadingMessages,
+                maxTextHeight: ComposerHeightLogic.maxHeight(panelHeight: panelHeight),
+                lastAssistantText: lastFinishedAssistantText,
+                onForceSendQueued: forceSendQueued,
+                onEditQueued: editQueuedMessage
+            )
+        }
+    }
+
+    /// - Input: снимок фида и прокси прокрутки.
+    /// - Output: лента с наблюдателями и оверлеями.
+    /// - What: собирает ленту из трёх независимых кусков.
+    /// - Dependencies: `chatScrollView`, `chatScrollObservers`, `chatScrollLifecycle`.
+    func chatScrollArea(feed: ChatFeedSnapshot, proxy: ScrollViewProxy) -> some View {
+        let scroll = chatScrollView(feed: feed)
+        let observed = chatScrollObservers(scroll, feed: feed, proxy: proxy)
+        return chatScrollLifecycle(observed, feed: feed, proxy: proxy)
+    }
+
+    /// - Input: снимок фида.
+    /// - Output: ScrollView ленты со штатными сигналами прокрутки и пробником моста.
+    /// - What: строки сообщений, индикатор генерации, якорь низа.
+    /// - Dependencies: `MessageRow`, `ChatScrollSystemSignals`, `ChatScrollProbe`.
+    func chatScrollView(feed: ChatFeedSnapshot) -> some View {
+        ScrollView {
+            chatFeedStack(feed: feed)
+        }
+        .chatScrollSpaceReporter()
+        // Штатные сигналы прокрутки SwiftUI (macOS 26): старт у
+        // низа, высота вьюпорта, фаза жеста. Вынесены в
+        // модификатор, чтобы не утяжелять проверку типов body.
+        .modifier(ChatScrollSystemSignals(viewportHeight: $chatViewportHeight))
+        .background(
+            // Live scroll diagnostics: the probe climbs to the
+            // enclosing NSScrollView and registers it with the
+            // bridge for /api/scroll. It lives OUTSIDE the
+            // LazyVStack so it exists even when the lazy stack
+            // has no visible rows.
+            ChatScrollProbe()
+                .frame(width: 0, height: 0)
+        )
+    }
+
+    /// - Input: снимок фида.
+    /// - Output: LazyVStack со строками ленты.
+    /// - What: содержимое ленты без модификаторов прокрутки.
+    /// - Dependencies: `ChatFeedSnapshot`, `MessageRow`.
+    func chatFeedStack(feed: ChatFeedSnapshot) -> some View {
+        LazyVStack(spacing: 16) {
+            if ChatLoadingIndicatorLogic.presentation(
+                isLoading: messageStore.isLoadingMessages,
+                messageCount: messageStore.messages.count
+            ) == .inline {
+                HStack(spacing: 8) {
+                    Spacer()
+                    ProgressView().scaleEffect(0.8)
+                    Text(L.t(AppLocalizationKey.locLoadingMessages))
+                        .interfaceFont(size: 12)
+                        .foregroundColor(Color.mimo.textMuted)
+                    Spacer()
+                }.padding(.vertical, 8)
+            }
+
+            ForEach(Array(feed.messages.enumerated()), id: \.element.id) { index, message in
+                if let separator = feed.separators[index] {
+                    WorkedTimeSeparator(label: separator)
+                }
+
+                MessageRow(
+                    message: message,
+                    projectRoot: appState.toolWorkingDirectory,
+                    sessionID: messageStore.currentSessionID,
+                    pairIndex: feed.pairIndices[message.id],
+                    isHighlighted: message.id == highlightedMessageID,
+                    theme: appState.appTheme
+                )
+                    .equatable()
+                    .id(message.id)
+                    .chatRowFrameReporter(
+                        id: message.id,
+                        isUser: message.role == .user,
+                        isLatest: message.id == feed.lastMessageID
+                    )
+            }
+
+            // Живой индикатор генерации в самом чате:
+            // строка состояния далеко внизу, а чат при
+            // ожидании модели не должен выглядеть
+            // зависшим (owner request 2026-12-03).
+            if visibleSessionIsStreaming {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.7)
+                    Text(L.t(AppLocalizationKey.statusBarGenerating))
+                        .interfaceFont(size: 12)
+                        .foregroundColor(Color.mimo.brand)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 4)
+                .transition(.opacity)
+                .accessibilityIdentifier("chatGenerationIndicator")
+            }
+
+            Color.clear
+                .frame(height: 1)
+                .id(ChatScrollLogic.bottomAnchorID)
+
+            // Second attachment point for the scroll bridge:
+            // this one lives INSIDE the lazy content near
+            // the bottom sentinel, so it is materialized
+            // whenever the chat is pinned to the bottom
+            // (where the auto-scroll and wheel behavior are
+            // reproduced). The outer .background probe is
+            // the always-present fallback.
+            ChatScrollProbe()
+                .frame(width: 0, height: 0)
+        }
+        .padding(.top, 16)
+        // Ровно 20% вьюпорта: newest-строка садится на
+        // линию 80%, а followed-offset совпадает с
+        // настоящим низом документа (owner directive
+        // 2026-12-03). 36 pt сверх этого были багом.
+        .padding(.bottom, ChatScrollLogic.bottomContentPadding(
+            viewportHeight: chatViewportHeight))
+        // Кадры строк считаются в content-пространстве:
+        // они не меняются при скролле, поэтому preference
+        // не дёргает вью на каждом кадре.
+        .coordinateSpace(name: ChatScrollSpace.content)
+    }
+
+    /// - Input: лента, снимок фида, прокси.
+    /// - Output: лента с наблюдателями изменений.
+    /// - What: следование за низом, смена сессии, фокус сообщения, черновик.
+    /// - Dependencies: `followTailOnContentGrowth`, `handleSessionChange`, `applyPendingMessageFocus`.
+    func chatScrollObservers<Content: View>(
+        _ content: Content, feed: ChatFeedSnapshot, proxy: ScrollViewProxy
+    ) -> some View {
+        content
+            .onPreferenceChange(ChatRowFrameKey.self) { value in
+                handleUserRowFrames(value, latestID: feed.lastMessageID)
+            }
+            .onChange(of: ChatScrollLogic.revision(messages: feed.messages)) { _, _ in
+                followTailOnContentGrowth()
+                updateCurrentVisibleUserMessage()
+            }
+            .onChange(of: messageStore.currentSessionID) { _, newID in
+                handleSessionChange(newID, proxy: proxy)
+            }
+            .onChange(of: appState.messageFocusRequest?.token) { _, _ in
+                applyPendingMessageFocus(proxy: proxy)
+            }
+            .onChange(of: messageStore.loadedSessionID) { _, _ in
+                applyPendingMessageFocus(proxy: proxy)
+            }
+            .onChange(of: messageText) { _, _ in
+                saveDraftImmediately()
+            }
+    }
+
+    /// - Input: лента, снимок фида, прокси.
+    /// - Output: лента с жизненным циклом и оверлеями.
+    /// - What: ставит/снимает мосты прокрутки; кнопка «вниз» и навигатор.
+    /// - Dependencies: `ChatScrollBridge`, `UserMessageNavigator`.
+    func chatScrollLifecycle<Content: View>(
+        _ content: Content, feed: ChatFeedSnapshot, proxy: ScrollViewProxy
+    ) -> some View {
+        content
+            .onAppear {
+                // Вложения пишутся в черновик тем же путём, что и
+                // текст: каждое изменение стора — сразу в БД.
+                attachmentStore.onChange = { saveDraftImmediately() }
+                installComposerInputObserver()
+                installScrollWheelMonitor()
+                scrollToBottomOnAppear(proxy: proxy)
+                applyPendingMessageFocus(proxy: proxy)
+                ChatScrollBridge.shared.registerAnchorJumper { id, anchor in
+                    // Переход по якорю — уход от низа (C9).
+                    releaseTailFollow()
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo(id, anchor: anchor)
+                    }
+                }
+                // Рост документа / сжатие вьюпорта: пока follow
+                // включён, низ остаётся на месте (C2).
+                ChatScrollBridge.shared.onGeometryChange = {
+                    followTailOnContentGrowth()
+                }
+                // W1: вставка старой страницы сверху не двигает
+                // видимые строки.
+                installWindowHooks()
+                // Один AppKit-наблюдатель вместо трёх
+                // GeometryReader-preferences на каждый кадр.
+                ChatScrollBridge.shared.onScroll = { snapshot in
+                    applyScrollSnapshot(snapshot, proxy: proxy)
+                }
+                applyScrollSnapshot(ChatScrollBridge.shared.currentSnapshot(), proxy: proxy)
+            }
+            .onDisappear {
+                attachmentStore.onChange = nil
+                removeComposerInputObserver()
+                removeScrollWheelMonitor()
+                ChatScrollBridge.shared.onScroll = nil
+                ChatScrollBridge.shared.onGeometryChange = nil
+                removeWindowHooks()
+                ChatScrollBridge.shared.clearAnchorJumper()
+                ChatScrollBridge.shared.detach()
+            }
+            .overlay(alignment: .bottomTrailing) {
+                scrollToBottomOverlay(proxy: proxy, messageCount: feed.count)
+            }
+            .overlay(alignment: .trailing) {
+                UserMessageNavigator(
+                    entries: messageStore.navigatorIndex,
+                    currentMessageID: currentUserMessageID
+                ) { messageID in
+                    jumpToNavigatorMessage(messageID, proxy: proxy)
+                }
+                .padding(.trailing, 12)
+            }
+    }
+}

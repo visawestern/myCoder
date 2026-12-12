@@ -290,3 +290,24 @@ SwiftUI-ленты не переносили — это переписывани
 Проверено поиском и чтением, не собрано. `foregroundColor`/`cornerRadius`
 помечены Apple «будут устаревшими», предупреждений не дают — не трогал.
 
+### Таймаут проверки типов в теле панели (2026-12-12, S9)
+
+Сборка владельца до 165f382 падала на `ChatPanelView.swift:458` (`.sheet`),
+после вынесения `.alert` — то же место сдвигалось дальше по цепочке. Значит,
+виновата вся цепочка модификаторов `body`, а не одно выражение. 165f382 её
+только укоротил.
+
+- `body` теперь собирает панель из функций с явным типом результата:
+  `chatColumn`, `chatScrollView`, `chatFeedStack`, `chatScrollObservers`,
+  `chatScrollLifecycle` (в `ChatPanelView+Body.swift`) и `chatPanelChrome`,
+  `chatPresentations`, `chatSessionObserversA/B`,
+  `chatNotificationObserversA/B` (в `ChatPanelView+Observers.swift`).
+  Порядок модификаторов прежний; в каждой цепочке не больше 9 звеньев.
+- Остальные вью проверены скриптом на длинные цепочки с замыканиями.
+  Риск нашёлся только в `ContentView` (16 модификаторов, алерт с
+  инлайн-Binding): шиты и алерт вынесены в `ContentViewPresentations`.
+- Тесты, читающие исходник панели, переведены на `RepoRoot.chatPanelSourceText`
+  (все файлы семейства `ChatPanelView*`).
+
+Проверено чтением и линтом, не собрано: Swift здесь нет.
+

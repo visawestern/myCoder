@@ -1,0 +1,217 @@
+import SwiftUI
+
+/// Внешние модификаторы `ChatPanelView`: фон, мини-браузер, алерт/шит,
+/// наблюдатели состояния и уведомлений. Разбиты на короткие функции с
+/// явными типами — одна длинная цепочка в `body` упиралась в лимит
+/// проверки типов компилятора (owner 2026-12-12).
+extension ChatPanelView {
+    /// - Input: колонка панели.
+    /// - Output: колонка с фоном, пробником высоты и мини-браузером.
+    /// - What: высота панели нужна только для потолка роста поля ввода.
+    /// - Dependencies: `browserMinimapOverlay`.
+    func chatPanelChrome<Content: View>(_ content: Content) -> some View {
+        content
+            .background(Color.mimo.background)
+            // Высота панели нужна только для потолка роста поля ввода
+            // (`ComposerHeightLogic`). Пробник живёт в background и не участвует
+            // в layout, поэтому не создаёт цикл «поле выросло → панель измерилась».
+            .background(
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { panelHeight = proxy.size.height }
+                        .onChange(of: proxy.size.height) { _, newValue in panelHeight = newValue }
+                }
+            )
+            .overlay(alignment: .bottomTrailing) {
+                browserMinimapOverlay
+            }
+    }
+
+    /// - Input: нет.
+    /// - Output: мини-окно браузера web-провайдера или пусто.
+    /// - What: PiP в правом нижнем углу чата; тап раскрывает браузер.
+    /// - Dependencies: `WebProviderBrowserPanel`, `BrowserPanelLayoutLogic`.
+    var browserMinimapOverlay: some View {
+        // PiP занимает 20% ширины и высоты чата; тап открывает браузер
+        // вкладкой на весь чат. Webview пула остаётся живым в обоих режимах.
+        GeometryReader { chatArea in
+            if !webBrowserPanelExpanded,
+               let panelConfig = appState.webBrowserPanelConfig,
+               WebProviderStore.load().contains(where: { $0.id == panelConfig.providerID }) {
+                WebProviderBrowserPanel(
+                    config: panelConfig,
+                    isExpanded: false,
+                    onExpand: { webBrowserPanelExpanded = true },
+                    onCollapseToMini: { webBrowserPanelExpanded = false },
+                    onHide: { appState.hideWebBrowserPanel() },
+                    content: { size in
+                        SharedCastPanelHost(store: appState.webBrowserCast, config: panelConfig)
+                            .frame(width: size.width, height: size.height)
+                    },
+                    miniSize: BrowserPanelLayoutLogic.miniSize(
+                        chatWidth: chatArea.size.width,
+                        chatHeight: chatArea.size.height)
+                )
+                // Окно можно перетащить мышью в любое место чата.
+                .movableBrowserMinimap(in: chatArea.size)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, BrowserPanelLayoutLogic.miniTrailingInset)
+                .padding(.bottom, BrowserPanelLayoutLogic.miniBottomInset)
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+    }
+
+    /// - Input: панель.
+    /// - Output: панель с алертом повторной отправки и шитом капчи.
+    /// - What: показ модальных окон панели.
+    /// - Dependencies: `retryConfirmation`, `confirmRetrySend`, `WebCaptchaSolverView`.
+    func chatPresentations<Content: View>(_ content: Content) -> some View {
+        let resendAlertBinding = Binding<Bool>(
+            get: { retryConfirmation != nil },
+            set: { newValue in
+                if !newValue { retryConfirmation = nil }
+            }
+        )
+        return content
+            .alert(L.t(AppLocalizationKey.locResendTitle), isPresented: resendAlertBinding) {
+                Button(L.t(AppLocalizationKey.locCancel), role: .cancel) { retryConfirmation = nil }
+                Button(L.t(AppLocalizationKey.locResendConfirm)) { confirmRetrySend() }
+            } message: {
+                Text(retryConfirmation?.prompt ?? "")
+            }
+            .sheet(item: $captchaSolverContext) { context in
+                WebCaptchaSolverView(context: context)
+            }
+    }
+
+    /// - Input: панель.
+    /// - Output: панель с наблюдателями сессии, проекта, темы, модели и загрузки.
+    /// - What: первая половина реакций на состояние приложения.
+    /// - Dependencies: `AppState`, `messageQueue`.
+    func chatSessionObserversA<Content: View>(_ content: Content) -> some View {
+        content
+            .onChange(of: appState.selectedSession?.id) { _, newSessionID in
+                handleSelectedSessionChange(newSessionID)
+            }
+            .onChange(of: appState.selectedWorkspace?.path) { _, _ in
+                // M1: switching project changes which project-default routing
+                // applies, so reload configuration + journal for the new root.
+                reloadModelRouting()
+            }
+            .onChange(of: appState.appTheme) { _, _ in
+                // Rows re-render through the colorScheme environment; refresh the
+                // prewarm profile too, otherwise messages loaded after a theme
+                // switch would prewarm the old palette.
+                prepareMarkdownPrewarmProfile()
+            }
+            .onChange(of: appState.effectiveSelectedModel()) { _, newModel in
+                handleModelSwitch(to: newModel)
+            }
+            .onChange(of: appState.isLoading) { _, loading in
+                if !loading {
+                    // Deferred directives are re-assessed at the checkpoint
+                    // before the plain queue drains.
+                    reevaluateDeferredExpectedTasks()
+                    // Stage 4: in orchestrator mode, work the next wave of the
+                    // active goal plan (read-only analysis + verification).
+                    runOrchestratorGoalWaveIfNeeded()
+                    messageQueue.processNext()
+                    flushPendingSpecNodePrompt()
+                    // Цель стартует только на пустой очереди (директива
+                    // 2026-12-05) — не поверх только что завершённого хода.
+                    flushPendingGoalLaunch()
+                }
+            }
+    }
+
+    /// - Input: панель.
+    /// - Output: панель с наблюдателями стрима, вопросов и загрузки сессии.
+    /// - What: вторая половина реакций на состояние приложения и появление.
+    /// - Dependencies: `MessageStore`, `AppState`.
+    func chatSessionObserversB<Content: View>(_ content: Content) -> some View {
+        content
+            .onChange(of: messageStore.streamingSessionIDs) { _, _ in
+                syncBackgroundActivity()
+            }
+            .onChange(of: appState.pendingQuestionRequest) { _, _ in
+                syncBackgroundActivity(); handleOrchestratorQuestion()
+            }
+            .onChange(of: appState.pendingSpecNodePrompt?.id) { _, _ in
+                flushPendingSpecNodePrompt()
+            }
+            .onChange(of: messageStore.loadedSessionID) { _, sessionID in
+                handleLoadedSessionChange(sessionID)
+            }
+            .onChange(of: messageStore.loadingSessionID) { _, newID in
+                appState.loadingChatSessionID = newID
+                flushPendingSpecNodePrompt()
+            }
+            .onAppear {
+                handleViewAppear()
+            }
+    }
+
+    /// - Input: панель.
+    /// - Output: панель с подписками на уведомления правки, повтора и остановки.
+    /// - What: первая половина подписок `NotificationCenter`.
+    /// - Dependencies: `NotificationCenter`.
+    func chatNotificationObserversA<Content: View>(_ content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .editMessage)) { notification in
+                editMessageFromNotification(notification)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .resendMessage)) { notification in
+                resendMessageFromNotification(notification)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .retryMessage)) { notification in
+                guard let messageID = notification.userInfo?["messageId"] as? String else { return }
+                retryAssistantMessage(messageID: messageID)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .rollbackRequested)) { notification in
+                handleRollbackRequest(notification)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .stopGeneration)) { _ in
+                stopGeneration()
+            }
+    }
+
+    /// - Input: панель.
+    /// - Output: панель с подписками API, одобрений, экспорта и выбором файлов.
+    /// - What: вторая половина подписок `NotificationCenter` и `fileImporter`.
+    /// - Dependencies: `NotificationCenter`, `handleImportedFiles`.
+    func chatNotificationObserversB<Content: View>(_ content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(
+                for: Notification.Name("openFileInInternalBrowser"))) { notification in
+                handleOpenFileInInternalBrowser(notification)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .apiSendRequested)) { notification in
+                handleAPISendRequest(notification)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .apiCompactionControlRequested)) { notification in
+                handleAPICompactionControl(notification)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .submitPlanQuestionAnswers)) { notification in
+                guard let answers = notification.userInfo?["answers"] as? [[String]] else { return }
+                submitQuestionAnswers(answers)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .localToolApprovalResolved)) { notification in
+                handleLocalToolApprovalResolved(notification)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .webToolApprovalResolved)) { notification in
+                handleWebToolApprovalResolved(notification)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .copyEntireChat)) { _ in
+                copyEntireChat()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .exportChat)) { notification in
+                guard let raw = notification.userInfo?["variant"] as? String,
+                      let variant = ChatExportVariant(rawValue: raw) else { return }
+                exportChat(variant: variant)
+            }
+            .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                handleImportedFiles(result)
+            }
+    }
+}
