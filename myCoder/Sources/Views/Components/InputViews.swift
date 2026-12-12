@@ -295,24 +295,45 @@ struct ContextAssemblyStatusPanel: View {
     var isCompiling: Bool = false
     var currentStage: String = ""
     var isLoadingMessages: Bool = false
-    @State private var isExpanded = false
+    @State private var isExpanded: Bool
     @State private var expandedEntryID: UUID?
+
+    /// `startsExpanded` нужен регрессионному тесту раскладки: раскрытый
+    /// журнал не должен увеличивать высоту панели.
+    init(log: ContextAssemblyLogLogic.Log,
+         isCompiling: Bool = false,
+         currentStage: String = "",
+         isLoadingMessages: Bool = false,
+         startsExpanded: Bool = false) {
+        self.log = log
+        self.isCompiling = isCompiling
+        self.currentStage = currentStage
+        self.isLoadingMessages = isLoadingMessages
+        _isExpanded = State(initialValue: startsExpanded)
+    }
 
     private var showsJournal: Bool { log.hasEntries || isCompiling }
 
     var body: some View {
         if showsJournal {
-            VStack(alignment: .leading, spacing: 0) {
-                header
-                if isExpanded {
-                    Divider().opacity(0.5)
-                    journal
+            header
+                .background(Color.mimo.surface.opacity(0.5))
+                .overlay(alignment: .top) {
+                    Rectangle().fill(Color.mimo.border.opacity(0.5)).frame(height: 0.5)
                 }
-            }
-            .background(Color.mimo.surface.opacity(0.5))
-            .overlay(alignment: .top) {
-                Rectangle().fill(Color.mimo.border.opacity(0.5)).frame(height: 0.5)
-            }
+                // Журнал — всплывающий слой НАД чатом, а не ещё одна строка
+                // в стеке композера (owner report 2026-12-12). Раскрытие не
+                // меняет высоту нижней панели, поэтому лента не прыгает.
+                // Нижняя кромка карточки прижата к верхней кромке строки
+                // состояния через alignment guide.
+                .overlay(alignment: .topLeading) {
+                    if isExpanded {
+                        floatingJournal
+                            .padding(.horizontal, 8)
+                            .alignmentGuide(.top) { $0[.bottom] }
+                            .offset(y: -6)
+                    }
+                }
         } else if isLoadingMessages {
             HStack(spacing: 6) {
                 ProgressView()
@@ -374,6 +395,19 @@ struct ContextAssemblyStatusPanel: View {
         return currentStage.isEmpty ? L.t(AppLocalizationKey.locCompilingPointContext) : currentStage
     }
 
+    /// Всплывающая карточка журнала над строкой состояния. Живёт в overlay,
+    /// поэтому не участвует в раскладке нижней панели.
+    private var floatingJournal: some View {
+        journal
+            .background(Color.mimo.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color.mimo.border, lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.22), radius: 14, y: 5)
+    }
+
     private var journal: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -388,7 +422,10 @@ struct ContextAssemblyStatusPanel: View {
             }
             .padding(.vertical, 2)
         }
+        // В overlay нет высокого proposal от панели: fixedSize заставляет
+        // журнал принять высоту содержимого, а frame ограничивает её 260.
         .frame(maxHeight: 260)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
