@@ -3,6 +3,9 @@ import SwiftUI
 
 /// Готовая к вставке страница старых сообщений: всё тяжёлое уже сделано в
 /// фоне (чтение базы, декодирование частей, разбор markdown).
+/// `@unchecked`: снимок собирается целиком в фоновой задаче и дальше только
+/// читается на главном потоке при вставке — после создания не мутируется
+/// и не разделяется; сами `Message` для страницы свежесозданные копии.
 struct PreparedOlderPage: @unchecked Sendable {
     /// Глобальная позиция первой строки окна до подгрузки.
     let start: Int
@@ -17,7 +20,8 @@ struct PreparedOlderPage: @unchecked Sendable {
 }
 
 /// Профиль рендера markdown, снятый на главном потоке для фоновой работы.
-struct OlderPageRenderProfile: @unchecked Sendable {
+/// Все поля — значения Sendable-типов, поэтому conformance обычный (не @unchecked).
+struct OlderPageRenderProfile: Sendable {
     let fontSize: CGFloat
     let textColor: Color
     let projectRoot: String?
@@ -201,12 +205,38 @@ extension MessageStore {
 
 /// Мост базы для фоновой задачи. `DatabaseBridge` уже работает из разных
 /// потоков (см. его заголовок); тестовые мосты читаются только в тестах.
+/// Ссылка на мост пересекает границу потоков под локом: создание — на
+/// главном потоке, чтение — в фоновой задаче.
 struct OlderPageBridgeBox: @unchecked Sendable {
-    let bridge: MessageHistoryBridging
+    private let lock = NSLock()
+    private let storedBridge: MessageHistoryBridging
+
+    var bridge: MessageHistoryBridging {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedBridge
+    }
+
+    init(bridge: MessageHistoryBridging) {
+        storedBridge = bridge
+    }
 }
 
 /// Передача значения из фоновой задачи подгрузки на главный поток. Значение
 /// не разделяется: фон его создаёт и отдаёт, дальше читает только главный.
+/// Хранение под локом делает пересечение границы явным и безопасным,
+/// даже если вызывающий код начнёт читать значение с обеих сторон.
 struct OlderPageTransfer<Value>: @unchecked Sendable {
-    let value: Value
+    private let lock = NSLock()
+    private let storedValue: Value
+
+    var value: Value {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedValue
+    }
+
+    init(value: Value) {
+        storedValue = value
+    }
 }

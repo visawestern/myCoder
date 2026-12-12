@@ -181,7 +181,7 @@ private extension Color {
 /// Snapshot of the user's code-preview settings. Views read it from the
 /// environment so nested renderers (message body, reasoning spoiler, spec
 /// wizard) all use the same theme without threading `AppState` through.
-struct CodeDisplaySettings: Equatable {
+struct CodeDisplaySettings: Equatable, Sendable {
     var lightThemeName: String
     var darkThemeName: String
     var fontSize: Int
