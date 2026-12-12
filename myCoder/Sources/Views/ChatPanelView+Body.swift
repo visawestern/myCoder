@@ -136,7 +136,7 @@ extension ChatPanelView {
                     message: message,
                     projectRoot: appState.toolWorkingDirectory,
                     sessionID: messageStore.currentSessionID,
-                    pairIndex: feed.pairIndices[message.id],
+                    pairIndex: feed.pairKeys[message.id],
                     isHighlighted: message.id == highlightedMessageID,
                     theme: appState.appTheme
                 )

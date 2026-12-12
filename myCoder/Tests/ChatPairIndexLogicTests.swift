@@ -59,4 +59,49 @@ struct ChatPairIndexLogicTests {
     func emptyFeed() {
         #expect(ChatPairIndexLogic.pairIndices(for: []).isEmpty)
     }
+
+    /// - Input: хвост и старая страница.
+    /// - Output: ключи строк хвоста те же после вставки и среза.
+    /// - What: стабильность ключа кэша при подгрузке.
+    /// - Dependencies: `ChatPairIndexLogic`.
+    @Test("Ключ пары не меняется при подгрузке страницы сверху и срезе головы")
+    func pairKeysStableAcrossWindowShifts() {
+        let tail = [
+            m("u5", role: .user),
+            m("a5", role: .assistant),
+            m("u6", role: .user),
+            m("a6", role: .assistant),
+        ]
+        let older = [
+            m("u3", role: .user),
+            m("a3", role: .assistant),
+            m("u4", role: .user),
+            m("a4", role: .assistant),
+        ]
+        let before = ChatPairIndexLogic.pairKeys(for: tail)
+        let afterPrepend = ChatPairIndexLogic.pairKeys(for: older + tail)
+        for id in ["u5", "a5", "u6", "a6"] {
+            #expect(before[id] == afterPrepend[id], "строка \(id) сохранила ключ")
+        }
+        // Вопрос и его ответы делят ключ, соседние пары — нет.
+        #expect(afterPrepend["u5"] == afterPrepend["a5"])
+        #expect(afterPrepend["u5"] != afterPrepend["u6"])
+        // Номер пары от верха окна при этом сдвинулся — поэтому он не ключ.
+        #expect(ChatPairIndexLogic.pairIndices(for: tail)["u5"]
+            != ChatPairIndexLogic.pairIndices(for: older + tail)["u5"])
+        let afterPrune = ChatPairIndexLogic.pairKeys(for: Array((older + tail).dropFirst(2)))
+        #expect(afterPrune["a6"] == before["a6"])
+    }
+
+    /// - Input: строки-идентификаторы.
+    /// - Output: одинаковый ключ для одинаковой строки.
+    /// - What: FNV-1a не зависит от запуска.
+    /// - Dependencies: `ChatPairIndexLogic.stableKey`.
+    @Test("Ключ детерминирован между запусками")
+    func stableKeyIsDeterministic() {
+        #expect(ChatPairIndexLogic.stableKey("u1") == ChatPairIndexLogic.stableKey("u1"))
+        #expect(ChatPairIndexLogic.stableKey("u1") != ChatPairIndexLogic.stableKey("u2"))
+        #expect(ChatPairIndexLogic.stableKey("") == Int(bitPattern: UInt(0xcbf29ce484222325)))
+    }
 }
+

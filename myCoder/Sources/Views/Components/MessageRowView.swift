@@ -137,7 +137,7 @@ struct MessageRow: View {
             sessionID: key.sessionID,
             pairIndex: key.pairIndex,
             messageID: message.id,
-            contentHash: RenderedPairBuilder.contentHash(message: message)
+            contentHash: renderedContentHash
         ) {
             RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot)
         }.inlineImagePaths
@@ -483,7 +483,7 @@ struct MessageRow: View {
             sessionID: key.sessionID,
             pairIndex: key.pairIndex,
             messageID: message.id,
-            contentHash: RenderedPairBuilder.contentHash(message: message)
+            contentHash: renderedContentHash
         ) {
             RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot)
         }.contentSegments
@@ -501,6 +501,15 @@ struct MessageRow: View {
             approvals: message.pendingApprovals,
             toolResultMeta: message.toolResultMeta
         )
+    }
+
+    /// Хэш строки для кэша рендера — с тем же корнем проекта, с которым
+    /// строку собирает `RenderedPairBuilder.buildRow`. Раньше хэш считался
+    /// без корня, а сохранённая строка — с ним: хэши никогда не совпадали,
+    /// кэш не попадал ни разу, и каждый проход `body` заново разбирал
+    /// markdown строки (до трёх раз за проход; owner 2026-12-12).
+    private var renderedContentHash: Int {
+        RenderedPairBuilder.contentHash(message: message, projectRoot: projectRoot)
     }
 
     /// Ключ кэша пары, когда известны сессия и номер пары.
@@ -540,7 +549,7 @@ struct MessageRow: View {
                 sessionID: key.sessionID,
                 pairIndex: key.pairIndex,
                 messageID: message.id,
-                contentHash: RenderedPairBuilder.contentHash(message: message)
+                contentHash: renderedContentHash
             ) {
                 RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot)
             }.segmentsByText[text] ?? MessageRowMarkdownLogic.segments(from: text)

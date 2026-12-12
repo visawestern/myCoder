@@ -11,6 +11,9 @@ struct ChatFeedSnapshot {
     let messages: [Message]
     /// Номер пары для каждой строки (см. `ChatPairIndexLogic`).
     let pairIndices: [String: Int]
+    /// Стабильный ключ пары строки (`ChatPairIndexLogic.pairKeys`): не
+    /// меняется при подгрузке страниц сверху и срезе головы окна.
+    let pairKeys: [String: Int]
     /// id последней строки — для `isLatest` в отчёте кадров.
     let lastMessageID: String?
     /// Подпись паузы перед строкой; `nil`, если пауза меньше порога.
@@ -61,6 +64,7 @@ enum ChatFeedRenderLogic {
         return ChatFeedSnapshot(
             messages: displayed,
             pairIndices: ChatPairIndexLogic.pairIndices(for: displayed),
+            pairKeys: ChatPairIndexLogic.pairKeys(for: displayed),
             lastMessageID: displayed.last?.id,
             separators: separators
         )

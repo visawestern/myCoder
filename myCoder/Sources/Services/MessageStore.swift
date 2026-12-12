@@ -49,6 +49,9 @@ class MessageStore: ObservableObject {
     }
 
     @Published var isLoadingOlder = false
+    /// Страница из локальной базы читается в фоне (P1). Не `@Published`:
+    /// флаг лишь отсекает повторный запуск и не должен перерисовывать ленту.
+    var isPagingOlder = false
     /// Session whose history load is in flight. A dedicated ID (instead of a
     /// plain Bool) prevents a slow, superseded load from clearing the loader
     /// of the session the user switched to afterwards.

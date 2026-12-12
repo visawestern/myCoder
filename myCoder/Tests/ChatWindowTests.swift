@@ -133,6 +133,71 @@ struct ChatWindowTests {
         #expect(store.hasMoreMessages)
     }
 
+    /// - Input: фоновая подгрузка страницы.
+    /// - Output: вставка как у синхронной, якорь взведён, флаг снят.
+    /// - What: проверяет P1 на поддельной базе.
+    /// - Dependencies: `MessageStore`, `PagedBridge`.
+    @Test("Страница вверх готовится в фоне и встаёт так же, как синхронная")
+    func backgroundPageMatchesSync() async {
+        let bridge = PagedBridge(total: 500)
+        let store = MessageStore(maxVisible: 100, pruneBuffer: 30, bridge: bridge)
+        var prepends = 0
+        store.onWillPrependOlder = { prepends += 1 }
+        store.loadFromDatabase(sessionId: "s1", limit: ChatWindowLogic.initialTail)
+        store.isPinnedToBottom = false
+        let firstBefore = store.messages.first?.id
+
+        let added = await store.loadOlderFromDatabaseInBackground(
+            sessionId: "s1", pageSize: ChatWindowLogic.pageSize)
+        #expect(added)
+        #expect(prepends == 1, "якорь взводится в проходе вставки")
+        #expect(store.messages.count == ChatWindowLogic.initialTail + ChatWindowLogic.pageSize)
+        #expect(store.messages.dropFirst(ChatWindowLogic.pageSize).first?.id == firstBefore)
+        #expect(store.windowStart == 500 - ChatWindowLogic.initialTail - ChatWindowLogic.pageSize)
+        #expect(!store.isPagingOlder, "флаг снят после вставки")
+    }
+
+    /// - Input: страница 20…29 при показанной m29.
+    /// - Output: 9 новых строк, счёт вопросов, данные рендера.
+    /// - What: проверяет `prepareOlderPage` без главного потока.
+    /// - Dependencies: `MessageStore.prepareOlderPage`.
+    @Test("Фоновая подготовка: без дублей, со счётом вопросов и данными рендера")
+    func prepareOlderPageInBackground() {
+        let bridge = PagedBridge(total: 50)
+        let page = MessageStore.prepareOlderPage(
+            bridge: OlderPageBridgeBox(bridge: bridge),
+            sessionId: "s1",
+            knownStart: 30,
+            loadedCount: 20,
+            existingIDs: ["m29"],
+            pageSize: 10,
+            profile: OlderPageRenderProfile(
+                fontSize: 14, textColor: .primary, projectRoot: nil,
+                codeSettings: .default, isLightInterface: true)
+        )
+        #expect(page.start == 30)
+        #expect(page.fresh.map(\.id) == (20..<29).map { "m\($0)" }, "уже показанная строка не дублируется")
+        #expect(page.olderUserMessageCount == 21)
+        #expect(page.hasMore)
+        #expect(page.renderedRows.count == page.fresh.count)
+        #expect(page.renderedRows["m20"]?.contentHash
+            == RenderedPairBuilder.contentHash(message: page.fresh[0], projectRoot: ""))
+    }
+
+    /// - Input: сообщение и корень проекта.
+    /// - Output: хэши сборки и поиска равны.
+    /// - What: кэш рендера строки снова попадает.
+    /// - Dependencies: `RenderedPairBuilder`, исходник `MessageRow`.
+    @Test("Хэш строки совпадает с хэшем сохранённого рендера (кэш попадает)")
+    func renderedRowHashMatchesLookup() throws {
+        let message = Message(id: "x", role: .assistant, content: "**hi**")
+        let built = RenderedPairBuilder.buildRow(message: message, projectRoot: "/p")
+        #expect(built.contentHash == RenderedPairBuilder.contentHash(message: message, projectRoot: "/p"))
+        let row = try RepoRoot.sourceText("myCoder/Sources/Views/Components/MessageRowView.swift")
+        #expect(row.contains("RenderedPairBuilder.contentHash(message: message, projectRoot: projectRoot)"))
+        #expect(!row.contains("contentHash: RenderedPairBuilder.contentHash(message: message)\n"))
+    }
+
     @Test("Переход к старому сообщению догружает страницы до цели")
     func seekPagesToTarget() {
         let bridge = PagedBridge(total: 2000)

@@ -43,7 +43,7 @@ extension ChatPanelView {
             offsetY: snapshot.offsetY,
             viewportHeight: snapshot.viewportHeight,
             hasMore: messageStore.hasMoreMessages,
-            isLoading: messageStore.isLoadingOlder,
+            isLoading: messageStore.isLoadingOlder || messageStore.isPagingOlder,
             isFollowing: isChatBottomVisible
         ) else { return }
         loadOlderPage()
@@ -65,7 +65,7 @@ extension ChatPanelView {
             offsetY: snapshot.offsetY,
             viewportHeight: snapshot.viewportHeight,
             hasMore: messageStore.hasMoreMessages,
-            isLoading: messageStore.isLoadingOlder
+            isLoading: messageStore.isLoadingOlder || messageStore.isPagingOlder
         ) else { return }
         loadOlderPage()
     }
@@ -74,21 +74,21 @@ extension ChatPanelView {
     ///
     /// - Input: нет (видимый чат).
     /// - Output: нет.
-    /// - What: локальная лента читает страницу из базы синхронно; лента с
-    ///   сервера просит у сервера хвост длиннее и, если он ничего не дал,
+    /// - What: локальная лента читает и готовит страницу в фоне (P1:
+    ///   база, декодирование, разбор markdown — не на главном потоке); лента
+    ///   с сервера просит у сервера хвост длиннее и, если он ничего не дал,
     ///   добирает из базы. Видимые строки держит якорь моста.
-    /// - Dependencies: `MessageStore.loadOlderFromDatabase`, `loadHistory`.
+    /// - Dependencies: `MessageStore.loadOlderFromDatabaseInBackground`,
+    ///   `loadHistory`.
     func loadOlderPage() {
         guard let sessionID = messageStore.currentSessionID,
-              !messageStore.messages.isEmpty else { return }
-        if messageStore.visibleWindowStart != nil {
-            _ = messageStore.loadOlderFromDatabase(
-                sessionId: sessionID, pageSize: ChatWindowLogic.pageSize)
-            return
-        }
-        guard appState.serverConnected else {
-            _ = messageStore.loadOlderFromDatabase(
-                sessionId: sessionID, pageSize: ChatWindowLogic.pageSize)
+              !messageStore.messages.isEmpty,
+              !messageStore.isPagingOlder else { return }
+        if messageStore.visibleWindowStart != nil || !appState.serverConnected {
+            Task { @MainActor in
+                await messageStore.loadOlderFromDatabaseInBackground(
+                    sessionId: sessionID, pageSize: ChatWindowLogic.pageSize)
+            }
             return
         }
         let countBefore = messageStore.messages.count
@@ -99,7 +99,7 @@ extension ChatPanelView {
                 useServer: true)
             guard messageStore.currentSessionID == sessionID,
                   messageStore.messages.count == countBefore else { return }
-            _ = messageStore.loadOlderFromDatabase(
+            await messageStore.loadOlderFromDatabaseInBackground(
                 sessionId: sessionID, pageSize: ChatWindowLogic.pageSize)
         }
     }

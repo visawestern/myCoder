@@ -7,15 +7,32 @@ import SwiftUI
 /// после ответа спойлер закрывается, если пользователь его не трогал.
 struct OrchestratorNoteView: View {
     let text: String
+    /// Ключ спойлера в `ChatSpoilerStore` (сообщение + сегмент).
+    let spoilerID: String
     /// Выбор пользователя; nil — по умолчанию (раскрыт, пока модель думает).
+    /// Зеркало `ChatSpoilerStore`: строка, выгруженная при прокрутке или
+    /// срезе окна, при возврате открывается так же, как её оставили.
     @State private var userExpanded: Bool?
+
+    /// - Input: текст заметки, ключ спойлера.
+    /// - Output: вью заметки; начальное раскрытие — выбор из `ChatSpoilerStore`.
+    /// - What: восстанавливает выбор пользователя при пересоздании строки.
+    /// - Dependencies: `ChatSpoilerStore`.
+    init(text: String, spoilerID: String) {
+        self.text = text
+        self.spoilerID = spoilerID
+        _userExpanded = State(initialValue: ChatSpoilerStore.shared.userValue(for: spoilerID))
+    }
 
     var body: some View {
         let parts = OrchestratorNoteLogic.parts(text)
         let thinking = OrchestratorNoteLogic.isThinking(parts.header)
         let expanded = Binding(
             get: { userExpanded ?? thinking },
-            set: { userExpanded = $0 }
+            set: { newValue in
+                userExpanded = newValue
+                ChatSpoilerStore.shared.setExpanded(newValue, spoilerID: spoilerID)
+            }
         )
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {

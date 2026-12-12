@@ -185,7 +185,19 @@ extension MessageStore {
     @MainActor
     @discardableResult
     func mergeOlderMessages(from serverMessages: [MimoMessageResponse]) -> Bool {
-        let loadedMessages = serverMessages.map { Self.message(from: $0) }
+        mergeOlderMessages(converted: serverMessages.map { Self.message(from: $0) })
+    }
+
+    /// Вставить сверху уже сконвертированные сообщения сервера.
+    ///
+    /// - Input: сообщения в порядке отображения (весь присланный хвост).
+    /// - Output: true, если добавлены новые строки.
+    /// - What: конвертация идёт в фоне (`loadHistory`), здесь — только
+    ///   вставка на главном потоке.
+    /// - Dependencies: `onWillPrependOlder`, `UserMessageIndexLogic`.
+    @MainActor
+    @discardableResult
+    func mergeOlderMessages(converted loadedMessages: [Message]) -> Bool {
         let existingIDs = Set(messages.map(\.id))
         let newMessages = loadedMessages.filter { !existingIDs.contains($0.id) }
         let allServerIDs = Set(loadedMessages.map(\.id))
@@ -284,7 +296,13 @@ extension MessageStore {
                 hasMoreMessages = false
                 return false
             }
-            let loadedNewMessages = mergeOlderMessages(from: serverMessages)
+            // Сервер присылает весь хвост целиком: конвертация (с base64
+            // картинок) — в фоне, не в тике прокрутки (P1).
+            let input = OlderPageTransfer(value: serverMessages)
+            let converted = await Task.detached(priority: .userInitiated) {
+                OlderPageTransfer(value: input.value.map { MessageStore.message(from: $0) })
+            }.value
+            let loadedNewMessages = mergeOlderMessages(converted: converted.value)
             currentHistoryLimit = requestedLimit
             hasMoreMessages = loadedNewMessages
                 && MessageHistoryPaginationLogic.hasMore(

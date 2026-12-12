@@ -78,7 +78,7 @@ struct ChatFeedRenderLogicTests {
         let source = try RepoRoot.chatPanelSourceText
         #expect(source.contains("let feed = ChatFeedRenderLogic.snapshot(from: messageStore.messages)"))
         #expect(source.contains("feed.separators[index]"))
-        #expect(source.contains("pairIndex: feed.pairIndices[message.id]"))
+        #expect(source.contains("pairIndex: feed.pairKeys[message.id]"))
         #expect(source.contains("isLatest: message.id == feed.lastMessageID"))
         #expect(!source.contains("workedSeparator(before: index, in: displayMessages)"),
                 "вызов displayMessages внутри ForEach снова сделает проход O(строк²)")
