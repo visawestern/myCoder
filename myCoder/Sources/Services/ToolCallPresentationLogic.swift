@@ -285,6 +285,12 @@ enum ToolCallPresentationLogic {
         let values = Dictionary(
             uniqueKeysWithValues: argumentSections(from: args).map { ($0.key.lowercased(), $0.value) }
         )
+        // Пассивный отчёт фоновой задачи: заголовок явно говорит, что это
+        // результат фона, а не новый запуск команды (owner 2026-12-12).
+        if BackgroundCommandLogic.isCompletionToolName(name) {
+            let command = firstValue(keys: ["command", "cmd"], values: values)
+            return command.map { "Background · \(singleLine($0))" } ?? "Background result"
+        }
         let normalizedName = name.lowercased()
         let path = firstValue(
             keys: ["path", "filepath", "file", "filename"],

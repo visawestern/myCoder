@@ -116,7 +116,14 @@ enum MessageContentSegment: Identifiable {
                     callID: callID,
                     hasStoredResult: storedMeta?.hasStoredResult ?? false
                 )
-                if let callID,
+                if BackgroundCommandLogic.isCompletionToolName(name) {
+                    // Пассивный отчёт фоновой задачи — отдельный закрытый
+                    // спойлер, а не продолжение активной группы (owner
+                    // directive 2026-12-12): иначе его вывод раскрывался
+                    // вместе с ещё выполняющимся тулом.
+                    flushCalls()
+                    segments.append(.toolCalls([step]))
+                } else if let callID,
                    let approvalIndex = remainingApprovals.firstIndex(where: { $0.callID == callID }) {
                     // Keep the card directly after its own call instead of
                     // after the whole grouped tool spoiler.

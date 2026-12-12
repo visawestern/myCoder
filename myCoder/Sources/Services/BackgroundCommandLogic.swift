@@ -97,20 +97,36 @@ enum BackgroundCommandLogic {
         }
     }
 
+    /// Имя tool-части завершившейся фоновой задачи. Отличается от
+    /// `run_command`, чтобы пассивный отчёт не сливался в один спойлер с ещё
+    /// выполняющимися вызовами: вывод фона обязан быть закрыт по умолчанию
+    /// (owner directive 2026-12-12).
+    static let completionToolName = "background_result"
+
+    /// Является ли имя инструмента пассивным отчётом фоновой задачи.
+    ///
+    /// - Input: имя tool-части.
+    /// - Output: true для `completionToolName`.
+    /// - What: сегментация отделяет такие части от активных групп вызовов.
+    /// - Dependencies: нет.
+    static func isCompletionToolName(_ name: String) -> Bool {
+        name == completionToolName
+    }
+
     /// Часть таймлайна для завершившейся фоновой задачи: вызов инструмента
     /// (спойлер инспектора), а не текстовая простыня в чате.
     ///
     /// - Input: завершённая задача центра.
-    /// - Output: `.toolCall` run_command с командой в аргументах и результатом.
-    /// - What: вывод фона пользователь открывает сам в спойлере; в ленту
-    ///   инъекции идёт только компактная строка завершения.
+    /// - Output: `.toolCall` с командой в аргументах и результатом.
+    /// - What: вывод фона пользователь открывает сам в закрытом по умолчанию
+    ///   спойлере; в ленту инъекции идёт только компактная строка завершения.
     /// - Dependencies: `renderResult`.
     static func completionPart(for task: BackgroundCommandTask) -> MessagePartContent {
         let rendered = renderResult(output: task.output, exitCode: task.exitCode ?? -1)
         let object: [String: Any] = ["command": task.command, "background": "true"]
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
         let args = String(data: data, encoding: .utf8) ?? #"{"background":"true","command":""}"#
-        return .toolCall(name: "run_command", args: args, result: rendered, callID: task.id)
+        return .toolCall(name: completionToolName, args: args, result: rendered, callID: task.id)
     }
 
     /// Активные задачи — новые сверху.

@@ -281,4 +281,48 @@ struct MessageContentSegmentTests {
         ])
         #expect(before.map(\.id) == after.map(\.id))
     }
+
+    // MARK: - Фоновый вывод закрыт по умолчанию (owner 2026-12-12)
+
+    /// Завершение фоновой задачи — пассивный отчёт: даже между живыми
+    /// вызовами он обязан быть отдельным спойлером и не наследовать
+    /// раскрытие активной группы, иначе весь вывод фона вываливается в чат.
+    @Test("Завершение фона — отдельный закрытый спойлер, не часть активной группы")
+    func backgroundCompletionIsIsolatedAndCollapsed() {
+        var task = BackgroundCommandTask(
+            id: "bg-1", command: "tail -f app.log", workingDirectory: "/tmp")
+        task.output = "line 1"
+        task.exitCode = 0
+        let completion = BackgroundCommandLogic.completionPart(for: task)
+        let pending = MessagePartContent.toolCall(
+            name: "run_command",
+            args: #"{"command":"xcodebuild"}"#,
+            result: nil,
+            callID: "call-pending"
+        )
+        let after = tool("read_file", callID: "call-after")
+
+        let segments = MessageContentSegment.build(from: [pending, completion, after])
+        #expect(kinds(segments) == ["tools(1)", "tools(1)", "tools(1)"])
+
+        guard segments.count == 3, case .toolCalls(let steps) = segments[1] else {
+            Issue.record("ожидался отдельный tools-сегмент завершения фона")
+            return
+        }
+        #expect(steps.count == 1)
+        #expect(steps[0].result?.contains("line 1") == true)
+        #expect(!ToolCallInspectorLogic.isActive(isLive: true, steps: steps),
+                "завершённый фон обязан быть закрыт даже во время живого хода")
+    }
+
+    @Test("Завершение фона не приклеивается к предыдущему тулу")
+    func backgroundCompletionDoesNotJoinPreviousGroup() {
+        var task = BackgroundCommandTask(
+            id: "bg-2", command: "npm run dev", workingDirectory: "/tmp")
+        task.output = "ready"
+        task.exitCode = 0
+        let completion = BackgroundCommandLogic.completionPart(for: task)
+        let segments = MessageContentSegment.build(from: [tool("grep"), completion, .text("итог")])
+        #expect(kinds(segments) == ["tools(1)", "tools(1)", "text"])
+    }
 }

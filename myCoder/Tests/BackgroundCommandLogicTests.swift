@@ -263,10 +263,20 @@ struct BackgroundCommandLogicTests {
             Issue.record("ожидался .toolCall")
             return
         }
-        #expect(name == "run_command")
+        #expect(name == BackgroundCommandLogic.completionToolName)
+        #expect(BackgroundCommandLogic.isCompletionToolName(name))
         #expect(args.contains("tail -f app.log"))
         #expect(result?.contains("started") == true)
         #expect(result?.contains("exit 0") == true)
         #expect(callID == "task-1")
+    }
+
+    @Test("Заголовок завершения фона говорит о результате, а не о запуске")
+    func completionTitle() {
+        let title = ToolCallPresentationLogic.title(
+            name: BackgroundCommandLogic.completionToolName,
+            args: #"{"background":"true","command":"npm run dev"}"#
+        )
+        #expect(title == "Background · npm run dev")
     }
 }
