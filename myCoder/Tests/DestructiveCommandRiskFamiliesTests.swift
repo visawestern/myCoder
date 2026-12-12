@@ -117,10 +117,12 @@ struct DestructiveCommandRiskFamiliesTests {
         expectSafe("git status")
         expectSafe("git push origin main")
         expectSafe("git reset --soft HEAD~1")
-        expectSafe("git clean -n")
-        expectSafe("git branch -d feature")
-        expectSafe("git stash push -m wip")
-        expectSafe("git gc")
+        // Owner 2026-12-12 (git-shim): всё, что не в списке разрешённого, —
+        // красная карточка, даже «мягкие» формы.
+        expectDestructive("git clean -n", "can lose work")
+        expectDestructive("git branch -d feature", "can lose work")
+        expectDestructive("git stash push -m wip", "can lose work")
+        expectDestructive("git gc", "can lose work")
         expectSafe("git reflog")
         expectSafe("git -C /repo status")
     }
@@ -284,7 +286,7 @@ struct DestructiveCommandRiskFamiliesTests {
         expectSafe("sudo")              // только обёртка — команды нет
         expectSafe("helm")              // verb(args) == nil → ?? ""
         expectSafe("kubectl")           // verb(args) == nil
-        expectSafe("git stash")         // rest.first == nil → ?? ""
+        expectDestructive("git stash", "can lose work") // owner git-shim 2026-12-12
         expectSafe("bash -c")           // -c без скрипта
         expectSafe("ssh -4 prod ls")    // флаг без значения перед хостом
         expectSafe("ssh -v")            // только флаги — хоста/команды нет

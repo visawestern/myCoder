@@ -72,7 +72,8 @@ struct DestructiveCommandRiskEdgeTests {
         expectDestructive("git checkout -- src/file.swift", reasonContains: "git")
         expectDestructive("git push --mirror origin", reasonContains: "git")
         expectSafe("git reflog")
-        expectSafe("git gc --prune=1.week.ago")
+        // Owner 2026-12-12 (git-shim): gc нет в списке разрешённых.
+        expectDestructive("git gc --prune=1.week.ago", reasonContains: "git")
     }
 
     @Test("git: глобальные флаги со значениями пропускаются")

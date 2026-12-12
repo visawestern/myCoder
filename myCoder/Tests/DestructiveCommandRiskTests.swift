@@ -85,9 +85,9 @@ struct DestructiveCommandRiskTests {
     func gitDestructive() {
         expectDestructive("git push --force", "rewrites or deletes history")
         expectDestructive("git push -f origin main", "rewrites or deletes history")
-        // `+main` (псевдо-refspec) сканером не распознаётся — проверено
-        // 2026-11-16: остаются безопасным. Явное --force/-f — ловятся.
-        expectSafe("git push origin +main")
+        // Owner 2026-12-12 (git-shim): force-refspec `+main` тоже переписывает
+        // историю на удалённой стороне — красная карточка.
+        expectDestructive("git push origin +main", "can lose work")
         expectDestructive("git reset --hard", "discards uncommitted changes")
         expectDestructive("git reset --hard HEAD~3", "discards uncommitted changes")
         expectDestructive("git clean -fd", "untracked")

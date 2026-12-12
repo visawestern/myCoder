@@ -366,3 +366,11 @@ Time Profiler.
 - **Панель ввода.** При «Маршрутах по ролям» скрыты провайдер, модель, параметры и вариант; ширина модели отдана селектору маршрутов.
 - **UUID и «Маршруты: 0».** Имена провайдеров из `providerOptions`, локальных и кастомных провайдеров (`ModelRoutingPanelLogic.providerName`). Ярлык считает роли цепочки с моделью, свою или основную (`readyRoleCount`), и показывает «готово/всего».
 - Не собрано здесь (нет Swift): проверить `./build-app.sh`, `./scripts/run-tests-only.sh`, `swift run mycoder-lint`.
+
+### Защита SSH, git и GitHub (2026-12-12, S13)
+- **Промпт.** `HarnessPromptQuality.remoteServerSafety` («# Remote servers (SSH)») входит в `safetyGuardrail`; короткая версия добавлена в `compactSafetyGuardrail`.
+- **Доступ к серверу.** `DestructiveCommandGuard+Access.swift`: `accessReason` (файрвол, сеть, службы ssh/сети/VPN, туннели, пользователи, питание, запись в пути доступа) и `accessRedirectTarget` (`>`/`>>` в authorized_keys, sshd_config и т. п.). Вызывается первым в `reasonForCommand`, поэтому работает и внутри `ssh host '…'`. Чтение и бэкапы (`.bak`, `.orig`, `.backup`, `~`) не трогаются.
+- **Git.** `GitShimPolicy.forbiddenReason` повторяет git-shim владельца (глобальные `-C`, `-c`, `--git-dir`, `--work-tree`; push/fetch/archive/reset/read-only флаги). Сверено со сборкой самого shim на 112 командах: расхождений нет. Запрещённое — красная карточка (владелец может подтвердить). Локальный shell-git по-прежнему закрыт `GitToolPolicy`; правило важно для git внутри ssh.
+- **GitHub.** `ghReason`: delete/remove, repo archive/rename/edit --visibility/sync --force, pr merge, api с DELETE/PATCH/PUT, secret/variable set, workflow disable, auth logout.
+- Тесты: `Tests/GitShimPolicyTests.swift`; старые ожидания по git обновлены под правило владельца.
+- Не собрано здесь (нет Swift): проверить `./build-app.sh`, `./scripts/run-tests-only.sh`, `swift run mycoder-lint`.

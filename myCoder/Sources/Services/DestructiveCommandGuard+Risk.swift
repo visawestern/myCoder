@@ -60,6 +60,9 @@ extension DestructiveCommandGuard {
                 return .destructive(reason: reason)
             }
         }
+        if scan.hasOutputRedirection, accessRedirectTarget(in: command) != nil {
+            return .destructive(reason: accessReasonText)
+        }
         if scan.hasOutputRedirection,
            let target = databaseFileToken(in: scan.subcommands.flatMap { $0 }) {
             return .destructive(reason: "This command overwrites database file \(target) in place without a backup.")
@@ -116,6 +119,8 @@ extension DestructiveCommandGuard {
     /// Выход: причина или nil.
     /// Зависимости: семейные функции ниже.
     private static func reasonForCommand(name: String, args: [String]) -> String? {
+        // Owner 2026-12-12: команды, способные оборвать доступ к серверу.
+        if let reason = accessReason(name: name, args: args) { return reason }
         switch name {
         case "rm": return deletionReason(args)
         case "find": return findDeletionReason(args)
@@ -123,7 +128,9 @@ extension DestructiveCommandGuard {
         case "truncate": return args.contains(where: { $0.hasPrefix("-s") }) ? overwriteReason : nil
         case "dd": return args.contains(where: { $0.hasPrefix("of=") }) ? overwriteReason : nil
         case "rsync": return rsyncDeletionReason(args)
-        case "git": return gitReason(args)
+        // Owner 2026-12-12: всё, что git-shim владельца запрещает, — красная карточка.
+        case "git": return gitReason(args) ?? GitShimPolicy.forbiddenReason(args)
+        case "gh": return ghReason(args)
         case "psql", "mysql", "mariadb", "sqlite3", "mongo", "mongosh", "redis-cli":
             return sqlReason(args)
         case "migrate": return args.contains("--force") ? migrationReason : nil

@@ -108,11 +108,24 @@ enum HarnessPromptQuality {
     - NEVER wipe, reset, re-seed or drop a database (drop/truncate/flush, `migrate --force`, `migrate:fresh`, `db:wipe`, `prisma migrate reset`, `supabase db reset`) without a local backup AND explicit user confirmation.
     - Destructive commands ALWAYS need the red confirmation card, even at Full access: `rm -rf`, `rsync --delete`, `git push --force`, `git reset --hard`, `git clean -fdx`, `terraform destroy`, `kubectl delete`, `docker system prune`, DROP/TRUNCATE/FLUSHALL, migration resets.
     - This extends the "Git safety" block above; its destructive commands are covered by both rules.
+
+    \(remoteServerSafety)
+    """
+
+    /// Правило для удалённых серверов (owner 2026-12-12): бэкап и вопрос
+    /// перед изменениями доступа, не рвать своё соединение, авто-откат.
+    /// Хост дублирует его красной карточкой в `DestructiveCommandGuard+Access`.
+    static let remoteServerSafety = """
+    # Remote servers (SSH)
+    - On a remote host, before any change that can affect access (sshd_config, authorized_keys/SSH keys, firewall: ufw/iptables/nftables/cloud security groups, network interfaces/routes, VPN or SSH tunnels, fail2ban, users/sudo, reboot/shutdown): back up every file you change on that server first (`cp file file.bak-<date>`) and ask the user.
+    - Never cut your own connection: validate config first (`sshd -t`), keep the current session open and test a NEW connection before closing it, never remove the key, user or port you are connected with, allow the SSH port before enabling a firewall, don't kill the tunnel you work through.
+    - For risky network changes, schedule an automatic rollback (e.g. `at now + 5 minutes` restoring the backup) and cancel it only after a new connection works.
+    - Git on a remote host follows the owner rule: only add, commit, init, fast-forward push, fetch, archive, `reset --soft` and read-only git run without confirmation; anything else that can lose work needs the red confirmation card.
     """
 
     /// One-line safety guardrail for emulated web/OpenAI-compatible routes,
     /// where the full block would push the paste over vendor budgets.
-    static let compactSafetyGuardrail = "Before ANY restore/rollback/undo, DB schema change, GitHub mutation or destructive command (`rm -rf`, `rsync --delete`, `git push --force`, `git reset --hard`, `migrate --force`/reset, DROP/TRUNCATE/FLUSHALL, `terraform destroy`) — ASK the user first in plain text; back up locally first (DB schema copy to tmp); delete files one at a time with a tmp backup unless the user explicitly allowed irreversible deletion; never wipe a database without a backup."
+    static let compactSafetyGuardrail = "Before ANY restore/rollback/undo, DB schema change, GitHub mutation or destructive command (`rm -rf`, `rsync --delete`, `git push --force`, `git reset --hard`, `migrate --force`/reset, DROP/TRUNCATE/FLUSHALL, `terraform destroy`) — ASK the user first in plain text; back up locally first (DB schema copy to tmp); delete files one at a time with a tmp backup unless the user explicitly allowed irreversible deletion; never wipe a database without a backup. On SSH hosts: back up changed files and ask before touching sshd/keys/firewall/network/tunnels/users/reboot; never cut your own connection (`sshd -t`, keep the session open, test a new one, allow the SSH port first); schedule an automatic rollback for risky network changes."
 
     /// Interactive-question & planning rule (user directive 2026-11-14):
     /// - ask ALL questions interactively in the chat FIRST, offering answer
