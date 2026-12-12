@@ -34,13 +34,19 @@ extension ChatPanelView {
         // гасят (C1, 2026-12-12).
         let bridge = ChatScrollBridge.shared
         let userScrolling = bridge.isUserScrolling()
-        let following = ChatScrollLogic.followingTail(
+        // S11: сразу после программного ухода от низа (навигатор, фокус)
+        // запоздавший снапшот ещё видит старый низ — latch не включаем.
+        let suppressed = scrollTracking.isFollowSuppressed()
+        let following = !suppressed && ChatScrollLogic.followingTail(
             previousOffsetY: scrollTracking.lastOffsetY,
             currentOffsetY: snapshot.offsetY,
             isAtBottom: snapshot.isAtBottom,
             wasFollowing: isChatBottomVisible,
-            isUserScrolling: userScrolling)
+            isUserScrolling: userScrolling,
+            previousMaxOffsetY: scrollTracking.lastMaxOffsetY,
+            currentMaxOffsetY: snapshot.maxOffsetY)
         scrollTracking.lastOffsetY = snapshot.offsetY
+        scrollTracking.lastMaxOffsetY = snapshot.maxOffsetY
         if isChatBottomVisible != following {
             isChatBottomVisible = following
             messageStore.isPinnedToBottom = following
@@ -96,8 +102,11 @@ extension ChatPanelView {
     func activateTailFollow() {
         isChatBottomVisible = true
         messageStore.isPinnedToBottom = true
-        scrollTracking.lastOffsetY = ChatScrollBridge.shared.currentSnapshot().offsetY
+        let snapshot = ChatScrollBridge.shared.currentSnapshot()
+        scrollTracking.lastOffsetY = snapshot.offsetY
+        scrollTracking.lastMaxOffsetY = snapshot.maxOffsetY
         scrollTracking.currentMessageFrozenUntil = nil
+        scrollTracking.followSuppressedUntil = nil
         // Жест пользователя, начатый до нажатия, больше не считается:
         // иначе инерция трекпада сразу погасила бы только что включённый latch.
         ChatScrollBridge.shared.lastUserScrollAt = nil
@@ -157,6 +166,9 @@ extension ChatPanelView {
     ///   читателя обратно вниз (C9).
     /// - Dependencies: `isChatBottomVisible`, `messageStore.isPinnedToBottom`.
     func releaseTailFollow() {
+        // S11: переход ещё не доехал — запоздавший снапшот у старого низа
+        // не должен снова включить следование и утащить ленту вниз.
+        scrollTracking.followSuppressedUntil = Date().addingTimeInterval(0.8)
         if isChatBottomVisible {
             isChatBottomVisible = false
         }
@@ -175,7 +187,8 @@ extension ChatPanelView {
     func followTailOnContentGrowth() {
         // Пока пользователь крутит ленту сам, её не тянут: его жест ещё не
         // дошёл до latch (снапшот приходит асинхронно).
-        guard !ChatScrollBridge.shared.isUserScrolling() else { return }
+        guard !ChatScrollBridge.shared.isUserScrolling(),
+              !scrollTracking.isFollowSuppressed() else { return }
         let snapshot = ChatScrollBridge.shared.currentSnapshot()
         guard ChatScrollLogic.shouldPinToBottom(
             isFollowing: isChatBottomVisible,
@@ -361,6 +374,8 @@ extension ChatPanelView {
     /// она догружается страницами до цели; не нашлось — честный отказ.
     func loadOlderPagesForFocus(_ request: MessageFocusRequest, proxy: ScrollViewProxy) {
         guard focusLoadingTask == nil else { return }
+        // S11: подгрузка до цели — уже уход от низа; стрим не тянет вниз.
+        releaseTailFollow()
         focusLoadingTask = Task { @MainActor in
             defer { focusLoadingTask = nil }
             guard let sessionID = messageStore.currentSessionID else { return }

@@ -60,8 +60,13 @@ enum MarkdownLinkLogic {
 
     /// Резолвит локальное назначение в абсолютный путь существующего
     /// файла/папки (nil, если файла нет или путь вне проекта).
+    ///
+    /// S11: резолвится уже очищенный путь из `kind(for:)` — раньше сюда шла
+    /// исходная строка со схемой (`mycoder-file:/…`, `file://…`), и такая
+    /// ссылка не находила файл.
     static func resolveFile(_ destination: String, projectRoot: String?) -> String? {
-        guard case .file = kind(for: destination) else { return nil }
-        return ChatFileOpenLogic.resolveFilePath(destination, projectRoot: projectRoot)
+        guard case .file(let path) = kind(for: destination) else { return nil }
+        let plain = path.removingPercentEncoding ?? path
+        return ChatFileOpenLogic.resolveFilePath(plain, projectRoot: projectRoot)
     }
 }

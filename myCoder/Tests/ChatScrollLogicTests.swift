@@ -286,4 +286,58 @@ struct ChatScrollLogicTests {
         #expect(moves == 3)
     }
 
+
+    /// - Input: снапшоты до и после сдвига вверх с размером документа.
+    /// - Output: latch выключен при сдвиге без сжатия документа.
+    /// - What: S11 — ползунок, клавиши и переход навигатора гасят
+    ///   следование, даже если жест не распознан; кламп при сжатии — нет.
+    /// - Dependencies: `ChatScrollLogic.followingTail`.
+    @Test("Сдвиг вверх без сжатия документа выключает автопрокрутку (S11)")
+    func upwardMoveWithoutShrinkReleasesFollow() {
+        #expect(!ChatScrollLogic.followingTail(
+            previousOffsetY: 1000, currentOffsetY: 700, isAtBottom: false,
+            wasFollowing: true, isUserScrolling: false,
+            previousMaxOffsetY: 1000, currentMaxOffsetY: 1200))
+        // Документ сжался (кламп раскладки) — следование остаётся.
+        #expect(ChatScrollLogic.followingTail(
+            previousOffsetY: 1000, currentOffsetY: 700, isAtBottom: false,
+            wasFollowing: true, isUserScrolling: false,
+            previousMaxOffsetY: 1000, currentMaxOffsetY: 700))
+        // У самого низа — включено всегда.
+        #expect(ChatScrollLogic.followingTail(
+            previousOffsetY: 1000, currentOffsetY: 900, isAtBottom: true,
+            wasFollowing: false, isUserScrolling: false,
+            previousMaxOffsetY: 1000, currentMaxOffsetY: 900))
+    }
+
+    /// - Input: трекер прокрутки с окном подавления.
+    /// - Output: подавление активно до срока и снято после.
+    /// - What: S11 — после перехода навигатора запоздавший снапшот не
+    ///   включает следование обратно.
+    /// - Dependencies: `ChatScrollTracking.isFollowSuppressed`.
+    @Test("Окно подавления после программного ухода от низа (S11)")
+    func followSuppressionWindow() {
+        let tracking = ChatScrollTracking()
+        let now = Date()
+        #expect(!tracking.isFollowSuppressed(now: now))
+        tracking.followSuppressedUntil = now.addingTimeInterval(0.8)
+        #expect(tracking.isFollowSuppressed(now: now))
+        #expect(!tracking.isFollowSuppressed(now: now.addingTimeInterval(1)))
+    }
+
+    /// - Input: исходники навигатора и прокрутки.
+    /// - Output: переход навигатора сначала выключает следование.
+    /// - What: S11 — клик в навигаторе не возвращает ленту в конец.
+    /// - Dependencies: `RepoRoot.sourceText`.
+    @Test("Клик в навигаторе выключает следование до подгрузки (S11)")
+    func navigatorJumpReleasesFollowFirst() throws {
+        let paging = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Paging.swift")
+        let jump = try #require(paging.range(of: "func jumpToNavigatorMessage("))
+        let tail = paging[jump.upperBound...]
+        let release = try #require(tail.range(of: "releaseTailFollow()"))
+        let seek = try #require(tail.range(of: "seekMessage("))
+        #expect(release.lowerBound < seek.lowerBound)
+        let scroll = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        #expect(scroll.contains("!scrollTracking.isFollowSuppressed()"))
+    }
 }

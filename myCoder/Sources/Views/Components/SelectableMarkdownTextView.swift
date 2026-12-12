@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Quartz
 
 /// Renders a markdown message into ONE selectable text surface.
 ///
@@ -209,6 +210,32 @@ final class PathClickTextView: NSTextView, NSTextViewDelegate {
         }
         return true
     }
+
+    /// S11: Quick Look ищет контроллер по цепочке респондеров. Поле
+    /// ответа — первый респондер, и без этого оно подсовывало панели свою
+    /// ссылку `mycoder-file:` вместо файла из меню.
+    /// - Input: панель Quick Look.
+    /// - Output: true, если в меню пути выбран файл для предпросмотра.
+    /// - What: управление панелью берёт поле, но отдаёт координатору.
+    /// - Dependencies: `FileOpenMenuCoordinator.hasPreviewItem`.
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
+        menuCoordinator?.hasPreviewItem == true
+    }
+
+    /// - Input: панель Quick Look.
+    /// - Output: нет.
+    /// - What: источник данных — файл, выбранный в меню пути.
+    /// - Dependencies: `FileOpenMenuCoordinator.attachPreviewPanel`.
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        guard let panel else { return }
+        menuCoordinator?.attachPreviewPanel(panel)
+    }
+
+    /// - Input: панель Quick Look.
+    /// - Output: нет.
+    /// - What: панель закрыта — ничего не держим.
+    /// - Dependencies: нет.
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {}
 
     override func mouseUp(with event: NSEvent) {
         guard event.clickCount == 1 else {

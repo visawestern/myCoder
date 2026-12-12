@@ -75,7 +75,6 @@ struct ModelPickerDropdown: View {
             }
             .frame(maxWidth: InputLayout.modelSelectorMaxWidth)
             .clipped()
-            .padding(.leading, 10)
             .foregroundColor(displayName == nil ? Color.mimo.textMuted : Color.mimo.textSecondary)
             .help(displayName ?? "")
         }

@@ -179,13 +179,27 @@ enum ChatScrollLogic {
     /// и анимация scrollTo тоже уменьшают offset — раньше это гасило latch:
     /// кнопка «вниз» мигала, стрим переставал следовать, а переход вниз
     /// бросал повторные прижатия на полпути.
+    ///
+    /// S11 (owner 2026-12-12): сдвиг вверх при НЕ сжавшемся документе —
+    /// всегда уход от низа, даже если жест не распознан (ползунок, клавиши,
+    /// scrollTo навигатора, трекпад без live-scroll). Кламп и уточнение
+    /// высот LazyVStack уменьшают offset только вместе с высотой документа,
+    /// поэтому их это правило не задевает. Без замеров высоты
+    /// (`previousMaxOffsetY == nil`) действует прежнее правило C1.
     static func followingTail(previousOffsetY: CGFloat,
                               currentOffsetY: CGFloat,
                               isAtBottom: Bool,
                               wasFollowing: Bool,
-                              isUserScrolling: Bool = true) -> Bool {
+                              isUserScrolling: Bool = true,
+                              previousMaxOffsetY: CGFloat? = nil,
+                              currentMaxOffsetY: CGFloat? = nil) -> Bool {
         if isAtBottom { return true }
-        if isUserScrolling, currentOffsetY < previousOffsetY - 0.5 { return false }
+        let movedUp = currentOffsetY < previousOffsetY - 0.5
+        if isUserScrolling, movedUp { return false }
+        if movedUp, let previousMaxOffsetY, let currentMaxOffsetY,
+           currentMaxOffsetY >= previousMaxOffsetY - 0.5 {
+            return false
+        }
         return wasFollowing
     }
 
@@ -226,6 +240,22 @@ final class ChatScrollTracking {
     /// До этого момента активное сообщение навигатора не пересчитывается:
     /// идёт программный переход, промежуточные строки не должны мигать.
     var currentMessageFrozenUntil: Date?
+    /// Максимальный offset прошлого снапшота: сжатие документа отличает
+    /// кламп раскладки от настоящего сдвига вверх (S11).
+    var lastMaxOffsetY: CGFloat = 0
+    /// S11: после программного ухода от низа (навигатор, фокус, якорь) до
+    /// этого момента latch не включается и лента не тянется вниз — даже
+    /// если запоздавший снапшот ещё видит старый низ.
+    var followSuppressedUntil: Date?
+
+    /// - Input: момент проверки.
+    /// - Output: true, пока идёт программный уход от низа.
+    /// - What: сравнивает с `followSuppressedUntil`.
+    /// - Dependencies: нет.
+    func isFollowSuppressed(now: Date = Date()) -> Bool {
+        guard let until = followSuppressedUntil else { return false }
+        return now < until
+    }
 
     /// - Input: момент проверки.
     /// - Output: true, пока идёт программный переход навигатора.

@@ -6,6 +6,7 @@ import SwiftUI
 /// executed-route journal. Style mirrors `ModelPickerDropdown`.
 struct ModelRoutingMenu: View {
     @EnvironmentObject var appState: AppState
+    @Environment(\.composerSelectorCompact) private var compact
     @State private var isOpen = false
 
     /// Project root of the current chat (project-scope storage key).
@@ -50,13 +51,15 @@ struct ModelRoutingMenu: View {
             HStack(spacing: 4) {
                 Image(systemName: appState.modelRoutingConfiguration.mode == .perRole
                       ? "point.3.connected.trianglepath.dotted" : "arrow.triangle.swap")
-                    .interfaceFont(size: 9, weight: .semibold)
+                    .interfaceFont(size: 11)
                     .foregroundColor(appState.modelRoutingConfiguration.mode == .perRole
                                      ? Color.mimo.brand : Color.mimo.textMuted)
-                Text(ComposerSelectorLabelLogic.truncate(appState.modelRoutingShortLabel()))
-                    .interfaceFont(size: 11)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if !compact {
+                    Text(ComposerSelectorLabelLogic.truncate(appState.modelRoutingShortLabel()))
+                        .interfaceFont(size: 11)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 Image(systemName: "chevron.down")
                     .interfaceFont(size: 8, weight: .semibold)
             }

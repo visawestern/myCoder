@@ -218,6 +218,27 @@ struct ChatWindowTests {
         #expect(store.messages(in: "bg").first?.id == "s")
     }
 
+    /// - Input: стрим в фоновом чате при открытом другом.
+    /// - Output: ни одной публикации видимой панели.
+    /// - What: S11 — генерация в одном чате не перерисовывает и не
+    ///   прокручивает другой.
+    /// - Dependencies: `MessageStore`, `PagedBridge`.
+    @Test("Стрим фонового чата не публикует изменения видимой панели (S11)")
+    func backgroundStreamDoesNotPublish() {
+        let store = MessageStore(bridge: PagedBridge(total: 0))
+        store.append(Message(id: "b", role: .assistant, content: "", isStreaming: true, isFinished: false), to: "bg")
+        store.currentSessionID = "s1"
+        var count = 0
+        let cancellable = store.objectWillChange.sink { count += 1 }
+        defer { cancellable.cancel() }
+        for i in 0..<5 {
+            store.update(id: "b") { $0.content += "\(i)" }
+        }
+        store.append(Message(id: "b2", role: .assistant, content: "x"), to: "bg")
+        #expect(count == 0)
+        #expect(store.messages(in: "bg").first?.content == "01234")
+    }
+
     @Test("Дельты стрима публикуются не чаще кадра; финал — тоже доходит")
     func streamingPublishIsCoalesced() async {
         let store = MessageStore(bridge: PagedBridge(total: 0))

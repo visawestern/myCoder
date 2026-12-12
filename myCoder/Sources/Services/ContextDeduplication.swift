@@ -230,6 +230,37 @@ enum ContextDeduplication {
         }
     }
 
+    /// Целиком ли текст секции уже есть в системной инструкции.
+    ///
+    /// - Input: тело секции, системная инструкция хода.
+    /// - Output: true — секция была бы выброшена как повтор system prompt.
+    /// - What: то же правило, что шаг (0) `deduplicate`: весь текст входит в
+    ///   инструкцию или каждая его длинная строка уже в ней. Компилятор
+    ///   пакета спрашивает это ДО добавления секции, чтобы не класть повтор
+    ///   и не показывать «Отброшено» с предупреждением (owner 2026-12-12).
+    /// - Dependencies: `SystemPromptIndex`, `normalize`.
+    static func isCoveredBySystemPrompt(_ body: String, systemPrompt: String?) -> Bool {
+        let system = SystemPromptIndex(systemPrompt)
+        let normalizedBody = normalize(body)
+        guard !system.isEmpty, !normalizedBody.isEmpty else { return false }
+        if system.contains(normalizedBody) { return true }
+        return body.components(separatedBy: "\n").allSatisfy { line in
+            let normalized = normalize(line)
+            return normalized.count < systemLineMinimum || system.containsLine(normalized)
+        } && body.components(separatedBy: "\n").contains { normalize($0).count >= systemLineMinimum }
+    }
+
+    /// Выброшено ли как повтор — безвредно: содержимое в пакете уже есть.
+    ///
+    /// - Input: выброшенный источник.
+    /// - Output: true для любой причины-дубликата этого файла.
+    /// - What: такие строки показываются в «Отброшено», но шаг сборки не
+    ///   помечается предупреждением.
+    /// - Dependencies: нет.
+    static func isDuplicateDrop(_ source: DroppedSource) -> Bool {
+        source.reason.hasPrefix("дубликат") || source.reason.hasPrefix("смысловой дубликат")
+    }
+
     /// Снимает префикс «123 | » с нормализованной строки кода. Возвращает nil,
     /// если строка не похожа на нумерованный блок материализатора — тогда
     /// строка используется как есть.

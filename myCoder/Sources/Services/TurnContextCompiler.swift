@@ -293,11 +293,14 @@ enum TurnContextCompiler {
             instructions = TaskInstructionCatalog.instructions(for: catalogIntent, message: message)
             instructionSource = "каталог задач"
         }
-        if !instructions.isEmpty {
-            // Тот же текст, что в «Active task instructions» system prompt:
-            // побайтовое совпадение позволяет дедупликации убрать повтор.
-            sections.append(ContextSection(title: "Инструкции задачи", body:
-                TaskInstructionCatalog.instructionsText(instructions, source: instructionSource)))
+        let instructionsText = TaskInstructionCatalog.instructionsText(instructions, source: instructionSource)
+        // Инструкции, уже ушедшие в system prompt («Active task instructions»),
+        // в пакет второй раз не кладутся: раньше секция добавлялась и тут же
+        // выбрасывалась дедупликацией, а шаг «Чтение файлов» горел
+        // предупреждением «дубликат system prompt» (owner 2026-12-12).
+        if !instructions.isEmpty,
+           !ContextDeduplication.isCoveredBySystemPrompt(instructionsText, systemPrompt: systemPrompt) {
+            sections.append(ContextSection(title: "Инструкции задачи", body: instructionsText))
         }
         // Real graph evidence: symbols plus their edges. The flat board knows
         // names but no relations, so this is the only place a caller sees what

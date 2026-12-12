@@ -216,4 +216,32 @@ struct ContextDeduplicationTests {
         #expect(result.sections.count == 1)
         #expect(result.dropped.isEmpty)
     }
+
+    /// - Input: инструкции, уже ушедшие в system prompt, и выброшенные дубли.
+    /// - Output: секция не нужна, шаг «Чтение файлов» без предупреждения.
+    /// - What: повтор не кладётся в пакет, а безвредный дубль не пугает
+    ///   пользователя (owner 2026-12-12).
+    /// - Dependencies: `ContextDeduplication`, `ContextAssemblyLogLogic`.
+    @Test("Инструкции из system prompt не попадают в пакет, дубль — не предупреждение")
+    func instructionsAlreadyInSystemAreNotRepeated() {
+        let rules = "Рекомендации по текущему запросу:\n1. Сначала воспроизведи ошибку отдельным тестом с проверкой результата."
+        #expect(ContextDeduplication.isCoveredBySystemPrompt(rules, systemPrompt: "# Active task instructions\n" + rules))
+        #expect(!ContextDeduplication.isCoveredBySystemPrompt(rules, systemPrompt: "# Other\nничего общего с этим правилом нет вообще"))
+        #expect(!ContextDeduplication.isCoveredBySystemPrompt(rules, systemPrompt: nil))
+
+        let duplicateOnly = ContextManifest(
+            included: ["A.swift"],
+            dropped: [DroppedSource(path: "Инструкции задачи",
+                                    reason: "дубликат system prompt: уже есть в системной инструкции")],
+            considered: 2
+        )
+        #expect(ContextAssemblyLogLogic.filesResult(manifest: duplicateOnly, unknowns: []).1 == .done)
+        let realLoss = ContextManifest(
+            included: ["A.swift"],
+            dropped: [DroppedSource(path: "B.swift", reason: "бюджет")],
+            considered: 2
+        )
+        #expect(ContextAssemblyLogLogic.filesResult(manifest: realLoss, unknowns: []).1 == .warning)
+    }
 }
+

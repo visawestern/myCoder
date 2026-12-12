@@ -230,7 +230,10 @@ class MessageStore: ObservableObject {
     /// before the first await and always write there.
     func append(_ message: Message, to sessionID: String?) {
         let key = sessionID ?? ""
-        objectWillChange.send()
+        // S11: фоновый чат не на экране — его строки не перерисовывают
+        // видимую ленту (и не дёргают её прокрутку). Индикаторы в сайдбаре
+        // обновляются через `streamingSessionIDs`.
+        if key == visibleKey { objectWillChange.send() }
         var feed = feeds[key] ?? SessionFeed()
         // Первая строка пустой ленты получает реальный глобальный индекс:
         // всё, что уже сохранено в БД, лежит выше неё. В новом чате индекс 0,
@@ -271,7 +274,8 @@ class MessageStore: ObservableObject {
         // ищем с конца и сначала там, а не перебором всех лент на каждый чанк.
         if let (key, index) = locateFeedMessage(id: id) {
             let wasStreaming = feeds[key]!.messages[index].isStreaming
-            publishChange(coalescing: wasStreaming)
+            // S11: чанк чужого (фонового) чата видимую панель не трогает.
+            if key == visibleKey { publishChange(coalescing: wasStreaming) }
             mutate(&feeds[key]!.messages[index])
             let message = feeds[key]!.messages[index]
             if !key.isEmpty {
@@ -289,7 +293,7 @@ class MessageStore: ObservableObject {
         // дельты и финал долетают до него здесь, а не теряются молча.
         guard let key = feeds.first(where: { $0.value.detachedStreaming.contains { $0.id == id } })?.key,
               let index = feeds[key]?.detachedStreaming.firstIndex(where: { $0.id == id }) else { return }
-        objectWillChange.send()
+        if key == visibleKey { objectWillChange.send() }
         mutate(&feeds[key]!.detachedStreaming[index])
         let message = feeds[key]!.detachedStreaming[index]
         if !key.isEmpty {

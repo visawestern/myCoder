@@ -28,7 +28,10 @@ final class FileOpenMenuCoordinator: NSObject, QLPreviewPanelDataSource {
     ///   Reveal, containing folder, Quick Look, Terminal and copy actions;
     ///   directories get Finder/Terminal/copy actions.
     /// - Dependencies: `ChatFileOpenLogic`, `L`, `FileManager`, `NSMenu`, `Quartz`.
-    func presentOpenWithMenu(for absolutePath: String, at screenPoint: NSPoint) {
+    func presentOpenWithMenu(for rawPath: String, at screenPoint: NSPoint) {
+        // S11: ссылка своей схемы или file:// — в обычный путь, иначе
+        // Quick Look, Finder и «Открыть с помощью» получали чужой адрес.
+        let absolutePath = ChatFileLinkLogic.plainFilePath(rawPath)
         MyCoderAPIServer.appendLog("🧭 fileMenu present: \(absolutePath) at \(screenPoint)")
         let fileURL = URL(fileURLWithPath: absolutePath)
         var isDirectory: ObjCBool = false
@@ -314,11 +317,35 @@ final class FileOpenMenuCoordinator: NSObject, QLPreviewPanelDataSource {
     @objc private func quickLook(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? FileOpenTarget,
               let panel = QLPreviewPanel.shared() else { return }
-        previewURL = target.fileURL
+        previewURL = URL(fileURLWithPath: ChatFileLinkLogic.plainFilePath(target.fileURL.path))
         panel.dataSource = self
         panel.currentPreviewItemIndex = 0
         panel.reloadData()
         panel.makeKeyAndOrderFront(nil)
+        // S11: при показе панель ищет контроллер по цепочке респондеров и
+        // находила текстовое поле чата — оно подменяло источник данных
+        // своей ссылкой `mycoder-file:` (иконка «интернет-адрес» вместо
+        // файла). Источник ставится снова после смены контроллера.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, panel.isVisible else { return }
+            panel.dataSource = self
+            panel.reloadData()
+        }
+    }
+
+    /// true, пока есть файл для Quick Look (S11).
+    var hasPreviewItem: Bool { previewURL != nil }
+
+    /// Подключить панель Quick Look к этому источнику (S11).
+    ///
+    /// - Input: панель предпросмотра.
+    /// - Output: нет.
+    /// - What: текстовое поле чата отдаёт управление панелью координатору,
+    ///   а не показывает свою ссылку.
+    /// - Dependencies: `QLPreviewPanel`.
+    func attachPreviewPanel(_ panel: QLPreviewPanel) {
+        panel.dataSource = self
+        panel.reloadData()
     }
 
     /// Открывает файл во внутреннем браузере приложения.

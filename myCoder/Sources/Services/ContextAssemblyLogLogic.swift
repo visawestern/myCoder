@@ -500,7 +500,10 @@ enum ContextAssemblyLogLogic {
             lines.append("Пробелы в контексте:")
             lines.append(contentsOf: unknowns.map { "- \($0)" })
         }
-        let status: Status = manifest.included.isEmpty || !manifest.dropped.isEmpty ? .warning : .done
+        // Повтор, выброшенный дедупликацией, ничего не теряет — это не
+        // предупреждение; предупреждают только настоящие потери.
+        let realDrops = manifest.dropped.filter { !ContextDeduplication.isDuplicateDrop($0) }
+        let status: Status = manifest.included.isEmpty || !realDrops.isEmpty ? .warning : .done
         return (lines.joined(separator: "\n"), status)
     }
 

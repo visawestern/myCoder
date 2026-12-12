@@ -127,6 +127,9 @@ extension ChatPanelView {
     ///   - messageID: target message id.
     ///   - proxy: chat scroll proxy.
     func jumpToNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy) {
+        // S11: клик в навигаторе — уход от низа СРАЗУ, ещё до подгрузки
+        // страниц: иначе чанки стрима тянули ленту вниз, пока цель грузится.
+        releaseTailFollow()
         if messageStore.messages.contains(where: { $0.id == messageID }) {
             revealNavigatorMessage(messageID, proxy: proxy)
             return

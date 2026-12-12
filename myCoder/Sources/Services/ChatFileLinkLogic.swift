@@ -69,6 +69,26 @@ enum ChatFileLinkLogic {
         return nil
     }
 
+    /// Обычный путь файловой системы из того, что пришло в меню файла.
+    ///
+    /// - Input: путь, ссылка своей схемы (`mycoder-file:/путь`) или
+    ///   `file://`-адрес.
+    /// - Output: абсолютный путь без схемы и процентного кодирования.
+    /// - What: S11 (owner 2026-12-12) — Quick Look и пункты меню получали
+    ///   `mycoder-file:/…` как путь и ничего не открывали. Любая схема
+    ///   снимается до обычного пути; обычный путь возвращается как есть.
+    /// - Dependencies: `path(fromSchemePrefixedToken:)`.
+    static func plainFilePath(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let path = path(fromSchemePrefixedToken: trimmed) {
+            return path.removingPercentEncoding ?? path
+        }
+        if trimmed.lowercased().hasPrefix("file://"), let url = URL(string: trimmed), url.isFileURL {
+            return url.path
+        }
+        return trimmed
+    }
+
     /// Диапазоны кликабельных путей в attributed-строке.
     ///
     /// Ищет атрибут `.chatFilePath` (абсолютный путь) и возвращает его

@@ -3,6 +3,7 @@ import AppKit
 
 struct AccessLevelMenu: View {
     @EnvironmentObject var appState: AppState
+    @Environment(\.composerSelectorCompact) private var compact
 
     private var canSelectPlan: Bool {
         ProviderCapabilityGates.canSelectPlanAgent(
@@ -54,10 +55,12 @@ struct AccessLevelMenu: View {
             HStack(spacing: 4) {
                 Image(systemName: appState.accessLevel.icon)
                     .interfaceFont(size: 11)
-                Text(ComposerSelectorLabelLogic.truncate(appState.accessLevel.displayName))
-                    .interfaceFont(size: 11)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if !compact {
+                    Text(ComposerSelectorLabelLogic.truncate(appState.accessLevel.displayName))
+                        .interfaceFont(size: 11)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
             .clipped()
@@ -70,6 +73,7 @@ struct AccessLevelMenu: View {
 
 struct AgentModeMenu: View {
     @EnvironmentObject var appState: AppState
+    @Environment(\.composerSelectorCompact) private var compact
 
     private var canSelectPlan: Bool {
         ProviderCapabilityGates.canSelectPlanAgent(
@@ -99,10 +103,12 @@ struct AgentModeMenu: View {
             HStack(spacing: 4) {
                 Image(systemName: appState.agentMode.icon)
                     .interfaceFont(size: 11)
-                Text(ComposerSelectorLabelLogic.truncate(appState.agentMode.displayName))
-                    .interfaceFont(size: 11)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if !compact {
+                    Text(ComposerSelectorLabelLogic.truncate(appState.agentMode.displayName))
+                        .interfaceFont(size: 11)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
             .clipped()
@@ -120,6 +126,7 @@ struct AgentModeMenu: View {
 
 struct ProviderSelectorMenu: View {
     @EnvironmentObject var appState: AppState
+    @Environment(\.composerSelectorCompact) private var compact
 
     private var options: [ProviderOption] {
         appState.providerOptions
@@ -163,14 +170,18 @@ struct ProviderSelectorMenu: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(ComposerSelectorLabelLogic.truncate(selectedName))
-                    .interfaceFont(size: 11)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if compact {
+                    Image(systemName: "server.rack")
+                        .interfaceFont(size: 11)
+                } else {
+                    Text(ComposerSelectorLabelLogic.truncate(selectedName))
+                        .interfaceFont(size: 11)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
             .clipped()
-            .padding(.trailing, 10)
             .foregroundColor(appState.selectedProviderID.isEmpty ? Color.mimo.textMuted : Color.mimo.textSecondary)
             .help(selectedName)
         }
@@ -185,6 +196,7 @@ struct ProviderSelectorMenu: View {
 
 struct VariantMenu: View {
     @EnvironmentObject var appState: AppState
+    @Environment(\.composerSelectorCompact) private var compact
 
     private var availableVariants: [String] {
         appState.availableVariantsForSelectedModel
@@ -221,12 +233,14 @@ struct VariantMenu: View {
             HStack(spacing: 4) {
                 Image(systemName: "slider.horizontal.3")
                     .interfaceFont(size: 11)
-                Text(ComposerSelectorLabelLogic.truncate(appState.selectedVariant.isEmpty ? L.t(AppLocalizationKey.locVariantPlaceholder) : ProviderSettingsLogic.variantLabel(appState.selectedVariant)))
-                    .interfaceFont(size: 11)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
-                    .clipped()
+                if !compact {
+                    Text(ComposerSelectorLabelLogic.truncate(appState.selectedVariant.isEmpty ? L.t(AppLocalizationKey.locVariantPlaceholder) : ProviderSettingsLogic.variantLabel(appState.selectedVariant)))
+                        .interfaceFont(size: 11)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: InputLayout.composerSelectorMaxWidth)
+                        .clipped()
+                }
             }
             .foregroundColor(availableVariants.isEmpty ? Color.mimo.textMuted : Color.mimo.textSecondary)
         }
@@ -305,9 +319,10 @@ struct MessageInputToolbar: View {
     /// Round 8 P1: why sending is currently blocked (shown on the send button).
     var disabledReason: String? = nil
 
-    /// Измеренная ширина тулбара: по ней селектам раздаются равные ширины
-    /// (InputLayout.allocatedSelectorWidth), а не идеальные лейблов.
+    /// Измеренная ширина тулбара: по ней считается раскладка селектов
+    /// (`ComposerToolbarLayout`), а не идеальные ширины меток.
     @State private var toolbarWidth: CGFloat = 0
+    @Environment(\.interfaceFontScale) private var interfaceFontScale
 
     private var showsVariantMenu: Bool {
         appState.availableWebEffortsForSelectedProvider.isEmpty
@@ -322,22 +337,27 @@ struct MessageInputToolbar: View {
         )
     }
 
-    /// Текстовые селекты тулбара: режим, доступ (не в read-only режимах),
-    /// маршрутизация, провайдер, модель и вариант при его наличии.
-    private var textSelectorCount: Int {
-        var count = 4
+    /// Второстепенные селекты тулбара: режим, доступ (не в read-only
+    /// режимах), маршрутизация, провайдер и вариант при его наличии.
+    private var secondarySelectorCount: Int {
+        var count = 3
         if !PlanModeToolPolicy.isReadOnlyMode(appState.agentMode) { count += 1 }
         if showsVariantMenu { count += 1 }
         return count
     }
 
-    private var selectorWidth: CGFloat {
-        InputLayout.allocatedSelectorWidth(
+    /// S11: раскладка по ширине и масштабу — кнопки не вылезают за края.
+    private var layout: ComposerToolbarLayout {
+        ComposerToolbarLayout.make(
             containerWidth: toolbarWidth,
-            textSelectorCount: textSelectorCount,
-            reservedExtra: showsParametersButton ? 28 : 0
+            scale: interfaceFontScale,
+            secondaryCount: secondarySelectorCount,
+            hasParameters: showsParametersButton,
+            isLoading: isLoading
         )
     }
+
+    private var selectorWidth: CGFloat { layout.selectorWidth }
     
     var body: some View {
         HStack(spacing: InputLayout.toolbarSpacing) {
@@ -361,20 +381,20 @@ struct MessageInputToolbar: View {
             // in read-only modes (plan/compose), where no approval prompts are
             // shown at all (user directive 2026-11-05).
             AgentModeMenu()
-                .frame(width: selectorWidth)
+                .composerSelectorChrome(maxWidth: selectorWidth)
 
             if !PlanModeToolPolicy.isReadOnlyMode(appState.agentMode) {
                 AccessLevelMenu()
-                    .frame(width: selectorWidth)
+                    .composerSelectorChrome(maxWidth: selectorWidth)
             }
 
             // Селект режима контекста (owner report 2026-12-06): раньше жил
             // оверлеем на поле ввода и не рендерился в новом композере —
             // перенесён в тулбар рядом с остальными селектами.
             ContextModePicker()
-                .frame(width: InputLayout.iconSelectorMinWidth)
+                .composerSelectorChrome(maxWidth: ComposerToolbarLayout.contextWidth * interfaceFontScale)
 
-            Spacer(minLength: 12)
+            Spacer(minLength: ComposerToolbarLayout.spacerMin)
 
             // Selectors share the remaining width evenly (space-between via
             // flexible frames) and never drop below ~10 visible characters:
@@ -383,11 +403,11 @@ struct MessageInputToolbar: View {
             // M1: per-role routing selector (single model vs role routes) —
             // перед провайдером (директива владельца 2026-12-05).
             ModelRoutingMenu()
-                .frame(width: selectorWidth)
+                .composerSelectorChrome(maxWidth: selectorWidth)
             ProviderSelectorMenu()
-                .frame(width: selectorWidth)
+                .composerSelectorChrome(maxWidth: selectorWidth)
             ModelPickerDropdown()
-                .frame(width: selectorWidth)
+                .composerSelectorChrome(maxWidth: layout.modelWidth)
             // Model call-parameters popover (plan Раздел 13 п.14).
             if showsParametersButton {
                 ModelParametersButton()
@@ -399,7 +419,7 @@ struct MessageInputToolbar: View {
             // brain icon NEVER appears next to a web model.
             if showsVariantMenu {
                 VariantMenu()
-                    .frame(width: selectorWidth)
+                    .composerSelectorChrome(maxWidth: selectorWidth)
             }
             
             SendStopButton(
@@ -409,7 +429,11 @@ struct MessageInputToolbar: View {
                 onStop: onStop,
                 disabledReason: disabledReason
             )
+            .fixedSize()
         }
+        .environment(\.composerSelectorCompact, layout.compactSecondary)
+        .padding(.trailing, ComposerToolbarLayout.trailingInset * interfaceFontScale)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             GeometryReader { proxy in
                 Color.clear
