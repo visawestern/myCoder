@@ -161,7 +161,9 @@ struct ChatScrollLogicTests {
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
         // Авто-прикрепления нет, поэтому направление и timestamp колеса
         // никому не нужны: монитор остался ради счётчика диагностики.
-        #expect(source.contains("noteWheelEvent()"))
+        // C1 (2026-12-12): монитор отмечает жест пользователя над лентой
+        // через мост; сам файл таймстемпов и направлений не хранит.
+        #expect(source.contains("noteWheelEvent(event)"))
         #expect(!source.contains("lastUserScrollAt = Date()"))
         #expect(!source.contains("lastUserWheelDirection"))
         // Окно события не обязательно keyWindow: трекпадные события приходят
@@ -249,7 +251,7 @@ struct ChatScrollLogicTests {
         #expect(source.contains("ChatScrollLogic.shouldPinToBottom("))
         #expect(source.contains("ChatScrollBridge.shared.pinToBottom()"))
         // F-MV-1: смена сессии сбрасывает latch прошлого чата.
-        #expect(source.contains("lastScrollOffsetY = 0"))
+        #expect(source.contains("scrollTracking.lastOffsetY = 0"))
         #expect(source.contains("isChatBottomVisible = true"))
         // Owner 2026-12-11: кнопка «вниз» активирует follow и обновляет
         // активное (последнее user-)сообщение СРАЗУ, до скролла; иначе

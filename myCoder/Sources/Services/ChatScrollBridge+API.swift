@@ -59,6 +59,9 @@ extension ChatScrollBridge {
             return ["ok": false, "error": "no chat scroll view found (is a chat visible with messages?)"]
         }
         let before = snapshot(for: scrollView)
+        // Команда API — намеренная прокрутка, как жест пользователя: сдвиг
+        // вверх выключает следование за низом (C1).
+        noteUserScrollIntent()
         let clip = scrollView.contentView
         clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: offset))
         scrollView.reflectScrolledClipView(clip)

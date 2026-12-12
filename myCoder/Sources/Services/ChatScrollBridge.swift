@@ -155,6 +155,19 @@ final class ChatScrollBridge {
     /// events that actually reached the app.
     var wheelEventsObserved = 0
     var scrollMonitorInstalled = false
+    /// Последний жест прокрутки пользователя над лентой (колесо, трекпад,
+    /// API-команда). Отличает «пользователь ушёл вверх» от сдвигов
+    /// раскладки (C1, 2026-12-12).
+    var lastUserScrollAt: Date?
+    /// Идёт live-scroll AppKit (трекпад или перетаскивание ползунка).
+    var isLiveScrolling = false
+    /// Вызывается синхронно при изменении высоты документа или вьюпорта:
+    /// панель прижимает ленту к низу, пока следование включено (C2).
+    var onGeometryChange: (() -> Void)?
+    /// Приёмник AppKit-уведомлений о кадрах и live-scroll (C2).
+    var notificationSink: ChatScrollNotificationSink?
+    /// Документ, на кадр которого подписан приёмник.
+    weak var observedDocumentView: NSView?
 
     func noteWheelEvent() {
         wheelEventsObserved += 1
@@ -248,6 +261,7 @@ final class ChatScrollBridge {
         ) { [weak self] _ in
             Task { @MainActor in self?.recordSample() }
         }
+        observeFollowSignals(of: scrollView)
         recordSample()
     }
 
@@ -256,6 +270,7 @@ final class ChatScrollBridge {
             NotificationCenter.default.removeObserver(boundsObserver)
         }
         boundsObserver = nil
+        stopObservingFollowSignals()
         scrollView = nil
         samples.removeAll()
         attachedAt = nil
@@ -451,7 +466,12 @@ final class ChatScrollBridge {
     }
 
     func recordSample() {
-        guard scrollView != nil else { return }
+        guard let boundScrollView = scrollView else { return }
+        // SwiftUI может заменить documentView — подписка на его кадр
+        // переезжает вместе с ним (C2).
+        if boundScrollView.documentView !== observedDocumentView {
+            observeFollowSignals(of: boundScrollView)
+        }
         let current = snapshot()
         if let last = samples.last,
            last.offsetY == current.offsetY,

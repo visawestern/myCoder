@@ -59,8 +59,9 @@ struct ChatPanelView: View {
     @State var currentTask: Task<Void, Never>?
     @State var previousSessionID: String?
     @State var isChatBottomVisible = true
-    /// Предыдущий offsetY моста — по направлению сдвига считается follow ниже.
-    @State var lastScrollOffsetY: CGFloat = 0
+    /// Offset прошлого снапшота и заморозка активного сообщения навигатора.
+    /// Класс, а не `@State`-значения: тик скролла не перерисовывает панель (C4).
+    @State var scrollTracking = ChatScrollTracking()
     /// Persistent content-space frames of loaded rows (merged, never replaced,
     /// so off-screen rows keep their last known position for the navigator).
     @State var chatRowFrames: [String: CGRect] = [:]
@@ -259,7 +260,7 @@ struct ChatPanelView: View {
                                 .frame(width: 0, height: 0)
                         )
                         .onPreferenceChange(ChatRowFrameKey.self) { value in
-                            handleUserRowFrames(value)
+                            handleUserRowFrames(value, latestID: feed.lastMessageID)
                         }
                         .onChange(of: ChatScrollLogic.revision(messages: feed.messages)) { _ in
                             followTailOnContentGrowth()
@@ -286,9 +287,16 @@ struct ChatPanelView: View {
                             scrollToBottomOnAppear(proxy: proxy)
                             applyPendingMessageFocus(proxy: proxy)
                             ChatScrollBridge.shared.registerAnchorJumper { id, anchor in
+                                // Переход по якорю — уход от низа (C9).
+                                releaseTailFollow()
                                 withAnimation(.easeOut(duration: 0.2)) {
                                     proxy.scrollTo(id, anchor: anchor)
                                 }
+                            }
+                            // Рост документа / сжатие вьюпорта: пока follow
+                            // включён, низ остаётся на месте (C2).
+                            ChatScrollBridge.shared.onGeometryChange = {
+                                followTailOnContentGrowth()
                             }
                             // Один AppKit-наблюдатель вместо трёх
                             // GeometryReader-preferences на каждый кадр.
@@ -302,6 +310,7 @@ struct ChatPanelView: View {
                             removeComposerInputObserver()
                             removeScrollWheelMonitor()
                             ChatScrollBridge.shared.onScroll = nil
+                            ChatScrollBridge.shared.onGeometryChange = nil
                             ChatScrollBridge.shared.clearAnchorJumper()
                             ChatScrollBridge.shared.detach()
                         }

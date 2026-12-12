@@ -162,13 +162,34 @@ enum ChatScrollLogic {
     ///   сам (переключение в короткий чат, свёрнутый спойлер, prune-кламп) —
     ///   это не пользовательский скролл вверх.
     /// - Dependencies: none.
+    ///
+    /// `isUserScrolling` (C1, 2026-12-12): сдвиг вверх выключает follow,
+    /// только если его сделал пользователь (колесо, трекпад, ползунок,
+    /// API). Уточнение высот LazyVStack, кламп offset при сжатии документа
+    /// и анимация scrollTo тоже уменьшают offset — раньше это гасило latch:
+    /// кнопка «вниз» мигала, стрим переставал следовать, а переход вниз
+    /// бросал повторные прижатия на полпути.
     static func followingTail(previousOffsetY: CGFloat,
                               currentOffsetY: CGFloat,
                               isAtBottom: Bool,
-                              wasFollowing: Bool) -> Bool {
+                              wasFollowing: Bool,
+                              isUserScrolling: Bool = true) -> Bool {
         if isAtBottom { return true }
-        if currentOffsetY < previousOffsetY - 0.5 { return false }
+        if isUserScrolling, currentOffsetY < previousOffsetY - 0.5 { return false }
         return wasFollowing
+    }
+
+    /// Нужно ли вернуть ленту к низу после сдвига раскладки (C2).
+    ///
+    /// - Input: latch следования, жест пользователя, признак «у низа».
+    /// - Output: true — следование включено, а низ уехал не от руки
+    ///   пользователя (выросло поле ввода, LazyVStack домерил строки).
+    /// - What: пока пользователь крутит ленту сам, его не тянут.
+    /// - Dependencies: нет.
+    static func shouldRepinAfterLayoutDrift(isFollowing: Bool,
+                                            isUserScrolling: Bool,
+                                            isAtBottom: Bool) -> Bool {
+        isFollowing && !isUserScrolling && !isAtBottom
     }
 
     /// Тянет ли ленту к низу при росте контента: только пока включён latch
@@ -182,5 +203,26 @@ enum ChatScrollLogic {
     /// - Dependencies: `ChatScrollMath.isAtBottom`.
     static func shouldPinToBottom(isFollowing: Bool, offsetY: CGFloat, maxOffsetY: CGFloat) -> Bool {
         isFollowing && !ChatScrollMath.isAtBottom(offset: offsetY, maxOffset: maxOffsetY, slack: 2)
+    }
+}
+
+/// Изменяемое состояние скролла, которое НЕ должно перерисовывать панель
+/// чата (C4, 2026-12-12). Раньше `lastScrollOffsetY` был `@State` и
+/// писался на каждом тике скролла. Класс в `@State` создаётся один раз на
+/// панель, а запись его полей SwiftUI не отслеживает.
+final class ChatScrollTracking {
+    /// Offset прошлого снапшота: по направлению сдвига считается latch.
+    var lastOffsetY: CGFloat = 0
+    /// До этого момента активное сообщение навигатора не пересчитывается:
+    /// идёт программный переход, промежуточные строки не должны мигать.
+    var currentMessageFrozenUntil: Date?
+
+    /// - Input: момент проверки.
+    /// - Output: true, пока идёт программный переход навигатора.
+    /// - What: сравнивает с `currentMessageFrozenUntil`.
+    /// - Dependencies: нет.
+    func isCurrentMessageFrozen(now: Date = Date()) -> Bool {
+        guard let until = currentMessageFrozenUntil else { return false }
+        return now < until
     }
 }

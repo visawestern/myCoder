@@ -90,6 +90,9 @@ extension ChatPanelView {
     /// Output: updates `currentUserMessageID` only when it changes.
     /// Dependencies: `chatRowFrames`, `messageStore.navigatorIndex`.
     func updateCurrentVisibleUserMessage(snapshot: ChatScrollBridge.Snapshot? = nil) {
+        // Идёт переход навигатора: строки по пути к цели не должны мигать
+        // активными (C9). Цель уже назначена активной в момент клика.
+        guard !scrollTracking.isCurrentMessageFrozen() else { return }
         let current = snapshot ?? ChatScrollBridge.shared.currentSnapshot()
         guard current.viewportHeight > 0 else { return }
         // Кадры строк — в content-пространстве, поэтому видимая область —
@@ -149,6 +152,11 @@ extension ChatPanelView {
     ///   - proxy: chat scroll proxy.
     func revealNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy) {
         currentUserMessageID = messageID
+        // Переход — уход от низа: без этого следующий чанк стрима вернул
+        // бы читателя вниз (C9). Активное сообщение заморожено на время
+        // переходов и повторов ниже.
+        releaseTailFollow()
+        scrollTracking.currentMessageFrozenUntil = Date().addingTimeInterval(0.6)
         let sessionID = messageStore.currentSessionID
         let attempt = {
             guard messageStore.currentSessionID == sessionID,

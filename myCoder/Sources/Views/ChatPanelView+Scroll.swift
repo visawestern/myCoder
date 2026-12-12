@@ -22,23 +22,37 @@ extension ChatPanelView {
     func applyScrollSnapshot(_ snapshot: ChatScrollBridge.Snapshot,
                                      proxy: ScrollViewProxy) {
         guard snapshot.viewportHeight > 0 else { return }
-        chatViewportHeight = snapshot.viewportHeight
-        // Latch следования: сдвиг вверх (колесо/ползунок хоть на миллиметр)
-        // выключает follow и показывает кнопку; возврат в самый низ
-        // включает снова. Рост контента latch не трогает.
+        // C4: `@State` пишется только при реальной смене высоты вьюпорта,
+        // а не на каждом тике — иначе скролл перерисовывал бы всю панель.
+        if abs(snapshot.viewportHeight - chatViewportHeight) > 0.5 {
+            chatViewportHeight = snapshot.viewportHeight
+        }
+        // Latch следования: сдвиг вверх РУКОЙ пользователя (колесо, трекпад,
+        // ползунок хоть на миллиметр) выключает follow и показывает кнопку;
+        // возврат в самый низ включает снова. Сдвиги раскладки (LazyVStack
+        // домерил строки, кламп offset, анимация scrollTo) latch больше не
+        // гасят (C1, 2026-12-12).
+        let bridge = ChatScrollBridge.shared
+        let userScrolling = bridge.isUserScrolling()
         let following = ChatScrollLogic.followingTail(
-            previousOffsetY: lastScrollOffsetY,
+            previousOffsetY: scrollTracking.lastOffsetY,
             currentOffsetY: snapshot.offsetY,
             isAtBottom: snapshot.isAtBottom,
-            wasFollowing: isChatBottomVisible)
-        lastScrollOffsetY = snapshot.offsetY
+            wasFollowing: isChatBottomVisible,
+            isUserScrolling: userScrolling)
+        scrollTracking.lastOffsetY = snapshot.offsetY
         if isChatBottomVisible != following {
             isChatBottomVisible = following
             messageStore.isPinnedToBottom = following
         }
-        // Директива владельца (2026-12-11): лента сама НЕ тянется никогда —
-        // ни компенсацией, ни follow-подтяжкой при стриме. Latch выше только
-        // показывает/прячет кнопку; тянет исключительно её нажатие.
+        // Follow включён, а низ уехал не от руки пользователя — вернуть
+        // (как в мессенджере: низ ленты стоит на месте, C2).
+        if ChatScrollLogic.shouldRepinAfterLayoutDrift(
+            isFollowing: following,
+            isUserScrolling: userScrolling,
+            isAtBottom: snapshot.isAtBottom) {
+            bridge.pinToBottom()
+        }
         updateCurrentVisibleUserMessage(snapshot: snapshot)
         // Без пагинации (owner 2026-12-12): скролл ничего не подгружает.
         // Лента — вся сессия с открытия чата; раньше префетч страницы при
@@ -63,7 +77,10 @@ extension ChatPanelView {
                 // Жёстко вниз (owner 2026-12-12): прошлая позиция забыта —
                 // latch и активное сообщение сбрасываются на последнее
                 // ДО анимации, и ничто потом не тянет вьюпорт обратно.
-                jumpToTail(proxy: proxy, animated: true)
+                // Без анимации: анимированный scrollTo останавливается у
+                // нижней кромки последней строки, выше настоящего низа, и
+                // спорил бы с прижатием к низу кадр за кадром (дрожь).
+                jumpToTail(proxy: proxy, animated: false)
             }
             .padding(.trailing, 16)
             .padding(.bottom, 12)
@@ -79,7 +96,11 @@ extension ChatPanelView {
     func activateTailFollow() {
         isChatBottomVisible = true
         messageStore.isPinnedToBottom = true
-        lastScrollOffsetY = ChatScrollBridge.shared.currentSnapshot().offsetY
+        scrollTracking.lastOffsetY = ChatScrollBridge.shared.currentSnapshot().offsetY
+        scrollTracking.currentMessageFrozenUntil = nil
+        // Жест пользователя, начатый до нажатия, больше не считается:
+        // иначе инерция трекпада сразу погасила бы только что включённый latch.
+        ChatScrollBridge.shared.lastUserScrollAt = nil
         let lastUserID = messageStore.navigatorIndex.last?.id
             ?? displayMessages.last(where: { $0.role == .user })?.id
         if let lastUserID { currentUserMessageID = lastUserID }
@@ -114,13 +135,32 @@ extension ChatPanelView {
         } else {
             scrollToTail()
         }
-        for delay in [0.12, 0.35, 0.8, 1.5] {
+        // Фаза 2. Основную работу делает наблюдатель кадра документа (C2):
+        // пока latch включён, каждое домеривание хвоста прижимает ленту к
+        // низу в том же проходе раскладки. Два страховочных прижатия — на
+        // случай, если раскладка закончилась без изменения кадра.
+        for delay in [0.12, 0.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 guard isChatBottomVisible,
                       messageStore.currentSessionID == sessionID else { return }
                 ChatScrollBridge.shared.pinToBottom()
             }
         }
+    }
+
+    /// Программный уход от низа (навигатор, фокус из уведомления, якорь API).
+    ///
+    /// - Input: нет.
+    /// - Output: нет — latch следования выключен, кнопка «вниз» видна.
+    /// - What: такой переход не жест колеса, поэтому сам latch не погасит
+    ///   (C1); без явного выключения следующий чанк стрима утянул бы
+    ///   читателя обратно вниз (C9).
+    /// - Dependencies: `isChatBottomVisible`, `messageStore.isPinnedToBottom`.
+    func releaseTailFollow() {
+        if isChatBottomVisible {
+            isChatBottomVisible = false
+        }
+        messageStore.isPinnedToBottom = false
     }
 
     /// Автопрокрутка за ростом контента (стрим, новые сообщения, смена высоты
@@ -133,6 +173,9 @@ extension ChatPanelView {
     /// - What: пока кнопки «вниз» нет, вьюпорт следует за новым контентом.
     /// - Dependencies: `ChatScrollLogic.shouldPinToBottom`, `ChatScrollBridge.pinToBottom`.
     func followTailOnContentGrowth() {
+        // Пока пользователь крутит ленту сам, её не тянут: его жест ещё не
+        // дошёл до latch (снапшот приходит асинхронно).
+        guard !ChatScrollBridge.shared.isUserScrolling() else { return }
         let snapshot = ChatScrollBridge.shared.currentSnapshot()
         guard ChatScrollLogic.shouldPinToBottom(
             isFollowing: isChatBottomVisible,
@@ -143,10 +186,17 @@ extension ChatPanelView {
     }
 
     /// Кадры пользовательских строк в content-пространстве. Меняются только
-    /// при изменении контента; здесь же компенсируется вставка страницы
-    /// истории, чтобы вьюпорт не прыгал.
-    func handleUserRowFrames(_ value: [String: CGRect]) {
-        let validIDs = Set(displayMessages.map(\.id))
+    /// при изменении контента.
+    ///
+    /// - Input: кадры строк из preference; id последней строки ленты (из
+    ///   снимка фида того же прохода `body`).
+    /// - Output: нет — обновляет `chatRowFrames` и активное сообщение.
+    /// - What: C6 (2026-12-12): id берутся из сырой ленты, без повторного
+    ///   прогона конвейера отображения (`displayMessages`) на каждый чанк и
+    ///   каждую материализацию строки. Отображаемые id — подмножество сырых.
+    /// - Dependencies: `ChatNavigatorLayoutLogic.merged`, `followTailOnContentGrowth`.
+    func handleUserRowFrames(_ value: [String: CGRect], latestID: String?) {
+        let validIDs = Set(messageStore.messages.map(\.id))
 
         // Без пагинации (owner 2026-12-12) строки никогда не вставляются над
         // вьюпортом и не урезаются, поэтому сдвигов кадров от prepend нет:
@@ -171,7 +221,7 @@ extension ChatPanelView {
         // Замер последней строки нужен только навигатору (кадры строк). Рост
         // контента двигает скролл только при включённом follow — кнопка
         // «вниз» скрыта (правило владельца, см. заголовок файла).
-        if let latestID = displayMessages.last?.id, let frame = value[latestID],
+        if let latestID, let frame = value[latestID],
            latestContentBottom != frame.maxY {
             latestContentBottom = frame.maxY
         }
@@ -179,14 +229,16 @@ extension ChatPanelView {
         updateCurrentVisibleUserMessage()
     }
 
-    /// Watches the user's wheel scrolling in this window. The events are only
-    /// counted for the diagnostics API (`wheelEventsObserved`) — the chat no
-    /// longer auto-scrolls, so there is no auto-follow to suppress anymore
-    /// (owner directive 2026-12-03: remove all auto-attachment from the chat).
+    /// Watches the user's wheel scrolling in this window: counts events for
+    /// the diagnostics API (`wheelEventsObserved`) and marks a user gesture
+    /// when the pointer is over the feed. Only a user gesture may turn the
+    /// tail-follow latch off (C1, 2026-12-12); layout shifts no longer do.
     func installScrollWheelMonitor() {
         guard scrollEventMonitor == nil else { return }
         scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
-            ChatScrollBridge.shared.noteWheelEvent()
+            // Счётчик диагностики + отметка жеста пользователя над лентой:
+            // только такой сдвиг вверх выключает следование за низом (C1).
+            ChatScrollBridge.shared.noteWheelEvent(event)
             return event
         }
         ChatScrollBridge.shared.noteScrollMonitorInstalled()
@@ -219,7 +271,8 @@ extension ChatPanelView {
         latestContentBottom = 0
         // Scroll-latch прошлого чата (F-MV-1): новый чат открывается у низа,
         // а прошлый offset принадлежал чужой геометрии.
-        lastScrollOffsetY = 0
+        scrollTracking.lastOffsetY = 0
+        scrollTracking.currentMessageFrozenUntil = nil
         isChatBottomVisible = true
         currentUserMessageID = nil
         DispatchQueue.main.async {
@@ -265,6 +318,7 @@ extension ChatPanelView {
 
     func revealFocusedMessage(_ request: MessageFocusRequest, proxy: ScrollViewProxy) {
         appState.clearMessageFocus(id: request.id)
+        releaseTailFollow()
         highlightedMessageID = request.messageID
         highlightClearTask?.cancel()
         highlightClearTask = Task { @MainActor in
