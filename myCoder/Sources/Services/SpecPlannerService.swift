@@ -53,12 +53,18 @@ struct LiveSpecCompletionProvider: SpecCompletionProviding {
     /// вызовы ставят её короче, чтобы молчащая модель уступала следующей.
     let idleTimeout: TimeInterval
 
+    /// Живой стрим ответа (owner 2026-12-12: «включи оркестратору стрим и
+    /// показывай размышления в спойлере»). nil — прежний запрос без стрима.
+    let onStream: (@MainActor (DirectChatStreamUpdate) -> Void)?
+
     init(timeout: TimeInterval = ChatNetworkTimeouts.plannerTimeout,
          idleTimeout: TimeInterval = ChatNetworkTimeouts.plannerIdleTimeout,
-         transport: (any DirectChatTransport)? = nil) {
+         transport: (any DirectChatTransport)? = nil,
+         onStream: (@MainActor (DirectChatStreamUpdate) -> Void)? = nil) {
         self.timeout = timeout
         self.idleTimeout = idleTimeout
         self.transport = transport
+        self.onStream = onStream
     }
 
     /// - Input: request.
@@ -76,6 +82,21 @@ struct LiveSpecCompletionProvider: SpecCompletionProviding {
     func completeDetailed(_ request: SpecCompletionRequest) async throws -> (content: String, reasoning: String?) {
         switch request.route {
         case .openAICompatible(let baseURL, let apiKey, let model):
+            if let onStream, transport == nil {
+                // Стрим: те же два лимита (тишина канала и общий), что у
+                // запроса без стрима, — молчащая модель уступает следующей.
+                let session = URLSessionDirectChatTransport(
+                    requestTimeout: idleTimeout, resourceTimeout: timeout).session
+                let result = try await DirectChatStreamer.stream(
+                    baseURL: baseURL,
+                    apiKey: apiKey,
+                    model: model,
+                    messages: request.messages,
+                    session: session,
+                    onUpdate: onStream
+                )
+                return (result.content, result.reasoning)
+            }
             let result = try await DirectChatClient.send(
                 baseURL: baseURL,
                 apiKey: apiKey,

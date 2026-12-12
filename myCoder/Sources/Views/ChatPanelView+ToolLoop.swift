@@ -361,6 +361,19 @@ extension ChatPanelView {
         messageStore.setPendingApprovals(grouped)
     }
 
+    /// Публикует таймлайн прямого хода без итогового ответа.
+    ///
+    /// Вход: таймлайн хода, id assistant-сообщения. Выход: нет.
+    /// Что: сокращение для частого `publishToolParts(directTimelineParts(…, answer: ""))`.
+    /// Зависимости: `AssistantTurnPartsLogic`, `publishToolParts`.
+    @MainActor
+    func publishTimeline(_ timeline: [MessagePartContent], assistantID: String) {
+        publishToolParts(
+            AssistantTurnPartsLogic.directTimelineParts(timeline: timeline, answer: ""),
+            assistantID: assistantID
+        )
+    }
+
     /// Публикует таймлайн-части в сообщение чата (стриминг).
     ///
     /// Вход: части, id assistant-сообщения, опциональный контент.

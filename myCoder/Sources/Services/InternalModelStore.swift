@@ -187,6 +187,9 @@ enum InternalModelRunner {
     /// DI-шов для тестов: подменяет резолвер маршрута модели. Дефолт nil —
     /// реальный `InternalModelResolver.route` (прод-поведение не меняется).
     typealias RouteResolver = @Sendable (InternalModelRef) -> SpecPlannerRoute?
+    /// Живой стрим ответа: какая модель сейчас пишет и что накопилось
+    /// (рассуждение и текст). Для заметки оркестратора в чате.
+    typealias StreamObserver = @MainActor (InternalModelRef, DirectChatStreamUpdate) -> Void
 
     /// F6 (owner 2026-12-12, «если внутренняя модель не ответила — ретраи
     /// и автопереключение по списку моделей»): сколько секунд модель может
@@ -210,7 +213,8 @@ enum InternalModelRunner {
     /// - Input: сообщения, хранилище списка, общий `timeout` вызова (nil —
     ///   без общего потолка), `answerTimeout` — допустимая тишина модели,
     ///   `rounds` — проходов по списку, `roundDelay` — пауза между ними,
-    ///   `onAttempt` — какая модель и какой проход сейчас пробуется.
+    ///   `onAttempt` — какая модель и какой проход сейчас пробуется,
+    ///   `onStream` — живой стрим ответа (nil — запрос без стрима).
     /// - Output: первый непустой ответ с рассуждением и моделью.
     /// - What: модели пробуются по порядку списка; ошибка, молчание дольше
     ///   `answerTimeout` или пустой ответ — переход к следующей модели;
@@ -224,7 +228,8 @@ enum InternalModelRunner {
                                  roundDelay: TimeInterval = 2,
                                  completer: Completer? = nil,
                                  routeResolver: RouteResolver? = nil,
-                                 onAttempt: (@Sendable (InternalModelRef, Int) -> Void)? = nil)
+                                 onAttempt: (@Sendable (InternalModelRef, Int) -> Void)? = nil,
+                                 onStream: StreamObserver? = nil)
         async throws -> Completion {
         let refs = store.models
         guard !refs.isEmpty else { throw NoModelError() }
@@ -247,9 +252,14 @@ enum InternalModelRunner {
                         // nil — без общего потолка (директива 2026-12-03),
                         // но тишина дольше `answerTimeout` = «не ответила».
                         let effective = timeout ?? TimeInterval.infinity
+                        var observer: (@MainActor (DirectChatStreamUpdate) -> Void)?
+                        if let onStream {
+                            observer = { update in onStream(ref, update) }
+                        }
                         answer = try await LiveSpecCompletionProvider(
                             timeout: effective,
-                            idleTimeout: min(answerTimeout, effective)
+                            idleTimeout: min(answerTimeout, effective),
+                            onStream: observer
                         ).completeDetailed(request)
                     }
                     guard !answer.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

@@ -95,6 +95,9 @@ extension ProjectWebToolExecutor {
                 output: task.output + "\n[detached to background id=\(id)]",
                 exitCode: -15)
         }
+        // Итог уходит модели ответом этого вызова — фоновая инъекция его
+        // повторять не должна.
+        await BackgroundCommandCenter.shared.markDeliveredInline(id: id)
         return BackgroundCommandLogic.renderResult(output: task.output, exitCode: task.exitCode ?? -1)
     }
 

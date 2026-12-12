@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 struct ChatScrollRevision: Equatable {
     let messageCount: Int
@@ -11,6 +12,15 @@ struct ChatScrollRevision: Equatable {
 
 enum ChatScrollLogic {
     static let bottomAnchorID = "chat-bottom-anchor"
+
+    /// - Input: фаза прокрутки SwiftUI (`onScrollPhaseChange`, macOS 15+).
+    /// - Output: true, если ленту двигает сам пользователь.
+    /// - What: касание, перетаскивание и инерция после жеста — жест;
+    ///   `.animating` (программная прокрутка) и `.idle` — нет.
+    /// - Dependencies: `ScrollPhase`.
+    static func isUserDrivenPhase(_ phase: ScrollPhase) -> Bool {
+        phase == .tracking || phase == .interacting || phase == .decelerating
+    }
 
     /// Minimum breathing room between the newest message and the composer.
     /// The 20% reading cushion is normally larger; this floor only keeps tiny

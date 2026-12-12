@@ -93,7 +93,7 @@ cat > "$PKG/Package.swift" <<'PKGEOF'
 import PackageDescription
 let package = Package(
     name: "myCoder",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS("26.0")],
     products: [.library(name: "myCoder", targets: ["myCoder"])],
     targets: [
         .target(name: "myCoder", path: "Sources/MyCoderLogic", resources: [.process("Resources")]),

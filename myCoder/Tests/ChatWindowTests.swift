@@ -85,6 +85,25 @@ struct ChatWindowTests {
         #expect(bridge.prependAnchor == nil)
     }
 
+    @Test("Якорь по видимой строке (как Telegram saveVisible) добивает остаток")
+    func rowAnchorKeepsVisibleRow() {
+        let now = Date()
+        let frames: [String: CGRect] = [
+            "above": CGRect(x: 0, y: 0, width: 100, height: 80),
+            "top": CGRect(x: 0, y: 90, width: 100, height: 80),
+            "next": CGRect(x: 0, y: 200, width: 100, height: 80)
+        ]
+        let anchor = ChatPrependRowAnchor.topVisible(
+            frames: frames, offsetY: 100, viewportHeight: 300, now: now)
+        #expect(anchor?.id == "top")
+        #expect(anchor?.viewportY == -10)
+        // Вставили 400 сверху и хвост вырос на 20: компенсация по высоте
+        // дала offset 520, строка теперь на 490 — ставим offset 500.
+        #expect(anchor?.correctedOffset(rowMinY: 490, currentOffsetY: 520) == 500)
+        #expect(anchor?.correctedOffset(rowMinY: 490, currentOffsetY: 500.5) == nil)
+        #expect(ChatPrependRowAnchor.topVisible(frames: [:], offsetY: 0, viewportHeight: 300) == nil)
+    }
+
     private final class FlippedDocument: NSView {
         override var isFlipped: Bool { true }
     }

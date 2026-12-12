@@ -2,17 +2,24 @@ import SwiftUI
 
 /// Заметка автоответа оркестратора в ленте (F7, owner 2026-12-12).
 ///
-/// Пока внутренняя модель думает — строка с индикатором; после ответа —
-/// итог и закрытый по умолчанию спойлер с рассуждением модели.
+/// Пока внутренняя модель думает — строка с индикатором и раскрытый
+/// спойлер, где рассуждение пишется на глазах (как у основной модели);
+/// после ответа спойлер закрывается, если пользователь его не трогал.
 struct OrchestratorNoteView: View {
     let text: String
-    @State private var isExpanded = false
+    /// Выбор пользователя; nil — по умолчанию (раскрыт, пока модель думает).
+    @State private var userExpanded: Bool?
 
     var body: some View {
         let parts = OrchestratorNoteLogic.parts(text)
+        let thinking = OrchestratorNoteLogic.isThinking(parts.header)
+        let expanded = Binding(
+            get: { userExpanded ?? thinking },
+            set: { userExpanded = $0 }
+        )
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                if OrchestratorNoteLogic.isThinking(parts.header) {
+                if thinking {
                     ProgressView()
                         .controlSize(.mini)
                 }
@@ -22,7 +29,7 @@ struct OrchestratorNoteView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !parts.details.isEmpty {
-                DisclosureGroup(isExpanded: $isExpanded) {
+                DisclosureGroup(isExpanded: expanded) {
                     Text(parts.details)
                         .interfaceFont(size: 11)
                         .foregroundColor(Color.mimo.textMuted)

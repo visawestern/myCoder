@@ -239,16 +239,26 @@ struct ChatPanelView: View {
                             .coordinateSpace(name: ChatScrollSpace.content)
                         }
                         .chatScrollSpaceReporter()
-                        .onPreferenceChange(ChatViewportFrameKey.self) { frame in
-                            // Высота вьюпорта нужна нижнему запасу 20%.
-                            // Preference меняется только при изменении размера
-                            // окна, а не на каждом скролле. Без этого
-                            // потребителя `chatViewportHeight` оставался 0 до
-                            // первого скролл-события, и запас был 36 pt вместо
-                            // 20% (найдено живой проверкой 2026-12-03).
-                            guard frame.height > 0,
-                                  abs(frame.height - chatViewportHeight) > 0.5 else { return }
-                            chatViewportHeight = frame.height
+                        // macOS 26 (owner 2026-12-12): штатные API прокрутки
+                        // SwiftUI. Чат открывается сразу у низа, без кадра
+                        // наверху и прыжка вниз.
+                        .defaultScrollAnchor(.bottom, for: .initialOffset)
+                        // Высота вьюпорта (нижний запас 20%) — из геометрии
+                        // прокрутки, а не из preference: меняется только при
+                        // изменении размера окна.
+                        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                            geometry.containerSize.height
+                        } action: { _, height in
+                            guard height > 0, abs(height - chatViewportHeight) > 0.5 else { return }
+                            chatViewportHeight = height
+                        }
+                        // Фаза прокрутки — штатный сигнал жеста пользователя
+                        // (трекпад, колесо, ползунок, клавиши): только он
+                        // выключает следование за низом во время стрима.
+                        .onScrollPhaseChange { _, phase in
+                            if ChatScrollLogic.isUserDrivenPhase(phase) {
+                                ChatScrollBridge.shared.noteUserScrollIntent()
+                            }
                         }
                         .background(
                             // Live scroll diagnostics: the probe climbs to the

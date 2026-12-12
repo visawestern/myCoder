@@ -43,7 +43,7 @@ macOS for the final runtime regression; a Linux-only sandbox cannot compile Swif
 
 ## Requirements
 
-- macOS 13 or later.
+- macOS 26 (Tahoe) or later.
 - Swift 5.9 toolchain or later.
 - A configured local/remote AI provider for chat generation.
 - GitHub CLI (`gh`) only for GitHub publish/PR workflows.

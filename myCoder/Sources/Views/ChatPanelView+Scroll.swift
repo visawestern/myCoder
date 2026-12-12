@@ -197,6 +197,10 @@ extension ChatPanelView {
     /// - Dependencies: `ChatNavigatorLayoutLogic.merged`, `followTailOnContentGrowth`.
     func handleUserRowFrames(_ value: [String: CGRect], latestID: String?) {
         let validIDs = Set(messageStore.messages.map(\.id))
+        // Вставка сверху: видимая строка возвращается на свою высоту по
+        // свежему замеру (приём Telegram macOS), если прирост высоты
+        // включал и рост хвоста.
+        _ = ChatScrollBridge.shared.correctPrependRow(frames: value)
 
         // Без пагинации (owner 2026-12-12) строки никогда не вставляются над
         // вьюпортом и не урезаются, поэтому сдвигов кадров от prepend нет:
@@ -229,13 +233,20 @@ extension ChatPanelView {
         updateCurrentVisibleUserMessage()
     }
 
-    /// Watches the user's wheel scrolling in this window: counts events for
+    /// Watches the user's wheel and scroll-key scrolling in this window: counts events for
     /// the diagnostics API (`wheelEventsObserved`) and marks a user gesture
     /// when the pointer is over the feed. Only a user gesture may turn the
     /// tail-follow latch off (C1, 2026-12-12); layout shifts no longer do.
     func installScrollWheelMonitor() {
         guard scrollEventMonitor == nil else { return }
-        scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+        scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .keyDown]) { event in
+            // Клавиши прокрутки (PageUp/Down, стрелки, Home/End, пробел) в
+            // ленте — тоже жест пользователя: без этого во время стрима
+            // лента тянулась вниз, как будто прокрутки не было (2026-12-12).
+            if event.type == .keyDown {
+                ChatScrollBridge.shared.noteKeyEvent(event)
+                return event
+            }
             // Счётчик диагностики + отметка жеста пользователя над лентой:
             // только такой сдвиг вверх выключает следование за низом (C1).
             ChatScrollBridge.shared.noteWheelEvent(event)

@@ -68,6 +68,31 @@ extension ChatScrollBridge {
         }
     }
 
+    /// Коды клавиш, которыми AppKit прокручивает `NSScrollView`: стрелки
+    /// вверх/вниз, PageUp/PageDown, Home/End, пробел.
+    static let scrollKeyCodes: Set<UInt16> = [0x7E, 0x7D, 0x74, 0x79, 0x73, 0x77, 0x31]
+
+    /// - Input: событие клавиатуры из локального монитора приложения.
+    /// - Output: нет.
+    /// - What: клавиша прокрутки при фокусе внутри ленты отмечается как
+    ///   жест пользователя — как колесо. Набор в поле ввода ленту не трогает.
+    /// - Dependencies: `scrollKeyCodes`, `isFocusInChat`, `noteUserScrollIntent`.
+    func noteKeyEvent(_ event: NSEvent) {
+        guard Self.scrollKeyCodes.contains(event.keyCode), isFocusInChat(event) else { return }
+        noteUserScrollIntent()
+    }
+
+    /// - Input: событие клавиатуры.
+    /// - Output: true, если первый респондер окна — лента или её потомок.
+    /// - What: клавиши прокрутки действуют на ленту только при её фокусе.
+    /// - Dependencies: `scrollView`.
+    func isFocusInChat(_ event: NSEvent) -> Bool {
+        guard let scrollView, let window = scrollView.window,
+              event.window == nil || event.window === window,
+              let responder = window.firstResponder as? NSView else { return false }
+        return responder === scrollView || responder.isDescendant(of: scrollView)
+    }
+
     /// - Input: событие мыши/колеса.
     /// - Output: true, если указатель внутри видимой области ленты.
     /// - What: трекпадные события приходят с `event.window == nil` —
@@ -155,11 +180,40 @@ extension ChatScrollBridge {
     ///   вьюпортом, а видимые строки остаются на месте. Вызывается прямо
     ///   перед мутацией ленты, в том же проходе главного потока.
     /// - Dependencies: `scrollView`, `ChatPrependAnchor`.
-    func armPrependAnchor(now: Date = Date()) {
+    func armPrependAnchor(rowFrames: [String: CGRect] = [:], now: Date = Date()) {
         guard let scrollView, let document = scrollView.documentView else { return }
         prependAnchor = ChatPrependAnchor(
             documentHeight: document.frame.height,
             expiresAt: now.addingTimeInterval(ChatPrependAnchor.lifetime))
+        prependCompensated = false
+        let clip = scrollView.contentView.bounds
+        prependRowAnchor = ChatPrependRowAnchor.topVisible(
+            frames: rowFrames, offsetY: clip.origin.y,
+            viewportHeight: clip.height, now: now)
+    }
+
+    /// Добить положение видимой строки после вставки сверху.
+    ///
+    /// - Input: свежие кадры строк (content-пространство) из preference.
+    /// - Output: true, если offset поправлен.
+    /// - What: приём Telegram macOS (`TableView.saveVisible`): после
+    ///   обновления ищется та же строка по id и offset ставится так, чтобы
+    ///   она стояла на прежней высоте вьюпорта. Работает только после
+    ///   компенсации по высоте и не во время жеста пользователя.
+    /// - Dependencies: `prependRowAnchor`, `isUserScrolling`, `scrollView`.
+    func correctPrependRow(frames: [String: CGRect], now: Date = Date()) -> Bool {
+        guard let anchor = prependRowAnchor else { return false }
+        guard now < anchor.expiresAt, !isUserScrolling(now: now), let scrollView else {
+            prependRowAnchor = nil
+            return false
+        }
+        guard prependCompensated, let frame = frames[anchor.id] else { return false }
+        let clip = scrollView.contentView
+        guard let target = anchor.correctedOffset(
+            rowMinY: frame.minY, currentOffsetY: clip.bounds.origin.y) else { return false }
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: target))
+        scrollView.reflectScrolledClipView(clip)
+        return true
     }
 
     /// Сдвинуть offset на прирост высоты документа после вставки сверху.
@@ -190,6 +244,7 @@ extension ChatScrollBridge {
         scrollView.reflectScrolledClipView(clip)
         anchor.documentHeight = height
         prependAnchor = anchor
+        prependCompensated = true
         return true
     }
 }
@@ -212,5 +267,43 @@ struct ChatPrependAnchor: Equatable {
         let delta = newDocumentHeight - documentHeight
         guard abs(delta) > 0.5 else { return nil }
         return max(0, currentOffsetY + delta)
+    }
+}
+
+/// Видимая строка до вставки сверху и её высота во вьюпорте (W1, по образцу
+/// `TableView.saveVisible` из Telegram macOS).
+struct ChatPrependRowAnchor: Equatable {
+    static let lifetime: TimeInterval = 0.6
+    let id: String
+    /// Верх строки относительно верха вьюпорта до вставки.
+    let viewportY: CGFloat
+    let expiresAt: Date
+
+    /// - Input: кадры строк, offset и высота вьюпорта, момент.
+    /// - Output: якорь по верхней видимой строке или nil.
+    /// - What: выбирает строку, чей верх ближе всего к верху вьюпорта среди
+    ///   пересекающих его; так якорь — то, что читатель видит первым.
+    /// - Dependencies: нет.
+    static func topVisible(frames: [String: CGRect],
+                           offsetY: CGFloat,
+                           viewportHeight: CGFloat,
+                           now: Date = Date()) -> ChatPrependRowAnchor? {
+        let bottom = offsetY + viewportHeight
+        let visible = frames.filter { $0.value.maxY > offsetY && $0.value.minY < bottom }
+        guard let top = visible.min(by: { abs($0.value.minY - offsetY) < abs($1.value.minY - offsetY) }) else {
+            return nil
+        }
+        return ChatPrependRowAnchor(id: top.key,
+                                    viewportY: top.value.minY - offsetY,
+                                    expiresAt: now.addingTimeInterval(lifetime))
+    }
+
+    /// - Input: новый верх строки и текущий offset.
+    /// - Output: offset, при котором строка на прежней высоте, или nil.
+    /// - What: сдвиг меньше пикселя не трогаем — без дрожания.
+    /// - Dependencies: нет.
+    func correctedOffset(rowMinY: CGFloat, currentOffsetY: CGFloat) -> CGFloat? {
+        let target = max(0, rowMinY - viewportY)
+        return abs(target - currentOffsetY) > 1 ? target : nil
     }
 }

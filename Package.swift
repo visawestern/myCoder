@@ -4,7 +4,8 @@ import PackageDescription
 let package = Package(
     name: "myCoder",
     platforms: [
-        .macOS(.v13)
+        // macOS 26 Tahoe — минимальная система (owner 2026-12-12).
+        .macOS("26.0")
     ],
     products: [
         .executable(name: "myCoder", targets: ["myCoder"]),

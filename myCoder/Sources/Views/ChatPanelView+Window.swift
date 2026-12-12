@@ -16,7 +16,8 @@ extension ChatPanelView {
     /// - Dependencies: `MessageStore.onWillPrependOlder`, `ChatScrollBridge`.
     func installWindowHooks() {
         messageStore.onWillPrependOlder = {
-            ChatScrollBridge.shared.armPrependAnchor()
+            // Кадры строк — для якоря по видимой строке (Telegram macOS).
+            ChatScrollBridge.shared.armPrependAnchor(rowFrames: chatRowFrames)
         }
     }
 

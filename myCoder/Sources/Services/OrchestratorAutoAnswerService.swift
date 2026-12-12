@@ -378,6 +378,31 @@ enum OrchestratorNoteLogic {
         return header + detailsSeparator + blocks.joined(separator: detailsSeparator)
     }
 
+    /// - Input: текущий заголовок «думает», модель и накопленный стрим.
+    /// - Output: текст заметки «думает + спойлер с живым рассуждением».
+    /// - What: owner 2026-12-12 — рассуждение внутренней модели видно по
+    ///   мере генерации, как у основной модели. Показывается хвост: начало
+    ///   длинного рассуждения уже прочитано, важна последняя мысль.
+    /// - Dependencies: `withDetails`, `InternalModelRef`.
+    static func streaming(header: String,
+                          model: InternalModelRef,
+                          reasoning: String,
+                          content: String) -> String {
+        withDetails(header: header,
+                    model: model,
+                    // limit-1: «…» хвоста не должен снова попасть под обрезку.
+                    reasoning: tail(reasoning, limit: maxReasoningCharacters - 1),
+                    answer: tail(content, limit: maxAnswerCharacters - 1))
+    }
+
+    /// - Input: текст и предел символов.
+    /// - Output: последние `limit` символов (с «…» в начале при обрезке).
+    /// - What: хвост живого стрима для заметки.
+    /// - Dependencies: нет.
+    static func tail(_ text: String, limit: Int) -> String {
+        text.count > limit ? "…" + String(text.suffix(limit)) : text
+    }
+
     /// - Input: текст и предел символов.
     /// - Output: текст не длиннее предела (с «…» при обрезке).
     /// - What: держит спойлер заметки компактным.
@@ -477,14 +502,16 @@ struct OrchestratorAutoAnswerService {
     /// моделей списка делает `InternalModelRunner`; ответ, который не
     /// разбирается, запрашивается ещё раз.
     ///
-    /// - Input: вопрос, контекст чата, наблюдатель попыток (модель, проход).
+    /// - Input: вопрос, контекст чата, наблюдатель попыток (модель, проход),
+    ///   наблюдатель живого стрима (рассуждение по мере генерации).
     /// - Output: ответы (nil — отдать пользователю) и сам ответ модели.
     /// - What: до двух обращений, пока ответ не разберётся.
     /// - Dependencies: `InternalModelRunner.completeDetailed`.
     static func answerQuestionsTraced(
         _ pending: PendingQuestionRequest,
         contextSummary: String,
-        onAttempt: @escaping @Sendable (InternalModelRef, Int) -> Void
+        onAttempt: @escaping @Sendable (InternalModelRef, Int) -> Void,
+        onStream: InternalModelRunner.StreamObserver? = nil
     ) async -> (answers: [[String]]?, completion: InternalModelRunner.Completion?) {
         let messages = [
             DirectChatMessage(role: "system", content: OrchestratorAutoAnswerLogic.questionSystemPrompt),
@@ -495,7 +522,7 @@ struct OrchestratorAutoAnswerService {
         for _ in 1...2 {
             if Task.isCancelled { break }
             guard let completion = try? await InternalModelRunner.completeDetailed(
-                messages: messages, onAttempt: onAttempt) else { break }
+                messages: messages, onAttempt: onAttempt, onStream: onStream) else { break }
             last = completion
             if let answers = OrchestratorAutoAnswerLogic.parseQuestionAnswers(
                 completion.text, questions: pending.questions) {

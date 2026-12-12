@@ -237,6 +237,16 @@ actor BackgroundCommandCenter {
         return gone
     }
 
+    /// Отметить, что итог задачи вернулся модели синхронным ответом.
+    ///
+    /// - Input: id задачи.
+    /// - Output: нет.
+    /// - What: такая задача не повторяется фоновой инъекцией в ход.
+    /// - Dependencies: `tasks`.
+    func markDeliveredInline(id: String) {
+        tasks[id]?.deliveredInline = true
+    }
+
     /// Ждать завершения с таймаутом: nil — задача ещё running по истечении
     /// `timeoutSeconds` (или задачи нет, или ожидание отменено).
     /// Несколько ожидающих на один id поддерживаются (wait_background из

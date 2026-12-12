@@ -33,4 +33,21 @@ struct OrchestratorNoteLogicTests {
         #expect(parts.details.isEmpty)
         #expect(OrchestratorNoteLogic.withDetails(header: "h", model: nil, reasoning: " ", answer: nil) == "h")
     }
+
+    @Test("живой стрим: заголовок «думает» сохраняется, виден хвост рассуждения")
+    func streamingKeepsThinkingHeaderAndTail() {
+        let header = L.t(AppLocalizationKey.locOrchestratorThinking)
+        let long = String(repeating: "а", count: 5_000) + "ПОСЛЕДНЯЯ МЫСЛЬ"
+        let text = OrchestratorNoteLogic.streaming(
+            header: header,
+            model: InternalModelRef(providerID: "lm", modelID: "qwen"),
+            reasoning: long,
+            content: "")
+        let parts = OrchestratorNoteLogic.parts(text)
+        #expect(OrchestratorNoteLogic.isThinking(parts.header))
+        #expect(parts.details.contains("ПОСЛЕДНЯЯ МЫСЛЬ"))
+        #expect(parts.details.contains("lm/qwen"))
+        #expect(OrchestratorNoteLogic.tail("abc", limit: 5) == "abc")
+        #expect(OrchestratorNoteLogic.tail("abcdef", limit: 3) == "…def")
+    }
 }

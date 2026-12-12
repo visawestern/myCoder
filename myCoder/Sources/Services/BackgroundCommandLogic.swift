@@ -20,6 +20,11 @@ struct BackgroundCommandTask: Identifiable, Equatable, Sendable {
     var output: String = ""
     var exitCode: Int?
     var finishedAt: Date?
+    /// Результат уже вернулся модели как ответ синхронного run_command:
+    /// повторная инъекция «фоновый результат» дублировала вывод (живой
+    /// экспорт 2026-12-12: каждая команда шла вторым спойлером
+    /// `background_result`, модель видела итог дважды).
+    var deliveredInline = false
 
     init(id: String = UUID().uuidString,
          command: String,
@@ -109,6 +114,17 @@ enum BackgroundCommandLogic {
     /// - Dependencies: `isLongLived`.
     static func isBackgroundWorthy(command: String) -> Bool {
         isLongLived(command: command)
+    }
+
+    /// Нужно ли сообщить модели и в ленту о завершившейся задаче.
+    ///
+    /// - Input: задача и id уже показанных.
+    /// - Output: true только для завершённой, ещё не показанной задачи,
+    ///   которая не вернулась синхронным ответом run_command.
+    /// - What: единое правило для инъекции между итерациями и финальной.
+    /// - Dependencies: нет.
+    static func needsCompletionReport(_ task: BackgroundCommandTask, reported: Set<String>) -> Bool {
+        task.isCompleted && !task.deliveredInline && !reported.contains(task.id)
     }
 
     /// Имя tool-части завершившейся фоновой задачи. Отличается от

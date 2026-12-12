@@ -103,7 +103,11 @@ extension ChatPanelView {
         executor.expectedTaskGate = {
             DatabaseBridge.shared.allExpectedTasks().filter { $0.sessionID == sendSessionID }
         }
-        let maxIterations = 15
+        // Предел и решения цикла — в `DirectTurnLoopLogic` (разбор
+        // остановки 2026-12-12: прежние 15 шагов кончались молча).
+        let maxIterations = DirectTurnLoopLogic.maxIterations
+        var nudgedDanglingIntent = false
+        var previousWasMalformedFeedback = false
         var conversation = msgs
         var finalText = ""
         var finalUsage: UsageCapture? = nil
@@ -132,7 +136,7 @@ extension ChatPanelView {
                 // сообщением, а пользователю — текстовой частью таймлайна.
                 if iteration > 0, let bgSessionID = sendSessionID {
                     let finished = await BackgroundCommandCenter.shared.snapshot(sessionID: bgSessionID)
-                    for task in finished where task.isCompleted && !reportedBackgroundIDs.contains(task.id) {
+                    for task in finished where BackgroundCommandLogic.needsCompletionReport(task, reported: reportedBackgroundIDs) {
                         reportedBackgroundIDs.insert(task.id)
                         let rendered = BackgroundCommandLogic.renderResult(
                             output: task.output, exitCode: task.exitCode ?? -1)
@@ -172,8 +176,12 @@ extension ChatPanelView {
                    let repaired = await WebToolCallRepairLogic.tryRepair(responseText: response) {
                     calls = repaired
                 }
-                if calls.isEmpty || iteration >= maxIterations {
-                    if calls.isEmpty, let feedback = WebToolProtocolEmulator.malformedToolBlockFeedback(from: response) {
+                let afterMalformedFeedback = previousWasMalformedFeedback
+                previousWasMalformedFeedback = false
+                let isLastIteration = DirectTurnLoopLogic.isLastIteration(iteration, maxIterations: maxIterations)
+                if calls.isEmpty || isLastIteration {
+                    if calls.isEmpty, !isLastIteration,
+                       let feedback = WebToolProtocolEmulator.malformedToolBlockFeedback(from: response) {
                         // Битый блок — тоже «прописанный» вызов: он
                         // обязан попасть под спойлер с причиной, а не
                         // исчезнуть из чата.
@@ -184,16 +192,30 @@ extension ChatPanelView {
                                 callID: UUID().uuidString,
                                 reason: .malformedBlock(malformed.problem)
                             ))
-                            publishToolParts(
-                                AssistantTurnPartsLogic.directTimelineParts(
-                                    timeline: timelineParts,
-                                    answer: ""
-                                ),
-                                assistantID: assistantID
-                            )
+                            publishTimeline(timelineParts, assistantID: assistantID)
                         }
                         conversation.append(DirectChatMessage(role: "assistant", content: response))
                         conversation.append(DirectChatMessage(role: "user", content: feedback))
+                        previousWasMalformedFeedback = true
+                        continue
+                    }
+                    // «Сейчас создам файл» без блока вызова: один раз в ход
+                    // просим модель выполнить объявленное, как WebChatDriver.
+                    if calls.isEmpty, DirectTurnLoopLogic.shouldNudgeDanglingIntent(
+                        response: response,
+                        alreadyNudged: nudgedDanglingIntent,
+                        hadMalformedFeedback: afterMalformedFeedback,
+                        iteration: iteration,
+                        maxIterations: maxIterations
+                    ) {
+                        nudgedDanglingIntent = true
+                        let prose = ToolProtocolStripping.visibleText(from: response)
+                        if !prose.isEmpty {
+                            timelineParts.append(.text(prose))
+                            publishTimeline(timelineParts, assistantID: assistantID)
+                        }
+                        conversation.append(DirectChatMessage(role: "assistant", content: response))
+                        conversation.append(DirectChatMessage(role: "user", content: DanglingIntentLogic.nudgeMessage))
                         continue
                     }
                     // Лимит итераций: вызовы прописаны, но уже не
@@ -208,21 +230,18 @@ extension ChatPanelView {
                             for: calls,
                             reason: .iterationLimit(maxIterations)
                         ))
-                        publishToolParts(
-                            AssistantTurnPartsLogic.directTimelineParts(
-                                timeline: timelineParts,
-                                answer: ""
-                            ),
-                            assistantID: assistantID
-                        )
-                        // Проза уже в таймлайне — не дублируем её
-                        // финальным ответом.
-                        finalText = ""
+                        publishTimeline(timelineParts, assistantID: assistantID)
+                        // Проза уже в таймлайне — ответом идёт пояснение
+                        // о лимите, а не её повтор.
+                        finalText = DirectTurnLoopLogic.limitNotice(maxIterations: maxIterations)
                         break
                     }
                     // Финальный текст не должен содержать сырой протокол
                     // вызова, даже если модель так и не дала ответ.
                     finalText = ToolProtocolStripping.visibleText(from: response)
+                    if finalText.isEmpty, isLastIteration {
+                        finalText = DirectTurnLoopLogic.limitNotice(maxIterations: maxIterations)
+                    }
                     break
                 }
                 // Fix the model's prose for this iteration BEFORE its
@@ -252,13 +271,7 @@ extension ChatPanelView {
                         callID: item.callID
                     ))
                 }
-                publishToolParts(
-                    AssistantTurnPartsLogic.directTimelineParts(
-                        timeline: timelineParts,
-                        answer: ""
-                    ),
-                    assistantID: assistantID
-                )
+                publishTimeline(timelineParts, assistantID: assistantID)
                 enqueueLocalToolApprovals(
                     prepared.compactMap(\.approval),
                     assistantID: assistantID
@@ -319,13 +332,7 @@ extension ChatPanelView {
                                 settingResult: message,
                                 callID: item.callID
                             )
-                            publishToolParts(
-                                AssistantTurnPartsLogic.directTimelineParts(
-                                    timeline: timelineParts,
-                                    answer: ""
-                                ),
-                                assistantID: assistantID
-                            )
+                            publishTimeline(timelineParts, assistantID: assistantID)
                             continue
                         case .notApplicable:
                             resultsBlock += WebToolProtocolEmulator.formatToolResult(
@@ -351,13 +358,7 @@ extension ChatPanelView {
                                 settingResult: denial,
                                 callID: item.callID
                             )
-                            publishToolParts(
-                                AssistantTurnPartsLogic.directTimelineParts(
-                                    timeline: timelineParts,
-                                    answer: ""
-                                ),
-                                assistantID: assistantID
-                            )
+                            publishTimeline(timelineParts, assistantID: assistantID)
                             continue
                         }
                     }
@@ -379,13 +380,7 @@ extension ChatPanelView {
                             settingResult: questionResult,
                             callID: item.callID
                         )
-                        publishToolParts(
-                            AssistantTurnPartsLogic.directTimelineParts(
-                                timeline: timelineParts,
-                                answer: ""
-                            ),
-                            assistantID: assistantID
-                        )
+                        publishTimeline(timelineParts, assistantID: assistantID)
                         continue
                     }
                     if let toolResult = parallelResults[item.callID] {
@@ -408,13 +403,7 @@ extension ChatPanelView {
                             settingResult: toolResult,
                             callID: item.callID
                         )
-                        publishToolParts(
-                            AssistantTurnPartsLogic.directTimelineParts(
-                                timeline: timelineParts,
-                                answer: ""
-                            ),
-                            assistantID: assistantID
-                        )
+                        publishTimeline(timelineParts, assistantID: assistantID)
                         continue
                     }
                     let toolResult: String
@@ -462,13 +451,7 @@ extension ChatPanelView {
                         settingResult: toolResult,
                         callID: item.callID
                     )
-                    publishToolParts(
-                        AssistantTurnPartsLogic.directTimelineParts(
-                            timeline: timelineParts,
-                            answer: ""
-                        ),
-                        assistantID: assistantID
-                    )
+                    publishTimeline(timelineParts, assistantID: assistantID)
                 }
                 // Всё, что осталось без результата (отмена, не
                 // дождались approve), всё равно должно быть видно
@@ -493,13 +476,7 @@ extension ChatPanelView {
                     }
                 }
                 if markedUnexecuted {
-                    publishToolParts(
-                        AssistantTurnPartsLogic.directTimelineParts(
-                            timeline: timelineParts,
-                            answer: ""
-                        ),
-                        assistantID: assistantID
-                    )
+                    publishTimeline(timelineParts, assistantID: assistantID)
                 }
                 conversation.append(DirectChatMessage(role: "assistant", content: response))
                 conversation.append(DirectChatMessage(role: "user", content: resultsBlock))
@@ -527,7 +504,7 @@ extension ChatPanelView {
             // после последнего ответа модели — показываем её в чате.
             if let bgSessionID = sendSessionID {
                 let finished = await BackgroundCommandCenter.shared.snapshot(sessionID: bgSessionID)
-                for task in finished where task.isCompleted && !reportedBackgroundIDs.contains(task.id) {
+                for task in finished where BackgroundCommandLogic.needsCompletionReport(task, reported: reportedBackgroundIDs) {
                     reportedBackgroundIDs.insert(task.id)
                     timelineParts.append(BackgroundCommandLogic.completionPart(for: task))
                 }

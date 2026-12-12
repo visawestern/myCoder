@@ -172,6 +172,12 @@ final class ChatScrollBridge {
     /// документа и offset до вставки. Компенсируется синхронно на смене
     /// кадра документа, до отрисовки (см. ChatScrollBridge+Follow).
     var prependAnchor: ChatPrependAnchor?
+    /// Якорь по строке (как `saveVisible` в Telegram macOS): какая строка
+    /// была видна и на какой высоте вьюпорта. Добивает остаток, если прирост
+    /// высоты документа включал не только вставку сверху (стрим внизу).
+    var prependRowAnchor: ChatPrependRowAnchor?
+    /// Компенсация по высоте уже применена — можно сверять строку.
+    var prependCompensated = false
 
     func noteWheelEvent() {
         wheelEventsObserved += 1

@@ -161,6 +161,19 @@ extension ChatPanelView {
                         let next = L.t(AppLocalizationKey.locOrchestratorThinkingRetry, ref.modelID, "\(round)")
                         self.updateOrchestratorNote(note, to: next, sessionID: sessionID)
                     }
+                },
+                onStream: { ref, update in
+                    // Живое рассуждение под спойлером «думает» (owner
+                    // 2026-12-12), заголовок с индикатором сохраняется.
+                    // Не чаще 4 раз в секунду: заметка — не основной стрим.
+                    let now = Date()
+                    guard now.timeIntervalSince(note.lastStreamUpdate) >= 0.25 else { return }
+                    note.lastStreamUpdate = now
+                    let header = OrchestratorNoteLogic.parts(note.text).header
+                    let live = OrchestratorNoteLogic.streaming(
+                        header: header, model: ref,
+                        reasoning: update.reasoning, content: update.content)
+                    self.updateOrchestratorNote(note, to: live, sessionID: sessionID)
                 })
             let answered = result.answers != nil
                 && appState.pendingQuestionRequest?.requestID == pending.requestID
@@ -453,6 +466,8 @@ extension ChatPanelView {
 final class OrchestratorNoteHandle {
     var text: String
     var inMessageParts = true
+    /// Когда заметку последний раз обновлял живой стрим (троттлинг).
+    var lastStreamUpdate = Date.distantPast
 
     init(text: String) {
         self.text = text
