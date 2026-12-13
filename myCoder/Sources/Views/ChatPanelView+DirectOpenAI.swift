@@ -171,7 +171,7 @@ extension ChatPanelView {
                     reasoningChunks.append(reasoning)
                     timelineParts.append(.reasoning(reasoning))
                 }
-                var calls = WebToolProtocolEmulator.parseToolCalls(from: response)
+                var calls = WebToolProtocolEmulator.parseToolCalls(from: response, modelID: model, providerID: appState.selectedProviderID)
                 if calls.isEmpty,
                    let repaired = await WebToolCallRepairLogic.tryRepair(responseText: response) {
                     calls = repaired

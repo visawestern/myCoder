@@ -100,4 +100,69 @@ struct QwenDialectTests {
         #expect(visible.contains("Готово."))
         #expect(!visible.contains("a.md"))
     }
+
+    // MARK: - Вариант aqua-чата: имя тула — первый <parameter=NAME> (п.5)
+
+    @Test("Qwen-вариант: <tool_call><parameter=tool><parameter=arg> исполняется")
+    func parameterNameVariantParses() {
+        let text = """
+        <tool_call>
+        <parameter=run_command>
+        <parameter=command>
+        cat > /tmp/aqua_build/js_p7.js << 'E7'
+        console.log(1);
+        E7
+        </tool_call>
+        """
+        let calls = ExtraToolCallFormatParsers.parseQwenParameterNameCalls(from: text)
+        #expect(calls.count == 1)
+        #expect(calls.first?.name == "run_command")
+        #expect(calls.first?.arguments["command"]?.contains("cat > /tmp/aqua_build/js_p7.js") == true)
+        #expect(calls.first?.arguments["command"]?.contains("console.log(1);") == true)
+    }
+
+    @Test("Qwen-вариант виден общему парсеру и не остаётся в видимом тексте")
+    func parameterNameVariantEndToEnd() {
+        let text = """
+        Сейчас создам файл.
+        <tool_call>
+        <parameter=read_file>
+        <parameter=path>a.md</parameter>
+        </tool_call>
+        Готово.
+        """
+        let calls = WebToolProtocolEmulator.parseToolCalls(from: text)
+        #expect(calls.contains { $0.name == "read_file" && $0.arguments["path"] == "a.md" })
+        let visible = ToolProtocolStripping.visibleText(from: text)
+        #expect(visible.contains("Сейчас создам файл."))
+        #expect(!visible.contains("<parameter="))
+    }
+
+    @Test("Qwen-вариант: первый параметр — не тул, блок не исполняется")
+    func parameterNameVariantRejectsNonTool() {
+        let text = "<tool_call><parameter=hello><parameter=command>x</tool_call>"
+        #expect(ExtraToolCallFormatParsers.parseQwenParameterNameCalls(from: text).isEmpty)
+    }
+
+    @Test("Dialect по модели: qwen/glm/kimi/deepseek/claude, неизвестная — unknown")
+    func dialectByModelName() {
+        #expect(ToolCallDialect.resolve(modelID: "qwen3-coder-480b", providerID: "") == .qwen)
+        #expect(ToolCallDialect.resolve(modelID: "", providerID: "Qwen") == .qwen)
+        #expect(ToolCallDialect.resolve(modelID: "glm-4.6", providerID: "") == .glm)
+        #expect(ToolCallDialect.resolve(modelID: "kimi-k2", providerID: "moonshot") == .kimi)
+        #expect(ToolCallDialect.resolve(modelID: "deepseek-v3", providerID: "") == .deepSeek)
+        #expect(ToolCallDialect.resolve(modelID: "claude-sonnet", providerID: "anthropic") == .anthropic)
+        #expect(ToolCallDialect.resolve(modelID: "some-random-model", providerID: "acme") == .unknown)
+    }
+
+    @Test("parseAll по модели qwen: предпочитает qwen-парсеры, фолбэк на все")
+    func parseAllPrefersQwenDialect() {
+        let text = "<tool_call><parameter=read_file><parameter=path>a.md</parameter></tool_call>"
+        let preferred = ExtraToolCallFormatParsers.parseAll(
+            from: text, modelID: "qwen3-coder", providerID: "")
+        #expect(preferred.contains { $0.name == "read_file" })
+        let unknown = ExtraToolCallFormatParsers.parseAll(
+            from: text, modelID: "some-random-model", providerID: "acme")
+        #expect(unknown.contains { $0.name == "read_file" })
+    }
 }

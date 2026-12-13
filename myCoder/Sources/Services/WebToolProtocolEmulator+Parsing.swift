@@ -6,8 +6,10 @@ extension WebToolProtocolEmulator {
     /// also of the informal `[tool call: NAME with args]` syntax that plain web
     /// models actually emit (e.g. `[tool call: LS with path "."]`), so the
     /// agentic loop never stalls on a well-meant but non-strict call.
-    static func parseToolCalls(from responseText: String) -> [WebToolCall] {
-        parseToolCallsWithIssues(from: responseText).calls
+    static func parseToolCalls(from responseText: String,
+                                 modelID: String = "",
+                                 providerID: String = "") -> [WebToolCall] {
+        parseToolCallsWithIssues(from: responseText, modelID: modelID, providerID: providerID).calls
     }
 
     /// Remove complete ```tool … ``` fences from `text`. Tool calls render as
@@ -41,7 +43,9 @@ extension WebToolProtocolEmulator {
     /// driver turns each issue into a `tool_result` error for the model, so a
     /// single broken call cannot kill the rest of the turn.
     static func parseToolCallsWithIssues(
-        from responseText: String
+        from responseText: String,
+        modelID: String = "",
+        providerID: String = ""
     ) -> (calls: [WebToolCall], issues: [WebToolCallParseIssue]) {
         var calls: [WebToolCall] = []
         var issues: [WebToolCallParseIssue] = []
@@ -99,7 +103,7 @@ extension WebToolProtocolEmulator {
         // Anthropic <function_calls><invoke><parameter>, <tool_use><input>,
         // <function_call name arguments="{json}"> (live 2026-11-09).
         calls.append(contentsOf: DSMLToolCallParser.parseCalls(from: parserText))
-        calls.append(contentsOf: ExtraToolCallFormatParsers.parseAll(from: parserText))
+        calls.append(contentsOf: ExtraToolCallFormatParsers.parseAll(from: parserText, modelID: modelID, providerID: providerID))
 
         // Audit 2026-09-08 (Qwen live): reasoning streams can BREAK the fence
         // itself — the answer arrives as `tool\n1\n{"name":\u{00A0}"list_dir", ...}`

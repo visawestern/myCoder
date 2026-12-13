@@ -24,8 +24,15 @@ import Foundation
 ///    ExtraToolCallFormatParsers+Qwen.swift).
 enum ExtraToolCallFormatParsers {
 
-    /// Все дополнительные форматы сразу.
-    static func parseAll(from text: String) -> [WebToolCall] {
+    /// Все дополнительные форматы сразу. С известной моделью диалект
+    /// выбирается по её имени (`ToolCallDialect`): сначала парсеры своего
+    /// диалекта, и только если они ничего не нашли — полный перебор.
+    static func parseAll(from text: String, modelID: String = "", providerID: String = "") -> [WebToolCall] {
+        let dialect = ToolCallDialect.resolve(modelID: modelID, providerID: providerID)
+        if dialect != .unknown {
+            let preferred = preferredCalls(for: dialect, from: text)
+            if !preferred.isEmpty { return preferred }
+        }
         var calls: [WebToolCall] = []
         calls.append(contentsOf: parseAnthropicInvokeCalls(from: text))
         calls.append(contentsOf: parseToolUseCalls(from: text))
@@ -43,7 +50,34 @@ enum ExtraToolCallFormatParsers {
         calls.append(contentsOf: parseCohereActionCalls(from: text))
         calls.append(contentsOf: parsePhiFunctoolsCalls(from: text))
         calls.append(contentsOf: parseQwenAgentCalls(from: text))
+        calls.append(contentsOf: parseQwenParameterNameCalls(from: text))
         return calls
+    }
+
+    /// Парсеры одного диалекта по имени модели (см. `ToolCallDialect`).
+    private static func preferredCalls(for dialect: ToolCallDialect, from text: String) -> [WebToolCall] {
+        switch dialect {
+        case .qwen:
+            return parseGLMFunctionCalls(from: text)
+                + parseQwenParameterNameCalls(from: text)
+                + parseQwenAgentCalls(from: text)
+        case .glm:
+            return parseGLMFunctionCalls(from: text)
+        case .kimi:
+            return parseKimiK2Calls(from: text)
+        case .deepSeek:
+            return parseDeepSeekSpecialTokenCalls(from: text)
+        case .anthropic:
+            return parseAnthropicInvokeCalls(from: text)
+                + parseToolUseCalls(from: text)
+        case .mistral:
+            return parseMarkerJSONCalls(from: text)
+        case .hermes:
+            return parseHermesNameArgsCalls(from: text)
+                + parseHermesProCalls(from: text)
+        case .unknown:
+            return []
+        }
     }
 
     // MARK: - ERNIE <ernie:tool_call>…</ernie:tool_call>

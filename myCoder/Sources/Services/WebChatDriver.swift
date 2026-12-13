@@ -416,7 +416,7 @@ struct WebChatDriver {
                 }
 
                 // Execute each requested tool and feed results back.
-                let parsed = WebToolProtocolEmulator.parseToolCallsWithIssues(from: response)
+                let parsed = WebToolProtocolEmulator.parseToolCallsWithIssues(from: response, modelID: config.selectedModel, providerID: config.vendor.id)
                 let calls = repairedCalls ?? parsed.calls
                 let issues = repairedCalls == nil ? parsed.issues : []
                 // Harness-tax C3: stop BEFORE re-executing a call the model

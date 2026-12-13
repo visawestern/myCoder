@@ -103,3 +103,85 @@ enum GLMParameterLogic {
         ) != nil
     }
 }
+
+extension ExtraToolCallFormatParsers {
+
+    /// Вариант из живого чата aqua (owner 2026-12-13): имя инструмента идёт
+    /// ПЕРВЫМ параметром внутри голого `<tool_call>`:
+    /// `<tool_call><parameter=run_command><parameter=command>…</tool_call>`
+    /// (без `<function=NAME>` и часто без закрывающих `</parameter>`).
+    ///
+    /// - Input: `text` — ответ модели.
+    /// - Output: вызовы, у которых первый параметр канонизируется в
+    ///   известный инструмент; остальные параметры — аргументы.
+    /// - What: блоки с `<function=` пропускаются (их ведёт GLM-парсер);
+    ///   значение параметра заканчивается на следующем `<parameter=`,
+    ///   `</parameter>`, `</tool_call>` или конце текста.
+    /// - Dependencies: `canonicalToolName`.
+    static func parseQwenParameterNameCalls(from text: String) -> [WebToolCall] {
+        guard text.contains("<tool_call"), text.contains("<parameter=") else { return [] }
+        guard let blockRegex = try? NSRegularExpression(
+            pattern: "<tool_call\\b[^>]*>([\\s\\S]*?)(</tool_call\\s*>|(?=<tool_call\\b)|\\z)",
+            options: [.caseInsensitive]) else { return [] }
+        let scanner = text as NSString
+        var calls: [WebToolCall] = []
+        for match in blockRegex.matches(in: text, range: NSRange(location: 0, length: scanner.length))
+        where match.numberOfRanges >= 3 {
+            let body = scanner.substring(with: match.range(at: 1))
+            if body.contains("<function=") { continue }
+            let pairs = qwenParameterPairs(in: body)
+            guard let first = pairs.first,
+                  let canonical = WebToolProtocolEmulator.canonicalToolName(first.key) else { continue }
+            var arguments: [String: String] = [:]
+            for pair in pairs.dropFirst() {
+                arguments[pair.key] = pair.value
+            }
+            calls.append(WebToolCall(name: canonical, arguments: arguments))
+        }
+        return calls
+    }
+
+    private static func qwenParameterPairs(in body: String) -> [(key: String, value: String)] {
+        guard let regex = try? NSRegularExpression(
+            pattern: "<parameter=\\s*([A-Za-z_][A-Za-z0-9_.-]*)\\s*>([\\s\\S]*?)(?:</parameter\\s*>|(?=<parameter=)|</tool_call\\s*>|\\z)") else { return [] }
+        let scanner = body as NSString
+        var pairs: [(key: String, value: String)] = []
+        for match in regex.matches(in: body, range: NSRange(location: 0, length: scanner.length))
+        where match.numberOfRanges >= 3 {
+            let key = scanner.substring(with: match.range(at: 1))
+            let rawValue = scanner.substring(with: match.range(at: 2))
+            let newlineTrimmed = rawValue.trimmingCharacters(in: CharacterSet(charactersIn: "\r\n"))
+            let value = newlineTrimmed.contains("\n")
+                ? newlineTrimmed
+                : newlineTrimmed.trimmingCharacters(in: .whitespaces)
+            pairs.append((key: key, value: value))
+        }
+        return pairs
+    }
+}
+
+/// Диалект tool-вызовов по имени модели/провайдера (owner 2026-12-13:
+/// «подключать сразу по названию модели», а не перебирать все парсеры).
+/// Неизвестная модель — `.unknown`: полный перебор, как раньше.
+enum ToolCallDialect: Equatable {
+    case qwen
+    case glm
+    case kimi
+    case deepSeek
+    case anthropic
+    case mistral
+    case hermes
+    case unknown
+
+    static func resolve(modelID: String, providerID: String) -> ToolCallDialect {
+        let haystack = (modelID + " " + providerID).lowercased()
+        if haystack.contains("qwen") { return .qwen }
+        if haystack.contains("glm") || haystack.contains("chatglm") { return .glm }
+        if haystack.contains("kimi") || haystack.contains("moonshot") { return .kimi }
+        if haystack.contains("deepseek") { return .deepSeek }
+        if haystack.contains("claude") || haystack.contains("anthropic") { return .anthropic }
+        if haystack.contains("mistral") || haystack.contains("mixtral") { return .mistral }
+        if haystack.contains("hermes") { return .hermes }
+        return .unknown
+    }
+}
