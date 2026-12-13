@@ -16,6 +16,7 @@ struct GitShimPolicyTests {
             "--version",
             "-C /repo status",
             "-c user.name=x commit -m y",
+            "-c color.ui=always log",
             "--git-dir=/x/.git log",
             "--git-dir /x/.git log",
             "--work-tree /w status",
@@ -63,6 +64,14 @@ struct GitShimPolicyTests {
 
     /// Формы, которые shim блокирует.
     static let forbidden = [
+            // T11 (ревью 2026-12-13): ключи конфига, запускающие программы.
+            "-c core.pager=evil log",
+            "-c core.fsmonitor=evil status",
+            "-c core.sshCommand=evil fetch",
+            "-c alias.st=!evil st",
+            "-c diff.x.textconv=evil diff",
+            "--config-env=core.pager=EVIL log",
+            "--exec-path=/tmp/evil status",
             "--foo status",
             "-x status",
             "push --force",

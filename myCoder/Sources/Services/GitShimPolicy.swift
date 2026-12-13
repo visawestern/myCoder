@@ -124,6 +124,9 @@ enum GitShimPolicy {
             if arg == "--" { return .none }
             if arg.hasPrefix("--") {
                 let name = String(arg.split(separator: "=", maxSplits: 1).first ?? "")
+                if let reason = globalOptionRunsProgram(name, arg: arg, next: index + 1 < args.count ? args[index + 1] : nil) {
+                    return .blocked(reason)
+                }
                 if longWithValue.contains(name) && !arg.contains("=") {
                     index += 2
                 } else if longNoValue.contains(name) || longWithValue.contains(name)
@@ -140,6 +143,10 @@ enum GitShimPolicy {
                 for (position, char) in cluster.enumerated() {
                     if char == "C" || char == "c" {
                         consumesNext = position + 1 == cluster.count
+                        if char == "c", consumesNext, index + 1 < args.count,
+                           configKeyRunsProgram(args[index + 1]) {
+                            return .blocked("-c \(args[index + 1])")
+                        }
                         break
                     }
                     if !"pPhv".contains(char) { return .blocked(arg) }
@@ -150,6 +157,44 @@ enum GitShimPolicy {
             return .subcommand(index, arg)
         }
         return .none
+    }
+
+    /// - Input: имя длинной глобальной опции, весь аргумент и следующий.
+    /// - Output: текст для причины, если опция подменяет запускаемую программу.
+    /// - What: T11 (ревью 2026-12-13): `--exec-path=<dir>` меняет каталог
+    ///   git-программ, `--config-env=<key>=<env>` задаёт ключ конфига так же,
+    ///   как `-c`.
+    /// - Dependencies: `configKeyRunsProgram`.
+    private static func globalOptionRunsProgram(_ name: String, arg: String, next: String?) -> String? {
+        if name == "--exec-path", arg.contains("=") { return arg }
+        guard name == "--config-env" else { return nil }
+        let value = arg.contains("=")
+            ? String(arg.split(separator: "=", maxSplits: 1).last ?? "")
+            : (next ?? "")
+        return configKeyRunsProgram(value) ? "--config-env \(value)" : nil
+    }
+
+    /// - Input: `key=value` из `-c` / `--config-env`.
+    /// - Output: true, если ключ задаёт внешнюю программу или алиас.
+    /// - What: T11 (ревью 2026-12-13): `git -c core.pager='sh -c …' log`
+    ///   выглядел как read-only `log`, но запускает любую команду. Ключи
+    ///   pager/editor/fsmonitor/sshCommand/hooksPath/askpass, алиасы, фильтры,
+    ///   драйверы diff/merge, credential/gpg-хелперы — запуск программы.
+    /// - Dependencies: нет.
+    static func configKeyRunsProgram(_ assignment: String) -> Bool {
+        let key = String(assignment.split(separator: "=", maxSplits: 1).first ?? "").lowercased()
+        let exact: Set<String> = [
+            "core.pager", "core.editor", "core.fsmonitor", "core.sshcommand", "core.hookspath",
+            "core.askpass", "core.gitproxy", "core.alternaterefscommand", "sequence.editor",
+            "diff.external", "credential.helper", "gpg.program", "uploadpack.packobjectshook",
+            "sendemail.smtpserver", "ssh.variant", "protocol.allow",
+        ]
+        if exact.contains(key) { return true }
+        let prefixes = ["pager.", "alias.", "filter.", "credential.", "gpg.", "protocol.", "url.", "remote."]
+        if prefixes.contains(where: key.hasPrefix) { return true }
+        let suffixes = [".textconv", ".command", ".driver", ".program", ".helper",
+                        ".receivepack", ".uploadpack", ".proxy", ".cmd", ".tool"]
+        return suffixes.contains(where: key.hasSuffix)
     }
 
     // MARK: - Forms
