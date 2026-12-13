@@ -60,6 +60,40 @@ extension AppState {
         )
     }
 
+    /// Рабочая папка инструментов для конкретного чата.
+    ///
+    /// - Input: id чата хода (nil — видимый чат).
+    /// - Output: папка проекта этого чата; для чата без проекта — домашняя
+    ///   папка; неизвестный чат — папка видимого чата.
+    /// - What: C2/T7 (ревью 2026-12-13). Ход из очереди или фоновый ход
+    ///   брал `toolWorkingDirectory` ВИДИМОГО чата: пока пользователь
+    ///   смотрел другой проект, команды и правки модели шли в чужую папку.
+    /// - Dependencies: `sessions`, `ProjectlessWorkspaceLogic`.
+    func toolWorkingDirectory(forSession sessionID: String?) -> String {
+        guard let sessionID, !sessionID.isEmpty,
+              let session = sessions.first(where: { $0.id == sessionID }) else {
+            return toolWorkingDirectory
+        }
+        return ProjectlessWorkspaceLogic.workingDirectory(
+            sessionDirectory: session.directory,
+            workspacePath: session.id == selectedSession?.id ? selectedWorkspace?.path : nil
+        )
+    }
+
+    /// Цель конкретного чата.
+    ///
+    /// - Input: id чата хода (nil — видимый чат).
+    /// - Output: цель этого чата или nil.
+    /// - What: C2 (ревью 2026-12-13) — фоновый ход видел цель видимого чата.
+    /// - Dependencies: `sessions`.
+    func sessionGoal(forSession sessionID: String?) -> String? {
+        guard let sessionID, !sessionID.isEmpty,
+              let session = sessions.first(where: { $0.id == sessionID }) else {
+            return currentSessionGoal
+        }
+        return session.sessionGoal
+    }
+
     /// Switch to the "no project" mode: chats are not tied to a project folder.
     @MainActor
     func selectNoProject() {

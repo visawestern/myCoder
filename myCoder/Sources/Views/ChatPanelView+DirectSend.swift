@@ -101,7 +101,7 @@ extension ChatPanelView {
             message: text,
             localPlan: localPlan,
             priorTurns: priorTurnsForContext,
-            isGoalTurn: appState.selectedSession?.sessionGoal != nil
+            isGoalTurn: appState.sessionGoal(forSession: sendSessionID) != nil
         )
         let sysPrompt = instruction.text
         await MainActor.run {
@@ -436,7 +436,7 @@ extension ChatPanelView {
                } ?? false) {
                 var timelineParts: [MessagePartContent] = []
                 var loopExecutor = ProjectWebToolExecutor.bridged(
-                    projectRoot: appState.toolWorkingDirectory,
+                    projectRoot: capturedToolRoot,
                     accessLevel: appState.accessLevel,
                     sessionId: sessionID,
                     messageId: assistantID,

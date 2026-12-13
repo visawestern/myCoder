@@ -127,7 +127,8 @@ extension ChatPanelView {
             sessionDirectory: sessionProjectRoot,
             selectedWorkspacePath: appState.selectedWorkspace?.path
         )
-        let capturedToolRoot = appState.toolWorkingDirectory
+        // C2: папка инструментов — чата хода, не видимого чата.
+        let capturedToolRoot = await MainActor.run { appState.toolWorkingDirectory(forSession: turnSessionID) }
         let capturedModelID = appState.effectiveSelectedModel()
         let capturedParameters = ModelCallParametersStore.parameters(for: capturedModelID)
         // The context-assembly log opens with the user's own request; every

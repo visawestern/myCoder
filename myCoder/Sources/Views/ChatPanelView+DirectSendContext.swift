@@ -148,7 +148,7 @@ extension ChatPanelView {
                     appState.startContextAction(
                         key: ContextAssemblyLogLogic.ledgerKey,
                         title: "Состояние задачи",
-                        request: "Сессия: \(ledgerSessionID); цель: \(appState.currentSessionGoal ?? "не задана")",
+                        request: "Сессия: \(ledgerSessionID); цель: \(appState.sessionGoal(forSession: ledgerSessionID) ?? "не задана")",
                         processing: "Читаю сохранённое состояние задачи и объединяю его с видимыми ходами",
                         sessionID: sendSessionID
                     )
@@ -169,7 +169,7 @@ extension ChatPanelView {
                 let ledger = TaskLedgerExtraction.build(
                     sessionID: ledgerSessionID,
                     projectPath: pointContextProjectRoot,
-                    goal: appState.currentSessionGoal,
+                    goal: appState.sessionGoal(forSession: ledgerSessionID),
                     messages: messageStore.messages(in: turnSessionID),
                     memories: projectMemories,
                     previous: persisted

@@ -59,7 +59,7 @@ extension ChatPanelView {
         // reply "I have no file access" because they never saw a tool list.
         // Built once, before context compilation, so the pack and the
         // wire carry the same instruction — see `sysPrompt` above.
-        let projectRoot = appState.toolWorkingDirectory
+        let projectRoot = await MainActor.run { appState.toolWorkingDirectory(forSession: sendSessionID) }
         let msgs = ChatHistoryBuilder.messages(
             systemPrompt: sysPrompt, priorTurns: prior, userText: modelText,
             parts: directParts.isEmpty ? nil : directParts
