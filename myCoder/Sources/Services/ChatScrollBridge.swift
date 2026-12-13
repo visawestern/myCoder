@@ -10,11 +10,19 @@ enum ChatScrollMath {
     /// A negative result would bounce past the top; anything past `maxOffset`
     /// would be clamped by NSScrollView anyway, but doing it here lets the API
     /// report the applied delta honestly instead of echoing the requested one.
+    /// - Input: текущий offset, дельта прокрутки, реальный максимум.
+    /// - Output: offset в диапазоне 0…maxOffset.
+    /// - What: чистое клампирование относительной прокрутки.
+    /// - Dependencies: нет.
     static func targetOffset(current: CGFloat, delta: CGFloat, maxOffset: CGFloat) -> CGFloat {
         let maxY = max(0, maxOffset)
         return min(max(0, current + delta), maxY)
     }
 
+    /// - Input: высота документа и высота вьюпорта.
+    /// - Output: максимальный offset прокрутки (не меньше нуля).
+    /// - What: чистая арифметика реального низа документа.
+    /// - Dependencies: нет.
     static func maxOffset(contentHeight: CGFloat, viewportHeight: CGFloat) -> CGFloat {
         max(0, contentHeight - viewportHeight)
     }
@@ -35,6 +43,10 @@ enum ChatScrollMath {
     /// `isAtBottom` считает такой offset «уже внизу», поэтому прижатие
     /// пропускалось, и вьюпорт оставался ниже контента — пустой белый экран
     /// (owner report 2026-12-13).
+    /// - Input: текущий offset и реальный максимум.
+    /// - Output: true, если offset вне диапазона низа (выше или ниже него).
+    /// - What: детекция и недолёта, и перелёта за низ.
+    /// - Dependencies: нет.
     static func needsPin(offset: CGFloat, maxOffset: CGFloat, slack: CGFloat = 2) -> Bool {
         let maxY = max(0, maxOffset)
         return offset < maxY - slack || offset > maxY + 0.5
@@ -43,6 +55,10 @@ enum ChatScrollMath {
     /// Целевой offset прижатия к низу или nil, если прижимать нечего.
     /// Цель всегда клампится в реальный диапазон документа — перелёт за низ
     /// возвращается к `maxOffset`, а не остаётся за контентом.
+    /// - Input: текущий offset и реальный максимум.
+    /// - Output: maxOffset для прижатия или nil при no-op.
+    /// - What: клампированная цель прижатия.
+    /// - Dependencies: `needsPin`.
     static func pinTarget(offset: CGFloat, maxOffset: CGFloat, slack: CGFloat = 2) -> CGFloat? {
         guard needsPin(offset: offset, maxOffset: maxOffset, slack: slack) else { return nil }
         return max(0, maxOffset)
@@ -409,6 +425,10 @@ final class ChatScrollBridge {
     /// `maxOffset`, сырой `isAtBottom` скажет «внизу» — и белый экран ниже
     /// контента не чинился. `pinTarget` возвращает реальный низ и в этом
     /// случае.
+    /// - Input: нет (берёт привязанный scroll view и живой снапшот).
+    /// - Output: нет; ставит клампированный offset низа, если нужно.
+    /// - What: прижатие к реальному низу без перелёта за контент.
+    /// - Dependencies: `ChatScrollMath.pinTarget`.
     func pinToBottom() {
         guard let scrollView = (self.scrollView?.window != nil ? self.scrollView : resolvedScrollView()) else {
             return

@@ -56,6 +56,10 @@ enum BackgroundCommandLogic {
     /// without bound over a long session (user directive 2026-11-13).
     static let maxVisibleTasks = 10
 
+    /// - Input: вывод процесса и код возврата.
+    /// - Output: текст результата для карточки/инъекции.
+    /// - What: добавляет код возврата к выводу (пустой вывод помечается).
+    /// - Dependencies: нет.
     static func renderResult(output: String, exitCode: Int) -> String {
         var text = output.isEmpty ? "(нет вывода)" : output
         text += "\n(exit \(exitCode))"
@@ -173,6 +177,10 @@ enum BackgroundCommandLogic {
     /// `limit`. Правая панель «Терминал» показывает ровно этот список:
     /// завершённые задания там не висят (owner 2026-12-13). Чат не открыт —
     /// список пуст.
+    /// - Input: все задачи центра, id открытого чата, лимит строк.
+    /// - Output: активные задачи этого чата, новые сверху.
+    /// - What: фильтр по чату и незавершённости плюс сортировка и лимит.
+    /// - Dependencies: `sortedActive`, `maxVisibleTasks`.
     static func activeTasks(_ tasks: [BackgroundCommandTask],
                             sessionID: String?,
                             limit: Int = maxVisibleTasks) -> [BackgroundCommandTask] {

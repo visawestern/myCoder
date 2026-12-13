@@ -299,6 +299,10 @@ actor BackgroundCommandCenter {
     /// С `sessionID` возвращает только команды этого чата и не больше
     /// `limit` последних — так правый терминал остаётся привязанным к чату
     /// и не растёт бесконечно (директива 2026-11-13).
+    /// - Input: id чата (nil — все чаты) и лимит строк.
+    /// - Output: задачи в порядке «активные, затем завершённые», новые сверху.
+    /// - What: полный снимок для инъекции фоновых результатов в чат.
+    /// - Dependencies: `BackgroundCommandLogic.visibleTasks`.
     func snapshot(sessionID: String? = nil,
                   limit: Int = BackgroundCommandLogic.maxVisibleTasks) -> [BackgroundCommandTask] {
         if let sessionID {
@@ -314,6 +318,10 @@ actor BackgroundCommandCenter {
         return active + finished
     }
 
+    /// - Input: нет.
+    /// - Output: все активные задачи всех чатов, новые сверху.
+    /// - What: срез для уведомлений и отката.
+    /// - Dependencies: `BackgroundCommandLogic.sortedActive`.
     func activeTasks() -> [BackgroundCommandTask] {
         BackgroundCommandLogic.sortedActive(tasks.values.filter { !$0.isCompleted })
     }
@@ -322,6 +330,10 @@ actor BackgroundCommandCenter {
     /// они, новые сверху, не больше `limit`. Завершённые строки в панель не
     /// попадают (owner 2026-12-13); `snapshot(sessionID:)` остаётся полным —
     /// он нужен инъекции фоновых результатов в чат.
+    /// - Input: id открытого чата и лимит строк.
+    /// - Output: только активные задачи этого чата, новые сверху.
+    /// - What: снимок для правой панели «Терминал».
+    /// - Dependencies: `BackgroundCommandLogic.activeTasks`.
     func activeSnapshot(sessionID: String?,
                         limit: Int = BackgroundCommandLogic.maxVisibleTasks) -> [BackgroundCommandTask] {
         BackgroundCommandLogic.activeTasks(
