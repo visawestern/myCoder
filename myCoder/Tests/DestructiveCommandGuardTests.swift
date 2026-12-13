@@ -92,6 +92,21 @@ struct DestructiveCommandGuardTests {
         expectBlocked("poweroff", reasonContains: "system")
     }
 
+    @Test("T3 (ревью 2026-12-13): блокируются только цели rm и команды выключения")
+    func blocksOnlyRealTargets() {
+        expectAllowed("cd /Users/me/app && rm -rf .build")
+        expectAllowed("ls /etc; rm -rf build")
+        expectAllowed("rm -rf build; ls /etc")
+        expectAllowed("grep shutdown log.txt")
+        expectAllowed("man reboot")
+        expectAllowed("git log --grep halt")
+        expectBlocked("sudo -n shutdown -h now", reasonContains: "system")
+        expectBlocked("timeout 5 reboot", reasonContains: "system")
+        expectBlocked("echo ok; halt", reasonContains: "system")
+        expectBlocked("ls;rm -rf /", reasonContains: "root")
+        expectBlocked("cd /tmp && rm -rf /Users", reasonContains: "system")
+    }
+
     @Test("Fork-бомбы блокируются")
     func blocksForkBombs() {
         expectBlocked(":(){ :|:& };:", reasonContains: "fork")

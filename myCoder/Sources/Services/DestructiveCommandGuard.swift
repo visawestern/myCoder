@@ -16,7 +16,13 @@ enum DestructiveCommandGuard {
         // Чистим кавычки/скобки по всем токенам (F-TRT-11): раньше проверка
         // `contains("rm")` смотрела сырые токены, и `bash -c 'rm -rf /'`
         // проходила (`'rm` ≠ `rm`).
-        let tokens = normalizedTokens(command)
+        // T3: `;`, `|` и `&` всегда отдельные токены — иначе `x;rm` слипался,
+        // а `;` после чистки токена пропадал, и границы подкоманд терялись.
+        let spaced = command
+            .replacingOccurrences(of: ";", with: " && ")
+            .replacingOccurrences(of: "|", with: " | ")
+            .replacingOccurrences(of: "&", with: " & ")
+        let tokens = normalizedTokens(spaced)
             .map(cleanToken)
             .filter { !$0.isEmpty }
 
@@ -80,7 +86,12 @@ enum DestructiveCommandGuard {
             }
         }
 
-        for (index, token) in tokens.enumerated() {
+        // T3 (ревью 2026-12-13): цели удаления — только аргументы самого
+        // `rm`, до конца его подкоманды. Раньше просматривались все токены
+        // цепочки, и `cd /Users/me/app && rm -rf .build` или
+        // `ls /etc; rm -rf build` блокировались как удаление `/Users/me/app`
+        // и `/etc`.
+        for (index, token) in tokens.enumerated() where isRemovalTarget(at: index, in: tokens) {
             let value = cleanToken(token)
             // Исполняемый файл (`/bin/rm`, `/usr/bin/sudo`) — не цель удаления:
             // без этого F04-распознавание считало `/bin`/`/usr` системными
@@ -117,6 +128,58 @@ enum DestructiveCommandGuard {
     }
 
     private static let rootReason = "Deleting the filesystem root is blocked (destructive command)."
+
+    /// Разделители подкоманд среди токенов.
+    private static let chainSeparators: Set<String> = ["&&", "||", "|", "&", ";"]
+
+    /// Токен — аргумент команды `rm` (а не другой команды цепочки).
+    ///
+    /// - Input: индекс токена и все токены.
+    /// - Output: true, если ближе к токену слева стоит `rm`, а не
+    ///   разделитель подкоманд или `cd`.
+    /// - What: T3 (ревью 2026-12-13) — ограничивает проверку целей удаления
+    ///   аргументами `rm`.
+    /// - Dependencies: `commandBaseName`, `chainSeparators`.
+    private static func isRemovalTarget(at index: Int, in tokens: [String]) -> Bool {
+        var cursor = index - 1
+        while cursor >= 0 {
+            let raw = tokens[cursor]
+            if chainSeparators.contains(raw) { return false }
+            let name = commandBaseName(cleanToken(raw))
+            if name == "rm" { return true }
+            if name == "cd" { return false }
+            cursor -= 1
+        }
+        return false
+    }
+
+    /// Токен стоит на месте команды, а не аргумента.
+    ///
+    /// - Input: индекс токена и все токены.
+    /// - Output: true в начале строки, после разделителя подкоманд или
+    ///   после обёрток (`sudo -n`, `timeout 5`, `bash -c`, `xargs`).
+    /// - What: T3 (ревью 2026-12-13) — `grep shutdown log.txt` и
+    ///   `man reboot` блокировались как выключение машины.
+    /// - Dependencies: `commandBaseName`, `cleanToken`, `chainSeparators`.
+    private static func isCommandPosition(at index: Int, in tokens: [String]) -> Bool {
+        let wrappers: Set<String> = [
+            "sudo", "doas", "env", "command", "exec", "builtin", "nohup", "eval",
+            "xargs", "timeout", "gtimeout", "nice", "time", "caffeinate", "arch",
+            "stdbuf", "unbuffer", "bash", "sh", "zsh", "dash", "ksh",
+        ]
+        var cursor = index - 1
+        while cursor >= 0 {
+            let raw = tokens[cursor]
+            if chainSeparators.contains(raw) { return true }
+            let value = cleanToken(raw)
+            if value.hasPrefix("-") || value.contains("=") || Int(value) != nil {
+                cursor -= 1
+                continue
+            }
+            return wrappers.contains(commandBaseName(value))
+        }
+        return true
+    }
 
     /// Системные корни: удаление самого корня или любого пути внутри него
     /// необратимо ломает машину. `/tmp` и пользовательские временные папки
@@ -189,7 +252,9 @@ enum DestructiveCommandGuard {
     /// Зависимости: нет.
     private static func systemPowerReason(_ tokens: [String]) -> String? {
         let powerTokens = ["shutdown", "reboot", "halt", "poweroff"]
-        if tokens.contains(where: { powerTokens.contains(commandBaseName($0)) }) {
+        if tokens.indices.contains(where: {
+            powerTokens.contains(commandBaseName(tokens[$0])) && isCommandPosition(at: $0, in: tokens)
+        }) {
             return "System reboot/shutdown is blocked (destructive command)."
         }
         return nil

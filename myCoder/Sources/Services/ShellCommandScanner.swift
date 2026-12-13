@@ -31,7 +31,40 @@ enum ShellCommandScanner {
         "sudo", "doas", "env", "time", "nice", "xargs", "npx", "bunx",
         // Shell builtins that just run the next word (audit 2026-12-11, F04).
         "command", "exec", "builtin", "nohup",
+        // T1 (ревью 2026-12-13): обёртки, которые тоже просто запускают
+        // следующую команду. `timeout 5 rm -rf x` и `caffeinate rm …`
+        // проходили мимо классификатора, потому что командой считалась
+        // сама обёртка.
+        "timeout", "gtimeout", "arch", "caffeinate", "stdbuf", "unbuffer",
     ]
+
+    /// Флаги со значением у отдельных обёрток. Общий список им не подходит:
+    /// `-t` у `xargs` — флаг без значения, а у `caffeinate` — со значением.
+    private static let wrapperFlagsWithValue: [String: Set<String>] = [
+        "caffeinate": ["-t", "-w"],
+        "timeout": ["-s", "--signal", "-k", "--kill-after"],
+        "gtimeout": ["-s", "--signal", "-k", "--kill-after"],
+        "stdbuf": ["-i", "-o", "-e"],
+    ]
+
+    /// Обёртки, у которых перед командой стоит обязательный аргумент
+    /// (длительность у `timeout 5 cmd`).
+    private static let wrapperPositionalArguments: [String: Int] = [
+        "timeout": 1, "gtimeout": 1,
+    ]
+
+    /// Присваивание переменной окружения в начале команды (`FOO=1 cmd`).
+    ///
+    /// - Input: токен.
+    /// - Output: true для `ИМЯ=значение` с допустимым именем переменной.
+    /// - What: T1 — `FOO=1 rm -rf x` раньше считался командой `FOO=1`.
+    /// - Dependencies: нет.
+    static func isAssignment(_ token: String) -> Bool {
+        guard let eq = token.firstIndex(of: "="), eq != token.startIndex else { return false }
+        let name = token[..<eq]
+        guard let first = name.first, first == "_" || first.isLetter else { return false }
+        return name.allSatisfy { $0 == "_" || $0.isLetter || $0.isNumber }
+    }
 
     /// Flags that consume the next token as their value. Needed so
     /// `nice -n 10 rm …` and `env -u NAME rm …` still find `rm`.
@@ -270,7 +303,8 @@ enum ShellCommandScanner {
 
     /// Index of the command that actually runs after transparent prefixes:
     /// `sudo rm …` → 1, `env FOO=1 rm …` → 2, `nice -n 10 rm …` → 3,
-    /// `xargs -0 rm …` → 2, `npx prisma …` → 1.
+    /// `xargs -0 rm …` → 2, `npx prisma …` → 1, `FOO=1 rm …` → 1,
+    /// `timeout 5 rm …` → 2, `/usr/bin/env rm …` → 1.
     ///
     /// Вход: токены одной подкоманды.
     /// Выход: индекс реальной команды или nil, если команды нет (голый
@@ -278,22 +312,34 @@ enum ShellCommandScanner {
     /// Зависимости: нет.
     static func effectiveCommandIndex(in words: [String]) -> Int? {
         var index = 0
-        while index < words.count, transparentPrefixes.contains(words[index].lowercased()) {
-            let prefix = words[index].lowercased()
+        // T1: `FOO=1 BAR=2 rm …` — присваивания перед командой не команда.
+        while index < words.count, isAssignment(words[index]) { index += 1 }
+        // `/usr/bin/env`, `/usr/bin/sudo` — обёртка узнаётся по имени файла.
+        let prefixName: (String) -> String = { ($0 as NSString).lastPathComponent.lowercased() }
+        while index < words.count, transparentPrefixes.contains(prefixName(words[index])) {
+            let prefix = prefixName(words[index])
+            let valueFlags = wrapperFlagsWithValue[prefix] ?? flagsWithValue
+            var positionals = wrapperPositionalArguments[prefix] ?? 0
             index += 1
             while index < words.count {
                 let token = words[index]
                 if token.hasPrefix("-") {
-                    index += flagsWithValue.contains(token) ? 2 : 1
+                    index += valueFlags.contains(token) ? 2 : 1
                     continue
                 }
                 // `env FOO=1 cmd` — assignments are not the command.
-                if prefix == "env", token.contains("="), !token.hasPrefix("/") {
+                if prefix == "env", isAssignment(token) {
+                    index += 1
+                    continue
+                }
+                if positionals > 0 {
+                    positionals -= 1
                     index += 1
                     continue
                 }
                 break
             }
+            while index < words.count, isAssignment(words[index]) { index += 1 }
         }
         return index < words.count ? index : nil
     }

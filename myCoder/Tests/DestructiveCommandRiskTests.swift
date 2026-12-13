@@ -143,6 +143,22 @@ struct DestructiveCommandRiskTests {
         expectDestructive("xargs rm -rf", "recursive or wildcard deletion")
     }
 
+    @Test("T1 (ревью 2026-12-13): присваивания и обёртки-таймеры не прячут команду")
+    func assignmentsAndTimerWrappers() {
+        expectDestructive("FOO=1 rm -rf ./build", "recursive or wildcard deletion")
+        expectDestructive("A=1 B=2 git push --force", "rewrites or deletes history")
+        expectDestructive("timeout 5 rm -rf ./build", "recursive or wildcard deletion")
+        expectDestructive("timeout -s KILL 5 git reset --hard", "discards uncommitted changes")
+        expectDestructive("/usr/bin/env rm -rf ./build", "recursive or wildcard deletion")
+        expectDestructive("caffeinate -t 60 rm -rf ./build", "recursive or wildcard deletion")
+        expectDestructive("arch -arm64 rm -rf ./build", "recursive or wildcard deletion")
+        expectDestructive("/usr/bin/sudo rm -rf /tmp/x", "recursive or wildcard deletion")
+        // `-t` у xargs — без значения: команда после него всё ещё rm.
+        expectDestructive("xargs -t rm -rf", "recursive or wildcard deletion")
+        expectSafe("FOO=1 ls -la")
+        expectSafe("timeout 5 cat README.md")
+    }
+
     @Test("Подстановки команд проверяются рекурсивно")
     func substitutions() {
         expectDestructive("echo $(rm -rf /tmp/x)", "recursive or wildcard deletion")
