@@ -19,7 +19,7 @@
 |---|---|---|---|---|
 | S1 | критическая | Кнопка «вниз» во время стрима уводит вьюпорт за пределы реального документа: `pinToBottom` считает перелёт «уже внизу» и не клампит offset, а `jumpToTail` после первого `scrollTo` больше не просит LazyVStack материализовать последнюю строку. Экран остаётся белым. | `Sources/Services/ChatScrollBridge.swift`, `Sources/Services/ChatScrollMath` (в нём же), `Sources/Services/ChatScrollLogic.swift`, `Sources/Views/ChatPanelView+Scroll.swift` | сделано, тесты зелёные (раунд 1) |
 | S2 | критическая | Директива, пришедшая во время хода, при падении планировщика уходит в `deferToCheckpoint` без `deferTrigger`; `clamp` не ставит условие, `shouldExecuteNow` такую задачу никогда не исполняет, а каждый чекпоинт снова зовёт упавший планировщик. Сообщение висит вечно. | `Sources/Services/OrchestratorIntakePlanner.swift`, `Sources/Services/OrchestratorIntakeLogic.swift`, `Sources/Views/ChatPanelView+ExpectedTasks.swift` | сделано, тесты зелёные (раунд 2) |
-| S3 | средняя | Правая панель «Терминал» показывает и активные, и завершённые команды, хотя нужны только активные. | `Sources/Services/BackgroundCommandLogic.swift`, `Sources/Services/BackgroundCommandCenter.swift`, `Sources/Views/Components/TerminalSection.swift` | запланировано |
+| S3 | средняя | Правая панель «Терминал» показывает и активные, и завершённые команды, хотя нужны только активные. | `Sources/Services/BackgroundCommandLogic.swift`, `Sources/Services/BackgroundCommandCenter.swift`, `Sources/Views/Components/TerminalSection.swift` | сделано, тесты зелёные (раунд 3) |
 | S4 | — | Проверка: сборка без warning'ов, затронутые тесты зелёные, живая проверка через REST. | — | запланировано |
 
 ## Прогресс
@@ -35,6 +35,11 @@
   сохранения отложки при уже свободном чате `assessExpectedTask` сразу
   исполняет её через `executeDeferredInline`; live-тесты планировщика и
   source-тест ветки — зелёные.
+- 2026-12-13, раунд 3: `BackgroundCommandLogic.activeTasks` (только активные
+  своего чата, новые сверху, лимит) + `activeSnapshot`; `TerminalSection`
+  читает активный срез, завершённая строка исчезает по уведомлению;
+  инъекция фонового результата в чат по-прежнему видит завершённые задачи
+  через `snapshot`. Тесты зелёные.
 
 ## Чеклист
 
@@ -44,8 +49,8 @@
 - [x] S2: любой `deferToCheckpoint` получает `deferTrigger = .afterMainTurn` (или уходит inline).
 - [x] S2: после оценки при уже свободном чате директива сразу уходит в очередь, а не ждёт следующего чекпоинта.
 - [x] S2: тесты на падение планировщика и на исполнение на ближайшем чекпоинте.
-- [ ] S3: чистая логика active-only для панели + тесты.
-- [ ] S3: `TerminalSection` показывает только активные команды; завершённая исчезает по уведомлению.
+- [x] S3: чистая логика active-only для панели + тесты.
+- [x] S3: `TerminalSection` показывает только активные команды; завершённая исчезает по уведомлению.
 - [ ] S4: затронутые тесты зелёные, `warning:` в логе сборки = 0.
 - [ ] S4: сборка `.app` и живая проверка REST.
 - [ ] Коммит и пуш каждого раунда.

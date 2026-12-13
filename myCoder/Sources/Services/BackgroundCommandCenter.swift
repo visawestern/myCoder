@@ -318,6 +318,19 @@ actor BackgroundCommandCenter {
         BackgroundCommandLogic.sortedActive(tasks.values.filter { !$0.isCompleted })
     }
 
+    /// Активные команды одного чата для правой панели «Терминал»: только
+    /// они, новые сверху, не больше `limit`. Завершённые строки в панель не
+    /// попадают (owner 2026-12-13); `snapshot(sessionID:)` остаётся полным —
+    /// он нужен инъекции фоновых результатов в чат.
+    func activeSnapshot(sessionID: String?,
+                        limit: Int = BackgroundCommandLogic.maxVisibleTasks) -> [BackgroundCommandTask] {
+        BackgroundCommandLogic.activeTasks(
+            Array(tasks.values),
+            sessionID: sessionID,
+            limit: limit
+        )
+    }
+
     /// Отменить команду: терминируем процесс И закрываем задачу, иначе
     /// агент, который ждёт `awaitCompletion`, зависнет навсегда. Используется
     /// откатом чата, который обязан снять всё активное в этом чате (owner

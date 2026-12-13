@@ -2,11 +2,11 @@ import SwiftUI
 import Foundation
 import AppKit
 
-/// Правая панель «Терминал»: активные и завершённые фоновые команды
-/// (директива 2026-11-09). Команда модели выполняется отдельно, видна здесь,
-/// можно раскрыть и посмотреть вывод, остановить, скопировать команду/вывод
-/// или убрать завершённую строку. Список строго привязан к открытому чату и
-/// показывает не больше 10 последних команд (директива 2026-11-13).
+/// Правая панель «Терминал»: только активные фоновые команды открытого чата
+/// (директива 2026-12-13; раньше показывались и завершённые). Команда модели
+/// выполняется отдельно, видна здесь, можно раскрыть и посмотреть вывод,
+/// остановить или скопировать. Список строго привязан к открытому чату и
+/// показывает не больше 10 активных команд (директива 2026-11-13).
 struct TerminalSection: View {
     @EnvironmentObject var appState: AppState
     /// Свёрнутость секции и клик по её заголовку.
@@ -216,14 +216,17 @@ struct TerminalSection: View {
         .clipShape(RoundedRectangle(cornerRadius: 5))
     }
 
-    /// Reload the visible list for the OPEN chat. Input: none. Output: none;
-    /// updates `tasks` only if the same chat is still selected after the await
-    /// (a slow snapshot must not leak another chat's commands). Depends on
-    /// `AppState.selectedSession` and `BackgroundCommandCenter.snapshot`.
+    /// Reload the visible list for the OPEN chat: only active commands.
+    /// Input: none. Output: none; updates `tasks` only if the same chat is
+    /// still selected after the await (a slow snapshot must not leak another
+    /// chat's commands). Depends on `AppState.selectedSession` and
+    /// `BackgroundCommandCenter.activeSnapshot` (owner 2026-12-13: completed
+    /// tasks leave the panel, the chat result injection keeps using
+    /// `snapshot`).
     private func refresh() {
         let sessionID = appState.selectedSession?.id
         Task {
-            let visible = await BackgroundCommandCenter.shared.snapshot(sessionID: sessionID)
+            let visible = await BackgroundCommandCenter.shared.activeSnapshot(sessionID: sessionID)
             guard appState.selectedSession?.id == sessionID else { return }
             tasks = visible
         }

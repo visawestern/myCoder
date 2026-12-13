@@ -169,6 +169,18 @@ enum BackgroundCommandLogic {
         tasks.sorted { ($0.finishedAt ?? .distantPast) > ($1.finishedAt ?? .distantPast) }
     }
 
+    /// Только активные команды одного чата — новые сверху, не больше
+    /// `limit`. Правая панель «Терминал» показывает ровно этот список:
+    /// завершённые задания там не висят (owner 2026-12-13). Чат не открыт —
+    /// список пуст.
+    static func activeTasks(_ tasks: [BackgroundCommandTask],
+                            sessionID: String?,
+                            limit: Int = maxVisibleTasks) -> [BackgroundCommandTask] {
+        guard let sessionID, !sessionID.isEmpty else { return [] }
+        let mine = tasks.filter { $0.sessionID == sessionID && !$0.isCompleted }
+        return Array(sortedActive(mine).prefix(max(0, limit)))
+    }
+
     /// Commands visible in one chat's terminal: strictly that chat's tasks,
     /// active first, newest first, capped at `limit`. Without an open chat the
     /// list is empty — a command never floats into another chat's panel.

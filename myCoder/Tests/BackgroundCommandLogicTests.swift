@@ -93,6 +93,59 @@ struct BackgroundCommandLogicTests {
         #expect(visible.map(\.id) == ["active", "finished"])
     }
 
+    @Test("Панель терминала показывает только активные команды своего чата")
+    func activeTasksExcludeFinishedAndForeign() {
+        var finished = BackgroundCommandTask(
+            id: "finished", command: "echo done", workingDirectory: "/",
+            createdAt: Date(timeIntervalSince1970: 3000),
+            sessionID: "chat-a"
+        )
+        finished.exitCode = 0
+        let activeOld = BackgroundCommandTask(
+            id: "old", command: "sleep 10", workingDirectory: "/",
+            createdAt: Date(timeIntervalSince1970: 1000), sessionID: "chat-a"
+        )
+        let activeNew = BackgroundCommandTask(
+            id: "new", command: "sleep 20", workingDirectory: "/",
+            createdAt: Date(timeIntervalSince1970: 2000), sessionID: "chat-a"
+        )
+        let foreign = BackgroundCommandTask(
+            id: "foreign", command: "sleep 30", workingDirectory: "/",
+            createdAt: Date(timeIntervalSince1970: 4000), sessionID: "chat-b"
+        )
+        let active = BackgroundCommandLogic.activeTasks(
+            [finished, activeOld, activeNew, foreign], sessionID: "chat-a")
+        // Завершённая и чужая строки в панель не попадают (owner 2026-12-13).
+        #expect(active.map(\.id) == ["new", "old"])
+        #expect(BackgroundCommandLogic.activeTasks([activeOld], sessionID: nil).isEmpty)
+    }
+
+    @Test("Активные команды панели ограничены лимитом")
+    func activeTasksCapped() {
+        let tasks = (0..<14).map { index in
+            BackgroundCommandTask(
+                id: "\(index)", command: "sleep \(index)", workingDirectory: "/",
+                createdAt: Date(timeIntervalSince1970: TimeInterval(index)),
+                sessionID: "chat-a")
+        }
+        let active = BackgroundCommandLogic.activeTasks(tasks, sessionID: "chat-a")
+        #expect(active.count == BackgroundCommandLogic.maxVisibleTasks)
+        #expect(active.map(\.id) == (4..<14).reversed().map(String.init))
+    }
+
+    @Test("Правая панель читает активный срез, инъекция чата — полный (owner 2026-12-13)")
+    func terminalReadsActiveSuffixOnly() throws {
+        let terminal = try RepoRoot.sourceText(
+            "myCoder/Sources/Views/Components/TerminalSection.swift")
+        #expect(terminal.contains("activeSnapshot(sessionID:"))
+        #expect(!terminal.contains("snapshot(sessionID: sessionID)"))
+        // Инъекция фонового результата в чат обязана видеть завершённые
+        // задачи: её вызов snapshot(sessionID:) не переключаем.
+        let chat = try RepoRoot.sourceText(
+            "myCoder/Sources/Views/ChatPanelView+DirectOpenAI.swift")
+        #expect(chat.contains("snapshot(sessionID:"))
+    }
+
     @Test("Заголовок задачи для сайдбара содержит команду")
     func titleContainsCommand() {
         let task = BackgroundCommandTask(id: "1", command: "find / -name '*.log'", workingDirectory: "/")
