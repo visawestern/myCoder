@@ -93,7 +93,7 @@ struct ProjectlessChatRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 14)
-                .padding(.trailing, (node.isPinned || isHovered) ? 58 : 14)
+                .padding(.trailing, (node.isPinned || isHovered) ? 36 : 14)
                 .padding(.vertical, 5)
                 .contentShape(Rectangle())
             }
@@ -102,19 +102,6 @@ struct ProjectlessChatRow: View {
 
             if node.isPinned || isHovered {
                 HStack(spacing: 2) {
-                    Menu {
-                        Button(L.t("Copy chat ID")) {
-                            copyChatIDToClipboard(node.id)
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .interfaceFont(size: 11)
-                            .foregroundColor(Color.mimo.textMuted)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    .accessibilityIdentifier("sidebar.projectlessChatMenu")
-
                     Button(action: { appState.toggleSidebarPin(id: SidebarPinID.chat(node.id)) }) {
                         Image(systemName: node.isPinned ? "pin.fill" : "pin")
                             .interfaceFont(size: 11)
@@ -135,6 +122,16 @@ struct ProjectlessChatRow: View {
         )
         .cornerRadius(6)
         .contentShape(RoundedRectangle(cornerRadius: 6))
+        // Действия строки — правый клик (директива владельца 2026-12-13:
+        // без кнопки меню в строке названия чата).
+        .contextMenu {
+            Button(L.t("Copy chat ID")) {
+                copyChatIDToClipboard(node.id)
+            }
+            Button(node.isPinned ? "Unpin chat" : "Pin chat to top") {
+                appState.toggleSidebarPin(id: SidebarPinID.chat(node.id))
+            }
+        }
         .onAppear(perform: refreshAttention)
         .onReceive(NotificationCenter.default.publisher(for: SidebarAttentionNotification.changed)) { _ in
             refreshAttention()
@@ -276,7 +273,7 @@ struct SessionTaskRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, SidebarChatRowLayout.childIndent)
-                    .padding(.trailing, showsHoverActions ? 54 : 14)
+                    .padding(.trailing, showsHoverActions ? 32 : 14)
                     .padding(.vertical, 5)
                     .contentShape(Rectangle())
                 }
@@ -292,45 +289,6 @@ struct SessionTaskRow: View {
                     }
                     .buttonStyle(HandCursorButtonStyle())
                     
-                    Menu {
-                        Button(L.t("Rename…")) {
-                            renameText = session.title
-                            isRenaming = true
-                        }
-                        // Стенограмма строится только по нажатию: ShareLink(item:)
-                        // читал всю историю чата на каждую перерисовку строки.
-                        Button(L.t("Share transcript")) {
-                            appState.shareSessionTranscript(sessionId: session.id)
-                        }
-                        Button(L.t("Copy chat ID")) {
-                            copyChatIDToClipboard(session.id)
-                        }
-                        Button(L.t("Export transcript…")) {
-                            Task { _ = await appState.exportSessionTranscript(sessionId: session.id) }
-                        }
-                        Divider()
-                        if SessionRowActions.showInFinderURL(session: session, workspace: workspace) != nil {
-                            Button(L.t(AppLocalizationKey.locShowInFinder)) {
-                                appState.openFolderInFinder(session.directory.isEmpty ? workspace.path : session.directory)
-                            }
-                        }
-                        Button(L.t(AppLocalizationKey.locNewTaskSidebar)) {
-                            appState.startNewTask(in: workspace)
-                        }
-                        Button(L.t(AppLocalizationKey.locArchive)) {
-                            appState.archiveSessionInDatabaseUI(id: session.id)
-                        }
-                        Divider()
-                        Button(L.t("Delete…"), role: .destructive) {
-                            showingDeleteConfirm = true
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.vertical")
-                            .interfaceFont(size: 10)
-                            .foregroundColor(Color.mimo.textMuted)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
                 }
                 .padding(.trailing, 6)
             }
@@ -349,6 +307,41 @@ struct SessionTaskRow: View {
         )
         .cornerRadius(6)
         .contentShape(RoundedRectangle(cornerRadius: 6))
+        // Те же действия — правым кликом по строке (директива владельца
+        // 2026-12-13: кнопки меню в строке названия чата больше нет).
+        .contextMenu {
+            Button(L.t("Rename…")) {
+                        renameText = session.title
+                        isRenaming = true
+                    }
+                    // Стенограмма строится только по нажатию: ShareLink(item:)
+                    // читал всю историю чата на каждую перерисовку строки.
+                    Button(L.t("Share transcript")) {
+                        appState.shareSessionTranscript(sessionId: session.id)
+                    }
+                    Button(L.t("Copy chat ID")) {
+                        copyChatIDToClipboard(session.id)
+                    }
+                    Button(L.t("Export transcript…")) {
+                        Task { _ = await appState.exportSessionTranscript(sessionId: session.id) }
+                    }
+                    Divider()
+                    if SessionRowActions.showInFinderURL(session: session, workspace: workspace) != nil {
+                        Button(L.t(AppLocalizationKey.locShowInFinder)) {
+                            appState.openFolderInFinder(session.directory.isEmpty ? workspace.path : session.directory)
+                        }
+                    }
+                    Button(L.t(AppLocalizationKey.locNewTaskSidebar)) {
+                        appState.startNewTask(in: workspace)
+                    }
+                    Button(L.t(AppLocalizationKey.locArchive)) {
+                        appState.archiveSessionInDatabaseUI(id: session.id)
+                    }
+                    Divider()
+                    Button(L.t("Delete…"), role: .destructive) {
+                        showingDeleteConfirm = true
+                    }
+        }
         .onHover { hovering in isRowHovered = hovering }
         .onAppear(perform: refreshAttention)
         .onReceive(NotificationCenter.default.publisher(for: SidebarAttentionNotification.changed)) { _ in

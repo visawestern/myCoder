@@ -162,7 +162,7 @@ struct SidebarRightPanelSmokeTests {
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
         let section = try #require(
             source.components(separatedBy: "struct SessionTaskRow").dropFirst().first)
-        let menuStart = try #require(section.range(of: "Menu {"))
+        let menuStart = try #require(section.range(of: ".contextMenu {"))
         let menu = section[menuStart.lowerBound...].prefix(800)
         #expect(menu.contains("Copy chat ID"))
         #expect(menu.contains("copyChatIDToClipboard(session.id)"))
@@ -176,6 +176,20 @@ struct SidebarRightPanelSmokeTests {
             .components(separatedBy: "struct SessionTaskRow").first)
         #expect(section.contains("Copy chat ID"))
         #expect(section.contains("copyChatIDToClipboard(node.id)"))
+    }
+
+    @Test("Строки чатов: меню-кнопки нет, действия — в contextMenu (owner 2026-12-13)")
+    func chatRowsUseContextMenuNotMenuButton() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let projectless = try #require(
+            source.components(separatedBy: "struct ProjectlessChatRow").dropFirst().first?
+            .components(separatedBy: "struct SessionTaskRow").first)
+        #expect(projectless.contains(".contextMenu"))
+        #expect(!projectless.contains("ellipsis"), "шеврон/ellipsis-кнопка убрана из строки чата без проекта")
+        let session = try #require(
+            source.components(separatedBy: "struct SessionTaskRow").dropFirst().first)
+        #expect(session.contains(".contextMenu"))
+        #expect(!session.contains("ellipsis.vertical"), "кнопка меню убрана из строки проектного чата")
     }
 
     @Test("copyChatIDToClipboard пишет строку в общий буфер")
