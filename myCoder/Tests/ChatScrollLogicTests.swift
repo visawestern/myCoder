@@ -241,6 +241,38 @@ struct ChatScrollLogicTests {
         #expect(jump.contains("isUserScrolling()"))
     }
 
+    @Test("Хвост ленты для eager-разметки: последние строки всегда, но не больше лимита (S1b)")
+    func eagerTailCountRule() {
+        // Короткий чат — весь хвост меньше лимита: eager весь.
+        #expect(ChatScrollLogic.eagerTailCount(messageCount: 3) == 3)
+        #expect(ChatScrollLogic.eagerTailCount(messageCount: 0) == 0)
+        // Длинный чат — только последние строки лимита.
+        #expect(ChatScrollLogic.eagerTailCount(messageCount: 500)
+            == ChatScrollLogic.eagerTailLimit)
+        #expect(ChatScrollLogic.eagerTailLimit >= 8)
+        #expect(ChatScrollLogic.eagerTailLimit <= 32)
+    }
+
+    @Test("Лента: хвост — eager VStack, старая часть — LazyVStack (S1b)")
+    func feedTailIsEager() throws {
+        let body = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Body.swift")
+        guard let start = body.range(of: "func chatFeedStack"),
+              let end = body.range(of: "func chatScrollObservers") else {
+            Issue.record("chatFeedStack/chatScrollObservers не найдены")
+            return
+        }
+        let stack = String(body[start.lowerBound..<end.lowerBound])
+        // Хвост берётся через чистую логику и рендерится обычным VStack:
+        // его строки размечены всегда, прыжок вниз не может попасть в
+        // оценённую пустоту LazyVStack.
+        #expect(stack.contains("ChatScrollLogic.eagerTailCount("))
+        #expect(stack.contains("suffix(tailCount)"))
+        #expect(stack.contains("VStack(spacing: 16)"))
+        // Ленивая часть — только префикс до хвоста.
+        #expect(stack.contains("dropLast(tailCount)"))
+        #expect(stack.contains("LazyVStack(spacing: 16)"))
+    }
+
     @Test("Диагностический wheel API использует ту же карту направления")
     func postWheelUsesDirectionHelper() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Services/ChatScrollBridge+API.swift")

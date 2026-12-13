@@ -13,6 +13,23 @@ struct ChatScrollRevision: Equatable {
 enum ChatScrollLogic {
     static let bottomAnchorID = "chat-bottom-anchor"
 
+    /// Сколько последних строк ленты строится eager-стеком (S1b, owner
+    /// 2026-12-13): прыжок вниз попадал в оценённую пустоту `LazyVStack`,
+    /// потому что последние строки не были материализованы и их высоты
+    /// были лишь оценками. Хвост, включая стримящуюся строку, теперь живёт
+    /// в обычном `VStack` и размечен всегда; ленивой остаётся только старая
+    /// часть ленты. 16 строк — больше экрана при любом разумном размере
+    /// строки и всё ещё дёшево.
+    static let eagerTailLimit = 16
+
+    /// - Input: число строк в ленте.
+    /// - Output: сколько последних строк рендерить eager-стеком.
+    /// - What: кламп лимита хвоста в доступное число строк.
+    /// - Dependencies: `eagerTailLimit`.
+    static func eagerTailCount(messageCount: Int) -> Int {
+        min(max(0, messageCount), eagerTailLimit)
+    }
+
     /// - Input: фаза прокрутки SwiftUI (`onScrollPhaseChange`, macOS 15+).
     /// - Output: true, если ленту двигает сам пользователь.
     /// - What: касание, перетаскивание и инерция после жеста — жест;
