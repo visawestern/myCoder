@@ -473,6 +473,7 @@ extension ChatPanelView {
             }
             appState.isLoading = false
             appState.isStreaming = false
+            let streamedText = streamingText
             streamingText = ""
             messageStore.update(id: assistantID) { msg in
                 switch outcome.status {
@@ -483,10 +484,18 @@ extension ChatPanelView {
                     // "complete" answer.
                     msg.content = outcome.finalText ?? ""
                 case .cancelled:
-                    let kept = ToolProtocolStripping.visibleText(from: msg.content)
-                    msg.content = kept.hasPrefix("⚙️") || kept.isEmpty
-                        ? L.t(AppLocalizationKey.locGenerationStopped)
-                        : kept
+                    // Самый полный текст из всех источников (content/части/
+                    // стрим/finalText хода), а не только content: иначе проза
+                    // заменялась заглушкой (P0, чат «2. доделай план»).
+                    let kept = MessageResponseMergeLogic.stoppedDisplayText(
+                        content: msg.content,
+                        parts: msg.parts,
+                        streamingText: streamedText,
+                        finalText: outcome.finalText,
+                        placeholder: L.t(AppLocalizationKey.locGenerationStopped)
+                    )
+                    msg.content = kept
+                    MessageResponseMergeLogic.upsertTextPart(&msg.parts, text: kept)
                 case .failed(let message):
                     msg.content = message
                 }

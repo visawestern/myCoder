@@ -547,12 +547,17 @@ extension ChatPanelView {
                     self.messageStore.update(id: assistantID) { msg in
                         msg.isFinished = true
                         msg.isStreaming = false
-                        // Отмена могла оставить в тексте сырой блок
-                        // вызова и статус-строку — чистим.
-                        msg.content = ToolProtocolStripping.visibleText(from: msg.content)
-                        if msg.content.isEmpty {
-                            msg.content = L.t(AppLocalizationKey.locGenerationStopped)
-                        }
+                        // Самый полный текст из content/частей/стрима/finalText,
+                        // очищенный от сырого протокола (P0).
+                        let kept = MessageResponseMergeLogic.stoppedDisplayText(
+                            content: msg.content,
+                            parts: msg.parts,
+                            streamingText: self.streamingText,
+                            finalText: finalText,
+                            placeholder: L.t(AppLocalizationKey.locGenerationStopped)
+                        )
+                        msg.content = kept
+                        MessageResponseMergeLogic.upsertTextPart(&msg.parts, text: kept)
                     }
                 } else {
                     self.messageStore.update(id: assistantID) { msg in

@@ -59,12 +59,21 @@ extension ChatPanelView {
         appState.isStreaming = false
         
         if let id = currentAssistantMessageID {
+            let streamedText = streamingText
             messageStore.update(id: id) { msg in
                 msg.isFinished = true
                 msg.isStreaming = false
-                if msg.content.isEmpty {
-                    msg.content = L.t(AppLocalizationKey.locGenerationStopped)
-                }
+                // Остановка не должна терять прозу, которая успела
+                // настримиться в буфер/части при пустом content (P0).
+                let kept = MessageResponseMergeLogic.stoppedDisplayText(
+                    content: msg.content,
+                    parts: msg.parts,
+                    streamingText: streamedText,
+                    finalText: nil,
+                    placeholder: L.t(AppLocalizationKey.locGenerationStopped)
+                )
+                msg.content = kept
+                MessageResponseMergeLogic.upsertTextPart(&msg.parts, text: kept)
             }
         }
         

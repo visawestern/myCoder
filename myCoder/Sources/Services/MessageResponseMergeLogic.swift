@@ -74,6 +74,50 @@ enum MessageResponseMergeLogic {
         return result
     }
 
+    /// Текст для остановленного хода: самый полный из доступных источников,
+    /// очищенный от сырого протокола и статус-строк. Заглушка — только когда
+    /// пусто везде (P0 2026-12-13: проза терялась, в БД оставалась одна
+    /// «Генерация остановлена» при выполненном плане).
+    ///
+    /// - Input: `content` сообщения, его части, буфер стрима, `finalText` хода.
+    /// - Output: видимый текст или `placeholder`.
+    /// - What: каждый кандидат проходит `ToolProtocolStripping.visibleText`,
+    ///   ведущие статус-строки «⚙️…»/«⏳…» отбрасываются; побеждает самый
+    ///   длинный непустой кандидат.
+    /// - Dependencies: `ToolProtocolStripping`, `MessagePartContent`.
+    static func stoppedDisplayText(
+        content: String,
+        parts: [MessagePartContent],
+        streamingText: String,
+        finalText: String?,
+        placeholder: String
+    ) -> String {
+        var candidates: [String] = [content, finalText ?? "", streamingText]
+        let partsText = parts.compactMap { part -> String? in
+            if case .text(let text) = part, !text.isEmpty { return text }
+            return nil
+        }.joined(separator: "\n\n")
+        candidates.append(partsText)
+
+        let cleaned = candidates
+            .map(sanitizedStoppedCandidate)
+            .filter { !$0.isEmpty }
+        guard let longest = cleaned.max(by: { $0.count < $1.count }) else {
+            return placeholder
+        }
+        return longest
+    }
+
+    private static func sanitizedStoppedCandidate(_ raw: String) -> String {
+        let visible = ToolProtocolStripping.visibleText(from: raw)
+        var lines = visible.components(separatedBy: "\n")
+        while let first = lines.first,
+              first.hasPrefix("⚙️") || first.hasPrefix("⏳") {
+            lines.removeFirst()
+        }
+        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     static func reasoningForDisplay(_ message: Message) -> String {
         let reasoning = MessageDisplayLogic.deduplicatedReasoning(message)
         let visible = visibleText(message)

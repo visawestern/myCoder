@@ -37,6 +37,64 @@ struct MessageResponseMergeLogicTests {
         )
         #expect(MessageResponseMergeLogic.reasoningForDisplay(message).isEmpty)
     }
+
+    // MARK: - Остановка хода не теряет накопленный текст (P0, 2026-12-13)
+
+    private func stopped(content: String = "",
+                         parts: [MessagePartContent] = [],
+                         streamingText: String = "",
+                         finalText: String? = nil) -> String {
+        MessageResponseMergeLogic.stoppedDisplayText(
+            content: content,
+            parts: parts,
+            streamingText: streamingText,
+            finalText: finalText,
+            placeholder: "Генерация остановлена"
+        )
+    }
+
+    @Test("Стоп: пустой content, но streamingText с прозой — проза сохраняется")
+    func stoppedKeepsStreamingText() {
+        #expect(stopped(streamingText: "Готово: исправил парсер и прогнал тесты.") ==
+            "Готово: исправил парсер и прогнал тесты.")
+    }
+
+    @Test("Стоп: content — только статус-строка ⚙️, finalText с прозой — проза сохраняется")
+    func stoppedKeepsFinalTextOverStatusLine() {
+        let result = stopped(
+            content: "⚙️ worker → cloud/m1…",
+            finalText: "План выполнен полностью: 12 из 12 шагов закрыты.")
+        #expect(result == "План выполнен полностью: 12 из 12 шагов закрыты.")
+    }
+
+    @Test("Стоп: проза только в text-части — сохраняется из части")
+    func stoppedKeepsTextPart() {
+        let result = stopped(parts: [.text("Ответ уже был напечатан в часть."), .reasoning("мысли")])
+        #expect(result == "Ответ уже был напечатан в часть.")
+    }
+
+    @Test("Стоп: сырой протокол в кандидате вычищается, проза остаётся")
+    func stoppedStripsRawProtocol() {
+        let raw = "Начало ответа.\n<function_call name=\"x\">{}</function_call>\nКонец ответа."
+        #expect(stopped(content: raw).contains("Начало ответа."))
+        #expect(stopped(content: raw).contains("Конец ответа."))
+        #expect(!stopped(content: raw).contains("<function_call"))
+    }
+
+    @Test("Стоп: выбирается самый полный кандидат")
+    func stoppedPicksLongestCandidate() {
+        let result = stopped(
+            content: "Коротко.",
+            streamingText: "Длинный накопленный ответ стрима с деталями и итогами.")
+        #expect(result.hasPrefix("Длинный накопленный ответ"))
+    }
+
+    @Test("Стоп: пусто везде — только тогда заглушка")
+    func stoppedPlaceholderOnlyWhenAllEmpty() {
+        #expect(stopped() == "Генерация остановлена")
+        #expect(stopped(content: "⚙️ worker → cloud/m1…") == "Генерация остановлена")
+        #expect(stopped(parts: [.reasoning("только мысли")]) == "Генерация остановлена")
+    }
 }
 
 @MainActor
