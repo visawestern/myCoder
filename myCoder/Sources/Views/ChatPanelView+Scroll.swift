@@ -37,7 +37,7 @@ extension ChatPanelView {
         // S11: сразу после программного ухода от низа (навигатор, фокус)
         // запоздавший снапшот ещё видит старый низ — latch не включаем.
         let suppressed = scrollTracking.isFollowSuppressed()
-        let following = !suppressed && ChatScrollLogic.followingTail(
+        let followingByRule = ChatScrollLogic.followingTail(
             previousOffsetY: scrollTracking.lastOffsetY,
             currentOffsetY: snapshot.offsetY,
             isAtBottom: snapshot.isAtBottom,
@@ -45,6 +45,16 @@ extension ChatPanelView {
             isUserScrolling: userScrolling,
             previousMaxOffsetY: scrollTracking.lastMaxOffsetY,
             currentMaxOffsetY: snapshot.maxOffsetY)
+        // S1c: программный прыжок к низу ещё не устоялся — его собственное
+        // settle-уменьшение offset (scrollTo садится на reading-позицию
+        // ниже max) не гасит latch; гасит только жест пользователя вверх,
+        // который заодно отменяет окно прыжка и отложенные прижатия.
+        let jumpActive = scrollTracking.isTailJumpActive()
+        if jumpActive, userScrolling, !followingByRule {
+            scrollTracking.tailJumpUntil = nil
+        }
+        let following = !suppressed
+            && (jumpActive && !userScrolling ? true : followingByRule)
         scrollTracking.lastOffsetY = snapshot.offsetY
         scrollTracking.lastMaxOffsetY = snapshot.maxOffsetY
         if isChatBottomVisible != following {
@@ -129,6 +139,10 @@ extension ChatPanelView {
     /// - Dependencies: `activateTailFollow`, `ChatScrollBridge.pinToBottom`.
     func jumpToTail(proxy: ScrollViewProxy, animated: Bool) {
         activateTailFollow()
+        // S1c: окно прыжка до последнего отложенного прижатия включительно.
+        // Пока оно активно, settle-уменьшение offset после scrollTo не
+        // гасит latch (см. applyScrollSnapshot).
+        scrollTracking.tailJumpUntil = Date().addingTimeInterval(0.9)
         let sessionID = messageStore.currentSessionID
         // Фаза 1 — к ПОСЛЕДНЕЙ СТРОКЕ, а не к сентинелу-якорю: по оценкам
         // LazyVStack сентинел уезжал в пустоту за материализованными
@@ -154,13 +168,24 @@ extension ChatPanelView {
         // одно прижатие по offset ставило вьюпорт в пустоту (белый экран).
         // Повторный id-scrollTo заставляет стек материализовать строку с
         // реальной высотой; прижатие после него клампит возможный перелёт.
+        // S1c: пин — отдельным тиком ПОСЛЕ того, как scrollTo применился:
+        // немедленный pin в том же тике scrollTo перекрывал вновь, и offset
+        // оставался на reading-позиции ниже max, а её settle-уменьшение
+        // гасило latch (кнопка возвращалась при видимом хвосте).
         for delay in [0.12, 0.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                guard isChatBottomVisible,
+                guard (isChatBottomVisible || scrollTracking.isTailJumpActive()),
                       messageStore.currentSessionID == sessionID,
+                      !scrollTracking.isFollowSuppressed(),
                       !ChatScrollBridge.shared.isUserScrolling() else { return }
                 scrollToTail()
-                ChatScrollBridge.shared.pinToBottom()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                    guard (isChatBottomVisible || scrollTracking.isTailJumpActive()),
+                          messageStore.currentSessionID == sessionID,
+                          !scrollTracking.isFollowSuppressed(),
+                          !ChatScrollBridge.shared.isUserScrolling() else { return }
+                    ChatScrollBridge.shared.pinToBottom()
+                }
             }
         }
     }
@@ -177,6 +202,9 @@ extension ChatPanelView {
         // S11: переход ещё не доехал — запоздавший снапшот у старого низа
         // не должен снова включить следование и утащить ленту вниз.
         scrollTracking.followSuppressedUntil = Date().addingTimeInterval(0.8)
+        // S1c: уход от низа отменяет и окно прыжка — отложенные прижатия
+        // фазы 2 не должны вернуть ленту вниз после навигатора/фокуса.
+        scrollTracking.tailJumpUntil = nil
         if isChatBottomVisible {
             isChatBottomVisible = false
         }

@@ -267,12 +267,28 @@ final class ChatScrollTracking {
     /// если запоздавший снапшот ещё видит старый низ.
     var followSuppressedUntil: Date?
 
+    /// S1c: до этого момента идёт программный прыжок к низу (кнопка
+    /// «вниз», открытие чата). Settle-уменьшение offset после
+    /// `scrollTo` последней строки (max → reading-позиция) не должно
+    /// гасить latch по правилу S11 — живой репро 2026-12-13: кнопка
+    /// возвращалась через 2 с после клика при видимом хвосте.
+    var tailJumpUntil: Date?
+
     /// - Input: момент проверки.
     /// - Output: true, пока идёт программный уход от низа.
     /// - What: сравнивает с `followSuppressedUntil`.
     /// - Dependencies: нет.
     func isFollowSuppressed(now: Date = Date()) -> Bool {
         guard let until = followSuppressedUntil else { return false }
+        return now < until
+    }
+
+    /// - Input: момент проверки.
+    /// - Output: true, пока активно окно программного прыжка к низу.
+    /// - What: сравнивает с `tailJumpUntil`; сброс (nil) снимает окно сразу.
+    /// - Dependencies: нет.
+    func isTailJumpActive(now: Date = Date()) -> Bool {
+        guard let until = tailJumpUntil else { return false }
         return now < until
     }
 

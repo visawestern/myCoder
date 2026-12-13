@@ -385,6 +385,52 @@ struct ChatScrollLogicTests {
         #expect(!tracking.isFollowSuppressed(now: now.addingTimeInterval(1)))
     }
 
+    /// - Input: трекер прокрутки с окном прыжка к низу.
+    /// - Output: окно активно до срока, после — нет; сброс снимает сразу.
+    /// - What: S1c — settle-уменьшение offset после scrollTo последней
+    ///   строки не должно гасить latch кнопки «вниз» (живой репро:
+    ///   offset max → max−156 после клика, кнопка возвращалась).
+    /// - Dependencies: `ChatScrollTracking.isTailJumpActive`.
+    @Test("Окно прыжка к низу держит latch на время settle (S1c)")
+    func tailJumpWindow() {
+        let tracking = ChatScrollTracking()
+        let now = Date()
+        #expect(!tracking.isTailJumpActive(now: now))
+        tracking.tailJumpUntil = now.addingTimeInterval(0.9)
+        #expect(tracking.isTailJumpActive(now: now))
+        #expect(!tracking.isTailJumpActive(now: now.addingTimeInterval(1)))
+        tracking.tailJumpUntil = now.addingTimeInterval(0.9)
+        tracking.tailJumpUntil = nil
+        #expect(!tracking.isTailJumpActive(now: now))
+    }
+
+    /// - Input: исходники прокрутки чата.
+    /// - Output: прыжок взводит grace-окно, пин — после scrollTo, сброс чистит окно.
+    /// - What: S1c — программный settle прыжка не гасит latch, а уход
+    ///   навигатором отменяет и окно, и отложенные прижатия.
+    /// - Dependencies: `RepoRoot.sourceText`.
+    @Test("jumpToTail: grace-окно и пин после применения scrollTo (S1c)")
+    func jumpToTailGraceAndSettledPin() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        guard let start = source.range(of: "func jumpToTail"),
+              let end = source.range(of: "func releaseTailFollow") else {
+            Issue.record("jumpToTail/releaseTailFollow не найдены")
+            return
+        }
+        let jump = String(source[start.lowerBound..<end.lowerBound])
+        #expect(jump.contains("tailJumpUntil"))
+        #expect(jump.contains("isTailJumpActive"))
+        #expect(jump.contains("isFollowSuppressed"))
+        #expect(source.contains("isTailJumpActive"))
+        guard let releaseStart = source.range(of: "func releaseTailFollow"),
+              let releaseEnd = source.range(of: "func followTailOnContentGrowth") else {
+            Issue.record("releaseTailFollow/followTailOnContentGrowth не найдены")
+            return
+        }
+        let release = String(source[releaseStart.lowerBound..<releaseEnd.lowerBound])
+        #expect(release.contains("tailJumpUntil = nil"))
+    }
+
     /// - Input: исходники навигатора и прокрутки.
     /// - Output: переход навигатора сначала выключает следование.
     /// - What: S11 — клик в навигаторе не возвращает ленту в конец.
