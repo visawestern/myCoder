@@ -201,6 +201,23 @@ struct ChatWindowTests {
         #expect(!row.contains("contentHash: RenderedPairBuilder.contentHash(message: message)\n"))
     }
 
+    /// - Input: сообщения окна (включая стримящее) и корень проекта.
+    /// - Output: строки только нестримящих, по id, с совпадающим хэшем.
+    /// - What: параллельная подготовка рендера при открытии чата строит
+    ///   данные вне главного потока и сеет кэш (S1f).
+    /// - Dependencies: `MessageStore.prewarmRenderedRows`.
+    @Test("Параллельный преварм строит строки нестримящих сообщений (S1f)")
+    func prewarmRenderedRowsSkipsStreaming() {
+        let done = Message(id: "p1", role: .assistant, content: "**готово**", isFinished: true)
+        let streaming = Message(id: "p2", role: .assistant, content: "ещё идёт", isStreaming: true)
+        let rows = MessageStore.prewarmRenderedRows(
+            messages: [done, streaming], projectRoot: "/p")
+        #expect(Set(rows.keys) == ["p1"])
+        #expect(rows["p1"]?.contentHash
+            == RenderedPairBuilder.contentHash(message: done, projectRoot: "/p"))
+        #expect(rows["p1"]?.displayTexts == ["**готово**"])
+    }
+
     @Test("Переход к старому сообщению догружает страницы до цели")
     func seekPagesToTarget() {
         let bridge = PagedBridge(total: 2000)

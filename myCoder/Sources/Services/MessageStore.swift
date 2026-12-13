@@ -93,6 +93,10 @@ class MessageStore: ObservableObject {
     /// Only the newest prewarm pass matters (each one covers the whole visible
     /// feed); cancelling the previous task avoids piling up work on refreshes.
     private var markdownPrewarmTask: Task<Void, Never>?
+    /// Параллельный преварм строк рендера (S1f): строит RenderedRowData
+    /// вне главного потока и сеет кэш, чтобы строки при скролле/открытии
+    /// не разбирались на главном потоке.
+    private var renderedPrewarmTask: Task<Void, Never>?
 
     /// Стриминговые обновления пишутся в БД через троттлер, а не на каждый
     /// чанк (подробности — в `StreamingMessageWriter`). Инъекция нужна тестам.
@@ -538,30 +542,67 @@ class MessageStore: ObservableObject {
         // греет только видимый хвост (чат открывается у низа): остальные
         // строки строятся лениво при первом появлении, а спойлеры не
         // рендерятся и не грузятся до раскрытия (owner 2026-12-12).
-        let source = Array((messages ?? self.messages).suffix(8))
+        let allLoaded = messages ?? self.messages
+        let source = Array(allLoaded.suffix(8))
         let proseTexts = MarkdownMediaSegmentLogic.proseTexts(
             from: source.filter { !$0.isStreaming }.map(\.content)
         )
-
-        markdownPrewarmTask?.cancel()
-        markdownPrewarmTask = nil
-        guard !proseTexts.isEmpty else { return }
 
         let fontSize = markdownPrewarmFontSize
         let textColor = markdownPrewarmTextColor
         let root = markdownPrewarmProjectRoot
         let settings = markdownPrewarmCodeSettings
         let isLight = markdownPrewarmIsLightInterface
-        markdownPrewarmTask = Task.detached(priority: .utility) {
-            MarkdownAttributedStringBuilder.prewarm(
-                texts: proseTexts,
-                fontSize: fontSize,
-                textColor: textColor,
-                projectRoot: root,
-                codeSettings: settings,
-                isLightInterface: isLight
+
+        markdownPrewarmTask?.cancel()
+        markdownPrewarmTask = nil
+        if !proseTexts.isEmpty {
+            markdownPrewarmTask = Task.detached(priority: .utility) {
+                MarkdownAttributedStringBuilder.prewarm(
+                    texts: proseTexts,
+                    fontSize: fontSize,
+                    textColor: textColor,
+                    projectRoot: root,
+                    codeSettings: settings,
+                    isLightInterface: isLight
+                )
+            }
+        }
+
+        // S1f: параллельный преварм строк рендера для всего загруженного
+        // окна (не только последних 8 проз): чистка текста, сегменты и
+        // проверки inline-файлов уходят с главного потока; готовые строки
+        // сеются в кэш рендера, и скролл/открытие находят их готовыми.
+        renderedPrewarmTask?.cancel()
+        let sessionID = currentSessionID
+        renderedPrewarmTask = Task.detached(priority: .utility) { [weak self] in
+            let rows = MessageStore.prewarmRenderedRows(
+                messages: allLoaded,
+                projectRoot: root)
+            guard !Task.isCancelled, let self, let sessionID else { return }
+            await MainActor.run {
+                self.seedRenderedRows(rows, feedMessages: allLoaded, sessionId: sessionID)
+            }
+        }
+    }
+
+    /// - Input: загруженные сообщения и корень проекта.
+    /// - Output: готовые данные рендера по id сообщений (только нестримящие, хвост окна).
+    /// - What: чистая параллельная подготовка строк: `RenderedPairBuilder.buildRow`
+    ///   вне главного потока; вызывающий сеет результат в кэш рендера.
+    /// - Dependencies: `RenderedPairBuilder`, `RenderedMessageCacheLogic`.
+    nonisolated static func prewarmRenderedRows(
+        messages: [Message], projectRoot: String?
+    ) -> [String: RenderedRowData] {
+        var rows: [String: RenderedRowData] = [:]
+        for message in messages.suffix(120)
+        where RenderedMessageCacheLogic.shouldCache(isStreaming: message.isStreaming) {
+            rows[message.id] = RenderedPairBuilder.buildRow(
+                message: message,
+                projectRoot: projectRoot
             )
         }
+        return rows
     }
 
 }
