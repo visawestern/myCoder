@@ -141,7 +141,19 @@ extension ChatPanelView {
                     _ = ExpectedTaskStatusLogic.transition(&stored, to: .queuedInline)
                 }
                 if !appState.isLoading { messageQueue.processNext() }
-            case .askUser, .deferToCheckpoint, .noteOnly, .none:
+            case .deferToCheckpoint:
+                // Планировщик мог ответить уже после того, как ход
+                // закончился: чекпоинт к этому моменту прошёл, и директива
+                // ждала бы следующего хода, хотя условие уже наступило
+                // (owner 2026-12-13). Исполняем сразу — детерминированно,
+                // без повторного планирования.
+                if let stored = ExpectedTaskStore.shared.tasks(for: task.sessionID)
+                    .first(where: { $0.id == task.id }),
+                   OrchestratorIntakeLogic.shouldExecuteNow(
+                       stored, snapshot: expectedTaskSnapshot(for: task)) {
+                    executeDeferredInline(stored)
+                }
+            case .askUser, .noteOnly, .none:
                 // Stays deferred (or waits for the user); the checkpoint retries.
                 break
             }

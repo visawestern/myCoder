@@ -113,13 +113,42 @@ struct OrchestratorIntakeLogicTests {
             snapshot: snapshot(), projectRoot: "/p")
         #expect(tagged.deferTrigger == .afterMainTurn)
 
-        // Прочий повод — без пометки (переоценка планировщиком остаётся).
+        // Любой повод отложки получает условие «после основного хода»
+        // (owner 2026-12-13): иначе директива висит вечно, а упавший
+        // планировщик вызывается на каждом чекпоинте.
         var otherDefer = proposal(.deferToCheckpoint)
         otherDefer.reason = "wait for the user to pick a file"
-        let untagged = OrchestratorIntakeLogic.clamp(
+        let taggedAny = OrchestratorIntakeLogic.clamp(
             otherDefer, taskText: "запусти файл в браузере",
             snapshot: snapshot(), projectRoot: "/p")
-        #expect(untagged.deferTrigger == nil)
+        #expect(taggedAny.disposition == .deferToCheckpoint)
+        #expect(taggedAny.deferTrigger == .afterMainTurn)
+
+        // Fallback упавшего планировщика тоже не остаётся без условия.
+        var failure = proposal(.deferToCheckpoint)
+        failure.reason = "the orchestrator could not assess the directive"
+        let failedPlanner = OrchestratorIntakeLogic.clamp(
+            failure, taskText: "запусти файл в браузере",
+            snapshot: snapshot(), projectRoot: "/p")
+        #expect(failedPlanner.deferTrigger == .afterMainTurn)
+    }
+
+    @Test("deferred directive assessed after the turn ended executes immediately (owner 2026-12-13)")
+    func lateAssessmentExecutesImmediately() throws {
+        // Планировщик может ответить уже после чекпоинта: задача записана
+        // как deferred с условием, но `reevaluateDeferredExpectedTasks`
+        // прошёл раньше. Ветка `.deferToCheckpoint` обязана сама проверить
+        // наступившее условие и исполнить директиву, а не ждать нового хода.
+        let source = try RepoRoot.sourceText(
+            "myCoder/Sources/Views/ChatPanelView+ExpectedTasks.swift")
+        guard let start = source.range(of: "case .deferToCheckpoint:"),
+              let end = source.range(of: "case .askUser") else {
+            Issue.record("ветка .deferToCheckpoint не найдена")
+            return
+        }
+        let branch = String(source[start.lowerBound..<end.lowerBound])
+        #expect(branch.contains("shouldExecuteNow"))
+        #expect(branch.contains("executeDeferredInline"))
     }
 
     @Test("shouldExecuteNow: tagged task on idle chat only")

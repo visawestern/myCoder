@@ -41,7 +41,11 @@ enum OrchestratorIntakePlanner {
             disposition: .deferToCheckpoint,
             reason: "the orchestrator could not assess the directive",
             targetFiles: [],
-            gateCommit: true
+            gateCommit: true,
+            // Падение планировщика не должно оставлять директиву без
+            // условия: ждём окончания хода, чекпоинт исполнит её без
+            // повторного планирования (owner 2026-12-13).
+            deferTrigger: .afterMainTurn
         )
         return OrchestratorIntakeLogic.clamp(
             proposal,

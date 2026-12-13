@@ -64,12 +64,16 @@ struct OrchestratorIntakePlannerTests {
     func unknownDisposition() async {
         let proposal = await assess(#"{"disposition":"launch_rocket","reason":"x"}"#)
         #expect(proposal.disposition == .deferToCheckpoint)
+        #expect(proposal.deferTrigger == .afterMainTurn)
     }
 
     @Test("a model failure defers")
     func modelFailure() async {
         let proposal = await assess(nil)
         #expect(proposal.disposition == .deferToCheckpoint)
+        // Падение планировщика не оставляет директиву без условия
+        // (owner 2026-12-13): чекпоинт исполнит её без нового планирования.
+        #expect(proposal.deferTrigger == .afterMainTurn)
     }
 
     @Test("a parallel proposal with overlapping files is clamped to defer")

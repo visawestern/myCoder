@@ -72,18 +72,17 @@ enum OrchestratorIntakeLogic {
             return result
         }
 
-        // Пометка условия planner-defer про основной ход (owner 2026-12-11):
-        // задача остаётся в очереди с условием; чекпоинт исполнит её
+        // Любая отложенная директива получает конкретное условие (owner
+        // 2026-12-13). Раньше триггер ставился только по словам в причине:
+        // fallback упавшего планировщика («the orchestrator could not
+        // assess the directive») условия не получал, `shouldExecuteNow`
+        // такую задачу никогда не исполнял, и каждый чекпоинт снова звал
+        // упавший планировщик — сообщение висело вечно, владелец отправлял
+        // его принудительно. Отложка без условия запрещена: по умолчанию
+        // ждём окончания основного хода, чекпоинт исполнит её
         // детерминированно (`shouldExecuteNow`), без перепланирования.
         if result.disposition == .deferToCheckpoint && result.deferTrigger == nil {
-            let lower = result.reason.lowercased()
-            let mainTurnMarkers = [
-                "main turn", "main flow", "current turn", "after the turn",
-                "основного потока", "основном потоке", "текущего хода", "после окончания хода",
-            ]
-            if mainTurnMarkers.contains(where: { lower.contains($0) }) {
-                result.deferTrigger = .afterMainTurn
-            }
+            result.deferTrigger = .afterMainTurn
         }
 
         guard result.disposition == .parallel else { return result }
