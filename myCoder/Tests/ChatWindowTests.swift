@@ -14,11 +14,14 @@ struct ChatWindowTests {
     /// Локальная база из `total` сообщений m0…m(total-1).
     private final class PagedBridge: MessageHistoryBridging {
         let all: [Message]
+        /// Какие хвосты просили у базы: nil — полная загрузка чата.
+        var requestedTakes: [Int?] = []
         init(total: Int) {
             all = (0..<total).map { Message(id: "m\($0)", role: .user, content: "m\($0)") }
         }
         func loadMessageTail(sessionId: String, take: Int?) -> [Message] {
-            take.map { Array(all.suffix($0)) } ?? all
+            requestedTakes.append(take)
+            return take.map { Array(all.suffix($0)) } ?? all
         }
         func messageCount(sessionId: String) -> Int { all.count }
         func userMessageCountBefore(sessionId: String, index: Int) -> Int { index }
@@ -298,5 +301,34 @@ struct ChatWindowTests {
         let long = MessageStore(maxVisible: 100, pruneBuffer: 30, bridge: PagedBridge(total: 500))
         long.loadFromDatabase(sessionId: "s1", limit: ChatWindowLogic.initialTail)
         #expect(!long.visibleUsesEagerFeedStack, "длинный чат — ленивый стек по числу в базе")
+    }
+
+    /// Owner 2026-12-13: «чатик из базы открывается за 20 секунд». Открытие
+    /// большого чата читает из базы только последнее окно, а не весь чат.
+    @Test("Открытие чата из базы просит только последнее окно")
+    func openingReadsOnlyTheLastWindow() {
+        let bridge = PagedBridge(total: 5_000)
+        let store = MessageStore(maxVisible: 100, pruneBuffer: 30, bridge: bridge)
+        store.loadFromDatabase(sessionId: "s1", limit: ChatWindowLogic.initialTail)
+        #expect(bridge.requestedTakes == [ChatWindowLogic.initialTail])
+        #expect(store.messages.count == ChatWindowLogic.initialTail)
+        #expect(store.messages.last?.id == "m4999")
+        #expect(store.hasMoreMessages)
+    }
+
+    /// Сервер, который не уважает limit, не должен заливать в ленту весь чат.
+    @Test("Страница сервера при открытии обрезается до окна")
+    func serverOpeningPageIsCapped() {
+        let many = Array(0..<3_000)
+        #expect(ChatWindowLogic.openingTail(many) == Array(2_940..<3_000))
+        #expect(ChatWindowLogic.openingTail([1, 2]) == [1, 2])
+    }
+
+    /// Строка чата в сайдбаре не строит выгрузку всего чата при отрисовке.
+    @Test("Меню строки чата не читает весь чат при отрисовке")
+    func sidebarRowDoesNotBuildTranscript() throws {
+        let rows = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        #expect(!rows.contains("ShareLink(item: appState.sessionTranscriptMarkdown"))
+        #expect(rows.contains("shareSessionTranscript(sessionId:"))
     }
 }

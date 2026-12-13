@@ -224,7 +224,9 @@ extension DatabaseManager {
 
     /// Lightweight index of every user message in a session: id + only the
     /// first `prefixLength` characters. A megabyte paste is never read just to
-    /// draw a 100-character navigator tooltip.
+    /// draw a 100-character navigator tooltip. The truncation flag measures
+    /// only `prefixLength + 1` characters: `length(content)` walked every
+    /// character of every user message on each chat open (owner 2026-12-13).
     ///
     /// - Parameters:
     ///   - sessionIdValue: chat session id.
@@ -236,14 +238,14 @@ extension DatabaseManager {
     ) throws -> [UserMessageIndexRecord] {
         guard let db = db else { throw DatabaseError.notInitialized }
         let sql = """
-            SELECT id, substr(content, 1, ?), length(content) > ?
+            SELECT id, substr(content, 1, ?), length(substr(content, 1, ?)) > ?
             FROM messages
             WHERE session_id = ? AND role = 'user' AND content != ''
             ORDER BY created_at ASC, rowid ASC
         """
         let rows = try SQLiteSafeQuery.rows(db.prepare(
             sql,
-            [prefixLength, prefixLength, sessionIdValue]
+            [prefixLength, prefixLength + 1, prefixLength, sessionIdValue]
         ))
         return rows.compactMap { row in
             guard let id = row[0] as? String else { return nil }

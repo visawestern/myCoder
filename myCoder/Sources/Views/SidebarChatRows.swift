@@ -297,8 +297,10 @@ struct SessionTaskRow: View {
                             renameText = session.title
                             isRenaming = true
                         }
-                        ShareLink(item: appState.sessionTranscriptMarkdown(sessionId: session.id) ?? session.title) {
-                            Text(L.t("Share transcript"))
+                        // Стенограмма строится только по нажатию: ShareLink(item:)
+                        // читал всю историю чата на каждую перерисовку строки.
+                        Button(L.t("Share transcript")) {
+                            appState.shareSessionTranscript(sessionId: session.id)
                         }
                         Button(L.t("Copy chat ID")) {
                             copyChatIDToClipboard(session.id)

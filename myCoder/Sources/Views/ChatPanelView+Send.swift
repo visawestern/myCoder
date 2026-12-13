@@ -52,10 +52,11 @@ extension ChatPanelView {
                     sessionID: sessionID,
                     serverConnected: appState.serverConnected
                 ) {
-                    let serverMessages = try await appState.mimoClient.getMessages(
+                    let serverPage = try await appState.mimoClient.getMessages(
                         sessionID: sessionID,
                         limit: ChatWindowLogic.initialTail
                     )
+                    let serverMessages = ChatWindowLogic.openingTail(serverPage)
                     if serverMessages.isEmpty {
                         useLocalFallback = true
                     } else {
@@ -76,7 +77,11 @@ extension ChatPanelView {
                     // Load the session's history from the local DB directly as
                     // `Message` values (this also sets hasMoreMessages); no
                     // server-DTO merge, no CLI.
+                    let started = Date()
                     messageStore.loadFromDatabase(sessionId: sessionID, limit: ChatWindowLogic.initialTail)
+                    let elapsed = Int(Date().timeIntervalSince(started) * 1000)
+                    MyCoderAPIServer.appendLog(
+                        "⏱ open chat from DB: \(messageStore.messages.count) msgs in \(elapsed) ms, id=\(sessionID)")
                 } else {
                     appState.applySessionPlan(from: loadedMessages)
                     if let selections = SessionSendLogic.restoreSelections(from: loadedMessages) {
