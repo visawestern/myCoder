@@ -56,6 +56,28 @@ struct RenderedPairBuilderTests {
         #expect(!row.inlineImagePaths.contains("img.png"))
     }
 
+    @Test("buildRow: displayTexts — очищенные тексты в порядке частей, без повторной чистки (S1d)")
+    func buildCarriesDisplayTexts() {
+        let message = Message(
+            role: .assistant,
+            content: "fallback не нужен",
+            parts: [
+                .text("<think>секрет</think>видимый ответ"),
+                .toolCall(name: "read", args: "{}", result: "ok", callID: "c9"),
+                .text("второй фрагмент"),
+            ],
+            isFinished: true
+        )
+        let row = RenderedPairBuilder.buildRow(message: message, projectRoot: nil)
+        let partTexts = ["<think>секрет</think>видимый ответ", "второй фрагмент"]
+        #expect(row.displayTexts == MessageContentSanitizerLogic.displayTexts(
+            partTexts: partTexts, fallback: message.content))
+        // Ключи сегментов — ровно те же очищенные тексты (lookup из строки).
+        for text in row.displayTexts {
+            #expect(row.segmentsByText[text] != nil)
+        }
+    }
+
     @Test("contentHash меняется при изменении текста")
     func hashChangesWithText() {
         let a = Message(role: .assistant, content: "первый вариант", isFinished: true)

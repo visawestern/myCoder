@@ -18,6 +18,7 @@ struct RenderedMessageStoreTests {
     private func stubRow(contentHash: Int) -> RenderedRowData {
         RenderedRowData(
             contentHash: contentHash,
+            displayTexts: [],
             segmentsByText: [:],
             contentSegments: [],
             inlineImagePaths: []

@@ -70,8 +70,9 @@ enum RenderedPairBuilder {
 
         var segmentsByText: [String: [MarkdownMediaSegment]] = [:]
         for text in displayTexts {
-            guard let sanitized = MessageContentSanitizerLogic.sanitizedTextPart(text) else { continue }
-            segmentsByText[sanitized] = MarkdownMediaSegmentLogic.segments(from: sanitized)
+            // displayTexts уже очищены sanitizedTextPart внутри displayTexts():
+            // повторная чистка здесь только дублировала regex-проходы на каждый промах кэша (S1d).
+            segmentsByText[text] = MarkdownMediaSegmentLogic.segments(from: text)
         }
 
         let contentSegments = MessageContentSegment.build(
@@ -93,6 +94,7 @@ enum RenderedPairBuilder {
 
         return RenderedRowData(
             contentHash: contentHash(message: message, projectRoot: projectRoot),
+            displayTexts: displayTexts,
             segmentsByText: segmentsByText,
             contentSegments: contentSegments,
             inlineImagePaths: inlineImagePaths

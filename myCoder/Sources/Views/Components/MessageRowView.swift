@@ -36,6 +36,23 @@ struct MessageRow: View {
     }
 
     private var displayTexts: [String] {
+        // S1d: у строки в чате тексты берутся из кэшированных данных рендера
+        // (билдер чистит один раз на промах кэша). Прямая чистка на каждый
+        // доступ к этому computed-свойству (messageText, экшены, вердикты)
+        // гоняла все regex-проходы по полному тексту на каждый body-pass —
+        // это и был главный расход главного потока при открытии чата.
+        if let key = renderedKey {
+            return MainActor.assumeIsolated {
+                RenderedMessageStore.shared.row(
+                    sessionID: key.sessionID,
+                    pairIndex: key.pairIndex,
+                    messageID: message.id,
+                    contentHash: renderedContentHash
+                ) {
+                    RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot)
+                }.displayTexts
+            }
+        }
         let partTexts = message.parts.compactMap { part -> String? in
             if case .text(let text) = part { return text }
             return nil
