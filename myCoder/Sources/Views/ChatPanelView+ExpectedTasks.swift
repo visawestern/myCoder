@@ -153,8 +153,26 @@ extension ChatPanelView {
                        stored, snapshot: expectedTaskSnapshot(for: task)) {
                     executeDeferredInline(stored)
                 }
-            case .askUser, .noteOnly, .none:
-                // Stays deferred (or waits for the user); the checkpoint retries.
+            case .noteOnly, .none:
+                // P5 (ревью 2026-12-13): «заметка» и непонятый ответ
+                // планировщика никто не исполнял — директива висела
+                // отложенной, а каждый чекпоинт снова звал планировщик.
+                // Пустую директиву снимаем; остальное уходит в основной
+                // поток, когда ход закончится.
+                if task.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ExpectedTaskStore.shared.cancel(id: task.id, sessionID: task.sessionID)
+                    return
+                }
+                ExpectedTaskStore.shared.update(id: task.id, sessionID: task.sessionID) { stored in
+                    stored.deferTrigger = .afterMainTurn
+                }
+                if let stored = ExpectedTaskStore.shared.task(id: task.id),
+                   OrchestratorIntakeLogic.shouldExecuteNow(
+                       stored, snapshot: expectedTaskSnapshot(for: task)) {
+                    executeDeferredInline(stored)
+                }
+            case .askUser:
+                // Ждёт решения пользователя (критичное действие).
                 break
             }
         }
@@ -208,6 +226,14 @@ extension ChatPanelView {
 /// - Dependencies: messageStore, ExpectedTaskStore, assessExpectedTask
     func reevaluateDeferredExpectedTasks() {
         let sessionID = messageStore.currentSessionID ?? appState.selectedSession?.id ?? ""
+        // P5 (ревью 2026-12-13): ход мог закончиться в другом, невидимом
+        // чате — его директивы с условием «после хода» тоже исполняются,
+        // детерминированно и без вызова планировщика.
+        for task in ExpectedTaskStore.shared.allActiveTasks()
+        where task.sessionID != sessionID && task.status == .deferred
+            && OrchestratorIntakeLogic.shouldExecuteNow(task, snapshot: expectedTaskSnapshot(for: task)) {
+            executeDeferredInline(task)
+        }
         guard !sessionID.isEmpty else { return }
         // Interrupted — то же, что deferred: директива ждёт переоценки
         // после краха (F-ET-3, страховка на случай прямой загрузки в обход стора).

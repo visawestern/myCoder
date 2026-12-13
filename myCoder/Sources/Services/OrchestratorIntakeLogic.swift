@@ -142,6 +142,9 @@ enum OrchestratorIntakeLogic {
         }.count
         guard activeCount < maxParallelTasks else {
             result.disposition = .deferToCheckpoint
+            // P5 (ревью 2026-12-13): без условия `shouldExecuteNow` эту
+            // отложку никогда не исполнял, и директива висела в очереди.
+            result.deferTrigger = .afterMainTurn
             result.reason = "parallel limit reached (\(maxParallelTasks))"
             return result
         }

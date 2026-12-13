@@ -184,6 +184,17 @@ struct OrchestratorIntakeLogicTests {
             taskText: "какие тесты в a.swift?", snapshot: snapshot(tasks: active),
             projectRoot: "/p", maxParallelTasks: 3)
         #expect(result.disposition == .deferToCheckpoint)
+        // P5 (ревью 2026-12-13): без условия директива не исполнялась никогда.
+        #expect(result.deferTrigger == .afterMainTurn)
+    }
+
+    @Test("note/none от планировщика доходят до основного потока (P5)")
+    func noteOnlyIsDeliveredAfterTheTurn() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+ExpectedTasks.swift")
+        let branch = source.components(separatedBy: "case .noteOnly, .none:").dropFirst().first ?? ""
+        let body = branch.components(separatedBy: "case .askUser:").first ?? ""
+        #expect(body.contains("stored.deferTrigger = .afterMainTurn"))
+        #expect(body.contains("executeDeferredInline"))
     }
 
     @Test("an independent read-only task may run in parallel")
