@@ -32,6 +32,11 @@ class MessageQueue: ObservableObject {
     @Published private(set) var isPaused = false
 
     private var onProcess: ((QueuedMessage) -> Void)?
+    /// P1 (ревью 2026-12-13): сообщение ушло из очереди БЕЗ отправки
+    /// (крестик на карточке, Stop). Владелец закрывает по нему ожидаемую
+    /// задачу директивы, иначе она остаётся `queuedInline` и при следующей
+    /// переоценке встаёт в очередь снова.
+    private var onDiscard: ((QueuedMessage) -> Void)?
     
     init() {}
     
@@ -41,6 +46,18 @@ class MessageQueue: ObservableObject {
     
     func setOnProcess(_ handler: @escaping (QueuedMessage) -> Void) {
         onProcess = handler
+    }
+
+    /// Подписка на сообщения, снятые из очереди без отправки.
+    ///
+    /// - Input: обработчик снятого сообщения.
+    /// - Output: нет.
+    /// - What: вызывается из `cancelPending(at:)` и `cancelAll()` для каждого
+    ///   снятого сообщения; `remove(id:)` его не вызывает — там вызывающий
+    ///   сам решает, отправлено сообщение (force-send) или ушло в редактор.
+    /// - Dependencies: нет.
+    func setOnDiscard(_ handler: @escaping (QueuedMessage) -> Void) {
+        onDiscard = handler
     }
     
     func enqueue(
@@ -84,10 +101,26 @@ class MessageQueue: ObservableObject {
     
     func cancelPending(at index: Int) {
         guard index >= 0 && index < pendingMessages.count else { return }
-        pendingMessages.remove(at: index)
+        let removed = pendingMessages.remove(at: index)
+        onDiscard?(removed)
     }
     
+    /// Снять сообщение очереди по id (крестик на карточке).
+    ///
+    /// - Input: id сообщения.
+    /// - Output: нет; неизвестный id — без изменений.
+    /// - What: ревью 2026-12-13. Карточки снимали сообщение по индексу,
+    ///   запомненному при отрисовке; если очередь успевала сдвинуться (первое
+    ///   сообщение ушло в работу), крестик снимал соседнее сообщение.
+    /// - Dependencies: `onDiscard`.
+    func cancelPending(id: UUID) {
+        guard let removed = remove(id: id) else { return }
+        onDiscard?(removed)
+    }
+
     func cancelAll() {
+        let removed = pendingMessages
         pendingMessages.removeAll()
+        removed.forEach { onDiscard?($0) }
     }
 }

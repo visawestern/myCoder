@@ -29,6 +29,44 @@ struct MessageQueueTests {
         #expect(expected.contains("expectedTaskID: task.id"))
     }
 
+    @Test("Снятые без отправки сообщения уходят в onDiscard (P1, ревью 2026-12-13)")
+    func discardedMessagesReachOnDiscard() {
+        let queue = MessageQueue()
+        var discarded: [String] = []
+        queue.setOnDiscard { discarded.append($0.text) }
+        queue.enqueue(text: "a", type: .build, sessionID: "s1", expectedTaskID: UUID())
+        queue.enqueue(text: "b", type: .build, sessionID: "s1")
+        queue.enqueue(text: "c", type: .build, sessionID: "s1")
+        queue.cancelPending(at: 1)
+        #expect(discarded == ["b"])
+        queue.cancelPending(at: 9)
+        #expect(discarded == ["b"])
+        _ = queue.remove(id: queue.pendingMessages[0].id)
+        #expect(discarded == ["b"], "remove(id:) решает вызывающий: force-send или редактор")
+        queue.enqueue(text: "d", type: .build, sessionID: "s1")
+        queue.cancelPending(id: queue.pendingMessages.last!.id)
+        #expect(discarded == ["b", "d"])
+        queue.cancelPending(id: UUID())
+        #expect(discarded == ["b", "d"])
+        queue.cancelAll()
+        #expect(discarded == ["b", "d", "c"])
+        #expect(queue.isEmpty)
+    }
+
+    @Test("Force-send, редактирование и снятие директивы закрывают её задачу (P1)")
+    func queuedDirectiveIsSettledOnEveryExit() throws {
+        let send = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Send.swift")
+        #expect(send.contains("settleQueuedDirective(queued, as: .done)"))
+        #expect(send.contains("settleQueuedDirective(queued, as: .cancelled)"))
+        let scroll = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        #expect(scroll.contains("messageQueue.setOnDiscard"))
+        // Задача закрывается ДО Stop: Stop переоценивает очередь директив.
+        let force = send.components(separatedBy: "func forceSendQueued").last ?? ""
+        let settle = force.range(of: "settleQueuedDirective")
+        let stop = force.range(of: "stopGeneration(cancelQueued: false)")
+        #expect(settle != nil && stop != nil && settle!.lowerBound < stop!.lowerBound)
+    }
+
     private func makeQueue() -> MessageQueue { MessageQueue() }
 
     /// Минимальный валидный PNG (1×1) — ClipboardImage проверяет подпись.

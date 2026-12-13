@@ -384,6 +384,7 @@ extension ChatPanelView {
     @MainActor
     func editQueuedMessage(_ queued: QueuedMessage) {
         guard messageQueue.remove(id: queued.id) != nil else { return }
+        settleQueuedDirective(queued, as: .cancelled)
         let current = ComposerDraftSnapshot(
             text: messageText,
             files: attachmentStore.attachedFiles,
@@ -425,6 +426,7 @@ extension ChatPanelView {
         let previousTask = currentTask
         messageQueue.pause()
         messageQueue.remove(id: queued.id)
+        settleQueuedDirective(queued, as: .done)
         stopGeneration(cancelQueued: false)
         currentTask = Task { @MainActor in
             // Пузырь показывается до обрыва прошлого хода: иначе лента

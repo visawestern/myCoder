@@ -501,6 +501,9 @@ extension ChatPanelView {
                 messageText += text
             }
         }
+        messageQueue.setOnDiscard { queued in
+            settleQueuedDirective(queued, as: .cancelled)
+        }
         messageQueue.setOnProcess { queued in
             let target = queued.sessionID.flatMap { id in
                 appState.sessions.first { $0.id == id }

@@ -349,4 +349,25 @@ extension ChatPanelView {
             return .init(verified: false, summary: note)
         }
     }
+
+    /// Закрыть ожидаемую задачу, чья директива ушла из очереди.
+    ///
+    /// - Input: снятое сообщение очереди; итоговый статус (`.done` — ушло
+    ///   на отправку вне очереди, `.cancelled` — снято или перенесено в
+    ///   редактор).
+    /// - Output: нет.
+    /// - What: P1 (ревью 2026-12-13). Force-send, крестик, Stop и
+    ///   «Редактировать» убирали директиву из очереди, но задача оставалась
+    ///   `queuedInline`; `reevaluateDeferredExpectedTasks` (он вызывается и
+    ///   из Stop) ставил её в очередь снова — директива уходила второй раз.
+    /// - Dependencies: `ExpectedTaskStore`, `ExpectedTaskStatusLogic`.
+    @MainActor
+    func settleQueuedDirective(_ queued: QueuedMessage, as status: ExpectedTask.Status) {
+        guard let taskID = queued.expectedTaskID,
+              let sessionID = queued.sessionID
+                ?? ExpectedTaskStore.shared.task(id: taskID)?.sessionID else { return }
+        ExpectedTaskStore.shared.update(id: taskID, sessionID: sessionID) { stored in
+            _ = ExpectedTaskStatusLogic.transition(&stored, to: status)
+        }
+    }
 }

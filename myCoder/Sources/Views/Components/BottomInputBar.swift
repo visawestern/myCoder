@@ -132,7 +132,7 @@ struct BottomInputBar: View {
                             index: index,
                             onForceSend: { onForceSendQueued(queued) },
                             onEdit: { onEditQueued(queued) },
-                            onCancel: { messageQueue.cancelPending(at: index) }
+                            onCancel: { messageQueue.cancelPending(id: queued.id) }
                         )
                     }
                 }
