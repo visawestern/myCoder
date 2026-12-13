@@ -254,6 +254,18 @@ struct OrchestratorIntakeLogicTests {
             proposal(.parallel), taskText: "   \n", snapshot: snapshot(), projectRoot: "/p")
         #expect(result.disposition == .none)
     }
+
+    @Test("в оркестраторе селектор доступа не действует и скрыт (owner 2026-12-13)")
+    func orchestratorOverridesAccessLevel() throws {
+        for level in AccessLevel.allCases {
+            #expect(AccessLevelPermissionLogic.effective(selected: level, contextMode: .orchestrator)
+                    == .askBeforeChanges)
+            #expect(AccessLevelPermissionLogic.effective(selected: level, contextMode: .normal)
+                    == level)
+        }
+        let controls = try RepoRoot.sourceText("myCoder/Sources/Views/Components/InputControls.swift")
+        #expect(controls.contains("appState.effectiveContextMode != .orchestrator"))
+    }
 }
 
 private extension ChatWorkSnapshot {
@@ -274,17 +286,5 @@ private extension ChatWorkSnapshot {
             gitBranch: gitBranch,
             gitDirtyFiles: gitDirtyFiles
         )
-    }
-
-    @Test("в оркестраторе селектор доступа не действует и скрыт (owner 2026-12-13)")
-    func orchestratorOverridesAccessLevel() throws {
-        for level in AccessLevel.allCases {
-            #expect(AccessLevelPermissionLogic.effective(selected: level, contextMode: .orchestrator)
-                    == .askBeforeChanges)
-            #expect(AccessLevelPermissionLogic.effective(selected: level, contextMode: .normal)
-                    == level)
-        }
-        let controls = try RepoRoot.sourceText("myCoder/Sources/Views/Components/InputControls.swift")
-        #expect(controls.contains("appState.effectiveContextMode != .orchestrator"))
     }
 }
