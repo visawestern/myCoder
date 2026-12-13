@@ -25,9 +25,14 @@ enum ChatHistoryBuilder {
             guard turn.isFinished || turn.role == "user" else { return nil }
             return DirectChatMessage(role: turn.role, content: turn.content)
         }
-        // Keep the most recent maxTurns.
-        if cleaned.count > maxTurns { return Array(cleaned.suffix(maxTurns)) }
-        return cleaned
+        // Keep the most recent maxTurns. C1: a compaction summary at the head
+        // is the only copy of everything before it, so it survives the cap.
+        guard cleaned.count > maxTurns else { return cleaned }
+        if maxTurns > 1, let head = cleaned.first,
+           head.content.hasPrefix(ConversationCompactionLogic.summaryMarker) {
+            return [head] + cleaned.suffix(maxTurns - 1)
+        }
+        return Array(cleaned.suffix(maxTurns))
     }
 
     /// The full message list for a new user message: system + history + the new

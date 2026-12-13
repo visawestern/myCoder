@@ -65,8 +65,8 @@ struct DirectHistorySelectionLogicTests {
         #expect(prior.isEmpty)
     }
 
-    @Test("Системные сообщения и предупреждения не попадают в историю модели")
-    func systemAndWarningMessagesAreExcluded() {
+    @Test("Предупреждения не попадают в историю модели, сводка сжатия попадает")
+    func warningsExcludedSummaryKept() {
         let messages = [
             message("s1", .system, "[Conversation summary]\nкратко"),
             message("w1", .system, "⚠️ Память проекта не прочитана"),
@@ -75,8 +75,50 @@ struct DirectHistorySelectionLogicTests {
             message("u2", .user, "q2"),
         ]
         let prior = DirectHistorySelectionLogic.priorTurns(from: messages, currentUserMessageID: "u2")
-        #expect(prior.map(\.id) == ["u1", "a1"],
-                "фактически: \(prior.map(\.id)) — system/notice не должны попадать в модель")
+        // C1 (ревью 2026-12-13): раньше сводка отбрасывалась вместе с
+        // предупреждениями, и после сжатия модель не видела ничего из
+        // сжатой части разговора.
+        #expect(prior.map(\.id) == ["s1", "u1", "a1"],
+                "фактически: \(prior.map(\.id)) — ожидалась сводка s1 без предупреждения w1")
+        #expect(prior.first?.role == .user)
+        #expect(prior.first?.content == "[Conversation summary]\nкратко")
+    }
+
+    @Test("Сводка сжатия доходит до истории ChatHistoryBuilder")
+    func summaryReachesChatHistoryBuilder() {
+        let summary = ConversationCompactionLogic.summaryMessage(summary: "- сделали аквариум")
+        let turns = [summary, message("u1", .user, "q1"), message("a1", .assistant, "a1")]
+            .map(ConversationCompactionLogic.dialogueMessage)
+            .map { ChatHistoryBuilder.Turn(role: $0.role == .user ? "user" : "assistant",
+                                           content: $0.content, isFinished: $0.isFinished) }
+        let history = ChatHistoryBuilder.history(from: turns)
+        #expect(history.first?.content.contains("сделали аквариум") == true,
+                "фактически: \(history.map(\.content))")
+    }
+
+    @Test("Сводка в начале истории переживает обрезку до maxTurns")
+    func summarySurvivesTurnCap() {
+        var turns = [ChatHistoryBuilder.Turn(role: "user", content: "[Conversation summary]\n- было", isFinished: true)]
+        for index in 0..<30 {
+            turns.append(ChatHistoryBuilder.Turn(role: index.isMultiple(of: 2) ? "user" : "assistant",
+                                                 content: "t\(index)", isFinished: true))
+        }
+        let history = ChatHistoryBuilder.history(from: turns, maxTurns: 20)
+        #expect(history.count == 20)
+        #expect(history.first?.content.hasPrefix("[Conversation summary]") == true)
+        #expect(history.last?.content == "t29")
+    }
+
+    @Test("Секция «История чата» несёт сводку сжатия целиком")
+    func historySectionCarriesSummary() {
+        let turns = [
+            ChatHistoryBuilder.Turn(role: "user", content: "[Conversation summary]\n- решили хранить в SQLite", isFinished: true),
+            ChatHistoryBuilder.Turn(role: "user", content: "q1", isFinished: true),
+            ChatHistoryBuilder.Turn(role: "assistant", content: "a1", isFinished: true),
+        ]
+        let section = TurnContextCompiler.historySection(turns)
+        #expect(section.body.contains("решили хранить в SQLite"), "фактически: \(section.body)")
+        #expect(!section.body.contains("[Conversation summary]"))
     }
 }
 

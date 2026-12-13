@@ -12,12 +12,22 @@ extension TurnContextCompiler {
     /// сохраняются дословно, чтобы модель их не забывала.
     ///
     /// Вход: ходы чата, лимиты ходов/символов.
-    /// Выход: секция «История чата».
+    /// Выход: секция «История чата»; сводка сжатия в её начале — целиком.
     /// Зависимости: `HistoryCompactifier`.
     static func historySection(_ turns: [ChatHistoryBuilder.Turn],
                                maxTurns: Int = 40,
                                maxCharsPerTurn: Int = 800) -> ContextSection {
-        let cleaned = turns.filter { $0.role == "user" || $0.role == "assistant" }
+        var cleaned = turns.filter { $0.role == "user" || $0.role == "assistant" }
+        // C1 (ревью 2026-12-13): сводка сжатия — единственная копия ранней
+        // части разговора. Она идёт в секцию целиком, а не через выжимку
+        // тезисов и не под обрезку `maxTurns`.
+        var summaryText = ""
+        if let head = cleaned.first,
+           head.content.hasPrefix(ConversationCompactionLogic.summaryMarker) {
+            summaryText = String(head.content.dropFirst(ConversationCompactionLogic.summaryMarker.count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            cleaned.removeFirst()
+        }
         let recent = cleaned.count > maxTurns ? Array(cleaned.suffix(maxTurns)) : cleaned
         // User directive 2026-11-08: history enters the pack as a compact
         // thesis chain (done / not-done per the chat's version), not as a raw
@@ -29,6 +39,10 @@ extension TurnContextCompiler {
         let recentText = HistoryCompactifier.recentExchanges(recent)
         if !recentText.isEmpty {
             body += "\n\nПоследние вопросы и ответы (дословно):\n" + recentText
+        }
+        if !summaryText.isEmpty {
+            body = "Сводка ранней части разговора:\n" + summaryText
+                + (body.isEmpty ? "" : "\n\n" + body)
         }
         return ContextSection(title: "История чата", body: body)
     }

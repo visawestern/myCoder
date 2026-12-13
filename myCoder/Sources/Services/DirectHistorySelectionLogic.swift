@@ -24,8 +24,8 @@ enum DirectHistorySelectionLogic {
     ///   - currentUserMessageID: bubble that started this turn. When nil or
     ///     not found, the last user message is used as the boundary (retry
     ///     reuses an existing bubble).
-    /// - Returns: user/assistant messages only; system summaries, notices and
-    ///   empty placeholders are not model dialogue and are excluded.
+    /// - Returns: user/assistant messages, plus the compaction summary as a
+    ///   user turn (C1); notices and empty placeholders are excluded.
     static func priorTurns(from messages: [Message],
                            currentUserMessageID: String? = nil) -> [Message] {
         let boundary: Int
@@ -37,7 +37,10 @@ enum DirectHistorySelectionLogic {
         } else {
             return []
         }
-        return messages[..<boundary].filter { $0.role == .user || $0.role == .assistant }
+        // C1: сводка сжатия — часть диалога для модели (как user-реплика).
+        return messages[..<boundary]
+            .map(ConversationCompactionLogic.dialogueMessage)
+            .filter { $0.role == .user || $0.role == .assistant }
     }
 }
 

@@ -150,7 +150,9 @@ extension ChatPanelView {
         // current message never leaks into its own context.
         let priorTurnsForContext = await MainActor.run { () -> [ChatHistoryBuilder.Turn] in
             let msgs = messageStore.messages(in: turnSessionID)
+            // C1: сводка сжатия идёт модели как реплика, а не отбрасывается.
             var history = ConversationCompactionLogic.historyForModel(msgs)
+                .map(ConversationCompactionLogic.dialogueMessage)
             // Retry / force-send: the current user message may already be in
             // the store; it is not part of the PRIOR turns.
             if (retryPlan != nil || existingUserMessageID != nil), !history.isEmpty {

@@ -23,6 +23,23 @@ enum ConversationCompactionLogic {
         message.role == .system && message.content.hasPrefix(summaryMarker)
     }
 
+    /// Сводку отдать модели как реплику диалога.
+    ///
+    /// - Input: сообщение истории.
+    /// - Output: сводка — `.user`-сообщение с тем же id и текстом; любое
+    ///   другое сообщение без изменений.
+    /// - What: C1 (ревью 2026-12-13). Сводка хранится как `.system`, а все
+    ///   сборщики истории для модели (`DirectHistorySelectionLogic.priorTurns`,
+    ///   `ChatHistoryBuilder.history`, секция «История чата») берут только
+    ///   user/assistant. После любого сжатия модель получала заметку
+    ///   «Context compacted» и ходы после неё, а саму сводку — никогда.
+    /// - Dependencies: `isSummary`.
+    static func dialogueMessage(_ message: Message) -> Message {
+        guard isSummary(message) else { return message }
+        return Message(id: message.id, role: .user, content: message.content,
+                       isFinished: true, timestamp: message.timestamp)
+    }
+
     /// Model-bound history: everything before the newest summary is dropped.
     static func historyForModel(_ messages: [Message]) -> [Message] {
         guard let index = messages.lastIndex(where: isSummary) else { return messages }
