@@ -53,4 +53,33 @@ final class LocalizationIntegrationTests: XCTestCase {
         XCTAssertEqual(L.t("Models"), "Модели")
         XCTAssertEqual(L.t("Providers"), "Провайдеры")
     }
+
+    func testCacheServesRepeatedLookupsAndRespectsLanguage() {
+        // S1e: L.t is called thousands of times per layout pass; the
+        // resolution (enum raw-value scan + dictionary) is cached per
+        // (language, key). Repeated calls must not grow the cache, and a
+        // language switch must resolve in the new language.
+        LocalizationRuntime.currentLanguage = .russian
+        _ = L.t("New task")
+        let afterFirst = LocalizationRuntime.cachedTranslationCount
+        XCTAssertGreaterThan(afterFirst, 0)
+        _ = L.t("New task")
+        _ = L.t("New task")
+        XCTAssertEqual(LocalizationRuntime.cachedTranslationCount, afterFirst)
+        LocalizationRuntime.currentLanguage = .english
+        XCTAssertEqual(L.t("New task"), "New task")
+        LocalizationRuntime.currentLanguage = .russian
+        XCTAssertEqual(L.t("New task"), "Новая задача")
+    }
+
+    func testConcurrentLookupsAreConsistent() {
+        LocalizationRuntime.currentLanguage = .russian
+        let resultsLock = NSLock()
+        var results: [String] = []
+        DispatchQueue.concurrentPerform(iterations: 200) { _ in
+            let value = L.t("Search")
+            resultsLock.lock(); results.append(value); resultsLock.unlock()
+        }
+        XCTAssertTrue(results.allSatisfy { $0 == "Поиск" })
+    }
 }

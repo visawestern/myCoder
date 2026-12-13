@@ -9,6 +9,56 @@ enum LocalizationRuntime {
     /// The current language. Set by AppState on language change.
     static var currentLanguage: AppLanguage = .english
 
+    /// Кэш разрешённых переводов (S1e): `L.t` зовётся тысячами раз за
+    /// проход раскладки, а разрешение каждый раз сканирует enum по
+    /// rawValue и ходит по словарям. Ключ — язык + ключ; смена языка
+    /// берёт свою запись, поэтому инвалидация не нужна.
+    private static let translationCacheLock = NSLock()
+    private static var translationCache: [String: String] = [:]
+
+    /// Число записей кэша переводов (диагностика/тесты).
+    static var cachedTranslationCount: Int {
+        translationCacheLock.lock()
+        defer { translationCacheLock.unlock() }
+        return translationCache.count
+    }
+
+    /// - Input: ключ, язык, замыкание разрешения при промахе.
+    /// - Output: перевод (из кэша или свеже разрешённый).
+    /// - What: потокобезопасный мемо-изирующий доступ к разрешению.
+    /// - Dependencies: `translationCache`, `translationCacheLock`.
+    private static func cachedTranslation(
+        _ key: String, language: AppLanguage, resolve: () -> String
+    ) -> String {
+        let cacheKey = language.rawValue + "\u{1F}" + key
+        translationCacheLock.lock()
+        if let hit = translationCache[cacheKey] {
+            translationCacheLock.unlock()
+            return hit
+        }
+        translationCacheLock.unlock()
+        let value = resolve()
+        translationCacheLock.lock()
+        translationCache[cacheKey] = value
+        translationCacheLock.unlock()
+        return value
+    }
+
+    /// - Input: ключ и язык.
+    /// - Output: разрешённая строка как раньше (enum → словари → сам ключ).
+    /// - What: чистое разрешение без кэша; кэширует вызывающий.
+    /// - Dependencies: `AppLocalizationKey`, `AppLocalization`, `russian`.
+    private static func resolveLocalized(_ key: String, language: AppLanguage) -> String {
+        if let localizationKey = AppLocalizationKey(rawValue: key) {
+            return AppLocalization.string(localizationKey, language: language)
+        }
+        let localized = AppLocalization.string(forEnglish: key, language: language)
+        if localized != key || language != .russian {
+            return localized
+        }
+        return russian[key] ?? routingRussian[key] ?? key
+    }
+
     private static let russian: [String: String] = [
         "Create a project": "Создать проект",
         "Create an empty project or set up a project plan": "Создать пустой проект или подготовить план проекта",
@@ -339,14 +389,9 @@ enum LocalizationRuntime {
 
     /// Explicit-language variant for pure formatters and isolated tests.
     static func t(_ key: String, language: AppLanguage) -> String {
-        if let localizationKey = AppLocalizationKey(rawValue: key) {
-            return AppLocalization.string(localizationKey, language: language)
+        cachedTranslation(key, language: language) {
+            resolveLocalized(key, language: language)
         }
-        let localized = AppLocalization.string(forEnglish: key, language: language)
-        if localized != key || language != .russian {
-            return localized
-        }
-        return russian[key] ?? routingRussian[key] ?? key
     }
 
     static func t(_ key: String, _ args: CVarArg...) -> String {
@@ -354,12 +399,8 @@ enum LocalizationRuntime {
     }
 
     static func t(_ key: String, arguments args: [CVarArg]) -> String {
-        let localizedFormat: String
-        if let localizationKey = AppLocalizationKey(rawValue: key) {
-            localizedFormat = AppLocalization.string(localizationKey, language: currentLanguage)
-        } else {
-            let localized = AppLocalization.string(forEnglish: key, language: currentLanguage)
-            localizedFormat = localized == key && currentLanguage == .russian ? (russian[key] ?? routingRussian[key] ?? key) : localized
+        let localizedFormat = cachedTranslation(key, language: currentLanguage) {
+            resolveLocalized(key, language: currentLanguage)
         }
         return String(format: localizedFormat, arguments: args)
     }
@@ -372,7 +413,7 @@ enum L {
         LocalizationRuntime.t(key, arguments: args)
     }
     static func t(_ key: AppLocalizationKey) -> String {
-        AppLocalization.string(key, language: LocalizationRuntime.currentLanguage)
+        LocalizationRuntime.t(key.rawValue, language: LocalizationRuntime.currentLanguage)
     }
     static func t(_ key: AppLocalizationKey, _ args: CVarArg...) -> String {
         LocalizationRuntime.t(key.rawValue, arguments: args)
