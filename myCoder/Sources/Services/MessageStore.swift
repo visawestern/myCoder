@@ -188,6 +188,16 @@ class MessageStore: ObservableObject {
         feeds[visibleKey]?.windowStart
     }
 
+    /// Общее число сообщений видимой сессии, когда его можно вычислить из
+    /// окна: для хвостового окна это `windowStart + count`. Среднее окно
+    /// (`hasNewerMessages`) такого числа не даёт — возвращаем `.max`, чтобы
+    /// вызывающие консервативно считали сессию длинной.
+    var visibleTotalMessageCount: Int {
+        guard let feed = feeds[visibleKey] else { return 0 }
+        if feed.hasNewerMessages { return .max }
+        return (feed.windowStart ?? 0) + feed.messages.count
+    }
+
     // MARK: - Cross-session access
 
     /// Messages of any loaded session, whether or not it is on screen.

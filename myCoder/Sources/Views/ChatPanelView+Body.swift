@@ -108,82 +108,26 @@ extension ChatPanelView {
     }
 
     /// - Input: снимок фида.
-    /// - Output: VStack со строками ленты: старая часть ленивая, хвост — eager.
-    /// - What: последние `ChatScrollLogic.eagerTailLimit` строк (включая
-    ///   стримящуюся) всегда материализованы в обычном `VStack` и размечены
-    ///   по-настоящему, поэтому прыжок вниз не может оказаться в оценённой
-    ///   пустоте `LazyVStack` (S1b, повторный белый экран 2026-12-13).
-    ///   Старые страницы остаются ленивыми там, где им и положено.
+    /// - Output: стек со строками ленты — eager или ленивый по размеру сессии.
+    /// - What: короткая сессия строится обычным `VStack` (все строки размечены
+    ///   по-настоящему, прыжок вниз не может попасть в оценённую пустоту
+    ///   `LazyVStack`); длинная — ленивым, как раньше. Выбор стабилен внутри
+    ///   сессии и не зависит от подгрузки страниц (S1b, owner 2026-12-13).
     /// - Dependencies: `MessageRow`, `ChatScrollProbe`,
-    ///   `ChatScrollLogic.eagerTailCount`.
+    ///   `ChatScrollLogic.usesEagerFeedStack`, `MessageStore.visibleTotalMessageCount`.
     func chatFeedStack(feed: ChatFeedSnapshot) -> some View {
-        let tailCount = ChatScrollLogic.eagerTailCount(messageCount: feed.messages.count)
-        let prefix = feed.messages.dropLast(tailCount)
-        let tail = feed.messages.suffix(tailCount)
-        return VStack(spacing: 16) {
-            if ChatLoadingIndicatorLogic.presentation(
-                isLoading: messageStore.isLoadingMessages,
-                messageCount: messageStore.messages.count
-            ) == .inline {
-                HStack(spacing: 8) {
-                    Spacer()
-                    ProgressView().scaleEffect(0.8)
-                    Text(L.t(AppLocalizationKey.locLoadingMessages))
-                        .interfaceFont(size: 12)
-                        .foregroundColor(Color.mimo.textMuted)
-                    Spacer()
-                }.padding(.vertical, 8)
-            }
-
-            if !prefix.isEmpty {
+        Group {
+            if ChatScrollLogic.usesEagerFeedStack(
+                totalMessageCount: messageStore.visibleTotalMessageCount) {
+                VStack(spacing: 16) {
+                    feedLoadingIndicator
+                    feedContent(feed: feed)
+                }
+            } else {
                 LazyVStack(spacing: 16) {
-                    ForEach(Array(prefix.enumerated()), id: \.element.id) { index, message in
-                        feedRow(message: message, separator: feed.separators[index], feed: feed)
-                    }
+                    feedLoadingIndicator
+                    feedContent(feed: feed)
                 }
-            }
-
-            // Eager-хвост: последние строки всегда в дереве с реальными
-            // высотами — конец документа размечен, и вьюпорт внизу всегда
-            // показывает последние сообщения, а не оценённую пустоту.
-            VStack(spacing: 16) {
-                ForEach(Array(tail.enumerated()), id: \.element.id) { offset, message in
-                    feedRow(
-                        message: message,
-                        separator: feed.separators[prefix.count + offset],
-                        feed: feed)
-                }
-
-                // Живой индикатор генерации в самом чате:
-                // строка состояния далеко внизу, а чат при
-                // ожидании модели не должен выглядеть
-                // зависшим (owner request 2026-12-03).
-                if visibleSessionIsStreaming {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .controlSize(.small)
-                            .scaleEffect(0.7)
-                        Text(L.t(AppLocalizationKey.statusBarGenerating))
-                            .interfaceFont(size: 12)
-                            .foregroundColor(Color.mimo.brand)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 4)
-                    .transition(.opacity)
-                    .accessibilityIdentifier("chatGenerationIndicator")
-                }
-
-                Color.clear
-                    .frame(height: 1)
-                    .id(ChatScrollLogic.bottomAnchorID)
-
-                // Attachment point for the scroll bridge inside the eager
-                // tail: the tail is always materialized, so this probe is
-                // present at every scroll position. The outer .background
-                // probe in `chatScrollView` remains the fallback.
-                ChatScrollProbe()
-                    .frame(width: 0, height: 0)
             }
         }
         .padding(.top, 16)
@@ -199,15 +143,37 @@ extension ChatPanelView {
         .coordinateSpace(name: ChatScrollSpace.content)
     }
 
-    /// Одна строка ленты с её сепаратором паузы перед ней.
-    /// - Input: сообщение, сепаратор (nil — паузы нет), снимок фида.
-    /// - Output: строка с репортером кадра в content-пространстве.
-    /// - What: общий вид строки для ленивой части и eager-хвоста.
-    /// - Dependencies: `MessageRow`, `WorkedTimeSeparator`.
+    /// Индикатор загрузки ленты (строка сверху, пока читается база).
+    /// - Input: нет (состояние читается из стора).
+    /// - Output: индикатор или пусто.
+    /// - What: общий вид для обоих стеков ленты.
+    /// - Dependencies: `ChatLoadingIndicatorLogic`.
     @ViewBuilder
-    func feedRow(message: Message, separator: String?, feed: ChatFeedSnapshot) -> some View {
-        VStack(spacing: 16) {
-            if let separator {
+    var feedLoadingIndicator: some View {
+        if ChatLoadingIndicatorLogic.presentation(
+            isLoading: messageStore.isLoadingMessages,
+            messageCount: messageStore.messages.count
+        ) == .inline {
+            HStack(spacing: 8) {
+                Spacer()
+                ProgressView().scaleEffect(0.8)
+                Text(L.t(AppLocalizationKey.locLoadingMessages))
+                    .interfaceFont(size: 12)
+                    .foregroundColor(Color.mimo.textMuted)
+                Spacer()
+            }.padding(.vertical, 8)
+        }
+    }
+
+    /// Содержимое ленты: строки, индикатор генерации, якорь низа, пробник.
+    /// - Input: снимок фида.
+    /// - Output: строки с репортерами кадров в content-пространстве.
+    /// - What: общий билдер для eager- и ленивого стеков.
+    /// - Dependencies: `MessageRow`, `ChatScrollProbe`.
+    @ViewBuilder
+    func feedContent(feed: ChatFeedSnapshot) -> some View {
+        ForEach(Array(feed.messages.enumerated()), id: \.element.id) { index, message in
+            if let separator = feed.separators[index] {
                 WorkedTimeSeparator(label: separator)
             }
 
@@ -227,6 +193,36 @@ extension ChatPanelView {
                     isLatest: message.id == feed.lastMessageID
                 )
         }
+
+        // Живой индикатор генерации в самом чате:
+        // строка состояния далеко внизу, а чат при
+        // ожидании модели не должен выглядеть
+        // зависшим (owner request 2026-12-03).
+        if visibleSessionIsStreaming {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(0.7)
+                Text(L.t(AppLocalizationKey.statusBarGenerating))
+                    .interfaceFont(size: 12)
+                    .foregroundColor(Color.mimo.brand)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+            .transition(.opacity)
+            .accessibilityIdentifier("chatGenerationIndicator")
+        }
+
+        Color.clear
+            .frame(height: 1)
+            .id(ChatScrollLogic.bottomAnchorID)
+
+        // Attachment point for the scroll bridge inside the content near
+        // the bottom sentinel. The outer .background probe in
+        // `chatScrollView` remains the always-present fallback.
+        ChatScrollProbe()
+            .frame(width: 0, height: 0)
     }
 
     /// - Input: лента, снимок фида, прокси.
