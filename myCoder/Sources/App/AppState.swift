@@ -259,7 +259,7 @@ class AppState: ObservableObject {
             // «Index repositories for instant grep» переключает реальный
             // FSEvents-watcher: выключение останавливает индексацию, включение
             // запускает её для текущего проекта.
-            if oldValue.indexRepositories != settings.indexRepositories {
+            if oldValue.indexRepositories != settings.indexRepositories || oldValue.indexNewFolders != settings.indexNewFolders {
                 updateProjectFileIndexWatcher(for: selectedWorkspace)
             }
         }
