@@ -1,0 +1,96 @@
+import Foundation
+import Testing
+@testable import myCoder
+
+/// Инструменты ролей роутера (владелец 2026-12-13): планировщик и ревью
+/// только читают, сбор контекста читает ещё и веб, пишущие роли идут через
+/// обычный цикл чата. Модель и инструменты — подставные, сети нет.
+@Suite("Role tool loop — read-only roles, refusals, budget")
+struct RoleToolLoopTests {
+
+    /// - Input: текст. - Output: ответ роли с usage 10/2.
+    /// - What: подставной ответ модели. - Dependencies: `ModelRoleResult`.
+    private func reply(_ text: String) -> ModelRoleResult {
+        ModelRoleResult(text: text, usage: ModelRoleUsage(inputTokens: 10, outputTokens: 2))
+    }
+
+    private let readCall = "```tool\n{\"name\": \"read_file\", \"args\": {\"path\": \"a.swift\"}}\n```"
+    private let writeCall = "```tool\n{\"name\": \"write_file\", \"args\": {\"path\": \"a.swift\", \"content\": \"x\"}}\n```"
+
+    @Test("Who may do what: readers read, writers go through the chat loop")
+    func accessTable() {
+        #expect(RoleToolAccess.readTools(for: .planning).contains("read_file"))
+        #expect(!RoleToolAccess.readTools(for: .planning).contains("write_file"))
+        #expect(!RoleToolAccess.readTools(for: .planning).contains("run_command"))
+        #expect(RoleToolAccess.readTools(for: .research).contains("web_fetch"))
+        #expect(!RoleToolAccess.readTools(for: .review).contains("web_fetch"))
+        #expect(RoleToolAccess.readTools(for: .dispatch).isEmpty)
+        #expect(RoleToolAccess.writes(.execution) && RoleToolAccess.writes(.correction))
+        #expect(!RoleToolAccess.writes(.planning) && !RoleToolAccess.writes(.review))
+    }
+
+    @Test("Planner reads a file, then answers with the plan")
+    func readThenAnswer() async throws {
+        var inputs: [String] = []
+        var executed: [String] = []
+        let loop = RoleToolLoop(role: .planning, allowedTools: RoleToolAccess.readTools(for: .planning))
+        let result = try await loop.run(baseInput: "TASK") { input in
+            inputs.append(input)
+            return inputs.count == 1 ? reply(readCall) : reply("Plan: 1. edit a.swift")
+        } execute: { call in
+            executed.append(call.name)
+            return "let a = 1"
+        }
+        #expect(executed == ["read_file"])
+        #expect(result.text == "Plan: 1. edit a.swift")
+        #expect(result.usage?.inputTokens == 20)
+        #expect(inputs[0].contains("TASK") && inputs[0].contains("read_file"))
+        #expect(inputs[1].contains("let a = 1"), "the second round sees the tool result")
+    }
+
+    @Test("A write from the planner is refused and never executed")
+    func writeIsRefused() async throws {
+        var executed: [String] = []
+        var second = ""
+        var round = 0
+        let loop = RoleToolLoop(role: .planning, allowedTools: RoleToolAccess.readTools(for: .planning))
+        _ = try await loop.run(baseInput: "TASK") { input in
+            round += 1
+            if round == 2 { second = input }
+            return round == 1 ? reply(writeCall) : reply("Plan only")
+        } execute: { call in
+            executed.append(call.name)
+            return "ok"
+        }
+        #expect(executed.isEmpty)
+        #expect(second.contains("denied: write_file"))
+    }
+
+    @Test("After the budget the role must answer without tools")
+    func budgetEnds() async throws {
+        var rounds = 0
+        var last = ""
+        let loop = RoleToolLoop(role: .review, allowedTools: RoleToolAccess.readTools(for: .review), maxIterations: 2)
+        let result = try await loop.run(baseInput: "TASK") { input in
+            rounds += 1
+            last = input
+            return reply(readCall)
+        } execute: { _ in "data" }
+        #expect(rounds == 3)
+        #expect(last.contains("Tool budget is used up"))
+        #expect(!result.text.isEmpty)
+    }
+
+    @Test("A role without tools sends one plain request")
+    func noToolsOneRequest() async throws {
+        var rounds = 0
+        let loop = RoleToolLoop(role: .dispatch, allowedTools: [])
+        let result = try await loop.run(baseInput: "TASK") { input in
+            rounds += 1
+            #expect(input == "TASK")
+            return reply("{\"branches\":[\"code\"]}")
+        } execute: { _ in "unused" }
+        #expect(rounds == 1)
+        #expect(result.text.contains("branches"))
+    }
+}
