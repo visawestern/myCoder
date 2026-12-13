@@ -120,6 +120,8 @@ extension ChatPanelView {
         // Жест пользователя, начатый до нажатия, больше не считается:
         // иначе инерция трекпада сразу погасила бы только что включённый latch.
         ChatScrollBridge.shared.lastUserScrollAt = nil
+        // A3: якорь недавней подгрузки не должен тянуть ленту обратно.
+        ChatScrollBridge.shared.disarmPrependAnchors()
         let lastUserID = messageStore.navigatorIndex.last?.id
             ?? displayMessages.last(where: { $0.role == .user })?.id
         if let lastUserID { currentUserMessageID = lastUserID }
@@ -205,6 +207,9 @@ extension ChatPanelView {
         // S1c: уход от низа отменяет и окно прыжка — отложенные прижатия
         // фазы 2 не должны вернуть ленту вниз после навигатора/фокуса.
         scrollTracking.tailJumpUntil = nil
+        // A3: переход владеет вьюпортом — якорь подгрузки, взведённый до
+        // него, больше не возвращает ленту к прежней строке.
+        ChatScrollBridge.shared.disarmPrependAnchors()
         if isChatBottomVisible {
             isChatBottomVisible = false
         }
@@ -322,6 +327,7 @@ extension ChatPanelView {
             newSessionID: newID
         ) else { return }
         scrolledSessionID = newID
+        ChatScrollBridge.shared.disarmPrependAnchors()
         // Вход в чат — все спойлеры закрыты (owner report 2026-12-06):
         // выбор предыдущего чата не протекает в новый.
         ChatSpoilerStore.shared.reset()

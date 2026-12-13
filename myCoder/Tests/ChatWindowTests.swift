@@ -278,4 +278,25 @@ struct ChatWindowTests {
         #expect(scroll.contains("loadOlderOnWheelIfNeeded(event)"))
         #expect(!scroll.contains("loadFromDatabase(sessionId: sessionID, limit: nil)"))
     }
+
+    /// - Input: короткий и длинный чат из поддельной базы.
+    /// - Output: выбор стека не меняется, пока чат на экране.
+    /// - What: A2 (ревью 2026-12-13) — 251-е сообщение или страница не
+    ///   переключают VStack/LazyVStack посреди стрима.
+    /// - Dependencies: `MessageStore.visibleUsesEagerFeedStack`, `PagedBridge`.
+    @Test("Стек ленты решается один раз на показ чата (A2)")
+    func feedStackDecisionIsFrozen() {
+        let short = MessageStore(maxVisible: 400, pruneBuffer: 30, bridge: PagedBridge(total: 240))
+        short.loadFromDatabase(sessionId: "s1", limit: ChatWindowLogic.initialTail)
+        #expect(short.visibleUsesEagerFeedStack)
+        for index in 0..<30 {
+            short.append(Message(id: "n\(index)", role: .assistant, content: "n"))
+        }
+        #expect(short.visibleTotalMessageCount > ChatScrollLogic.eagerFeedLimit)
+        #expect(short.visibleUsesEagerFeedStack, "рост ленты не переключает стек")
+
+        let long = MessageStore(maxVisible: 100, pruneBuffer: 30, bridge: PagedBridge(total: 500))
+        long.loadFromDatabase(sessionId: "s1", limit: ChatWindowLogic.initialTail)
+        #expect(!long.visibleUsesEagerFeedStack, "длинный чат — ленивый стек по числу в базе")
+    }
 }

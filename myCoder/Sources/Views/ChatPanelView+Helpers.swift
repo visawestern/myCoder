@@ -38,20 +38,23 @@ struct ChatRowFrameReporter: ViewModifier {
     let isLatest: Bool
 
     func body(content: Content) -> some View {
-        if isUser || isLatest {
-            content.background(
-                GeometryReader { geo in
-                    Color.clear.preference(
-                        key: ChatRowFrameKey.self,
-                        // Content-relative: стабильно при скролле, меняется
-                        // только когда реально меняется контент.
-                        value: [rowID: geo.frame(in: .named(ChatScrollSpace.content))]
-                    )
-                }
-            )
-        } else {
-            content
-        }
+        // A5 (ревью 2026-12-13): фон есть ВСЕГДА, меняется только значение.
+        // Раньше `if isUser || isLatest` давал строке другую ветку и, значит,
+        // другую идентичность: когда ответ переставал быть последним, SwiftUI
+        // пересоздавал всю строку с её NSTextView (мигание под читателем).
+        let reports = isUser || isLatest
+        content.background(
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: ChatRowFrameKey.self,
+                    // Content-relative: стабильно при скролле, меняется
+                    // только когда реально меняется контент.
+                    value: reports
+                        ? [rowID: geo.frame(in: .named(ChatScrollSpace.content))]
+                        : [:]
+                )
+            }
+        )
     }
 }
 

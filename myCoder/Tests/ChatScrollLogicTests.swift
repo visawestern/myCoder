@@ -267,8 +267,8 @@ struct ChatScrollLogicTests {
         // Один стек на сессию: eager VStack для коротких, ленивый для
         // длинных. Вложенный LazyVStack в VStack на живой проверке раздувал
         // высоту документа и накладывал строки — такой конструкции нет.
-        #expect(stack.contains("ChatScrollLogic.usesEagerFeedStack("))
-        #expect(stack.contains("messageStore.visibleTotalMessageCount"))
+        // A2: решение замораживается в MessageStore на время показа чата.
+        #expect(stack.contains("messageStore.visibleUsesEagerFeedStack"))
         #expect(stack.contains("VStack(spacing: 16)"))
         #expect(stack.contains("LazyVStack(spacing: 16)"))
         #expect(stack.contains("func feedContent"))

@@ -192,6 +192,21 @@ extension ChatScrollBridge {
             viewportHeight: clip.height, now: now)
     }
 
+    /// Снять якоря вставки сверху.
+    ///
+    /// - Input: нет.
+    /// - Output: нет — `prependAnchor`, `prependRowAnchor` сброшены.
+    /// - What: A3 (ревью 2026-12-13): программный переход (навигатор, фокус,
+    ///   кнопка «вниз», смена чата) владеет вьюпортом. Якорь подгрузки,
+    ///   взведённый до перехода, жил ещё 0,3–0,6 с и на каждом кадре стрима
+    ///   возвращал ленту к строке, видимой ДО клика.
+    /// - Dependencies: нет.
+    func disarmPrependAnchors() {
+        prependAnchor = nil
+        prependRowAnchor = nil
+        prependCompensated = false
+    }
+
     /// Добить положение видимой строки после вставки сверху.
     ///
     /// - Input: свежие кадры строк (content-пространство) из preference.

@@ -377,7 +377,10 @@ enum MessageDisplayLogic {
     }
 
     private static func hasVisibleText(_ message: Message) -> Bool {
-        if !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        // A6 (ревью 2026-12-13): ранний выход на первом непробельном символе.
+        // trimmingCharacters копировал весь текст ответа несколько раз на
+        // каждую строку ленты в каждом тике стрима.
+        if message.content.contains(where: { !$0.isWhitespace }) {
             return true
         }
         return message.parts.contains { part in
@@ -394,7 +397,7 @@ enum MessageDisplayLogic {
     }
 
     private static func hasReasoningContent(_ message: Message) -> Bool {
-        if !message.reasoning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if message.reasoning.contains(where: { !$0.isWhitespace }) {
             return true
         }
         return message.parts.contains { part in

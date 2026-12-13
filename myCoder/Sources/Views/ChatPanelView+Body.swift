@@ -112,13 +112,13 @@ extension ChatPanelView {
     /// - What: короткая сессия строится обычным `VStack` (все строки размечены
     ///   по-настоящему, прыжок вниз не может попасть в оценённую пустоту
     ///   `LazyVStack`); длинная — ленивым, как раньше. Выбор стабилен внутри
-    ///   сессии и не зависит от подгрузки страниц (S1b, owner 2026-12-13).
+    ///   сессии и не зависит от подгрузки страниц (S1b, owner 2026-12-13);
+    ///   решение замораживается в `MessageStore` (A2).
     /// - Dependencies: `MessageRow`, `ChatScrollProbe`,
-    ///   `ChatScrollLogic.usesEagerFeedStack`, `MessageStore.visibleTotalMessageCount`.
+    ///   `MessageStore.visibleUsesEagerFeedStack`.
     func chatFeedStack(feed: ChatFeedSnapshot) -> some View {
         Group {
-            if ChatScrollLogic.usesEagerFeedStack(
-                totalMessageCount: messageStore.visibleTotalMessageCount) {
+            if messageStore.visibleUsesEagerFeedStack {
                 VStack(spacing: 16) {
                     feedLoadingIndicator
                     feedContent(feed: feed)

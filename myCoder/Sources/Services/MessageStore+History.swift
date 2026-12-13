@@ -276,12 +276,22 @@ extension MessageStore {
             || existing.parts.count != incoming.parts.count
     }
 
+    /// Подгрузить с сервера страницу старых сообщений чата.
+    ///
+    /// - Input: id чата, клиент сервера, флаг серверного чата.
+    /// - Output: true, если в ленту этого чата добавлены строки.
+    /// - What: все поля ленты (`messages`, `hasMoreMessages`,
+    ///   `currentHistoryLimit`) — поля ВИДИМОГО чата. Пока шёл запрос,
+    ///   пользователь мог открыть другой чат; тогда ответ выбрасывается, а не
+    ///   вставляется в чужую ленту (ревью 2026-12-13, A1).
+    /// - Dependencies: `MimoServeClient.getMessages`, `mergeOlderMessages`.
     @MainActor
     func loadHistory(sessionID: String, client: MimoServeClient,
                      useServer: Bool = true) async -> Bool {
         // Локальный чат без сервера не должен вешать индикатор «загрузка старых
         // сообщений» на сетевом запросе, который никогда не вернётся.
         guard useServer else { return false }
+        guard currentSessionID == sessionID else { return false }
         guard !isLoadingOlder, hasMoreMessages else { return false }
         isLoadingOlder = true
         defer { isLoadingOlder = false }
@@ -292,6 +302,7 @@ extension MessageStore {
                 sessionID: sessionID,
                 limit: requestedLimit
             )
+            guard currentSessionID == sessionID else { return false }
             guard !serverMessages.isEmpty else {
                 hasMoreMessages = false
                 return false
@@ -302,6 +313,7 @@ extension MessageStore {
             let converted = await Task.detached(priority: .userInitiated) {
                 OlderPageTransfer(value: input.value.map { MessageStore.message(from: $0) })
             }.value
+            guard currentSessionID == sessionID else { return false }
             let loadedNewMessages = mergeOlderMessages(converted: converted.value)
             currentHistoryLimit = requestedLimit
             hasMoreMessages = loadedNewMessages
@@ -311,7 +323,7 @@ extension MessageStore {
                 )
             return loadedNewMessages
         } catch {
-            hasMoreMessages = false
+            if currentSessionID == sessionID { hasMoreMessages = false }
             return false
         }
     }

@@ -198,6 +198,31 @@ class MessageStore: ObservableObject {
         return (feed.windowStart ?? 0) + feed.messages.count
     }
 
+    /// Решение «лента обычным VStack» для показанного чата (ревью
+    /// 2026-12-13, A2). Не `@Published`: пишется при первом чтении в body.
+    private var eagerStackDecision: (sessionID: String, eager: Bool)?
+
+    /// true — ленту видимого чата строим обычным `VStack`, false — `LazyVStack`.
+    ///
+    /// Решение принимается один раз, когда у видимого чата появились строки,
+    /// по полному числу сообщений в базе (а не по загруженному окну), и не
+    /// пересматривается, пока этот чат на экране. Раньше выбор считался от
+    /// окна на каждом рендере: 251-е сообщение, страница сервера или срез
+    /// хвоста переключали стек посреди стрима или подгрузки, SwiftUI
+    /// пересоздавал все строки, а якорь подгрузки уводил ленту.
+    var visibleUsesEagerFeedStack: Bool {
+        let key = visibleKey
+        if let decision = eagerStackDecision, decision.sessionID == key {
+            return decision.eager
+        }
+        let loaded = visibleTotalMessageCount
+        guard loaded > 0 else { return true }
+        let total = max(loaded, dbBridge.messageCount(sessionId: key))
+        let eager = ChatScrollLogic.usesEagerFeedStack(totalMessageCount: total)
+        eagerStackDecision = (key, eager)
+        return eager
+    }
+
     // MARK: - Cross-session access
 
     /// Messages of any loaded session, whether or not it is on screen.
