@@ -60,6 +60,27 @@ struct ChatScrollMathTests {
         #expect(!ChatScrollMath.isAtTop(offset: 5))
     }
 
+    // MARK: - pinTarget / needsPin
+
+    @Test("pinTarget: перелёт за низ клампится к реальному низу (белый экран)")
+    func pinTargetClampsOverscroll() {
+        // LazyVStack переоценил высоту стримящейся строки, scrollTo уехал за
+        // низ, документ сжался — offset больше maxOffset. isAtBottom при этом
+        // true, но вьюпорт стоит НИЖЕ контента (пустой экран).
+        #expect(ChatScrollMath.pinTarget(offset: 87550, maxOffset: 80000) == 80000)
+        #expect(ChatScrollMath.needsPin(offset: 87550, maxOffset: 80000))
+        // Ровно на низу и в пределах slack — прижимать нечего.
+        #expect(ChatScrollMath.pinTarget(offset: 80000, maxOffset: 80000) == nil)
+        #expect(ChatScrollMath.pinTarget(offset: 79999, maxOffset: 80000) == nil)
+        #expect(!ChatScrollMath.needsPin(offset: 79999, maxOffset: 80000))
+        // Обычный скролл выше низа — цель всегда реальный низ.
+        #expect(ChatScrollMath.pinTarget(offset: 100, maxOffset: 80000) == 80000)
+        #expect(ChatScrollMath.needsPin(offset: 100, maxOffset: 80000))
+        // Документ короче вьюпорта: перелёт клампится в 0, у нуля — no-op.
+        #expect(ChatScrollMath.pinTarget(offset: 30, maxOffset: 0) == 0)
+        #expect(ChatScrollMath.pinTarget(offset: 0, maxOffset: 0) == nil)
+    }
+
     // MARK: - followedOffset
 
     @Test("followedOffset: низ последнего сообщения на линии 80%")

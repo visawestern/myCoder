@@ -16,11 +16,16 @@ struct ChatScrollLogicTests {
     @Test("Высота вьюпорта измеряется на раскладке, а не ждёт скролл-события")
     func viewportHeightIsMeasuredOnLayout() throws {
         let source = try RepoRoot.chatPanelSourceText
-        // Preference уже создаётся `chatScrollSpaceReporter`, но без
-        // потребителя `chatViewportHeight` оставался 0 до первого скролла —
-        // запас снизу был 36 pt вместо 20% (проверено живым приложением).
-        #expect(source.contains(".onPreferenceChange(ChatViewportFrameKey.self)"))
-        #expect(source.contains("chatViewportHeight = frame.height"))
+        // Штатный сигнал геометрии (macOS 26) подключён к высоте вьюпорта:
+        // без потребителя `chatViewportHeight` оставался 0 до первого
+        // скролла — запас снизу был 36 pt вместо 20% (проверено живым
+        // приложением). Preference-репорт остаётся для координат строк.
+        let signals = try RepoRoot.sourceText(
+            "myCoder/Sources/Views/Components/ChatScrollSystemSignals.swift")
+        #expect(source.contains("ChatScrollSystemSignals(viewportHeight: $chatViewportHeight)"))
+        #expect(source.contains(".chatScrollSpaceReporter()"))
+        #expect(signals.contains(".onScrollGeometryChange"))
+        #expect(signals.contains("viewportHeight = newValue"))
         #expect(source.contains("ChatScrollLogic.bottomContentPadding("))
     }
 
@@ -211,9 +216,29 @@ struct ChatScrollLogicTests {
         // Уже у низа — дёргать нечего.
         #expect(!ChatScrollLogic.shouldPinToBottom(isFollowing: true, offsetY: 1000, maxOffsetY: 1000))
         #expect(!ChatScrollLogic.shouldPinToBottom(isFollowing: true, offsetY: 999, maxOffsetY: 1000))
+        // Перелёт за низ (scrollTo по оценке + сжавшийся документ) — это
+        // пустой экран, а не «уже внизу»: прижимать обязательно (S1).
+        #expect(ChatScrollLogic.shouldPinToBottom(isFollowing: true, offsetY: 1200, maxOffsetY: 1000))
         // Latch выключен (кнопка видна, читатель наверху) — лента не тянется.
         #expect(!ChatScrollLogic.shouldPinToBottom(isFollowing: false, offsetY: 0, maxOffsetY: 1000))
         #expect(!ChatScrollLogic.shouldPinToBottom(isFollowing: false, offsetY: 800, maxOffsetY: 1000))
+    }
+
+    @Test("jumpToTail повторно материализует последнюю строку после раскладки (S1)")
+    func jumpToTailRematerializesTail() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        guard let start = source.range(of: "func jumpToTail"),
+              let end = source.range(of: "func releaseTailFollow") else {
+            Issue.record("jumpToTail/releaseTailFollow не найдены")
+            return
+        }
+        let jump = String(source[start.lowerBound..<end.lowerBound])
+        // Отложенная фаза обязана звать scrollTo заново, а не только pin:
+        // pin по оценённой высоте оставлял вьюпорт в пустоте.
+        #expect(jump.contains("asyncAfter"))
+        #expect(jump.contains("scrollToTail()"))
+        #expect(jump.contains("pinToBottom()"))
+        #expect(jump.contains("isUserScrolling()"))
     }
 
     @Test("Диагностический wheel API использует ту же карту направления")

@@ -123,7 +123,9 @@ extension ChatPanelView {
     ///
     /// - Input: proxy скролла ленты и признак анимации первой фазы.
     /// - Output: нет.
-    /// - What: фаза 1 — scrollTo к якорю; фаза 2 — pinToBottom по мере замеров строк.
+    /// - What: фаза 1 — scrollTo к последней строке; фаза 2 — повторный
+    ///   scrollTo к ней же после раскладки (материализация хвоста) и pinToBottom
+    ///   по живой высоте документа с клампом перелёта.
     /// - Dependencies: `activateTailFollow`, `ChatScrollBridge.pinToBottom`.
     func jumpToTail(proxy: ScrollViewProxy, animated: Bool) {
         activateTailFollow()
@@ -146,12 +148,18 @@ extension ChatPanelView {
         }
         // Фаза 2. Основную работу делает наблюдатель кадра документа (C2):
         // пока latch включён, каждое домеривание хвоста прижимает ленту к
-        // низу в том же проходе раскладки. Два страховочных прижатия — на
-        // случай, если раскладка закончилась без изменения кадра.
+        // низу в том же проходе раскладки. Повторный `scrollTo` к последней
+        // строке (S1, 2026-12-13): после первой прокрутки LazyVStack мог
+        // разматериализовать хвост, и высота документа осталась из оценок —
+        // одно прижатие по offset ставило вьюпорт в пустоту (белый экран).
+        // Повторный id-scrollTo заставляет стек материализовать строку с
+        // реальной высотой; прижатие после него клампит возможный перелёт.
         for delay in [0.12, 0.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 guard isChatBottomVisible,
-                      messageStore.currentSessionID == sessionID else { return }
+                      messageStore.currentSessionID == sessionID,
+                      !ChatScrollBridge.shared.isUserScrolling() else { return }
+                scrollToTail()
                 ChatScrollBridge.shared.pinToBottom()
             }
         }

@@ -27,6 +27,27 @@ enum ChatScrollMath {
         offset <= slack
     }
 
+    /// Нужно ли прижать ленту к низу.
+    ///
+    /// Обычный случай — offset выше реального низа. Второй случай — перелёт
+    /// ЗА низ: `scrollTo` по оценке `LazyVStack` уехал дальше, а документ
+    /// затем сжался (стримящаяся строка оказалась короче оценки). Сырой
+    /// `isAtBottom` считает такой offset «уже внизу», поэтому прижатие
+    /// пропускалось, и вьюпорт оставался ниже контента — пустой белый экран
+    /// (owner report 2026-12-13).
+    static func needsPin(offset: CGFloat, maxOffset: CGFloat, slack: CGFloat = 2) -> Bool {
+        let maxY = max(0, maxOffset)
+        return offset < maxY - slack || offset > maxY + 0.5
+    }
+
+    /// Целевой offset прижатия к низу или nil, если прижимать нечего.
+    /// Цель всегда клампится в реальный диапазон документа — перелёт за низ
+    /// возвращается к `maxOffset`, а не остаётся за контентом.
+    static func pinTarget(offset: CGFloat, maxOffset: CGFloat, slack: CGFloat = 2) -> CGFloat? {
+        guard needsPin(offset: offset, maxOffset: maxOffset, slack: slack) else { return nil }
+        return max(0, maxOffset)
+    }
+
     /// Offset for following the latest answer. Input is the latest message's
     /// bottom in content coordinates, viewport size and the real scroll range;
     /// output keeps that bottom on the 80% reading line (20% of the viewport
@@ -382,17 +403,22 @@ final class ChatScrollBridge {
     /// Прижать ленту к низу, если она уже не там. Прямая установка offset
     /// дешевле `ScrollViewProxy.scrollTo` и не вызывает перестройку дерева
     /// вью на каждый чанк стриминга.
+    ///
+    /// Перелёт за низ тоже клампится (S1, 2026-12-13): после `scrollTo` по
+    /// оценке `LazyVStack` документ может сжаться, offset останется больше
+    /// `maxOffset`, сырой `isAtBottom` скажет «внизу» — и белый экран ниже
+    /// контента не чинился. `pinTarget` возвращает реальный низ и в этом
+    /// случае.
     func pinToBottom() {
         guard let scrollView = (self.scrollView?.window != nil ? self.scrollView : resolvedScrollView()) else {
             return
         }
         let snap = snapshot(for: scrollView)
-        guard snap.maxOffsetY > 0 else { return }
-        guard !ChatScrollMath.isAtBottom(offset: snap.offsetY, maxOffset: snap.maxOffsetY, slack: 2) else {
+        guard let target = ChatScrollMath.pinTarget(offset: snap.offsetY, maxOffset: snap.maxOffsetY) else {
             return
         }
         let clip = scrollView.contentView
-        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: snap.maxOffsetY))
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: target))
         scrollView.reflectScrolledClipView(clip)
     }
 

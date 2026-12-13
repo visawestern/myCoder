@@ -175,6 +175,36 @@ extension ChatScrollBridgeInstanceTests {
         resetBridge()
     }
 
+    @Test("pinToBottom: перелёт за низ после сжатия документа клампится (белый экран)")
+    func pinToBottomClampsOverscroll() {
+        resetBridge()
+        let window = makeWindow()
+        let container = makeContainer(in: window)
+        let chat = addScrollView(to: container,
+                                 frame: NSRect(x: 0, y: 0, width: 400, height: 600),
+                                 documentHeight: 3000)
+        activate(window)
+        defer { closeWindow(window) }
+        ChatScrollBridge.shared.attach(from: chat.documentView!)
+
+        // Живой NSScrollView клампит offset при сжатии документа, поэтому
+        // состояние «offset больше реального низа» воспроизводим клипом без
+        // клампа — именно такой offset на мгновение видит наблюдатель, когда
+        // LazyVStack пересчитал высоту стримящейся строки и документ сжался
+        // уже после scrollTo.
+        let document = chat.documentView!
+        chat.contentView = OverscrollClipView(frame: chat.contentView.frame)
+        chat.documentView = document
+        chat.documentView?.frame.size.height = 1000
+        chat.contentView.setBoundsOrigin(NSPoint(x: 0, y: 2400))
+        #expect(ChatScrollBridge.shared.snapshot().offsetY == 2400)
+        #expect(ChatScrollBridge.shared.snapshot().maxOffsetY == 400)
+
+        ChatScrollBridge.shared.pinToBottom()
+        #expect(chat.contentView.bounds.origin.y == 400)
+        resetBridge()
+    }
+
     @Test("currentSnapshot: привязанный view в окне отдаёт реальные поля")
     func currentSnapshotUsesBoundWindowView() {
         resetBridge()
@@ -317,5 +347,14 @@ extension ChatScrollBridgeInstanceTests {
         } else {
             #expect(chain["error"] as? String == "no window")
         }
+    }
+}
+
+/// Клип без клампа offset: воспроизводит мгновенное состояние после
+/// `scrollTo` по оценке `LazyVStack`, когда документ уже сжался, а AppKit
+/// ещё не вернул offset в реальный диапазон. Только для теста S1.
+private final class OverscrollClipView: NSClipView {
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        proposedBounds
     }
 }

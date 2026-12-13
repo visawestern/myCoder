@@ -226,7 +226,7 @@ enum ChatScrollLogic {
     ///   как только пользователь ушёл вверх (latch выключен), лента не тянется.
     /// - Dependencies: `ChatScrollMath.isAtBottom`.
     static func shouldPinToBottom(isFollowing: Bool, offsetY: CGFloat, maxOffsetY: CGFloat) -> Bool {
-        isFollowing && !ChatScrollMath.isAtBottom(offset: offsetY, maxOffset: maxOffsetY, slack: 2)
+        isFollowing && ChatScrollMath.needsPin(offset: offsetY, maxOffset: maxOffsetY)
     }
 }
 
