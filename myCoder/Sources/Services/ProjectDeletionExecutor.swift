@@ -70,20 +70,26 @@ enum ProjectDeletionExecutor {
         guard ProjectDeletionLogic.canDeleteProjectData(at: projectPath) else {
             return .failed("The project path is empty or unsafe.")
         }
-        let root = ProjectDatabaseLocator.projectMimoDir(projectPath: projectPath).standardizedFileURL
+        // Только явное удаление данных проекта (этот экран) может убрать
+        // старую служебную папку от прежних версий; приложение её больше
+        // не создаёт нигде.
+        let root = URL(fileURLWithPath: projectPath)
+            .appendingPathComponent(".mycoder", isDirectory: true)
+            .standardizedFileURL
         let projectRoot = URL(fileURLWithPath: projectPath).standardizedFileURL.path
         guard root.path.hasPrefix(projectRoot + "/") else {
             return .failed("The project data path is outside the selected project.")
         }
-        // Директива 2026-11-14: БАЗА ОДНА — данные проекта живут в единой
-        // глобальной базе; перед удалением служебного каталога очищаем
-        // namespace проекта.
+        // Директива владельца 2026-12-13: данные проекта живут только в
+        // namespace основной базы. Удаляем namespace; если у старого проекта
+        // ещё осталась папка `.mycoder`, убираем и её (новых не создаём).
         if ProjectDatabaseManager.hasExistingDatabase(projectPath: projectPath) {
             ProjectDatabaseManager.evictProject(projectPath: projectPath)
             guard let manager = try? ProjectDatabaseManager.manager(forProjectPath: projectPath),
                   (try? ProjectNamespaceTransfer.dropNamespace(manager)) != nil else {
                 return .failed("The project namespace could not be removed from the global database.")
             }
+            ProjectFileIndexStore.invalidate(projectPath: projectPath)
         }
         return removeContents(
             of: root,

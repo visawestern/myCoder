@@ -73,7 +73,7 @@ enum GoalPlanSyncService {
     /// Вход: `goal` — цель; `homeDirectory` — домашняя папка.
     /// Выход: шаги плана; пусто, если файла нет/он повреждён или у цели уже
     /// есть план.
-    /// Зависимости: `MyCoderPaths.todosURL`, `MyCoderPaths.sessionTodosURL`,
+    /// Зависимости: `ProjectTodoStore`,
     /// `GoalPlanSyncLogic`.
     ///
     /// Нужен для целей, созданных ДО синхронизации: чеклист уже лежит на
@@ -106,24 +106,23 @@ enum GoalPlanSyncService {
     /// - What: для чат-цели — только её per-session файл; для непривязанной
     ///   проектной — проектный; общий legacy-файл не читается.
     /// - Dependencies: `MyCoderPaths`.
-    static func storedTodoItems(for goal: UserGoal, homeDirectory: URL,
-                                fileManager: FileManager = .default) -> [[String: Any]] {
-        let url: URL
+    static func storedTodoItems(for goal: UserGoal, homeDirectory _: URL,
+                                fileManager _: FileManager = .default) -> [[String: Any]] {
         if let chatID = goal.chatID, !chatID.isEmpty {
-            url = MyCoderPaths.sessionTodosURL(sessionId: chatID, homeDirectory: homeDirectory)
-        } else if let projectPath = goal.projectPath, !projectPath.isEmpty {
-            url = MyCoderPaths.todosURL(projectPath: projectPath)
-        } else {
-            return []
+            // Чат-цель читает только свой session-namespace; общий проектный
+            // чеклист не подмешивается (класс бага «аквариумной очереди»).
+            return ProjectTodoStore.loadItems(
+                projectPath: goal.projectPath ?? "",
+                sessionID: chatID,
+                isProjectless: true
+            )
         }
-        guard let data = try? Data(contentsOf: url),
-              let json = try? JSONSerialization.jsonObject(with: data) else {
-            return []
-        }
-        if let array = json as? [[String: Any]] { return array }
-        if let dict = json as? [String: Any],
-           let array = dict["todos"] as? [[String: Any]] {
-            return array
+        if let projectPath = goal.projectPath, !projectPath.isEmpty {
+            return ProjectTodoStore.loadItems(
+                projectPath: projectPath,
+                sessionID: nil,
+                isProjectless: false
+            )
         }
         return []
     }

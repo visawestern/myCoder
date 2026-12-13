@@ -50,17 +50,15 @@ struct ProjectlessChecklistIsolationTests {
                 "пустая сессия не должна наследовать чужой чеклист; got: \(readB)")
     }
 
-    @Test("Файл чеклиста чата без проекта лежит по id сессии, а не в домне корня")
+    @Test("Чеклист чата без проекта изолирован таблицей по id сессии")
     func projectlessFileKeyedBySession() throws {
         let home = try home()
         let executor = self.executor(home: home, sessionId: "ses-42")
-        let url = executor.todoFileURL()
-        #expect(url.lastPathComponent == "todos.json")
-        #expect(url.path.contains("/ses-42/"), "чеклист должен лежать в каталоге сессии: \(url.path)")
-        #expect(url.path.hasPrefix(home.path), "внутри домашнего каталога: \(url.path)")
-        // Пустой/неизвестный sessionId не должен писать в общий корневой файл.
-        let noSession = self.executor(home: home, sessionId: nil)
-        #expect(noSession.todoFileURL().path.contains("/sessions/") == false)
+        let expected = ProjectTodoStore.tableName(
+            projectPath: home.path, sessionID: "ses-42", isProjectless: true)
+        #expect(executor.todoTableName() == expected)
+        let other = self.executor(home: home, sessionId: "ses-43")
+        #expect(other.todoTableName() != expected)
     }
 
     @Test("Чат с проектом по-прежнему делит чеклист внутри проекта (регрессия)")
@@ -76,9 +74,11 @@ struct ProjectlessChecklistIsolationTests {
         let write = await a.execute(WebToolCall(name: "todo_write",
             arguments: ["todos": #"[{"id":"1","content":"Общий","status":"pending"}]"#]))
         #expect(write.hasPrefix("ok"))
-        // Обе сессии одного проекта видят один чеклист — и путь именно проектный.
-        #expect(a.todoFileURL().path.hasPrefix(root.path))
+        // Обе сессии одного проекта видят один чеклист (namespace проекта).
+        #expect(a.todoTableName() == b.todoTableName())
         #expect((await b.execute(WebToolCall(name: "todo_read", arguments: [:]))).contains("Общий"))
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent(".mycoder").path),
+                "чеклист не должен создавать .mycoder в проекте")
     }
 
     @Test("task_create/task_update в чате без проекта тоже изолированы по сессии")

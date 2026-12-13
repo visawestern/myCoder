@@ -6,18 +6,9 @@ import Foundation
 @Suite("Project file index logic (plan Раздел 7)")
 struct ProjectFileIndexLogicTests {
 
-    // MARK: - Locator
-
-    @Test func databaseAndSnapshotPathsArePerProject() {
-        let db = ProjectDatabaseLocator.databaseURL(projectPath: "/home/u/proj")
-        #expect(db.path == "/home/u/proj/.mycoder/project.db")
-        let snaps = ProjectDatabaseLocator.snapshotsDir(projectPath: "/home/u/proj")
-        #expect(snaps.path == "/home/u/proj/.mycoder/snapshots")
-    }
-
     @Test func stableProjectIDNormalizesPath() {
-        #expect(ProjectDatabaseLocator.stableProjectID(projectPath: "/home/u/proj/") ==
-                ProjectDatabaseLocator.stableProjectID(projectPath: "/home/u/proj"))
+        #expect(IdentifierNormalization.projectID(for: "/home/u/proj/") ==
+                IdentifierNormalization.projectID(for: "/home/u/proj"))
     }
 
     // MARK: - Excludes

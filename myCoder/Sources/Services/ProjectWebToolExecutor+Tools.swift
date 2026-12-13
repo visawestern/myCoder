@@ -9,23 +9,17 @@ extension Notification.Name {
 extension ProjectWebToolExecutor {
     // MARK: - Todo persistence (plan Раздел 12 — real tool ops, not stubs)
 
-    /// Where the session checklist lives.
+    /// Namespace table holding this session's checklist.
     ///
-    /// A project chat shares one checklist inside its project folder (existing
-    /// contract). A project-less chat has no folder: it works in HOME, so
-    /// keying by the project path put EVERY "Chats" conversation into the same
-    /// `~/.mycoder/todos.json` and a new empty chat inherited another chat's
-    /// checklist (owner report 2026-12-03). A project-less chat with a known
-    /// session id therefore keeps its checklist under that session id.
-    /// - Input: none (executor state).
-    /// - Output: URL of this session's todos.json.
-    /// - What: resolves the checklist file for the current project/session, isolating project-less chats by session id.
-    /// - Dependencies: FileManager, sessionId.
-    func todoFileURL() -> URL {
-        if isProjectless, let sessionId, !sessionId.isEmpty {
-            return MyCoderPaths.sessionTodosURL(sessionId: sessionId, homeDirectory: homeDirectory)
-        }
-        return MyCoderPaths.todosURL(projectPath: projectRoot)
+    /// Директива владельца 2026-12-13: `<project>/.mycoder/todos.json` больше
+    /// не существует; чеклист — строки в основной базе. Проектный чат делит
+    /// namespace проекта, чат без проекта изолирован по id сессии.
+    func todoTableName() -> String {
+        ProjectTodoStore.tableName(
+            projectPath: projectRoot,
+            sessionID: sessionId,
+            isProjectless: isProjectless
+        )
     }
 
     /// Read the current checklist AND the active execution plan.
@@ -42,19 +36,11 @@ extension ProjectWebToolExecutor {
     /// granular task_create/list/update tools (Claude Code Task* parity).
     /// Corrupt or missing files read as empty — never a crash.
     func loadTodoItems() -> [[String: Any]] {
-        let url = todoFileURL()
-        guard let data = try? Data(contentsOf: url),
-              let json = try? JSONSerialization.jsonObject(with: data) else {
-            return []
-        }
-        if let array = json as? [[String: Any]] {
-            return array
-        }
-        if let dict = json as? [String: Any],
-           let array = dict["todos"] as? [[String: Any]] {
-            return array
-        }
-        return []
+        ProjectTodoStore.loadItems(
+            projectPath: projectRoot,
+            sessionID: sessionId,
+            isProjectless: isProjectless
+        )
     }
 
     /// Пример корректного JSON для `todo_write`. Подставляется в сообщения об
@@ -66,7 +52,7 @@ extension ProjectWebToolExecutor {
     /// Replace the todo list with the provided JSON array and persist it.
     /// Вход: `todosJson` — строка JSON (массив или {"todos": [...]}).
     /// Выход: "ok" или сообщение об ошибке с примером форматирования.
-    /// Зависимости: `todoFileURL`, `JSONSerialization`, `saveTodoItems`.
+    /// Зависимости: `ProjectTodoStore`, `JSONSerialization`, `saveTodoItems`.
     func todoWrite(todosJson: String) -> String {
         guard let data = todosJson.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) else {
@@ -107,13 +93,13 @@ extension ProjectWebToolExecutor {
     /// Persist validated todo items (bare array) through undo + history.
     /// Shared by todo_write and the granular task_* tools.
     func saveTodoItems(_ todos: [[String: Any]], operation: String) -> String {
-        let url = todoFileURL()
         do {
-            try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let outData = try JSONSerialization.data(withJSONObject: todos, options: [.prettyPrinted, .sortedKeys])
-            try performFileOperation(operation: operation, fileURL: url) {
-                try outData.write(to: url)
-            }
+            try ProjectTodoStore.saveItems(
+                todos,
+                projectPath: projectRoot,
+                sessionID: sessionId,
+                isProjectless: isProjectless
+            )
             return "ok: saved \(todos.count) todo\(todos.count == 1 ? "" : "s")"
         } catch {
             return "error: \(error.localizedDescription)"

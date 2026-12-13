@@ -21,7 +21,7 @@ struct ProjectDatabaseManagerTests {
         return dir.path
     }
 
-    @Test("namespace marker is validated before becoming an SQL table prefix")
+    @Test("namespace prefix is deterministic by path, no marker file")
     func namespaceMarkerValidation() throws {
         #expect(ProjectDatabaseManager.isValidNamespacePrefix("p_0123456789abcdef"))
         #expect(!ProjectDatabaseManager.isValidNamespacePrefix("p_xyz"))
@@ -30,42 +30,24 @@ struct ProjectDatabaseManagerTests {
 
         let projectPath = try makeTempProjectDir()
         defer { try? FileManager.default.removeItem(atPath: projectPath) }
-        let marker = ProjectDatabaseManager.namespaceMarkerURL(projectPath: projectPath)
-        try FileManager.default.createDirectory(
-            at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try "p_bad\"; DROP TABLE x;--".write(to: marker, atomically: true, encoding: .utf8)
-
         let fallback = ProjectTableNamespace.tablePrefix(
             projectID: IdentifierNormalization.projectID(for: projectPath))
         #expect(ProjectDatabaseManager.resolveNamespacePrefix(projectPath: projectPath) == fallback)
+        #expect(ProjectDatabaseManager.resolveNamespacePrefix(projectPath: projectPath) == fallback)
+        #expect(!FileManager.default.fileExists(
+            atPath: URL(fileURLWithPath: projectPath).appendingPathComponent(".mycoder").path),
+            "resolveNamespacePrefix не должен создавать служебную папку")
     }
 
-    @Test("A copied folder gets its own namespace, a renamed one keeps it (D5)")
+    @Test("Different paths get different namespaces (no перенос identity with folder)")
     func copiedFolderDoesNotShareNamespace() throws {
         let original = try makeTempProjectDir()
         let copy = try makeTempProjectDir()
-        let renamed = try makeTempProjectDir()
         defer {
-            for path in [original, copy, renamed] { try? FileManager.default.removeItem(atPath: path) }
+            for path in [original, copy] { try? FileManager.default.removeItem(atPath: path) }
         }
-        let prefix = ProjectDatabaseManager.persistNamespaceMarkerIfNeeded(projectPath: original)
-        let originalMarker = ProjectDatabaseManager.namespaceMarkerURL(projectPath: original)
-
-        // Copy: the original still exists with the same marker.
-        let copyMarker = ProjectDatabaseManager.namespaceMarkerURL(projectPath: copy)
-        try FileManager.default.createDirectory(
-            at: copyMarker.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: originalMarker, to: copyMarker)
-        #expect(ProjectDatabaseManager.persistNamespaceMarkerIfNeeded(projectPath: copy) != prefix)
-        #expect(ProjectDatabaseManager.resolveNamespacePrefix(projectPath: original) == prefix)
-
-        // Rename: the marker moves away from the original folder.
-        let renamedMarker = ProjectDatabaseManager.namespaceMarkerURL(projectPath: renamed)
-        try FileManager.default.createDirectory(
-            at: renamedMarker.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.moveItem(at: originalMarker, to: renamedMarker)
-        #expect(ProjectDatabaseManager.persistNamespaceMarkerIfNeeded(projectPath: renamed) == prefix)
-        #expect(ProjectDatabaseManager.readNamespaceMarker(projectPath: renamed)?.recordedPath == renamed)
+        #expect(ProjectDatabaseManager.resolveNamespacePrefix(projectPath: copy)
+            != ProjectDatabaseManager.resolveNamespacePrefix(projectPath: original))
     }
 
     @Test("Rejects non-existent project paths without creating filesystem side effects")

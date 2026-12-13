@@ -126,6 +126,13 @@ extension AppState {
         selectedWorkspace = nil
         sessions = []
         projects = []
+        // Директива владельца 2026-12-13: при полной очистке баз активные
+        // вкладки открытых чатов сверху должны обнуляться вместе с их
+        // персистентным ключом — иначе мёртвые вкладки воскресают при запуске.
+        openChatTabs = []
+        recentlyClosedChatTabs = []
+        defaults.removeObject(forKey: ChatTabStripLogic.defaultsKey)
+        defaults.removeObject(forKey: ChatTabStripLogic.recentlyClosedDefaultsKey)
         clearSidebarSessionCaches()
         clearNavigationHistory()
     }

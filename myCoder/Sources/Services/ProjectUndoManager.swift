@@ -15,10 +15,10 @@ enum ProjectUndoError: Error, LocalizedError, Equatable {
 }
 
 /// Per-project replacement for the legacy global `UndoRedoManager`. Every
-/// operation's snapshot and undo-stack entry are scoped to the project's own
-/// database and `.mycoder/snapshots/` folder, and — unlike the legacy
-/// "undo the single most recent action" API — any individual entry can be
-/// rolled back independently of the others around it.
+/// operation's snapshot and undo-stack entry are scoped to the project's
+/// namespace in the SINGLE global database (`~/.mycoder/mycoder.db`), and —
+/// unlike the legacy "undo the single most recent action" API — any individual
+/// entry can be rolled back independently of the others around it.
 final class ProjectUndoManager {
     let db: ProjectDatabaseManager
     let snapshotManager: ProjectSnapshotManager

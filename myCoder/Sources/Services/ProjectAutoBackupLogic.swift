@@ -1,15 +1,22 @@
 import Foundation
 
-/// Auto-backup of a per-project DB before potentially dangerous operations
-/// (plan Раздел 8 п.49): a copy of `project.db` is kept in
-/// `<project>/.mycoder/backups/` with retention by count and by age. Backups
-/// stay inside the project's own data dir — user files are never touched.
+/// Auto-backup of a project's namespace before potentially dangerous
+/// operations (plan Раздел 8 п.49), with retention by count and by age.
+///
+/// Директива владельца 2026-12-13: `<project>/.mycoder` больше не существует.
+/// Архивы лежат в глобальном каталоге приложения
+/// (`~/.mycoder/project-backups/<prefix>/`), а не внутри проекта.
 enum ProjectAutoBackupLogic {
 
-    /// The backups directory for a project (created on demand).
-    static func backupDirectory(projectPath: String) -> URL {
-        ProjectDatabaseLocator.projectMimoDir(projectPath: projectPath)
-            .appendingPathComponent("backups", isDirectory: true)
+    /// The global backups directory for a project (created on demand).
+    static func backupDirectory(
+        projectPath: String,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL {
+        let prefix = ProjectDatabaseManager.resolveNamespacePrefix(projectPath: projectPath)
+        return MyCoderPaths.appDir(homeDirectory: homeDirectory)
+            .appendingPathComponent("project-backups", isDirectory: true)
+            .appendingPathComponent(prefix, isDirectory: true)
     }
 
     /// Export the project's namespace (data in the single global database)
@@ -27,7 +34,7 @@ enum ProjectAutoBackupLogic {
               ((try? ProjectNamespaceTransfer.estimatedSizeBytes(manager)) ?? 0) > 0 else {
             return nil
         }
-        let dir = backupDirectory(projectPath: projectPath)
+        let dir = backupDirectory(projectPath: projectPath, homeDirectory: homeDirectory)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let name = "backup-\(ISO8601DateFormatter().string(from: Date())).db"
         let dest = dir.appendingPathComponent(name)
@@ -36,8 +43,11 @@ enum ProjectAutoBackupLogic {
     }
 
     /// List existing backups, newest first (used for retention decisions).
-    static func listBackups(projectPath: String) throws -> [URL] {
-        let dir = backupDirectory(projectPath: projectPath)
+    static func listBackups(
+        projectPath: String,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) throws -> [URL] {
+        let dir = backupDirectory(projectPath: projectPath, homeDirectory: homeDirectory)
         guard FileManager.default.fileExists(atPath: dir.path) else { return [] }
         let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.creationDateKey], options: [])
         return files
@@ -51,8 +61,13 @@ enum ProjectAutoBackupLogic {
 
     /// Prune backups: keep only the newest `keepCount`, and drop any older than
     /// `olderThanDays` days. Both criteria are applied independently.
-    static func prune(projectPath: String, keepCount: Int = 5, olderThanDays: Int = 30) throws {
-        var backups = try listBackups(projectPath: projectPath)
+    static func prune(
+        projectPath: String,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        keepCount: Int = 5,
+        olderThanDays: Int = 30
+    ) throws {
+        var backups = try listBackups(projectPath: projectPath, homeDirectory: homeDirectory)
         // Age-based pruning (newest last for efficient dropping).
         let cutoff = Date().addingTimeInterval(-Double(olderThanDays) * 86400)
         backups = backups.filter {
@@ -65,15 +80,21 @@ enum ProjectAutoBackupLogic {
         }
         // Anything left that no longer satisfies the criteria is deleted.
         let survivors = Set(backups)
-        for file in try listBackups(projectPath: projectPath) where !survivors.contains(file) {
+        for file in try listBackups(projectPath: projectPath, homeDirectory: homeDirectory)
+        where !survivors.contains(file) {
             try? FileManager.default.removeItem(at: file)
         }
     }
 
     /// Test helper: write a placeholder backup file (also used to simulate
     /// aged backups for retention tests).
-    static func writeBackupFile(named name: String, in projectPath: String, content: String) throws {
-        let dir = backupDirectory(projectPath: projectPath)
+    static func writeBackupFile(
+        named name: String,
+        in projectPath: String,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        content: String
+    ) throws {
+        let dir = backupDirectory(projectPath: projectPath, homeDirectory: homeDirectory)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try content.data(using: .utf8)?.write(to: dir.appendingPathComponent(name))
     }
@@ -89,7 +110,9 @@ enum ProjectAutoBackupLogic {
                                     homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
                                     deletedKeepCount: Int = 10,
                                     deletedOlderThanDays: Int = 60) throws -> URL? {
-        guard let newest = try listBackups(projectPath: projectPath).first else { return nil }
+        guard let newest = try listBackups(
+            projectPath: projectPath, homeDirectory: homeDirectory
+        ).first else { return nil }
         let deletedDir = deletedBackupsDirectory(homeDirectory: homeDirectory)
         try FileManager.default.createDirectory(at: deletedDir, withIntermediateDirectories: true)
         let folder = (projectPath as NSString).lastPathComponent

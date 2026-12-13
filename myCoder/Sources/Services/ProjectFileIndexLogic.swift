@@ -1,29 +1,5 @@
 import Foundation
 
-/// Locates the per-project database + snapshot dir (plan Раздел 7 Блок 1 п.4/п.8).
-/// Each project gets its own `<project>/.mycoder/project.db` so the global DB
-/// stays a small registry (Раздел 8), not a giant history store.
-enum ProjectDatabaseLocator {
-    static func projectMimoDir(projectPath: String) -> URL {
-        MyCoderPaths.projectDataDir(projectPath: projectPath)
-    }
-
-    static func databaseURL(projectPath: String) -> URL {
-        projectMimoDir(projectPath: projectPath).appendingPathComponent("project.db")
-    }
-
-    static func snapshotsDir(projectPath: String) -> URL {
-        projectMimoDir(projectPath: projectPath).appendingPathComponent("snapshots", isDirectory: true)
-    }
-
-    /// A stable, path-independent project id so a moved/renamed folder can be
-    /// re-linked (plan Раздел 7 Блок 2 п.17 / Раздел 8 Блок 2 п.17). Uses the
-    /// canonical path as the id source (matches IdentifierNormalization).
-    static func stableProjectID(projectPath: String) -> String {
-        IdentifierNormalization.projectID(for: projectPath)
-    }
-}
-
 /// Pure indexing decisions — what to index, what changed — independent of
 /// FSEvents/SQLite which live in the app layer (plan Раздел 7 Блок 3).
 enum ProjectFileIndexLogic {

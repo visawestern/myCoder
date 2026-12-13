@@ -33,22 +33,18 @@ struct AppStateFileIndexTests {
     /// файлов (проверено 2026-11-19: A.swift/B.md затирали pkg/Entry.swift).
     /// Поэтому ждём baseline, затем сием.
     private func seedIndexAfterBaseline(project: URL, records: [FileIndexRecord]) async throws {
-        let url = ProjectDatabaseLocator.projectMimoDir(projectPath: project.path)
-            .appendingPathComponent("file_index.json")
         // Бюджет 120с (было 30с): под полной нагрузкой baseline-скан
         // стартует значительно позже; если сид лечь раньше baseline, тот
         // перезапишет его чанком реальных файлов (см. комментарий выше).
         let deadline = Date().addingTimeInterval(120)
         while Date() < deadline {
-            if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-               (attrs[.modificationDate] as? Date) != nil,
-               !ProjectFileIndexStore.load(projectPath: project.path).isEmpty { break }
+            if !ProjectFileIndexStore.load(projectPath: project.path).isEmpty { break }
             try? await Task.sleep(nanoseconds: 150_000_000)
         }
         ProjectFileIndexStore.save(projectPath: project.path, records: records)
     }
 
-    /// Ждёт появления файла индекса с непустыми записями.
+    /// Ждёт появления записей индекса в основной БД.
     /// Бюджет 300с: под нагрузкой полного прогона реальный скан очереди и
     /// доставка FSEvents идут медленнее (тест падал при 30с на прогоне 796с,
     /// при 120с на прогоне 4491с 2026-12-09, где utility-очередь процесса
@@ -56,15 +52,10 @@ struct AppStateFileIndexTests {
     /// Требование настоящего индекса (реальная очередь + FSEvents) не
     /// ослабляется — только бюджет ожидания.
     private func waitForIndex(project: URL, timeout: TimeInterval = 300) async throws -> [FileIndexRecord] {
-        let url = ProjectDatabaseLocator.projectMimoDir(projectPath: project.path)
-            .appendingPathComponent("file_index.json")
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-               attrs[.modificationDate] as? Date != nil {
-                let records = ProjectFileIndexStore.load(projectPath: project.path)
-                if !records.isEmpty { return records }
-            }
+            let records = ProjectFileIndexStore.load(projectPath: project.path)
+            if !records.isEmpty { return records }
             try? await Task.sleep(nanoseconds: 200_000_000)
         }
         return []

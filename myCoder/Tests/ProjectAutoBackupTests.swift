@@ -20,10 +20,11 @@ struct ProjectAutoBackupTests {
 
         let created = try ProjectAutoBackupLogic.createBackup(projectPath: projectDir.path, homeDirectory: home)
         #expect(created != nil)
-        let backups = try ProjectAutoBackupLogic.listBackups(projectPath: projectDir.path)
+        let backups = try ProjectAutoBackupLogic.listBackups(projectPath: projectDir.path, homeDirectory: home)
         #expect(backups.count == 1)
-        // Backup must live inside the project's own .mycoder/backups, never elsewhere.
-        #expect(created!.path.hasPrefix(projectDir.path + "/.mycoder/backups/"))
+        // Директива 2026-12-13: бэкапы живут в приложении, не в папке проекта.
+        #expect(!created!.path.hasPrefix(projectDir.path))
+        #expect(created!.path.contains("/project-backups/"))
     }
 
     @Test func backupAfterMutatingDbHasData() throws {
@@ -46,14 +47,16 @@ struct ProjectAutoBackupTests {
     @Test func retentionKeepsNewestOnly() throws {
         let projectDir = try makeProject()
         defer { try? FileManager.default.removeItem(at: projectDir.deletingLastPathComponent()) }
+        let home = try TestDatabaseScratch.directory("pauto-retention-home")
+        defer { try? FileManager.default.removeItem(at: home) }
 
         // Simulate 3 prior backups with increasing timestamps.
-        try ProjectAutoBackupLogic.writeBackupFile(named: "backup-1.db", in: projectDir.path, content: "a")
-        try ProjectAutoBackupLogic.writeBackupFile(named: "backup-2.db", in: projectDir.path, content: "b")
-        try ProjectAutoBackupLogic.writeBackupFile(named: "backup-3.db", in: projectDir.path, content: "c")
+        try ProjectAutoBackupLogic.writeBackupFile(named: "backup-1.db", in: projectDir.path, homeDirectory: home, content: "a")
+        try ProjectAutoBackupLogic.writeBackupFile(named: "backup-2.db", in: projectDir.path, homeDirectory: home, content: "b")
+        try ProjectAutoBackupLogic.writeBackupFile(named: "backup-3.db", in: projectDir.path, homeDirectory: home, content: "c")
 
-        try ProjectAutoBackupLogic.prune(projectPath: projectDir.path, keepCount: 2)
-        let remaining = try ProjectAutoBackupLogic.listBackups(projectPath: projectDir.path)
+        try ProjectAutoBackupLogic.prune(projectPath: projectDir.path, homeDirectory: home, keepCount: 2)
+        let remaining = try ProjectAutoBackupLogic.listBackups(projectPath: projectDir.path, homeDirectory: home)
         #expect(remaining.count == 2)
         // The two newest (2,3) survive; 1 is pruned.
         let names = Set(remaining.map { $0.lastPathComponent })
@@ -65,19 +68,21 @@ struct ProjectAutoBackupTests {
     @Test func pruneOlderThanDays() throws {
         let projectDir = try makeProject()
         defer { try? FileManager.default.removeItem(at: projectDir.deletingLastPathComponent()) }
+        let home = try TestDatabaseScratch.directory("pauto-prune-home")
+        defer { try? FileManager.default.removeItem(at: home) }
 
-        try ProjectAutoBackupLogic.writeBackupFile(named: "old.db", in: projectDir.path, content: "x")
-        try ProjectAutoBackupLogic.writeBackupFile(named: "fresh.db", in: projectDir.path, content: "y")
+        try ProjectAutoBackupLogic.writeBackupFile(named: "old.db", in: projectDir.path, homeDirectory: home, content: "x")
+        try ProjectAutoBackupLogic.writeBackupFile(named: "fresh.db", in: projectDir.path, homeDirectory: home, content: "y")
         // Age the "old" backup by rewriting its mtime 10 days back.
-        let oldURL = ProjectAutoBackupLogic.backupDirectory(projectPath: projectDir.path)
+        let oldURL = ProjectAutoBackupLogic.backupDirectory(projectPath: projectDir.path, homeDirectory: home)
             .appendingPathComponent("old.db")
         try FileManager.default.setAttributes(
             [.modificationDate: Date().addingTimeInterval(-10 * 86400)],
             ofItemAtPath: oldURL.path
         )
 
-        try ProjectAutoBackupLogic.prune(projectPath: projectDir.path, olderThanDays: 7)
-        let remaining = try ProjectAutoBackupLogic.listBackups(projectPath: projectDir.path)
+        try ProjectAutoBackupLogic.prune(projectPath: projectDir.path, homeDirectory: home, olderThanDays: 7)
+        let remaining = try ProjectAutoBackupLogic.listBackups(projectPath: projectDir.path, homeDirectory: home)
         #expect(remaining.count == 1)
         #expect(remaining.first?.lastPathComponent == "fresh.db")
     }
@@ -102,7 +107,7 @@ struct ProjectAutoBackupTests {
         #expect(preserved!.path.hasPrefix(home.appendingPathComponent(".mycoder/deleted-backups").path))
 
         // Now delete the project data entirely — the preserved backup remains.
-        try? FileManager.default.removeItem(at: ProjectDatabaseLocator.projectMimoDir(projectPath: projectDir.path))
+        try? FileManager.default.removeItem(at: projectDir.appendingPathComponent(".mycoder", isDirectory: true))
         #expect(FileManager.default.fileExists(atPath: preserved!.path))
     }
 
@@ -182,11 +187,6 @@ struct ProjectAutoBackupTests {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         let projectDir = home.appendingPathComponent("Proj", isDirectory: true)
         try FileManager.default.createDirectory(at: projectDir, withIntermediateDirectories: true)
-        // Ensure .mycoder exists so the manager can open a file-backed DB.
-        try FileManager.default.createDirectory(
-            at: ProjectDatabaseLocator.projectMimoDir(projectPath: projectDir.path),
-            withIntermediateDirectories: true
-        )
         return projectDir
     }
 }

@@ -27,8 +27,8 @@ struct StorageResetLogicPlanTests {
         // Per-project БД не входят в сценарий (единая база).
         for project in projectPaths {
             #expect(!plan.deletesPaths.contains(
-                MyCoderPaths.projectDataDir(projectPath: project)
-                    .appendingPathComponent("project.db").path
+                URL(fileURLWithPath: project)
+                    .appendingPathComponent(".mycoder/project.db").path
             ))
         }
         #expect(plan.deletesPaths.contains(

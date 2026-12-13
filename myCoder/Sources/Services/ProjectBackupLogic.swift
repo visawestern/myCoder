@@ -1,57 +1,52 @@
 import Foundation
 
-/// Project backup plan (plan Раздел 8 п.29/п.30). Export bundles the project's
-/// `.mycoder/` data directory (project.db + snapshots) into a single .zip via
-/// the platform `ditto` tool; import restores it. User files are never touched.
+/// Project backup (plan Раздел 8 п.29/п.30). Export bundles the project's
+/// namespace from the SINGLE global database into one `.zip` archive; import
+/// restores it. User files are never touched.
 ///
-/// Since «БАЗА ОДНА» the chats/messages live in the global database namespace,
-/// not in `.mycoder/` — the archive therefore also carries
-/// `namespace-backup.db` (F-R5-4), restored via `ProjectNamespaceTransfer`.
+/// Директива владельца 2026-12-13: `<project>/.mycoder` больше не существует,
+/// поэтому архив содержит только `namespace-backup.db` (таблицы проекта),
+/// без копии служебной папки.
 struct ProjectBackupPlan: Equatable {
-    let sourceDir: URL
     let archiveName: String
 }
 
 enum ProjectBackupLogic {
 
-    /// Compute what a backup contains and its archive name.
+    /// Compute the archive name for a project.
     static func plan(projectPath: String) -> ProjectBackupPlan {
-        let sourceDir = ProjectDatabaseLocator.projectMimoDir(projectPath: projectPath)
         let folderName = (projectPath as NSString).lastPathComponent
-        return ProjectBackupPlan(sourceDir: sourceDir,
-                                 archiveName: "\(folderName)-mycoder-backup.zip")
+        return ProjectBackupPlan(archiveName: "\(folderName)-mycoder-backup.zip")
     }
 
-    /// Имя файла namespace в архиве (корень архива, рядом с содержимым .mycoder).
+    /// Имя файла namespace в архиве (корень архива).
     static let namespaceBackupName = "namespace-backup.db"
 
-    /// Export the project's `.mycoder/` directory to a .zip at `destination`.
+    /// Export the project's namespace to a .zip at `destination`.
     /// Uses `/usr/bin/ditto -c -k` (macOS built-in, no third-party deps).
     /// `homeDirectory` — дом базы проекта (DI для тестов; прод — реальный home).
     @discardableResult
     static func export(projectPath: String, to destination: URL,
                        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
-        let plan = ProjectBackupLogic.plan(projectPath: projectPath)
-        guard FileManager.default.fileExists(atPath: plan.sourceDir.path) else { return false }
-        // Namespace в глобальной базе: без него бэкап не содержит чаты вообще.
-        // ditto не архивирует несколько источников — собираем staging-дерево:
-        // staging/.mycoder (копия) + staging/namespace-backup.db.
+        guard FileManager.default.fileExists(atPath: projectPath),
+              ProjectDatabaseManager.hasExistingDatabase(
+                projectPath: projectPath, homeDirectory: homeDirectory) else {
+            return false
+        }
         let stagingDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("mycoder-nsbackup-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: stagingDir) }
         let namespaceURL = stagingDir.appendingPathComponent(namespaceBackupName)
         do {
             try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(
-                at: plan.sourceDir,
-                to: stagingDir.appendingPathComponent(".mycoder"))
             let manager = try ProjectDatabaseManager.manager(
                 forProjectPath: projectPath, homeDirectory: homeDirectory)
             try ProjectNamespaceTransfer.export(manager: manager, to: namespaceURL)
         } catch {
             return false
         }
-        let parent = plan.sourceDir.deletingLastPathComponent()
+        let parent = destination.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
         process.arguments = ["-c", "-k", stagingDir.path, destination.path]
@@ -66,20 +61,16 @@ enum ProjectBackupLogic {
         }
     }
 
-    /// Restore a previously exported .zip into the project's `.mycoder/`
-    /// directory and its database namespace. Never touches files outside
-    /// the project's `.mycoder/` directory and its namespace.
+    /// Restore a previously exported .zip into the project's namespace.
+    /// Never touches files outside the global database.
     /// `homeDirectory` — дом базы проекта (DI для тестов; прод — реальный home).
     @discardableResult
     static func importBackup(from archiveURL: URL, projectPath: String,
                              homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
-        let plan = ProjectBackupLogic.plan(projectPath: projectPath)
         guard FileManager.default.fileExists(atPath: archiveURL.path) else { return false }
-        // Drop any pooled connection first: the archive replaces files that an
-        // open ProjectDatabaseManager may still hold handles on (SQLite would
-        // otherwise read the old inode → disk I/O error).
+        // Drop any pooled connection first: the archive replaces namespace
+        // tables that an open manager may still hold handles on.
         ProjectDatabaseManager.evictProject(projectPath: projectPath)
-        // Распаковываем в staging: архив может нести и .mycoder, и namespace.
         let stagingDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("mycoder-import-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: stagingDir) }
@@ -98,40 +89,19 @@ enum ProjectBackupLogic {
         } catch {
             return false
         }
-        // .mycoder из архива — на место (полная замена каталога).
-        let extractedMimo = stagingDir.appendingPathComponent(".mycoder")
+        let namespaceURL = stagingDir.appendingPathComponent(namespaceBackupName)
+        guard FileManager.default.fileExists(atPath: namespaceURL.path) else {
+            // Архивы старого формата (только `.mycoder/`) не импортируются:
+            // владелец выбрал чистые данные вместо миграции.
+            return false
+        }
         do {
-            if FileManager.default.fileExists(atPath: extractedMimo.path) {
-                try? FileManager.default.removeItem(at: plan.sourceDir)
-                try FileManager.default.createDirectory(
-                    at: plan.sourceDir.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try FileManager.default.moveItem(at: extractedMimo, to: plan.sourceDir)
-            } else {
-                // Старый layout: содержимое .mycoder в корне архива.
-                try? FileManager.default.removeItem(at: plan.sourceDir)
-                try FileManager.default.createDirectory(at: plan.sourceDir, withIntermediateDirectories: true)
-                for name in try FileManager.default.contentsOfDirectory(atPath: stagingDir.path)
-                where name != namespaceBackupName {
-                    try FileManager.default.moveItem(
-                        at: stagingDir.appendingPathComponent(name),
-                        to: plan.sourceDir.appendingPathComponent(name))
-                }
-            }
+            let manager = try ProjectDatabaseManager.manager(
+                forProjectPath: projectPath, homeDirectory: homeDirectory)
+            try ProjectNamespaceTransfer.replace(from: namespaceURL, into: manager)
+            return true
         } catch {
             return false
         }
-        // Namespace из архива (новые бэкапы): старые архивы без него
-        // восстанавливают только .mycoder, как раньше.
-        let namespaceURL = stagingDir.appendingPathComponent(namespaceBackupName)
-        if FileManager.default.fileExists(atPath: namespaceURL.path) {
-            do {
-                let manager = try ProjectDatabaseManager.manager(
-                    forProjectPath: projectPath, homeDirectory: homeDirectory)
-                try ProjectNamespaceTransfer.replace(from: namespaceURL, into: manager)
-            } catch {
-                return false
-            }
-        }
-        return true
     }
 }

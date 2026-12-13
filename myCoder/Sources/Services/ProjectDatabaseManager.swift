@@ -228,18 +228,9 @@ final class ProjectDatabaseManager {
         return rows.makeIterator().next() != nil
     }
 
-    /// URL маркер-файла namespace в служебном каталоге проекта
-    /// (`.mycoder/namespace.txt`). Маркер переносится вместе с папкой
-    /// проекта при переименовании, поэтому namespace (и stable_id) переживает
-    /// перемещение (директива 2026-11-14, «БАЗА ОДНА»).
-    static func namespaceMarkerURL(projectPath: String) -> URL {
-        MyCoderPaths.projectDataDir(projectPath: projectPath)
-            .appendingPathComponent("namespace.txt")
-    }
-
-    /// Checks that a marker value is safe to interpolate into table names.
+    /// Checks that a prefix is safe to interpolate into table names.
     ///
-    /// - Input: raw marker text (already trimmed).
+    /// - Input: raw prefix text.
     /// - Output: true only for `p_` followed by 16 lowercase hex digits.
     /// - What: rejects SQL metacharacters, uppercase and wrong-length values
     ///   before the string becomes an SQL identifier.
@@ -251,84 +242,20 @@ final class ProjectDatabaseManager {
         }
     }
 
-    /// Reads the namespace marker: its table prefix and, on the second line,
-    /// the project path it was written for. Older markers have one line.
+    /// Префикс namespace проекта — детерминированный хэш канонического пути.
     ///
-    /// - Input: project path.
-    /// - Output: the prefix and the recorded path, or nil when the marker is
-    ///   missing or its prefix is unsafe.
-    /// - What: parses `.mycoder/namespace.txt`; a corrupt or hostile prefix
-    ///   must never become an SQL identifier.
-    /// - Dependencies: `namespaceMarkerURL`, `isValidNamespacePrefix`.
-    static func readNamespaceMarker(projectPath: String) -> (prefix: String, recordedPath: String?)? {
-        let markerURL = namespaceMarkerURL(projectPath: projectPath)
-        guard let text = try? String(contentsOf: markerURL, encoding: .utf8) else { return nil }
-        let lines = text.components(separatedBy: "\n")
-        let prefix = lines[0].trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isValidNamespacePrefix(prefix) else { return nil }
-        let recorded = lines.count > 1
-            ? lines[1].trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
-            : ""
-        return (prefix, recorded.isEmpty ? nil : recorded)
-    }
-
-    /// Tells a copied folder from a renamed one (audit 2026-12-11, D5).
-    ///
-    /// - Input: the marker read in this folder and this folder's path.
-    /// - Output: true when the marker was written for another folder that
-    ///   still exists and still carries the same prefix, i.e. this folder is
-    ///   a copy and must not share that project's tables.
-    /// - What: a rename leaves no marker at the old path, a copy does.
-    /// - Dependencies: `FileManager`, `readNamespaceMarker`.
-    static func markerBelongsToAnotherFolder(
-        _ marker: (prefix: String, recordedPath: String?),
-        projectPath: String
-    ) -> Bool {
-        guard let recorded = marker.recordedPath, recorded != projectPath else { return false }
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: recorded, isDirectory: &isDirectory),
-              isDirectory.boolValue else { return false }
-        return readNamespaceMarker(projectPath: recorded)?.prefix == marker.prefix
-    }
-
-    /// Префикс namespace проекта. Если существует маркер
-    /// (`.mycoder/namespace.txt`), используется его значение — папка была
-    /// переименована, и identity проекта сохраняется. Если маркер записан
-    /// для другой папки, которая всё ещё существует с тем же префиксом, это
-    /// копия: она получает свой префикс по хэшу пути (D5). Иначе префикс —
-    /// хэш канонического пути.
+    /// Директива владельца 2026-12-13: никакого `<project>/.mycoder`, включая
+    /// `namespace.txt`. Identity проекта больше не переносится вместе с
+    /// папкой: переименованный проект получает новый namespace (старый не
+    /// мигрируется — владелец предпочёл чистые чаты переносу).
     ///
     /// Вход: путь проекта.
     /// Выход: префикс таблиц (`p_<hex>`).
-    /// Зависимости: `readNamespaceMarker`, `markerBelongsToAnotherFolder`,
-    /// `ProjectTableNamespace`, `IdentifierNormalization`.
+    /// Зависимости: `ProjectTableNamespace`, `IdentifierNormalization`.
     static func resolveNamespacePrefix(projectPath: String) -> String {
-        if let marker = readNamespaceMarker(projectPath: projectPath),
-           !markerBelongsToAnotherFolder(marker, projectPath: projectPath) {
-            return marker.prefix
-        }
-        return ProjectTableNamespace.tablePrefix(
+        ProjectTableNamespace.tablePrefix(
             projectID: IdentifierNormalization.projectID(for: projectPath)
         )
-    }
-
-    /// Определить префикс namespace и записать маркер «префикс + путь»,
-    /// если его нет или он устарел (папку переименовали или скопировали).
-    /// Возвращает префикс.
-    ///
-    /// Вход: путь проекта.
-    /// Выход: префикс таблиц.
-    /// Зависимости: `resolveNamespacePrefix`, `readNamespaceMarker`.
-    static func persistNamespaceMarkerIfNeeded(projectPath: String) -> String {
-        let prefix = resolveNamespacePrefix(projectPath: projectPath)
-        let current = readNamespaceMarker(projectPath: projectPath)
-        if current?.prefix == prefix, current?.recordedPath == projectPath { return prefix }
-        let dataDir = MyCoderPaths.projectDataDir(projectPath: projectPath)
-        let markerURL = namespaceMarkerURL(projectPath: projectPath)
-        if (try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)) != nil {
-            try? "\(prefix)\n\(projectPath)\n".write(to: markerURL, atomically: true, encoding: .utf8)
-        }
-        return prefix
     }
 
     /// `open(projectPath:)` with an injectable home directory. The home
@@ -350,7 +277,7 @@ final class ProjectDatabaseManager {
         // `~/.mycoder/mycoder.db` (в тестах — изолированный временный файл),
         // таблицы разнесены префиксными именами.
         let dbURL = currentDatabaseURL(homeDirectory: homeDirectory)
-        let prefix = persistNamespaceMarkerIfNeeded(projectPath: normalized)
+        let prefix = resolveNamespacePrefix(projectPath: normalized)
         return try openConnection(atFileURL: dbURL, projectPath: normalized, tablePrefix: prefix)
     }
 

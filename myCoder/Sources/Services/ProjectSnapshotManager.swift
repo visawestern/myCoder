@@ -1,13 +1,16 @@
 import Foundation
+import SQLite
 
-/// Per-project counterpart to the legacy global `FileSnapshotManager`.
-/// Stores file snapshots under `<project>/.mycoder/snapshots/` instead of
-/// the shared `~/.mycoder/snapshots/`, so a project's rollback history
-/// lives (and travels) with the project instead of being mixed together
-/// with every other project's snapshots in one global folder.
+/// Per-project file snapshots stored in the project namespace of the SINGLE
+/// global database (`~/.mycoder/mycoder.db`).
+///
+/// Директива владельца 2026-12-13: `<project>/.mycoder/snapshots/` больше не
+/// существует. Снимок — одна строка (метаданные + сжатый BLOB), поэтому undo
+/// не зависит от файлов рядом с проектом.
 final class ProjectSnapshotManager {
     let projectPath: String
-    private let snapshotsBasePath: String
+    private let database: ProjectDatabaseManager
+    private let table: String
     private let fileManager = FileManager.default
 
     init(projectPath: String) throws {
@@ -19,9 +22,9 @@ final class ProjectSnapshotManager {
             throw ProjectDatabaseError.projectDirectoryNotFound(normalized)
         }
         self.projectPath = normalized
-        let snapshotsDir = MyCoderPaths.snapshotsDir(projectPath: normalized)
-        try fileManager.createDirectory(at: snapshotsDir, withIntermediateDirectories: true)
-        self.snapshotsBasePath = snapshotsDir.path
+        self.database = try ProjectDatabaseManager.manager(forProjectPath: normalized)
+        self.table = "\(database.tablePrefix)_snapshots"
+        try Self.ensureSchema(db: database.db, table: table)
     }
 
     /// Saves a snapshot of `path` immediately before it is modified.
@@ -29,87 +32,119 @@ final class ProjectSnapshotManager {
     @discardableResult
     func snapshotFile(at path: String, operation: String, sessionId: String) throws -> String {
         let snapshotId = "\(sessionId)_\(Date().timeIntervalSince1970)_\(UUID().uuidString.prefix(8))"
-        let snapshotDir = "\(snapshotsBasePath)/\(snapshotId)"
-        try fileManager.createDirectory(atPath: snapshotDir, withIntermediateDirectories: true)
-
         let existed = fileManager.fileExists(atPath: path)
+        var payload: Data?
+        var encoding = "raw"
         if existed {
             let content = try Data(contentsOf: URL(fileURLWithPath: path))
-            try content.write(to: URL(fileURLWithPath: "\(snapshotDir)/original"))
-
-            let meta: [String: Any] = [
-                "filePath": path,
-                "operation": operation,
-                "timestamp": Date().timeIntervalSince1970,
-                "sessionId": sessionId,
-                "fileSize": content.count,
-                "existed": true
-            ]
-            let metaData = try JSONSerialization.data(withJSONObject: meta, options: .prettyPrinted)
-            try metaData.write(to: URL(fileURLWithPath: "\(snapshotDir)/metadata.json"))
-        } else {
-            // The file did not exist before the operation; undo must restore
-            // that "absent" state (i.e. delete the created file).
-            let meta: [String: Any] = [
-                "filePath": path,
-                "operation": operation,
-                "timestamp": Date().timeIntervalSince1970,
-                "sessionId": sessionId,
-                "existed": false
-            ]
-            let metaData = try JSONSerialization.data(withJSONObject: meta, options: .prettyPrinted)
-            try metaData.write(to: URL(fileURLWithPath: "\(snapshotDir)/metadata.json"))
+            if let compressed = StorageCompression.compress(content) {
+                payload = compressed
+                encoding = "zlib"
+            } else {
+                payload = content
+            }
         }
-
+        try database.db.run("""
+            INSERT OR REPLACE INTO \(table)
+            (id, file_path, operation, session_id, created_at, existed, encoding, payload)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, [
+                snapshotId,
+                path,
+                operation,
+                sessionId,
+                Date().timeIntervalSince1970,
+                existed ? 1 : 0,
+                encoding,
+                payload.map { Blob(bytes: [UInt8]($0)) }
+            ])
         return snapshotId
     }
 
     func restoreFromSnapshot(snapshotId: String) throws {
-        let snapshotDir = "\(snapshotsBasePath)/\(snapshotId)"
-        let originalPath = "\(snapshotDir)/original"
-        let metaPath = "\(snapshotDir)/metadata.json"
-
-        guard fileManager.fileExists(atPath: metaPath) else {
+        guard let rows = try? SQLiteSafeQuery.rows(database.db.prepare("""
+            SELECT file_path, existed, encoding, payload
+            FROM \(table) WHERE id = ? LIMIT 1
+            """, [snapshotId])),
+            let row = rows.first,
+            let filePath = row[0] as? String,
+            let existed = intValue(row[1]),
+            let encoding = row[2] as? String else {
             throw SnapshotError.snapshotNotFound
         }
 
-        let metaData = try Data(contentsOf: URL(fileURLWithPath: metaPath))
-        guard let meta = try JSONSerialization.jsonObject(with: metaData) as? [String: Any],
-              let filePath = meta["filePath"] as? String else {
-            throw SnapshotError.invalidMetadata
-        }
-
-        // Restore the pre-operation state: if the file did not exist before
-        // the operation, undo deletes the created file instead of restoring
-        // content (there is none).
-        if let existed = meta["existed"] as? Bool, !existed {
+        // The file did not exist before the operation; undo restores that
+        // "absent" state instead of writing empty content.
+        if existed == 0 {
             if fileManager.fileExists(atPath: filePath) {
                 try fileManager.removeItem(atPath: filePath)
             }
             return
         }
 
-        guard fileManager.fileExists(atPath: originalPath) else {
+        guard let blob = row[3] as? Blob else {
             throw SnapshotError.snapshotNotFound
         }
-        let originalContent = try Data(contentsOf: URL(fileURLWithPath: originalPath))
-        try originalContent.write(to: URL(fileURLWithPath: filePath), options: .atomic)
+        let stored = Data(blob.bytes)
+        let content: Data
+        if encoding == "zlib" {
+            guard let decompressed = StorageCompression.decompress(stored) else {
+                throw SnapshotError.invalidMetadata
+            }
+            content = decompressed
+        } else {
+            content = stored
+        }
+        try content.write(to: URL(fileURLWithPath: filePath), options: .atomic)
     }
 
     func deleteSnapshot(snapshotId: String) {
-        let snapshotDir = "\(snapshotsBasePath)/\(snapshotId)"
-        try? fileManager.removeItem(atPath: snapshotDir)
+        _ = try? database.db.run("DELETE FROM \(table) WHERE id = ?", [snapshotId])
     }
 
     func snapshotsSizeBytes() -> UInt64 {
-        guard let contents = try? fileManager.contentsOfDirectory(atPath: snapshotsBasePath) else { return 0 }
-        var total: UInt64 = 0
-        for item in contents {
-            let itemPath = "\(snapshotsBasePath)/\(item)"
-            guard let attrs = try? fileManager.attributesOfItem(atPath: itemPath),
-                  let size = attrs[.size] as? UInt64 else { continue }
-            total += size
+        guard let rows = try? SQLiteSafeQuery.rows(database.db.prepare(
+            "SELECT COALESCE(SUM(length(payload)), 0) FROM \(table)"
+        )), let total = intValue(rows.first?[0]), total > 0 else {
+            return 0
         }
-        return total
+        return UInt64(total)
+    }
+
+    // MARK: - Schema
+
+    private static let schemaLock = NSLock()
+    private static var ensuredSchemaKeys: Set<String> = []
+
+    static func ensureSchema(db: Connection, table: String) throws {
+        let schemaKey = "\(ObjectIdentifier(db))|\(table)"
+        schemaLock.lock()
+        if ensuredSchemaKeys.contains(schemaKey) {
+            schemaLock.unlock()
+            return
+        }
+        schemaLock.unlock()
+        try db.execute("""
+            CREATE TABLE IF NOT EXISTS \(table) (
+                id TEXT PRIMARY KEY NOT NULL,
+                file_path TEXT NOT NULL,
+                operation TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                existed INTEGER NOT NULL,
+                encoding TEXT NOT NULL,
+                payload BLOB
+            )
+            """)
+        schemaLock.lock()
+        ensuredSchemaKeys.insert(schemaKey)
+        schemaLock.unlock()
+    }
+
+    private func intValue(_ value: Binding?) -> Int? {
+        if let value = value as? Int64 { return Int(value) }
+        if let value = value as? Int { return value }
+        if let value = value as? Double { return Int(value) }
+        return nil
     }
 }

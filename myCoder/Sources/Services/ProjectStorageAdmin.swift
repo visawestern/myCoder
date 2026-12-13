@@ -10,14 +10,12 @@ enum ProjectStorageAdmin {
     /// 2026-11-14: БАЗА ОДНА — per-project `project.db` файла больше нет,
     /// размер считается по namespace проекта.
     static func projectDatabaseSize(projectPath: String) -> Int64 {
-        // Fast path: every project that ever wrote data gets a namespace
-        // marker at <project>/.mycoder/namespace.txt when its connection is
-        // opened. Without the marker there can be no namespace tables, so we
-        // return 0 without opening the (possibly multi-GB) global database.
-        // This keeps quota/status reads in settings O(1) per project.
-        let marker = ProjectDatabaseManager.namespaceMarkerURL(projectPath: projectPath)
-        guard FileManager.default.fileExists(atPath: marker.path) else { return 0 }
-        guard ProjectDatabaseManager.hasExistingDatabase(projectPath: projectPath),
+        // Директива владельца 2026-12-13: никакого <project>/.mycoder, в том
+        // числе namespace.txt. Наличие данных определяется по namespace-
+        // таблицам в основной базе (лёгкий readonly-запрос sqlite_master), а
+        // размер — по строкам этих таблиц.
+        guard FileManager.default.fileExists(atPath: projectPath),
+              ProjectDatabaseManager.hasExistingDatabase(projectPath: projectPath),
               let manager = try? ProjectDatabaseManager.manager(forProjectPath: projectPath) else {
             return 0
         }

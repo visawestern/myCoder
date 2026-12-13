@@ -108,22 +108,20 @@ struct ProjectWebToolTodoTests {
 
     // MARK: - P1: Wrapper format round-trip
 
-    @Test("todo_read handles {\"todos\": [...]} wrapper written directly to disk")
+    @Test("todo_read читает строки чеклиста из основной БД, .mycoder не создаётся")
     func todoReadWrapperFormat() async throws {
         let root = try makeRoot()
         let exec = makeExecutor(root: root)
 
-        // Write wrapper-format JSON directly to disk (bypassing todoWrite normalizer)
-        let wrapperJSON = """
-        {"todos": [{"id": "w1", "content": "Wrapper todo", "status": "pending"}]}
-        """
-        let todoDir = root.appendingPathComponent(".mycoder")
-        try FileManager.default.createDirectory(at: todoDir, withIntermediateDirectories: true)
-        try wrapperJSON.write(to: todoDir.appendingPathComponent("todos.json"), atomically: true, encoding: .utf8)
+        try ProjectTodoStore.saveItems(
+            [["id": "w1", "content": "Wrapper todo", "status": "pending"]],
+            projectPath: root.path, sessionID: nil, isProjectless: false)
 
         let readResult = await exec.execute(WebToolCall(name: "todo_read", arguments: [:]))
         #expect(readResult.contains("Wrapper todo"),
-                "todo_read must handle wrapper format from disk, got: \(readResult)")
+                "todo_read must read DB rows, got: \(readResult)")
+        #expect(!FileManager.default.fileExists(
+            atPath: root.appendingPathComponent(".mycoder").path))
     }
 
     @Test("todo_write then todo_read round-trips both formats")

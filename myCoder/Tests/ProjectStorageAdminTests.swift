@@ -2,17 +2,18 @@ import Foundation
 import Testing
 @testable import myCoder
 
-/// Чистая проверка быстрого пути: проект без namespace-маркера Guaranteed
-/// не имеет данных в глобальной БД (маркер пишется при каждом open).
+/// Чистая проверка быстрого пути: несуществующий проект не имеет данных
+/// в глобальной БД — размер 0 без её открытия (директива 2026-12-13:
+/// namespace.txt больше нет, быстрый путь — по существованию проекта).
 ///читает size = 0, не открывая огромную `~/.mycoder/mycoder.db`.
-@Test("projectDatabaseSize: проект без маркера → 0 без открытия БД")
+@Test("projectDatabaseSize: несуществующий проект → 0 без открытия БД")
 func projectSizeWithoutMarkerIsZeroFast() {
     let path = "/tmp/mycoder-no-marker-\(UUID().uuidString)"
     let start = Date()
     let size = ProjectStorageAdmin.projectDatabaseSize(projectPath: path)
     let elapsed = Date().timeIntervalSince(start)
     #expect(size == 0)
-    #expect(elapsed < 1.0, "без маркера не должна открываться 1GB БД (прошло \(elapsed)s)")
+    #expect(elapsed < 1.0, "без проекта не должна открываться 1GB БД (прошло \(elapsed)s)")
 }
 
 /// Покрытие ProjectStorageAdmin: archiveAllInactive, StorageQuotaStatus,

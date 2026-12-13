@@ -409,20 +409,16 @@ struct CodeIndexTests {
         #expect(bootHits.isEmpty)
     }
 
-    // MARK: - T6: separate database
+    // MARK: - T6: граф в основной БД
 
-    @Test("T6: граф живёт в .mycoder/code_index.sqlite, project.db не создаётся")
+    @Test("T6: граф живёт таблицами основной БД, .mycoder в проекте не создаётся")
     func graphUsesItsOwnDatabase() throws {
         let root = try makeProject()
         defer { cleanup(root) }
         _ = try CodeIndexService.ensureIndexed(projectPath: root.path, records: records(in: root))
 
-        let indexURL = CodeIndexStore.databaseURL(projectPath: root.path)
-        #expect(indexURL.lastPathComponent == "code_index.sqlite")
-        #expect(FileManager.default.fileExists(atPath: indexURL.path))
-
-        let projectDB = ProjectDatabaseLocator.databaseURL(projectPath: root.path)
-        #expect(!FileManager.default.fileExists(atPath: projectDB.path))
+        #expect(!FileManager.default.fileExists(
+            atPath: root.appendingPathComponent(".mycoder").path))
 
         let store = try CodeIndexStore.open(projectPath: root.path)
         let counts = try store.counts()

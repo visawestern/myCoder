@@ -20,11 +20,6 @@ struct MyCoderPathsTests {
         #expect(url.path == "/tmp/fake-home/.mycoder/projects.json")
     }
 
-    @Test func projectDataDirUsesMycoder() {
-        let url = MyCoderPaths.projectDataDir(projectPath: "/p/x")
-        #expect(url.path == "/p/x/.mycoder")
-    }
-
     @Test func legacyRegistryPathUsesMycoder() {
         let home = URL(fileURLWithPath: "/tmp/fake-home")
         let url = MyCoderPaths.registryURL(homeDirectory: home)
@@ -40,12 +35,6 @@ struct MyCoderPathsTests {
         let readOnly = ProjectDatabaseManager.resolveDatabaseURL(
             projectPath: "/p/x", homeDirectory: home, attemptCreate: { _ in false })
         #expect(readOnly.path == "/tmp/fake-home/.mycoder/mycoder.db")
-    }
-
-    @Test func projectDataSubdirsUseMycoder() {
-        #expect(MyCoderPaths.snapshotsDir(projectPath: "/p/x").path == "/p/x/.mycoder/snapshots")
-        #expect(MyCoderPaths.todosURL(projectPath: "/p/x").path == "/p/x/.mycoder/todos.json")
-        #expect(MyCoderPaths.backupsDir(projectPath: "/p/x").path == "/p/x/.mycoder/backups")
     }
 
     @Test func homeDataSubdirsUseMycoder() {

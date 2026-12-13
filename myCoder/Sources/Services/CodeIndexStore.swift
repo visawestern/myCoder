@@ -1,7 +1,7 @@
 import Foundation
 import SQLite
 
-/// One row of `code_files`: what the index currently believes about a file.
+/// One row of `<prefix>_code_files`: what the index currently believes about a file.
 struct CodeIndexFileState: Equatable, Sendable {
     let path: String
     let language: String
@@ -20,6 +20,7 @@ struct CodeIndexCounts: Equatable, Sendable {
 
 enum CodeIndexError: LocalizedError {
     case noProject
+    case databaseUnavailable
     case corruptRow(String)
     case missingSymbol(String)
     case staleFile(String)
@@ -29,6 +30,8 @@ enum CodeIndexError: LocalizedError {
         switch self {
         case .noProject:
             return "The code index needs a project path"
+        case .databaseUnavailable:
+            return "The main myCoder database is unavailable"
         case .corruptRow(let path):
             return "The code index row for \(path) is corrupt; re-index the project"
         case .missingSymbol(let id):
@@ -41,34 +44,52 @@ enum CodeIndexError: LocalizedError {
     }
 }
 
-/// The code graph lives in its own database (`.mycoder/code_index.sqlite`),
-/// never in `project.db`: a failed or slow graph rebuild must not touch the
-/// session/memory/spec data, and the graph can be deleted to force a re-index
-/// without losing anything the user wrote.
+/// The code graph lives in the project's namespace inside the SINGLE global
+/// database (`~/.mycoder/mycoder.db`), never in `<project>/.mycoder/`.
+///
+/// Директива владельца 2026-12-13: служебные данные проекта не создают
+/// папку в проекте. Префиксные таблицы (`p_<hex>_code_*`) дают изоляцию
+/// между проектами и автоматически попадают в namespace-бэкап/удаление.
 struct CodeIndexStore {
     let db: Connection
+    let tablePrefix: String
 
-    static func databaseURL(projectPath: String) -> URL {
-        ProjectDatabaseLocator.projectMimoDir(projectPath: projectPath)
-            .appendingPathComponent("code_index.sqlite")
-    }
+    private static let schemaLock = NSLock()
+    private static var ensuredSchemaKeys: Set<String> = []
+
+    private var filesTable: String { "\(tablePrefix)_code_files" }
+    private var symbolsTable: String { "\(tablePrefix)_code_symbols" }
+    private var edgesTable: String { "\(tablePrefix)_code_edges" }
 
     static func open(projectPath: String) throws -> CodeIndexStore {
         guard !projectPath.isEmpty else { throw CodeIndexError.noProject }
-        let directory = ProjectDatabaseLocator.projectMimoDir(projectPath: projectPath)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let connection = try Connection(databaseURL(projectPath: projectPath).path)
-        connection.busyTimeout = 5.0
-        try connection.execute("PRAGMA journal_mode=WAL")
-        try createSchema(connection)
-        return CodeIndexStore(db: connection)
+        let manager = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
+        let store = CodeIndexStore(db: manager.db, tablePrefix: manager.tablePrefix)
+        try store.createSchema()
+        return store
     }
 
-    /// Every statement is idempotent, so an existing graph database gains new
+    /// Every statement is idempotent, so an existing namespace gains new
     /// columns/tables on the next open instead of requiring a migration.
-    static func createSchema(_ db: Connection) throws {
+    /// Повторные open() в том же соединении DDL не гоняют: кэш по соединению
+    /// (после reopen соединения ключ другой).
+    func createSchema() throws {
+        let schemaKey = "\(ObjectIdentifier(db))|\(tablePrefix)"
+        Self.schemaLock.lock()
+        if Self.ensuredSchemaKeys.contains(schemaKey) {
+            Self.schemaLock.unlock()
+            return
+        }
+        Self.schemaLock.unlock()
+        try createSchemaUnlocked()
+        Self.schemaLock.lock()
+        Self.ensuredSchemaKeys.insert(schemaKey)
+        Self.schemaLock.unlock()
+    }
+
+    private func createSchemaUnlocked() throws {
         try db.execute("""
-            CREATE TABLE IF NOT EXISTS code_files (
+            CREATE TABLE IF NOT EXISTS \(filesTable) (
                 path TEXT PRIMARY KEY,
                 language TEXT NOT NULL,
                 hash TEXT NOT NULL,
@@ -79,7 +100,7 @@ struct CodeIndexStore {
             )
             """)
         try db.execute("""
-            CREATE TABLE IF NOT EXISTS code_symbols (
+            CREATE TABLE IF NOT EXISTS \(symbolsTable) (
                 id TEXT PRIMARY KEY,
                 path TEXT NOT NULL,
                 name TEXT NOT NULL,
@@ -89,10 +110,10 @@ struct CodeIndexStore {
                 end_line INTEGER NOT NULL
             )
             """)
-        try db.execute("CREATE INDEX IF NOT EXISTS code_symbols_name ON code_symbols(name_lower)")
-        try db.execute("CREATE INDEX IF NOT EXISTS code_symbols_path ON code_symbols(path)")
+        try db.execute("CREATE INDEX IF NOT EXISTS \(tablePrefix)_code_symbols_name ON \(symbolsTable)(name_lower)")
+        try db.execute("CREATE INDEX IF NOT EXISTS \(tablePrefix)_code_symbols_path ON \(symbolsTable)(path)")
         try db.execute("""
-            CREATE TABLE IF NOT EXISTS code_edges (
+            CREATE TABLE IF NOT EXISTS \(edgesTable) (
                 from_id TEXT NOT NULL,
                 to_id TEXT NOT NULL,
                 kind TEXT NOT NULL,
@@ -100,14 +121,14 @@ struct CodeIndexStore {
                 PRIMARY KEY (from_id, to_id, kind)
             )
             """)
-        try db.execute("CREATE INDEX IF NOT EXISTS code_edges_to ON code_edges(to_id)")
+        try db.execute("CREATE INDEX IF NOT EXISTS \(tablePrefix)_code_edges_to ON \(edgesTable)(to_id)")
     }
 
     // MARK: - Files
 
     func fileStates() throws -> [String: CodeIndexFileState] {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
-            "SELECT path, language, hash, size, mtime, status FROM code_files"
+            "SELECT path, language, hash, size, mtime, status FROM \(filesTable)"
         ))
         var result: [String: CodeIndexFileState] = [:]
         for row in rows {
@@ -131,7 +152,7 @@ struct CodeIndexStore {
 
     func fileState(path: String) throws -> CodeIndexFileState? {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
-            "SELECT path, language, hash, size, mtime, status FROM code_files WHERE path = ? LIMIT 1",
+            "SELECT path, language, hash, size, mtime, status FROM \(filesTable) WHERE path = ? LIMIT 1",
             [path]
         ))
         guard let row = rows.first,
@@ -161,9 +182,9 @@ struct CodeIndexStore {
             throw CodeIndexError.corruptRow(extraction.path)
         }
         try db.transaction {
-            try db.run("DELETE FROM code_symbols WHERE path = ?", [extraction.path])
+            try db.run("DELETE FROM \(symbolsTable) WHERE path = ?", [extraction.path])
             let insert = """
-                INSERT OR REPLACE INTO code_symbols
+                INSERT OR REPLACE INTO \(symbolsTable)
                 (id, path, name, name_lower, kind, start_line, end_line)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """
@@ -179,7 +200,7 @@ struct CodeIndexStore {
                 ])
             }
             try db.run("""
-                INSERT INTO code_files (path, language, hash, size, mtime, status, extraction_json)
+                INSERT INTO \(filesTable) (path, language, hash, size, mtime, status, extraction_json)
                 VALUES (?, ?, ?, ?, ?, 'active', ?)
                 ON CONFLICT(path) DO UPDATE SET
                     language = excluded.language,
@@ -199,7 +220,7 @@ struct CodeIndexStore {
         guard !paths.isEmpty else { return }
         try db.transaction {
             for path in paths {
-                try db.run("UPDATE code_files SET status = 'stale' WHERE path = ?", [path])
+                try db.run("UPDATE \(filesTable) SET status = 'stale' WHERE path = ?", [path])
             }
         }
     }
@@ -216,8 +237,8 @@ struct CodeIndexStore {
         guard !paths.isEmpty else { return }
         try db.transaction {
             for path in paths {
-                try db.run("DELETE FROM code_symbols WHERE path = ?", [path])
-                try db.run("DELETE FROM code_files WHERE path = ?", [path])
+                try db.run("DELETE FROM \(symbolsTable) WHERE path = ?", [path])
+                try db.run("DELETE FROM \(filesTable) WHERE path = ?", [path])
             }
         }
     }
@@ -225,12 +246,12 @@ struct CodeIndexStore {
     /// A file whose content hash is unchanged but whose mtime moved is not
     /// re-parsed; only its timestamp is refreshed.
     func touch(path: String, mtime: Double) throws {
-        try db.run("UPDATE code_files SET mtime = ?, status = 'active' WHERE path = ?", [mtime, path])
+        try db.run("UPDATE \(filesTable) SET mtime = ?, status = 'active' WHERE path = ?", [mtime, path])
     }
 
     func allActiveExtractions() throws -> [CodeFileExtraction] {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
-            "SELECT path, extraction_json FROM code_files WHERE status = 'active' ORDER BY path"
+            "SELECT path, extraction_json FROM \(filesTable) WHERE status = 'active' ORDER BY path"
         ))
         var result: [CodeFileExtraction] = []
         for row in rows {
@@ -253,7 +274,7 @@ struct CodeIndexStore {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
             """
             SELECT path, name, kind, start_line, end_line
-            FROM code_symbols WHERE path = ? ORDER BY start_line, name
+            FROM \(symbolsTable) WHERE path = ? ORDER BY start_line, name
             """,
             [path]
         ))
@@ -266,8 +287,8 @@ struct CodeIndexStore {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
             """
             SELECT s.path, s.name, s.kind, s.start_line, s.end_line
-            FROM code_symbols s
-            JOIN code_files f ON f.path = s.path
+            FROM \(symbolsTable) s
+            JOIN \(filesTable) f ON f.path = s.path
             WHERE f.status = 'active'
             ORDER BY s.path, s.start_line, s.name
             """
@@ -280,7 +301,7 @@ struct CodeIndexStore {
     /// each turn; the rebuild stays in `ensureIndexed`, where writes happen.
     func allEdges() throws -> [CodeEdge] {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
-            "SELECT from_id, to_id, kind, confidence FROM code_edges ORDER BY from_id, to_id, kind"
+            "SELECT from_id, to_id, kind, confidence FROM \(edgesTable) ORDER BY from_id, to_id, kind"
         ))
         return rows.compactMap { row in
             guard let from = row[0] as? String,
@@ -295,7 +316,7 @@ struct CodeIndexStore {
 
     func symbol(id: String) throws -> CodeSymbol? {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
-            "SELECT path, name, kind, start_line, end_line FROM code_symbols WHERE id = ? LIMIT 1",
+            "SELECT path, name, kind, start_line, end_line FROM \(symbolsTable) WHERE id = ? LIMIT 1",
             [id]
         ))
         return rows.first.flatMap(decodeSymbol)
@@ -308,7 +329,7 @@ struct CodeIndexStore {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
             """
             SELECT id, path, name, kind, start_line, end_line
-            FROM code_symbols WHERE id IN (\(placeholders))
+            FROM \(symbolsTable) WHERE id IN (\(placeholders))
             """,
             ids
         ))
@@ -351,8 +372,8 @@ struct CodeIndexStore {
             let rows = try SQLiteSafeQuery.rows(db.prepare(
                 """
                 SELECT s.path, s.name, s.kind, s.start_line, s.end_line
-                FROM code_symbols s
-                JOIN code_files f ON f.path = s.path
+                FROM \(symbolsTable) s
+                JOIN \(filesTable) f ON f.path = s.path
                 WHERE f.status = 'active'
                   AND (s.name_lower LIKE ? ESCAPE '\\' OR lower(s.path) LIKE ? ESCAPE '\\')
                 LIMIT 200
@@ -385,7 +406,7 @@ struct CodeIndexStore {
         guard !ids.isEmpty else { return [] }
         let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
         var sql = """
-            SELECT from_id, to_id, kind, confidence FROM code_edges
+            SELECT from_id, to_id, kind, confidence FROM \(edgesTable)
             WHERE (from_id IN (\(placeholders)) OR to_id IN (\(placeholders)))
             """
         if !includeUnresolved {
@@ -405,9 +426,9 @@ struct CodeIndexStore {
 
     func replaceEdges(_ edges: [CodeEdge]) throws {
         try db.transaction {
-            try db.run("DELETE FROM code_edges")
+            try db.run("DELETE FROM \(edgesTable)")
             let statement = try db.prepare(
-                "INSERT OR REPLACE INTO code_edges (from_id, to_id, kind, confidence) VALUES (?, ?, ?, ?)"
+                "INSERT OR REPLACE INTO \(edgesTable) (from_id, to_id, kind, confidence) VALUES (?, ?, ?, ?)"
             )
             for edge in edges {
                 try statement.run([
@@ -421,10 +442,10 @@ struct CodeIndexStore {
     }
 
     func counts() throws -> CodeIndexCounts {
-        let files = try scalarInt("SELECT COUNT(*) FROM code_files")
-        let stale = try scalarInt("SELECT COUNT(*) FROM code_files WHERE status = 'stale'")
-        let symbols = try scalarInt("SELECT COUNT(*) FROM code_symbols")
-        let edges = try scalarInt("SELECT COUNT(*) FROM code_edges")
+        let files = try scalarInt("SELECT COUNT(*) FROM \(filesTable)")
+        let stale = try scalarInt("SELECT COUNT(*) FROM \(filesTable) WHERE status = 'stale'")
+        let symbols = try scalarInt("SELECT COUNT(*) FROM \(symbolsTable)")
+        let edges = try scalarInt("SELECT COUNT(*) FROM \(edgesTable)")
         return CodeIndexCounts(files: files, staleFiles: stale, symbols: symbols, edges: edges)
     }
 

@@ -24,7 +24,7 @@ struct ProjectDeletionExecutorTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
-        let dataDir = ProjectDatabaseLocator.projectMimoDir(projectPath: root.path)
+        let dataDir = root.appendingPathComponent(".mycoder", isDirectory: true)
         try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
         let db = dataDir.appendingPathComponent("project.db")
         try "data".write(to: db, atomically: true, encoding: .utf8)
@@ -42,7 +42,7 @@ struct ProjectDeletionExecutorTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
-        let dataDir = ProjectDatabaseLocator.projectMimoDir(projectPath: root.path)
+        let dataDir = root.appendingPathComponent(".mycoder", isDirectory: true)
         try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
         try "x".write(to: dataDir.appendingPathComponent("f"), atomically: true, encoding: .utf8)
 

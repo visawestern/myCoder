@@ -29,13 +29,10 @@ struct ProjectDeleteConfirmationTests {
     }
 
     @Test func deletePathScopeIsDataOnly() {
-        // The plan's promise: user files on disk are NEVER deleted — only the
-        // project's .mycoder data directory.
-        let home = URL(fileURLWithPath: "/Users/test")
-        let projectPath = URL(fileURLWithPath: "/Users/test/Projects/MyApp")
-        let dataDir = ProjectDatabaseLocator.projectMimoDir(projectPath: projectPath.path)
-        let relative = dataDir.path.replacingOccurrences(of: home.path, with: "")
-        #expect(relative.hasPrefix("/Projects/MyApp/.mycoder"))
-        #expect(!dataDir.path.contains("..")) // no path traversal
+        // Директива владельца 2026-12-13: служебной папки в проекте нет;
+        // удаление чистит только namespace в основной базе.
+        let text = ProjectDeleteConfirmation.deletionDescription(projectPath: "/Users/test/Projects/MyApp")
+        #expect(text.contains("mycoder.db"))
+        #expect(!text.contains("MyApp/.mycoder"), "в тексте не должно быть служебной папки проекта")
     }
 }

@@ -53,6 +53,28 @@ struct AppStateStorageMaintenanceTests {
         }
     }
 
+    @Test("resetStorage(.fullDatabase): активные вкладки чатов обнуляются (память + UserDefaults)")
+    func resetStorageClearsOpenChatTabs() throws {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mimo-reset-tabs-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        let defaults = UserDefaults(suiteName: "reset-tabs-\(UUID().uuidString)")!
+        let state = AppState(defaults: defaults)
+        state.openChatTabs = [ChatTab(id: "gone-1", title: "Старый чат", directory: "/tmp")]
+        state.recentlyClosedChatTabs = [ChatTab(id: "gone-2", title: "Закрытый", directory: "/tmp")]
+        state.persistChatTabs()
+
+        state.resetStorage(scope: .fullDatabase, homeDirectory: home,
+                           projectPaths: [], resetDatabase: {})
+
+        #expect(state.openChatTabs.isEmpty, "вкладки удалённых чатов не должны висеть после полной очистки")
+        #expect(state.recentlyClosedChatTabs.isEmpty)
+        #expect(defaults.data(forKey: ChatTabStripLogic.defaultsKey) == nil,
+                "персистентный ключ вкладок должен быть снят, иначе вкладки воскреснут при запуске")
+    }
+
     @Test("loadStorageStats: глобальный блок и пустой проект")
     func loadStorageStats() throws {
         let state = makeState()

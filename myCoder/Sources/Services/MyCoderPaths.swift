@@ -1,7 +1,8 @@
 import Foundation
 
 /// Canonical myCoder filesystem identity.
-/// App dir: `~/.mycoder` + `<project>/.mycoder`.
+/// App dir: `~/.mycoder`. В папках проектов служебных файлов нет
+/// (директива владельца 2026-12-13: всё хранится в основной базе).
 enum MyCoderPaths {
     static let appDirName = ".mycoder"
     static let bundlePrefix = "com.mycoder"
@@ -15,38 +16,6 @@ enum MyCoderPaths {
     /// an older file and the full-storage reset can clean it up.
     static func registryURL(homeDirectory: URL) -> URL {
         appDir(homeDirectory: homeDirectory).appendingPathComponent("projects.json")
-    }
-
-    static func projectDataDir(projectPath: String) -> URL {
-        URL(fileURLWithPath: projectPath).appendingPathComponent(appDirName, isDirectory: true)
-    }
-
-    static func snapshotsDir(projectPath: String) -> URL {
-        projectDataDir(projectPath: projectPath).appendingPathComponent("snapshots", isDirectory: true)
-    }
-
-    static func todosURL(projectPath: String) -> URL {
-        projectDataDir(projectPath: projectPath).appendingPathComponent("todos.json")
-    }
-
-    /// Checklist of a chat that has NO project folder.
-    ///
-    /// A project-less chat works in the home directory, so keying its checklist
-    /// by the project path put every "Chats" conversation into the same
-    /// `~/.mycoder/todos.json`: a brand-new empty chat then inherited another
-    /// chat's checklist (owner report 2026-12-03 — `todo_read` in an empty chat
-    /// returned «Рыбы/Трава/Камни/Вода»). The checklist of a project-less chat
-    /// is therefore keyed by the session id.
-    static func sessionTodosURL(sessionId: String,
-                                homeDirectory: URL) -> URL {
-        appDir(homeDirectory: homeDirectory)
-            .appendingPathComponent("sessions", isDirectory: true)
-            .appendingPathComponent(sessionId, isDirectory: true)
-            .appendingPathComponent("todos.json")
-    }
-
-    static func backupsDir(projectPath: String) -> URL {
-        projectDataDir(projectPath: projectPath).appendingPathComponent("backups", isDirectory: true)
     }
 
     static func deletedBackupsDir(homeDirectory: URL) -> URL {
