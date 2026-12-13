@@ -255,6 +255,7 @@ class AppState: ObservableObject {
     @Published var settings = AppSettings.load() {
         didSet {
             settings.save()
+            ModelProxyRotation.shared.update(text: settings.httpProxy)
             // «Index repositories for instant grep» переключает реальный
             // FSEvents-watcher: выключение останавливает индексацию, включение
             // запускает её для текущего проекта.

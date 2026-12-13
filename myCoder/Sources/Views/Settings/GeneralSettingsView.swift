@@ -118,7 +118,9 @@ struct GeneralSettingsView: View {
             
             SettingsCard {
                 SettingsRow(title: L.t(AppLocalizationKey.locHttpProxy), description: L.t(AppLocalizationKey.locRouteModelMcpCommandtoolAndAppRendererEgressTra)) {
-                    TextField(L.t(AppLocalizationKey.locLeaveBlankDirect), text: $appState.settings.httpProxy)
+                    TextField(L.t(AppLocalizationKey.locLeaveBlankDirect), text: $appState.settings.httpProxy,
+                              axis: .vertical)
+                        .lineLimit(1...6)
                         .zcodeTextFieldStyle()
                         .interfaceFont(size: 13)
                 }

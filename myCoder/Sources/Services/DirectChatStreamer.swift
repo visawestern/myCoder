@@ -256,8 +256,15 @@ enum DirectChatStreamer {
         }
 
         let activeSession: URLSession
+        var proxy: ModelProxyEndpoint?
         if let session {
             activeSession = session
+        } else if let routed = ModelProxyRotation.shared.session(
+            for: requestURL, requestTimeout: timeout, resourceTimeout: timeout) {
+            // Список прокси из настроек (owner 2026-12-13): облачные модели
+            // идут по кругу через разные прокси.
+            activeSession = routed.session
+            proxy = routed.endpoint
         } else {
             let config = URLSessionConfiguration.ephemeral
             config.timeoutIntervalForRequest = timeout
@@ -265,7 +272,14 @@ enum DirectChatStreamer {
             activeSession = URLSession(configuration: config)
         }
 
-        let (bytes, response) = try await activeSession.bytes(for: request)
+        let bytes: URLSession.AsyncBytes
+        let response: URLResponse
+        do {
+            (bytes, response) = try await activeSession.bytes(for: request)
+        } catch let error as URLError where error.code != .cancelled {
+            if let proxy { ModelProxyRotation.shared.markFailed(proxy) }
+            throw error
+        }
         guard let http = response as? HTTPURLResponse else {
             throw DirectChatError.transport("No response from \(url)")
         }

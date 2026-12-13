@@ -384,6 +384,9 @@ enum DirectChatError: Error, Equatable, LocalizedError {
 /// and the completion handler resumes the continuation exactly once.
 struct URLSessionDirectChatTransport: DirectChatTransport {
     let session: URLSession
+    /// Лимиты времени — для сессии через прокси из списка (owner 2026-12-13).
+    private var requestTimeout: TimeInterval = ChatNetworkTimeouts.noTimeout
+    private var resourceTimeout: TimeInterval = ChatNetworkTimeouts.noTimeout
     init(timeout: TimeInterval = ChatNetworkTimeouts.noTimeout) {
         self.init(requestTimeout: timeout, resourceTimeout: timeout)
     }
@@ -403,6 +406,21 @@ struct URLSessionDirectChatTransport: DirectChatTransport {
         cfg.timeoutIntervalForRequest = requestTimeout.isFinite ? requestTimeout : ChatNetworkTimeouts.noTimeout
         cfg.timeoutIntervalForResource = resourceTimeout.isFinite ? resourceTimeout : ChatNetworkTimeouts.noTimeout
         self.session = URLSession(configuration: cfg)
+        self.requestTimeout = cfg.timeoutIntervalForRequest
+        self.resourceTimeout = cfg.timeoutIntervalForResource
+    }
+
+    /// - Input: адрес запроса.
+    /// - Output: сессия для запроса и прокси, если он выбран.
+    /// - What: облачные модели идут по кругу через прокси из настройки,
+    ///   локальные и пустой список — напрямую своей сессией.
+    /// - Dependencies: `ModelProxyRotation`.
+    private func routedSession(for url: URL) -> (URLSession, ModelProxyEndpoint?) {
+        if let routed = ModelProxyRotation.shared.session(
+            for: url, requestTimeout: requestTimeout, resourceTimeout: resourceTimeout) {
+            return (routed.session, routed.endpoint)
+        }
+        return (session, nil)
     }
 
     /// Holds the running request so the cancellation handler can close it.
@@ -424,10 +442,14 @@ struct URLSessionDirectChatTransport: DirectChatTransport {
         req.httpBody = body
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         let box = RequestBox()
+        let (active, proxy) = routedSession(for: u)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (cont: CheckedContinuation<(Int, Data)?, Never>) in
-                let task = session.dataTask(with: req) { data, response, _ in
+                let task = active.dataTask(with: req) { data, response, error in
                     guard let http = response as? HTTPURLResponse, let data = data else {
+                        if let proxy, (error as? URLError)?.code != .cancelled {
+                            ModelProxyRotation.shared.markFailed(proxy)
+                        }
                         cont.resume(returning: nil); return
                     }
                     cont.resume(returning: (http.statusCode, data))
@@ -449,10 +471,14 @@ struct URLSessionDirectChatTransport: DirectChatTransport {
         req.httpMethod = "GET"
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         let box = RequestBox()
+        let (active, proxy) = routedSession(for: u)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (cont: CheckedContinuation<(Int, Data)?, Never>) in
-                let task = session.dataTask(with: req) { data, response, _ in
+                let task = active.dataTask(with: req) { data, response, error in
                     guard let http = response as? HTTPURLResponse, let data = data else {
+                        if let proxy, (error as? URLError)?.code != .cancelled {
+                            ModelProxyRotation.shared.markFailed(proxy)
+                        }
                         cont.resume(returning: nil); return
                     }
                     cont.resume(returning: (http.statusCode, data))
