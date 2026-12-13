@@ -25,6 +25,16 @@ final class LockedOutputBuffer: @unchecked Sendable {
         appendLocked(data)
     }
 
+    /// - Input: none.
+    /// - Output: текущий накопленный вывод (без пометки обрезки).
+    /// - What: снимок буфера под lock для живого показа в панели (T9).
+    /// - Dependencies: NSLock.
+    func snapshotText() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return String(decoding: buffer, as: UTF8.self)
+    }
+
     /// - Input: leftover stdout and stderr data.
     /// - Output: combined lossy-decoded output string, with a truncation
     ///   marker when bytes were dropped.
@@ -172,6 +182,17 @@ actor BackgroundCommandCenter {
                 await center.terminateForTimeout(id: id)
             }
             timeoutTasks[id] = killer
+            // T9 (ревью 2026-12-13): панель узнавала о команде только по
+            // завершению, а показывает лишь активные — строка не появлялась
+            // вовсе. Сообщаем о старте и раз в секунду отдаём живой вывод.
+            NotificationCenter.default.post(name: .backgroundCommandChanged, object: nil)
+            Task {
+                while true {
+                    try? await Task.sleep(nanoseconds: Self.liveOutputIntervalNanoseconds)
+                    let still = await center.updateLiveOutput(id: id, text: accumulator.snapshotText())
+                    if !still { break }
+                }
+            }
         } catch {
             Task {
                 await center.complete(
@@ -183,6 +204,23 @@ actor BackgroundCommandCenter {
             }
         }
         return id
+    }
+
+    /// Как часто панель получает живой вывод идущей команды.
+    static let liveOutputIntervalNanoseconds: UInt64 = 1_000_000_000
+
+    /// - Input: id задачи и текущий накопленный вывод.
+    /// - Output: true, пока задача ещё идёт (цикл обновления продолжается).
+    /// - What: кладёт живой вывод в задачу и сообщает панели, если он изменился.
+    /// - Dependencies: `tasks`.
+    func updateLiveOutput(id: String, text: String) -> Bool {
+        guard var task = tasks[id], task.state == .running else { return false }
+        if task.liveOutput != text {
+            task.liveOutput = text
+            tasks[id] = task
+            NotificationCenter.default.post(name: .backgroundCommandChanged, object: nil)
+        }
+        return true
     }
 
     /// - Input: читающий конец пайпа.
@@ -426,6 +464,7 @@ actor BackgroundCommandCenter {
         // оставлял бы пустой результат).
         guard task.state == .running else {
             if task.state == .terminated, !output.isEmpty {
+                task.liveOutput = ""
                 let marker = task.output.hasPrefix("\n") ? String(task.output.dropFirst()) : task.output
                 task.output = marker.isEmpty ? output : output + "\n" + marker
                 tasks[id] = task
@@ -434,6 +473,7 @@ actor BackgroundCommandCenter {
         }
         task.state = timedOut ? .terminated : .completed
         task.output = output
+        task.liveOutput = ""
         task.exitCode = exitCode
         task.finishedAt = Date()
         tasks[id] = task

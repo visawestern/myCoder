@@ -107,6 +107,25 @@ struct BackgroundToolAsyncTests {
         #expect(finished.output.contains("таймаут"))
     }
 
+    // T9 (ревью 2026-12-13): панель «Терминал» показывает только идущие
+    // команды, но вывод появлялся лишь после завершения.
+    @Test("running command exposes live output to the terminal panel (T9)")
+    func runningCommandHasLiveOutput() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let center = BackgroundCommandCenter()
+        let id = await center.start(
+            command: "echo live-line; sleep 600", workingDirectory: root.path, sessionID: "chat-live")
+        var seen = ""
+        for _ in 0..<50 where !seen.contains("live-line") {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            seen = await center.task(id: id)?.visibleOutput ?? ""
+        }
+        #expect(seen.contains("live-line"))
+        #expect(await center.task(id: id)?.isCompleted == false)
+        await center.cancel(id: id)
+    }
+
     @Test("bounded wait returns nil at its deadline, not at process end (F-TRT-5)")
     func boundedWaitHonoursDeadline() async throws {
         let root = try makeRoot()

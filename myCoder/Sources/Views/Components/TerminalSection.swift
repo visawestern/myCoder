@@ -188,13 +188,13 @@ struct TerminalSection: View {
                 .foregroundColor(Color.mimo.textSecondary)
                 .lineLimit(2)
             HStack(alignment: .top, spacing: 4) {
-                Text(task.output.isEmpty ? "(нет вывода)" : task.output)
+                Text(task.visibleOutput.isEmpty ? "(нет вывода)" : task.visibleOutput)
                     .interfaceFont(size: 10, design: .monospaced)
                     .foregroundColor(Color.mimo.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .lineLimit(12)
                 Button(action: {
-                    guard copyToPasteboard(task.output) else { return }
+                    guard copyToPasteboard(task.visibleOutput) else { return }
                     markCopied(task.id, isOutput: true)
                 }) {
                     Image(systemName: copiedOutputID == task.id ? "checkmark" : "doc.on.doc")

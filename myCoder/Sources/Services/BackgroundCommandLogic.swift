@@ -25,6 +25,14 @@ struct BackgroundCommandTask: Identifiable, Equatable, Sendable {
     /// экспорт 2026-12-12: каждая команда шла вторым спойлером
     /// `background_result`, модель видела итог дважды).
     var deliveredInline = false
+    /// Вывод, накопленный, пока команда ещё идёт (T9, ревью 2026-12-13):
+    /// панель «Терминал» показывает только активные команды, а `output`
+    /// заполнялся лишь по завершении — раскрытая строка была пустой.
+    var liveOutput: String = ""
+
+    /// Что показывать в панели: итог для завершённой команды, накопленный
+    /// вывод — для идущей.
+    var visibleOutput: String { isCompleted ? output : liveOutput + output }
 
     init(id: String = UUID().uuidString,
          command: String,
