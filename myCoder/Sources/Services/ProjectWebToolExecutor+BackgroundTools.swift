@@ -26,7 +26,8 @@ extension ProjectWebToolExecutor {
     func startBackgroundCommand(_ command: String, workingDirectory: String) async -> String {
         if let block = await ProjectShellRunner.safetyBlock(
             command: command,
-            workingDirectory: workingDirectory
+            workingDirectory: workingDirectory,
+            approvedOnDestructiveCard: destructiveCardApproved
         ) {
             return BackgroundCommandLogic.renderResult(
                 output: block.output,
@@ -73,7 +74,8 @@ extension ProjectWebToolExecutor {
     func runCommandInBackground(_ command: String, workingDirectory: String) async -> String {
         if let block = await ProjectShellRunner.safetyBlock(
             command: command,
-            workingDirectory: workingDirectory
+            workingDirectory: workingDirectory,
+            approvedOnDestructiveCard: destructiveCardApproved
         ) {
             return BackgroundCommandLogic.renderResult(
                 output: block.output,

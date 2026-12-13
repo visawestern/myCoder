@@ -275,6 +275,31 @@ struct DangerousCommandAnalyzerTests {
         )
         #expect(block?.output.contains("удалит неотслеживаемые файлы") == true)
     }
+
+    @Test("T2: команда, одобренная на красной карточке, не идёт на повторную проверку")
+    func approvedCardSkipsModelReview() async {
+        let block = await ProjectShellRunner.safetyBlock(
+            command: "git clean -fdx",
+            workingDirectory: "/tmp/project",
+            approvedOnDestructiveCard: true,
+            completion: { _ in
+                Issue.record("модель не должна вызываться после одобрения пользователем")
+                return #"{"risk":"dangerous","reason":"x"}"#
+            }
+        )
+        #expect(block == nil)
+    }
+
+    @Test("T2: одобрение карточки не снимает жёсткий запрет катастрофических команд")
+    func approvedCardKeepsHardBlock() async {
+        let block = await ProjectShellRunner.safetyBlock(
+            command: "rm -rf /",
+            workingDirectory: "/tmp/project",
+            approvedOnDestructiveCard: true,
+            completion: { _ in "" }
+        )
+        #expect(block?.exitCode == 2)
+    }
 }
 
 /// Живая проверка настоящей внутренней модели `mercury-3`. Включается только

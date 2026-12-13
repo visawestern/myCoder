@@ -410,7 +410,11 @@ extension ChatPanelView {
                     if let cached = repeatCache.cachedResult(for: item.call) {
                         toolResult = cached + "\n[identical call already executed in this turn — cached result returned, tool not re-run]"
                     } else {
-                        toolResult = await executor.execute(item.call, userApproved: true)
+                        // T2: одобрение красной карточки снимает повторную
+                        // проверку внутренней моделью.
+                        toolResult = await executor.execute(
+                            item.call, userApproved: true,
+                            destructiveCardApproved: item.approval?.isDestructive == true && !approvalAlreadyAnswered)
                         repeatCache.record(call: item.call, result: toolResult)
                     }
                     if WebToolProtocolEmulator.canonicalized(item.call).name == WebEmulatedTool.waitBackground.rawValue,

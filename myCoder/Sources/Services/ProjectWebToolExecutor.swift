@@ -50,6 +50,10 @@ struct ProjectWebToolExecutor: WebToolExecutor {
     /// DI-шов для тестов: заменяет решение access gate. Дефолт nil — реальный
     /// `WebToolAccessGate.permission` (прод-поведение не меняется).
     var accessDecision: ((WebToolCall, AccessLevel, String) -> Bool)? = nil
+    /// T2 (ревью 2026-12-13): вызов одобрен пользователем на красной
+    /// карточке разрушительной команды — внутренняя модель его не
+    /// перепроверяет. Ставится только в `execute(_:userApproved:destructiveCardApproved:)`.
+    private(set) var destructiveCardApproved = false
 
     /// Whether this call needs an explicit approval card.
     ///
@@ -156,6 +160,25 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             return approvalMessage(for: call)
         }
         return await run(call)
+    }
+
+    /// Исполнить вызов после ответа пользователя на карточку.
+    ///
+    /// - Input: вызов; `userApproved` — пользователь разрешил вызов;
+    ///   `destructiveCardApproved` — разрешил именно на красной карточке
+    ///   разрушительной команды.
+    /// - Output: результат инструмента или отказ.
+    /// - What: правила проекта и git остаются обязательными; одобрение
+    ///   снимает только гейт доступа, а красная карточка — ещё и повторную
+    ///   проверку команды внутренней моделью (T2, ревью 2026-12-13).
+    /// - Dependencies: `GitToolPolicy`, `ProjectToolRuleGate`, `run`.
+    func execute(_ call: WebToolCall, userApproved: Bool, destructiveCardApproved: Bool) async -> String {
+        guard destructiveCardApproved, userApproved else {
+            return await execute(call, userApproved: userApproved)
+        }
+        var approved = self
+        approved.destructiveCardApproved = true
+        return await approved.execute(call, userApproved: true)
     }
 
     func execute(_ call: WebToolCall, userApproved: Bool) async -> String {

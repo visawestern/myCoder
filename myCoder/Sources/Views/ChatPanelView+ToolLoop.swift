@@ -293,7 +293,7 @@ extension ChatPanelView {
         enqueueLocalToolApprovals([approval], assistantID: assistantID)
         let approved = await awaitLocalToolApproval(approval, assistantID: assistantID)
         guard approved else { return DestructiveCommandApprovalLogic.denialMessage }
-        return await executor.execute(call, userApproved: true)
+        return await executor.execute(call, userApproved: true, destructiveCardApproved: true)
     }
 
     /// Показывает интерактивный вопрос: карточка над композером, простое

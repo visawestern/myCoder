@@ -51,12 +51,14 @@ enum ProjectShellRunner {
     /// Проверяет команду перед исполнением и возвращает готовую ошибку, если
     /// выполнять её нельзя. nil означает «можно запускать».
     ///
-    /// Вход: команда, рабочий каталог и функция вызова внутренней модели
-    /// (в тестах — подставная). Выход: результат-блокировка или nil.
+    /// Вход: команда, рабочий каталог, признак одобрения на красной
+    /// карточке и функция вызова внутренней модели (в тестах — подставная).
+    /// Выход: результат-блокировка или nil.
     /// Зависимости: `DangerousCommandAnalyzer`.
     static func safetyBlock(
         command: String,
         workingDirectory: String,
+        approvedOnDestructiveCard: Bool = false,
         completion: ([DirectChatMessage]) async throws -> String = { messages in
             try await InternalModelRunner.complete(
                 messages: messages,
@@ -64,6 +66,17 @@ enum ProjectShellRunner {
             )
         }
     ) async -> ProjectShellResult? {
+        // T2 (ревью 2026-12-13): команду, которую пользователь сам разрешил
+        // на красной карточке, внутренняя модель больше не перепроверяет —
+        // раньше она её блокировала, а без внутренней модели одобренная
+        // команда не выполнялась вовсе. Жёсткий запрет катастрофических
+        // команд (`DestructiveCommandGuard`) остаётся в силе.
+        if approvedOnDestructiveCard {
+            if let reason = DestructiveCommandGuard.blockReason(for: command) {
+                return ProjectShellResult(output: "error: \(reason)", exitCode: 2)
+            }
+            return nil
+        }
         switch await DangerousCommandAnalyzer.evaluate(
             command: command,
             workingDirectory: workingDirectory,
