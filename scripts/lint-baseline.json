@@ -250,7 +250,7 @@
       "myCoder\/Sources\/Services\/MessageRowPartsLogic.swift" : 1,
       "myCoder\/Sources\/Services\/MessageSendOptions.swift" : 1,
       "myCoder\/Sources\/Services\/MessageStore.swift" : 14,
-      "myCoder\/Sources\/Services\/MessageStore+History.swift" : 11,
+      "myCoder\/Sources\/Services\/MessageStore+History.swift" : 10,
       "myCoder\/Sources\/Services\/MimoServeClient.swift" : 25,
       "myCoder\/Sources\/Services\/MimoServeConnectionManager.swift" : 9,
       "myCoder\/Sources\/Services\/ModelCallParameters.swift" : 6,

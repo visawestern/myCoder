@@ -44,11 +44,7 @@ class AppState: ObservableObject {
         }
     }
     @Published var showTerminal = false
-    @Published var showGoal = false {
-        didSet {
-            defaults.set(showGoal, forKey: "com.mycoder.showGoal")
-        }
-    }
+    @Published var showGoal = false { didSet { defaults.set(showGoal, forKey: "com.mycoder.showGoal") } }
     /// Monotonic counter; incremented to move keyboard focus into the message input.
     @Published var inputFocusRequest = 0
     /// Enable the in-input command palette dropdown (plan Раздел 6 Блок 3 п.30); saved across launches (M11).
