@@ -2,6 +2,10 @@ import Foundation
 
 enum MessageResponseMergeLogic {
 
+    /// - Input: `existing`, `serverParts`, `serverText`, `streamingText`.
+    /// - Output: (content, reasoning, parts) слитого сообщения.
+    /// - What: разрешает текст и синхронизирует части.
+    /// - Dependencies: `upsertTextPart`
     static func mergedAssistantMessage(
         existing: Message,
         serverParts: [MimoMessagePart]?,

@@ -1,0 +1,44 @@
+import Foundation
+
+/// Параллельный преварм строк рендера (S1f), вынесен из MessageStore.swift
+/// ради лимита файла (600 строк, coding-standards).
+extension MessageStore {
+
+    /// - Input: `messages` — загруженное окно, `projectRoot` — корень проекта.
+    /// - Output: нет.
+    /// - What: строит RenderedRowData вне главного потока и сеет кэш рендера,
+    ///   чтобы строки при скролле/открытии не разбирались на главном потоке.
+    /// - Dependencies: `prewarmRenderedRows`, `seedRenderedRows`.
+    func scheduleRenderedPrewarm(messages: [Message], projectRoot: String?) {
+        renderedPrewarmTask?.cancel()
+        let sessionID = currentSessionID
+        renderedPrewarmTask = Task.detached(priority: .utility) { [weak self] in
+            let rows = MessageStore.prewarmRenderedRows(
+                messages: messages,
+                projectRoot: projectRoot)
+            guard !Task.isCancelled, let self, let sessionID else { return }
+            await MainActor.run {
+                self.seedRenderedRows(rows, feedMessages: messages, sessionId: sessionID)
+            }
+        }
+    }
+
+    /// - Input: загруженные сообщения и корень проекта.
+    /// - Output: готовые данные рендера по id сообщений (только нестримящие, хвост окна).
+    /// - What: чистая параллельная подготовка строк: `RenderedPairBuilder.buildRow`
+    ///   вне главного потока; вызывающий сеет результат в кэш рендера.
+    /// - Dependencies: `RenderedPairBuilder`, `RenderedMessageCacheLogic`.
+    nonisolated static func prewarmRenderedRows(
+        messages: [Message], projectRoot: String?
+    ) -> [String: RenderedRowData] {
+        var rows: [String: RenderedRowData] = [:]
+        for message in messages.suffix(120)
+        where RenderedMessageCacheLogic.shouldCache(isStreaming: message.isStreaming) {
+            rows[message.id] = RenderedPairBuilder.buildRow(
+                message: message,
+                projectRoot: projectRoot
+            )
+        }
+        return rows
+    }
+}

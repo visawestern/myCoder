@@ -27,6 +27,10 @@ enum ExtraToolCallFormatParsers {
     /// Все дополнительные форматы сразу. С известной моделью диалект
     /// выбирается по её имени (`ToolCallDialect`): сначала парсеры своего
     /// диалекта, и только если они ничего не нашли — полный перебор.
+    /// - Input: `text`, `modelID`, `providerID`.
+    /// - Output: все распознанные вызовы инструментов.
+    /// - What: сначала диалект модели, иначе полный перебор парсеров.
+    /// - Dependencies: `ToolCallDialect`, парсеры диалектов
     static func parseAll(from text: String, modelID: String = "", providerID: String = "") -> [WebToolCall] {
         let dialect = ToolCallDialect.resolve(modelID: modelID, providerID: providerID)
         if dialect != .unknown {

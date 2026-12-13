@@ -14,6 +14,10 @@ extension ProjectWebToolExecutor {
     /// Директива владельца 2026-12-13: `<project>/.mycoder/todos.json` больше
     /// не существует; чеклист — строки в основной базе. Проектный чат делит
     /// namespace проекта, чат без проекта изолирован по id сессии.
+    /// - Input: нет (состояние исполнителя).
+    /// - Output: имя таблицы чеклиста в основной БД.
+    /// - What: проецирует проект/сессию в namespace-таблицу.
+    /// - Dependencies: `ProjectTodoStore.tableName`
     func todoTableName() -> String {
         ProjectTodoStore.tableName(
             projectPath: projectRoot,

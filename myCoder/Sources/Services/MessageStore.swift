@@ -96,7 +96,7 @@ class MessageStore: ObservableObject {
     /// Параллельный преварм строк рендера (S1f): строит RenderedRowData
     /// вне главного потока и сеет кэш, чтобы строки при скролле/открытии
     /// не разбирались на главном потоке.
-    private var renderedPrewarmTask: Task<Void, Never>?
+    var renderedPrewarmTask: Task<Void, Never>?
 
     /// Стриминговые обновления пишутся в БД через троттлер, а не на каждый
     /// чанк (подробности — в `StreamingMessageWriter`). Инъекция нужна тестам.
@@ -569,40 +569,8 @@ class MessageStore: ObservableObject {
             }
         }
 
-        // S1f: параллельный преварм строк рендера для всего загруженного
-        // окна (не только последних 8 проз): чистка текста, сегменты и
-        // проверки inline-файлов уходят с главного потока; готовые строки
-        // сеются в кэш рендера, и скролл/открытие находят их готовыми.
-        renderedPrewarmTask?.cancel()
-        let sessionID = currentSessionID
-        renderedPrewarmTask = Task.detached(priority: .utility) { [weak self] in
-            let rows = MessageStore.prewarmRenderedRows(
-                messages: allLoaded,
-                projectRoot: root)
-            guard !Task.isCancelled, let self, let sessionID else { return }
-            await MainActor.run {
-                self.seedRenderedRows(rows, feedMessages: allLoaded, sessionId: sessionID)
-            }
-        }
+        scheduleRenderedPrewarm(messages: allLoaded, projectRoot: root)
     }
 
-    /// - Input: загруженные сообщения и корень проекта.
-    /// - Output: готовые данные рендера по id сообщений (только нестримящие, хвост окна).
-    /// - What: чистая параллельная подготовка строк: `RenderedPairBuilder.buildRow`
-    ///   вне главного потока; вызывающий сеет результат в кэш рендера.
-    /// - Dependencies: `RenderedPairBuilder`, `RenderedMessageCacheLogic`.
-    nonisolated static func prewarmRenderedRows(
-        messages: [Message], projectRoot: String?
-    ) -> [String: RenderedRowData] {
-        var rows: [String: RenderedRowData] = [:]
-        for message in messages.suffix(120)
-        where RenderedMessageCacheLogic.shouldCache(isStreaming: message.isStreaming) {
-            rows[message.id] = RenderedPairBuilder.buildRow(
-                message: message,
-                projectRoot: projectRoot
-            )
-        }
-        return rows
-    }
 
 }

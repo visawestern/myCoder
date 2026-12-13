@@ -37,18 +37,34 @@ final class ProjectFileIndexStore {
 
     static let kind = "file_index"
 
+    /// - Input: `projectPath`.
+    /// - Output: канонический путь проекта.
+    /// - What: ключ кэша и namespace-записей индекса.
+    /// - Dependencies: `IdentifierNormalization`
     static func owner(projectPath: String) -> String {
         IdentifierNormalization.projectID(for: projectPath)
     }
 
+    /// - Input: `projectPath`.
+    /// - Output: `<prefix>_file_index`.
+    /// - What: имя таблицы файлового индекса проекта.
+    /// - Dependencies: `ProjectDatabaseManager.resolveNamespacePrefix`
     static func tableName(projectPath: String) -> String {
         "\(ProjectDatabaseManager.resolveNamespacePrefix(projectPath: projectPath))_file_index"
     }
 
+    /// - Input: `projectPath`.
+    /// - Output: `<prefix>_file_index_meta`.
+    /// - What: имя таблицы метаданных индекса.
+    /// - Dependencies: `ProjectDatabaseManager.resolveNamespacePrefix`
     private static func metaTableName(projectPath: String) -> String {
         "\(ProjectDatabaseManager.resolveNamespacePrefix(projectPath: projectPath))_file_index_meta"
     }
 
+    /// - Input: `projectPath`, `database`, `fileManager`.
+    /// - Output: записи индекса из БД (кэш по revision).
+    /// - What: читает строки индекса под dbLock.
+    /// - Dependencies: `DatabaseManager`, кэш по revision
     static func load(
         projectPath: String,
         database: DatabaseManager = .shared,
@@ -59,6 +75,10 @@ final class ProjectFileIndexStore {
         return loadUnlocked(projectPath: projectPath, database: database)
     }
 
+    /// - Input: `projectPath`, `database`.
+    /// - Output: записи индекса из БД.
+    /// - What: то же, вызывающему нужен dbLock.
+    /// - Dependencies: `DatabaseManager`, кэш по revision
     private static func loadUnlocked(
         projectPath: String,
         database: DatabaseManager = .shared
@@ -115,6 +135,10 @@ final class ProjectFileIndexStore {
         return records
     }
 
+    /// - Input: `projectPath`, `records`, `database`.
+    /// - Output: нет.
+    /// - What: дифф-записывает индекс строками под dbLock.
+    /// - Dependencies: `DatabaseManager`
     static func save(
         projectPath: String,
         records: [FileIndexRecord],
@@ -125,6 +149,10 @@ final class ProjectFileIndexStore {
         saveUnlocked(projectPath: projectPath, records: records, database: database)
     }
 
+    /// - Input: `projectPath`, `records`, `database`.
+    /// - Output: нет.
+    /// - What: то же, вызывающему нужен dbLock.
+    /// - Dependencies: `DatabaseManager`
     private static func saveUnlocked(
         projectPath: String,
         records: [FileIndexRecord],
@@ -188,6 +216,10 @@ final class ProjectFileIndexStore {
     }
 
     /// Drop the in-memory cache when a project namespace is deleted.
+    /// - Input: `projectPath`.
+    /// - Output: нет.
+    /// - What: сбрасывает кэш индекса проекта.
+    /// - Dependencies: кэш `ProjectFileIndexStore`
     static func invalidate(projectPath: String) {
         lock.lock()
         cache.removeValue(forKey: owner(projectPath: projectPath))
@@ -197,6 +229,10 @@ final class ProjectFileIndexStore {
     // MARK: - Schema
 
     @discardableResult
+    /// - Input: `db`, `table`, `meta`.
+    /// - Output: true, если таблицы готовы.
+    /// - What: создаёт таблицы один раз на соединение.
+    /// - Dependencies: `Connection.execute`
     private static func ensureSchema(db: Connection, table: String, meta: String) -> Bool {
         let schemaKey = "\(ObjectIdentifier(db))|\(table)|\(meta)"
         if ensuredSchemaKeys.contains(schemaKey) { return true }
@@ -222,6 +258,10 @@ final class ProjectFileIndexStore {
         return true
     }
 
+    /// - Input: `db`, `meta`.
+    /// - Output: revision индекса или nil.
+    /// - What: читает служебную метку ревизии.
+    /// - Dependencies: `SQLiteSafeQuery`
     private static func readRevision(db: Connection, meta: String) -> String? {
         guard let rows = try? SQLiteSafeQuery.rows(db.prepare(
             "SELECT value FROM \(meta) WHERE key = 'revision' LIMIT 1"
@@ -229,6 +269,10 @@ final class ProjectFileIndexStore {
         return rows.first?[0] as? String
     }
 
+    /// - Input: `db`, `table`.
+    /// - Output: метаданные по путям файлов.
+    /// - What: читает колонки метаданных для диффа записи.
+    /// - Dependencies: `SQLiteSafeQuery`
     private static func existingMetadata(db: Connection, table: String) -> [String: StoredMetadata] {
         guard let rows = try? SQLiteSafeQuery.rows(db.prepare(
             "SELECT path, hash, size, mtime, language FROM \(table)"

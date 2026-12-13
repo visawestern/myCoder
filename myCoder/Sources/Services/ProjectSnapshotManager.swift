@@ -30,6 +30,10 @@ final class ProjectSnapshotManager {
     /// Saves a snapshot of `path` immediately before it is modified.
     /// - Returns: an id that can later be passed to `restoreFromSnapshot`.
     @discardableResult
+    /// - Input: `path`, `operation`, `sessionId`.
+    /// - Output: id снимка (строка в БД).
+    /// - What: сохраняет содержимое файла сжатым BLOB до правки.
+    /// - Dependencies: `DatabaseManager` (namespace), `StorageCompression`
     func snapshotFile(at path: String, operation: String, sessionId: String) throws -> String {
         let snapshotId = "\(sessionId)_\(Date().timeIntervalSince1970)_\(UUID().uuidString.prefix(8))"
         let existed = fileManager.fileExists(atPath: path)
@@ -61,6 +65,10 @@ final class ProjectSnapshotManager {
         return snapshotId
     }
 
+    /// - Input: `snapshotId`.
+    /// - Output: нет (throws при отсутствии снимка).
+    /// - What: восстанавливает файл из BLOB или удаляет созданный.
+    /// - Dependencies: `DatabaseManager` (namespace)
     func restoreFromSnapshot(snapshotId: String) throws {
         guard let rows = try? SQLiteSafeQuery.rows(database.db.prepare("""
             SELECT file_path, existed, encoding, payload

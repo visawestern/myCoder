@@ -141,6 +141,10 @@ extension ExtraToolCallFormatParsers {
         return calls
     }
 
+    /// - Input: `body` — тело блока `<tool_call>`.
+    /// - Output: пары (имя, значение) параметров.
+    /// - What: режет параметры по следующим тегам.
+    /// - Dependencies: нет
     private static func qwenParameterPairs(in body: String) -> [(key: String, value: String)] {
         guard let regex = try? NSRegularExpression(
             pattern: "<parameter=\\s*([A-Za-z_][A-Za-z0-9_.-]*)\\s*>([\\s\\S]*?)(?:</parameter\\s*>|(?=<parameter=)|</tool_call\\s*>|\\z)") else { return [] }
@@ -173,6 +177,10 @@ enum ToolCallDialect: Equatable {
     case hermes
     case unknown
 
+    /// - Input: `modelID`, `providerID`.
+    /// - Output: диалект tool-вызовов.
+    /// - What: выбирает диалект по подстрокам имени модели/провайдера.
+    /// - Dependencies: нет
     static func resolve(modelID: String, providerID: String) -> ToolCallDialect {
         let haystack = (modelID + " " + providerID).lowercased()
         if haystack.contains("qwen") { return .qwen }

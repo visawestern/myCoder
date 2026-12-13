@@ -10,6 +10,10 @@ import SQLite
 enum ProjectTodoStore {
     private static let lock = NSLock()
     private static var ensuredSchemaKeys: Set<String> = []
+    /// - Input: `projectPath`, `sessionID`, `isProjectless`.
+    /// - Output: owner-ключ namespace.
+    /// - What: projectless-сессия изолируется по id, иначе проект.
+    /// - Dependencies: `IdentifierNormalization`
     static func namespaceID(projectPath: String,
                             sessionID: String?,
                             isProjectless: Bool) -> String {
@@ -19,6 +23,10 @@ enum ProjectTodoStore {
         return IdentifierNormalization.projectID(for: projectPath)
     }
 
+    /// - Input: `projectPath`, `sessionID`, `isProjectless`.
+    /// - Output: `<prefix>_todos` для основной БД.
+    /// - What: строит имя таблицы по namespace-владельцу.
+    /// - Dependencies: `ProjectTableNamespace`
     static func tableName(projectPath: String,
                           sessionID: String?,
                           isProjectless: Bool) -> String {
@@ -30,6 +38,10 @@ enum ProjectTodoStore {
         return "\(prefix)_todos"
     }
 
+    /// - Input: `projectPath`, `sessionID`, `isProjectless`, `database`.
+    /// - Output: элементы чеклиста словарями.
+    /// - What: читает строки таблицы по позиции.
+    /// - Dependencies: `DatabaseManager`, `SQLiteSafeQuery`
     static func loadItems(projectPath: String,
                           sessionID: String?,
                           isProjectless: Bool,
@@ -40,6 +52,10 @@ enum ProjectTodoStore {
                                  isProjectless: isProjectless, database: database)
     }
 
+    /// - Input: `projectPath`, `sessionID`, `isProjectless`, `database`.
+    /// - Output: элементы чеклиста словарями.
+    /// - What: то же, что loadItems, вызывающему нужен lock.
+    /// - Dependencies: `DatabaseManager`, `SQLiteSafeQuery`
     private static func loadItemsUnlocked(projectPath: String,
                           sessionID: String?,
                           isProjectless: Bool,
@@ -62,6 +78,10 @@ enum ProjectTodoStore {
         }
     }
 
+    /// - Input: `items`, `projectPath`, `sessionID`, `isProjectless`, `database`.
+    /// - Output: нет (throws при ошибке записи).
+    /// - What: атомарно заменяет строки чеклиста.
+    /// - Dependencies: `DatabaseManager`
     static func saveItems(_ items: [[String: Any]],
                           projectPath: String,
                           sessionID: String?,
@@ -73,6 +93,10 @@ enum ProjectTodoStore {
                               isProjectless: isProjectless, database: database)
     }
 
+    /// - Input: `items`, `projectPath`, `sessionID`, `isProjectless`, `database`.
+    /// - Output: нет (throws при ошибке записи).
+    /// - What: то же, что saveItems, вызывающему нужен lock.
+    /// - Dependencies: `DatabaseManager`
     private static func saveItemsUnlocked(_ items: [[String: Any]],
                           projectPath: String,
                           sessionID: String?,
@@ -101,6 +125,10 @@ enum ProjectTodoStore {
         }
     }
 
+    /// - Input: `projectPath`, `sessionID`, `isProjectless`, `database`.
+    /// - Output: нет.
+    /// - What: удаляет строки чеклиста namespace.
+    /// - Dependencies: `DatabaseManager`
     static func clear(projectPath: String,
                       sessionID: String?,
                       isProjectless: Bool,
@@ -114,6 +142,10 @@ enum ProjectTodoStore {
         _ = try? db.run("DELETE FROM \(table)")
     }
 
+    /// - Input: `db`, `table`.
+    /// - Output: нет (throws при ошибке DDL).
+    /// - What: создаёт таблицу один раз на соединение.
+    /// - Dependencies: `Connection.execute`
     static func ensureSchema(db: Connection, table: String) throws {
         let schemaKey = "\(ObjectIdentifier(db))|\(table)"
         if ensuredSchemaKeys.contains(schemaKey) { return }
