@@ -387,7 +387,10 @@ struct MessageInputToolbar: View {
             AgentModeMenu()
                 .composerSelectorChrome(maxWidth: selectorWidth)
 
-            if !PlanModeToolPolicy.isReadOnlyMode(appState.agentMode) {
+            // В режиме оркестратора селектор доступа не действует: изменения
+            // одобряет оркестратор (owner 2026-12-13), поэтому он скрыт.
+            if !PlanModeToolPolicy.isReadOnlyMode(appState.agentMode),
+               appState.effectiveContextMode != .orchestrator {
                 AccessLevelMenu()
                     .composerSelectorChrome(maxWidth: selectorWidth)
             }

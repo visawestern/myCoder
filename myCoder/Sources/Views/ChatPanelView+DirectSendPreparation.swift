@@ -72,7 +72,7 @@ extension ChatPanelView {
             providers: appState.serverProviders,
             customProviders: appState.customProviders,
             messageID: messageID,
-            accessLevel: appState.accessLevel,
+            accessLevel: appState.effectiveAccessLevel,
             localProviderIDs: appState.localProviderIDs
         )
         if let error = SendReadinessLogic.sendValidationError(

@@ -85,12 +85,13 @@ struct OrchestratorIntakePlannerTests {
         #expect(proposal.conflictFiles == ["/p/a.swift"])
     }
 
-    @Test("critical directive text goes to the user")
+    @Test("critical directive waits for the main flow, never runs in parallel (owner 2026-12-13)")
     func criticalClamped() async {
         let proposal = await assess(
             #"{"disposition":"parallel","reason":"sure","targetFiles":[]}"#,
             taskText: "сбрось базу данных")
-        #expect(proposal.disposition == .askUser)
+        #expect(proposal.disposition == .deferToCheckpoint)
+        #expect(proposal.deferTrigger == .afterMainTurn)
     }
 
     @Test("paths are length- and count-clamped")

@@ -173,7 +173,7 @@ extension ChatPanelView {
             undoManager: (try? ProjectUndoManager(projectPath: workspacePath)),
             sessionId: messageStore.currentSessionID,
             messageId: assistantID,
-            accessLevel: appState.accessLevel,
+            accessLevel: appState.effectiveAccessLevel,
             isProjectless: ProjectlessWorkspaceLogic.isProjectless(
                 sessionDirectory: appState.selectedSession?.directory
             )
@@ -190,7 +190,7 @@ extension ChatPanelView {
         executor.bridge = bridge
         executor.selectors = selectors
         let driver = WebChatDriver(bridge: bridge, executor: executor, selectors: selectors,
-                                   config: effectiveConfig, projectRoot: workspacePath, accessLevel: appState.accessLevel,
+                                   config: effectiveConfig, projectRoot: workspacePath, accessLevel: appState.effectiveAccessLevel,
                                    approvalBox: approvalBox, preparedSystemPrompt: webTurnSystemPrompt)
 
         // Whether this local chat ever started a remote session — must be
@@ -437,7 +437,7 @@ extension ChatPanelView {
                 // and "Allow" did nothing (audit 2026-12-11, F35).
                 let retryDriver = WebChatDriver(bridge: bridge, executor: executor, selectors: selectors,
                                                 config: refreshedConfig, projectRoot: workspacePath,
-                                                accessLevel: appState.accessLevel,
+                                                accessLevel: appState.effectiveAccessLevel,
                                                 approvalBox: approvalBox,
                                                 preparedSystemPrompt: webTurnSystemPrompt)
                 await retryDriver.runTurn(

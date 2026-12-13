@@ -81,7 +81,7 @@ extension ChatPanelView {
         // 2026-11-04: mercury-3 ушёл на web_fetch).
         var executor = ProjectWebToolExecutor.bridged(
             projectRoot: projectRoot,
-            accessLevel: appState.accessLevel,
+            accessLevel: appState.effectiveAccessLevel,
             sessionId: sendSessionID,
             messageId: assistantID,
             isProjectless: isProjectlessTurn,
@@ -258,7 +258,7 @@ extension ChatPanelView {
                     calls,
                     modelContext: response,
                     projectRoot: projectRoot,
-                    accessLevel: appState.accessLevel,
+                    accessLevel: appState.effectiveAccessLevel,
                     agentMode: agentMode
                 )
                 for item in prepared {
@@ -314,7 +314,7 @@ extension ChatPanelView {
                             if let error = WebToolProtocolEmulator.validate(
                                 item.call,
                                 projectRoot: projectRoot,
-                                accessLevel: appState.accessLevel,
+                                accessLevel: appState.effectiveAccessLevel,
                                 grantedRoots: grantedRoots
                             ) {
                                 resultsBlock += WebToolProtocolEmulator.formatToolResult(

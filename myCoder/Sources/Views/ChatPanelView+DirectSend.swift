@@ -437,7 +437,7 @@ extension ChatPanelView {
                 var timelineParts: [MessagePartContent] = []
                 var loopExecutor = ProjectWebToolExecutor.bridged(
                     projectRoot: capturedToolRoot,
-                    accessLevel: appState.accessLevel,
+                    accessLevel: appState.effectiveAccessLevel,
                     sessionId: sessionID,
                     messageId: assistantID,
                     isProjectless: prepared.capturedProjectRoot.isEmpty,

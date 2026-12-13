@@ -153,12 +153,13 @@ extension ChatPanelView {
                        stored, snapshot: expectedTaskSnapshot(for: task)) {
                     executeDeferredInline(stored)
                 }
-            case .noteOnly, .none:
+            case .noteOnly, .none, .askUser:
                 // P5 (ревью 2026-12-13): «заметка» и непонятый ответ
                 // планировщика никто не исполнял — директива висела
                 // отложенной, а каждый чекпоинт снова звал планировщик.
                 // Пустую директиву снимаем; остальное уходит в основной
-                // поток, когда ход закончится.
+                // поток, когда ход закончится. `.askUser` — старые задачи,
+                // сохранённые до 2026-12-13: их тоже решает оркестратор.
                 if task.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     ExpectedTaskStore.shared.cancel(id: task.id, sessionID: task.sessionID)
                     return
@@ -171,9 +172,6 @@ extension ChatPanelView {
                        stored, snapshot: expectedTaskSnapshot(for: task)) {
                     executeDeferredInline(stored)
                 }
-            case .askUser:
-                // Ждёт решения пользователя (критичное действие).
-                break
             }
         }
     }

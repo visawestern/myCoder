@@ -373,7 +373,7 @@ final class AppActionRouter {
                 // EngineStatusCenter -> BrowserProcess lifecycle.
                 let bridge = AntiBrowserTabManager.shared.bridge(tabKey: "internal-api|global|browser-fetch")
                 var executor = ProjectWebToolExecutor(projectRoot: appState.toolWorkingDirectory,
-                                                      accessLevel: appState.accessLevel)
+                                                      accessLevel: appState.effectiveAccessLevel)
                 executor.bridge = bridge
                 return await executor.execute(WebToolCall(name: WebEmulatedTool.browserFetch.rawValue,
                                                           arguments: arguments))

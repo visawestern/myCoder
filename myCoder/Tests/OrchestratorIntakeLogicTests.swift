@@ -21,12 +21,13 @@ struct OrchestratorIntakeLogicTests {
                        targetFiles: targets, gateCommit: true)
     }
 
-    @Test("critical text always goes to the user")
+    @Test("critical directive runs in the main flow after the turn, never in parallel (owner 2026-12-13)")
     func criticalText() {
         let result = OrchestratorIntakeLogic.clamp(
             proposal(.parallel), taskText: "сбрось базу данных",
             snapshot: snapshot(), projectRoot: "/p")
-        #expect(result.disposition == .askUser)
+        #expect(result.disposition == .deferToCheckpoint)
+        #expect(result.deferTrigger == .afterMainTurn)
     }
 
     @Test("a mutation without worktree isolation is deferred")
@@ -83,11 +84,11 @@ struct OrchestratorIntakeLogicTests {
             taskText: "исправь a.swift", snapshot: snapshot(), projectRoot: "/p")
         #expect(busy.disposition == .deferToCheckpoint)
 
-        // Критичная директива на пустом чате всё равно уходит пользователю.
+        // Критичная директива на пустом чате идёт в основной поток, не в фон.
         let critical = OrchestratorIntakeLogic.clamp(
             proposal(.parallel), taskText: "сбрось базу данных",
             snapshot: idle, projectRoot: "/p")
-        #expect(critical.disposition == .askUser)
+        #expect(critical.disposition == .inline)
     }
 
     @Test("stopping a turn reevaluates deferred directives (owner 2026-12-11)")
@@ -142,7 +143,7 @@ struct OrchestratorIntakeLogicTests {
         let source = try RepoRoot.sourceText(
             "myCoder/Sources/Views/ChatPanelView+ExpectedTasks.swift")
         guard let start = source.range(of: "case .deferToCheckpoint:"),
-              let end = source.range(of: "case .askUser") else {
+              let end = source.range(of: "case .noteOnly") else {
             Issue.record("ветка .deferToCheckpoint не найдена")
             return
         }
@@ -191,10 +192,12 @@ struct OrchestratorIntakeLogicTests {
     @Test("note/none от планировщика доходят до основного потока (P5)")
     func noteOnlyIsDeliveredAfterTheTurn() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+ExpectedTasks.swift")
-        let branch = source.components(separatedBy: "case .noteOnly, .none:").dropFirst().first ?? ""
-        let body = branch.components(separatedBy: "case .askUser:").first ?? ""
+        let branch = source.components(separatedBy: "case .noteOnly, .none, .askUser:").dropFirst().first ?? ""
+        let body = branch.components(separatedBy: "/// Worktree pipeline").first ?? ""
         #expect(body.contains("stored.deferTrigger = .afterMainTurn"))
         #expect(body.contains("executeDeferredInline"))
+        // Owner 2026-12-13: задача «спросить вас» больше не висит без кнопки.
+        #expect(!source.contains("// Ждёт решения пользователя (критичное действие)."))
     }
 
     @Test("an independent read-only task may run in parallel")
@@ -271,5 +274,17 @@ private extension ChatWorkSnapshot {
             gitBranch: gitBranch,
             gitDirtyFiles: gitDirtyFiles
         )
+    }
+
+    @Test("в оркестраторе селектор доступа не действует и скрыт (owner 2026-12-13)")
+    func orchestratorOverridesAccessLevel() throws {
+        for level in AccessLevel.allCases {
+            #expect(AccessLevelPermissionLogic.effective(selected: level, contextMode: .orchestrator)
+                    == .askBeforeChanges)
+            #expect(AccessLevelPermissionLogic.effective(selected: level, contextMode: .normal)
+                    == level)
+        }
+        let controls = try RepoRoot.sourceText("myCoder/Sources/Views/Components/InputControls.swift")
+        #expect(controls.contains("appState.effectiveContextMode != .orchestrator"))
     }
 }

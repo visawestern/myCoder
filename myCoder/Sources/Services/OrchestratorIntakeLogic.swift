@@ -33,7 +33,7 @@ enum OrchestratorIntakeLogic {
     ///   a free slot; everything else is deferred, never dropped.
     /// - Input: the model's proposal, the directive text, the work snapshot,
     /// - Output: a proposal that respects every invariant.
-    /// - What: critical text always goes to the user; a parallel run needs
+    /// - What: critical text runs only in the main flow; a parallel run needs
 /// - Dependencies: TaskConflictLogic, OrchestratorAutoAnswerLogic, activeStatuses
     static func clamp(_ proposal: IntakeProposal,
                       taskText: String,
@@ -53,9 +53,17 @@ enum OrchestratorIntakeLogic {
             return result
         }
 
+        let idle = !snapshot.isLoading && snapshot.currentToolName == nil
+
+        // Директиву написал сам пользователь, поэтому «спросить вас» на ней
+        // лишнее (owner 2026-12-13): карточка висела без кнопки запуска.
+        // Критичная директива идёт только в основной поток (никогда в фон):
+        // сразу на пустом чате или после текущего хода. Опасные команды
+        // внутри неё по-прежнему останавливает карточка одобрения.
         if criticalText(trimmed) {
-            result.disposition = .askUser
-            result.reason = "critical action: the user decides"
+            result.disposition = idle ? .inline : .deferToCheckpoint
+            result.deferTrigger = idle ? nil : .afterMainTurn
+            result.reason = "critical directive: main flow only, command guards still apply"
             return result
         }
 
@@ -63,8 +71,7 @@ enum OrchestratorIntakeLogic {
         // директива обязана выполниться в основном потоке — иначе она
         // висит в очереди вечно: parallel-мутации без worktree морозились
         // и на простаивающем чате, а planner-defer повторялся на каждом
-        // чекпоинте. Критичные уходят пользователю выше этим путём раньше.
-        let idle = !snapshot.isLoading && snapshot.currentToolName == nil
+        // чекпоинте.
         if idle, result.disposition == .deferToCheckpoint || result.disposition == .parallel {
             result.disposition = .inline
             result.reason = "chat is idle: run the directive in the main flow"
