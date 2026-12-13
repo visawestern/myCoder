@@ -146,6 +146,34 @@ struct BackgroundCommandLogicTests {
         #expect(chat.contains("snapshot(sessionID:"))
     }
 
+    @Test("Живая команда видна в активном срезе панели, завершённая — нет")
+    func activeSnapshotDropsCompletedLiveTask() async {
+        let center = BackgroundCommandCenter.shared
+        let sessionID = "panel-live-\(UUID().uuidString)"
+        let id = await center.start(
+            command: "sleep 2", workingDirectory: "/tmp", sessionID: sessionID)
+        let active = await center.activeSnapshot(sessionID: sessionID)
+        #expect(active.contains { $0.id == id })
+
+        // Ждём завершения процесса (под нагрузкой — до 20 с).
+        var finished = false
+        for _ in 0..<200 {
+            if await center.snapshot().first(where: { $0.id == id })?.isCompleted == true {
+                finished = true
+                break
+            }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        #expect(finished, "команда не завершилась за 20 с")
+
+        // Панель: завершённой строки больше нет.
+        let after = await center.activeSnapshot(sessionID: sessionID)
+        #expect(!after.contains { $0.id == id })
+        // Полный снимок для инъекции в чат: завершённая строка остаётся.
+        let full = await center.snapshot(sessionID: sessionID)
+        #expect(full.contains { $0.id == id })
+    }
+
     @Test("Заголовок задачи для сайдбара содержит команду")
     func titleContainsCommand() {
         let task = BackgroundCommandTask(id: "1", command: "find / -name '*.log'", workingDirectory: "/")
