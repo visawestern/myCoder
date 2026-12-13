@@ -27,4 +27,14 @@ struct ErrorHandlingRound97Tests {
         #expect(ServeTransportFailureLogic.shouldMarkServerDisconnected(isServeRoute: true, error: error))
         #expect(!ServeTransportFailureLogic.shouldMarkServerDisconnected(isServeRoute: false, error: error))
     }
+
+    @Test("Stop (URLError.cancelled) — отмена, а не обрыв связи с Serve")
+    func cancellationIsNotDisconnect() {
+        // P4 (ревью 2026-12-13): Stop помечал Serve отключённым.
+        #expect(ServeTransportFailureLogic.isCancellation(URLError(.cancelled)))
+        #expect(ServeTransportFailureLogic.isCancellation(CancellationError()))
+        #expect(!ServeTransportFailureLogic.isConnectionFailure(URLError(.cancelled)))
+        #expect(!ServeTransportFailureLogic.shouldMarkServerDisconnected(isServeRoute: true, error: URLError(.cancelled)))
+        #expect(!ServeTransportFailureLogic.isCancellation(URLError(.networkConnectionLost)))
+    }
 }

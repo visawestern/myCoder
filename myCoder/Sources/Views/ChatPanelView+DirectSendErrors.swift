@@ -59,6 +59,13 @@ extension ChatPanelView {
                     }
                 }
             }
+            // P4 (ревью 2026-12-13): Stop отменяет задачу хода, и запрос к
+            // Serve падает с URLError.cancelled. Это не обрыв связи: Stop уже
+            // закрыл пузырь и сбросил флаги, а force-send мог начать новый
+            // ход — здесь ничего не трогаем.
+            if ServeTransportFailureLogic.isCancellation(error) || Task.isCancelled {
+                return
+            }
             let isServeRoute: Bool
             if case .mimoServe = route {
                 isServeRoute = true
@@ -87,5 +94,30 @@ extension ChatPanelView {
                 }
                 self.appState.scheduleGitRefresh(sessionID: sendSessionID)
             }
+    }
+
+    /// Бросить ход, отменённый кнопкой Stop во время сборки контекста.
+    ///
+    /// - Input: `sendSessionID` — чат хода.
+    /// - Output: `true`, если задача хода отменена: сборка контекста
+    ///   закрыта, в чат добавлена заметка об остановке, вызывать модель
+    ///   не нужно; иначе `false` без побочных эффектов.
+    /// - What: C7 (ревью 2026-12-13). Stop во время сборки контекста
+    ///   отменял задачу, но `performDirectSend` не проверял отмену: потом
+    ///   добавлялся пустой пузырь ответа, снова включалась «загрузка» и
+    ///   запрос всё равно уходил модели.
+    /// - Dependencies: `appState`, `messageStore`, `L`.
+    func abandonCancelledTurnIfNeeded(sendSessionID: String?) async -> Bool {
+        guard Task.isCancelled else { return false }
+        await MainActor.run {
+            appState.endContextCompilation(sessionID: sendSessionID)
+            messageStore.append(
+                Message(role: .system,
+                        content: L.t(AppLocalizationKey.locGenerationStopped),
+                        isFinished: true),
+                to: sendSessionID
+            )
+        }
+        return true
     }
 }

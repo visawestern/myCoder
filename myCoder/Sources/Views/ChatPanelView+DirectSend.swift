@@ -61,6 +61,7 @@ extension ChatPanelView {
             priorTurnsForContext: priorTurnsForContext,
             text: text
         )
+        if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) { return }
         let pointContextRecords = directContext.pointContextRecords
         let projectMemories = directContext.projectMemories
         let taskLedger = directContext.taskLedger
@@ -223,6 +224,7 @@ extension ChatPanelView {
             ), sessionID: sendSessionID)
             appState.endContextCompilation(sessionID: sendSessionID)
         }
+        if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) { return }
         let modelText: String
         switch route {
         case .openAICompatible, .web:
