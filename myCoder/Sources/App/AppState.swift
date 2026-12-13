@@ -51,8 +51,8 @@ class AppState: ObservableObject {
     }
     /// Monotonic counter; incremented to move keyboard focus into the message input.
     @Published var inputFocusRequest = 0
-    /// Enable the in-input command palette dropdown (plan Раздел 6 Блок 3 п.30).
-    @Published var inputDropdownEnabled = true
+    /// Enable the in-input command palette dropdown (plan Раздел 6 Блок 3 п.30); saved across launches (M11).
+    @Published var inputDropdownEnabled = true { didSet { defaults.set(inputDropdownEnabled, forKey: "com.mycoder.inputDropdownEnabled") } }
     @Published var showSearch = false
     @Published var showProjectCreation = false
     /// Distinguishes the two entries in the sidebar's New Project dropdown:
@@ -468,6 +468,7 @@ class AppState: ObservableObject {
             stored: defaults.string(forKey: ContextMode.storageKey),
             legacyPointContext: defaults.object(forKey: "com.mycoder.pointContextEnabled") as? Bool ?? true)
         showGoal = defaults.bool(forKey: "com.mycoder.showGoal")
+        inputDropdownEnabled = defaults.object(forKey: "com.mycoder.inputDropdownEnabled") as? Bool ?? true
         selectedVariant = {
             if let saved = defaults.string(forKey: "com.mycoder.selectedVariant"), !saved.isEmpty {
                 return saved

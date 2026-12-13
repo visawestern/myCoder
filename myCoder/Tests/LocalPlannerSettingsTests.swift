@@ -30,6 +30,18 @@ struct LocalPlannerSettingsTests {
         #expect(!LocalPlannerSettings.isEnabled(in: defaults))
     }
 
+    // M11 (ревью 2026-12-13): выпадающий список команд в поле ввода
+    // забывал выключение при перезапуске.
+    @Test("Выключенный список команд в поле ввода переживает перезапуск")
+    func inputDropdownPersists() {
+        let defaults = freshDefaults()
+        let first = AppState(defaults: defaults)
+        #expect(first.inputDropdownEnabled)
+        first.inputDropdownEnabled = false
+        let second = AppState(defaults: defaults)
+        #expect(!second.inputDropdownEnabled)
+    }
+
     @Test("Явное включение сохраняется")
     func explicitEnableWins() {
         let defaults = freshDefaults()
