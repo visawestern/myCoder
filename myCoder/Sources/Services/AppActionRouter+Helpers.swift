@@ -255,7 +255,10 @@ extension AppActionRouter {
 /// подменяют замыкание и проверяют роутинг без настоящего процесса.
 enum TerminalActionRuntime {
     static var run: (_ command: String, _ workingDirectory: String, _ timeout: TimeInterval) -> ProjectShellResult = { command, directory, timeout in
-        ProjectShellRunner.run(command: command, workingDirectory: directory, timeoutSeconds: timeout)
+        // Каталог приходит параметром API, поэтому исключение «внутри проекта»
+        // здесь не действует: жёсткий запрет удаления — в полную силу.
+        ProjectShellRunner.run(command: command, workingDirectory: directory,
+                               timeoutSeconds: timeout, projectRoot: "")
     }
 }
 

@@ -128,4 +128,35 @@ struct DestructiveCommandGuardTests {
         expectAllowed("pkill -f 'myCoder'")
         expectAllowed("git commit -am 'fix: rm rf in code'")
     }
+
+    /// Owner 2026-12-13: внутри папки проекта жёсткого запрета нет, вне
+    /// проекта критичные удаления по-прежнему заблокированы.
+    @Test("Удаление внутри папки проекта не блокируется жёстко")
+    func projectFolderIsNotHardBlocked() {
+        let home = NSHomeDirectory()
+        let root = home + "/Developer/myApp"
+        func reason(_ command: String) -> String? {
+            DestructiveCommandGuard.blockReason(for: command, projectRoot: root)
+        }
+        #expect(reason("rm -rf \(root)/build") == nil)
+        #expect(reason("rm -rf \(root)/.build \(root)/DerivedData") == nil)
+        #expect(reason("rm -rf ~/Developer/myApp/node_modules") == nil)
+        #expect(reason("rm -rf $HOME/Developer/myApp/dist") == nil)
+        #expect(reason("cd \(root) && rm -rf *") == nil)
+        // Вне проекта и попытки выйти из него — как раньше (домашние папки
+        // macOS лежат в системном /Users).
+        if root.lowercased().hasPrefix("/users/") {
+            #expect(reason("rm -rf \(root)") != nil, "сама папка проекта целиком")
+            #expect(reason("rm -rf \(root)/../other") != nil)
+            #expect(reason("rm -rf \(root)-old/build") != nil, "соседняя папка с похожим именем")
+            #expect(DestructiveCommandGuard.blockReason(for: "rm -rf \(root)/build") != nil,
+                    "без папки проекта — старое поведение")
+        }
+        #expect(reason("rm -rf \(root)/build ~/Documents") != nil)
+        #expect(reason("rm -rf ~") != nil)
+        #expect(reason("rm -rf /System/Library") != nil)
+        // Слишком мелкая «папка проекта» не даёт исключения.
+        #expect(DestructiveCommandGuard.blockReason(for: "rm -rf ~/Documents", projectRoot: home) != nil)
+        #expect(DestructiveCommandGuard.blockReason(for: "rm -rf /Users/a/b", projectRoot: "/Users") != nil)
+    }
 }

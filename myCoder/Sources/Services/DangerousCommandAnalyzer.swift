@@ -280,7 +280,7 @@ enum DangerousCommandAnalyzer {
             )
         }
     ) async -> Outcome {
-        if let reason = DestructiveCommandGuard.blockReason(for: command) {
+        if let reason = DestructiveCommandGuard.blockReason(for: command, projectRoot: workingDirectory) {
             return .blocked(reason: reason)
         }
         guard shouldReview(command) else { return .allowed }

@@ -20,13 +20,15 @@ enum ProjectShellRunner {
     /// Terminates the process when it exceeds `timeoutSeconds`.
     static func run(command: String,
                     workingDirectory: String,
-                    timeoutSeconds: TimeInterval = ProjectShellRunner.defaultTimeoutSeconds) -> ProjectShellResult {
+                    timeoutSeconds: TimeInterval = ProjectShellRunner.defaultTimeoutSeconds,
+                    projectRoot: String? = nil) -> ProjectShellResult {
         guard !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return ProjectShellResult(output: "error: empty command", exitCode: 2)
         }
         // Audit A5: даже Full access не должен исполнять катастрофические команды
         // (rm -rf /, форматирование, перезагрузка, fork-бомбы).
-        if let reason = DestructiveCommandGuard.blockReason(for: command) {
+        if let reason = DestructiveCommandGuard.blockReason(
+            for: command, projectRoot: projectRoot ?? workingDirectory) {
             return ProjectShellResult(output: "error: \(reason)", exitCode: 2)
         }
         let r = BoundedProcessRunner.run(executable: shellPath,
@@ -72,7 +74,7 @@ enum ProjectShellRunner {
         // команда не выполнялась вовсе. Жёсткий запрет катастрофических
         // команд (`DestructiveCommandGuard`) остаётся в силе.
         if approvedOnDestructiveCard {
-            if let reason = DestructiveCommandGuard.blockReason(for: command) {
+            if let reason = DestructiveCommandGuard.blockReason(for: command, projectRoot: workingDirectory) {
                 return ProjectShellResult(output: "error: \(reason)", exitCode: 2)
             }
             return nil

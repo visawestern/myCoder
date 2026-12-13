@@ -10,9 +10,10 @@ enum DestructiveCommandGuard {
 
     /// Проверяет команду на разрушительные паттерны.
     ///
-    /// Вход: полная shell-команда. Выход: RU-причина блокировки или nil.
-    /// Зависимости: нет (чистая эвристика по нормализованным токенам).
-    static func blockReason(for command: String) -> String? {
+    /// Вход: полная shell-команда и папка проекта (пустая — без исключения).
+    /// Выход: RU-причина блокировки или nil.
+    /// Зависимости: `isWithinProject` (удаление внутри проекта не блокируется).
+    static func blockReason(for command: String, projectRoot: String = "") -> String? {
         // Чистим кавычки/скобки по всем токенам (F-TRT-11): раньше проверка
         // `contains("rm")` смотрела сырые токены, и `bash -c 'rm -rf /'`
         // проходила (`'rm` ≠ `rm`).
@@ -26,7 +27,7 @@ enum DestructiveCommandGuard {
             .map(cleanToken)
             .filter { !$0.isEmpty }
 
-        if let reason = rootDeletionReason(tokens) { return reason }
+        if let reason = rootDeletionReason(tokens, projectRoot: projectRoot) { return reason }
         if let reason = deviceWipeReason(tokens) { return reason }
         if let reason = systemPowerReason(tokens) { return reason }
         if let reason = forkBombReason(command) { return reason }
@@ -61,9 +62,9 @@ enum DestructiveCommandGuard {
     /// Блокирует удаление корня, домашней или системной папки через
     /// `rm -rf`/`rm -fr`/`rm -r -f` (+ `--recursive --force`).
     ///
-    /// Вход: токены команды. Выход: причина или nil.
-    /// Зависимости: нет.
-    private static func rootDeletionReason(_ tokens: [String]) -> String? {
+    /// Вход: токены команды и папка проекта. Выход: причина или nil.
+    /// Зависимости: `isWithinProject`.
+    private static func rootDeletionReason(_ tokens: [String], projectRoot: String) -> String? {
         guard tokens.contains(where: { commandBaseName($0) == "rm" }) else { return nil }
         // Слипшиеся кластеры коротких флагов: -rfv, -frba и т.п. (F-TRT-11).
         let recursive = tokens.contains(where: { $0.hasPrefix("-rf") || $0.hasPrefix("-fr") })
@@ -76,11 +77,12 @@ enum DestructiveCommandGuard {
         if let chdirIndex = tokens.firstIndex(of: "cd"),
            tokens.count > chdirIndex + 1 {
             let target = cleanToken(tokens[chdirIndex + 1])
+            let insideProject = isWithinProject(target, projectRoot: projectRoot, allowRoot: true)
             let deletesEverything = tokens.contains("*") || tokens.contains("./*")
                 || tokens.contains("*.") || tokens.contains("/*")
             if deletesEverything {
                 if target == "/" || target == "//" { return rootReason }
-                if isSystemPath(target) {
+                if isSystemPath(target), !insideProject {
                     return "Deleting system directory \(target) is blocked (destructive command)."
                 }
             }
@@ -97,6 +99,8 @@ enum DestructiveCommandGuard {
             // без этого F04-распознавание считало `/bin`/`/usr` системными
             // папками и блокировало безопасный `/bin/rm -rf ./build`.
             if isExecutableToken(at: index, in: tokens) { continue }
+            // Owner 2026-12-13: внутри папки проекта жёсткого запрета нет.
+            if isWithinProject(value, projectRoot: projectRoot) { continue }
             if value == "/" || value == "/*" || value == "//" {
                 return rootReason
             }

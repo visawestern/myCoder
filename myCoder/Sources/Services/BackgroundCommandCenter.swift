@@ -111,7 +111,7 @@ actor BackgroundCommandCenter {
             workingDirectory: workingDirectory,
             sessionID: sessionID
         )
-        if let reason = DestructiveCommandGuard.blockReason(for: command) {
+        if let reason = DestructiveCommandGuard.blockReason(for: command, projectRoot: workingDirectory) {
             var blocked = task
             blocked.state = .completed
             blocked.output = "error: \(reason)"
