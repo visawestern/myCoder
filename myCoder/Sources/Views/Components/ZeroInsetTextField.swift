@@ -251,7 +251,10 @@ final class ZeroInsetTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 36, !event.modifierFlags.contains(.shift) {
+        // P13 (ревью 2026-12-13): при наборе через метод ввода (японский,
+        // китайский, корейский) Enter подтверждает набранное слово, а не
+        // отправляет сообщение с недописанным текстом.
+        if event.keyCode == 36, !event.modifierFlags.contains(.shift), !hasMarkedText() {
             onSubmit?()
             return
         }

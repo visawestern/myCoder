@@ -208,6 +208,18 @@ extension ChatPanelView {
     ///   `stashedComposerDraft`, `messageQueue`.
     @MainActor
     func sendAutomatically(_ text: String) {
+        // P6 (ревью 2026-12-13): пока собирается контекст прошлой отправки,
+        // `sendMessage` отказывает и оставляет текст в поле, а следующая
+        // строка возвращала туда черновик пользователя — автоматический текст
+        // пропадал молча. Он встаёт в очередь чата и уйдёт после хода.
+        if appState.isCompilingContext {
+            messageQueue.enqueue(
+                text: text,
+                type: MessageType(from: appState.agentMode),
+                sessionID: messageStore.currentSessionID ?? appState.selectedSession?.id
+            )
+            return
+        }
         let current = ComposerDraftSnapshot(
             text: messageText,
             files: attachmentStore.attachedFiles,
