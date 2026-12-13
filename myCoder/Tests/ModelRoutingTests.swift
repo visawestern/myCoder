@@ -31,7 +31,7 @@ struct ModelRoutingTests {
 
     @Test("ModelRole: все роли с именами и описаниями")
     func roles() {
-        #expect(ModelRole.allCases.count == 9)
+        #expect(ModelRole.allCases.count == 10)
         for role in ModelRole.allCases {
             #expect(!role.displayName.isEmpty)
             #expect(!role.roleDescription.isEmpty)

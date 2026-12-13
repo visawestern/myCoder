@@ -78,6 +78,13 @@ extension LocalizationRuntime {
         "Writes the answer you see from the work done, without inventing anything.":
             "Пишет ответ, который вы видите, из сделанной работы, ничего не придумывая.",
         "Runs last in every turn.": "Запускается последней в каждом ходе.",
-        "Pick a model that writes clearly in your language.": "Нужна модель, которая понятно пишет на вашем языке."
+        "Pick a model that writes clearly in your language.": "Нужна модель, которая понятно пишет на вашем языке.",
+        "Tool calls": "Вызов инструментов",
+        "Writes one correct tool call when the working model only announced an action or broke the call format.":
+            "Пишет один правильный вызов инструмента, когда рабочая модель только объявила действие или сломала формат вызова.",
+        "Runs only when that happens, inside execution and correction.":
+            "Запускается только в этом случае, внутри выполнения и исправления.",
+        "A free tool-call model fits, e.g. OpenRouter scaledown/toolcall:free.":
+            "Подойдёт бесплатная модель вызова инструментов, например OpenRouter scaledown/toolcall:free."
     ]
 }

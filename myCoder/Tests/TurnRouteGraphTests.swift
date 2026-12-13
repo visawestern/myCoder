@@ -346,7 +346,7 @@ struct TurnRouteGraphTests {
         #expect(ModelRole.execution.id == "execution")
         #expect(ModelRole.execution.displayName == "Execution")
         #expect(ModelRole.finalResponse.roleDescription.contains("user-facing"))
-        #expect(ModelRole.allCases.count == 9)
+        #expect(ModelRole.allCases.count == 10)
     }
 
     @Test("ModelAssignment — тримминг и isComplete")
@@ -397,7 +397,7 @@ struct TurnRouteGraphTests {
         let resolver = ModelRouteResolver(
             configuration: ModelRoutingConfiguration(mode: .perRole, assignments: [.execution: assignment(provider: "b", model: "m")]),
             primary: primary)
-        #expect(resolver.resolvedAssignments.count == 9)
+        #expect(resolver.resolvedAssignments.count == 10)
         #expect(resolver.usesMultipleProviders)
         let single = ModelRouteResolver(configuration: ModelRoutingConfiguration(mode: .single), primary: primary)
         #expect(!single.usesMultipleProviders)

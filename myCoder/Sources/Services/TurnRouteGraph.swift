@@ -82,14 +82,16 @@ struct TurnRouteGraph: Equatable, Sendable {
     /// Builds the minimum honest chain for a mode and attachment shape.
     ///
     /// Вход: режим агента, наличие изображений, известную vision-capability
-    /// основной модели, лимит циклов ревью.
-    /// Выход: граф ролей.
+    /// основной модели, лимит циклов ревью, выключенные владельцем роли.
+    /// Выход: граф ролей; обязательные роли режима (`mandatoryRoles`) и
+    /// нужный vision-узел остаются даже выключенными.
     /// Зависимости: `AgentMode`, `ModelRole`.
     static func build(
         agentMode: AgentMode,
         hasImages: Bool = false,
         mainSupportsVision: Bool? = nil,
-        maxReviewCycles: Int = 2
+        maxReviewCycles: Int = 2,
+        disabledRoles: Set<ModelRole> = []
     ) -> TurnRouteGraph {
         let needsVision = hasImages && mainSupportsVision == false
         var roles: [ModelRole] = []
@@ -102,11 +104,24 @@ struct TurnRouteGraph: Equatable, Sendable {
         case .build:
             roles.append(contentsOf: [.dispatch, .planning, .research, .execution, .review, .finalResponse])
         }
+        let mandatory = mandatoryRoles(agentMode: agentMode)
+        roles.removeAll { role in
+            disabledRoles.contains(role) && !mandatory.contains(role) && role != .vision
+        }
         return TurnRouteGraph(
             initialRoles: roles,
             maxReviewCycles: maxReviewCycles,
             requiresVisionFallback: needsVision
         )
+    }
+
+    /// Roles a mode cannot run without: the step that does the work.
+    ///
+    /// - Input: режим агента. - Output: роли, которые нельзя выключить.
+    /// - What: Build/Compose — исполнитель, Plan — планировщик.
+    /// - Dependencies: `AgentMode`.
+    static func mandatoryRoles(agentMode: AgentMode) -> Set<ModelRole> {
+        agentMode == .plan ? [.planning] : [.execution]
     }
 
     /// Short human-readable preview of the chain, without executing it.
@@ -200,7 +215,8 @@ struct TurnRouteRunner: Sendable {
             return TurnRouteRunOutcome(
                 report: TurnRouteReport(
                     entries: entries,
-                    finalText: artifacts[.finalResponse] ?? artifacts[.execution],
+                    finalText: artifacts[.finalResponse] ?? artifacts[.correction]
+                        ?? artifacts[.execution] ?? artifacts[.planning],
                     outcome: .completed
                 ),
                 error: nil
@@ -382,7 +398,7 @@ enum TurnRoutePrompts {
         case .execution: return [.vision, .planning, .research]
         case .review: return [.planning, .research, .execution]
         case .correction: return [.execution, .review]
-        case .compaction: return []
+        case .compaction, .toolCall: return []
         case .finalResponse: return [.vision, .planning, .research, .execution, .review, .correction]
         }
     }
@@ -407,6 +423,8 @@ enum TurnRoutePrompts {
             return "Describe visible text, UI elements and layout exactly as observed. Do not guess hidden content."
         case .finalResponse:
             return "Combine actual completed work into the final answer. Never claim unexecuted changes."
+        case .toolCall:
+            return "Return exactly one tool call for the action described above."
         }
     }
 }

@@ -124,6 +124,10 @@ enum ModelRoutingInfoTopic: Hashable {
             texts = ("Writes the answer you see from the work done, without inventing anything.",
                      "Runs last in every turn.",
                      "Pick a model that writes clearly in your language.")
+        case .toolCall:
+            texts = ("Writes one correct tool call when the working model only announced an action or broke the call format.",
+                     "Runs only when that happens, inside execution and correction.",
+                     "A free tool-call model fits, e.g. OpenRouter scaledown/toolcall:free.")
         }
         return [
             Line(symbol: "sparkles", text: texts.0),
@@ -148,6 +152,7 @@ extension ModelRole {
         case .compaction: return "archivebox"
         case .vision: return "eye"
         case .finalResponse: return "text.bubble"
+        case .toolCall: return "curlybraces"
         }
     }
 }

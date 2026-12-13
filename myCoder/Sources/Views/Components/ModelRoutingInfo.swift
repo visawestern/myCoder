@@ -16,6 +16,7 @@ extension ModelRole {
         case .compaction: return Color.mimo.textSecondary
         case .vision: return Color.mimo.mint
         case .finalResponse: return Color.mimo.error
+        case .toolCall: return Color.mimo.cyan
         }
     }
 }

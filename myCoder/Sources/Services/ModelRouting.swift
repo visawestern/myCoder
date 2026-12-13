@@ -11,6 +11,9 @@ enum ModelRole: String, Codable, CaseIterable, Identifiable, Sendable {
     case compaction
     case vision
     case finalResponse
+    /// Turns an announced action or a broken tool block into one well-formed
+    /// call (e.g. OpenRouter `scaledown/toolcall:free`, which only emits calls).
+    case toolCall
 
     var id: String { rawValue }
 
@@ -26,6 +29,7 @@ enum ModelRole: String, Codable, CaseIterable, Identifiable, Sendable {
         case .compaction: return "Summary / handoff"
         case .vision: return "Vision / OCR"
         case .finalResponse: return "Final response"
+        case .toolCall: return "Tool calls"
         }
     }
 
@@ -41,6 +45,7 @@ enum ModelRole: String, Codable, CaseIterable, Identifiable, Sendable {
         case .compaction: return "Summarizes history for later model calls."
         case .vision: return "Extracts actual image content and OCR."
         case .finalResponse: return "Assembles the user-facing result without inventing work."
+        case .toolCall: return "Formats one tool call when the working model announced an action but wrote no valid call."
         }
     }
 }
@@ -72,10 +77,30 @@ struct ModelAssignment: Codable, Equatable, Hashable, Sendable {
 struct ModelRoutingConfiguration: Codable, Equatable, Sendable {
     var mode: ModelRoutingMode
     var assignments: [ModelRole: ModelAssignment]
+    /// Roles the owner switched on (nil = every role). Mandatory roles of a
+    /// mode (execution, or planning in Plan mode) run regardless.
+    var enabledRoles: Set<ModelRole>?
+    /// Planning/research/review read the project through tools and the
+    /// executor edits through the normal tool loop (owner 2026-12-13).
+    var rolesUseTools: Bool
+    /// Ordered rotation list: when the current model hits a limit or keeps
+    /// failing, the turn continues on the next available one (owner 2026-12-13).
+    var rotation: [ModelAssignment]
 
-    init(mode: ModelRoutingMode = .single, assignments: [ModelRole: ModelAssignment] = [:]) {
+    enum CodingKeys: String, CodingKey {
+        case mode, assignments, enabledRoles, rolesUseTools, rotation
+    }
+
+    init(mode: ModelRoutingMode = .single,
+         assignments: [ModelRole: ModelAssignment] = [:],
+         enabledRoles: Set<ModelRole>? = nil,
+         rolesUseTools: Bool = true,
+         rotation: [ModelAssignment] = []) {
         self.mode = mode
         self.assignments = assignments
+        self.enabledRoles = enabledRoles
+        self.rolesUseTools = rolesUseTools
+        self.rotation = rotation
     }
 
     /// Number of complete role overrides shown in the compact picker label.
@@ -85,7 +110,43 @@ struct ModelRoutingConfiguration: Codable, Equatable, Sendable {
 
     /// Changes mode without discarding the user's role configuration.
     func changingMode(to mode: ModelRoutingMode) -> ModelRoutingConfiguration {
-        ModelRoutingConfiguration(mode: mode, assignments: assignments)
+        var copy = self
+        copy.mode = mode
+        return copy
+    }
+
+    /// Whether the owner left this role switched on (nil list = all on).
+    ///
+    /// - Input: роль. - Output: true, если роль включена.
+    /// - What: выключенные роли граф пропускает; обязательные решает граф.
+    /// - Dependencies: нет.
+    func isRoleEnabled(_ role: ModelRole) -> Bool {
+        enabledRoles?.contains(role) ?? true
+    }
+
+    /// Roles the graph must skip (complement of `enabledRoles`).
+    var disabledRoles: Set<ModelRole> {
+        guard let enabledRoles else { return [] }
+        return Set(ModelRole.allCases).subtracting(enabledRoles)
+    }
+}
+
+extension ModelRoutingConfiguration {
+    /// Back-compatible decoding: settings saved before 2026-12-13 have no
+    /// role switches, tool flag or rotation list.
+    ///
+    /// - Input: decoder. - Output: конфигурация.
+    /// - What: новые поля читаются через decodeIfPresent со значениями по умолчанию.
+    /// - Dependencies: `Codable`.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            mode: try container.decodeIfPresent(ModelRoutingMode.self, forKey: .mode) ?? .single,
+            assignments: try container.decodeIfPresent([ModelRole: ModelAssignment].self, forKey: .assignments) ?? [:],
+            enabledRoles: try container.decodeIfPresent(Set<ModelRole>.self, forKey: .enabledRoles),
+            rolesUseTools: try container.decodeIfPresent(Bool.self, forKey: .rolesUseTools) ?? true,
+            rotation: try container.decodeIfPresent([ModelAssignment].self, forKey: .rotation) ?? []
+        )
     }
 }
 
