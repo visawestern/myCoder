@@ -216,12 +216,23 @@ enum WebToolAccessGate {
     ///
     /// - Input: one awk program (quotes already removed by `ShellCommandScanner`).
     /// - Output: true when the program can run a shell command or write a file.
-    /// - What: looks for `system(`, output pipes (`| "cmd"` / `|'cmd'`) and
-    ///   quoted redirects (`> "file"` / `>'file'`).
+    /// - What: looks for `system(`, output pipes (`| "cmd"` / `|'cmd'`),
+    ///   `cmd | getline`, quoted redirects (`> "file"` / `>'file'`) and a
+    ///   program read from a file (`-f` / `--file`, T12).
     /// - Dependencies: none (pure string inspection).
     private static func awkProgramHasSideEffects(_ program: String) -> Bool {
         let lower = program.lowercased()
         if lower.contains("system(") { return true }
+        // T12 (ревью 2026-12-13): программа из файла (`awk -f prog.awk`)
+        // здесь не видна — она может звать system() и писать файлы.
+        // `"cmd" | getline` запускает команду оболочки. Регистр важен:
+        // `-F ' '` — разделитель полей, не файл программы.
+        if let fileFlag = try? NSRegularExpression(pattern: #"(^|\s)(-f|--file)(\s|=|$)"#),
+           fileFlag.firstMatch(in: program,
+                               range: NSRange(location: 0, length: (program as NSString).length)) != nil {
+            return true
+        }
+        if lower.contains("| getline") || lower.contains("|getline") { return true }
         // F-TRT-9: редирект в переменную/некавыченную цель (`> f`, `>> out`) —
         // сравнение `$1 > 2` не матчится (после > цифра).
         if let regex = try? NSRegularExpression(pattern: ">>?\\s*(?![0-9=])[A-Za-z_\"']"),
@@ -237,11 +248,18 @@ enum WebToolAccessGate {
     /// - Output: true, если вызов пишет файлы.
     /// - What: `-i` в любом кластере коротких флагов (`-Ei.bak` = `-E -i`
     ///   на BSD sed), `--in-place`, а также команда `w` (`sed -n 'w out'`,
-    ///   `s/a/b/w out`) — F-TRT-9.
+    ///   `s/a/b/w out`) — F-TRT-9; скрипт из файла `-f`/`--file` — T12.
     /// - Dependencies: none.
     private static func sedInvocationMutates(_ tokens: [String]) -> Bool {
         for token in tokens {
             if token == "--in-place" || token.hasPrefix("--in-place=") { return true }
+            // T12 (ревью 2026-12-13): скрипт из файла (`sed -f s.sed`) может
+            // писать файлы командой `w` — его содержимое здесь не видно.
+            if token == "--file" || token.hasPrefix("--file=") { return true }
+            if token.hasPrefix("-"), !token.hasPrefix("--"),
+               token.dropFirst().contains("f") {
+                return true
+            }
             if token.hasPrefix("-"), !token.hasPrefix("--"),
                token.dropFirst().contains("i") {
                 return true

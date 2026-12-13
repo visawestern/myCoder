@@ -154,6 +154,21 @@ struct WebToolAccessGateTests {
         #expect(WebToolAccessGate.isReadOnlyCommand("sed 's/a/b/' file.txt"))
     }
 
+    // T12 (ревью 2026-12-13): скрипт из файла не виден гейту, поэтому
+    // `sed -f` / `awk -f` не считаются чтением; `cmd | getline` — запуск команды.
+    @Test("sed and awk scripts from a file are not read-only (T12)")
+    func scriptFilesAreNotReadOnly() {
+        #expect(!WebToolAccessGate.isReadOnlyCommand("sed -f script.sed file.txt"))
+        #expect(!WebToolAccessGate.isReadOnlyCommand("sed -nf script.sed file.txt"))
+        #expect(!WebToolAccessGate.isReadOnlyCommand("sed --file=script.sed file.txt"))
+        #expect(!WebToolAccessGate.isReadOnlyCommand("awk -f prog.awk file.txt"))
+        #expect(!WebToolAccessGate.isReadOnlyCommand("awk --file prog.awk file.txt"))
+        #expect(!WebToolAccessGate.isReadOnlyCommand("awk 'BEGIN{\"date\" | getline d; print d}'"))
+        #expect(WebToolAccessGate.isReadOnlyCommand("sed -n '1,5p' file.txt"))
+        #expect(WebToolAccessGate.isReadOnlyCommand("awk -F, '{print $2}' file.csv"))
+        #expect(WebToolAccessGate.isReadOnlyCommand("awk -F ' ' '{print $2}' file.txt"))
+    }
+
     // Адвокат дьявола 2026-11-25: `branch`/`stash` числились read-only, поэтому
     // `git branch -D` и `git stash drop` проходили без красной карточки даже
     // при Full access — риск проверялся ПОСЛЕ read-only шортката.
