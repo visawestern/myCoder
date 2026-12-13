@@ -364,4 +364,16 @@ struct BackgroundCommandLogicTests {
         )
         #expect(title == "Background · npm run dev")
     }
+
+    // T10 (ревью 2026-12-13): вывод до 1 МБ уходил модели целиком.
+    @Test("long command output keeps head and tail within the cap")
+    func longOutputIsBounded() {
+        let output = "HEAD" + String(repeating: "x", count: 200_000) + "TAIL"
+        let text = BackgroundCommandLogic.renderResult(output: output, exitCode: 1)
+        #expect(text.count < BackgroundCommandLogic.maxResultChars + 300)
+        #expect(text.hasPrefix("HEAD"))
+        #expect(text.contains("TAIL\n(exit 1)"))
+        #expect(text.contains("output truncated"))
+        #expect(BackgroundCommandLogic.renderResult(output: "ok", exitCode: 0) == "ok\n(exit 0)")
+    }
 }

@@ -56,14 +56,39 @@ enum BackgroundCommandLogic {
     /// without bound over a long session (user directive 2026-11-13).
     static let maxVisibleTasks = 10
 
+    /// Предел текста результата команды для модели. Центр хранит до 1 МБ
+    /// вывода; целиком это ~250 тыс. токенов на один вызов (T10, ревью
+    /// 2026-12-13), что переполняет контекст хода.
+    static let maxResultChars = 40_000
+
+    /// Сколько символов начала вывода сохранять при обрезке; остальное
+    /// бюджета уходит на хвост — там обычно ошибки и итог сборки/тестов.
+    static let resultHeadChars = 8_000
+
     /// - Input: вывод процесса и код возврата.
     /// - Output: текст результата для карточки/инъекции.
-    /// - What: добавляет код возврата к выводу (пустой вывод помечается).
-    /// - Dependencies: нет.
+    /// - What: добавляет код возврата к выводу (пустой вывод помечается);
+    ///   длинный вывод обрезает до начала и хвоста с пометкой (T10).
+    /// - Dependencies: `boundedOutput`.
     static func renderResult(output: String, exitCode: Int) -> String {
-        var text = output.isEmpty ? "(нет вывода)" : output
+        var text = output.isEmpty ? "(нет вывода)" : boundedOutput(output)
         text += "\n(exit \(exitCode))"
         return text
+    }
+
+    /// - Input: полный вывод команды.
+    /// - Output: вывод не длиннее `maxResultChars` (+ строка пометки).
+    /// - What: оставляет первые `resultHeadChars` и последние символы,
+    ///   между ними — сколько пропущено и как сузить вывод.
+    /// - Dependencies: нет.
+    static func boundedOutput(_ output: String) -> String {
+        guard output.count > maxResultChars else { return output }
+        let tailChars = maxResultChars - resultHeadChars
+        let omitted = output.count - maxResultChars
+        return String(output.prefix(resultHeadChars))
+            + "\n\n[… output truncated: \(omitted) chars omitted from the middle. "
+            + "Narrow the command (grep, head, tail) to see the omitted part …]\n\n"
+            + String(output.suffix(tailChars))
     }
 
     /// Долгоживущие процессы: серверы, вотчеры, `tail -f`. Сами они не
