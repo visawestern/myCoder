@@ -7,7 +7,7 @@
 ## 1. «Обновлять кодграф автоматически» — `settings.indexNewFolders` (по умолчанию вкл)
 
 - Флаг: `Settings.swift:37`, дефолт `true` (`Settings.swift:65`), UI-биндинг
-  `IndexingSettingsView.swift:9-14`.
+  `IndexingSettingsView.swift:8-13`.
 - Что делает: после FSEvents-переиндексации изменённых файлов
   (`AppState+FileIndex.swift:44` baseline и `:66` инкремент) при включённом
   флаге вызывает `CodeGraphAutoUpdater.shared.schedule(projectPath:)`.
@@ -23,7 +23,7 @@
 
 ## 2. «Индексировать репозитории для мгновенного grep» — `settings.indexRepositories` (по умолчанию вкл)
 
-- Флаг: `Settings.swift:38`, дефолт `true`; UI `IndexingSettingsView.swift:16-21`.
+- Флаг: `Settings.swift:38`, дефолт `true`; UI `IndexingSettingsView.swift:15-20`.
 - Что делает: `updateProjectFileIndexWatcher` (`AppState+FileIndex.swift:7-14`)
   запускает FSEvents-watch и фоновый baseline-скан очереди
   `projectIndexUpdateQueue`; инкремент — `ProjectFileIndexEventUpdater`.
@@ -42,7 +42,7 @@
 ## 3. Режимы контекста: Обычный / Точечный / Оркестратор
 
 - Модель режимов: `ContextMode.swift` (`.normal`, `.pointContext`,
-  `.orchestrator`), UI — три тумблера в `IndexingSettingsView.swift`
+  `.orchestrator`), UI — три тумблера в `AgentSettingsView.swift`
   (`binding(for:)`): включённая строка = активный режим, выключение
   точечного/оркестратора возвращает `.normal`.
 - **Обычный**: контекст не собирается, сообщение уходит как есть; остаётся
@@ -60,7 +60,7 @@
 - Доступность: без внутренней модели (`InternalModelStore.shared`)
   точечный и оркестратор недоступны — `selectContextMode` отклоняет
   запись, в настройках баннер внутренней модели
-  (`IndexingSettingsView.swift:4-6`).
+  (`AgentSettingsView.swift:11`).
 
 ## 4. Внутренняя модель и цена оркестратора
 
@@ -82,7 +82,7 @@
 ## 5. «Параллельных субагентов» и «Ожидаемых задач на чат»
 
 - Настройки: `expectedTaskMaxParallel`, `expectedTaskMaxPerChat`
-  (`Settings.swift:42-43`, хранимые optional, UI `IndexingSettingsView.swift:33-45`).
+  (`Settings.swift:42-43`, хранимые optional, UI `AgentSettingsView.swift:22-50,125-134`).
 - Разрешение: `ExpectedTaskLimits.resolved`
   (`ExpectedTaskIntakeLogic.swift:24-38`): дефолты parallel=3, perChat=8;
   клампы parallel 1…5, perChat 1…50.
@@ -93,7 +93,7 @@
 
 - Настройка: `Settings.swift:44`, дефолт через `ExpectedTaskLimits`
   `verifyRequired=true` (`ExpectedTaskIntakeLogic.swift:24`); UI-биндинг
-  `IndexingSettingsView.swift:46-52,163`.
+  `AgentSettingsView.swift:36-41,136-139`.
 - Что делает: задача/воркер несёт `verifyRequired`
   (`ExpectedTask.swift:73`); диспетчер (`ExpectedTaskDispatcher.swift:183`)
   при `task.verifyRequired && limits.verifyRequired` не пропускает этап
@@ -107,7 +107,7 @@
 
 - Настройка: `workerWorktreesEnabled` (`Settings.swift:47`), дефолт —
   выкл (`WorktreeWorkerSettingsLogic.defaultEnabled=false`,
-  nil = off); UI `IndexingSettingsView.swift:55-61`.
+  nil = off); UI `AgentSettingsView.swift:43-48,141-145`.
 - Что делает: `canLaunch(enabled:maxParallel:runningWorkers:)`
   (`WorktreeWorkerSettingsLogic.swift`) — флаг читается в точке запуска
   (`ChatPanelView+ExpectedTasks.swift:85-120`), не только в UI.

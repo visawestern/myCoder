@@ -128,7 +128,29 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView textView: NSTextView, context: Context) -> CGSize? {
-        let width = proposal.width ?? textView.bounds.width
+        // В живом чате SwiftUI может измерять строку без ширины
+        // (proposal.width == nil): откат к bounds.width брал устаревший
+        // кадр пулового view, и текст застревал в узкой колонке до конца
+        // сессии (owner report 2026-12-14). Вместо этого берём ширину
+        // ближайшего предка, шире текущего кадра, — она уже отражает
+        // раскладку ленты.
+        let width = proposal.width
+            ?? Self.availableWidth(from: textView)
+            ?? textView.bounds.width
+        if proposal.width == nil {
+            // Временная диагностика живого измерения (убрать после
+            // подтверждения корня, см. очередь 2026-12-13, п.10).
+            var chain: [CGFloat] = []
+            var ancestor = textView.superview
+            while let view = ancestor {
+                chain.append(view.bounds.width)
+                ancestor = view.superview
+            }
+            MyCoderAPIServer.appendLog(
+                "🪟 sizeThatFits nil proposal bounds=\(textView.bounds.width) "
+                + "ancestors=\(chain) text=\(text.prefix(40).replacingOccurrences(of: "\n", with: " "))"
+            )
+        }
         guard width > 0 else { return nil }
         MarkdownAttributedStringBuilder.noteSizeThatFitsCall()
         let height = MarkdownAttributedStringBuilder.cachedMeasuredHeight(
@@ -147,6 +169,24 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
 
     func makeCoordinator() -> FileOpenMenuCoordinator {
         FileOpenMenuCoordinator()
+    }
+
+    /// Ширина ближайшего предка, шире текущего кадра самого view.
+    ///
+    /// - Input: текстовая поверхность.
+    /// - Output: ширина предка или nil, если все предки не шире кадра.
+    /// - What: подъём по superview-цепочке; первый предок шире кадра
+    ///   даёт доступную ширину ленты для измерения без proposal.
+    /// - Dependencies: нет.
+    private static func availableWidth(from textView: NSTextView) -> CGFloat? {
+        var ancestor = textView.superview
+        while let view = ancestor {
+            if view.bounds.width > textView.bounds.width + 1 {
+                return view.bounds.width
+            }
+            ancestor = view.superview
+        }
+        return nil
     }
 
     /// Строка покидает дерево (LazyVStack уничтожил её): возвращаем view

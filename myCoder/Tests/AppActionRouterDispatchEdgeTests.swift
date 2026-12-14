@@ -63,6 +63,34 @@ struct AppActionRouterDispatchEdgeTests {
         #expect(moved["error"] as? String == "no window")
     }
 
+    @Test("ui.rightClick/ui.menu/ui.menuClick: каталог, гварды координат и remote-доступ (owner 2026-12-14)")
+    func rightClickAndMenuActions() async throws {
+        let names = AppActionRouter.catalog.compactMap { $0["name"] as? String }
+        #expect(names.contains("ui.rightClick"))
+        #expect(names.contains("ui.menu"))
+        #expect(names.contains("ui.menuClick"))
+
+        let levels = AppActionAccessPolicy.levelsByAction(catalog: AppActionRouter.catalog)
+        for name in ["ui.rightClick", "ui.menu", "ui.menuClick"] {
+            #expect(levels[name] == .remoteAllowed, "\(name) must work remotely")
+        }
+
+        let state = makeState()
+        do {
+            _ = try await AppActionRouter.shared.perform(
+                action: "ui.rightClick", params: [:], appState: state
+            )
+            Issue.record("expected missingParameter for x")
+        } catch {
+            #expect("\(error)".contains("x"))
+        }
+        let clicked = try await AppActionRouter.shared.perform(
+            action: "ui.rightClick", params: ["x": 120, "y": 240], appState: state
+        )
+        #expect(clicked["ok"] as? Bool == false)
+        #expect(clicked["error"] as? String == "no window")
+    }
+
     @Test("project.creation.begin/cancel: флаг и режим")
     func projectCreation() async throws {
         let state = makeState()

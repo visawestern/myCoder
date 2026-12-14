@@ -21,11 +21,11 @@ struct ClipboardImageEdgeTests {
 
     @Test("init(imageData:): PNG с сигнатурой, без сигнатуры, пустые данные")
     func imageDataInit() {
-        let valid = ClipboardImage(imageData: Data(signature + [0x00]), mimeType: "image/png")
+        let valid = ClipboardImage.from(imageData: Data(signature + [0x00]), mimeType: "image/png")
         #expect(valid?.base64.isEmpty == false)
-        let invalid = ClipboardImage(imageData: Data("not png".utf8), mimeType: "image/png")
+        let invalid = ClipboardImage.from(imageData: Data("not png".utf8), mimeType: "image/png")
         #expect(invalid == nil)
-        #expect(ClipboardImage(imageData: Data(), mimeType: "image/png") == nil)
+        #expect(ClipboardImage.from(imageData: Data(), mimeType: "image/png") == nil)
     }
 
     @Test("init(nsImage:) и from(nsImage:) кодируют реальный NSImage в PNG")
@@ -37,13 +37,13 @@ struct ClipboardImageEdgeTests {
         let image = NSImage(size: NSSize(width: 2, height: 2))
         image.addRepresentation(rep)
 
-        let clip = ClipboardImage(nsImage: image)
+        let clip = ClipboardImage.fromAppKit(nsImage: image)
         #expect(clip.base64.isEmpty == false)
         #expect(clip.mimeType == "image/png")
         #expect(ClipboardImage.hasPNGSignature(clip.pngData))
         #expect(ClipboardImage.from(nsImage: image)?.base64 == clip.base64)
 
-        let empty = ClipboardImage(nsImage: NSImage())
+        let empty = ClipboardImage.fromAppKit(nsImage: NSImage())
         #expect(empty.base64.isEmpty)
     }
 

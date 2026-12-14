@@ -134,7 +134,7 @@ enum RoutedTurnLogic {
             let mime = MessagePartsBuilder.mimeType(for: file)
             guard MessagePartsBuilder.isImageMimeType(mime),
                   let data = FileManager.default.contents(atPath: path),
-                  let image = ClipboardImage(imageData: data, mimeType: mime) else { return nil }
+                  let image = ClipboardImage.from(imageData: data, mimeType: mime) else { return nil }
             return image
         }
     }

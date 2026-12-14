@@ -400,6 +400,9 @@ extension ChatPanelView {
                     ?? selectedID else {
                 throw MimoServeError.httpError(statusCode: 0)
             }
+            GenerationLogStore.shared.log(
+                sessionID: sessionID,
+                "send start model=\(appState.effectiveSelectedModel())")
 
             // Do not re-pin the visible chat: the user may have opened another
             // one while this turn was being prepared.
@@ -457,6 +460,10 @@ extension ChatPanelView {
                 let loopResult = await AgentToolLoopLogic.run(
                     initialText: firstResponse.textContent,
                     execute: { call in
+                        await MainActor.run {
+                            GenerationLogStore.shared.log(
+                                sessionID: sessionID, "loop tool start \(call.name)")
+                        }
                         // Интерактивный вопрос (ordinary API-провайдер):
                         // карточка выбора в чате, затем продолжение цикла.
                         if let questionResult = await InteractiveQuestionRouter.routeIfQuestion(
@@ -473,6 +480,11 @@ extension ChatPanelView {
                         return result
                     },
                     emitToolCall: { call, result in
+                        await MainActor.run {
+                            GenerationLogStore.shared.log(
+                                sessionID: sessionID,
+                                "loop tool \(call.name) result \(result.count) chars")
+                        }
                         let argsText = call.arguments
                             .map { "\($0.key)=\($0.value)" }
                             .joined(separator: ", ")
@@ -490,6 +502,11 @@ extension ChatPanelView {
                         }
                     },
                     sendBack: { block in
+                        await MainActor.run {
+                            GenerationLogStore.shared.log(
+                                sessionID: sessionID,
+                                "loop sendBack \(block.count) chars")
+                        }
                         let msgs = try await appState.mimoClient.sendMessage(
                             sessionID: sessionID,
                             parts: [["type": "text", "text": block]],
@@ -499,6 +516,10 @@ extension ChatPanelView {
                         return SessionSendLogic.assistantResponse(from: msgs)?.textContent ?? ""
                     }
                 )
+                GenerationLogStore.shared.log(
+                    sessionID: sessionID,
+                    "loop done limit=\(loopResult.iterationLimitReached) "
+                    + "final=\(loopResult.finalText.count) chars")
                 if loopResult.finalText != firstResponse.textContent || loopResult.iterationLimitReached {
                     let info = MimoMessageInfo(
                         id: nil, role: "assistant", agent: nil,

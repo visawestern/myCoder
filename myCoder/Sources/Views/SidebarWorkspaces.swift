@@ -278,11 +278,13 @@ struct WorkspaceSidebarSection: View {
     @EnvironmentObject var appState: AppState
     @State private var isExpanded: Bool
     @State private var hoveredSessionID: String?
-    @State private var isHovered = false
     @State private var projectNeedsAttentionNow = false
 
-    /// «Звоночек» проекта: хотя бы один его чат ждёт решения пользователя.
+    /// - Input: нет; читает воркспейс, центры ожидания и `pendingQuestionRequest`.
+    /// - Output: обновляет `projectNeedsAttentionNow`.
+    /// - What: «Звоночек» проекта: хотя бы один его чат ждёт решения пользователя.
     /// Когда проект скрыт (свёрнут), моргает сам проект.
+    /// - Dependencies: `ToolApprovalCenter`, `SidebarAttentionLogic`.
     private func refreshAttention() {
         projectNeedsAttentionNow = workspaceSessions.contains { session in
             SidebarAttentionLogic.chatNeedsAttention(
@@ -331,11 +333,37 @@ struct WorkspaceSidebarSection: View {
     private var activeSession: ChatSession? {
         workspaceSessions.first { $0.id == appState.selectedSession?.id }
     }
+
+    /// Select this project and toggle its expansion — used by both the row
+    /// name and the leading chevron.
+    private func toggleExpansion() {
+        let alreadySelected = appState.selectedWorkspace?.id == workspace.id
+        appState.selectWorkspace(workspace)
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isExpanded = SidebarExpansionLogic.nextState(
+                isAlreadySelected: alreadySelected,
+                isExpanded: isExpanded
+            )
+        }
+    }
     
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Group Row
             HStack(spacing: 8) {
+                // Chat count + disclosure chevron lead the row, before the
+                // avatar (owner directive 2026-12-14).
+                Text("\(workspaceSessions.count)")
+                    .interfaceFont(size: 11)
+                    .foregroundColor(Color.mimo.textMuted)
+
+                Button(action: toggleExpansion) {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .interfaceFont(size: 9)
+                        .foregroundColor(Color.mimo.textMuted)
+                }
+                .buttonStyle(HandCursorButtonStyle())
+
                 // Project avatar: its own favicon/logo when present, else the
                 // colored # badge.
                 ProjectAvatarView(
@@ -343,17 +371,8 @@ struct WorkspaceSidebarSection: View {
                     fallbackColor: groupColor
                 )
                 
-                // Name + chevron
-                Button(action: {
-                    let alreadySelected = appState.selectedWorkspace?.id == workspace.id
-                    appState.selectWorkspace(workspace)
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        isExpanded = SidebarExpansionLogic.nextState(
-                            isAlreadySelected: alreadySelected,
-                            isExpanded: isExpanded
-                        )
-                    }
-                }) {
+                // Name
+                Button(action: toggleExpansion) {
                     HStack(spacing: 4) {
                         if projectNeedsAttentionNow && !isExpanded {
                             AttentionBlinkDot()
@@ -362,32 +381,22 @@ struct WorkspaceSidebarSection: View {
                             .interfaceFont(size: 12, weight: .medium)
                             .foregroundColor(Color.mimo.textPrimary)
                             .lineLimit(1)
-                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                            .interfaceFont(size: 9)
-                            .foregroundColor(Color.mimo.textMuted)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(HandCursorButtonStyle())
                 
                 Spacer(minLength: 0)
-                
-                // Session count
-                Text("\(workspaceSessions.count)")
-                    .interfaceFont(size: 11)
-                    .foregroundColor(Color.mimo.textMuted)
 
-                // Pin: keep this project at the top of the sidebar.
-                if isPinned || isHovered {
-                    Button(action: { appState.toggleSidebarPin(id: SidebarPinID.project(workspace.id)) }) {
-                        Image(systemName: isPinned ? "pin.fill" : "pin")
-                            .interfaceFont(size: 11)
-                            .foregroundColor(isPinned ? Color.mimo.brand : Color.mimo.textMuted)
-                    }
-                    .buttonStyle(HandCursorButtonStyle())
-                    .help(isPinned ? "Unpin project" : "Pin project to top")
-                    .accessibilityIdentifier("sidebar.pinProject")
+                // Pin: always visible, like the plus button (owner 2026-12-14).
+                Button(action: { appState.toggleSidebarPin(id: SidebarPinID.project(workspace.id)) }) {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .interfaceFont(size: 11)
+                        .foregroundColor(isPinned ? Color.mimo.brand : Color.mimo.textMuted)
                 }
+                .buttonStyle(HandCursorButtonStyle())
+                .help(isPinned ? "Unpin project" : "Pin project to top")
+                .accessibilityIdentifier("sidebar.pinProject")
                 
                 // Plus button
                 Button(action: { appState.startNewTask(in: workspace) }) {
@@ -400,7 +409,6 @@ struct WorkspaceSidebarSection: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
-            .onHover { hovering in isHovered = hovering }
             .onAppear(perform: refreshAttention)
             .onReceive(NotificationCenter.default.publisher(for: SidebarAttentionNotification.changed)) { _ in
                 refreshAttention()

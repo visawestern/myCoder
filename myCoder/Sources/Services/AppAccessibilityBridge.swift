@@ -30,6 +30,12 @@ enum AppAccessibilityBridge {
     /// Дефолт — реальные вызовы, прод-поведение не меняется.
     static var isTrusted: @Sendable () -> Bool = { AXIsProcessTrusted() }
     static var keyWindowProvider: @Sendable () -> AXUIElement? = { keyWindow() }
+    /// DI-шов: корень AX-приложения (включая открытые меню). В headless
+    /// AXUIElementCreateApplication(getpid()) безопасен, но тесты подменяют
+    /// его детерминированным деревом.
+    static var applicationElementProvider: @Sendable () -> AXUIElement? = {
+        AXUIElementCreateApplication(getpid())
+    }
     /// DI-швы для AX-действий. Дефолт — реальные системные вызовы.
     static var performAction: @Sendable (AXUIElement, String) -> AXError = { element, action in
         AXUIElementPerformAction(element, action as CFString)
@@ -101,6 +107,63 @@ enum AppAccessibilityBridge {
             throw AppActionError.failed("AXValue set failed (\(result.rawValue)) for \(target.role) \(target.title)")
         }
         return AppAccessibilityBridgeData.setValuePayload(target, value: value)
+    }
+
+    /// - Input: нет.
+    /// - Output: пункты открытых меню приложения (title/identifier/index/frame).
+    /// - What: обходит AX-дерево ПРИЛОЖЕНИЯ (не окна): контекстное меню после
+    ///   правого клика и выпадающие меню находятся именно там.
+    /// - Dependencies: `applicationElementProvider`, `AppAccessibilityMenuLogic`.
+    static func menu() throws -> [String: Any] {
+        activate()
+        guard isTrusted() else {
+            throw AppActionError.failed("Accessibility permission is not granted to myCoder")
+        }
+        let entries = try applicationEntries()
+        return AppAccessibilityBridgeData.menuPayload(
+            items: AppAccessibilityMenuLogic.visibleItems(in: entries)
+        )
+    }
+
+    /// - Input: `title` / `identifier` / `index` пункта открытого меню.
+    /// - Output: payload нажатия (status pressed).
+    /// - What: находит пункт среди открытых меню и жмёт его через AXPress —
+    ///   это и есть выбор действия из контекстного меню.
+    /// - Dependencies: `AppAccessibilityMenuLogic`, `performAction`.
+    static func menuClick(params: [String: Any]) throws -> [String: Any] {
+        activate()
+        guard isTrusted() else {
+            throw AppActionError.failed("Accessibility permission is not granted to myCoder")
+        }
+        let entries = try applicationEntries()
+        let items = AppAccessibilityMenuLogic.visibleItems(in: entries)
+        guard let target = AppAccessibilityMenuLogic.match(params: params, items: items) else {
+            throw AppActionError.notFound("menu item")
+        }
+        guard target.enabled else {
+            throw AppActionError.failed("Menu item is disabled: \(target.title)")
+        }
+        let result = performAction(target.element, kAXPressAction)
+        guard result == .success else {
+            throw AppActionError.failed("AXPress failed (\(result.rawValue)) for menu item \(target.title)")
+        }
+        return AppAccessibilityBridgeData.clickPayload(target)
+    }
+
+    /// Элементы AX-дерева приложения целиком (меню + окна + открытые меню).
+    /// Лимиты выше, чем у окна: пункты меню лежат глубоко под AXMenuBar.
+    ///
+    /// - Input: нет.
+    /// - Output: плоский список Entry обхода приложения.
+    /// - What: берёт корень приложения через DI-шов и обходит до 4000 узлов.
+    /// - Dependencies: `applicationElementProvider`, `collect`.
+    private static func applicationEntries() throws -> [Entry] {
+        guard let app = applicationElementProvider() else {
+            throw AppActionError.failed("No application accessibility element")
+        }
+        var entries: [Entry] = []
+        collect(app, path: "0", depth: 0, maxDepth: 14, limit: 4000, into: &entries)
+        return entries
     }
 
     // MARK: - Tree

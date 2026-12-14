@@ -234,7 +234,7 @@ struct BottomInputBar: View {
                 for url in urls {
                     if let data = try? Data(contentsOf: url),
                        let nsImage = NSImage(data: data) {
-                        attachmentStore.importResult(ClipboardPasteResult(images: [ClipboardImage(nsImage: nsImage)]))
+                        attachmentStore.importResult(ClipboardPasteResult(images: [ClipboardImage.fromAppKit(nsImage: nsImage)]))
                     }
                 }
             }

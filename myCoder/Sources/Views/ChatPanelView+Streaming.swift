@@ -125,7 +125,15 @@ extension ChatPanelView {
         // the turn's session and for the visible one; drop everything else.
         let turnSessionID = messageStore.sessionID(owningMessageID: currentAssistantMessageID ?? "")
         guard sessionID == turnSessionID || sessionID == messageStore.currentSessionID else { return }
-        
+
+        // Консоль генерации: каждое принятое событие хода — строка лога.
+        let genLog: (String) -> Void = { text in
+            if let sid = turnSessionID ?? (sessionID.isEmpty ? nil : sessionID) {
+                GenerationLogStore.shared.log(sessionID: sid, text)
+            }
+        }
+        genLog("SSE \(type)")
+
         switch type {
         case "question.asked":
             if let pending = PlanQuestionLogic.parseQuestionAskedEvent(properties: props) {
@@ -149,6 +157,7 @@ extension ChatPanelView {
             let field = props["field"] as? String ?? ""
             
             if field == "text" && !delta.isEmpty {
+                genLog("SSE delta text +\(delta.count) chars")
                 streamingText += delta
                 messageStore.update(id: currentAssistantMessageID ?? "") { msg in
                     msg.content = streamingText
@@ -180,6 +189,7 @@ extension ChatPanelView {
                 switch partType {
                 case "text":
                     if let text = part["text"] as? String, !text.isEmpty {
+                        genLog("part text \(text.count) chars")
                         streamingText = text
                         msg.content = text
                         MessageResponseMergeLogic.upsertTextPart(&msg.parts, text: text)
@@ -193,6 +203,9 @@ extension ChatPanelView {
                     let toolName = part["toolName"] as? String ?? part["name"] as? String ?? "tool"
                     let input = part["input"] as? String ?? part["args"] as? String ?? part["arguments"] as? String ?? "{}"
                     let result = part["result"] as? String
+                    genLog("tool \(toolName) "
+                        + (result.map { "result \($0.count) chars" } ?? "pending")
+                        + " callID=\(part["callID"] as? String ?? part["id"] as? String ?? "-")")
                     PlanQuestionLogic.upsertToolCall(&msg.parts, name: toolName, args: input, result: result, callID: part["callID"] as? String ?? part["id"] as? String)
                     if PlanQuestionLogic.isQuestionTool(toolName), result == nil {
                         msg.isStreaming = false
@@ -209,9 +222,11 @@ extension ChatPanelView {
                         )
                     }
                 case "step-start":
+                    genLog("step-start")
                     msg.parts.append(.stepStart)
                     appState.showGoal = true
                 case "step-finish":
+                    genLog("step-finish")
                     msg.parts.append(.stepFinish)
                 default:
                     break
@@ -249,6 +264,7 @@ extension ChatPanelView {
                     }
                     currentAssistantMessageID = updateID
                     if let finish = info["finish"] as? String, finish == "stop" {
+                        genLog("message.updated finish=stop")
                         messageStore.setFinished(id: updateID)
                     }
                 }
@@ -260,6 +276,10 @@ extension ChatPanelView {
     
     @MainActor
     func pauseForPendingQuestion() {
+        if let sid = messageStore.sessionID(owningMessageID: currentAssistantMessageID ?? "")
+            ?? messageStore.currentSessionID {
+            GenerationLogStore.shared.log(sessionID: sid, "pause: pending question")
+        }
         appState.isLoading = false
         appState.isStreaming = false
     }
@@ -309,6 +329,11 @@ extension ChatPanelView {
         )
 
         messageStore.setFinished(id: assistantID)
+        if let sid = turnSessionID {
+            GenerationLogStore.shared.log(
+                sessionID: sid,
+                "finish streaming (empty=\(isEmptyCompletion))")
+        }
         if isEmptyCompletion {
             messageStore.update(id: assistantID) { msg in
                 msg.content = ProviderResponseValidationLogic.emptyCompletionMessage

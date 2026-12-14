@@ -6,86 +6,6 @@ protocol ClipboardProviding {
 
 extension ClipboardProvider: ClipboardProviding {}
 
-struct ClipboardImage: Identifiable, Sendable {
-    let id = UUID()
-    let base64: String
-    let mimeType: String
-
-    var pngData: Data {
-        Data(base64Encoded: base64) ?? Data()
-    }
-
-    init(base64: String, mimeType: String = "image/png") {
-        self.base64 = base64
-        self.mimeType = mimeType
-    }
-
-    init(nsImage: NSImage) {
-        if let encoded = Self.from(nsImage: nsImage) {
-            self.base64 = encoded.base64
-            self.mimeType = encoded.mimeType
-        } else {
-            self.base64 = ""
-            self.mimeType = "image/png"
-        }
-    }
-
-    init?(imageData: Data, mimeType: String) {
-        guard !imageData.isEmpty else { return nil }
-        if mimeType == "image/png", Self.hasPNGSignature(imageData) {
-            self.base64 = imageData.base64EncodedString()
-            self.mimeType = mimeType
-            return
-        }
-        if mimeType == "image/tiff",
-           let rep = NSBitmapImageRep(data: imageData),
-           let png = rep.representation(using: .png, properties: [:]) {
-            self.base64 = png.base64EncodedString()
-            self.mimeType = "image/png"
-            return
-        }
-        if let image = NSImage(data: imageData), let encoded = Self.from(nsImage: image) {
-            self.base64 = encoded.base64
-            self.mimeType = encoded.mimeType
-            return
-        }
-        return nil
-    }
-
-    /// Guards against non-image payloads (e.g. plain text) being blindly
-    /// base64-encoded as PNG when a pasteboard item mislabels its type.
-    static func hasPNGSignature(_ data: Data) -> Bool {
-        let signature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
-        guard data.count >= signature.count else { return false }
-        return data.prefix(signature.count).elementsEqual(signature)
-    }
-
-    static func from(nsImage: NSImage) -> ClipboardImage? {
-        for rep in nsImage.representations {
-            guard let bitmap = rep as? NSBitmapImageRep,
-                  let png = bitmap.representation(using: .png, properties: [:]),
-                  !png.isEmpty else { continue }
-            return ClipboardImage(base64: png.base64EncodedString(), mimeType: "image/png")
-        }
-
-        if let tiff = nsImage.tiffRepresentation,
-           let rep = NSBitmapImageRep(data: tiff),
-           let png = rep.representation(using: .png, properties: [:]),
-           !png.isEmpty {
-            return ClipboardImage(base64: png.base64EncodedString(), mimeType: "image/png")
-        }
-
-        if let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            let rep = NSBitmapImageRep(cgImage: cgImage)
-            if let png = rep.representation(using: .png, properties: [:]), !png.isEmpty {
-                return ClipboardImage(base64: png.base64EncodedString(), mimeType: "image/png")
-            }
-        }
-
-        return nil
-    }
-}
-
 enum PasteboardIsolation {
     private static let lock = NSRecursiveLock()
 
@@ -223,7 +143,7 @@ class ClipboardProvider {
         for item in items {
             for (type, mimeType) in rawImageTypePairs {
                 guard let data = item.data(forType: type),
-                      let clipImage = ClipboardImage(imageData: data, mimeType: mimeType) else {
+                      let clipImage = ClipboardImage.from(imageData: data, mimeType: mimeType) else {
                     continue
                 }
                 return ClipboardPasteResult(images: [clipImage])
@@ -244,7 +164,7 @@ class ClipboardProvider {
     private func consumeRawImageData(from pb: NSPasteboard) -> ClipboardPasteResult? {
         for (type, mimeType) in rawImageTypePairs {
             guard let data = pb.data(forType: type),
-                  let clipImage = ClipboardImage(imageData: data, mimeType: mimeType) else {
+                  let clipImage = ClipboardImage.from(imageData: data, mimeType: mimeType) else {
                 continue
             }
             return ClipboardPasteResult(images: [clipImage])
@@ -269,7 +189,7 @@ class ClipboardProvider {
                 }
 
                 let mime = inferredMimeType(for: type)
-                if let clipImage = ClipboardImage(imageData: data, mimeType: mime) {
+                if let clipImage = ClipboardImage.from(imageData: data, mimeType: mime) {
                     return ClipboardPasteResult(images: [clipImage])
                 }
             }

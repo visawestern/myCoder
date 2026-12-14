@@ -63,22 +63,29 @@ MyCoderUI  ──▶ MyCoderServices ──▶ MyCoderCore
 
 Критерий выхода: документ + скрипт в репозитории.
 
-### Раунд 1 — MyCoderCore
+### Раунд 1 — MyCoderCore ⏳ в работе (остановлен владельцем 14.12)
 
-- [ ] Новый library-таргет `MyCoderCore` в `Package.swift`
-- [ ] `git mv` Models/Foundation-части и чистых `*Logic`-файлов
-      Services, которые ссылаются только на Core/Foundation;
-      остальные остаются в app-таргете до своих раундов
-- [ ] Доступ: типы и члены Core, нужные другим модулям — `public`
-- [ ] Тесты чистой логики переезжают в `MyCoderCoreTests`
-      (импорт только Core); харнессы, тянущие UI, остаются в
-      `myCoderTests`
-- [ ] `swift build --target MyCoderCore` — ок
-- [ ] `swift build` (app) — ок, `grep -c "warning:"` = 0
-- [ ] Тесты: `MyCoderCoreTests` + затронутые сюиты `myCoderTests`
+- [x] Новый library-таргет `MyCoderCore` в `Package.swift`
+- [x] Models/Foundation (32 файла) + чистая логика Services
+      (локализация целиком, ModelRouting, MessagePartsBuilder,
+      Goal, sanitizer/stripping, usage, ACPUsage, web-tool
+      emulator/parsers) переехали в `Sources/Core/`; остальные
+      остаются в app-таргете до своих раундов
+- [x] Доступ: типы и члены Core — `public` (+ публичные
+      memberwise-инициализаторы, `Sendable` где требует граница)
+- [x] `@_exported import MyCoderCore` в app — существующие файлы
+      видят типы Core без переписывания импортов
+- [x] `swift build --target MyCoderCore` — ок
+- [x] `swift build` (app) — ок, errors 0, `grep -c "warning:"` = 0
+- [x] Таргет `MyCoderCoreTests` создан (CoreSmokeTests: локализация,
+      параметры модели, stripping, sanitizer); **прогон прерван
+      владельцем до результата**
+- [ ] Тесты: `MyCoderCoreTests` зелёные + затронутые сюиты
+      `myCoderTests` (компиляция `myCoderTests` после выноса не гонялась)
 - [ ] `swift run --disable-sandbox mycoder-lint` — чисто
 - [ ] `./build-app.sh` + запуск `.app`, API `/api/state` = 200
-- [ ] Прогресс в этом файле + коммит + push
+- [x] Прогресс в этом файле + коммит + push (промежуточный, по команде
+      владельца «стоп»)
 
 ### Раунд 2 — MyCoderServices
 
@@ -107,8 +114,8 @@ MyCoderUI  ──▶ MyCoderServices ──▶ MyCoderCore
 
 | Дата | Раунд | Статус | Коммит |
 |---|---|---|---|
-| 2026-12-14 | 0. Заготовка | ✅ план + инвентаризация | — |
-| | 1. MyCoderCore | ⏳ не начат | |
+| 2026-12-14 | 0. Заготовка | ✅ план + инвентаризация | `8e589b4` |
+| 2026-12-14 | 1. MyCoderCore | ⏳ остановлен владельцем: модуль+app собираются чисто, тесты/lint/.app не доделаны | промежуточный коммит ниже |
 | | 2. MyCoderServices | ⏳ не начат | |
 | | 3. MyCoderUI | ⏳ не начат | |
 | | 4. Тонкий App | ⏳ не начат | |

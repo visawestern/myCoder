@@ -106,7 +106,7 @@ struct MessageQueueTests {
         let queue = makeQueue()
         queue.enqueue(text: "первое", type: .build, sessionID: nil)
         queue.enqueue(text: "второе", files: [FileInfo(name: "a.txt", type: .swift, path: "/x")],
-                      images: [ClipboardImage(imageData: miniPNG(), mimeType: "image/png")!],
+                      images: [ClipboardImage.from(imageData: miniPNG(), mimeType: "image/png")!],
                       type: .plan, sessionID: "other-chat")
 
         #expect(queue.pendingMessages.count == 2)

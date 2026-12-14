@@ -34,6 +34,7 @@ enum AppActionAccessPolicy {
         "session.list", "session.draft",
         "approval.list", "provider.list", "model.list", "internalModel.list",
         "git.refresh", "ui.tree", "ui.screenshot", "ui.screenshots.list",
+        "ui.rightClick", "ui.menu", "ui.menuClick",
         "remote.state", "remote.screenshot",
         "goal.state", "goal.list", "ceo.state", "tabs.state", "ui.titlebar",
     ]

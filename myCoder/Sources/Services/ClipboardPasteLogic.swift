@@ -43,7 +43,7 @@ enum ClipboardPasteLogic {
               let nsImage = NSImage(data: data) else {
             return nil
         }
-        let clipImage = ClipboardImage(nsImage: nsImage)
+        let clipImage = ClipboardImage.fromAppKit(nsImage: nsImage)
         return clipImage.base64.isEmpty ? nil : clipImage
     }
 
