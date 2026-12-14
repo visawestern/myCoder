@@ -137,20 +137,6 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
         let width = proposal.width
             ?? Self.availableWidth(from: textView)
             ?? textView.bounds.width
-        if proposal.width == nil {
-            // Временная диагностика живого измерения (убрать после
-            // подтверждения корня, см. очередь 2026-12-13, п.10).
-            var chain: [CGFloat] = []
-            var ancestor = textView.superview
-            while let view = ancestor {
-                chain.append(view.bounds.width)
-                ancestor = view.superview
-            }
-            MyCoderAPIServer.appendLog(
-                "🪟 sizeThatFits nil proposal bounds=\(textView.bounds.width) "
-                + "ancestors=\(chain) text=\(text.prefix(40).replacingOccurrences(of: "\n", with: " "))"
-            )
-        }
         guard width > 0 else { return nil }
         MarkdownAttributedStringBuilder.noteSizeThatFitsCall()
         let height = MarkdownAttributedStringBuilder.cachedMeasuredHeight(
