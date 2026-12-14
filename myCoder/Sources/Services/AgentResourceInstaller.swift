@@ -3,25 +3,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-enum AgentResourceInstallError: LocalizedError {
-    case catalogMissing
-    case skillSourceMissing(String)
-    case tokenFetchFailed(String)
-    case writeFailed(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .catalogMissing:
-            return "Resource catalog is missing from the app bundle."
-        case .skillSourceMissing(let id):
-            return "Skill source is missing for \(id)."
-        case .tokenFetchFailed(let message):
-            return "Failed to fetch MCP install token: \(message)"
-        case .writeFailed(let message):
-            return "Failed to write resource files: \(message)"
-        }
-    }
-}
 
 protocol MCPTokenFetching {
     func fetchToken(using spec: CatalogMCPTokenSpec) async throws -> String?

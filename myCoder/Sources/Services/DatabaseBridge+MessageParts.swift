@@ -77,7 +77,7 @@ extension DatabaseBridge {
         do {
             try db.deleteMessage(id: id)
         } catch {
-            MyCoderAPIServer.appendLog("❌ Failed to delete message \(id): \(error)")
+            AppLog.append("❌ Failed to delete message \(id): \(error)")
         }
     }
 
@@ -101,7 +101,8 @@ extension DatabaseBridge {
                 var parts: [MessagePartContent] = []
                 var toolResultMeta: [String: ToolResultMeta] = [:]
                 for lite in liteParts {
-                    if lite.type == "tool_call", let callID = lite.toolCallId, !callID.isEmpty {
+                    if lite.type == "tool_call" {
+                        let callID = (lite.toolCallId?.isEmpty == false ? lite.toolCallId : lite.id) ?? lite.id
                         toolResultMeta[callID] = ToolResultMeta(
                             callID: callID,
                             hasStoredResult: lite.hasToolResult,
@@ -295,11 +296,15 @@ extension DatabaseBridge {
         case "reasoning":
             return .reasoning(lite.content ?? "")
         case "tool_call":
+            // callID пуст у текстовых тулов: гидрация находит результат
+            // по id строки БД (см. getToolResults OR id), иначе после
+            // переоткрытия карточка показывала «Результат недоступен».
+            let effectiveCallID = (lite.toolCallId?.isEmpty == false) ? lite.toolCallId : lite.id
             return .toolCall(
                 name: lite.toolName ?? "",
                 args: lite.toolArgs ?? "{}",
                 result: nil,
-                callID: lite.toolCallId
+                callID: effectiveCallID
             )
         case "step_start":
             return .stepStart

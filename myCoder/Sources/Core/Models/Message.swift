@@ -270,7 +270,7 @@ package struct MessageSendInfo: Codable, Equatable, Hashable {
         self.sentAt = sentAt
     }
 
-    package init(parameters: ModelCallParameters, modelID: String?, providerID: String?, variant: String? = nil, tools: [String] = [], sentAt: Date = Date()) {
+    package init(parameters: ModelCallParameters, modelID: String? = nil, providerID: String? = nil, variant: String? = nil, tools: [String] = [], sentAt: Date = Date()) {
         self.init(
             modelID: modelID,
             providerID: providerID,

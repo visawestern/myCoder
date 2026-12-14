@@ -225,7 +225,7 @@ package struct CustomProvider: Identifiable, Codable, Sendable {
 extension CustomProvider {
     /// One list entry that may fail to decode on its own.
     private struct LossyEntry: Decodable {
-        let provider: CustomProvider?
+        package let provider: CustomProvider?
 
         /// - Input: a decoder for one saved provider.
         /// - Output: the provider, or nil when that entry is unreadable.

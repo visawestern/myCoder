@@ -284,6 +284,12 @@ enum LintRules {
                     rule: "architecture-core-no-ui", path: path, line: i + 1,
                     message: "Core must stay free of UI and SQLite, found `\(stripped)`"))
             }
+            if path.contains("myCoder/Sources/Storage/"),
+               stripped == "import SwiftUI" || stripped == "import AppKit" {
+                violations.append(LintViolation(
+                    rule: "architecture-storage-no-ui", path: path, line: i + 1,
+                    message: "Storage must stay UI-free (SQLite layer), found `\(stripped)`"))
+            }
             if path.contains("myCoder/Sources/Views/"), stripped == "import SQLite" {
                 violations.append(LintViolation(
                     rule: "architecture-views-no-sqlite", path: path, line: i + 1,

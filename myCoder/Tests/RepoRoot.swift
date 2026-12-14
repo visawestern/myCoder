@@ -147,10 +147,14 @@ enum RepoRoot {
     }
 
     /// The whole per-project database source (manager + its focused modules).
+    /// Менеджер уехал в Storage при модулизации — читаем обе папки.
     static var projectDatabaseSourceText: String {
         get throws {
-            try sourceTextOfFamily(in: "myCoder/Sources/Services",
-                                   prefixes: ["ProjectDatabase"])
+            let inStorage = try sourceTextOfFamily(in: "myCoder/Sources/Storage",
+                                                   prefixes: ["ProjectDatabase"])
+            let inServices = try sourceTextOfFamily(in: "myCoder/Sources/Services",
+                                                    prefixes: ["ProjectDatabase"])
+            return inStorage + "\n" + inServices
         }
     }
 

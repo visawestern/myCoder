@@ -55,6 +55,7 @@ extension ChatPanelView {
         }
         let following = !suppressed
             && (jumpActive && !userScrolling ? true : followingByRule)
+        let previousMaxOffsetY = scrollTracking.lastMaxOffsetY
         scrollTracking.lastOffsetY = snapshot.offsetY
         scrollTracking.lastMaxOffsetY = snapshot.maxOffsetY
         if isChatBottomVisible != following {
@@ -62,11 +63,15 @@ extension ChatPanelView {
             messageStore.isPinnedToBottom = following
         }
         // Follow включён, а низ уехал не от руки пользователя — вернуть
-        // (как в мессенджере: низ ленты стоит на месте, C2).
+        // (как в мессенджере: низ ленты стоит на месте, C2). Рост документа
+        // (раскрытый спойлер, новые строки) репин не триггерит: чтение
+        // не должно прыгать вниз (owner 14.12).
         if ChatScrollLogic.shouldRepinAfterLayoutDrift(
             isFollowing: following,
             isUserScrolling: userScrolling,
-            isAtBottom: snapshot.isAtBottom) {
+            isAtBottom: snapshot.isAtBottom,
+            previousMaxOffsetY: previousMaxOffsetY,
+            currentMaxOffsetY: snapshot.maxOffsetY) {
             bridge.pinToBottom()
         }
         updateCurrentVisibleUserMessage(snapshot: snapshot)

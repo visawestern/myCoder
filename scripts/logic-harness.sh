@@ -55,7 +55,7 @@ log "Using $(swift --version 2>&1 | head -1)"
 PKG="${TMPDIR:-/tmp}/mycoder-logic-harness"
 rm -rf "$PKG"
 mkdir -p "$PKG/Sources/MyCoderLogic" "$PKG/Tests/MyCoderLogicTests"
-cp -r "$REPO/myCoder/Sources/Resources" "$PKG/Sources/MyCoderLogic/Resources" 2>/dev/null || true
+cp -r "$REPO/myCoder/Sources/Storage/Resources" "$PKG/Sources/MyCoderLogic/Resources" 2>/dev/null || true
 
 # A file is Foundation-only if it does NOT import a macOS-only framework.
 is_foundation_only() {

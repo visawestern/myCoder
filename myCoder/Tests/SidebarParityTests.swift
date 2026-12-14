@@ -218,7 +218,7 @@ struct SidebarWorkspaceLogicTests {
         #expect(result[0].name == "Alpha Project")
     }
 
-    @Test("Project row: count and chevron lead before the avatar; pin is always visible (owner 2026-12-14)")
+    @Test("Project row: chevron leads before the avatar, no chat count; pin is always visible (owner 2026-12-14)")
     func projectRowLeadingCountChevronAndAlwaysVisiblePin() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarWorkspaces.swift")
         // Scope to the project row itself: other sidebar components also use
@@ -229,12 +229,12 @@ struct SidebarWorkspaceLogicTests {
         }
         let section = source[sectionStart.lowerBound...]
         guard let avatar = section.range(of: "ProjectAvatarView("),
-              let count = section.range(of: "Text(\"\\(workspaceSessions.count)\")"),
               let chevron = section.range(of: "Image(systemName: isExpanded ? \"chevron.down\" : \"chevron.right\")") else {
             Issue.record("project row pieces not found in WorkspaceSidebarSection")
             return
         }
-        #expect(count.lowerBound < avatar.lowerBound)
+        // Цифра количества чатов убрана по прямому требованию владельца.
+        #expect(!section.contains("workspaceSessions.count)"))
         #expect(chevron.lowerBound < avatar.lowerBound)
         // Pin lives outside any hover-only condition.
         #expect(!section.contains("if isPinned || isHovered"))

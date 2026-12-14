@@ -228,15 +228,25 @@ enum ChatScrollLogic {
 
     /// Нужно ли вернуть ленту к низу после сдвига раскладки (C2).
     ///
-    /// - Input: latch следования, жест пользователя, признак «у низа».
-    /// - Output: true — следование включено, а низ уехал не от руки
-    ///   пользователя (выросло поле ввода, LazyVStack домерил строки).
-    /// - What: пока пользователь крутит ленту сам, его не тянут.
+    /// - Input: latch следования, жест пользователя, признак «у низа»,
+    ///   предыдущий и текущий максимумы документа.
+    /// - Output: true — следование включено, низ уехал не от руки
+    ///   пользователя и документ НЕ вырос.
+    /// - What: рост документа — раскрытие спойлера/новые строки поверх:
+    ///   прижатие туда дёргало чтение вниз (owner 14.12); стрим при этом
+    ///   ведёт `shouldPinToBottom` по чанкам, а не этот репин. Репин
+    ///   нужен лишь когда документ не вырос (композер, кламп, домеривание).
     /// - Dependencies: нет.
     static func shouldRepinAfterLayoutDrift(isFollowing: Bool,
                                             isUserScrolling: Bool,
-                                            isAtBottom: Bool) -> Bool {
-        isFollowing && !isUserScrolling && !isAtBottom
+                                            isAtBottom: Bool,
+                                            previousMaxOffsetY: CGFloat? = nil,
+                                            currentMaxOffsetY: CGFloat? = nil) -> Bool {
+        guard isFollowing, !isUserScrolling, !isAtBottom else { return false }
+        if let previousMaxOffsetY, let currentMaxOffsetY {
+            return currentMaxOffsetY <= previousMaxOffsetY + 0.5
+        }
+        return true
     }
 
     /// Тянет ли ленту к низу при росте контента: только пока включён latch

@@ -161,10 +161,9 @@ extension ChatPanelView {
             systemPrompt: sysPrompt,
             skillsDirectory: skillsDirectory,
             impact: impactReport,
+            runningBackgroundTasks: await BackgroundCommandCenter.shared.snapshot(sessionID: sendSessionID).filter { !$0.isCompleted },
             onStage: { stage in
-                // The compiler runs off the main actor; the composer line is
-                // UI state. Hop back for each real stage instead of leaving
-                // the graph/skills steps invisible (user directive п.2).
+                // Compiler runs off-main; hop back per stage (user directive п.2).
                 let line = ContextStageLogLogic.line(for: stage)
                 let request: String
                 switch stage {
@@ -180,6 +179,7 @@ extension ChatPanelView {
                     request = ""
                 }
                 DispatchQueue.main.async {
+                    if let sendSessionID { GenerationLogStore.shared.log(sessionID: sendSessionID, "ctx stage: \(line)") }
                     appState.setContextStage(line, sessionID: sendSessionID)
                     appState.startContextAction(
                         key: stage.rawValue,
@@ -479,7 +479,7 @@ extension ChatPanelView {
                             .joined(separator: ", ")
                         timelineParts.append(.toolCall(
                             name: call.name, args: argsText,
-                            result: result, callID: nil
+                            result: result, callID: UUID().uuidString
                         ))
                         await MainActor.run {
                             self.publishToolParts(

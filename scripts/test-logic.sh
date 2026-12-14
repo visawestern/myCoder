@@ -14,7 +14,7 @@ PKG=/tmp/opencode/mimo-logic-test
 
 # Recreate the ephemeral package skeleton if /tmp was cleared.
 mkdir -p "$PKG/Sources/MiMoLogic" "$PKG/Tests/MiMoLogicTests"
-[ -d "$PKG/Sources/MiMoLogic/Resources" ] || cp -r "$REPO/myCoder/Sources/Resources" "$PKG/Sources/MiMoLogic/Resources"
+[ -d "$PKG/Sources/MiMoLogic/Resources" ] || cp -r "$REPO/myCoder/Sources/Storage/Resources" "$PKG/Sources/MiMoLogic/Resources"
 if [ ! -f "$PKG/Package.swift" ]; then
 cat > "$PKG/Package.swift" <<'PKGEOF'
 // swift-tools-version: 5.9

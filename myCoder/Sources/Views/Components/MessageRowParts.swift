@@ -394,6 +394,11 @@ struct SplitToolInspectorView: View {
 
     /// Список шагов без собственной прокрутки — используется, когда тул
     /// активен: вложенный скролл перехватывал колесо у чата.
+    ///
+    /// - Input: выбранный шаг (подсветка).
+    /// - Output: список кнопок шагов.
+    /// - What: выбор шага пишет selectedStepID.
+    /// - Dependencies: `inspectorStepRow`.
     private func stepList(selected: ToolCallInspectorStep) -> some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
@@ -413,6 +418,11 @@ struct SplitToolInspectorView: View {
     }
 
     /// Содержимое правой панели: аргументы и результат выбранного шага.
+    ///
+    /// - Input: шаг инспектора.
+    /// - Output: аргументы + результат (или состояния загрузки/недоступности).
+    /// - What: результат лениво подгружается из БД при сворачивании.
+    /// - Dependencies: `detailBlock`, `resultDetailBlock`, `ToolCallRequestLogic`.
     private func inspectorDetail(for step: ToolCallInspectorStep) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             detailBlock(
@@ -428,10 +438,7 @@ struct SplitToolInspectorView: View {
                 results: loadedResults
             ), !result.isEmpty {
                 Divider()
-                detailBlock(
-                    label: L.t(AppLocalizationKey.locResult),
-                    value: ToolCallPresentationLogic.formattedResult(result)
-                )
+                resultDetailBlock(label: L.t(AppLocalizationKey.locResult), value: result)
             } else if attemptedKeys.contains(ToolCallRequestLogic.storageKey(for: step)) {
                 Divider()
                 Text(L.t(AppLocalizationKey.locResultUnavailable))
@@ -501,6 +508,40 @@ struct SplitToolInspectorView: View {
         .frame(height: 26)
         .background(isSelected ? Color.mimo.brand.opacity(0.12) : Color.clear)
         .contentShape(Rectangle())
+    }
+
+    /// Результат с возможным скриншотом: маркер `ATTACHED_IMAGE:` в конце
+    /// текста (browser_fetch screenshot=true) рисуется картинкой, а не
+    /// base64-простынёй (owner 14.12).
+    @ViewBuilder
+    private func resultDetailBlock(label: String, value: String) -> some View {
+        let formatted = ToolCallPresentationLogic.formattedResult(value)
+        if let split = Self.splitAttachedImage(formatted) {
+            VStack(alignment: .leading, spacing: 8) {
+                if !split.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    detailBlock(label: label, value: split.text)
+                }
+                Image(nsImage: split.image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 320)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            detailBlock(label: label, value: formatted)
+        }
+    }
+
+    /// Делит результат по маркеру ATTACHED_IMAGE (последнее вхождение):
+    /// текст до маркера + картинка из base64 после него.
+    static func splitAttachedImage(_ result: String) -> (text: String, image: NSImage)? {
+        guard let range = result.range(of: "ATTACHED_IMAGE:", options: .backwards) else { return nil }
+        let head = String(result[..<range.lowerBound])
+        let tail = String(result[range.lowerBound...])
+        guard let parsed = ProjectWebToolExecutor.parseAttachedImage(from: tail),
+              let image = NSImage(data: parsed.data) else { return nil }
+        return (head, image)
     }
 
     private func detailBlock(label: String, value: String) -> some View {

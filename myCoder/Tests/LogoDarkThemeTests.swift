@@ -11,11 +11,11 @@ import AppKit
 struct LogoDarkThemeTests {
 
     private var runtimeSVG: URL {
-        RepoRoot.url.appendingPathComponent("myCoder/Sources/Resources/myCoderMark.svg")
+        RepoRoot.url.appendingPathComponent("myCoder/Sources/Storage/Resources/myCoderMark.svg")
     }
 
     private var runtimePNG: URL {
-        RepoRoot.url.appendingPathComponent("myCoder/Sources/Resources/myCoderMark.png")
+        RepoRoot.url.appendingPathComponent("myCoder/Sources/Storage/Resources/myCoderMark.png")
     }
 
     @Test func runtimeSVGUsesIconStrokeColor() throws {

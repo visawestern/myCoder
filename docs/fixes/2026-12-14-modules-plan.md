@@ -251,9 +251,9 @@ CI: GitHub Actions на аккаунте сейчас недоступны (ли
 | Дата | Шаг | Статус |
 |---|---|---|
 | 2026-12-14 | План (этот документ) | ✅ |
-| 2026-12-14 | Раунд 0. Швы S1–S5 | ⏳ S1/S2 сделаны; S3 (AppLog), S4 (типы не в своей папке) — pending; S5 уходит в раунд 4 |
+| 2026-12-14 | Раунд 0. Швы S1–S5 | ⏳ S1/S2/S3 сделаны (AppLog в Core); S4 частично (ContextQueryPlanner, PromptFragment, SnapshotError, HarnessDecision — по мере extraction); S5 уходит в раунд 4 |
 | 2026-12-14 | Раунд 1. MyCoderCore | ⏳ первый транш (71 файл): модуль и `MyCoderCoreTests` отдельно, полный прогон 8006 тестов exit 0; остальные Foundation-файлы переезжают в раундах 2–3 |
-| | Раунд 2. MyCoderStorage | ⏳ |
+| 2026-12-15 | Раунд 2. MyCoderStorage | ⏳ первый транш: SQLite-слой (35+ файлов) в `MyCoderStorage`, `MyCoderStorageTests`, ресурсы переехали в Storage (`.module` там же), lint-правило `architecture-storage-no-ui`; приложение собирается чисто, живой запуск OK |
 | | Раунд 3. MyCoderServices | ⏳ |
 | | Раунд 4. MyCoderUI + тонкий App | ⏳ |
 

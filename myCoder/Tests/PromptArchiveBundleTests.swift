@@ -25,7 +25,7 @@ struct PromptArchiveBundleTests {
         // Под `swift test` ресурсный бандл пакета доступен через `Bundle.module`;
         // в собранном .app поиск идёт от главного бандла.
         let previous = AgentResourceCatalog.catalogBundle
-        AgentResourceCatalog.catalogBundle = Bundle.module
+        AgentResourceCatalog.catalogBundle = PromptArchiveBundle.moduleBundle
         defer { AgentResourceCatalog.catalogBundle = previous }
         let snapshot = try PromptArchiveBundle.load()
         let manifest = snapshot.manifest

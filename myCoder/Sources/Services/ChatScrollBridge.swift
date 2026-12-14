@@ -27,7 +27,7 @@ enum ChatScrollMath {
         max(0, contentHeight - viewportHeight)
     }
 
-    static func isAtBottom(offset: CGFloat, maxOffset: CGFloat, slack: CGFloat = 1) -> Bool {
+    static func isAtBottom(offset: CGFloat, maxOffset: CGFloat, slack: CGFloat = 0) -> Bool {
         offset >= max(0, maxOffset) - slack
     }
 

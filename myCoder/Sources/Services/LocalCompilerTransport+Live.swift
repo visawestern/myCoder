@@ -1,0 +1,29 @@
+import Foundation
+import MyCoderCore
+
+/// Live transport: an OpenAI-compatible local server (Ollama, STRATA) reached
+/// with the same client the chat path uses — no streaming, no tools, one turn.
+package struct LiveLocalCompilerTransport: LocalCompilerTransporting {
+    package let timeout: TimeInterval
+
+    package init(timeout: TimeInterval = ChatNetworkTimeouts.noTimeout) {
+        self.timeout = timeout
+    }
+
+    package func complete(candidate: LocalModelCandidate, prompt: String, system: String?) async throws -> String {
+        var messages: [DirectChatMessage] = []
+        if let system, !system.isEmpty {
+            messages.append(DirectChatMessage(role: "system", content: system))
+        }
+        messages.append(DirectChatMessage(role: "user", content: prompt))
+        let result = try await DirectChatClient.send(
+            baseURL: candidate.baseURL,
+            apiKey: candidate.apiKey,
+            model: candidate.model,
+            messages: messages,
+            transport: URLSessionDirectChatTransport(timeout: timeout)
+        )
+        return result.content
+    }
+}
+

@@ -285,7 +285,7 @@ struct TaskLedgerStoreTests {
     func schemaWiring() throws {
         let source = try RepoRoot.projectDatabaseSourceText
         #expect(source.contains("func makeLedgerStore()"))
-        let store = try RepoRoot.sourceText("myCoder/Sources/Services/TaskLedgerStore.swift")
+        let store = try RepoRoot.sourceText("myCoder/Sources/Storage/TaskLedgerStore.swift")
         #expect(store.contains("task_ledgers"))
         #expect(store.contains("createSchema"))
     }

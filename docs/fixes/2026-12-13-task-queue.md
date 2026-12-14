@@ -268,5 +268,7 @@ cat > /tmp/aqua_build/js_p7.js << 'E7'
       доступ `package`. Модуль собирается и тестируется отдельно,
       полный прогон 8006 тестов exit 0 (14.12); добивка Core файлами —
       в раундах 2–3 при разрезе швов.
-- [ ] Раунд 2: MyCoderStorage. - [ ] Раунд 3: MyCoderServices.
+- [x] Раунд 2: MyCoderStorage первым траншем (SQLite-слои, ресурсы
+      в Storage, `MyCoderStorageTests`; сборка и живой запуск OK,
+      15.12). - [ ] Раунд 3: MyCoderServices.
 - [ ] Раунд 4: MyCoderUI + тонкий App.

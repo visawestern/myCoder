@@ -366,7 +366,7 @@ class DatabaseBridge: ObservableObject, @unchecked Sendable {
 
     /// Сохранить сообщение в базе данных программы.
     func saveMessage(_ message: Message, sessionId: String) {
-        MyCoderAPIServer.appendLog("💾 saveMessage: id=\(message.id), session=\(sessionId)")
+        AppLog.append("💾 saveMessage: id=\(message.id), session=\(sessionId)")
         do {
             // Обновление сообщения, удаление старых частей и вставка новых —
             // один шаг: сбой посередине больше не оставляет сообщение без
@@ -393,9 +393,9 @@ class DatabaseBridge: ObservableObject, @unchecked Sendable {
                     try saveMessagePart(part, messageId: message.id, sequenceOrder: index, insert: db.insertMessagePart)
                 }
             }
-            MyCoderAPIServer.appendLog("💾 saveMessage: insertMessage + \(message.parts.count) parts succeeded")
+            AppLog.append("💾 saveMessage: insertMessage + \(message.parts.count) parts succeeded")
         } catch {
-            MyCoderAPIServer.appendLog("❌ Failed to save message: \(error)")
+            AppLog.append("❌ Failed to save message: \(error)")
         }
     }
 

@@ -25,8 +25,10 @@ enum OrchestratorIntakePlanner {
                        projectRoot: String,
                        maxParallelTasks: Int = 3,
                        worktreeMode: Bool = false,
+                       pointContextSummary: String? = nil,
                        complete: Completer? = nil) async -> IntakeProposal {
-        let messages = promptMessages(task: task, snapshot: snapshot, language: language)
+        let messages = promptMessages(task: task, snapshot: snapshot, language: language,
+                                      pointContextSummary: pointContextSummary)
         let answer: String?
         do {
             if let complete {
@@ -65,9 +67,11 @@ enum OrchestratorIntakePlanner {
 /// - Dependencies: systemPrompt, userContent
     static func promptMessages(task: ExpectedTask,
                                snapshot: ChatWorkSnapshot,
-                               language: AppLanguage) -> [DirectChatMessage] {
+                               language: AppLanguage,
+                               pointContextSummary: String? = nil) -> [DirectChatMessage] {
         [DirectChatMessage(role: "system", content: systemPrompt(language: language)),
-         DirectChatMessage(role: "user", content: userContent(task: task, snapshot: snapshot))]
+         DirectChatMessage(role: "user", content: userContent(task: task, snapshot: snapshot,
+                                                              pointContextSummary: pointContextSummary))]
     }
 
 /// - Input: language
@@ -93,7 +97,8 @@ enum OrchestratorIntakePlanner {
 /// - Output: text
 /// - What: directive plus compact work state
 /// - Dependencies: ChatWorkSnapshot
-    static func userContent(task: ExpectedTask, snapshot: ChatWorkSnapshot) -> String {
+    static func userContent(task: ExpectedTask, snapshot: ChatWorkSnapshot,
+                            pointContextSummary: String? = nil) -> String {
         var lines: [String] = ["New directive:", task.text, "", "Running chat snapshot:"]
         lines.append("- turn running: \(snapshot.isLoading)")
         lines.append("- stage: \(snapshot.stage.rawValue)")
@@ -113,6 +118,12 @@ enum OrchestratorIntakePlanner {
         if let goal = snapshot.goalTitle { lines.append("- goal: \(goal)") }
         if let step = snapshot.goalStep { lines.append("- goal step: \(step)") }
         if let branch = snapshot.gitBranch { lines.append("- git branch: \(branch)") }
+        // Точечный контекст собран ДО вердикта (owner 14.12): оркестратор
+        // видит актуальную картину evidence, а не только снапшот хода.
+        if let pointContextSummary, !pointContextSummary.isEmpty {
+            lines.append("- point context (compiled before verdict):")
+            lines.append(pointContextSummary)
+        }
         if !snapshot.gitDirtyFiles.isEmpty {
             lines.append("- dirty files: \(snapshot.gitDirtyFiles.sorted().prefix(30).joined(separator: ", "))")
         }

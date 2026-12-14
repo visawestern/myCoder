@@ -151,11 +151,13 @@ struct BackgroundCommandLogicTests {
         let center = BackgroundCommandCenter.shared
         let sessionID = "panel-live-\(UUID().uuidString)"
         let id = await center.start(
-            command: "sleep 2", workingDirectory: "/tmp", sessionID: sessionID)
+            command: "sleep 30", workingDirectory: "/tmp", sessionID: sessionID)
         let active = await center.activeSnapshot(sessionID: sessionID)
         #expect(active.contains { $0.id == id })
 
-        // Ждём завершения процесса (под нагрузкой — до 20 с).
+        // Завершаем отменой: естественное ожидание sleep 30 под нагрузкой
+        // не укладывалось в окно проверки активной записи.
+        await center.cancel(id: id)
         var finished = false
         for _ in 0..<200 {
             if await center.snapshot().first(where: { $0.id == id })?.isCompleted == true {
@@ -375,5 +377,42 @@ struct BackgroundCommandLogicTests {
         #expect(text.contains("TAIL\n(exit 1)"))
         #expect(text.contains("output truncated"))
         #expect(BackgroundCommandLogic.renderResult(output: "ok", exitCode: 0) == "ok\n(exit 0)")
+    }
+
+    @Test("shell-фон: конечный одиночный & в строке команды")
+    func shellBackgroundDetection() {
+        #expect(BackgroundCommandLogic.isShellBackgrounded(command: "python3 -m http.server 8765 &"))
+        #expect(BackgroundCommandLogic.isShellBackgrounded(command: "python3 -m http.server 8765 &\nsleep 1\necho up"))
+        #expect(!BackgroundCommandLogic.isShellBackgrounded(command: "echo a && echo b"))
+        #expect(!BackgroundCommandLogic.isShellBackgrounded(command: "swift build"))
+        #expect(!BackgroundCommandLogic.isShellBackgrounded(command: ""))
+    }
+
+    @Test("Секция терминалов: работающие с командами и временем, завершённые не попадают")
+    func runningTerminalsSectionFormat() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let running = BackgroundCommandTask(
+            id: "abcdef123456", command: "python3 -m http.server 8765 &\nsleep 1",
+            workingDirectory: "/tmp", createdAt: now.addingTimeInterval(-90), sessionID: "s")
+        var done = running
+        done.exitCode = 0
+        let section = BackgroundCommandLogic.runningTerminalsSection(
+            tasks: [done, running], now: now)
+        #expect(section?.contains("работает 1 мин") == true)
+        #expect(section?.contains("python3 -m http.server 8765 & sleep 1") == true)
+        #expect(section?.contains("id=abcdef12") == true)
+        #expect(BackgroundCommandLogic.runningTerminalsSection(tasks: [done], now: now) == nil)
+        #expect(BackgroundCommandLogic.runningTerminalsSection(tasks: [], now: now) == nil)
+    }
+
+    @Test("Инъекция completion ждёт settled-вывода")
+    func completionReportRequiresSettledOutput() {
+        var task = BackgroundCommandTask(
+            id: "t1", command: "echo hi", workingDirectory: "/tmp", sessionID: "s")
+        task.exitCode = 0
+        #expect(!BackgroundCommandLogic.needsCompletionReport(task, reported: []))
+        task.outputSettled = true
+        #expect(BackgroundCommandLogic.needsCompletionReport(task, reported: []))
+        #expect(!BackgroundCommandLogic.needsCompletionReport(task, reported: ["t1"]))
     }
 }

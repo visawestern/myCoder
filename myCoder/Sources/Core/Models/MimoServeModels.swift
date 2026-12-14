@@ -38,7 +38,7 @@ package struct MimoTimeRange: Codable, Sendable {
 package struct MimoSandbox: Codable, Sendable {
     package let id: String?
     package let name: String?
-    package init(id: String?, name: String?) {
+    package init(id: String? = nil, name: String? = nil) {
         self.id = id
         self.name = name
     }
@@ -57,7 +57,7 @@ package struct MimoSessionResponse: Codable, Sendable {
     package let time: MimoTimeRange
     package let project: MimoProjectRef?
     package let parentID: String?
-    package init(id: String, slug: String, projectID: String, directory: String, title: String, version: String, summary: MimoSessionSummary?, time: MimoTimeRange, project: MimoProjectRef?, parentID: String?) {
+    package init(id: String, slug: String, projectID: String, directory: String, title: String, version: String, summary: MimoSessionSummary? = nil, time: MimoTimeRange, project: MimoProjectRef? = nil, parentID: String? = nil) {
         self.id = id
         self.slug = slug
         self.projectID = projectID
@@ -98,7 +98,7 @@ package struct MimoSessionStatusResponse: Codable, Sendable {
     package let status: String
     package let title: String?
     package let time: MimoTimeRange?
-    package init(id: String, status: String, title: String?, time: MimoTimeRange?) {
+    package init(id: String, status: String, title: String? = nil, time: MimoTimeRange? = nil) {
         self.id = id
         self.status = status
         self.title = title
@@ -213,7 +213,7 @@ package struct MimoFileContentResponse: Codable, Sendable {
     package let path: String
     package let content: String
     package let size: Int64?
-    package init(path: String, content: String, size: Int64?) {
+    package init(path: String, content: String, size: Int64? = nil) {
         self.path = path
         self.content = content
         self.size = size
@@ -225,7 +225,7 @@ package struct MimoFileStatusResponse: Codable, Sendable {
     package let status: String
     package let additions: Int?
     package let deletions: Int?
-    package init(path: String, status: String, additions: Int?, deletions: Int?) {
+    package init(path: String, status: String, additions: Int? = nil, deletions: Int? = nil) {
         self.path = path
         self.status = status
         self.additions = additions
@@ -327,7 +327,7 @@ package struct MimoMessageResponse: Decodable {
             return nil
         }.joined(separator: "\n") ?? ""
     }
-    package init(info: MimoMessageInfo?, parts: [MimoMessagePart]?) {
+    package init(info: MimoMessageInfo? = nil, parts: [MimoMessagePart]? = nil) {
         self.info = info
         self.parts = parts
     }
@@ -341,7 +341,7 @@ package struct MimoMessageInfo: Decodable {
     package let providerID: String?
     package let variant: String?
     package let model: MimoMessageModelRef?
-    package init(id: String?, role: String?, agent: String?, modelID: String?, providerID: String?, variant: String?, model: MimoMessageModelRef?) {
+    package init(id: String? = nil, role: String? = nil, agent: String? = nil, modelID: String? = nil, providerID: String? = nil, variant: String? = nil, model: MimoMessageModelRef? = nil) {
         self.id = id
         self.role = role
         self.agent = agent
@@ -356,7 +356,7 @@ package struct MimoMessageModelRef: Decodable {
     package let modelID: String?
     package let providerID: String?
     package let variant: String?
-    package init(modelID: String?, providerID: String?, variant: String?) {
+    package init(modelID: String? = nil, providerID: String? = nil, variant: String? = nil) {
         self.modelID = modelID
         self.providerID = providerID
         self.variant = variant
@@ -466,7 +466,7 @@ package enum MimoMessagePart: Decodable, Equatable {
         case array([JSONValue])
         case null
 
-        var foundationValue: Any {
+        package var foundationValue: Any {
             switch self {
             case .string(let value): return value
             case .number(let value): return value

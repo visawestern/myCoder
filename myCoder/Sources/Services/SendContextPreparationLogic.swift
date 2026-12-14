@@ -55,6 +55,7 @@ enum SendContextPreparationLogic {
                         systemPrompt: String? = nil,
                         skillsDirectory: URL? = nil,
                         impact: ImpactReport? = nil,
+                        runningBackgroundTasks: [BackgroundCommandTask] = [],
                         onStage: (@Sendable (ContextStageLogLogic.Stage) -> Void)? = nil,
                         budgetTokens: Int = TurnContextCompiler.defaultBudgetTokens,
                         fullWindowTokens: Int? = nil,
@@ -112,6 +113,7 @@ enum SendContextPreparationLogic {
             skillsDirectory: skillsDirectory,
             records: records,
             impact: impact,
+            runningBackgroundTasks: runningBackgroundTasks,
             lspSection: lspSection,
             onStage: onStage
         )
@@ -184,6 +186,7 @@ enum SendContextPreparationLogic {
                             systemPrompt: String? = nil,
                             skillsDirectory: URL? = nil,
                             impact: ImpactReport? = nil,
+                            runningBackgroundTasks: [BackgroundCommandTask] = [],
                             onStage: (@Sendable (ContextStageLogLogic.Stage) -> Void)? = nil,
                             budgetTokens: Int = TurnContextCompiler.defaultBudgetTokens,
                             fullWindowTokens: Int? = nil,
@@ -204,6 +207,7 @@ enum SendContextPreparationLogic {
                 systemPrompt: systemPrompt,
                 skillsDirectory: skillsDirectory,
                 impact: impact,
+                runningBackgroundTasks: runningBackgroundTasks,
                 onStage: onStage,
                 budgetTokens: budgetTokens,
                 fullWindowTokens: fullWindowTokens,

@@ -391,11 +391,15 @@ struct ProjectWebToolExecutor: WebToolExecutor {
             if cmd.contains(PlanWorkspacePath.scheme) {
                 return "error: \(PlanModeToolPolicy.virtualExecutionDeniedReason)"
             }
-            // F4 (owner 2026-12-12): фон решает хост, а не флаг модели.
-            // Серверы/вотчеры уходят в фон всегда (иначе ход висит до
-            // таймаута); сборки, тесты и короткие команды — синхронно даже
-            // с background=true, потому что следующий шаг зависит от итога.
-            if BackgroundCommandLogic.isBackgroundWorthy(command: cmd) {
+            // Фон решает хост (F4), НО явный background=true модели и
+            // shell-`&` в команде уважаются (owner 14.12): раньше флаг
+            // игнорировался, и сервер без паттерна висел в синхронном
+            // ожидании до таймаута центра без ответа. Серверы/вотчеры
+            // уходят в фон всегда; сборки и тесты без флага — синхронно.
+            let explicitBackground = WebToolProtocolEmulator.isTruthyFlag(call.arguments["background"])
+            if explicitBackground
+                || BackgroundCommandLogic.isShellBackgrounded(command: cmd)
+                || BackgroundCommandLogic.isBackgroundWorthy(command: cmd) {
                 return await startBackgroundCommand(cmd, workingDirectory: projectRoot)
             }
             return await runCommandInBackground(cmd, workingDirectory: projectRoot)

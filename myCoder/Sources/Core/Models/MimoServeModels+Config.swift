@@ -66,7 +66,7 @@ package struct MimoConfigResponse: Codable, Sendable {
     package let model: String?
     package let theme: String?
     package let permission: MimoPermissionConfig?
-    package init(providers: [MimoProviderResponse]?, model: String?, theme: String?, permission: MimoPermissionConfig?) {
+    package init(providers: [MimoProviderResponse]? = nil, model: String? = nil, theme: String? = nil, permission: MimoPermissionConfig? = nil) {
         self.providers = providers
         self.model = model
         self.theme = theme
@@ -88,7 +88,7 @@ package struct MimoPermissionConfig: Codable, Sendable, Equatable {
         if let external_directory { dict["external_directory"] = external_directory }
         return dict
     }
-    package init(edit: String?, bash: String?, webfetch: String?, external_directory: String?) {
+    package init(edit: String? = nil, bash: String? = nil, webfetch: String? = nil, external_directory: String? = nil) {
         self.edit = edit
         self.bash = bash
         self.webfetch = webfetch

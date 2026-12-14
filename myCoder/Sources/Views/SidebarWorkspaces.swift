@@ -351,12 +351,8 @@ struct WorkspaceSidebarSection: View {
         VStack(alignment: .leading, spacing: 0) {
             // Group Row
             HStack(spacing: 8) {
-                // Chat count + disclosure chevron lead the row, before the
-                // avatar (owner directive 2026-12-14).
-                Text("\(workspaceSessions.count)")
-                    .interfaceFont(size: 11)
-                    .foregroundColor(Color.mimo.textMuted)
-
+                // Шеврон раскрытия ведёт строку, перед аватаркой (owner 14.12:
+                // цифра количества чатов убрана по явному требованию).
                 Button(action: toggleExpansion) {
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                         .interfaceFont(size: 9)

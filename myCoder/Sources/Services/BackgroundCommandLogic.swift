@@ -167,7 +167,54 @@ enum BackgroundCommandLogic {
     /// - What: единое правило для инъекции между итерациями и финальной.
     /// - Dependencies: нет.
     static func needsCompletionReport(_ task: BackgroundCommandTask, reported: Set<String>) -> Bool {
-        task.isCompleted && !task.deliveredInline && !reported.contains(task.id)
+        // outputSettled: завершение без подмешанного вывода давало пустой
+        // «Результат недоступен» в карточке (гонка cancel/complete, 14.12).
+        task.isCompleted && task.outputSettled && !task.deliveredInline && !reported.contains(task.id)
+    }
+
+    /// Grace синхронного run_command: не уложилась — процесс уходит в фон
+    /// (не убивается), итог придёт фоновой инъекцией (owner 14.12).
+    static let syncGraceSeconds: TimeInterval = 120
+
+    /// Команда сама уводит процесс в фон shell-синтаксисом: строка
+    /// заканчивается на одиночный `&` (сервер с `&` в конце строки).
+    ///
+    /// - Input: текст команды.
+    /// - Output: true при shell-фоне в любой строке команды.
+    /// - What: построчная проверка хвоста `&` (не `&&`); кавычки не парсятся —
+    ///   эвристика для решения хоста, а не полноценный shell-парсер.
+    /// - Dependencies: нет.
+    static func isShellBackgrounded(command: String) -> Bool {
+        for line in command.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasSuffix("&") && !trimmed.hasSuffix("&&") { return true }
+        }
+        return false
+    }
+
+    /// Секция «Фоновые терминалы» для точечного контекста: работающие
+    /// задачи сессии с командами и временем работы (owner 14.12).
+    ///
+    /// - Input: задачи центра и текущий момент.
+    /// - Output: тело секции или nil, если работающих нет.
+    /// - What: новые сверху, не больше 10, команда в одну строку (≤80 симв.).
+    /// - Dependencies: нет.
+    static func runningTerminalsSection(tasks: [BackgroundCommandTask],
+                                        now: Date = Date()) -> String? {
+        let running = tasks
+            .filter { !$0.isCompleted }
+            .sorted { $0.createdAt > $1.createdAt }
+            .prefix(10)
+        guard !running.isEmpty else { return nil }
+        return running.map { task in
+            let seconds = max(0, Int(now.timeIntervalSince(task.createdAt)))
+            let elapsed = seconds < 60 ? "\(seconds) с" : "\(seconds / 60) мин"
+            let flat = task.command
+                .replacingOccurrences(of: "\n", with: " ")
+                .trimmingCharacters(in: .whitespaces)
+            let short = flat.count > 80 ? String(flat.prefix(80)) + "…" : flat
+            return "- id=\(String(task.id.prefix(8))) · \(short) · работает \(elapsed)"
+        }.joined(separator: "\n")
     }
 
     /// Имя tool-части завершившейся фоновой задачи. Отличается от

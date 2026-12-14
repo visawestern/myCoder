@@ -234,14 +234,3 @@ class UndoRedoManager {
     }
 }
 
-enum SnapshotError: Error, LocalizedError {
-    case snapshotNotFound
-    case invalidMetadata
-    
-    var errorDescription: String? {
-        switch self {
-        case .snapshotNotFound: return "Snapshot not found on disk"
-        case .invalidMetadata: return "Snapshot metadata is corrupted"
-        }
-    }
-}

@@ -9,6 +9,7 @@ let package = Package(
     ],
     products: [
         .library(name: "MyCoderCore", targets: ["MyCoderCore"]),
+        .library(name: "MyCoderStorage", targets: ["MyCoderStorage"]),
         .executable(name: "myCoder", targets: ["myCoder"]),
         // Enforced Coding Standards: project linter, `swift run mycoder-lint`.
         .executable(name: "mycoder-lint", targets: ["MyCoderLint"])
@@ -24,17 +25,28 @@ let package = Package(
             name: "MyCoderCore",
             path: "myCoder/Sources/Core"
         ),
-        .executableTarget(
-            name: "myCoder",
+        // Модуль 2 (раунд модулизации, план Клода): SQLite-слой —
+        // единственная зависимость от SQLite в пакете.
+        .target(
+            name: "MyCoderStorage",
             dependencies: [
                 .product(name: "SQLite", package: "SQLite.swift"),
                 .byName(name: "MyCoderCore")
             ],
-            path: "myCoder/Sources",
-            exclude: ["Core"],
+            path: "myCoder/Sources/Storage",
             resources: [
                 .process("Resources")
             ]
+        ),
+        .executableTarget(
+            name: "myCoder",
+            dependencies: [
+                .product(name: "SQLite", package: "SQLite.swift"),
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderStorage")
+            ],
+            path: "myCoder/Sources",
+            exclude: ["Core", "Storage"]
         ),
         .executableTarget(
             name: "MyCoderLint",
@@ -46,13 +58,18 @@ let package = Package(
             path: "myCoder/CoreTests"
         ),
         .testTarget(
+            name: "MyCoderStorageTests",
+            dependencies: [.byName(name: "MyCoderStorage"), .byName(name: "MyCoderCore")],
+            path: "myCoder/StorageTests"
+        ),
+        .testTarget(
             name: "myCoderTests",
-            dependencies: ["myCoder", "MyCoderLint", .byName(name: "MyCoderCore")],
+            dependencies: ["myCoder", "MyCoderLint", .byName(name: "MyCoderCore"), .byName(name: "MyCoderStorage")],
             path: "myCoder/Tests"
         ),
         .testTarget(
             name: "myCoderManualTests",
-            dependencies: ["myCoder", .byName(name: "MyCoderCore")],
+            dependencies: ["myCoder", .byName(name: "MyCoderCore"), .byName(name: "MyCoderStorage")],
             path: "myCoder/ManualTests"
         )
     ]

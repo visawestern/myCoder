@@ -35,7 +35,7 @@ import Foundation
     }
 
 /// Catalog-backed selectors/URLs for each web-chat vendor.
-/// Source of truth: `myCoder/Sources/Resources/Catalog/web_providers_catalog.json`
+/// Source of truth: `myCoder/Sources/Storage/Resources/Catalog/web_providers_catalog.json`
 struct WebProviderCatalog {
     struct VendorEntry: Equatable {
         let id: String
@@ -83,7 +83,7 @@ struct WebProviderCatalog {
 
     static func loadBundled() throws -> WebProviderCatalog {
         let bundleURLs = [
-            Bundle.module.url(forResource: "web_providers_catalog", withExtension: "json"),
+            AgentResourceCatalog.locateResource(named: "web_providers_catalog", ext: "json", preferred: AgentResourceCatalog.catalogBundle),
             Bundle.main.url(forResource: "web_providers_catalog", withExtension: "json"),
         ]
         for u in bundleURLs.compactMap({ $0 }) {
@@ -96,7 +96,7 @@ struct WebProviderCatalog {
             URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent(),
         ]
         for base in candidates {
-            let url = base.appendingPathComponent("myCoder/Sources/Resources/Catalog/web_providers_catalog.json")
+            let url = base.appendingPathComponent("myCoder/Sources/Storage/Resources/Catalog/web_providers_catalog.json")
             guard let data = try? Data(contentsOf: url) else { continue }
             return try decode(data)
         }

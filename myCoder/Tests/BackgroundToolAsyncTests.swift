@@ -29,19 +29,26 @@ struct BackgroundToolAsyncTests {
         return token.map(String.init)
     }
 
-    @Test("Короткая команда с background=true выполняется синхронно, без фонового id")
+    @Test("Короткая команда с явным background=true уходит в фон с id, wait забирает итог")
     func shortBackgroundFlagRunsSynchronously() async throws {
-        // Гейт фона (owner 2026-12-12): echo — короткая команда, фон запрещён;
-        // результат приходит здесь же, инъекций в чат не будет.
+        // Owner 14.12: явный background=true модели уважаем всегда — раньше
+        // хост его игнорировал, и сервер без паттерна висел в синхронном
+        // ожидании. Итог забирается wait_background по id из стартового текста.
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let exec = makeExecutor(root: root, session: "chat-bg-1")
         let result = await exec.execute(WebToolCall(
             name: "run_command",
             arguments: ["command": "echo bg-hello", "background": "true"]))
-        #expect(result.contains("bg-hello"), "синхронный вывод: \(result)")
-        #expect(result.contains("exit 0"))
-        #expect(!result.contains("background task started"), "короткая команда ушла в фон: \(result)")
+        #expect(result.contains("background task started"), "явный флаг должен уводить в фон: \(result)")
+        guard let id = extractBackgroundID(result) else {
+            Issue.record("background старты должны дать разные id: \(result)")
+            return
+        }
+        let waited = await exec.execute(WebToolCall(
+            name: "wait_background", arguments: ["id": id]))
+        #expect(waited.contains("bg-hello"), "wait_background отдаёт вывод: \(waited)")
+        #expect(waited.contains("exit 0"))
     }
 
     @Test("Долгоживущая команда с background=true стартует с id, wait_background забирает итог")

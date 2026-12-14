@@ -105,7 +105,7 @@ package enum WebEmulatedTool: String, CaseIterable, Sendable {
         case .todoWrite: return #"{"todos": [{"id": "<id>", "content": "<text>", "status": "<pending|in_progress|completed>"}]}"#
         case .task: return #"{"description": "<task description>", "prompt": "<detailed prompt>", "subagentType": "<general|code|debug|review>"}"#
         case .webFetch: return #"{"url": "<http(s) URL>", "limit": "<optional max chars>"}"#
-        case .browserFetch: return #"{"url": "<http(s) URL>", "selector": "<CSS>", "script": "<JS>", "click": "<CSS>", "screenshot": "<1/true>", "limit": "<max chars>"}"#
+        case .browserFetch: return #"{"url": "<http(s) URL>", "selector": "<CSS>", "script": "<JS>", "click": "<CSS>", "screenshot": "<1/true>", "limit": "<optional max chars>"}"#
         case .webSearch: return #"{"query": "<search text>"}"#
         case .skill: return #"{"name": "<installed skill id> (omit to list installed skills)"}"#
         case .taskCreate: return #"{"content": "<task text>", "status": "<optional pending|in_progress|completed>"}"#

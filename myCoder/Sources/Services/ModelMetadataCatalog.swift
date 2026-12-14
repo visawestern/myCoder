@@ -39,7 +39,7 @@ struct ModelMetadataCatalog: Sendable {
         // hand-assembled app bundle can also place it in Contents/Resources.
         // Try both so a packaging change cannot silently empty the catalog.
         let candidates = [
-            Bundle.module.url(forResource: "model_metadata", withExtension: "json"),
+            AgentResourceCatalog.locateResource(named: "model_metadata", ext: "json", preferred: AgentResourceCatalog.catalogBundle),
             Bundle.main.url(forResource: "model_metadata", withExtension: "json")
         ].compactMap { $0 }
         guard let url = candidates.first,

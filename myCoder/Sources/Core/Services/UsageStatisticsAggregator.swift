@@ -24,7 +24,7 @@ package struct UsageCapture: Equatable, Sendable {
 
     package var totalTokens: Int { promptTokens + completionTokens }
 
-    package init(promptTokens: Int, completionTokens: Int, costUSD: Double?, modelID: String, providerID: String,
+    package init(promptTokens: Int, completionTokens: Int, costUSD: Double? = nil, modelID: String, providerID: String,
          profile: HarnessProfile = .unknown, contextBytes: Int = 0) {
         self.promptTokens = max(0, promptTokens)
         self.completionTokens = max(0, completionTokens)

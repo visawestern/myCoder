@@ -87,7 +87,16 @@ extension ProjectWebToolExecutor {
             workingDirectory: workingDirectory,
             sessionID: sessionId
         )
-        let task = await BackgroundCommandCenter.shared.awaitCompletion(id: id)
+        // Grace (owner 14.12): не завершилась за syncGraceSeconds — НЕ висим
+        // до таймаута центра и НЕ убиваем процесс: уводим в фон с текущим
+        // выводом, итог придёт фоновой инъекцией между итерациями.
+        guard let task = await BackgroundCommandCenter.shared.awaitCompletion(
+            id: id, timeoutSeconds: BackgroundCommandLogic.syncGraceSeconds)
+        else {
+            let snapshot = await BackgroundCommandCenter.shared.task(id: id)
+            let partial = (snapshot?.output ?? "") + "\n[detached to background id=\(id)]"
+            return BackgroundCommandLogic.renderResult(output: partial, exitCode: -15)
+        }
         // Ctrl+Z (owner 2026-12-12): отмена ожидания НЕ убивает процесс —
         // он уходит в фон и по завершении результат возвращается в основной
         // поток (инъекция фоновых результатов в цикле хода). Явная остановка

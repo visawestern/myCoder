@@ -153,7 +153,12 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
         let finiteProposal = proposal.width.flatMap { ($0 > 0 && $0.isFinite) ? $0 : nil }
         let scrollHost = prefersFullWidth ? Self.chatHostWidth(from: textView) : nil
         let width: CGFloat
-        if let scrollHost, finiteProposal.map({ $0 < scrollHost }) ?? true {
+        // Оверрайд — только для probe-ширин (< 240) и отсутствующих:
+        // настоящие proposal раскладки уважаются, иначе при смене ширины
+        // (сайдбар) кадр брал устаревшую ширину хоста и текст уезжал
+        // под сайдбар (owner report 14.12 вечером).
+        if let scrollHost,
+           finiteProposal.map({ $0 < 240 && $0 < scrollHost }) ?? true {
             width = scrollHost
         } else if let finiteProposal {
             width = finiteProposal
