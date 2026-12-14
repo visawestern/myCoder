@@ -171,6 +171,8 @@ extension ChatPanelView {
                    let repaired = await WebToolCallRepairLogic.tryRepair(responseText: response) {
                     calls = repaired
                 }
+                if calls.isEmpty, let formatted = await toolCallRoleRepair(
+                    response: response, conversation: conversation, sessionID: sendSessionID) { calls = [formatted] }
                 let afterMalformedFeedback = previousWasMalformedFeedback
                 previousWasMalformedFeedback = false
                 let isLastIteration = DirectTurnLoopLogic.isLastIteration(iteration, maxIterations: maxIterations)
