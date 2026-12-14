@@ -23,7 +23,6 @@ extension ChatPanelView {
         agentMode: AgentMode,
         isProjectlessTurn: Bool
     ) async {
-        let params = ModelCallParametersStore.parameters(for: model)
         // Prior turns = everything strictly before the current user message.
         // `dropLast(2)` was wrong: a warning notice inserted before the
         // assistant placeholder cut a real answer out of history (audit P1).
@@ -106,6 +105,8 @@ extension ChatPanelView {
         // Предел и решения цикла — в `DirectTurnLoopLogic` (разбор
         // остановки 2026-12-12: прежние 15 шагов кончались молча).
         let maxIterations = DirectTurnLoopLogic.maxIterations
+        let rotationTargets = await MainActor.run { directRotationTargets(baseURL: baseURL, apiKey: apiKey, model: model) }
+        var activeModel = model
         var nudgedDanglingIntent = false
         var previousWasMalformedFeedback = false
         var conversation = msgs
@@ -146,17 +147,11 @@ extension ChatPanelView {
                             content: "[background result id=\(task.id)]\n" + rendered))
                     }
                 }
-                let result = try await RequestRetryPolicy.withRetries {
-                    try await streamDirectChat(
-                        baseURL: baseURL,
-                        apiKey: apiKey,
-                        model: model,
-                        messages: conversation,
-                        parameters: params,
-                        assistantID: assistantID,
-                        timelineParts: timelineParts
-                    )
-                }
+                // Item 5: a limit moves the turn to the next model of the rotation list.
+                let result = try await streamDirectChatRotating(
+                    targets: rotationTargets, messages: conversation, assistantID: assistantID,
+                    sessionID: sendSessionID, timelineParts: &timelineParts, activeModel: &activeModel
+                )
                 let response = result.content
                 finalUsage = result.usage
                 allRawEvents.append(contentsOf: result.rawEvents)
@@ -171,7 +166,7 @@ extension ChatPanelView {
                     reasoningChunks.append(reasoning)
                     timelineParts.append(.reasoning(reasoning))
                 }
-                var calls = WebToolProtocolEmulator.parseToolCalls(from: response, modelID: model, providerID: appState.selectedProviderID)
+                var calls = WebToolProtocolEmulator.parseToolCalls(from: response, modelID: activeModel, providerID: appState.selectedProviderID)
                 if calls.isEmpty,
                    let repaired = await WebToolCallRepairLogic.tryRepair(responseText: response) {
                     calls = repaired

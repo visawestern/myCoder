@@ -103,6 +103,10 @@ extension LocalizationRuntime {
         "On a limit or repeated errors the turn continues on the next model. The first one comes back when its limit resets; without a reset time it is checked every 30 minutes.":
             "При лимите или повторных ошибках ход продолжается на следующей модели. Первая возвращается, когда её лимит сбросится; если время сброса не сообщено, проверка каждые 30 минут.",
         "Add model": "Добавить модель",
-        "Move up": "Выше"
+        "Move up": "Выше",
+        "Model %@ hit its limit, continuing on %@": "Модель %@ упёрлась в лимит, продолжаю на %@",
+        "Model %@ keeps failing, continuing on %@": "Модель %@ раз за разом выдаёт ошибку, продолжаю на %@",
+        "Model %@ refused the request, continuing on %@": "Модель %@ отклонила запрос, продолжаю на %@",
+        "All models are at their limit, waiting until %@": "Все модели в лимите, жду до %@"
     ]
 }

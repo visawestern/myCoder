@@ -288,7 +288,12 @@ enum DirectChatStreamer {
             for try await byte in bytes {
                 errorData.append(byte)
             }
-            let text = String(data: errorData, encoding: .utf8) ?? ""
+            var text = String(data: errorData, encoding: .utf8) ?? ""
+            // Model rotation reads when the limit ends (Retry-After and similar).
+            let headers = http.allHeaderFields.reduce(into: [String: String]()) { $0["\($1.key)"] = "\($1.value)" }
+            if let reset = ModelRotationLogic.retryAfterHeader(headers) {
+                text += "\n\(ModelRotationLogic.retryAfterMarker) \(reset)]"
+            }
             throw DirectChatError.http(status: http.statusCode, body: text)
         }
 
