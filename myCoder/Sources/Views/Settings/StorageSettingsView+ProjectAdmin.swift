@@ -384,9 +384,15 @@ extension StorageSettingsView {
         defer { progress.finish() }
         // Директива 2026-11-14: данные проекта — в единой глобальной базе,
         // а не в per-project файле.
-        let databaseExists = ProjectDatabaseManager.hasExistingDatabase(projectPath: projectPath)
+        let databaseExists = ProjectDatabaseManager.hasExistingDatabase(
+            projectPath: projectPath,
+            homeDirectory: homeDirectory
+        )
         do {
-            let backupURL = try ProjectAutoBackupLogic.createBackup(projectPath: projectPath)
+            let backupURL = try ProjectAutoBackupLogic.createBackup(
+                projectPath: projectPath,
+                homeDirectory: homeDirectory
+            )
             let preservedURL: URL? = backupURL == nil
                 ? nil
                 : try ProjectAutoBackupLogic.preserveForDeletion(

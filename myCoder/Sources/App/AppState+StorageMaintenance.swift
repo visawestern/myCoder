@@ -227,7 +227,7 @@ extension AppState {
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> Bool {
         _ = try? ProjectAutoBackupLogic.createBackup(projectPath: path, homeDirectory: homeDirectory)
-        _ = try? ProjectAutoBackupLogic.prune(projectPath: path)
+        _ = try? ProjectAutoBackupLogic.prune(projectPath: path, homeDirectory: homeDirectory)
         guard let db = try? ProjectDatabaseManager.manager(
             forProjectPath: path, homeDirectory: homeDirectory
         ) else { return false }

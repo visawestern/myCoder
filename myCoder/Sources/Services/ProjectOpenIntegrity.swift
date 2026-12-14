@@ -93,7 +93,10 @@ enum ProjectOpenIntegrity {
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) throws -> URL? {
         ProjectDatabaseManager.evictProject(projectPath: projectPath)
-        guard let newest = try ProjectAutoBackupLogic.listBackups(projectPath: projectPath).first else {
+        guard let newest = try ProjectAutoBackupLogic.listBackups(
+            projectPath: projectPath,
+            homeDirectory: homeDirectory
+        ).first else {
             return nil
         }
         let manager = try ProjectDatabaseManager.manager(
