@@ -3,6 +3,10 @@ import SwiftUI
 /// Скопировать строку в общий буфер — id чата из меню строки.
 /// Раньше жил private в `SidebarChatRows.swift`; теперь меню общее для
 /// проектного и безпроектного чата, поэтому хелпер тоже общий.
+/// - Input: строка (id чата).
+/// - Output: none.
+/// - What: заменяет содержимое общего буфера строкой.
+/// - Dependencies: `NSPasteboard`.
 func copyChatIDToClipboard(_ string: String) {
     let pasteboard = NSPasteboard.general
     pasteboard.clearContents()
@@ -93,6 +97,10 @@ private struct ChatRowContextMenuModifier: ViewModifier {
     @Binding var renameText: String
     @State private var showingDeleteConfirm = false
 
+    /// - Input: содержимое строки.
+    /// - Output: строка с контекстным меню и подтверждением удаления.
+    /// - What: пункты из `ChatRowMenuLogic.items`.
+    /// - Dependencies: `ChatRowMenuLogic`, L.t.
     func body(content: Content) -> some View {
         let items = ChatRowMenuLogic.items(
             hasFinderTarget: actions.onShowInFinder != nil,
@@ -116,6 +124,10 @@ private struct ChatRowContextMenuModifier: ViewModifier {
     }
 
     @ViewBuilder
+    /// - Input: пункт меню.
+    /// - Output: кнопка или разделитель.
+    /// - What: подпись через L.t и действие из `actions`.
+    /// - Dependencies: `ChatRowMenuActions`.
     private func menuItem(_ item: ChatRowMenuItem) -> some View {
         switch item {
         case .rename:

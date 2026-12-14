@@ -28,6 +28,10 @@ enum LintRules {
         "NSLock", "os_unfair_lock", "DispatchQueue(label", "ManagedAtomic",
         "NSRecursiveLock", "NSCondition"
     ]
+    /// Импорты, запрещённые модулю Core (модулизация 2026-12-14).
+    static let coreForbiddenImports: Set<String> = [
+        "import SwiftUI", "import AppKit", "import SQLite", "import UIKit"
+    ]
     static let rootAllowedFiles: Set<String> = [
         ".DS_Store", ".gitignore", ".gitattributes", "LICENSE", "CHANGELOG.md",
         "Package.swift", "Package.resolved", "README.md",
@@ -259,8 +263,10 @@ enum LintRules {
 
     /// - Input: путь и строки исходника.
     /// - Output: нарушения архитектурных границ импортов.
-    /// - What: Models не импортирует UI, Views не импортирует SQLite.
-    /// - Dependencies: слои `Sources/Models` и `Sources/Views`.
+    /// - What: Models не импортирует UI, Views не импортирует SQLite,
+    ///   модуль Core (`Sources/Core`) — ни UI, ни SQLite: он собирается и
+    ///   тестируется без приложения.
+    /// - Dependencies: слои `Sources/Models`, `Sources/Views`, `Sources/Core`.
     static func imports(path: String, lines: [String]) -> [LintViolation] {
         var violations: [LintViolation] = []
         for (i, line) in lines.enumerated() {
@@ -271,6 +277,12 @@ enum LintRules {
                 violations.append(LintViolation(
                     rule: "architecture-models-no-swiftui", path: path, line: i + 1,
                     message: "Models must stay UI-free, found `\(stripped)`"))
+            }
+            if path.contains("myCoder/Sources/Core/"),
+               coreForbiddenImports.contains(stripped) {
+                violations.append(LintViolation(
+                    rule: "architecture-core-no-ui", path: path, line: i + 1,
+                    message: "Core must stay free of UI and SQLite, found `\(stripped)`"))
             }
             if path.contains("myCoder/Sources/Views/"), stripped == "import SQLite" {
                 violations.append(LintViolation(

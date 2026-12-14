@@ -132,6 +132,16 @@ struct MyCoderLintTests {
         #expect(result.first?.rule == "architecture-views-no-sqlite")
     }
 
+    @Test func coreMayNotImportUIOrSQLite() {
+        for banned in ["import SwiftUI", "import AppKit", "import SQLite"] {
+            let result = LintRules.imports(
+                path: "myCoder/Sources/Core/Models/A.swift", lines: lines(banned))
+            #expect(result.map(\.rule) == ["architecture-core-no-ui"], "\(banned)")
+        }
+        #expect(LintRules.imports(
+            path: "myCoder/Sources/Core/Models/A.swift", lines: lines("import Foundation")).isEmpty)
+    }
+
     @Test func servicesMayImportSwiftUI() {
         #expect(LintRules.imports(
             path: "myCoder/Sources/Services/A.swift", lines: lines("import SwiftUI")).isEmpty)

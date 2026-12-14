@@ -67,20 +67,40 @@ final class GenerationLogStore: ObservableObject {
     /// - Dependencies: нет.
     func log(sessionID: String, _ text: String) {
         guard !sessionID.isEmpty else { return }
-        var entries = entriesBySession[sessionID] ?? []
-        entries.append(GenerationLogEntry(date: Date(), text: text))
-        if entries.count > capacity {
-            entries.removeFirst(entries.count - capacity)
+        // Правка на месте: без копии всего массива сессии на каждое
+        // событие (дельты стрима пишутся десятками в секунду).
+        entriesBySession[sessionID, default: []].append(
+            GenerationLogEntry(date: Date(), text: text))
+        let overflow = (entriesBySession[sessionID]?.count ?? 0) - capacity
+        if overflow > 0 {
+            entriesBySession[sessionID]?.removeFirst(overflow)
         }
-        entriesBySession[sessionID] = entries
+    }
+
+    /// Запись из любого контекста (фоновые замыкания цикла инструментов).
+    ///
+    /// - Input: id сессии и текст события.
+    /// - Output: none.
+    /// - What: переход на главный актор и `log`.
+    /// - Dependencies: `shared`.
+    nonisolated static func record(_ sessionID: String, _ text: String) async {
+        await MainActor.run { shared.log(sessionID: sessionID, text) }
     }
 
     /// Записи одной сессии в хронологическом порядке.
+    /// - Input: id сессии.
+    /// - Output: записи по порядку.
+    /// - What: чтение без копий-фильтров.
+    /// - Dependencies: нет.
     func entries(sessionID: String) -> [GenerationLogEntry] {
         entriesBySession[sessionID] ?? []
     }
 
     /// Сбросить лог одной сессии (кнопка «Сброс» в консоли).
+    /// - Input: id сессии.
+    /// - Output: none.
+    /// - What: пустой лог сессии.
+    /// - Dependencies: нет.
     func clear(sessionID: String) {
         entriesBySession[sessionID] = []
     }

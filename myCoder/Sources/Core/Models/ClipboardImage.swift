@@ -19,6 +19,10 @@ public struct ClipboardImage: Identifiable, Sendable {
 
     /// Guards against non-image payloads (e.g. plain text) being blindly
     /// base64-encoded as PNG when a pasteboard item mislabels its type.
+    /// - Input: байты из буфера/файла.
+    /// - Output: true, если начинаются с сигнатуры PNG.
+    /// - What: сверка первых 8 байт.
+    /// - Dependencies: нет.
     public static func hasPNGSignature(_ data: Data) -> Bool {
         let signature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
         guard data.count >= signature.count else { return false }

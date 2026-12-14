@@ -38,7 +38,6 @@ extension ChatPanelView {
         let sendSessionID = prepared.sendSessionID
         let appendedUserMessageID = prepared.appendedUserMessageID
         let earlySendInfo = prepared.earlySendInfo
-        let needsContextPrep = true
         // The point context replaces the old auto-search block: the compiler
         // ranks the index, cites real lines and reports what it could not get.
         // It runs before the session is prepared, so a failure can degrade to
@@ -54,7 +53,7 @@ extension ChatPanelView {
         let directContext = await collectDirectSendContext(
             projectRoot: pointContextProjectRoot,
             hasProject: hasProjectForContext,
-            needsContextPrep: needsContextPrep,
+            needsContextPrep: true,
             sendSessionID: sendSessionID,
             turnSessionID: turnSessionID,
             agentMode: agentMode,
@@ -350,7 +349,6 @@ extension ChatPanelView {
                 return
             }
 
-
             // ── Web-chat provider branch (browser tool-emulation) ─
             if case .web(let configID) = route {
                 guard let cfg = WebProviderStore.load().first(where: { $0.id == configID }) else {
@@ -400,9 +398,7 @@ extension ChatPanelView {
                     ?? selectedID else {
                 throw MimoServeError.httpError(statusCode: 0)
             }
-            GenerationLogStore.shared.log(
-                sessionID: sessionID,
-                "send start model=\(appState.effectiveSelectedModel())")
+            await GenerationLogStore.record(sessionID, "send start model=\(appState.effectiveSelectedModel())")
 
             // Do not re-pin the visible chat: the user may have opened another
             // one while this turn was being prepared.
@@ -460,10 +456,7 @@ extension ChatPanelView {
                 let loopResult = await AgentToolLoopLogic.run(
                     initialText: firstResponse.textContent,
                     execute: { call in
-                        await MainActor.run {
-                            GenerationLogStore.shared.log(
-                                sessionID: sessionID, "loop tool start \(call.name)")
-                        }
+                        await GenerationLogStore.record(sessionID, "loop tool start \(call.name)")
                         // Интерактивный вопрос (ordinary API-провайдер):
                         // карточка выбора в чате, затем продолжение цикла.
                         if let questionResult = await InteractiveQuestionRouter.routeIfQuestion(
@@ -480,11 +473,7 @@ extension ChatPanelView {
                         return result
                     },
                     emitToolCall: { call, result in
-                        await MainActor.run {
-                            GenerationLogStore.shared.log(
-                                sessionID: sessionID,
-                                "loop tool \(call.name) result \(result.count) chars")
-                        }
+                        await GenerationLogStore.record(sessionID, "loop tool \(call.name) result \(result.count) chars")
                         let argsText = call.arguments
                             .map { "\($0.key)=\($0.value)" }
                             .joined(separator: ", ")
@@ -502,11 +491,7 @@ extension ChatPanelView {
                         }
                     },
                     sendBack: { block in
-                        await MainActor.run {
-                            GenerationLogStore.shared.log(
-                                sessionID: sessionID,
-                                "loop sendBack \(block.count) chars")
-                        }
+                        await GenerationLogStore.record(sessionID, "loop sendBack \(block.count) chars")
                         let msgs = try await appState.mimoClient.sendMessage(
                             sessionID: sessionID,
                             parts: [["type": "text", "text": block]],
@@ -516,10 +501,8 @@ extension ChatPanelView {
                         return SessionSendLogic.assistantResponse(from: msgs)?.textContent ?? ""
                     }
                 )
-                GenerationLogStore.shared.log(
-                    sessionID: sessionID,
-                    "loop done limit=\(loopResult.iterationLimitReached) "
-                    + "final=\(loopResult.finalText.count) chars")
+                let loopSummary = "limit=\(loopResult.iterationLimitReached) final=\(loopResult.finalText.count) chars"
+                await GenerationLogStore.record(sessionID, "loop done \(loopSummary)")
                 if loopResult.finalText != firstResponse.textContent || loopResult.iterationLimitReached {
                     let info = MimoMessageInfo(
                         id: nil, role: "assistant", agent: nil,
@@ -581,12 +564,9 @@ extension ChatPanelView {
                     self.syncExecutionSteps(from: merged.parts, sessionID: sessionID)
                 }
 
-                if waitingForQuestion {
-                    self.appState.isLoading = false
-                    self.appState.isStreaming = false
-                } else {
-                    self.appState.isLoading = false
-                    self.appState.isStreaming = false
+                self.appState.isLoading = false
+                self.appState.isStreaming = false
+                if !waitingForQuestion {
                     self.streamingText = ""
                     self.currentAssistantMessageID = nil
                     self.appState.scheduleGitRefresh(sessionID: sendSessionID)

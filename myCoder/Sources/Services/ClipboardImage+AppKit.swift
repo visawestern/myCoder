@@ -7,6 +7,10 @@ import MyCoderCore
 extension ClipboardImage {
     /// Снимок `NSImage` в данные; при невозможности — пустая картинка
     /// (прежняя семантика `init(nsImage:)`).
+    /// - Input: `NSImage`.
+    /// - Output: картинка; пустая, если не кодируется в PNG.
+    /// - What: обёртка над `from(nsImage:)` с прежней семантикой `init(nsImage:)`.
+    /// - Dependencies: AppKit.
     static func fromAppKit(nsImage: NSImage) -> ClipboardImage {
         if let encoded = Self.from(nsImage: nsImage) {
             return encoded
@@ -17,6 +21,10 @@ extension ClipboardImage {
     /// Данные файла/буфера → картинка (прежняя семантика
     /// `init?(imageData:mimeType:)`): PNG как есть, TIFF и прочие —
     /// через NSImage с перекодировкой в PNG.
+    /// - Input: байты и заявленный MIME.
+    /// - Output: картинка PNG или nil.
+    /// - What: PNG как есть, TIFF и прочее — перекодировка в PNG.
+    /// - Dependencies: AppKit, `hasPNGSignature`.
     static func from(imageData: Data, mimeType: String) -> ClipboardImage? {
         guard !imageData.isEmpty else { return nil }
         if mimeType == "image/png", Self.hasPNGSignature(imageData) {
@@ -35,6 +43,10 @@ extension ClipboardImage {
         return nil
     }
 
+    /// - Input: `NSImage`.
+    /// - Output: картинка PNG или nil.
+    /// - What: битмап-представление, затем TIFF, затем CGImage.
+    /// - Dependencies: AppKit.
     static func from(nsImage: NSImage) -> ClipboardImage? {
         for rep in nsImage.representations {
             guard let bitmap = rep as? NSBitmapImageRep,

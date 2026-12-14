@@ -27,6 +27,10 @@ struct ProjectlessChatRow: View {
     @State private var isRenaming = false
     @State private var renameText = ""
 
+    /// - Input: `renameText`.
+    /// - Output: none.
+    /// - What: закрывает поле и сохраняет новое название чата.
+    /// - Dependencies: `AppState.renameSessionInDatabaseUI`.
     private func commitRename() {
         isRenaming = false
         appState.renameSessionInDatabaseUI(id: node.id, title: renameText)
@@ -53,6 +57,10 @@ struct ProjectlessChatRow: View {
         )
     }
 
+    /// - Input: ожидающие одобрения и вопрос.
+    /// - Output: обновляет `needsAttentionNow`.
+    /// - What: строка моргает, пока чат ждёт решения.
+    /// - Dependencies: `SidebarAttentionLogic`, `ToolApprovalCenter`.
     private func refreshAttention() {
         needsAttentionNow = SidebarAttentionLogic.chatNeedsAttention(
             sessionID: node.id,
@@ -182,6 +190,10 @@ struct SessionTaskRow: View {
 
     /// «Звоночек»: чат ждёт решения пользователя (одобрение инструмента или
     /// вопрос) — строка моргает подсветкой.
+    /// - Input: ожидающие одобрения и вопрос.
+    /// - Output: обновляет `needsAttentionNow`.
+    /// - What: строка моргает, пока чат ждёт решения.
+    /// - Dependencies: `SidebarAttentionLogic`, `ToolApprovalCenter`.
     private func refreshAttention() {
         needsAttentionNow = SidebarAttentionLogic.chatNeedsAttention(
             sessionID: session.id,
@@ -190,6 +202,10 @@ struct SessionTaskRow: View {
         )
     }
 
+    /// - Input: `renameText`.
+    /// - Output: none.
+    /// - What: закрывает поле и сохраняет новое название чата.
+    /// - Dependencies: `AppState.renameSessionInDatabaseUI`.
     private func commitRename() {
         isRenaming = false
         appState.renameSessionInDatabaseUI(id: session.id, title: renameText)

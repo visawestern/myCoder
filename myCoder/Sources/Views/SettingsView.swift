@@ -189,11 +189,19 @@ struct SettingsToggleRow: View {
 
 /// Чистая логика числовой строки настроек: кламп и разбор поля.
 enum SettingsNumberLogic {
+    /// - Input: значение и допустимый диапазон.
+    /// - Output: значение в границах диапазона.
+    /// - What: кламп.
+    /// - Dependencies: нет.
     static func clamped(_ value: Int, in range: ClosedRange<Int>) -> Int {
         min(max(value, range.lowerBound), range.upperBound)
     }
 
     /// Разобрать текст поля; nil — не число (значение не меняется).
+    /// - Input: текст поля и диапазон.
+    /// - Output: число в диапазоне или nil.
+    /// - What: разбор целого с обрезкой пробелов и клампом.
+    /// - Dependencies: `clamped`.
     static func parsed(_ text: String, in range: ClosedRange<Int>) -> Int? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let value = Int(trimmed) else { return nil }
@@ -212,6 +220,10 @@ struct SettingsNumberRow: View {
     @State private var text: String = ""
     @FocusState private var focused: Bool
 
+    /// - Input: текст поля.
+    /// - Output: none.
+    /// - What: число из поля в `value`, поле — к фактическому значению.
+    /// - Dependencies: `SettingsNumberLogic`.
     private func commit() {
         if let parsed = SettingsNumberLogic.parsed(text, in: range) {
             value = parsed
