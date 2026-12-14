@@ -10,7 +10,7 @@ import Foundation
 /// иначе пути вида `tests\test\standalone\reports.py` превращаются в
 /// «tests<TAB>est…». `\UXXXX` здесь не трогаем: ими занимается
 /// `UnicodeEscapeDecoder` в своих местах.
-public enum SmartEscapeLogic {
+package enum SmartEscapeLogic {
 
     /// - Input: `text` — текст части сообщения (проза или рассуждение).
     /// - Output: текст с декодированными `\n`/`\r`/`\\` вне fence-блоков.
@@ -19,7 +19,7 @@ public enum SmartEscapeLogic {
     ///   `\\` схлопывается в один слэш, `\n`/`\r\n` — в перевод строки, всё
     ///   остальное после слэша остаётся как напечатано.
     /// - Dependencies: нет.
-    public static func decodeOutsideFences(_ text: String) -> String {
+    package static func decodeOutsideFences(_ text: String) -> String {
         guard text.contains("\\") else { return text }
         var inFence = false
         let lines = text.components(separatedBy: "\n")
@@ -39,7 +39,7 @@ public enum SmartEscapeLogic {
     ///   `\r`→перевод строки (пара `\r\n` — один перевод); любой другой
     ///   символ после слэша остаётся буквальным вместе со слэшем.
     /// - Dependencies: нет.
-    public static func decodeEscapes(in line: String) -> String {
+    package static func decodeEscapes(in line: String) -> String {
         guard line.contains("\\") else { return line }
         let scalars = Array(line.unicodeScalars)
         var result = String.UnicodeScalarView()

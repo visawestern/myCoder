@@ -11,11 +11,11 @@ import Foundation
 /// оркестратор ведёт её, а не выдумывает свою. План цели декомпозируется
 /// внутренней моделью, но разбирается и ограничивается здесь,
 /// детерминированно: текст модели — не доверенный ввод.
-public enum OrchestratorGoalLogic {
+package enum OrchestratorGoalLogic {
 
-    public static let maxTitleLength = 120
-    public static let maxPlanSteps = 12
-    public static let maxStepLength = 200
+    package static let maxTitleLength = 120
+    package static let maxPlanSteps = 12
+    package static let maxStepLength = 200
 
     /// - Input: `mode` — режим контекста; `hasActiveGoal` — есть ли уже
     ///   активная цель в области чата; `request` — текст запроса.
@@ -24,7 +24,7 @@ public enum OrchestratorGoalLogic {
     ///   пользователь явно попросил цель в тексте задания. Обычное задание
     ///   цель не создаёт (owner report 2026-12-07).
     /// - Dependencies: `ContextMode`, `explicitGoalIntent`.
-    public static func shouldAutoCreate(mode: ContextMode, hasActiveGoal: Bool, request: String) -> Bool {
+    package static func shouldAutoCreate(mode: ContextMode, hasActiveGoal: Bool, request: String) -> Bool {
         guard mode == .orchestrator, !hasActiveGoal else { return false }
         return explicitGoalIntent(in: request)
     }
@@ -36,7 +36,7 @@ public enum OrchestratorGoalLogic {
     /// - What: регистронезависимый поиск маркеров RU/EN; обычное задание
     ///   без маркера целью не считается.
     /// - Dependencies: нет.
-    public static func explicitGoalIntent(in request: String) -> Bool {
+    package static func explicitGoalIntent(in request: String) -> Bool {
         let lower = request.lowercased()
         let markers = [
             "/goal", "цель:", "поставь цель", "создай цель", "создать цель",
@@ -55,7 +55,7 @@ public enum OrchestratorGoalLogic {
     ///   report 2026-12-06: панель показывала «план пуст» при живой цели).
     ///   Заголовок и состояние цели не трогаются.
     /// - Dependencies: `ContextMode`.
-    public static func shouldHealPlan(mode: ContextMode,
+    package static func shouldHealPlan(mode: ContextMode,
                                hasActiveGoal: Bool,
                                activePlanIsEmpty: Bool,
                                request: String) -> Bool {
@@ -67,7 +67,7 @@ public enum OrchestratorGoalLogic {
     /// - Output: однострочный заголовок цели, обрезанный до 120 символов.
     /// - What: схлопывает пробелы и переводы строк; обрезка добавляет «…».
     /// - Dependencies: `maxTitleLength`.
-    public static func title(for request: String) -> String {
+    package static func title(for request: String) -> String {
         let collapsed = request
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }
@@ -83,7 +83,7 @@ public enum OrchestratorGoalLogic {
     ///   шаги. Нестроковые элементы отбрасываются.
     /// - Dependencies: `WebToolProtocolEmulator.balancedJSONObject`,
     ///   `maxPlanSteps`, `maxStepLength`.
-    public static func parseSteps(from text: String) -> [String] {
+    package static func parseSteps(from text: String) -> [String] {
         guard let start = text.firstIndex(of: "{"),
               let (object, _) = WebToolProtocolEmulator.balancedJSONObject(in: text, from: start),
               let data = object.data(using: .utf8),
@@ -107,7 +107,7 @@ public enum OrchestratorGoalLogic {
     ///   план (пустой план считался бы «выполненным» и остановил бы цикл):
     ///   создаётся один пункт с самой задачей.
     /// - Dependencies: `UserGoal.PlanItem`, `maxStepLength`.
-    public static func plan(from steps: [String], fallbackRequest: String) -> [UserGoal.PlanItem] {
+    package static func plan(from steps: [String], fallbackRequest: String) -> [UserGoal.PlanItem] {
         if steps.isEmpty {
             let single = title(for: fallbackRequest)
             guard !single.isEmpty else { return [] }

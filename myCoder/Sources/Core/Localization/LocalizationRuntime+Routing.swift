@@ -4,7 +4,7 @@ import Foundation
 /// подписи панели и тексты карточек-пояснений `ModelRoutingInfoTopic`.
 /// Подключены в `LocalizationRuntime.t` после основного словаря.
 extension LocalizationRuntime {
-    public static let routingRussian: [String: String] = [
+    package static let routingRussian: [String: String] = [
         "Request routing": "Маршрутизация запроса",
         "Context research": "Сбор контекста",
         "Execution": "Выполнение",

@@ -16,7 +16,7 @@ import CoreGraphics
 /// - frame влезает по размеру, но свисает за край — сдвигается внутрь;
 /// - окно никогда не увеличивается;
 /// - при неизвестной/пустой видимой области frame не меняется.
-public enum WindowFrameFitLogic {
+package enum WindowFrameFitLogic {
 
     /// Влезает ли frame целиком в видимую область.
     ///
@@ -24,7 +24,7 @@ public enum WindowFrameFitLogic {
     /// Выход: `true`, если frame полностью внутри и не больше области.
     /// - What: предикат для `fits`/`needsFit` и мультиэкранной подгонки.
     /// Зависимости: только `CoreGraphics`.
-    public static func fits(_ frame: CGRect, visible: CGRect) -> Bool {
+    package static func fits(_ frame: CGRect, visible: CGRect) -> Bool {
         guard isUsable(visible) else { return false }
         return frame.minX >= visible.minX
             && frame.minY >= visible.minY
@@ -38,7 +38,7 @@ public enum WindowFrameFitLogic {
     /// Вход: frame окна и видимая область экрана.
     /// Выход: `true`, если frame надо привести к области.
     /// Зависимости: `fits`.
-    public static func needsFit(_ frame: CGRect, visible: CGRect) -> Bool {
+    package static func needsFit(_ frame: CGRect, visible: CGRect) -> Bool {
         guard isUsable(visible) else { return false }
         return !fits(frame, visible: visible)
     }
@@ -49,7 +49,7 @@ public enum WindowFrameFitLogic {
     /// Выход: frame, который помещается в область; исходный frame, если
     /// область неизвестна (нулевая/отрицательная).
     /// Зависимости: только `CoreGraphics`.
-    public static func fit(_ frame: CGRect, visible: CGRect) -> CGRect {
+    package static func fit(_ frame: CGRect, visible: CGRect) -> CGRect {
         guard isUsable(visible) else { return frame }
 
         let width = min(frame.width, visible.width)
@@ -70,7 +70,7 @@ public enum WindowFrameFitLogic {
     /// Вход: frame окна и видимые области всех экранов.
     /// Выход: исходный frame, если он уже допустим, иначе подогнанный.
     /// Зависимости: `fits`, `fit`.
-    public static func fittedFrame(_ frame: CGRect, visibles: [CGRect]) -> CGRect {
+    package static func fittedFrame(_ frame: CGRect, visibles: [CGRect]) -> CGRect {
         let usable = visibles.filter(isUsable)
         guard let first = usable.first else { return frame }
         if usable.contains(where: { fits(frame, visible: $0) }) { return frame }

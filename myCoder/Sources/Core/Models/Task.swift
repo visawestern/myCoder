@@ -1,22 +1,22 @@
 import Foundation
 
-public enum TaskStatus: String, Codable {
+package enum TaskStatus: String, Codable {
     case pending
     case inProgress
     case done
     case failed
 }
 
-public struct TaskItem: Identifiable, Codable {
-    public let id: String
-    public var title: String
-    public var description: String?
-    public var status: TaskStatus
-    public var assignee: String?
-    public var duration: String?
-    public var createdAt: Date?
+package struct TaskItem: Identifiable, Codable {
+    package let id: String
+    package var title: String
+    package var description: String?
+    package var status: TaskStatus
+    package var assignee: String?
+    package var duration: String?
+    package var createdAt: Date?
     
-    public init(id: String = UUID().uuidString, title: String, description: String? = nil, status: TaskStatus = .pending, duration: String? = nil) {
+    package init(id: String = UUID().uuidString, title: String, description: String? = nil, status: TaskStatus = .pending, duration: String? = nil) {
         self.id = id
         self.title = title
         self.description = description
@@ -26,16 +26,16 @@ public struct TaskItem: Identifiable, Codable {
     }
 }
 
-public struct Goal: Identifiable, Codable {
-    public let id: String
-    public var title: String
-    public var description: String?
-    public var status: TaskStatus
-    public var tasks: [TaskItem]
-    public var isComplete: Bool
-    public let createdAt: Date?
+package struct Goal: Identifiable, Codable {
+    package let id: String
+    package var title: String
+    package var description: String?
+    package var status: TaskStatus
+    package var tasks: [TaskItem]
+    package var isComplete: Bool
+    package let createdAt: Date?
     
-    public init(id: String = UUID().uuidString, title: String, description: String? = nil, tasks: [TaskItem] = [], isComplete: Bool = false) {
+    package init(id: String = UUID().uuidString, title: String, description: String? = nil, tasks: [TaskItem] = [], isComplete: Bool = false) {
         self.id = id
         self.title = title
         self.description = description
@@ -45,20 +45,20 @@ public struct Goal: Identifiable, Codable {
         self.createdAt = Date()
     }
     
-    public var completedTasks: Int {
+    package var completedTasks: Int {
         tasks.filter { $0.status == .done }.count
     }
     
-    public var progress: Double {
+    package var progress: Double {
         guard !tasks.isEmpty else { return 0 }
         return Double(completedTasks) / Double(tasks.count)
     }
     
-    public var progressText: String {
+    package var progressText: String {
         "\(completedTasks)/\(tasks.count)"
     }
     
-    public var statsText: String {
+    package var statsText: String {
         "\(progressText) · 2m · 89K tokens"
     }
 }

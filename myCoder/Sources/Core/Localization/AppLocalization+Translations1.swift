@@ -3,7 +3,7 @@ import Foundation
 extension AppLocalization {
     /// Part 1 of the translation table (the table is split so that
     /// every module stays inside the size budget).
-    public static func translationsPart1() -> [String: [String: String]] {
+    package static func translationsPart1() -> [String: [String: String]] {
         [
         "locSelect": ["en": "Select", "ru": "Выбрать", "es": "Seleccionar", "fr": "Sélectionner", "de": "Auswählen", "zh": "选择", "ja": "選択", "ko": "선택", "pt": "Selecionar", "ar": "تحديد"],
         "locRemoveProvider": ["en": "Remove provider", "ru": "Удалить провайдер", "es": "Eliminar proveedor", "fr": "Supprimer le fournisseur", "de": "Anbieter entfernen", "zh": "移除提供商", "ja": "プロバイダーを削除", "ko": "공급자 제거", "pt": "Remover provedor", "ar": "إزالة الموفر"],

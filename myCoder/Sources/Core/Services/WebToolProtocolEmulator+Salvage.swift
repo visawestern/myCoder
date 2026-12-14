@@ -19,7 +19,7 @@ extension WebToolProtocolEmulator {
     ///   от кавычки после `"content":` до последней кавычки сегмента;
     ///   escape-последовательности `\\n/\\t/\\r/\\"/\\\\` разворачиваются.
     /// - Dependencies: `canonicalToolName`, `WebEmulatedTool.writeFile`.
-    public static func salvageBareWriteCalls(in text: String) -> [(call: WebToolCall, range: Range<String.Index>)] {
+    package static func salvageBareWriteCalls(in text: String) -> [(call: WebToolCall, range: Range<String.Index>)] {
         guard let regex = try? NSRegularExpression(pattern: "\\{\\s*\"name\"\\s*:\\s*\"([^\"]+)\"") else { return [] }
         let ns = text as NSString
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))

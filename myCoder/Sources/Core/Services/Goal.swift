@@ -6,8 +6,8 @@ import Foundation
 ///
 /// Named `UserGoal` because `Goal` already exists in `Task.swift` for the task
 /// wizard's decomposition.
-public struct UserGoal: Codable, Identifiable, Equatable, Sendable {
-    public enum State: String, Codable, Sendable {
+package struct UserGoal: Codable, Identifiable, Equatable, Sendable {
+    package enum State: String, Codable, Sendable {
         /// Created, plan not yet confirmed ready.
         case pending
         /// Running; the host verifies each turn and auto-continues.
@@ -21,22 +21,22 @@ public struct UserGoal: Codable, Identifiable, Equatable, Sendable {
         case done
     }
 
-    public struct PlanItem: Codable, Equatable, Sendable {
-        public enum Status: String, Codable, Sendable {
+    package struct PlanItem: Codable, Equatable, Sendable {
+        package enum Status: String, Codable, Sendable {
             case todo
             case inProgress = "in_progress"
             case done
             case blocked
         }
-        public var title: String
-        public var status: Status
-        public var note: String?
+        package var title: String
+        package var status: Status
+        package var note: String?
         /// Ленивый подплан пункта (owner directive 2026-12-07): подшаги
         /// выполнения этого пункта, декомпозируются при его активации.
         /// Пустой у пунктов без подплана и у всех старых сохранённых целей.
-        public var subtasks: [PlanItem] = []
+        package var subtasks: [PlanItem] = []
 
-        public init(title: String, status: Status, note: String? = nil,
+        package init(title: String, status: Status, note: String? = nil,
              subtasks: [PlanItem] = []) {
             self.title = title
             self.status = status
@@ -50,7 +50,7 @@ public struct UserGoal: Codable, Identifiable, Equatable, Sendable {
 
         /// Декодирование с обратной совместимостью: цели, сохранённые до
         /// подпланов (без ключа `subtasks`), читаются с пустым списком.
-        public init(from decoder: Decoder) throws {
+        package init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             title = try c.decode(String.self, forKey: .title)
             status = try c.decode(Status.self, forKey: .status)
@@ -59,14 +59,14 @@ public struct UserGoal: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
-    public enum CodingKeys: String, CodingKey {
+    package enum CodingKeys: String, CodingKey {
         case id, title, plan, state, createdAt, updatedAt, lastError
         case isFinal, projectPath, chatID
     }
 
     /// Декодирование с обратной совместимостью: старые сохранённые цели
     /// (без ключа `isFinal`) читаются как обычные (`isFinal == false`).
-    public init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
         title = try c.decode(String.self, forKey: .title)
@@ -80,25 +80,25 @@ public struct UserGoal: Codable, Identifiable, Equatable, Sendable {
         chatID = try c.decodeIfPresent(String.self, forKey: .chatID)
     }
 
-    public let id: UUID
-    public var title: String
-    public var plan: [PlanItem]
-    public var state: State
-    public var createdAt: Date
-    public var updatedAt: Date
-    public var lastError: String?
+    package let id: UUID
+    package var title: String
+    package var plan: [PlanItem]
+    package var state: State
+    package var createdAt: Date
+    package var updatedAt: Date
+    package var lastError: String?
     /// Итоговая цель проверки плана (создаётся автоматически после
     /// завершения обычной цели; по её завершению цель останавливается
     /// полностью). Отличает «проверочную» цель от обычной.
-    public var isFinal: Bool
+    package var isFinal: Bool
     /// Project the goal belongs to. Nil for a chat-only goal (standalone
     /// chat) and for legacy goals created before binding existed.
-    public var projectPath: String?
+    package var projectPath: String?
     /// Chat the goal was created in. A chat-bound goal is visible only in
     /// that chat; nil means the goal belongs to the whole project.
-    public var chatID: String?
+    package var chatID: String?
 
-    public init(id: UUID = UUID(),
+    package init(id: UUID = UUID(),
          title: String,
          plan: [PlanItem] = [],
          state: State = .pending,

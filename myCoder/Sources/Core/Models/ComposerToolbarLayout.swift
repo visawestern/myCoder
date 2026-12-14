@@ -8,24 +8,24 @@ import CoreGraphics
 /// Тесно: второстепенные селекты (режим, доступ, маршрут, провайдер,
 /// вариант) сворачиваются в иконки с подсказкой, модель сохраняет текст.
 /// Совсем тесно: модель тоже сжимается, но сумма ширин не больше контейнера.
-public struct ComposerToolbarLayout: Equatable {
+package struct ComposerToolbarLayout: Equatable {
     /// Потолок ширины второстепенного селекта.
-    public let selectorWidth: CGFloat
+    package let selectorWidth: CGFloat
     /// Потолок ширины селекта модели.
-    public let modelWidth: CGFloat
+    package let modelWidth: CGFloat
     /// true — второстепенные селекты показаны только иконкой.
-    public let compactSecondary: Bool
+    package let compactSecondary: Bool
 
     /// Базовые размеры элементов при масштабе 1,0 (пункты).
-    public static let plusWidth: CGFloat = 22
-    public static let contextWidth: CGFloat = 36
-    public static let parametersWidth: CGFloat = 28
-    public static let sendWidth: CGFloat = 30
-    public static let compactSelectorWidth: CGFloat = 34
-    public static let minTextSelectorWidth: CGFloat = 72
-    public static let minModelWidth: CGFloat = 48
-    public static let spacerMin: CGFloat = 8
-    public static let trailingInset: CGFloat = 4
+    package static let plusWidth: CGFloat = 22
+    package static let contextWidth: CGFloat = 36
+    package static let parametersWidth: CGFloat = 28
+    package static let sendWidth: CGFloat = 30
+    package static let compactSelectorWidth: CGFloat = 34
+    package static let minTextSelectorWidth: CGFloat = 72
+    package static let minModelWidth: CGFloat = 48
+    package static let spacerMin: CGFloat = 8
+    package static let trailingInset: CGFloat = 4
 
     /// - Input: ширина тулбара, масштаб интерфейса, число второстепенных
     ///   селектов, есть ли кнопка параметров, идёт ли генерация (две кнопки
@@ -36,7 +36,7 @@ public struct ComposerToolbarLayout: Equatable {
     ///   меньше минимума метки — сворачивает второстепенные в иконки.
     ///   Ширина 0 (ещё не измерена) — широкий режим с потолками.
     /// - Dependencies: `InputLayout.composerSelectorMaxWidth`, `InputLayout.toolbarSpacing`.
-    public static func make(containerWidth: CGFloat,
+    package static func make(containerWidth: CGFloat,
                      scale: CGFloat,
                      secondaryCount: Int,
                      hasParameters: Bool,
@@ -67,7 +67,7 @@ public struct ComposerToolbarLayout: Equatable {
     /// - Output: суммарная ширина всех элементов при этой раскладке.
     /// - What: для тестов — проверка «ничего не вылезает за границы».
     /// - Dependencies: `make` (те же константы).
-    public func totalWidth(scale: CGFloat, secondaryCount: Int, hasParameters: Bool, isLoading: Bool) -> CGFloat {
+    package func totalWidth(scale: CGFloat, secondaryCount: Int, hasParameters: Bool, isLoading: Bool) -> CGFloat {
         let send = isLoading ? Self.sendWidth * 2 + InputLayout.toolbarSpacing : Self.sendWidth
         let fixedItems = 3 + (hasParameters ? 1 : 0)
         let gaps = CGFloat(fixedItems + secondaryCount + 1) * InputLayout.toolbarSpacing

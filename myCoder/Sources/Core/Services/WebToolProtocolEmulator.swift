@@ -2,11 +2,11 @@ import Foundation
 
 /// One tool call requested by a web model through the emulated text protocol
 /// (plan Раздел 12 Блок 2 п.8/п.13).
-public struct WebToolCall: Equatable {
-    public let name: String
-    public let arguments: [String: String]
+package struct WebToolCall: Equatable {
+    package let name: String
+    package let arguments: [String: String]
 
-    public init(name: String, arguments: [String: String]) {
+    package init(name: String, arguments: [String: String]) {
         self.name = name
         self.arguments = arguments
     }
@@ -15,20 +15,20 @@ public struct WebToolCall: Equatable {
 /// A tool block the model emitted that could not become an executable call.
 /// The driver feeds it back as a `tool_result` error instead of dropping it,
 /// so one malformed call never stalls the turn.
-public struct WebToolCallParseIssue: Equatable {
+package struct WebToolCallParseIssue: Equatable {
     /// The tool name recovered from the broken block, or "tool" when unknown.
-    public let toolName: String
+    package let toolName: String
     /// What exactly is wrong with the block (unclosed brace, unterminated
     /// string, unknown tool name, ...).
-    public let reason: String
+    package let reason: String
     /// The offending block, truncated for logs and feedback.
-    public let raw: String
+    package let raw: String
 }
 
 /// The set of tools we teach a plain web chat to "call" so it behaves like a
 /// real coding agent (plan Блок 2 п.12). These map 1:1 to the app's real
 /// tool executors (read_file/write_file/etc.).
-public enum WebEmulatedTool: String, CaseIterable, Sendable {
+package enum WebEmulatedTool: String, CaseIterable, Sendable {
     case readFile = "read_file"
     case writeFile = "write_file"
     case editFile = "edit_file"
@@ -80,7 +80,7 @@ public enum WebEmulatedTool: String, CaseIterable, Sendable {
     // ответ возвращается модели как результат тула. Не мутирует систему.
     case askUser = "ask_user"
 
-    public var argumentSchema: String {
+    package var argumentSchema: String {
         switch self {
         case .readFile: return #"{"path": "<relative path>", "limit": "<optional max lines>", "offset": "<optional 1-based first line>"}"#
         case .writeFile: return #"{"path": "<relative path>", "content": "<file content>"}"#
@@ -117,7 +117,7 @@ public enum WebEmulatedTool: String, CaseIterable, Sendable {
         }
     }
 
-    public var description: String {
+    package var description: String {
         switch self {
         case .readFile: return "Read a file's contents. Page large files with 'limit' (max lines) + 'offset' (1-based first line)."
         case .writeFile: return "Create or overwrite a file."
@@ -157,7 +157,7 @@ public enum WebEmulatedTool: String, CaseIterable, Sendable {
     /// Harness-tax C2: the always-loaded core. Five tools cover the
     /// read→edit→verify loop; everything else loads on request so the
     /// initial context stays small (Pi-style minimal profile).
-    public var isCore: Bool {
+    package var isCore: Bool {
         switch self {
         case .readFile, .writeFile, .editFile, .listDir, .runCommand:
             return true
@@ -171,7 +171,7 @@ public enum WebEmulatedTool: String, CaseIterable, Sendable {
 /// `unknown` (legacy rows) behaves like `full` — no behavior change for
 /// existing callers until a profile is explicitly chosen (C4).
 extension HarnessProfile {
-    public var tools: [WebEmulatedTool] {
+    package var tools: [WebEmulatedTool] {
         switch self {
         case .minimal:
             return WebEmulatedTool.allCases.filter { $0.isCore }
@@ -191,7 +191,7 @@ extension HarnessProfile {
 /// tool support (plan Раздел 12 Блок 2). The model is instructed via a system
 /// preamble to emit strict ```tool blocks; we parse them, execute locally, and
 /// feed ```tool_result back so it continues — an agentic loop over web chat.
-public enum WebToolProtocolEmulator {
+package enum WebToolProtocolEmulator {
 
     /// System preamble teaching the model the strict tool-call format.
     /// Mirrors the OpenCode (anomalyco/opencode) system-prompt structure: an
@@ -207,7 +207,7 @@ public enum WebToolProtocolEmulator {
     /// `nil` (default) preserves the legacy full-list behavior exactly.
     /// `budgetBytes` caps the total size by truncating the tail of
     /// `userSystemPrompt` (marked); the wire format is never cut.
-    public static func systemPreamble(tools: [WebEmulatedTool] = WebEmulatedTool.allCases,
+    package static func systemPreamble(tools: [WebEmulatedTool] = WebEmulatedTool.allCases,
                                userSystemPrompt: String = "",
                                projectRoot: String = "",
                                directory: String = "",
@@ -326,7 +326,7 @@ public enum WebToolProtocolEmulator {
 
 }
 
-public enum WebToolValidationError: Error, Equatable {
+package enum WebToolValidationError: Error, Equatable {
     case pathEscapesProject(String)
     case unknownTool(String)
     case incompleteJSON

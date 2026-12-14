@@ -16,7 +16,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: calls in document order; unknown tool names are skipped.
     /// - What: body is JSON, `<arg_key>` pairs, or `k=v` pairs.
     /// - Dependencies: `canonicalToolName`, `decodeJSONObjectString`, `parseKVPairs`.
-    public static func parseHermesNameArgsCalls(from text: String) -> [WebToolCall] {
+    package static func parseHermesNameArgsCalls(from text: String) -> [WebToolCall] {
         guard text.contains("<name") else { return [] }
         let pattern = "(?:<tool_call>\\s*)?<name\\s*>\\s*([A-Za-z_][A-Za-z0-9_.-]*)\\s*</name\\s*>\\s*<(?:args|arguments)>([\\s\\S]*?)</(?:args|arguments)>\\s*(?:</tool_call>)?"
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
@@ -82,7 +82,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: calls in document order; unknown tool names are skipped.
     /// - What: collects `<parameter=k>` bodies and trims pretty-print newlines.
     /// - Dependencies: `canonicalToolName`, `parseGLMParameters`.
-    public static func parseGLMFunctionCalls(from text: String) -> [WebToolCall] {
+    package static func parseGLMFunctionCalls(from text: String) -> [WebToolCall] {
         guard text.contains("<function=") || text.contains("<parameter=") else { return [] }
         var calls: [WebToolCall] = []
         let scanner = text as NSString
@@ -156,7 +156,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: calls in document order; unknown tool names are skipped.
     /// - What: finds the balanced JSON value after each marker and decodes it.
     /// - Dependencies: `balancedJSONValue`, `decodeCallObject`.
-    public static func parseMarkerJSONCalls(from text: String) -> [WebToolCall] {
+    package static func parseMarkerJSONCalls(from text: String) -> [WebToolCall] {
         let markers = ["[TOOL_CALLS]", "<|python_tag|>", "<tool_calls>"]
         var indexed: [(offset: Int, call: WebToolCall)] = []
         for marker in markers {
@@ -201,7 +201,7 @@ extension ExtraToolCallFormatParsers {
     /// - What: стек закрывающих скобок с учётом строк и экранирования;
     ///   общий сканер для парсеров и stripper'а (phi `functools[...]`).
     /// - Dependencies: нет.
-    public static func balancedJSONRange(in text: String, from start: String.Index) -> Range<String.Index>? {
+    package static func balancedJSONRange(in text: String, from start: String.Index) -> Range<String.Index>? {
         var stack: [Character] = []
         var inString = false
         var escaped = false
@@ -285,7 +285,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: calls in document order; unknown tool names are skipped.
     /// - What: regex находит имя, сбалансированный JSON даёт аргументы.
     /// - Dependencies: `canonicalToolName`, `decodeJSONObjectString`, `balancedJSONValue`.
-    public static func parseDeepSeekSpecialTokenCalls(from text: String) -> [WebToolCall] {
+    package static func parseDeepSeekSpecialTokenCalls(from text: String) -> [WebToolCall] {
         guard text.contains("tool▁call▁begin") else { return [] }
         guard let regex = try? NSRegularExpression(
             pattern: "tool▁call▁begin｜>\\s*function<｜tool▁sep｜>\\s*([A-Za-z_][A-Za-z0-9_.-]*)") else { return [] }
@@ -317,7 +317,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: calls in document order; unknown tool names are skipped.
     /// - What: имя из атрибута, аргументы из тела или атрибутов args/arguments.
     /// - Dependencies: `canonicalToolName`, `attributeValue`, `decodeHermesArgsBody`.
-    public static func parseAttributeToolCallCalls(from text: String) -> [WebToolCall] {
+    package static func parseAttributeToolCallCalls(from text: String) -> [WebToolCall] {
         let lowered = text.lowercased()
         // Между `<tool_call` и атрибутом бывает пробел, таб или перенос
         // строки (pretty-printed ответы) — проверяем любой whitespace.
@@ -354,7 +354,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: calls in document order; unknown tool names are skipped.
     /// - What: маленький рекурсивный сканер пар ключ:значение (строки в `<|"|>…<|"|>`).
     /// - Dependencies: `canonicalToolName`, `parseGemmaObject`.
-    public static func parseGemmaFunctionCalls(from text: String) -> [WebToolCall] {
+    package static func parseGemmaFunctionCalls(from text: String) -> [WebToolCall] {
         guard text.contains("<start_function_call>") else { return [] }
         guard let regex = try? NSRegularExpression(
             pattern: "<start_function_call>([\\s\\S]*?)<end_function_call>") else { return [] }

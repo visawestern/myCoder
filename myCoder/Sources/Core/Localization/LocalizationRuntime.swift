@@ -5,9 +5,9 @@ import Combine
 
 /// Runtime localization resolver. Returns the string in the current app
 /// language, falling back to English when no translation exists.
-public enum LocalizationRuntime {
+package enum LocalizationRuntime {
     /// The current language. Set by AppState on language change.
-    public static var currentLanguage: AppLanguage = .english
+    package static var currentLanguage: AppLanguage = .english
 
     /// Кэш разрешённых переводов (S1e): `L.t` зовётся тысячами раз за
     /// проход раскладки, а разрешение каждый раз сканирует enum по
@@ -17,7 +17,7 @@ public enum LocalizationRuntime {
     private static var translationCache: [String: String] = [:]
 
     /// Число записей кэша переводов (диагностика/тесты).
-    public static var cachedTranslationCount: Int {
+    package static var cachedTranslationCount: Int {
         translationCacheLock.lock()
         defer { translationCacheLock.unlock() }
         return translationCache.count
@@ -383,22 +383,22 @@ public enum LocalizationRuntime {
         "Could not save the chat: %@": "Не удалось сохранить чат: %@",
     ]
 
-    public static func t(_ key: String) -> String {
+    package static func t(_ key: String) -> String {
         t(key, language: currentLanguage)
     }
 
     /// Explicit-language variant for pure formatters and isolated tests.
-    public static func t(_ key: String, language: AppLanguage) -> String {
+    package static func t(_ key: String, language: AppLanguage) -> String {
         cachedTranslation(key, language: language) {
             resolveLocalized(key, language: language)
         }
     }
 
-    public static func t(_ key: String, _ args: CVarArg...) -> String {
+    package static func t(_ key: String, _ args: CVarArg...) -> String {
         t(key, arguments: args)
     }
 
-    public static func t(_ key: String, arguments args: [CVarArg]) -> String {
+    package static func t(_ key: String, arguments args: [CVarArg]) -> String {
         let localizedFormat = cachedTranslation(key, language: currentLanguage) {
             resolveLocalized(key, language: currentLanguage)
         }
@@ -407,15 +407,15 @@ public enum LocalizationRuntime {
 }
 
 // Shorthand for localized strings.
-public enum L {
-    public static func t(_ key: String) -> String { LocalizationRuntime.t(key) }
-    public static func t(_ key: String, _ args: CVarArg...) -> String {
+package enum L {
+    package static func t(_ key: String) -> String { LocalizationRuntime.t(key) }
+    package static func t(_ key: String, _ args: CVarArg...) -> String {
         LocalizationRuntime.t(key, arguments: args)
     }
-    public static func t(_ key: AppLocalizationKey) -> String {
+    package static func t(_ key: AppLocalizationKey) -> String {
         LocalizationRuntime.t(key.rawValue, language: LocalizationRuntime.currentLanguage)
     }
-    public static func t(_ key: AppLocalizationKey, _ args: CVarArg...) -> String {
+    package static func t(_ key: AppLocalizationKey, _ args: CVarArg...) -> String {
         LocalizationRuntime.t(key.rawValue, arguments: args)
     }
 }

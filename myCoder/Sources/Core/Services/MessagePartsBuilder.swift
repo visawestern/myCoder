@@ -1,7 +1,7 @@
 import Foundation
 
-public enum MessagePartsBuilder {
-    public static func build(text: String, files: [FileInfo], images: [ClipboardImage]) -> [[String: Any]] {
+package enum MessagePartsBuilder {
+    package static func build(text: String, files: [FileInfo], images: [ClipboardImage]) -> [[String: Any]] {
         var parts: [[String: Any]] = []
 
         if !text.isEmpty {
@@ -27,7 +27,7 @@ public enum MessagePartsBuilder {
         return parts
     }
 
-    public static func imagePart(for image: ClipboardImage) -> [String: Any]? {
+    package static func imagePart(for image: ClipboardImage) -> [String: Any]? {
         guard !image.base64.isEmpty else { return nil }
         return [
             "type": "file",
@@ -36,7 +36,7 @@ public enum MessagePartsBuilder {
         ]
     }
 
-    public static func filePart(for file: FileInfo) -> [String: Any]? {
+    package static func filePart(for file: FileInfo) -> [String: Any]? {
         guard let path = file.path, !path.isEmpty else { return nil }
         let url = URL(fileURLWithPath: path)
         var part: [String: Any] = [
@@ -48,11 +48,11 @@ public enum MessagePartsBuilder {
         return part
     }
 
-    public static func dataURL(mimeType: String, base64: String) -> String {
+    package static func dataURL(mimeType: String, base64: String) -> String {
         "data:\(mimeType);base64,\(base64)"
     }
 
-    public static func base64FromDataURL(_ url: String) -> (mimeType: String, base64: String)? {
+    package static func base64FromDataURL(_ url: String) -> (mimeType: String, base64: String)? {
         guard url.hasPrefix("data:"), let commaIndex = url.firstIndex(of: ",") else { return nil }
         let header = url[url.index(url.startIndex, offsetBy: 5)..<commaIndex]
         let payload = String(url[url.index(after: commaIndex)...])
@@ -62,11 +62,11 @@ public enum MessagePartsBuilder {
         return (mimeType, payload)
     }
 
-    public static func isImageMimeType(_ mimeType: String) -> Bool {
+    package static func isImageMimeType(_ mimeType: String) -> Bool {
         mimeType.lowercased().hasPrefix("image/")
     }
 
-    public static func mimeType(for file: FileInfo) -> String {
+    package static func mimeType(for file: FileInfo) -> String {
         switch file.type {
         case .swift: return "text/x-swift"
         case .python: return "text/x-python"
@@ -90,7 +90,7 @@ public enum MessagePartsBuilder {
     }
 
     /// Builds local message parts for the chat transcript UI.
-    public static func displayParts(text: String, images: [ClipboardImage]) -> [MessagePartContent] {
+    package static func displayParts(text: String, images: [ClipboardImage]) -> [MessagePartContent] {
         var parts: [MessagePartContent] = []
         if !text.isEmpty {
             parts.append(.text(text))

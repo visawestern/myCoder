@@ -1,7 +1,7 @@
 import Foundation
 
-public enum MiMoCopy {
-    public static func promptPlaceholder(language: AppLanguage = .english) -> String {
+package enum MiMoCopy {
+    package static func promptPlaceholder(language: AppLanguage = .english) -> String {
         switch language {
         case .russian:
             return "Спросите myCoder, @ — файлы, / — команды, $ — skills, # — связанный диалог"
@@ -26,7 +26,7 @@ public enum MiMoCopy {
         }
     }
 
-    public static func followUpPlaceholder(language: AppLanguage = .english) -> String {
+    package static func followUpPlaceholder(language: AppLanguage = .english) -> String {
         switch language {
         case .russian: return "Попросите доработать результат"
         case .spanish: return "Pide cambios adicionales"
@@ -41,9 +41,9 @@ public enum MiMoCopy {
         }
     }
 
-    public static let watermarkText = "mi"
+    package static let watermarkText = "mi"
 
-    public static func emptyStateSelectWorkspace(language: AppLanguage = .english) -> String {
+    package static func emptyStateSelectWorkspace(language: AppLanguage = .english) -> String {
         switch language {
         case .russian: return "Выберите проект"
         case .spanish: return "Selecciona un proyecto"
@@ -58,7 +58,7 @@ public enum MiMoCopy {
         }
     }
 
-    public static func emptyStateTitle(workspaceName: String, language: AppLanguage = .english) -> String {
+    package static func emptyStateTitle(workspaceName: String, language: AppLanguage = .english) -> String {
         switch language {
         case .russian: return "Начните новую задачу в \(workspaceName)"
         case .spanish: return "Inicia una tarea en \(workspaceName)"

@@ -6,10 +6,10 @@ import Foundation
 /// user is asked for access to that folder, and an approved grant lets the
 /// call run. The model never decides on its own that a path is off-limits —
 /// it emits the tool call and the host decides.
-public enum OutOfProjectAccessLogic {
+package enum OutOfProjectAccessLogic {
     /// Folder that covers the requested path: the path itself when it is a
     /// directory, its parent folder otherwise.
-    public static func grantRoot(
+    package static func grantRoot(
         forPath path: String,
         fileManager: FileManager = .default
     ) -> String {
@@ -26,7 +26,7 @@ public enum OutOfProjectAccessLogic {
 
     /// True when the path lies inside the project folder or inside one of the
     /// folders the user granted access to.
-    public static func isAccessible(
+    package static func isAccessible(
         path: String,
         projectRoot: String,
         grantedRoots: [String] = [],
@@ -41,18 +41,18 @@ public enum OutOfProjectAccessLogic {
     }
 
     /// Approval card shown to the user.
-    public static func approvalMessage(tool: String, path: String, projectRoot: String) -> String {
+    package static func approvalMessage(tool: String, path: String, projectRoot: String) -> String {
         "The agent asked to use \(tool) on \(path), which is outside the project folder \(projectRoot). Allow access to that folder?"
     }
 
     /// Result fed back to the model when the user refuses the access.
-    public static func denialMessage(tool: String, path: String) -> String {
+    package static func denialMessage(tool: String, path: String) -> String {
         "the user denied access to \(path) (outside the project folder), so \(tool) was not executed. Do not retry the same path; ask the user how to proceed."
     }
 
     /// Result fed back to the model when the path is still out of reach after
     /// the grant (for example a path the grant does not cover).
-    public static func validationMessage(path: String) -> String {
+    package static func validationMessage(path: String) -> String {
         "validation error: pathEscapesProject(\(path)) — the folder is outside the project and the user did not grant access to it."
     }
 }

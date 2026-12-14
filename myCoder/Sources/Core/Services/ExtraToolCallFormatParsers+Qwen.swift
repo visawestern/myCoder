@@ -21,7 +21,7 @@ extension ExtraToolCallFormatParsers {
     /// - What: после маркера `✿ARGS✿` берётся сбалансированный JSON-объект.
     /// - Dependencies: `canonicalToolName`, `balancedJSONRange`,
     ///   `jsonScalarString`.
-    public static func parseQwenAgentCalls(from text: String) -> [WebToolCall] {
+    package static func parseQwenAgentCalls(from text: String) -> [WebToolCall] {
         guard text.contains("✿FUNCTION✿") else { return [] }
         guard let regex = try? NSRegularExpression(
             pattern: "✿FUNCTION✿\\s*[:：]?\\s*([A-Za-z_][A-Za-z0-9_.-]*)\\s*✿ARGS✿\\s*[:：]?\\s*") else { return [] }
@@ -45,7 +45,7 @@ extension ExtraToolCallFormatParsers {
 }
 
 /// Форма JSON-вызовов, которую Qwen печатает текстом.
-public enum QwenCallShapeLogic {
+package enum QwenCallShapeLogic {
 
     /// Развернуть OpenAI-обёртку `{"type":"function","function":{…}}`.
     ///
@@ -55,7 +55,7 @@ public enum QwenCallShapeLogic {
     /// - What: Qwen (и OpenAI-совместимые прокси) печатают сырой
     ///   элемент `tool_calls[]` в content; без разворота вызов терялся.
     /// - Dependencies: нет.
-    public static func unwrapped(_ object: [String: Any]) -> [String: Any] {
+    package static func unwrapped(_ object: [String: Any]) -> [String: Any] {
         guard object["name"] == nil,
               let inner = object["function"] as? [String: Any],
               inner["name"] is String else { return object }
@@ -69,7 +69,7 @@ public enum QwenCallShapeLogic {
     ///   пустой при нечитаемом JSON.
     /// - What: `JSONSerialization` + `jsonScalarString`.
     /// - Dependencies: `WebToolProtocolEmulator.jsonScalarString`.
-    public static func argumentStrings(fromJSON json: String) -> [String: String] {
+    package static func argumentStrings(fromJSON json: String) -> [String: String] {
         guard let data = json.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return [:]
@@ -83,7 +83,7 @@ public enum QwenCallShapeLogic {
 }
 
 /// Правило безопасности для незакрытого `<function=…>` блока.
-public enum GLMParameterLogic {
+package enum GLMParameterLogic {
 
     /// Закрыт ли последний параметр блока.
     ///
@@ -94,7 +94,7 @@ public enum GLMParameterLogic {
     ///   модели, и обрывом стрима; исполняем только первый случай — иначе
     ///   write_file записал бы обрезанный файл.
     /// - Dependencies: нет.
-    public static func allParametersClosed(in body: String) -> Bool {
+    package static func allParametersClosed(in body: String) -> Bool {
         guard let last = body.range(of: "<parameter=", options: .backwards) else { return false }
         return body.range(
             of: "</parameter\\s*>",
@@ -118,7 +118,7 @@ extension ExtraToolCallFormatParsers {
     ///   значение параметра заканчивается на следующем `<parameter=`,
     ///   `</parameter>`, `</tool_call>` или конце текста.
     /// - Dependencies: `canonicalToolName`.
-    public static func parseQwenParameterNameCalls(from text: String) -> [WebToolCall] {
+    package static func parseQwenParameterNameCalls(from text: String) -> [WebToolCall] {
         guard text.contains("<tool_call"), text.contains("<parameter=") else { return [] }
         guard let blockRegex = try? NSRegularExpression(
             pattern: "<tool_call\\b[^>]*>([\\s\\S]*?)(</tool_call\\s*>|(?=<tool_call\\b)|\\z)",
@@ -167,7 +167,7 @@ extension ExtraToolCallFormatParsers {
 /// Диалект tool-вызовов по имени модели/провайдера (owner 2026-12-13:
 /// «подключать сразу по названию модели», а не перебирать все парсеры).
 /// Неизвестная модель — `.unknown`: полный перебор, как раньше.
-public enum ToolCallDialect: Equatable {
+package enum ToolCallDialect: Equatable {
     case qwen
     case glm
     case kimi
@@ -181,7 +181,7 @@ public enum ToolCallDialect: Equatable {
     /// - Output: диалект tool-вызовов.
     /// - What: выбирает диалект по подстрокам имени модели/провайдера.
     /// - Dependencies: нет
-    public static func resolve(modelID: String, providerID: String) -> ToolCallDialect {
+    package static func resolve(modelID: String, providerID: String) -> ToolCallDialect {
         let haystack = (modelID + " " + providerID).lowercased()
         if haystack.contains("qwen") { return .qwen }
         if haystack.contains("glm") || haystack.contains("chatglm") { return .glm }

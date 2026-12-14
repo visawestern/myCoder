@@ -12,7 +12,7 @@ extension ToolProtocolStripping {
     /// - What: находит открытые теги и для каждого снизу вверх удаляет тег
     ///   вместе с распознанным вызовом; нераспознанный хвост остаётся.
     /// - Dependencies: `toolCallPayloadEnd`.
-    public static func removeUnclosedToolCallBlocks(_ text: String) -> String {
+    package static func removeUnclosedToolCallBlocks(_ text: String) -> String {
         guard text.contains("<tool_call") else { return text }
         guard let regex = try? NSRegularExpression(
             pattern: "<tool_call\\b[^>]*>", options: [.caseInsensitive]) else { return text }
@@ -80,7 +80,7 @@ extension ToolProtocolStripping {
     ///   массив с сохранением прозы после; оборванный поток — до конца
     ///   текста как недостроенный вызов), затем одиночные теги.
     /// - Dependencies: `removeUnclosedHunyuanToolCallsBlocks`.
-    public static func removeHunyuanToolCallsBlocks(_ text: String) -> String {
+    package static func removeHunyuanToolCallsBlocks(_ text: String) -> String {
         guard text.contains("<tool_calls") else { return text }
         var out = text
         if let regex = try? NSRegularExpression(

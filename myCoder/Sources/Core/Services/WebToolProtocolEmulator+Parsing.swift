@@ -6,7 +6,7 @@ extension WebToolProtocolEmulator {
     /// also of the informal `[tool call: NAME with args]` syntax that plain web
     /// models actually emit (e.g. `[tool call: LS with path "."]`), so the
     /// agentic loop never stalls on a well-meant but non-strict call.
-    public static func parseToolCalls(from responseText: String,
+    package static func parseToolCalls(from responseText: String,
                                  modelID: String = "",
                                  providerID: String = "") -> [WebToolCall] {
         parseToolCallsWithIssues(from: responseText, modelID: modelID, providerID: providerID).calls
@@ -16,7 +16,7 @@ extension WebToolProtocolEmulator {
     /// their own spoiler parts, so leaving the raw fence in the answer text
     /// would duplicate it (user directive 2026-10-29). Non-tool fences and
     /// prose are left untouched.
-    public static func strippingToolFences(from text: String) -> String {
+    package static func strippingToolFences(from text: String) -> String {
         guard text.contains("```tool") else { return text }
         let ns = text as NSString
         let pattern = "```tool\\s*\\n(.*?)\\s*```"
@@ -42,7 +42,7 @@ extension WebToolProtocolEmulator {
     /// executable call. A malformed block is never silently dropped: the
     /// driver turns each issue into a `tool_result` error for the model, so a
     /// single broken call cannot kill the rest of the turn.
-    public static func parseToolCallsWithIssues(
+    package static func parseToolCallsWithIssues(
         from responseText: String,
         modelID: String = "",
         providerID: String = ""
@@ -185,7 +185,7 @@ extension WebToolProtocolEmulator {
     }
 
     /// Убрать дубликаты вызовов: одинаковые (имя + аргументы) оставляем один раз.
-    public static func deduplicated(_ calls: [WebToolCall]) -> [WebToolCall] {
+    package static func deduplicated(_ calls: [WebToolCall]) -> [WebToolCall] {
         var seen = Set<String>()
         var unique: [WebToolCall] = []
         for call in calls {
@@ -202,7 +202,7 @@ extension WebToolProtocolEmulator {
 
     /// The tool name written inside a broken block, so the error result names
     /// the tool the model meant to call.
-    public static func recoveredToolName(from block: String) -> String? {
+    package static func recoveredToolName(from block: String) -> String? {
         let pattern = "\"name\"\\s*:\\s*\"([A-Za-z_][A-Za-z0-9_.-]*)\""
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: block, range: NSRange(location: 0, length: (block as NSString).length)),
@@ -217,7 +217,7 @@ extension WebToolProtocolEmulator {
     /// Live (Qwen 2026-09-08): reasoning streams also die mid-XML, mangling
     /// the tags into `⟨path⟩ ⟨arg_value⟩` — a bare known-tool mention near
     /// half-written argument tags is detected the same way.
-    public static func parseTruncatedToolCallStub(from text: String) -> [WebToolCall] {
+    package static func parseTruncatedToolCallStub(from text: String) -> [WebToolCall] {
         // JSON form: `{"name": "tool", ...` with no closing brace.
         let pattern = "\\{\\s*\"name\"\\s*:\\s*\"([A-Za-z_][A-Za-z0-9_.-]*)\""
         var sawJSONName = false
@@ -336,7 +336,7 @@ extension WebToolProtocolEmulator {
 
     /// Best-effort argument extraction from a truncated JSON body: any
     /// `"key": "value` pairs, even when the closing quote/brace was lost.
-    public static func truncatedCallArguments(from body: String) -> [String: String] {
+    package static func truncatedCallArguments(from body: String) -> [String: String] {
         var args: [String: String] = [:]
         let pattern = "\"([A-Za-z_][A-Za-z0-9_.-]*)\"\\s*:\\s*\"?([^\",}]*)"
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return args }
@@ -361,7 +361,7 @@ extension WebToolProtocolEmulator {
     /// between arg tags, and before </tool_call>), so every boundary tolerates
     /// whitespace — otherwise the calls are silently dropped and the agentic
     /// loop stalls showing raw unexecuted tool calls.
-    public static func parseTaggedToolCalls(from text: String) -> [WebToolCall] {
+    package static func parseTaggedToolCalls(from text: String) -> [WebToolCall] {
         let scanner = text as NSString
         let pattern = "<tool_call>\\s*([A-Za-z_][A-Za-z0-9_.-]*)((?:\\s*<arg_key>[\\s\\S]*?</arg_key>\\s*<arg_value>[\\s\\S]*?</arg_value>)*)\\s*</tool_call>"
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
@@ -390,7 +390,7 @@ extension WebToolProtocolEmulator {
     /// `<list_dir>path=.</list_dir>`. Tag name must be a known tool (this
     /// rejects arbitrary HTML), args are `key=value` pairs separated by
     /// whitespace with optionally quoted values.
-    public static func parseShortTaggedCalls(from text: String) -> [WebToolCall] {
+    package static func parseShortTaggedCalls(from text: String) -> [WebToolCall] {
         let scanner = text as NSString
         let pattern = "<([A-Za-z_][A-Za-z0-9_.-]*)>([^<>]*)</\\1>"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else { return [] }
@@ -405,7 +405,7 @@ extension WebToolProtocolEmulator {
     }
 
     /// Parse `k=v` pairs: `path=.`, `path="my dir"`, `limit=5`.
-    public static func parseShortTagArgs(_ text: String) -> [String: String] {
+    package static func parseShortTagArgs(_ text: String) -> [String: String] {
         var args: [String: String] = [:]
         let scanner = text as NSString
         let pattern = "([A-Za-z_][A-Za-z0-9_.-]*)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|(\\S+))"
@@ -422,7 +422,7 @@ extension WebToolProtocolEmulator {
     }
 
     /// Parse `[tool call: NAME with key value / key="value" ...]`.
-    public static func parseInformalCalls(from text: String) -> [WebToolCall] {
+    package static func parseInformalCalls(from text: String) -> [WebToolCall] {
         let scanner = text as NSString
         let pattern = "\\[tool call:\\s*([^\\]]+)\\]"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else {
@@ -449,7 +449,7 @@ extension WebToolProtocolEmulator {
     /// Parse `path "."` / `path="."` / `path='.'` / `path=.` / `pattern "x"`
     /// into [String: String]. Bare `key value` (space-separated, unquoted)
     /// stays unsupported — too ambiguous with paths containing spaces.
-    public static func parseInformalArgs(_ text: String) -> [String: String] {
+    package static func parseInformalArgs(_ text: String) -> [String: String] {
         var args: [String: String] = [:]
         let scanner = text as NSString
         // k="v" OR k "v" OR k='v' OR k=v. Alternation groups: the branch
@@ -481,7 +481,7 @@ extension WebToolProtocolEmulator {
 
     /// Safe group extraction: returns nil for NSNotFound so the alternation
     /// branches of an NSRegularExpression never crash `substring(with:)`.
-    public static func substring(in match: NSTextCheckingResult, at index: Int,
+    package static func substring(in match: NSTextCheckingResult, at index: Int,
                                   of scanner: NSString) -> String? {
         let range = match.range(at: index)
         guard range.location != NSNotFound, range.length > 0 else { return nil }

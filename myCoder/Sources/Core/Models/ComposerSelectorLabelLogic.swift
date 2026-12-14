@@ -5,17 +5,17 @@ import Foundation
 /// Провайдер и модель показываются целиком до 20 символов.
 /// Более длинные имена режутся посередине: начало и конец gguf-id
 /// остаются читаемыми, а селекты не растягивают одну строку тулбара.
-public enum ComposerSelectorLabelLogic {
+package enum ComposerSelectorLabelLogic {
     /// Лимит для провайдера/варианта/маршрутизации.
-    public static let maxLength = 20
+    package static let maxLength = 20
     /// Лимит для модели совпадает с остальными селектами композера.
-    public static let modelMaxLength = 20
+    package static let modelMaxLength = 20
 
     /// - Input: имя провайдера/варианта/режима.
     /// - Output: метка не длиннее 20 символов.
     /// - What: короткие строки возвращает как есть.
     /// - Dependencies: нет.
-    public static func truncate(_ raw: String) -> String {
+    package static func truncate(_ raw: String) -> String {
         truncate(raw, limit: maxLength)
     }
 
@@ -23,7 +23,7 @@ public enum ComposerSelectorLabelLogic {
     /// - Output: метка не длиннее 20 символов.
     /// - What: короткие строки возвращает как есть.
     /// - Dependencies: нет.
-    public static func truncateModel(_ raw: String) -> String {
+    package static func truncateModel(_ raw: String) -> String {
         truncate(raw, limit: modelMaxLength)
     }
 

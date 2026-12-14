@@ -2,10 +2,10 @@ import Foundation
 
 // MARK: - Health Response
 
-public struct MimoHealthResponse: Codable, Sendable {
-    public let healthy: Bool
-    public let version: String
-    public init(healthy: Bool, version: String) {
+package struct MimoHealthResponse: Codable, Sendable {
+    package let healthy: Bool
+    package let version: String
+    package init(healthy: Bool, version: String) {
         self.healthy = healthy
         self.version = version
     }
@@ -13,12 +13,12 @@ public struct MimoHealthResponse: Codable, Sendable {
 
 // MARK: - Project Response
 
-public struct MimoProjectResponse: Codable, Sendable {
-    public let id: String
-    public let worktree: String
-    public let time: MimoTimeRange
-    public let sandboxes: [MimoSandbox]
-    public init(id: String, worktree: String, time: MimoTimeRange, sandboxes: [MimoSandbox]) {
+package struct MimoProjectResponse: Codable, Sendable {
+    package let id: String
+    package let worktree: String
+    package let time: MimoTimeRange
+    package let sandboxes: [MimoSandbox]
+    package init(id: String, worktree: String, time: MimoTimeRange, sandboxes: [MimoSandbox]) {
         self.id = id
         self.worktree = worktree
         self.time = time
@@ -26,19 +26,19 @@ public struct MimoProjectResponse: Codable, Sendable {
     }
 }
 
-public struct MimoTimeRange: Codable, Sendable {
-    public let created: Int64
-    public let updated: Int64
-    public init(created: Int64, updated: Int64) {
+package struct MimoTimeRange: Codable, Sendable {
+    package let created: Int64
+    package let updated: Int64
+    package init(created: Int64, updated: Int64) {
         self.created = created
         self.updated = updated
     }
 }
 
-public struct MimoSandbox: Codable, Sendable {
-    public let id: String?
-    public let name: String?
-    public init(id: String?, name: String?) {
+package struct MimoSandbox: Codable, Sendable {
+    package let id: String?
+    package let name: String?
+    package init(id: String?, name: String?) {
         self.id = id
         self.name = name
     }
@@ -46,18 +46,18 @@ public struct MimoSandbox: Codable, Sendable {
 
 // MARK: - Session Response
 
-public struct MimoSessionResponse: Codable, Sendable {
-    public let id: String
-    public let slug: String
-    public let projectID: String
-    public let directory: String
-    public let title: String
-    public let version: String
-    public let summary: MimoSessionSummary?
-    public let time: MimoTimeRange
-    public let project: MimoProjectRef?
-    public let parentID: String?
-    public init(id: String, slug: String, projectID: String, directory: String, title: String, version: String, summary: MimoSessionSummary?, time: MimoTimeRange, project: MimoProjectRef?, parentID: String?) {
+package struct MimoSessionResponse: Codable, Sendable {
+    package let id: String
+    package let slug: String
+    package let projectID: String
+    package let directory: String
+    package let title: String
+    package let version: String
+    package let summary: MimoSessionSummary?
+    package let time: MimoTimeRange
+    package let project: MimoProjectRef?
+    package let parentID: String?
+    package init(id: String, slug: String, projectID: String, directory: String, title: String, version: String, summary: MimoSessionSummary?, time: MimoTimeRange, project: MimoProjectRef?, parentID: String?) {
         self.id = id
         self.slug = slug
         self.projectID = projectID
@@ -71,21 +71,21 @@ public struct MimoSessionResponse: Codable, Sendable {
     }
 }
 
-public struct MimoSessionSummary: Codable, Sendable {
-    public let additions: Int
-    public let deletions: Int
-    public let files: Int
-    public init(additions: Int, deletions: Int, files: Int) {
+package struct MimoSessionSummary: Codable, Sendable {
+    package let additions: Int
+    package let deletions: Int
+    package let files: Int
+    package init(additions: Int, deletions: Int, files: Int) {
         self.additions = additions
         self.deletions = deletions
         self.files = files
     }
 }
 
-public struct MimoProjectRef: Codable, Sendable {
-    public let id: String
-    public let worktree: String
-    public init(id: String, worktree: String) {
+package struct MimoProjectRef: Codable, Sendable {
+    package let id: String
+    package let worktree: String
+    package init(id: String, worktree: String) {
         self.id = id
         self.worktree = worktree
     }
@@ -93,12 +93,12 @@ public struct MimoProjectRef: Codable, Sendable {
 
 // MARK: - Session Status
 
-public struct MimoSessionStatusResponse: Codable, Sendable {
-    public let id: String
-    public let status: String
-    public let title: String?
-    public let time: MimoTimeRange?
-    public init(id: String, status: String, title: String?, time: MimoTimeRange?) {
+package struct MimoSessionStatusResponse: Codable, Sendable {
+    package let id: String
+    package let status: String
+    package let title: String?
+    package let time: MimoTimeRange?
+    package init(id: String, status: String, title: String?, time: MimoTimeRange?) {
         self.id = id
         self.status = status
         self.title = title
@@ -108,35 +108,35 @@ public struct MimoSessionStatusResponse: Codable, Sendable {
 
 // MARK: - Provider Response
 
-public struct MimoProvidersWrapper: Codable, Sendable {
-    public let providers: [MimoProviderResponse]
-    public init(providers: [MimoProviderResponse]) {
+package struct MimoProvidersWrapper: Codable, Sendable {
+    package let providers: [MimoProviderResponse]
+    package init(providers: [MimoProviderResponse]) {
         self.providers = providers
     }
 }
 
-public struct MimoProviderResponse: Codable, Sendable {
-    public let id: String
-    public let name: String
-    public let models: [String: MimoProviderModel]
-    public init(id: String, name: String, models: [String: MimoProviderModel]) {
+package struct MimoProviderResponse: Codable, Sendable {
+    package let id: String
+    package let name: String
+    package let models: [String: MimoProviderModel]
+    package init(id: String, name: String, models: [String: MimoProviderModel]) {
         self.id = id
         self.name = name
         self.models = models
     }
 }
 
-public struct MimoProviderModel: Codable, Sendable {
-    public let id: String
-    public let name: String?
-    public let status: String?
-    public let providerID: String?
-    public let capabilities: MimoModelCapabilities?
-    public let variants: [String: MimoModelVariant]?
-    public let limit: MimoModelLimit?
-    public let cost: MimoModelCost?
+package struct MimoProviderModel: Codable, Sendable {
+    package let id: String
+    package let name: String?
+    package let status: String?
+    package let providerID: String?
+    package let capabilities: MimoModelCapabilities?
+    package let variants: [String: MimoModelVariant]?
+    package let limit: MimoModelLimit?
+    package let cost: MimoModelCost?
 
-    public init(
+    package init(
         id: String,
         name: String? = nil,
         status: String? = nil,
@@ -157,34 +157,34 @@ public struct MimoProviderModel: Codable, Sendable {
     }
 }
 
-public struct MimoModelLimit: Codable, Sendable {
-    public let context: Int?
-    public let output: Int?
+package struct MimoModelLimit: Codable, Sendable {
+    package let context: Int?
+    package let output: Int?
 
-    public init(context: Int? = nil, output: Int? = nil) {
+    package init(context: Int? = nil, output: Int? = nil) {
         self.context = context
         self.output = output
     }
 }
 
-public struct MimoModelCost: Codable, Sendable {
-    public let input: Double?
-    public let output: Double?
+package struct MimoModelCost: Codable, Sendable {
+    package let input: Double?
+    package let output: Double?
 
-    public init(input: Double? = nil, output: Double? = nil) {
+    package init(input: Double? = nil, output: Double? = nil) {
         self.input = input
         self.output = output
     }
 }
 
-public struct MimoModelCapabilities: Codable, Sendable, Equatable {
-    public let reasoning: Bool?
-    public let toolcall: Bool?
-    public let plan: Bool?
-    public let vision: Bool?
-    public let imagegen: Bool?
+package struct MimoModelCapabilities: Codable, Sendable, Equatable {
+    package let reasoning: Bool?
+    package let toolcall: Bool?
+    package let plan: Bool?
+    package let vision: Bool?
+    package let imagegen: Bool?
 
-    public init(
+    package init(
         reasoning: Bool? = nil,
         toolcall: Bool? = nil,
         plan: Bool? = nil,
@@ -199,33 +199,33 @@ public struct MimoModelCapabilities: Codable, Sendable, Equatable {
     }
 }
 
-public struct MimoModelVariant: Codable, Sendable {
-    public let reasoningEffort: String?
+package struct MimoModelVariant: Codable, Sendable {
+    package let reasoningEffort: String?
 
-    public init(reasoningEffort: String? = nil) {
+    package init(reasoningEffort: String? = nil) {
         self.reasoningEffort = reasoningEffort
     }
 }
 
 // MARK: - File Response
 
-public struct MimoFileContentResponse: Codable, Sendable {
-    public let path: String
-    public let content: String
-    public let size: Int64?
-    public init(path: String, content: String, size: Int64?) {
+package struct MimoFileContentResponse: Codable, Sendable {
+    package let path: String
+    package let content: String
+    package let size: Int64?
+    package init(path: String, content: String, size: Int64?) {
         self.path = path
         self.content = content
         self.size = size
     }
 }
 
-public struct MimoFileStatusResponse: Codable, Sendable {
-    public let path: String
-    public let status: String
-    public let additions: Int?
-    public let deletions: Int?
-    public init(path: String, status: String, additions: Int?, deletions: Int?) {
+package struct MimoFileStatusResponse: Codable, Sendable {
+    package let path: String
+    package let status: String
+    package let additions: Int?
+    package let deletions: Int?
+    package init(path: String, status: String, additions: Int?, deletions: Int?) {
         self.path = path
         self.status = status
         self.additions = additions
@@ -235,14 +235,14 @@ public struct MimoFileStatusResponse: Codable, Sendable {
 
 // MARK: - VCS Response
 
-public struct MimoVcsDiffResponse: Codable, Sendable {
-    public let files: [MimoVcsFileDiff]
+package struct MimoVcsDiffResponse: Codable, Sendable {
+    package let files: [MimoVcsFileDiff]
 
-    public init(files: [MimoVcsFileDiff]) {
+    package init(files: [MimoVcsFileDiff]) {
         self.files = files
     }
 
-    public init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         if var unkeyed = try? decoder.unkeyedContainer() {
             var items: [MimoVcsFileDiff] = []
             while !unkeyed.isAtEnd {
@@ -260,20 +260,20 @@ public struct MimoVcsDiffResponse: Codable, Sendable {
     }
 }
 
-public struct MimoVcsFileDiff: Codable, Sendable, Equatable {
-    public let path: String
-    public let status: String
-    public let additions: Int
-    public let deletions: Int
+package struct MimoVcsFileDiff: Codable, Sendable, Equatable {
+    package let path: String
+    package let status: String
+    package let additions: Int
+    package let deletions: Int
 
-    public init(path: String, status: String, additions: Int, deletions: Int) {
+    package init(path: String, status: String, additions: Int, deletions: Int) {
         self.path = path
         self.status = status
         self.additions = additions
         self.deletions = deletions
     }
 
-    public init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         if let path = try container.decodeIfPresent(String.self, forKey: .path) {
             self.path = path
@@ -285,7 +285,7 @@ public struct MimoVcsFileDiff: Codable, Sendable, Equatable {
         self.deletions = try container.decodeIfPresent(Int.self, forKey: .deletions) ?? 0
     }
 
-    public func encode(to encoder: Encoder) throws {
+    package func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(path, forKey: .path)
         try container.encode(status, forKey: .status)
@@ -300,13 +300,13 @@ public struct MimoVcsFileDiff: Codable, Sendable, Equatable {
 
 // MARK: - Session
 
-public struct MimoSessionCreateResponse: Decodable {
-    public let id: String
-    public let slug: String
-    public let projectID: String
-    public let directory: String
-    public let title: String
-    public init(id: String, slug: String, projectID: String, directory: String, title: String) {
+package struct MimoSessionCreateResponse: Decodable {
+    package let id: String
+    package let slug: String
+    package let projectID: String
+    package let directory: String
+    package let title: String
+    package init(id: String, slug: String, projectID: String, directory: String, title: String) {
         self.id = id
         self.slug = slug
         self.projectID = projectID
@@ -317,31 +317,31 @@ public struct MimoSessionCreateResponse: Decodable {
 
 // MARK: - Message
 
-public struct MimoMessageResponse: Decodable {
-    public let info: MimoMessageInfo?
-    public let parts: [MimoMessagePart]?
+package struct MimoMessageResponse: Decodable {
+    package let info: MimoMessageInfo?
+    package let parts: [MimoMessagePart]?
     
-    public var textContent: String {
+    package var textContent: String {
         parts?.compactMap { part -> String? in
             if case .text(let text) = part { return text }
             return nil
         }.joined(separator: "\n") ?? ""
     }
-    public init(info: MimoMessageInfo?, parts: [MimoMessagePart]?) {
+    package init(info: MimoMessageInfo?, parts: [MimoMessagePart]?) {
         self.info = info
         self.parts = parts
     }
 }
 
-public struct MimoMessageInfo: Decodable {
-    public let id: String?
-    public let role: String?
-    public let agent: String?
-    public let modelID: String?
-    public let providerID: String?
-    public let variant: String?
-    public let model: MimoMessageModelRef?
-    public init(id: String?, role: String?, agent: String?, modelID: String?, providerID: String?, variant: String?, model: MimoMessageModelRef?) {
+package struct MimoMessageInfo: Decodable {
+    package let id: String?
+    package let role: String?
+    package let agent: String?
+    package let modelID: String?
+    package let providerID: String?
+    package let variant: String?
+    package let model: MimoMessageModelRef?
+    package init(id: String?, role: String?, agent: String?, modelID: String?, providerID: String?, variant: String?, model: MimoMessageModelRef?) {
         self.id = id
         self.role = role
         self.agent = agent
@@ -352,18 +352,18 @@ public struct MimoMessageInfo: Decodable {
     }
 }
 
-public struct MimoMessageModelRef: Decodable {
-    public let modelID: String?
-    public let providerID: String?
-    public let variant: String?
-    public init(modelID: String?, providerID: String?, variant: String?) {
+package struct MimoMessageModelRef: Decodable {
+    package let modelID: String?
+    package let providerID: String?
+    package let variant: String?
+    package init(modelID: String?, providerID: String?, variant: String?) {
         self.modelID = modelID
         self.providerID = providerID
         self.variant = variant
     }
 }
 
-public enum MimoMessagePart: Decodable, Equatable {
+package enum MimoMessagePart: Decodable, Equatable {
     case text(String)
     case reasoning(String)
     case stepStart
@@ -372,7 +372,7 @@ public enum MimoMessagePart: Decodable, Equatable {
     case image(mediaType: String, data: String)
     case other
     
-    public init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let type = try container.decode(String.self, forKey: .type)
         
@@ -477,7 +477,7 @@ public enum MimoMessagePart: Decodable, Equatable {
             }
         }
 
-        public init(from decoder: Decoder) throws {
+        package init(from decoder: Decoder) throws {
             let container = try decoder.singleValueContainer()
             if container.decodeNil() {
                 self = .null

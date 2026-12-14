@@ -1,6 +1,6 @@
 import Foundation
 
-public enum SettingsTab: String, CaseIterable, Identifiable {
+package enum SettingsTab: String, CaseIterable, Identifiable {
     case general = "General"
     case codePreview = "Code preview"
     case modelSettings = "Model settings"
@@ -15,17 +15,17 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     case storage = "Storage"
     case usage = "Usage"
     
-    public var id: String { rawValue }
+    package var id: String { rawValue }
 
     /// Tabs shown in the Settings sidebar. `.modelSettings` is merged into
     /// `.providers` (plan Раздел 1 Блок 3) — the case is kept for back-compat
     /// (deep links / stored last tab) but hidden from the visible list, which
     /// renders a single "Providers" tab.
-    public static var visibleCases: [SettingsTab] {
+    package static var visibleCases: [SettingsTab] {
         allCases.filter { $0 != .modelSettings }
     }
 
-    public var icon: String {
+    package var icon: String {
         switch self {
         case .general: return "gearshape"
         case .codePreview: return "chevron.left.forwardslash.chevron.right"

@@ -22,7 +22,7 @@ import Foundation
 /// 8. Gemma: `<start_function_call>call:name{k:<|"|>v<|"|>}<end_function_call>`.
 /// 9. Qwen-Agent: `✿FUNCTION✿: name ✿ARGS✿: {json}` (+Qwen-допуски, см.
 ///    ExtraToolCallFormatParsers+Qwen.swift).
-public enum ExtraToolCallFormatParsers {
+package enum ExtraToolCallFormatParsers {
 
     /// Все дополнительные форматы сразу. С известной моделью диалект
     /// выбирается по её имени (`ToolCallDialect`): сначала парсеры своего
@@ -31,7 +31,7 @@ public enum ExtraToolCallFormatParsers {
     /// - Output: все распознанные вызовы инструментов.
     /// - What: сначала диалект модели, иначе полный перебор парсеров.
     /// - Dependencies: `ToolCallDialect`, парсеры диалектов
-    public static func parseAll(from text: String, modelID: String = "", providerID: String = "") -> [WebToolCall] {
+    package static func parseAll(from text: String, modelID: String = "", providerID: String = "") -> [WebToolCall] {
         let dialect = ToolCallDialect.resolve(modelID: modelID, providerID: providerID)
         if dialect != .unknown {
             let preferred = preferredCalls(for: dialect, from: text)
@@ -88,7 +88,7 @@ public enum ExtraToolCallFormatParsers {
 
     /// Parses `<ernie:tool_call>` wrappers whose body is either JSON
     /// `{"name":…, "args":…}` or inner `<invoke>` tags (deduped downstream).
-    public static func parseErnieToolCalls(from text: String) -> [WebToolCall] {
+    package static func parseErnieToolCalls(from text: String) -> [WebToolCall] {
         guard text.contains("<ernie:tool_call") else { return [] }
         guard let regex = try? NSRegularExpression(
             pattern: "<ernie:tool_call\\b[^>]*>([\\s\\S]*?)</ernie:tool_call\\s*>",
@@ -110,7 +110,7 @@ public enum ExtraToolCallFormatParsers {
 
     // MARK: - Anthropic <invoke name><parameter>
 
-    public static func parseAnthropicInvokeCalls(from text: String) -> [WebToolCall] {
+    package static func parseAnthropicInvokeCalls(from text: String) -> [WebToolCall] {
         guard let regex = try? NSRegularExpression(
             pattern: "<(?:antml:)?invoke\\s+([^>]*)>(.*?)</(?:antml:)?invoke>",
             options: [.dotMatchesLineSeparators]) else { return [] }
@@ -131,7 +131,7 @@ public enum ExtraToolCallFormatParsers {
 
     // MARK: - Anthropic <tool_use name><input>
 
-    public static func parseToolUseCalls(from text: String) -> [WebToolCall] {
+    package static func parseToolUseCalls(from text: String) -> [WebToolCall] {
         guard let regex = try? NSRegularExpression(
             pattern: "<tool_use\\s+([^>]*)>(.*?)</tool_use>",
             options: [.dotMatchesLineSeparators]) else { return [] }
@@ -153,7 +153,7 @@ public enum ExtraToolCallFormatParsers {
 
     // MARK: - <function_call name="…" arguments="{json}"> / <param>
 
-    public static func parseFunctionCallTagCalls(from text: String) -> [WebToolCall] {
+    package static func parseFunctionCallTagCalls(from text: String) -> [WebToolCall] {
         guard let regex = try? NSRegularExpression(
             pattern: "<function_call\\s+([^>]*)>(.*?)</function_call>",
             options: [.dotMatchesLineSeparators]) else { return [] }
@@ -222,7 +222,7 @@ public enum ExtraToolCallFormatParsers {
     }
 
     /// Распарсить JSON-объект `{"k": "v", ...}` в [String: String].
-    public static func decodeJSONObjectString(_ json: String) -> [String: String] {
+    package static func decodeJSONObjectString(_ json: String) -> [String: String] {
         guard let data = json.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return [:]
@@ -241,7 +241,7 @@ public enum ExtraToolCallFormatParsers {
     }
 
     /// `key=value` пары (значения могут быть в кавычках).
-    public static func parseKVPairs(_ text: String) -> [String: String] {
+    package static func parseKVPairs(_ text: String) -> [String: String] {
         guard let regex = try? NSRegularExpression(
             pattern: "([A-Za-z_][A-Za-z0-9_.-]*)\\s*=\\s*(\"([^\"]*)\"|'([^']*)'|(\\S+))") else {
             return [:]
@@ -271,7 +271,7 @@ public enum ExtraToolCallFormatParsers {
 
     /// Значение атрибута `name="…"` из открывающего тега. Поддерживаются и
     /// двойные, и одинарные кавычки (`arguments='{"a": "b"}'`).
-    public static func attributeValue(named name: String, in openTag: String) -> String? {
+    package static func attributeValue(named name: String, in openTag: String) -> String? {
         let pattern = "\(NSRegularExpression.escapedPattern(for: name))\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')"
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: openTag, range: NSRange(location: 0, length: (openTag as NSString).length)) else {
@@ -296,7 +296,7 @@ public enum ExtraToolCallFormatParsers {
     ///   раньше они показывались сырым текстом вместо исполнения; оборванный
     ///   JSON вызова не даёт.
     /// - Dependencies: `decodeJSONObjectString`, `WebToolProtocolEmulator.canonicalToolName`.
-    public static func parseToolNameJSONCalls(from text: String) -> [WebToolCall] {
+    package static func parseToolNameJSONCalls(from text: String) -> [WebToolCall] {
         guard text.contains("<tool_name>") || text.contains("⟨tool_name⟩") else { return [] }
         let pattern = "<tool_name>\\s*([A-Za-z_][A-Za-z0-9_.-]*)\\s*</tool_name>"
             + "|⟨tool_name⟩\\s*([A-Za-z_][A-Za-z0-9_.-]*)\\s*⟨/tool_name⟩"

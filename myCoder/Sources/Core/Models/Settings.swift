@@ -2,19 +2,19 @@ import Foundation
 
 /// Equatable нужен тестам backup-store: байт-сравнение JSON ненадёжно
 /// (NSDictionary не гарантирует порядок ключей — проверено 2026-11-19).
-public struct AppSettings: Codable, Equatable {
-    public enum Theme: String, Codable {
+package struct AppSettings: Codable, Equatable {
+    package enum Theme: String, Codable {
         case dark, light
     }
     
-    public enum Zoom: String, Codable, CaseIterable {
+    package enum Zoom: String, Codable, CaseIterable {
         case smaller = "Smaller"
         case `default` = "Default"
         case larger = "Larger"
         
-        public var scale: CGFloat { fontScale }
+        package var scale: CGFloat { fontScale }
 
-        public var fontScale: CGFloat {
+        package var fontScale: CGFloat {
             switch self {
             case .smaller: return 0.85
             case .default: return 1.0
@@ -23,34 +23,34 @@ public struct AppSettings: Codable, Equatable {
         }
     }
     
-    public var theme: Theme
-    public var language: String
-    public var zoom: Zoom
-    public var showLineNumbers: Bool
-    public var wrapLongLines: Bool
-    public var codeFontSize: Int
-    public var inheritTerminalProfile: Bool
-    public var terminalFont: String
-    public var httpProxy: String
-    public var lightCodeTheme: String
-    public var darkCodeTheme: String
-    public var indexNewFolders: Bool
-    public var indexRepositories: Bool
+    package var theme: Theme
+    package var language: String
+    package var zoom: Zoom
+    package var showLineNumbers: Bool
+    package var wrapLongLines: Bool
+    package var codeFontSize: Int
+    package var inheritTerminalProfile: Bool
+    package var terminalFont: String
+    package var httpProxy: String
+    package var lightCodeTheme: String
+    package var darkCodeTheme: String
+    package var indexNewFolders: Bool
+    package var indexRepositories: Bool
     /// Orchestrator intake limits. Optional so settings saved by an older
     /// build still decode (a non-optional field would fail the whole decode
     /// and silently reset every user setting).
-    public var expectedTaskMaxParallel: Int?
-    public var expectedTaskMaxPerChat: Int?
-    public var expectedTaskVerifyRequired: Bool?
+    package var expectedTaskMaxParallel: Int?
+    package var expectedTaskMaxPerChat: Int?
+    package var expectedTaskVerifyRequired: Bool?
     /// Parallel workers write in isolated git worktrees. Off by default:
     /// the flag is checked at the launch point, not only in the UI.
-    public var workerWorktreesEnabled: Bool?
+    package var workerWorktreesEnabled: Bool?
     
     private static let userDefaultsKey = "com.mycoder.settings"
     /// Where unreadable saved settings are kept instead of being lost.
-    public static let unreadableBackupKey = "com.mycoder.settings.unreadable"
+    package static let unreadableBackupKey = "com.mycoder.settings.unreadable"
     
-    public init() {
+    package init() {
         self.theme = .dark
         self.language = "English"
         self.zoom = .default
@@ -70,13 +70,13 @@ public struct AppSettings: Codable, Equatable {
         self.workerWorktreesEnabled = nil
     }
     
-    public static func load() -> AppSettings {
+    package static func load() -> AppSettings {
         load(from: .standard)
     }
 
     /// Load from an injected defaults domain (tests use a dedicated suite so
     /// parallel test runs never race on the shared `.standard` domain).
-    public static func load(from defaults: UserDefaults) -> AppSettings {
+    package static func load(from defaults: UserDefaults) -> AppSettings {
         guard let data = defaults.data(forKey: userDefaultsKey) else { return AppSettings() }
         guard let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else {
             // Not a settings object at all: keep the bytes before the next
@@ -87,12 +87,12 @@ public struct AppSettings: Codable, Equatable {
         return settings
     }
     
-    public func save() {
+    package func save() {
         save(to: .standard)
     }
 
     /// Save to an injected defaults domain (see load(from:)).
-    public func save(to defaults: UserDefaults) {
+    package func save(to defaults: UserDefaults) {
         if let data = try? JSONEncoder().encode(self) {
             defaults.set(data, forKey: Self.userDefaultsKey)
         }
@@ -108,7 +108,7 @@ extension AppSettings {
     /// - Output: settings; unreadable or missing fields keep their defaults.
     /// - What: decodes each field on its own.
     /// - Dependencies: `field(_:_:_:)`.
-    public init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         var settings = AppSettings()
         settings.theme = Self.field(container, .theme, settings.theme)
@@ -142,33 +142,33 @@ extension AppSettings {
     }
 }
 
-public struct CustomProvider: Identifiable, Codable, Sendable {
-    public let id: String
-    public var name: String
-    public var type: ProviderType
-    public var baseURL: String
-    public var apiKey: String
-    public var isEnabled: Bool
-    public var models: [String]
-    public var supportsTools: Bool
-    public var acpEnabled: Bool
-    public var requiresAPIKey: Bool
+package struct CustomProvider: Identifiable, Codable, Sendable {
+    package let id: String
+    package var name: String
+    package var type: ProviderType
+    package var baseURL: String
+    package var apiKey: String
+    package var isEnabled: Bool
+    package var models: [String]
+    package var supportsTools: Bool
+    package var acpEnabled: Bool
+    package var requiresAPIKey: Bool
     /// Model ids added by hand (added, cloned, or rename targets). They
     /// survive a catalog refresh: the fetched list is merged with these.
-    public var customModels: [String]
+    package var customModels: [String]
     /// Discovered ids the user removed or renamed away; a refresh must not
     /// resurrect them.
-    public var hiddenModels: [String]
+    package var hiddenModels: [String]
     /// Provider-wide request limit (requests per 60 s window) across ALL chats
     /// and API keys. 0 = no limit (default). Enforced by `QuotaGate`.
-    public var requestLimitPerMinute: Int
+    package var requestLimitPerMinute: Int
     /// Provider-wide token quota per 60 s window (e.g. Google ~250k
     /// tokens/min). 0 = no quota (default).
-    public var tokenQuotaPerMinute: Int
+    package var tokenQuotaPerMinute: Int
     /// Per-API-key request limit inside the key pool (0 = no limit per key).
-    public var apiKeyLimitPerMinute: Int
+    package var apiKeyLimitPerMinute: Int
 
-    public init(
+    package init(
         id: String = UUID().uuidString,
         name: String,
         type: ProviderType,
@@ -202,7 +202,7 @@ public struct CustomProvider: Identifiable, Codable, Sendable {
         self.apiKeyLimitPerMinute = apiKeyLimitPerMinute
     }
 
-    public init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
@@ -231,7 +231,7 @@ extension CustomProvider {
         /// - Output: the provider, or nil when that entry is unreadable.
         /// - What: isolates a bad entry from the rest of the list.
         /// - Dependencies: `CustomProvider.init(from:)`.
-        public init(from decoder: Decoder) throws {
+        package init(from decoder: Decoder) throws {
             provider = try? CustomProvider(from: decoder)
         }
     }
@@ -242,7 +242,7 @@ extension CustomProvider {
     /// - What: one unreadable provider no longer empties the whole list
     ///   (audit 2026-12-11, F56).
     /// - Dependencies: JSONDecoder.
-    public static func decodeList(_ data: Data) -> (providers: [CustomProvider], dropped: Int)? {
+    package static func decodeList(_ data: Data) -> (providers: [CustomProvider], dropped: Int)? {
         guard let entries = try? JSONDecoder().decode([LossyEntry].self, from: data) else { return nil }
         let providers = entries.compactMap(\.provider)
         return (providers, entries.count - providers.count)
@@ -253,8 +253,8 @@ extension CustomProvider {
 /// the server and the user's manual entries (customModels) are unioned, then
 /// everything the user removed or renamed away (hiddenModels) is dropped.
 /// Renames therefore survive a refresh instead of being reverted by it.
-public enum CustomModelListLogic {
-    public static func mergedModels(provider: CustomProvider, discovered: [String]) -> [String] {
+package enum CustomModelListLogic {
+    package static func mergedModels(provider: CustomProvider, discovered: [String]) -> [String] {
         var seen = Set<String>()
         var result: [String] = []
         for entry in discovered + provider.customModels {
@@ -266,7 +266,7 @@ public enum CustomModelListLogic {
     }
 }
 
-public enum ProviderType: String, Codable, CaseIterable, Identifiable, Sendable {
+package enum ProviderType: String, Codable, CaseIterable, Identifiable, Sendable {
     case openAI = "OpenAI Compatible"
     case openRouter = "OpenRouter"
     case openModel = "OpenModel"
@@ -281,9 +281,9 @@ public enum ProviderType: String, Codable, CaseIterable, Identifiable, Sendable 
     case nvidia = "NVIDIA"
     case acp = "ACP (Agent Coder Protocol)"
     
-    public var id: String { rawValue }
+    package var id: String { rawValue }
     
-    public var icon: String {
+    package var icon: String {
         switch self {
         case .openAI: return "cpu"
         case .openRouter: return "arrow.triangle.branch"
@@ -301,7 +301,7 @@ public enum ProviderType: String, Codable, CaseIterable, Identifiable, Sendable 
         }
     }
     
-    public var defaultURL: String {
+    package var defaultURL: String {
         switch self {
         case .openAI: return "https://api.openai.com/v1"
         case .openRouter: return "https://openrouter.ai/api/v1"
@@ -320,7 +320,7 @@ public enum ProviderType: String, Codable, CaseIterable, Identifiable, Sendable 
     }
     
     /// API endpoint type - determines how requests are formatted
-    public var endpointType: EndpointType {
+    package var endpointType: EndpointType {
         switch self {
         case .openRouter:
             return .openRouter
@@ -334,7 +334,7 @@ public enum ProviderType: String, Codable, CaseIterable, Identifiable, Sendable 
     }
     
     /// Human-readable description of how this provider's API works
-    public var endpointDescription: String {
+    package var endpointDescription: String {
         switch endpointType {
         case .openAI:
             return "OpenAI-compatible API (chat/completions endpoint)"
@@ -349,22 +349,22 @@ public enum ProviderType: String, Codable, CaseIterable, Identifiable, Sendable 
 }
 
 /// API endpoint type for different provider behaviors
-public enum EndpointType: String, Codable, CaseIterable {
+package enum EndpointType: String, Codable, CaseIterable {
     case openAI = "openai"
     case openRouter = "openrouter"
     case omniRouter = "omni"
     case agentCodeProtocol = "acp"
 }
 
-public enum AccessLevel: String, CaseIterable, Identifiable {
+package enum AccessLevel: String, CaseIterable, Identifiable {
     case askBeforeChanges = "Ask before changes"
     case editAutomatically = "Edit automatically"
     case fullAccess = "Full access"
 
-    public var id: String { rawValue }
+    package var id: String { rawValue }
 
     /// Localized display name (used in UI menus).
-    public var displayName: String {
+    package var displayName: String {
         switch self {
         case .askBeforeChanges: return L.t(AppLocalizationKey.locAccessAskBefore)
         case .editAutomatically: return L.t(AppLocalizationKey.locAccessEditAuto)
@@ -373,7 +373,7 @@ public enum AccessLevel: String, CaseIterable, Identifiable {
     }
 
     /// Localized short description shown under the name.
-    public var displayDescription: String {
+    package var displayDescription: String {
         switch self {
         case .askBeforeChanges: return L.t(AppLocalizationKey.locAccessAskBeforeDesc)
         case .editAutomatically: return L.t(AppLocalizationKey.locAccessEditAutoDesc)
@@ -382,7 +382,7 @@ public enum AccessLevel: String, CaseIterable, Identifiable {
     }
 
     // Legacy descriptions (kept for migration / non-localized contexts)
-    public var description: String {
+    package var description: String {
         switch self {
         case .askBeforeChanges: return "Ask before file changes."
         case .editAutomatically: return "Edit project files automatically; ask before leaving the project folder."
@@ -390,7 +390,7 @@ public enum AccessLevel: String, CaseIterable, Identifiable {
         }
     }
     
-    public var icon: String {
+    package var icon: String {
         switch self {
         case .askBeforeChanges: return "hand.raised"
         case .editAutomatically: return "pencil"
@@ -399,12 +399,12 @@ public enum AccessLevel: String, CaseIterable, Identifiable {
     }
 }
 
-public enum AgentMode: String, CaseIterable, Identifiable, Sendable {
+package enum AgentMode: String, CaseIterable, Identifiable, Sendable {
     case build = "Build"
     case plan = "Plan"
     case compose = "Compose"
 
-    public var displayName: String {
+    package var displayName: String {
         switch self {
         case .build: return L.t(AppLocalizationKey.locModeBuild)
         case .plan: return L.t(AppLocalizationKey.locModePlan)
@@ -412,9 +412,9 @@ public enum AgentMode: String, CaseIterable, Identifiable, Sendable {
         }
     }
     
-    public var id: String { rawValue }
+    package var id: String { rawValue }
     
-    public var icon: String {
+    package var icon: String {
         switch self {
         case .build: return "hammer.fill"
         case .plan: return "text.book.closed"

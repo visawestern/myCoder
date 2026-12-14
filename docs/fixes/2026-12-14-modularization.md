@@ -74,18 +74,23 @@ MyCoderUI  ──▶ MyCoderServices ──▶ MyCoderCore
       Goal, sanitizer/stripping, usage, ACPUsage, web-tool
       emulator/parsers) переехали в `Sources/Core/`; остальные
       остаются в app-таргете до своих раундов
-- [x] Доступ: типы и члены Core — `public` (+ публичные
-      memberwise-инициализаторы, `Sendable` где требует граница)
+- [x] Доступ: типы и члены Core — `package` (решение владельца 14.12;
+      ветка делала `public`), явные memberwise-инициализаторы,
+      `Sendable` где требует граница
 - [x] `@_exported import MyCoderCore` в app — существующие файлы
       видят типы Core без переписывания импортов
-- [x] `swift build --target MyCoderCore` — ок
-- [x] `swift build` (app) — ок, errors 0, `grep -c "warning:"` = 0
+- [x] `swift build --target MyCoderCore` — ок (агент владельца, на `public`)
+- [x] `swift build` (app) — ок, errors 0, `grep -c "warning:"` = 0 (то же;
+      после слияния и `package` не пересобиралось)
 - [x] Таргет `MyCoderCoreTests` создан (CoreSmokeTests: локализация,
       параметры модели, stripping, sanitizer); **прогон прерван
       владельцем до результата**
 - [ ] Тесты: `MyCoderCoreTests` зелёные + затронутые сюиты
       `myCoderTests` (компиляция `myCoderTests` после выноса не гонялась)
-- [ ] `swift run --disable-sandbox mycoder-lint` — чисто
+- [ ] `swift run --disable-sandbox mycoder-lint` — чисто (статически по
+      порту правил: 0 новых нарушений; правило `architecture-core-no-ui`)
+- [x] ManualTests на новый API `ClipboardImage` + публичные init для тестов
+- [x] Слияние ветки `wip/modularization-core` в main 14.12, ветка удалена
 - [ ] `./build-app.sh` + запуск `.app`, API `/api/state` = 200
 - [x] Прогресс в этом файле + коммит + push (промежуточный, по команде
       владельца «стоп»)

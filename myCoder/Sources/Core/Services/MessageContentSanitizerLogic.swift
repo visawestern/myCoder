@@ -1,9 +1,9 @@
 import Foundation
 
-public enum MessageContentSanitizerLogic {
+package enum MessageContentSanitizerLogic {
     private static let systemReminderPattern = #"(?s)<system-reminder>.*?</system-reminder>"#
 
-    public static func sanitizedForDisplay(_ text: String) -> String {
+    package static func sanitizedForDisplay(_ text: String) -> String {
         guard !text.isEmpty else { return text }
         let range = NSRange(text.startIndex..<text.endIndex, in: text)
         guard let regex = try? NSRegularExpression(pattern: systemReminderPattern) else {
@@ -23,12 +23,12 @@ public enum MessageContentSanitizerLogic {
         return SmartEscapeLogic.decodeOutsideFences(noMiniMax)
     }
 
-    public static func sanitizedTextPart(_ text: String) -> String? {
+    package static func sanitizedTextPart(_ text: String) -> String? {
         let cleaned = sanitizedForDisplay(text)
         return cleaned.isEmpty ? nil : cleaned
     }
 
-    public static func displayTexts(partTexts: [String], fallback: String) -> [String] {
+    package static func displayTexts(partTexts: [String], fallback: String) -> [String] {
         let visibleParts = partTexts.compactMap(sanitizedTextPart)
         if !visibleParts.isEmpty {
             return visibleParts
@@ -45,7 +45,7 @@ public enum MessageContentSanitizerLogic {
 /// reasoning channel. Without handling, stray tags like `</think>` leak into
 /// the rendered bubble. Closed blocks move to the thinking spoiler; lone
 /// tags are deleted; fenced code is never touched.
-public enum ThinkTagLogic {
+package enum ThinkTagLogic {
     private static let closedPattern = #"(?i)<think\s*>(.*?)</think\s*>"#
     private static let strayPattern = #"(?i)</?think\s*>"#
 
@@ -54,7 +54,7 @@ public enum ThinkTagLogic {
     /// - Stray tags without a pair: deleted, surrounding text kept.
     /// - Unclosed opener (mid-stream truncation): tag deleted, text stays
     ///   visible rather than vanishing into the spoiler.
-    public static func extract(from text: String) -> (cleaned: String, thinking: [String]) {
+    package static func extract(from text: String) -> (cleaned: String, thinking: [String]) {
         var thinking: [String] = []
         // Process line runs outside fenced code blocks only.
         var outLines: [String] = []
@@ -84,7 +84,7 @@ public enum ThinkTagLogic {
     }
 
     /// Thinking chunks joined for the spoiler, or "" when there is none.
-    public static func inlineThinking(in text: String) -> String {
+    package static func inlineThinking(in text: String) -> String {
         extract(from: text).thinking.joined(separator: "\n\n")
     }
 
@@ -119,8 +119,8 @@ public enum ThinkTagLogic {
     }
 }
 
-public enum OpenCodeToolStatusLogic {
-    public static func isPending(status: String?, output: String?) -> Bool {
+package enum OpenCodeToolStatusLogic {
+    package static func isPending(status: String?, output: String?) -> Bool {
         let normalized = status?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         switch normalized {
         case "running", "pending", "in_progress", "started":
@@ -138,7 +138,7 @@ public enum OpenCodeToolStatusLogic {
         return normalized.isEmpty || normalized == "running"
     }
 
-    public static func extractOutput(from state: [String: Any]?) -> String? {
+    package static func extractOutput(from state: [String: Any]?) -> String? {
         guard let state else { return nil }
         // Standard keys
         if let value = state["output"] as? String, !value.isEmpty { return value }

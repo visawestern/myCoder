@@ -17,9 +17,9 @@ import Foundation
 /// - к вариантам скобок: полнойширинные ｜DSML｜, обычные |DSML|, без скобок DSML;
 /// - к отсутствию обёртки <calls> — серия одиночных <invoke> тоже работает;
 /// - к HTML-entities в значениях (&amp; &lt; &gt; &quot; &#39;).
-public enum DSMLToolCallParser {
+package enum DSMLToolCallParser {
 
-    public static func parseCalls(from text: String) -> [WebToolCall] {
+    package static func parseCalls(from text: String) -> [WebToolCall] {
         // Полнойшириная вертикальная черта (U+FF5C) → обычная |, чтобы
         // один паттерн покрывал все варианты скобок.
         let normalized = text.replacingOccurrences(of: "\u{FF5C}", with: "|")
@@ -83,7 +83,7 @@ public enum DSMLToolCallParser {
     ///   Character против UTF-16 и портили текст после эмодзи — аудит
     ///   2026-12-11, F20. Нераспознанный `&` остаётся как есть.
     /// - Dependencies: нет.
-    public static func decodeHTMLEntities(_ value: String) -> String {
+    package static func decodeHTMLEntities(_ value: String) -> String {
         guard value.contains("&") else { return value }
         let named: [Substring: String] = [
             "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'"

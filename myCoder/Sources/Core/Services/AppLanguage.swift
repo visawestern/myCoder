@@ -1,6 +1,6 @@
 import Foundation
 
-public enum AppLanguage: String, CaseIterable, Identifiable, Codable {
+package enum AppLanguage: String, CaseIterable, Identifiable, Codable {
     case english = "English"
     case russian = "Russian"
     case spanish = "Spanish"
@@ -12,13 +12,13 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Codable {
     case portuguese = "Portuguese"
     case arabic = "Arabic"
 
-    public var id: String { rawValue }
+    package var id: String { rawValue }
 
-    public static func from(stored: String) -> AppLanguage {
+    package static func from(stored: String) -> AppLanguage {
         AppLanguage(rawValue: stored) ?? .english
     }
 
-    public var nativeName: String {
+    package var nativeName: String {
         switch self {
         case .english: return "English"
         case .russian: return "Русский"
@@ -33,7 +33,7 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    public var flag: String {
+    package var flag: String {
         switch self {
         case .english: return "🇺🇸"
         case .russian: return "🇷🇺"
@@ -48,7 +48,7 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    public var localeIdentifier: String {
+    package var localeIdentifier: String {
         switch self {
         case .english: return "en_US"
         case .russian: return "ru_RU"
@@ -63,5 +63,5 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    public var isRTL: Bool { self == .arabic }
+    package var isRTL: Bool { self == .arabic }
 }

@@ -1,38 +1,38 @@
 import Foundation
 
-public struct ChatSession: Identifiable {
+package struct ChatSession: Identifiable {
     /// Reserved project key for standalone chats — conversations that do not
     /// belong to any workspace (user directive 2026-09-08: a chat started
     /// without a project must persist and stay visible in the sidebar).
     /// Stored in the global database under this `project_id`; the synthetic
     /// "Chats" sidebar group lists them.
-    public static let standaloneProjectKey = "standalone"
+    package static let standaloneProjectKey = "standalone"
 
-    public let id: String
-    public var title: String
-    public var messages: [Message]
-    public var isActive: Bool
-    public let createdAt: Date
-    public var updatedAt: Date
-    public var directory: String
-    public var branch: String?
-    public var gitSummary: MimoSessionSummary?
+    package let id: String
+    package var title: String
+    package var messages: [Message]
+    package var isActive: Bool
+    package let createdAt: Date
+    package var updatedAt: Date
+    package var directory: String
+    package var branch: String?
+    package var gitSummary: MimoSessionSummary?
     /// Current session goal set via /goal, shown in the TopBar (plan Раздел 5 Блок 1 п.8).
-    public var sessionGoal: String?
+    package var sessionGoal: String?
     /// Model the chat used last, restored when the chat is reopened.
-    public var modelID: String?
+    package var modelID: String?
     /// Provider the chat used last, restored when the chat is reopened.
-    public var providerID: String?
+    package var providerID: String?
     /// Set for sub-agent chats: the id of the chat that spawned this one.
     /// Sub-agent chats are listed in the right panel, never in the sidebar.
-    public var parentSessionID: String?
+    package var parentSessionID: String?
     /// Sub-agent lifecycle: "running" | "done" | "failed". nil for normal chats.
-    public var subagentStatus: String?
+    package var subagentStatus: String?
     /// Режим контекста этого чата (`ContextMode.rawValue`); nil — глобальный
     /// дефолт приложения. Каждый чат помнит свой режим (директива 2026-12-05).
-    public var contextModeRaw: String?
+    package var contextModeRaw: String?
 
-    public init(
+    package init(
         id: String = UUID().uuidString,
         title: String = "New Chat",
         messages: [Message] = [],
@@ -66,15 +66,15 @@ public struct ChatSession: Identifiable {
         self.contextModeRaw = contextModeRaw
     }
     
-    public var durationLabel: String {
+    package var durationLabel: String {
         Self.durationLabel(since: updatedAt)
     }
     
-    public func belongs(to workspace: Workspace) -> Bool {
+    package func belongs(to workspace: Workspace) -> Bool {
         Self.normalizedPath(directory) == Self.normalizedPath(workspace.path)
     }
     
-    public static func durationLabel(since date: Date, now: Date = Date()) -> String {
+    package static func durationLabel(since date: Date, now: Date = Date()) -> String {
         let seconds = max(0, Int(now.timeIntervalSince(date)))
         if seconds < 60 { return "\(seconds)s" }
 
@@ -88,7 +88,7 @@ public struct ChatSession: Identifiable {
         return "\(days)d"
     }
     
-    public static func normalizedPath(_ path: String) -> String {
+    package static func normalizedPath(_ path: String) -> String {
         // `standardizingPath` alone is NOT idempotent for the well-known
         // /var -> /private/var (and /tmp) symlinks: whether it resolves them
         // depends on the path already existing on disk, so the same project

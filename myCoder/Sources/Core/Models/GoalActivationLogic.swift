@@ -7,14 +7,14 @@ import Foundation
 /// - без назначенной внутренней модели цель не ставится вовсе;
 /// - цель не прерывает текущую работу и не задваивается: её стартовый промпт
 ///   отправляется только когда очередь чата пуста и ход не идёт.
-public enum GoalActivationLogic {
+package enum GoalActivationLogic {
 
     /// - Input: `hasInternalModel` — назначена ли внутренняя модель.
     /// - Output: true, если цель можно создать/запустить/возобновить.
     /// - What: без модели оценивать выполнение пунктов некому — цель
     ///   отказывается ставиться, а не деградирует молча.
     /// - Dependencies: нет.
-    public static func canSetGoal(hasInternalModel: Bool) -> Bool {
+    package static func canSetGoal(hasInternalModel: Bool) -> Bool {
         hasInternalModel
     }
 
@@ -24,7 +24,7 @@ public enum GoalActivationLogic {
     /// - What: цель активируется только на пустой очереди и никогда не
     ///   обрывает текущий ход.
     /// - Dependencies: нет.
-    public static func canActivate(isLoading: Bool, queuedCount: Int) -> Bool {
+    package static func canActivate(isLoading: Bool, queuedCount: Int) -> Bool {
         !isLoading && queuedCount == 0
     }
 }

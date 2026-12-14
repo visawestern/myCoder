@@ -8,10 +8,10 @@ import Foundation
 /// answer — fake success. This logic recognizes vendor error placeholders
 /// (by element class and by text) so the bridge skips them, the driver never
 /// finalizes on them, and the completion/API contracts reject them.
-public enum WebVendorErrorPlaceholderLogic {
+package enum WebVendorErrorPlaceholderLogic {
     /// Class-name fragments of known vendor error/empty placeholders.
     /// Matched case-insensitively against an element's class attribute.
-    public static let errorClassFragments: [String] = [
+    package static let errorClassFragments: [String] = [
         "response-message-empty",
         "message-empty",
         "message-error",
@@ -25,7 +25,7 @@ public enum WebVendorErrorPlaceholderLogic {
 
     /// Text markers vendors render when no real answer was produced.
     /// Matched case-insensitively as substrings.
-    public static let errorTextMarkers: [String] = [
+    package static let errorTextMarkers: [String] = [
         "the current content is empty",
         "please regenerate",
         "something went wrong",
@@ -47,14 +47,14 @@ public enum WebVendorErrorPlaceholderLogic {
     ]
 
     /// True when the element's class marks it as a vendor error placeholder.
-    public static func isErrorElement(classAttribute: String) -> Bool {
+    package static func isErrorElement(classAttribute: String) -> Bool {
         let lower = classAttribute.lowercased()
         return errorClassFragments.contains { lower.contains($0) }
     }
 
     /// True when the text is a vendor error placeholder rather than a model
     /// answer. Short safety: degenerate texts (< 4 chars) never match.
-    public static func isErrorPlaceholder(_ text: String) -> Bool {
+    package static func isErrorPlaceholder(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 4 else { return false }
         let lower = trimmed.lowercased()
@@ -63,7 +63,7 @@ public enum WebVendorErrorPlaceholderLogic {
 
     /// True when the text may be presented as a genuine model answer:
     /// non-empty AND not a vendor error placeholder.
-    public static func isGenuineAnswer(_ text: String) -> Bool {
+    package static func isGenuineAnswer(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         return !isErrorPlaceholder(trimmed)

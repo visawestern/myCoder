@@ -7,20 +7,20 @@ import CoreGraphics
 /// видел «автопрокрутку» на каждой новой строке. Теперь потолок привязан к
 /// высоте панели чата: обычный промпт (десятки строк) остаётся видимым
 /// целиком, прокрутка включается только у текста выше 60% окна.
-public enum ComposerHeightLogic {
+package enum ComposerHeightLogic {
 
     /// Доля панели чата, которую может занять поле ввода.
-    public static let panelFraction: CGFloat = 0.6
+    package static let panelFraction: CGFloat = 0.6
 
     /// Ниже четырёхстрочного бюджета не опускаемся даже в маленьком окне.
-    public static let floorHeight: CGFloat = InputLayout.textMaxHeight
+    package static let floorHeight: CGFloat = InputLayout.textMaxHeight
 
     /// - Input: `panelHeight` — высота панели чата (0 — ещё не измерена).
     /// - Output: максимальная высота поля в pt.
     /// - What: 60% панели, но не меньше `floorHeight`; неизвестная панель
     ///   даёт прежний четырёхстрочный бюджет.
     /// - Dependencies: `InputLayout.textMaxHeight`.
-    public static func maxHeight(panelHeight: CGFloat) -> CGFloat {
+    package static func maxHeight(panelHeight: CGFloat) -> CGFloat {
         guard panelHeight > 0 else { return floorHeight }
         return max(floorHeight, (panelHeight * panelFraction).rounded())
     }

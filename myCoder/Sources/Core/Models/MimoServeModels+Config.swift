@@ -5,10 +5,10 @@ import Foundation
 
 // MARK: - Sync Request (legacy)
 
-public struct SyncStartRequest: Codable {
-    public let prompt: String
-    public var files: [String]? = nil
-    public init(prompt: String, files: [String]? = nil) {
+package struct SyncStartRequest: Codable {
+    package let prompt: String
+    package var files: [String]? = nil
+    package init(prompt: String, files: [String]? = nil) {
         self.prompt = prompt
         self.files = files
     }
@@ -16,16 +16,16 @@ public struct SyncStartRequest: Codable {
 
 // MARK: - Sync Response (legacy)
 
-public struct SyncStartResponse: Decodable {
-    public let session: MimoSessionResponse?
-    public let success: Bool
+package struct SyncStartResponse: Decodable {
+    package let session: MimoSessionResponse?
+    package let success: Bool
     
-    public init(success: Bool) {
+    package init(success: Bool) {
         self.session = nil
         self.success = success
     }
     
-    public init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         
         if let session = try container.decodeIfPresent(MimoSessionResponse.self, forKey: .session) {
@@ -61,12 +61,12 @@ public struct SyncStartResponse: Decodable {
 
 // MARK: - Config Response
 
-public struct MimoConfigResponse: Codable, Sendable {
-    public let providers: [MimoProviderResponse]?
-    public let model: String?
-    public let theme: String?
-    public let permission: MimoPermissionConfig?
-    public init(providers: [MimoProviderResponse]?, model: String?, theme: String?, permission: MimoPermissionConfig?) {
+package struct MimoConfigResponse: Codable, Sendable {
+    package let providers: [MimoProviderResponse]?
+    package let model: String?
+    package let theme: String?
+    package let permission: MimoPermissionConfig?
+    package init(providers: [MimoProviderResponse]?, model: String?, theme: String?, permission: MimoPermissionConfig?) {
         self.providers = providers
         self.model = model
         self.theme = theme
@@ -74,13 +74,13 @@ public struct MimoConfigResponse: Codable, Sendable {
     }
 }
 
-public struct MimoPermissionConfig: Codable, Sendable, Equatable {
-    public let edit: String?
-    public let bash: String?
-    public let webfetch: String?
-    public let external_directory: String?
+package struct MimoPermissionConfig: Codable, Sendable, Equatable {
+    package let edit: String?
+    package let bash: String?
+    package let webfetch: String?
+    package let external_directory: String?
 
-    public var asDictionary: [String: String] {
+    package var asDictionary: [String: String] {
         var dict: [String: String] = [:]
         if let edit { dict["edit"] = edit }
         if let bash { dict["bash"] = bash }
@@ -88,7 +88,7 @@ public struct MimoPermissionConfig: Codable, Sendable, Equatable {
         if let external_directory { dict["external_directory"] = external_directory }
         return dict
     }
-    public init(edit: String?, bash: String?, webfetch: String?, external_directory: String?) {
+    package init(edit: String?, bash: String?, webfetch: String?, external_directory: String?) {
         self.edit = edit
         self.bash = bash
         self.webfetch = webfetch
@@ -103,7 +103,7 @@ extension MimoSessionResponse {
     /// - Output: `ChatSession` приложения.
     /// - What: перенос полей и времени (секунды → Date).
     /// - Dependencies: `ChatSession`.
-    public func toChatSession() -> ChatSession {
+    package func toChatSession() -> ChatSession {
         ChatSession(
             id: id,
             title: title,
@@ -119,7 +119,7 @@ extension MimoSessionResponse {
     /// - Output: `Project` с именем по последней папке пути.
     /// - What: проект из каталога сессии.
     /// - Dependencies: `Project`.
-    public func toProject() -> Project {
+    package func toProject() -> Project {
         let name = (directory as NSString).lastPathComponent
         return Project(id: id, name: name, path: directory)
     }

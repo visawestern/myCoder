@@ -8,7 +8,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: вызовы из `<|START_ACTION|>…<|END_ACTION|>` блоков Cohere.
     /// - What: тело блока — JSON-список или одиночный объект `{"tool_name": …, "parameters": {…}}` (допустимы имена name/arguments).
     /// - Dependencies: `WebToolProtocolEmulator.jsonScalarString`.
-    public static func parseCohereActionCalls(from text: String) -> [WebToolCall] {
+    package static func parseCohereActionCalls(from text: String) -> [WebToolCall] {
         guard text.contains("<|START_ACTION|>") else { return [] }
         var calls: [WebToolCall] = []
         var cursor = text.startIndex
@@ -26,7 +26,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: вызовы из JSON-списка или одиночного объекта.
     /// - What: декодирует `tool_name`/`parameters` (и алиасы name/arguments) каждого элемента.
     /// - Dependencies: `WebToolProtocolEmulator.jsonScalarString`.
-    public static func cohereCalls(inBody body: String) -> [WebToolCall] {
+    package static func cohereCalls(inBody body: String) -> [WebToolCall] {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let data = trimmed.data(using: .utf8) else { return [] }
         let objects: [[String: Any]]
@@ -49,7 +49,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: `[String: String]` аргументов.
     /// - What: объект скаляризуется как в остальных диалектах; строка пробуется как вложенный JSON.
     /// - Dependencies: `WebToolProtocolEmulator.jsonScalarString`.
-    public static func cohereArguments(_ raw: Any?) -> [String: String] {
+    package static func cohereArguments(_ raw: Any?) -> [String: String] {
         if let dict = raw as? [String: Any] {
             return dict.mapValues(WebToolProtocolEmulator.jsonScalarString)
         }
@@ -65,7 +65,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: вызовы из Phi-формы `functools[{…}, …]`.
     /// - What: балансированным сканом находит границу списка (скобки в строках не считаются), декодирует JSON-массив элементов с name/arguments|parameters.
     /// - Dependencies: `WebToolProtocolEmulator.jsonScalarString`.
-    public static func parsePhiFunctoolsCalls(from text: String) -> [WebToolCall] {
+    package static func parsePhiFunctoolsCalls(from text: String) -> [WebToolCall] {
         guard text.contains("functools[") else { return [] }
         var calls: [WebToolCall] = []
         var cursor = text.startIndex
@@ -88,7 +88,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: содержимое до парной `]` и индекс после неё, nil при разбалансировке.
     /// - What: учитывает вложенные скобки и JSON-строки с экранированием.
     /// - Dependencies: none.
-    public static func balancedBracketContent(in text: String, from start: String.Index) -> (String, String.Index)? {
+    package static func balancedBracketContent(in text: String, from start: String.Index) -> (String, String.Index)? {
         var depth = 1
         var inString = false
         var escaped = false

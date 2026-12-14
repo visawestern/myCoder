@@ -1,7 +1,7 @@
 import Foundation
 
 /// Independent work kinds whose provider/model can be selected separately.
-public enum ModelRole: String, Codable, CaseIterable, Identifiable, Sendable {
+package enum ModelRole: String, Codable, CaseIterable, Identifiable, Sendable {
     case dispatch
     case planning
     case research
@@ -15,10 +15,10 @@ public enum ModelRole: String, Codable, CaseIterable, Identifiable, Sendable {
     /// call (e.g. OpenRouter `scaledown/toolcall:free`, which only emits calls).
     case toolCall
 
-    public var id: String { rawValue }
+    package var id: String { rawValue }
 
     /// Human-readable role name used by the routing picker and execution log.
-    public var displayName: String {
+    package var displayName: String {
         switch self {
         case .dispatch: return "Request routing"
         case .planning: return "Planning"
@@ -34,7 +34,7 @@ public enum ModelRole: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 
     /// Short explanation of what this role actually does in the turn graph.
-    public var roleDescription: String {
+    package var roleDescription: String {
         switch self {
         case .dispatch: return "Classifies the request without doing the work."
         case .planning: return "Builds a plan and acceptance criteria."
@@ -51,47 +51,47 @@ public enum ModelRole: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 /// Whether all work uses the composer's model or roles have their own targets.
-public enum ModelRoutingMode: String, Codable, CaseIterable, Sendable {
+package enum ModelRoutingMode: String, Codable, CaseIterable, Sendable {
     case single
     case perRole
 }
 
 /// A concrete provider/model target and its optional request parameters.
-public struct ModelAssignment: Codable, Equatable, Hashable, Sendable {
-    public var providerID: String
-    public var modelID: String
-    public var parameters: ModelCallParameters
+package struct ModelAssignment: Codable, Equatable, Hashable, Sendable {
+    package var providerID: String
+    package var modelID: String
+    package var parameters: ModelCallParameters
 
     /// Trims identifiers on input; credentials never form part of this value.
-    public init(providerID: String, modelID: String, parameters: ModelCallParameters = ModelCallParameters()) {
+    package init(providerID: String, modelID: String, parameters: ModelCallParameters = ModelCallParameters()) {
         self.providerID = providerID.trimmingCharacters(in: .whitespacesAndNewlines)
         self.modelID = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
         self.parameters = parameters
     }
 
-    public var isComplete: Bool { !providerID.isEmpty && !modelID.isEmpty }
+    package var isComplete: Bool { !providerID.isEmpty && !modelID.isEmpty }
 }
 
 /// Persisted routing settings. Inactive role assignments intentionally survive
 /// switching back to single-model mode.
-public struct ModelRoutingConfiguration: Codable, Equatable, Sendable {
-    public var mode: ModelRoutingMode
-    public var assignments: [ModelRole: ModelAssignment]
+package struct ModelRoutingConfiguration: Codable, Equatable, Sendable {
+    package var mode: ModelRoutingMode
+    package var assignments: [ModelRole: ModelAssignment]
     /// Roles the owner switched on (nil = every role). Mandatory roles of a
     /// mode (execution, or planning in Plan mode) run regardless.
-    public var enabledRoles: Set<ModelRole>?
+    package var enabledRoles: Set<ModelRole>?
     /// Planning/research/review read the project through tools and the
     /// executor edits through the normal tool loop (owner 2026-12-13).
-    public var rolesUseTools: Bool
+    package var rolesUseTools: Bool
     /// Ordered rotation list: when the current model hits a limit or keeps
     /// failing, the turn continues on the next available one (owner 2026-12-13).
-    public var rotation: [ModelAssignment]
+    package var rotation: [ModelAssignment]
 
-    public enum CodingKeys: String, CodingKey {
+    package enum CodingKeys: String, CodingKey {
         case mode, assignments, enabledRoles, rolesUseTools, rotation
     }
 
-    public init(mode: ModelRoutingMode = .single,
+    package init(mode: ModelRoutingMode = .single,
          assignments: [ModelRole: ModelAssignment] = [:],
          enabledRoles: Set<ModelRole>? = nil,
          rolesUseTools: Bool = true,
@@ -104,12 +104,12 @@ public struct ModelRoutingConfiguration: Codable, Equatable, Sendable {
     }
 
     /// Number of complete role overrides shown in the compact picker label.
-    public var configuredRoleCount: Int {
+    package var configuredRoleCount: Int {
         assignments.values.filter(\.isComplete).count
     }
 
     /// Changes mode without discarding the user's role configuration.
-    public func changingMode(to mode: ModelRoutingMode) -> ModelRoutingConfiguration {
+    package func changingMode(to mode: ModelRoutingMode) -> ModelRoutingConfiguration {
         var copy = self
         copy.mode = mode
         return copy
@@ -120,12 +120,12 @@ public struct ModelRoutingConfiguration: Codable, Equatable, Sendable {
     /// - Input: роль. - Output: true, если роль включена.
     /// - What: выключенные роли граф пропускает; обязательные решает граф.
     /// - Dependencies: нет.
-    public func isRoleEnabled(_ role: ModelRole) -> Bool {
+    package func isRoleEnabled(_ role: ModelRole) -> Bool {
         enabledRoles?.contains(role) ?? true
     }
 
     /// Roles the graph must skip (complement of `enabledRoles`).
-    public var disabledRoles: Set<ModelRole> {
+    package var disabledRoles: Set<ModelRole> {
         guard let enabledRoles else { return [] }
         return Set(ModelRole.allCases).subtracting(enabledRoles)
     }
@@ -138,7 +138,7 @@ extension ModelRoutingConfiguration {
     /// - Input: decoder. - Output: конфигурация.
     /// - What: новые поля читаются через decodeIfPresent со значениями по умолчанию.
     /// - Dependencies: `Codable`.
-    public init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             mode: try container.decodeIfPresent(ModelRoutingMode.self, forKey: .mode) ?? .single,
@@ -151,7 +151,7 @@ extension ModelRoutingConfiguration {
 }
 
 /// Routing failures are explicit so no request silently goes to another model.
-public enum ModelRoutingError: Error, Equatable, LocalizedError {
+package enum ModelRoutingError: Error, Equatable, LocalizedError {
     case missingAssignment(role: ModelRole)
     case unavailableProvider(providerID: String)
     case unavailableModel(role: ModelRole, modelID: String)
@@ -159,7 +159,7 @@ public enum ModelRoutingError: Error, Equatable, LocalizedError {
     case webRoleUnsupported(role: ModelRole, configID: String)
     case imagesUnsupported(role: ModelRole, modelID: String)
 
-    public var errorDescription: String? {
+    package var errorDescription: String? {
         switch self {
         case .missingAssignment(let role):
             return "Choose a provider and model for \(role.displayName). No fallback provider will be used."
@@ -178,34 +178,34 @@ public enum ModelRoutingError: Error, Equatable, LocalizedError {
 }
 
 /// Pure resolver shared by the composer, transports, internal planners and UI.
-public struct ModelRouteResolver: Sendable {
-    public let configuration: ModelRoutingConfiguration
-    public let primary: ModelAssignment
+package struct ModelRouteResolver: Sendable {
+    package let configuration: ModelRoutingConfiguration
+    package let primary: ModelAssignment
 
-    public init(configuration: ModelRoutingConfiguration, primary: ModelAssignment) {
+    package init(configuration: ModelRoutingConfiguration, primary: ModelAssignment) {
         self.configuration = configuration
         self.primary = primary
     }
 
     /// Returns the exact target for a role; single mode always uses `primary`.
-    public func assignment(for role: ModelRole) -> ModelAssignment? {
+    package func assignment(for role: ModelRole) -> ModelAssignment? {
         configuration.mode == .single ? primary : (configuration.assignments[role] ?? primary)
     }
 
     /// All roles resolved for the visible chain preview; no network access.
-    public var resolvedAssignments: [ModelRole: ModelAssignment] {
+    package var resolvedAssignments: [ModelRole: ModelAssignment] {
         Dictionary(uniqueKeysWithValues: ModelRole.allCases.compactMap { role in
             assignment(for: role).map { (role, $0) }
         })
     }
 
     /// Whether the resolved chain will send data to more than one provider.
-    public var usesMultipleProviders: Bool {
+    package var usesMultipleProviders: Bool {
         Set(resolvedAssignments.values.map(\.providerID)).count > 1
     }
 
     /// Resolves and validates one target against the current provider catalog.
-    public func validatedAssignment(
+    package func validatedAssignment(
         for role: ModelRole,
         availableModels: [String: [String]]? = nil
     ) throws -> ModelAssignment {
@@ -223,7 +223,7 @@ public struct ModelRouteResolver: Sendable {
 
     /// Validates only known catalog entries; absent metadata is not permission
     /// to substitute another provider or model.
-    public static func validate(
+    package static func validate(
         _ assignment: ModelAssignment,
         role: ModelRole,
         availableModels: [String: [String]]
@@ -239,15 +239,15 @@ public struct ModelRouteResolver: Sendable {
 }
 
 /// Codable project defaults plus optional per-chat overrides in UserDefaults.
-public struct ModelRoutingStore {
+package struct ModelRoutingStore {
     private let defaults: UserDefaults
     private let projectKey = "com.mycoder.modelRouting.projects"
     private let chatKey = "com.mycoder.modelRouting.chats"
 
-    public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    package init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     /// Resolves chat override first, then normalized project default.
-    public func configuration(projectRoot: String, sessionID: String?) -> ModelRoutingConfiguration? {
+    package func configuration(projectRoot: String, sessionID: String?) -> ModelRoutingConfiguration? {
         if let sessionID, let chat: ModelRoutingConfiguration = read(key: chatKey, id: sessionID) {
             return chat
         }
@@ -258,33 +258,33 @@ public struct ModelRoutingStore {
 
     /// Project default only (scope toggle in the routing menu reads it when
     /// the user switches editing from «Чат» to «Проект»).
-    public func projectConfiguration(projectRoot: String) -> ModelRoutingConfiguration? {
+    package func projectConfiguration(projectRoot: String) -> ModelRoutingConfiguration? {
         let root = ChatSession.normalizedPath(projectRoot)
         guard !root.isEmpty else { return nil }
         return read(key: projectKey, id: root)
     }
 
     /// Chat override only (nil means the chat follows its project default).
-    public func chatConfiguration(sessionID: String) -> ModelRoutingConfiguration? {
+    package func chatConfiguration(sessionID: String) -> ModelRoutingConfiguration? {
         guard !sessionID.isEmpty else { return nil }
         return read(key: chatKey, id: sessionID)
     }
 
     /// Saves the default chain for a normalized project path.
-    public func saveProject(_ configuration: ModelRoutingConfiguration, projectRoot: String) {
+    package func saveProject(_ configuration: ModelRoutingConfiguration, projectRoot: String) {
         let root = ChatSession.normalizedPath(projectRoot)
         guard !root.isEmpty else { return }
         write(configuration, key: projectKey, id: root)
     }
 
     /// Saves a chat-specific override without changing its project default.
-    public func saveChat(_ configuration: ModelRoutingConfiguration, sessionID: String) {
+    package func saveChat(_ configuration: ModelRoutingConfiguration, sessionID: String) {
         guard !sessionID.isEmpty else { return }
         write(configuration, key: chatKey, id: sessionID)
     }
 
     /// Removes only the chat override, revealing the project default again.
-    public func clearChat(sessionID: String) {
+    package func clearChat(sessionID: String) {
         var map = dictionary(for: chatKey)
         map.removeValue(forKey: sessionID)
         save(map, key: chatKey)

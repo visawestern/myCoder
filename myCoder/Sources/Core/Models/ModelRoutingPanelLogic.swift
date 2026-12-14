@@ -10,14 +10,14 @@ import Foundation
 /// Вход: id провайдеров, их имена, конфигурация маршрутов, роли цепочки.
 /// Выход: подписи и числа для панели и ярлыка.
 /// Зависимости: `ModelRouteResolver`, `ModelAssignment`.
-public enum ModelRoutingPanelLogic {
+package enum ModelRoutingPanelLogic {
     /// Группа моделей одного провайдера в списке выбора.
-    public struct CatalogGroup: Identifiable, Equatable {
-        public let providerID: String
-        public let models: [String]
-        public var id: String { providerID }
+    package struct CatalogGroup: Identifiable, Equatable {
+        package let providerID: String
+        package let models: [String]
+        package var id: String { providerID }
 
-        public init(providerID: String, models: [String]) {
+        package init(providerID: String, models: [String]) {
             self.providerID = providerID
             self.models = models
         }
@@ -27,7 +27,7 @@ public enum ModelRoutingPanelLogic {
     /// - Output: имя провайдера; без имени — короткий id (UUID — 8 символов).
     /// - What: человекочитаемое имя вместо UUID.
     /// - Dependencies: нет.
-    public static func providerName(_ providerID: String, names: [String: String]) -> String {
+    package static func providerName(_ providerID: String, names: [String: String]) -> String {
         if let name = names[providerID]?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             return name
         }
@@ -41,7 +41,7 @@ public enum ModelRoutingPanelLogic {
     /// - Output: «Провайдер · модель» или пустая строка для неполного назначения.
     /// - What: подпись назначения для цепочки, строки роли и журнала.
     /// - Dependencies: `providerName`.
-    public static func assignmentLabel(_ assignment: ModelAssignment, names: [String: String]) -> String {
+    package static func assignmentLabel(_ assignment: ModelAssignment, names: [String: String]) -> String {
         guard assignment.isComplete else { return "" }
         return "\(providerName(assignment.providerID, names: names)) · \(assignment.modelID)"
     }
@@ -51,7 +51,7 @@ public enum ModelRoutingPanelLogic {
     /// - What: роль без своего назначения берёт основную модель, поэтому
     ///   она тоже готова; считаются только роли этой цепочки.
     /// - Dependencies: `ModelRouteResolver`.
-    public static func readyRoleCount(configuration: ModelRoutingConfiguration,
+    package static func readyRoleCount(configuration: ModelRoutingConfiguration,
                                primary: ModelAssignment,
                                roles: [ModelRole]) -> Int {
         let resolver = ModelRouteResolver(configuration: configuration, primary: primary)
@@ -63,7 +63,7 @@ public enum ModelRoutingPanelLogic {
     /// - What: фильтр списка моделей в выборе модели роли; пустой поиск —
     ///   всё, иначе совпадение по модели или имени провайдера без регистра.
     /// - Dependencies: `providerName`.
-    public static func filteredCatalog(_ available: [String: [String]],
+    package static func filteredCatalog(_ available: [String: [String]],
                                 names: [String: String],
                                 query: String) -> [CatalogGroup] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

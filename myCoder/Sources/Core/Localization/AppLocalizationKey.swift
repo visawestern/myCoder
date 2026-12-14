@@ -1,6 +1,6 @@
 import Foundation
 
-public enum AppLocalizationKey: String, CaseIterable {
+package enum AppLocalizationKey: String, CaseIterable {
     // MARK: - Settings new localization keys
     // MARK: - Round 106 complete UI localization
     case settingsBackToWorkspace, settingsGeneralTitle, settingsAppThemeTitle, settingsAppThemeDescription

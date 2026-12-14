@@ -1,7 +1,7 @@
 import Foundation
 
-public enum AppLocalization {
-    public static func string(forEnglish english: String, language: AppLanguage) -> String {
+package enum AppLocalization {
+    package static func string(forEnglish english: String, language: AppLanguage) -> String {
         let matches = translations.filter { $0.value["en"] == english }
         // Several keys can share the same English label. Prefer a real
         // AppLocalizationKey (the canonical translation) and break ties by
@@ -33,12 +33,12 @@ public enum AppLocalization {
         }
     }
 
-    public static func string(_ key: AppLocalizationKey, language: AppLanguage) -> String {
+    package static func string(_ key: AppLocalizationKey, language: AppLanguage) -> String {
         guard let entry = translations[key.rawValue] else { return key.rawValue }
         return value(in: entry, language: language) ?? key.rawValue
     }
 
-    public static func settingsTabName(_ tab: SettingsTab, language: AppLanguage) -> String {
+    package static func settingsTabName(_ tab: SettingsTab, language: AppLanguage) -> String {
         switch tab {
         case .general: return string(.settingsTabGeneral, language: language)
         case .codePreview: return string(.settingsTabCodePreview, language: language)
@@ -75,7 +75,7 @@ public enum AppLocalization {
         }
     }
 
-    public static let translations: [String: [String: String]] = makeTranslations()
+    package static let translations: [String: [String: String]] = makeTranslations()
 
     /// Builds the merged translation table. Swift 6.3's `COWArrayOptPass`
     /// spent hours on this single ~1,000-entry nested dictionary under `-O`,

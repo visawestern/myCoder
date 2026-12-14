@@ -10,7 +10,7 @@ extension WebToolProtocolEmulator {
     /// This covers Anthropic PascalCase (Read/Edit/Write/Bash/Glob/Grep/Task/
     /// TodoWrite/WebFetch/Skill/TaskCreate/...), snake_case, and hyphenated
     /// spellings (git-commit, read-file) with one rule instead of N entries.
-    public static func canonicalToolName(_ name: String) -> String? {
+    package static func canonicalToolName(_ name: String) -> String? {
         let lower = name.trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
             .replacingOccurrences(of: "-", with: "_")
@@ -110,7 +110,7 @@ extension WebToolProtocolEmulator {
     /// Normalize a model's argument spellings to this tool's canonical keys.
     /// Different model families write `file_path`, `old_string`, `cmd`, etc.
     /// Canonical keys always win; unknown keys pass through untouched.
-    public static func normalizedArguments(for tool: WebEmulatedTool,
+    package static func normalizedArguments(for tool: WebEmulatedTool,
                                     from args: [String: String]) -> [String: String] {
         // Canonical key -> accepted spellings (canonical first).
         let table: [String: [String]]
@@ -230,7 +230,7 @@ extension WebToolProtocolEmulator {
     /// that switches on tool identity (gate, validate, executor) must use
     /// the resolved call — otherwise an alias like "Bash" would bypass the
     /// run_command approval gate by falling into `.none`.
-    public static func canonicalized(_ call: WebToolCall) -> WebToolCall {
+    package static func canonicalized(_ call: WebToolCall) -> WebToolCall {
         guard let canonical = canonicalToolName(call.name),
               canonical != call.name else {
             return call
@@ -238,7 +238,7 @@ extension WebToolProtocolEmulator {
         return WebToolCall(name: canonical, arguments: call.arguments)
     }
 
-    public static func parseSingleCall(_ jsonString: String) -> WebToolCall? {
+    package static func parseSingleCall(_ jsonString: String) -> WebToolCall? {
         // Audit 2026-09-08 (Qwen live): reasoning models emit NBSP (\\u{00A0})
         // instead of plain spaces inside the JSON body and can break the
         // fence into 'tool\\n1\\n{...}' — normalize both away before parsing.
@@ -251,7 +251,7 @@ extension WebToolProtocolEmulator {
         return decodeSingleCall(repaired)
     }
 
-    public static func decodeSingleCall(_ jsonString: String) -> WebToolCall? {
+    package static func decodeSingleCall(_ jsonString: String) -> WebToolCall? {
         guard let data = jsonString.data(using: .utf8),
               let rawObject = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil
@@ -292,7 +292,7 @@ extension WebToolProtocolEmulator {
     /// \\n) and missing closing brackets at the very end. An unterminated
     /// string is NOT repaired — the content itself would be truncated, so the
     /// caller falls back to the truncated-stub path instead.
-    public static func repairedJSONObject(_ text: String) -> String? {
+    package static func repairedJSONObject(_ text: String) -> String? {
         var out = ""
         var stack: [Character] = []
         var inString = false

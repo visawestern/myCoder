@@ -7,7 +7,7 @@ import CoreGraphics
 /// 2026-12-05 — поле «само прокручивалось» на 2 pt даже на двух строках,
 /// хотя места хватало с запасом. Смещение считается здесь, в чистой функции,
 /// чтобы правило было покрыто тестами.
-public enum PromptFieldScrollLogic {
+package enum PromptFieldScrollLogic {
 
     /// - Input: `proposed` — смещение, выбранное AppKit, чтобы показать
     ///   каретку; высота документа и видимой области поля.
@@ -16,7 +16,7 @@ public enum PromptFieldScrollLogic {
     /// - What: отбрасывает прокрутку за пределы документа и отрицательные
     ///   значения. Не даёт короткому тексту уехать вверх.
     /// - Dependencies: нет.
-    public static func clampedOffset(proposed: CGFloat,
+    package static func clampedOffset(proposed: CGFloat,
                               documentHeight: CGFloat,
                               clipHeight: CGFloat) -> CGFloat {
         let maxOffset = max(0, documentHeight - clipHeight)

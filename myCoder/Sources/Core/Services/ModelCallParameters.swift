@@ -3,18 +3,18 @@ import Foundation
 /// Per-model call parameters editable from the model menu popover
 /// (plan Раздел 13 п.14). Persisted per model id so each model remembers its
 /// own settings. Values are optional so "unset" means "use provider default".
-public struct ModelCallParameters: Codable, Equatable, Hashable, Sendable {
-    public var temperature: Double?
-    public var maxTokens: Int?
-    public var topP: Double?
-    public var systemPrompt: String?
+package struct ModelCallParameters: Codable, Equatable, Hashable, Sendable {
+    package var temperature: Double?
+    package var maxTokens: Int?
+    package var topP: Double?
+    package var systemPrompt: String?
     /// Per-model request limit (requests per 60 s window). nil = inherit
     /// provider setting / no limit. Enforced by `QuotaGate`.
-    public var requestLimitPerMinute: Int?
+    package var requestLimitPerMinute: Int?
     /// Per-model token quota per 60 s window. nil = inherit / no quota.
-    public var tokenQuotaPerMinute: Int?
+    package var tokenQuotaPerMinute: Int?
 
-    public init(temperature: Double? = nil, maxTokens: Int? = nil, topP: Double? = nil,
+    package init(temperature: Double? = nil, maxTokens: Int? = nil, topP: Double? = nil,
          systemPrompt: String? = nil,
          requestLimitPerMinute: Int? = nil,
          tokenQuotaPerMinute: Int? = nil) {
@@ -27,7 +27,7 @@ public struct ModelCallParameters: Codable, Equatable, Hashable, Sendable {
     }
 
     /// Whether any parameter is customized (for a badge/indicator).
-    public var isCustomized: Bool {
+    package var isCustomized: Bool {
         temperature != nil
             || maxTokens != nil
             || topP != nil
@@ -39,25 +39,25 @@ public struct ModelCallParameters: Codable, Equatable, Hashable, Sendable {
 
 /// Runtime parameter surface discovered from a vendor's live model UI.
 /// `values` is a safe snapshot; user overrides remain in ModelCallParametersStore.
-public struct WebModelParameterProfile: Codable, Equatable, Hashable {
-    public var availableKeys: [String]
-    public var labels: [String]
-    public var values: ModelCallParameters
+package struct WebModelParameterProfile: Codable, Equatable, Hashable {
+    package var availableKeys: [String]
+    package var labels: [String]
+    package var values: ModelCallParameters
 
-    public init(availableKeys: [String] = [], labels: [String] = [], values: ModelCallParameters = ModelCallParameters()) {
+    package init(availableKeys: [String] = [], labels: [String] = [], values: ModelCallParameters = ModelCallParameters()) {
         self.availableKeys = availableKeys
         self.labels = labels
         self.values = values
     }
 
-    public var isEmpty: Bool { availableKeys.isEmpty && labels.isEmpty && !values.isCustomized }
+    package var isEmpty: Bool { availableKeys.isEmpty && labels.isEmpty && !values.isCustomized }
 }
 
 /// Pure persistence + serialization of per-model parameters (plan Раздел 13 п.14).
-public enum ModelCallParametersStore {
-    public static let storageKey = "com.mycoder.modelCallParameters"
+package enum ModelCallParametersStore {
+    package static let storageKey = "com.mycoder.modelCallParameters"
 
-    public static func loadAll(defaults: UserDefaults = .standard) -> [String: ModelCallParameters] {
+    package static func loadAll(defaults: UserDefaults = .standard) -> [String: ModelCallParameters] {
         guard let data = defaults.data(forKey: storageKey),
               let map = try? JSONDecoder().decode([String: ModelCallParameters].self, from: data) else {
             return [:]
@@ -65,17 +65,17 @@ public enum ModelCallParametersStore {
         return map
     }
 
-    public static func saveAll(_ map: [String: ModelCallParameters], defaults: UserDefaults = .standard) {
+    package static func saveAll(_ map: [String: ModelCallParameters], defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(map) {
             defaults.set(data, forKey: storageKey)
         }
     }
 
-    public static func parameters(for modelID: String, defaults: UserDefaults = .standard) -> ModelCallParameters {
+    package static func parameters(for modelID: String, defaults: UserDefaults = .standard) -> ModelCallParameters {
         normalized(loadAll(defaults: defaults)[modelID] ?? ModelCallParameters())
     }
 
-    public static func set(_ params: ModelCallParameters, for modelID: String, defaults: UserDefaults = .standard) {
+    package static func set(_ params: ModelCallParameters, for modelID: String, defaults: UserDefaults = .standard) {
         var map = loadAll(defaults: defaults)
         let value = normalized(params)
         if value.isCustomized {
@@ -87,7 +87,7 @@ public enum ModelCallParametersStore {
     }
 
     /// Build the request body fragment for a provider call (only set keys).
-    public static func requestFragment(_ params: ModelCallParameters) -> [String: Any] {
+    package static func requestFragment(_ params: ModelCallParameters) -> [String: Any] {
         var body: [String: Any] = [:]
         if let t = params.temperature { body["temperature"] = t }
         if let m = params.maxTokens { body["max_tokens"] = m }

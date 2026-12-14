@@ -6,7 +6,7 @@ import Foundation
 /// по умолчанию, и над первым же сообщением появлялась кнопка «Загрузка
 /// старых сообщений», хотя выше ничего нет. Решение — всегда знать глобальный
 /// индекс первой строки ленты: если он 0, это начало чата.
-public enum ChatHistoryWindowLogic {
+package enum ChatHistoryWindowLogic {
 
     /// Глобальный индекс первой строки ленты после живого дописывания.
     ///
@@ -15,7 +15,7 @@ public enum ChatHistoryWindowLogic {
     /// - What: живое сообщение всегда встаёт сразу после сохранённого хвоста,
     ///   поэтому количество сохранённых строк и есть его индекс.
     /// - Dependencies: нет.
-    public static func firstRowIndexAfterAppend(storedCountBeforeAppend: Int) -> Int {
+    package static func firstRowIndexAfterAppend(storedCountBeforeAppend: Int) -> Int {
         max(0, storedCountBeforeAppend)
     }
 
@@ -26,7 +26,7 @@ public enum ChatHistoryWindowLogic {
     /// - Output: true — выше есть что грузить.
     /// - What: известный индекс точнее флага; `nil` отдаёт решение серверу.
     /// - Dependencies: нет.
-    public static func hasOlderMessages(windowStart: Int?, fallback: Bool) -> Bool {
+    package static func hasOlderMessages(windowStart: Int?, fallback: Bool) -> Bool {
         if let windowStart {
             return windowStart > 0
         }

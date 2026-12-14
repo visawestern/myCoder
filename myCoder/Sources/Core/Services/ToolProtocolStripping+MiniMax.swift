@@ -12,7 +12,7 @@ extension ToolProtocolStripping {
     /// - What: глобальная замена фрагментов `]<]minimax[>` с необязательным
     ///   хвостом `[` и закрывающим тегом content/command/tool_call.
     /// - Dependencies: нет (чистая функция).
-    public static func stripMiniMaxTokens(_ text: String) -> String {
+    package static func stripMiniMaxTokens(_ text: String) -> String {
         guard text.contains("minimax") || text.contains("]<]")
             || text.contains("</content>") || text.contains("</command>") else { return text }
         var out = text

@@ -9,14 +9,14 @@ import Foundation
 /// ничего не пишется, а shell-исполнение виртуальных файлов запрещено
 /// (их нет на диске — запускать нечего; политика и executor отклоняют
 /// `plan://` в командах).
-public enum PlanWorkspacePath {
-    public static let scheme = "plan://"
+package enum PlanWorkspacePath {
+    package static let scheme = "plan://"
 
     /// - Input: path string.
     /// - Output: true when the path starts with plan:// after trimming.
     /// - What: recognizes virtual plan-workspace paths without touching the filesystem.
     /// - Dependencies: none.
-    public static func isVirtual(_ path: String) -> Bool {
+    package static func isVirtual(_ path: String) -> Bool {
         path.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(scheme)
     }
 
@@ -27,7 +27,7 @@ public enum PlanWorkspacePath {
     /// - Output: normalized relative path inside the virtual folder, or nil when invalid/escaping.
     /// - What: strips the plan:// scheme and resolves . / .. segments lexically, rejecting escapes above the root.
     /// - Dependencies: none.
-    public static func relativePath(from path: String) -> String? {
+    package static func relativePath(from path: String) -> String? {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix(scheme) else { return nil }
         let rest = String(trimmed.dropFirst(scheme.count))
@@ -52,13 +52,13 @@ public enum PlanWorkspacePath {
     /// - Output: true for a valid plan:// path naming a file (not the folder root).
     /// - What: combines relativePath validation with a non-empty result.
     /// - Dependencies: PlanWorkspacePath.relativePath.
-    public static func isVirtualFile(_ path: String) -> Bool {
+    package static func isVirtualFile(_ path: String) -> Bool {
         guard let rel = relativePath(from: path) else { return false }
         return !rel.isEmpty
     }
 }
 
-public enum PlanWorkspaceError: Error, Equatable {
+package enum PlanWorkspaceError: Error, Equatable {
     case escapesRoot(String)
     case emptyPath
     case fileTooLarge(path: String, limit: Int)
@@ -71,7 +71,7 @@ public enum PlanWorkspaceError: Error, Equatable {
     case oldNotUnique(String, Int)
     case invalidRegex(String)
 
-    public var message: String {
+    package var message: String {
         switch self {
         case .escapesRoot(let p):
             return "invalid plan workspace path \(p): escapes the virtual plan folder root"
@@ -107,14 +107,14 @@ public enum PlanWorkspaceError: Error, Equatable {
 ///   границами на размер файла, число файлов и общий объём на чат;
 ///   старые чаты вытесняются при превышении числа сессий.
 /// - Dependencies: только Foundation; запись — actor, без дисковой проекции.
-public actor PlanWorkspaceStore {
+package actor PlanWorkspaceStore {
 
-    public static let shared = PlanWorkspaceStore()
+    package static let shared = PlanWorkspaceStore()
 
-    public static let maxFileCharacters = 1_000_000
-    public static let maxFilesPerChat = 200
-    public static let maxTotalCharactersPerChat = 5_000_000
-    public static let maxSessions = 64
+    package static let maxFileCharacters = 1_000_000
+    package static let maxFilesPerChat = 200
+    package static let maxTotalCharactersPerChat = 5_000_000
+    package static let maxSessions = 64
 
     private var filesBySession: [String: [String: String]] = [:]
     private var sessionOrder: [String] = []
@@ -141,7 +141,7 @@ public actor PlanWorkspaceStore {
     /// - Output: stored character count; PlanWorkspaceError on limit/empty violations.
     /// - What: stores the file in memory only, enforcing per-file, per-chat and count caps before mutating.
     /// - Dependencies: PlanWorkspaceError.
-    public func write(sessionID: String, relativePath: String, content: String) throws -> Int {
+    package func write(sessionID: String, relativePath: String, content: String) throws -> Int {
         guard !relativePath.isEmpty else { throw PlanWorkspaceError.emptyPath }
         guard content.count <= Self.maxFileCharacters else {
             throw PlanWorkspaceError.fileTooLarge(path: relativePath, limit: Self.maxFileCharacters)
@@ -165,7 +165,7 @@ public actor PlanWorkspaceStore {
     /// - Output: file content; PlanWorkspaceError.notFound when absent.
     /// - What: returns the in-memory content for this chat only.
     /// - Dependencies: PlanWorkspaceError.
-    public func read(sessionID: String, relativePath: String) throws -> String {
+    package func read(sessionID: String, relativePath: String) throws -> String {
         guard let content = filesBySession[sessionID]?[relativePath] else {
             throw PlanWorkspaceError.notFound(relativePath)
         }
@@ -178,7 +178,7 @@ public actor PlanWorkspaceStore {
     /// - Output: new character count; specific PlanWorkspaceError for empty/ambiguous/missing old.
     /// - What: replaces exactly one occurrence, mirroring real edit_file semantics.
     /// - Dependencies: PlanWorkspaceError.
-    public func edit(sessionID: String, relativePath: String, old: String, new: String) throws -> Int {
+    package func edit(sessionID: String, relativePath: String, old: String, new: String) throws -> Int {
         guard let content = filesBySession[sessionID]?[relativePath] else {
             throw PlanWorkspaceError.notFound(relativePath)
         }
@@ -200,7 +200,7 @@ public actor PlanWorkspaceStore {
     /// - Output: sorted relative file paths under the prefix.
     /// - What: filters this chat's in-memory keys by folder prefix.
     /// - Dependencies: none.
-    public func list(sessionID: String, prefix: String) -> [String] {
+    package func list(sessionID: String, prefix: String) -> [String] {
         let files = filesBySession[sessionID] ?? [:]
         let base = prefix.hasSuffix("/") ? String(prefix.dropLast()) : prefix
         return files.keys.filter {
@@ -213,7 +213,7 @@ public actor PlanWorkspaceStore {
     /// - Output: sorted immediate child names (files and subfolders).
     /// - What: derives list_dir-style entries from stored file paths.
     /// - Dependencies: list(sessionID:prefix:).
-    public func children(sessionID: String, prefix: String) -> [String] {
+    package func children(sessionID: String, prefix: String) -> [String] {
         let base = prefix.hasSuffix("/") ? String(prefix.dropLast()) : prefix
         var names = Set<String>()
         for path in list(sessionID: sessionID, prefix: base) {
@@ -231,7 +231,7 @@ public actor PlanWorkspaceStore {
     /// - Output: hit lines in path:line:text form, (no matches), or PlanWorkspaceError.invalidRegex.
     /// - What: scans this chat's virtual files with the same 100-hit cap as disk grep.
     /// - Dependencies: NSRegularExpression.
-    public func grep(sessionID: String, prefix: String, pattern: String) throws -> String {
+    package func grep(sessionID: String, prefix: String, pattern: String) throws -> String {
         guard let regex = try? NSRegularExpression(pattern: pattern) else {
             throw PlanWorkspaceError.invalidRegex(pattern)
         }
@@ -256,7 +256,7 @@ public actor PlanWorkspaceStore {
     /// - Output: true when this chat has a virtual file at the path.
     /// - What: membership check used by read/list overlays in plan mode.
     /// - Dependencies: none.
-    public func exists(sessionID: String, relativePath: String) -> Bool {
+    package func exists(sessionID: String, relativePath: String) -> Bool {
         filesBySession[sessionID]?[relativePath] != nil
     }
 
@@ -265,7 +265,7 @@ public actor PlanWorkspaceStore {
     /// - Output: none.
     /// - What: drops the chat's whole virtual workspace from memory.
     /// - Dependencies: store dictionaries.
-    public func clear(sessionID: String) {
+    package func clear(sessionID: String) {
         filesBySession.removeValue(forKey: sessionID)
         sessionOrder.removeAll { $0 == sessionID }
     }

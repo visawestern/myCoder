@@ -10,25 +10,25 @@ import Foundation
 /// Вход: режим маршрутизации, id модели и число настроенных ролей.
 /// Выход: строка ярлыка.
 /// Зависимости: только Foundation.
-public enum ModelRoutingLabelLogic {
+package enum ModelRoutingLabelLogic {
     /// Максимальная длина имени модели в ярлыке.
-    public static let maxModelLabelLength = 20
+    package static let maxModelLabelLength = 20
     /// Префикс одиночного режима (контракт `modelRoutingShortLabel`).
-    public static let singlePrefix = "Единая: "
+    package static let singlePrefix = "Единая: "
     /// Префикс посолевого режима с номером по номеру ролей.
-    public static let perRolePrefix = "Маршруты: "
+    package static let perRolePrefix = "Маршруты: "
 
     /// «Единая: <модель, обрезанная посередине>».
     ///
     /// Пустое/пробельное имя — прочерк, как и в прежнем контракте.
-    public static func single(model: String) -> String {
+    package static func single(model: String) -> String {
         let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return singlePrefix + "—" }
         return singlePrefix + truncated(trimmed, limit: maxModelLabelLength)
     }
 
     /// «Маршруты: N».
-    public static func perRole(count: Int) -> String {
+    package static func perRole(count: Int) -> String {
         perRolePrefix + "\(count)"
     }
 
@@ -38,7 +38,7 @@ public enum ModelRoutingLabelLogic {
     /// Выход: «Маршруты: 6/6»; при пустой цепочке — как `perRole(count:)`.
     /// Что: ярлык считает роли цепочки, получившие модель (свою или основную).
     /// Зависимости: нет.
-    public static func perRole(ready: Int, total: Int) -> String {
+    package static func perRole(ready: Int, total: Int) -> String {
         guard total > 0 else { return perRole(count: ready) }
         return perRolePrefix + "\(ready)/\(total)"
     }
@@ -48,7 +48,7 @@ public enum ModelRoutingLabelLogic {
     /// Вход: строка и предел длины.
     /// Выход: строка не длиннее предела, либо исходная если она короче.
     /// Зависимости: только Foundation.
-    public static func truncated(_ text: String, limit: Int = maxModelLabelLength) -> String {
+    package static func truncated(_ text: String, limit: Int = maxModelLabelLength) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard limit >= 1, trimmed.count > limit else { return trimmed }
         return "\(trimmed.prefix(limit - 1))…"

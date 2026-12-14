@@ -14,7 +14,7 @@ extension ToolProtocolStripping {
     ///   маркера до закрывающей `]`; незакрытый (обрезанный стримом) массив
     ///   удаляется до конца текста — после него прозы уже нет.
     /// - Dependencies: `ExtraToolCallFormatParsers.balancedJSONRange`.
-    public static func removePhiFunctoolsBlocks(_ text: String) -> String {
+    package static func removePhiFunctoolsBlocks(_ text: String) -> String {
         guard text.contains("functools") else { return text }
         var ranges: [Range<String.Index>] = []
         var searchStart = text.startIndex
@@ -43,7 +43,7 @@ extension ToolProtocolStripping {
     /// - What: парные блоки удаляются целиком, незакрытый (обрезанный
     ///   стримом) — до конца текста.
     /// - Dependencies: `removeBlocks`, `removeUnclosedBlocks`.
-    public static func removeGemmaFunctionCalls(_ text: String) -> String {
+    package static func removeGemmaFunctionCalls(_ text: String) -> String {
         guard text.contains("<start_function_call>") else { return text }
         var out = removeBlocks(
             text,
@@ -62,7 +62,7 @@ extension ToolProtocolStripping {
     ///   токены (`begin`/`end`/`sep`, ASCII `|` и `_` тоже) убираются.
     /// - Dependencies: `removeBlocks`, `removeUnclosedBlocks`,
     ///   `removeSelfClosingTags`.
-    public static func removeDeepSeekToolTokens(_ text: String) -> String {
+    package static func removeDeepSeekToolTokens(_ text: String) -> String {
         let begin = "<[|｜]?tool[▁_]call[▁_]begin[|｜]?>"
         let end = "<[|｜]?tool[▁_]call[▁_]end[|｜]?>"
         guard text.contains("tool▁call") || text.contains("tool_call_begin") else {
@@ -83,7 +83,7 @@ extension ToolProtocolStripping {
     /// - What: тот же критерий, что у `parseShortTaggedCalls`: имя тега
     ///   канонизируется в инструмент; произвольный HTML не трогается.
     /// - Dependencies: `WebToolProtocolEmulator.canonicalToolName`.
-    public static func removeShortTaggedToolCalls(_ text: String) -> String {
+    package static func removeShortTaggedToolCalls(_ text: String) -> String {
         guard text.contains("<"), text.contains(">") else { return text }
         guard let regex = try? NSRegularExpression(
             pattern: "<([A-Za-z_][A-Za-z0-9_.-]*)>([^<>]*)</\\1>",
@@ -109,7 +109,7 @@ extension ToolProtocolStripping {
     /// - What: тот же критерий, что у `parseInformalCalls`: первый токен
     ///   канонизируется в инструмент.
     /// - Dependencies: `WebToolProtocolEmulator.canonicalToolName`.
-    public static func removeInformalToolCalls(_ text: String) -> String {
+    package static func removeInformalToolCalls(_ text: String) -> String {
         guard text.contains("[tool call:") else { return text }
         guard let regex = try? NSRegularExpression(
             pattern: "\\[tool call:\\s*([^\\]]+)\\]") else { return text }
@@ -137,7 +137,7 @@ extension ToolProtocolStripping {
     ///   (объект или массив) и удаляется вместе с маркером; незакрытый
     ///   (обрезанный стримом) хвост удаляется до конца текста.
     /// - Dependencies: `ExtraToolCallFormatParsers.balancedJSONRange`.
-    public static func removeMarkerJSONBlocks(_ text: String) -> String {
+    package static func removeMarkerJSONBlocks(_ text: String) -> String {
         let markers = ["[TOOL_CALLS]", "<|python_tag|>"]
         var ranges: [Range<String.Index>] = []
         for marker in markers {
@@ -169,7 +169,7 @@ extension ToolProtocolStripping {
     /// - What: парные блоки удаляются, незакрытый (обрезанный стримом) —
     ///   до конца текста.
     /// - Dependencies: `removeBlocks`, `removeUnclosedBlocks`.
-    public static func removeGLMFunctionBlocks(_ text: String) -> String {
+    package static func removeGLMFunctionBlocks(_ text: String) -> String {
         guard text.contains("<function=") else { return text }
         var out = removeBlocks(
             text,
@@ -187,7 +187,7 @@ extension ToolProtocolStripping {
     /// - What: от маркера FUNCTION до конца сбалансированного JSON после
     ///   ARGS; незакрытый (обрезанный) — до конца текста.
     /// - Dependencies: `ExtraToolCallFormatParsers.balancedJSONRange`.
-    public static func removeQwenAgentBlocks(_ text: String) -> String {
+    package static func removeQwenAgentBlocks(_ text: String) -> String {
         guard text.contains("✿") else { return text }
         var ranges: [Range<String.Index>] = []
         var searchStart = text.startIndex
@@ -211,7 +211,7 @@ extension ToolProtocolStripping {
     /// - Output: текст без таких пар; проза сохраняется.
     /// - What: удаляет связку name + args/arguments целиком (того же вызова).
     /// - Dependencies: `removeBlocks`.
-    public static func removeHermesNameArgsBlocks(_ text: String) -> String {
+    package static func removeHermesNameArgsBlocks(_ text: String) -> String {
         guard text.contains("<name"), text.contains("<args>") || text.contains("<arguments>") else {
             return text
         }
@@ -228,7 +228,7 @@ extension ToolProtocolStripping {
     /// - What: первый оставшийся open-токен означает обрезанный стримом
     ///   вызов; всё после него — его полезная нагрузка, прозы там нет.
     /// - Dependencies: нет.
-    public static func removeUnclosedBlocks(_ text: String, open: String) -> String {
+    package static func removeUnclosedBlocks(_ text: String, open: String) -> String {
         guard let regex = try? NSRegularExpression(pattern: open) else { return text }
         let range = NSRange(location: 0, length: (text as NSString).length)
         guard let match = regex.firstMatch(in: text, range: range),

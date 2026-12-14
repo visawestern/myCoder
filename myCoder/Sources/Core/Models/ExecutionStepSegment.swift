@@ -1,13 +1,13 @@
 import Foundation
 
-public struct ExecutionStepSegment: Identifiable {
-    public let id: String
-    public let stepNumber: Int
-    public let isComplete: Bool
-    public let isActive: Bool
-    public let parts: [MessagePartContent]
+package struct ExecutionStepSegment: Identifiable {
+    package let id: String
+    package let stepNumber: Int
+    package let isComplete: Bool
+    package let isActive: Bool
+    package let parts: [MessagePartContent]
 
-    public init(id: String, stepNumber: Int, isComplete: Bool,
+    package init(id: String, stepNumber: Int, isComplete: Bool,
                 isActive: Bool, parts: [MessagePartContent]) {
         self.id = id
         self.stepNumber = stepNumber
@@ -16,5 +16,5 @@ public struct ExecutionStepSegment: Identifiable {
         self.parts = parts
     }
 
-    public var showsStepHeader: Bool { stepNumber > 0 }
+    package var showsStepHeader: Bool { stepNumber > 0 }
 }

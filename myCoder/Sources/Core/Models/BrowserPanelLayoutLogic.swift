@@ -3,11 +3,11 @@ import CoreGraphics
 
 /// Раскладка встроенного браузера в чате (пользовательское требование):
 /// мини-окно — 20% ширины и высоты чата, раскрытие — весь чат.
-public enum BrowserPanelLayoutLogic {
+package enum BrowserPanelLayoutLogic {
     /// Доля чата, занимаемая мини-окном.
-    public static let miniFraction: CGFloat = 0.2
+    package static let miniFraction: CGFloat = 0.2
     /// Раскрытое окно занимает весь чат (вкладка браузера), не половину.
-    public static let expandedFraction: CGFloat = 1.0
+    package static let expandedFraction: CGFloat = 1.0
 
     /// Размер PiP по размерам чата.
     ///
@@ -15,14 +15,14 @@ public enum BrowserPanelLayoutLogic {
     /// - Output: размер мини-окна (20% по каждой оси).
     /// - What: умножает каждую ось на долю, обрезая negatives до нуля.
     /// - Dependencies: CoreGraphics.
-    public static func miniSize(chatWidth: CGFloat, chatHeight: CGFloat) -> CGSize {
+    package static func miniSize(chatWidth: CGFloat, chatHeight: CGFloat) -> CGSize {
         CGSize(width: max(0, chatWidth) * miniFraction,
                height: max(0, chatHeight) * miniFraction)
     }
 
     /// Отступы мини-окна от правого и нижнего края чата в исходном положении.
-    public static let miniTrailingInset: CGFloat = 16
-    public static let miniBottomInset: CGFloat = 64
+    package static let miniTrailingInset: CGFloat = 16
+    package static let miniBottomInset: CGFloat = 64
 
     /// Смещение перетаскиваемого мини-окна, не выпускающее его из чата.
     ///
@@ -33,7 +33,7 @@ public enum BrowserPanelLayoutLogic {
     ///   был ≥ 0, а правый/нижний ≤ края чата. Ось, на которой окно не помещается,
     ///   и нечисловое смещение (NaN/∞) возвращаются в исходный угол (0).
     /// - Dependencies: CoreGraphics.
-    public static func clampedMiniOffset(_ proposed: CGSize, panel: CGSize, area: CGSize) -> CGSize {
+    package static func clampedMiniOffset(_ proposed: CGSize, panel: CGSize, area: CGSize) -> CGSize {
         CGSize(width: clampAxis(proposed.width, panel: panel.width, area: area.width, inset: miniTrailingInset),
                height: clampAxis(proposed.height, panel: panel.height, area: area.height, inset: miniBottomInset))
     }

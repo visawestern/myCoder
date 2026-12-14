@@ -7,8 +7,8 @@ import Foundation
 ///
 /// Invariant: a task is never dropped. It is either queued or in a terminal
 /// status (`done`, `failed`, `cancelled`).
-public struct ExpectedTask: Identifiable {
-    public enum Status: String, Codable, CaseIterable {
+package struct ExpectedTask: Identifiable {
+    package enum Status: String, Codable, CaseIterable {
         /// Received, not assessed yet.
         case pending
         /// The orchestrator is deciding what to do with it.
@@ -28,7 +28,7 @@ public struct ExpectedTask: Identifiable {
         case interrupted
     }
 
-    public enum Disposition: String, Codable {
+    package enum Disposition: String, Codable {
         /// Run in a parallel read-only sub-agent.
         case parallel
         /// Wait until the running turn reaches a checkpoint.
@@ -46,36 +46,36 @@ public struct ExpectedTask: Identifiable {
     /// задача остаётся в очереди с пометкой, при каких обстоятельствах
     /// её отправлять; снятие из очереди — только фактической отправкой
     /// при наступлении условия, а не переоценкой планировщиком.
-    public enum DeferTrigger: String, Codable {
+    package enum DeferTrigger: String, Codable {
         /// Выполнить в основном потоке, когда текущий ход завершится
         /// (чат свободен: не стримится и нет текущего инструмента).
         case afterMainTurn = "after_main_turn"
     }
 
-    public let id: UUID
-    public let sessionID: String
-    public let text: String
-    public let files: [FileInfo]
-    public let images: [ClipboardImage]
-    public let createdAt: Date
-    public var status: Status
-    public var disposition: Disposition
+    package let id: UUID
+    package let sessionID: String
+    package let text: String
+    package let files: [FileInfo]
+    package let images: [ClipboardImage]
+    package let createdAt: Date
+    package var status: Status
+    package var disposition: Disposition
     /// Human-readable explanation of the decision, shown on the card.
-    public var reason: String?
+    package var reason: String?
     /// Files the directive is expected to touch.
-    public var targetFiles: Set<String>
+    package var targetFiles: Set<String>
     /// Target files that already overlap the running turn (or its plan).
-    public var conflictFiles: Set<String>
+    package var conflictFiles: Set<String>
     /// Child chat that runs this task, when it was dispatched.
-    public var childSessionID: String?
+    package var childSessionID: String?
     /// Verifier chat, when the result needed a check.
-    public var verifySessionID: String?
-    public var verifyRequired: Bool
-    public var finishedAt: Date?
+    package var verifySessionID: String?
+    package var verifyRequired: Bool
+    package var finishedAt: Date?
     /// Условие отложенной отправки; nil — условия нет (обычная переоценка).
-    public var deferTrigger: DeferTrigger?
+    package var deferTrigger: DeferTrigger?
 
-    public init(id: UUID = UUID(),
+    package init(id: UUID = UUID(),
          sessionID: String,
          text: String,
          files: [FileInfo] = [],
@@ -109,5 +109,5 @@ public struct ExpectedTask: Identifiable {
         self.deferTrigger = deferTrigger
     }
 
-    public var isTerminal: Bool { ExpectedTaskStatusLogic.isTerminal(status) }
+    package var isTerminal: Bool { ExpectedTaskStatusLogic.isTerminal(status) }
 }

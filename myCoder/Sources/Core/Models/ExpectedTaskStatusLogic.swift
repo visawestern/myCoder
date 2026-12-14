@@ -5,15 +5,15 @@ import Foundation
 /// Terminal statuses never leave themselves: a finished task is history, and
 /// a new directive creates a new task. Anything not in the table is refused,
 /// so a bug in the dispatcher can never resurrect a dead task.
-public enum ExpectedTaskStatusLogic {
+package enum ExpectedTaskStatusLogic {
 
-    public static let terminal: Set<ExpectedTask.Status> = [.done, .failed, .cancelled]
+    package static let terminal: Set<ExpectedTask.Status> = [.done, .failed, .cancelled]
 
     /// - Input: any status.
     /// - Output: true for `done`, `failed`, `cancelled`.
 /// - What: checks the terminal set
 /// - Dependencies: terminal
-    public static func isTerminal(_ status: ExpectedTask.Status) -> Bool {
+    package static func isTerminal(_ status: ExpectedTask.Status) -> Bool {
         terminal.contains(status)
     }
 
@@ -21,7 +21,7 @@ public enum ExpectedTaskStatusLogic {
     /// - Output: true when the move is legal.
     /// - What: explicit table; terminal statuses have no outgoing edges.
 /// - Dependencies: isTerminal
-    public static func canTransition(from: ExpectedTask.Status, to: ExpectedTask.Status) -> Bool {
+    package static func canTransition(from: ExpectedTask.Status, to: ExpectedTask.Status) -> Bool {
         if isTerminal(from) { return false }
         switch from {
         case .pending:
@@ -48,7 +48,7 @@ public enum ExpectedTaskStatusLogic {
 /// - What: mutates the task when the edge is legal and stamps finishedAt
 /// - Dependencies: canTransition, isTerminal
     @discardableResult
-    public static func transition(_ task: inout ExpectedTask, to status: ExpectedTask.Status) -> Bool {
+    package static func transition(_ task: inout ExpectedTask, to status: ExpectedTask.Status) -> Bool {
         guard canTransition(from: task.status, to: status) else { return false }
         task.status = status
         if isTerminal(status) { task.finishedAt = Date() }

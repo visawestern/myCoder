@@ -4,14 +4,14 @@ import Foundation
 ///
 /// Приложение стартует без выбранного чата, но `hasMoreMessages` по умолчанию
 /// true — из-за этого пустой стартовый экран показывал кнопку загрузки.
-public enum ChatOlderMessagesVisibilityLogic {
+package enum ChatOlderMessagesVisibilityLogic {
     /// - Input: флаг пагинации, глобальный индекс первой строки ленты, число
     ///   загруженных сообщений, выбран ли чат.
     /// - Output: true — блок виден.
     /// - What: прячет блок на стартовом экране, в пустом чате и когда первая
     ///   загруженная строка — это первое сообщение сессии (индекс 0).
     /// - Dependencies: `ChatHistoryWindowLogic`.
-    public static func shouldShow(hasMoreMessages: Bool,
+    package static func shouldShow(hasMoreMessages: Bool,
                            windowStart: Int?,
                            messageCount: Int,
                            hasSession: Bool) -> Bool {

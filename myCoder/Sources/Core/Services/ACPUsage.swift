@@ -2,12 +2,12 @@ import Foundation
 
 /// Usage counters of one ACP streaming chunk (модулизация, раунд 1:
 /// тип живёт в Core, клиент ACP остаётся в приложении).
-public struct ACPUsage: Codable {
-    public let promptTokens: Int?
-    public let completionTokens: Int?
-    public let totalTokens: Int?
+package struct ACPUsage: Codable {
+    package let promptTokens: Int?
+    package let completionTokens: Int?
+    package let totalTokens: Int?
 
-    public init(promptTokens: Int? = nil,
+    package init(promptTokens: Int? = nil,
                 completionTokens: Int? = nil,
                 totalTokens: Int? = nil) {
         self.promptTokens = promptTokens

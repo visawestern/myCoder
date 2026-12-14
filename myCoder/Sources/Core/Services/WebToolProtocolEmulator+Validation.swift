@@ -6,7 +6,7 @@ extension WebToolProtocolEmulator {
     /// the response as a final answer and the model apologized instead of
     /// fixing its output. The returned text goes back to the model so it can
     /// re-emit a complete block; nil when every fenced block parsed.
-    public static func malformedToolBlockFeedback(from responseText: String) -> String? {
+    package static func malformedToolBlockFeedback(from responseText: String) -> String? {
         guard let malformed = malformedToolCall(from: responseText) else { return nil }
         return """
         Your previous tool call was NOT executed: \(malformed.problem). Re-emit the COMPLETE tool call block with valid arguments, then stop and wait for its result.
@@ -16,7 +16,7 @@ extension WebToolProtocolEmulator {
     /// Имя инструмента и причина, по которой ```tool блок не стал вызовом.
     /// Нужно, чтобы даже нераспознанный вызов попал под спойлер с причиной,
     /// а не исчез из чата молча.
-    public static func malformedToolCall(from responseText: String) -> (name: String, problem: String)? {
+    package static func malformedToolCall(from responseText: String) -> (name: String, problem: String)? {
         let scanner = responseText as NSString
         let pattern = "```tool\\s*\\n(.*?)\\s*```"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else {
@@ -64,7 +64,7 @@ extension WebToolProtocolEmulator {
     /// - Output: (name, problem) для первого канонического голого JSON-вызова, который не разобрался, или nil.
     /// - What: находит `{"name": "<канонический тул>"}`; вызовы внутри salvaged-диапазонов и успешно распаршенные пропускаются; обычный JSON с неизвестным именем не матчится.
     /// - Dependencies: `salvageBareWriteCalls`, `parseSingleCall`, `describeJSONProblem`, `balancedJSONObject`.
-    public static func unparseableBareToolCall(in responseText: String) -> (name: String, problem: String)? {
+    package static func unparseableBareToolCall(in responseText: String) -> (name: String, problem: String)? {
         guard let regex = try? NSRegularExpression(pattern: "\\{\\s*\"name\"\\s*:\\s*\"([^\"]+)\"") else { return nil }
         let salvagedRanges = salvageBareWriteCalls(in: responseText).map(\.range)
         let ns = responseText as NSString
@@ -88,7 +88,7 @@ extension WebToolProtocolEmulator {
 
     /// Первое значение атрибута `name="…"` в тексте (для имени инструмента
     /// из нераспознанного блока).
-    public static func firstAttributeValue(_ attribute: String, in text: String) -> String? {
+    package static func firstAttributeValue(_ attribute: String, in text: String) -> String? {
         let pattern = "\(NSRegularExpression.escapedPattern(for: attribute))\\s*=\\s*\"([^\"]*)\""
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: text,
@@ -97,7 +97,7 @@ extension WebToolProtocolEmulator {
         return (text as NSString).substring(with: match.range(at: 1))
     }
 
-    public static func describeJSONProblem(_ block: String) -> String {
+    package static func describeJSONProblem(_ block: String) -> String {
         var inString = false
         var escaped = false
         var stack: [Character] = []
@@ -137,7 +137,7 @@ extension WebToolProtocolEmulator {
     /// staged/addAll/create. JSON booleans canonicalize to "true"/"false";
     /// numbers stringify. NOTE: this comment renders "\(v)" with a single
     /// backslash; the historical bug had two.
-    public static func jsonScalarString(_ v: Any) -> String {
+    package static func jsonScalarString(_ v: Any) -> String {
         if let s = v as? String { return s }
         if let num = v as? NSNumber, CFGetTypeID(num) == CFBooleanGetTypeID() {
             return num.boolValue ? "true" : "false"
@@ -158,7 +158,7 @@ extension WebToolProtocolEmulator {
 
     /// Tolerant boolean flag for tool args from any syntax (JSON true,
     /// short-XML staged=true, informal staged=1): "true"/"1"/"yes".
-    public static func isTruthyFlag(_ value: String?) -> Bool {
+    package static func isTruthyFlag(_ value: String?) -> Bool {
         guard let v = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return false }
         return v == "true" || v == "1" || v == "yes"
     }
@@ -168,7 +168,7 @@ extension WebToolProtocolEmulator {
     /// in the answer (sometimes with NBSP instead of spaces, sometimes with a
     /// stray `tool\n1\n` prefix) and no ```tool fence survives the stream.
     /// Balanced-brace scan finds each object; parseSingleCall validates it.
-    public static func parseUnfencedJSONToolCalls(from text: String) -> [WebToolCall] {
+    package static func parseUnfencedJSONToolCalls(from text: String) -> [WebToolCall] {
         let normalized = text.replacingOccurrences(of: "\u{00A0}", with: " ")
         // Live (stepfun 2026-12-08): models pretty-print with spaces and
         // newlines — `{ "name" : … }`, `{\n "name": …}` — a literal `{"name"`
@@ -207,7 +207,7 @@ extension WebToolProtocolEmulator {
 
     /// Извлечь первый сбалансированный `{ … }` объект, начиная с `start`,
     /// вернуть его текст и индекс сразу после него (nil при разбалансировке).
-    public static func balancedJSONObject(in text: String, from start: String.Index) -> (String, String.Index)? {
+    package static func balancedJSONObject(in text: String, from start: String.Index) -> (String, String.Index)? {
         var depth = 0
         var inString = false
         var escaped = false
@@ -235,21 +235,21 @@ extension WebToolProtocolEmulator {
     /// Audit 2026-09-09 (Qwen live): a vendor ERROR placeholder ("The current
     /// content is empty, please regenerate.") contains no tool call either,
     /// but it is a failed generation, never a final answer.
-    public static func isFinalResponse(_ responseText: String) -> Bool {
+    package static func isFinalResponse(_ responseText: String) -> Bool {
         guard !WebVendorErrorPlaceholderLogic.isErrorPlaceholder(responseText) else { return false }
         return parseToolCalls(from: responseText).isEmpty
     }
 
     /// Собрать результаты НЕСКОЛЬКИХ вызовов одного ответа модели в один блок:
     /// модель получает их одним сообщением, а не отдельным запросом на вызов.
-    public static func formatToolResults(_ results: [(name: String, result: String)]) -> String {
+    package static func formatToolResults(_ results: [(name: String, result: String)]) -> String {
         results.map { formatToolResult(name: $0.name, result: $0.result) }
             .joined(separator: "\n")
     }
 
     /// Format a tool result to send back to the web chat as the next message
     /// (plan Блок 2 п.14).
-    public static func formatToolResult(name: String, result: String) -> String {
+    package static func formatToolResult(name: String, result: String) -> String {
         """
         ```tool_result
         {"name": "\(name)", "result": \(jsonEncoded(result))}
@@ -257,7 +257,7 @@ extension WebToolProtocolEmulator {
         """
     }
 
-    public static func jsonEncoded(_ s: String) -> String {
+    package static func jsonEncoded(_ s: String) -> String {
         let data = (try? JSONSerialization.data(withJSONObject: [s])) ?? Data()
         // Extract the inner string with quotes from ["..."] → "..."
         if let str = String(data: data, encoding: .utf8) {
@@ -269,7 +269,7 @@ extension WebToolProtocolEmulator {
 
     /// Whether the agentic loop should stop (plan Блок 2 п.17): either the model
     /// gave a final answer or the iteration limit is reached.
-    public static func shouldStopLoop(iteration: Int, maxIterations: Int, lastResponse: String) -> Bool {
+    package static func shouldStopLoop(iteration: Int, maxIterations: Int, lastResponse: String) -> Bool {
         iteration >= maxIterations || isFinalResponse(lastResponse)
     }
 
@@ -279,7 +279,7 @@ extension WebToolProtocolEmulator {
     ///
     /// `grantedRoots` are folders the user explicitly allowed access to after
     /// an out-of-project request — a path inside one of them is valid.
-    public static func validate(_ call: WebToolCall,
+    package static func validate(_ call: WebToolCall,
                          projectRoot: String,
                          accessLevel: AccessLevel = .askBeforeChanges,
                          grantedRoots: [String] = []) -> WebToolValidationError? {
@@ -311,7 +311,7 @@ extension WebToolProtocolEmulator {
     /// tool (user directive 2026-10-29), so the model can retry with valid
     /// JSON instead of guessing. Unknown tools have no schema — only the error
     /// is returned.
-    public static func validationResultText(
+    package static func validationResultText(
         for error: WebToolValidationError,
         callName: String
     ) -> String {
@@ -323,7 +323,7 @@ extension WebToolProtocolEmulator {
         return base + "\nCorrect call syntax:\n```tool\n\(tool.rawValue) \(tool.argumentSchema)\n```"
     }
 
-    public static func requiresApproval(_ call: WebToolCall) -> Bool {
+    package static func requiresApproval(_ call: WebToolCall) -> Bool {
         switch WebEmulatedTool(rawValue: canonicalized(call).name) {
         case .writeFile, .editFile, .todoWrite, .taskCreate, .taskUpdate,
              .gitBranch, .gitCheckout, .gitCommit, .gitPush, .gitPull,
@@ -334,7 +334,7 @@ extension WebToolProtocolEmulator {
         }
     }
 
-    public static func isPathInsideRoot(_ path: String, root: String) -> Bool {
+    package static func isPathInsideRoot(_ path: String, root: String) -> Bool {
         let normalizedRoot = resolvedPath(root)
         let candidate: String
         if path.hasPrefix("/") {
@@ -353,7 +353,7 @@ extension WebToolProtocolEmulator {
     /// ancestor via realpath and append the missing tail. `..` must be
     /// resolved lexically first — `URL.deletingLastPathComponent()` is a
     /// no-op on a trailing `..`, which made an earlier walk-up spin forever.
-    public static func resolvedPath(_ path: String) -> String {
+    package static func resolvedPath(_ path: String) -> String {
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
         if path.withCString({ realpath($0, &buffer) }) != nil {
             return String(cString: buffer)
@@ -384,7 +384,7 @@ extension WebToolProtocolEmulator {
     }
 
     /// Textual resolution of `.`/`..` without touching the filesystem.
-    public static func lexicallyResolved(_ path: String) -> String {
+    package static func lexicallyResolved(_ path: String) -> String {
         let components = URL(fileURLWithPath: path).pathComponents
         var stack: [String] = []
         for component in components {

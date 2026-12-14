@@ -12,7 +12,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: вызовы из Kimi-секций `tool_call_begin … argument_begin {json} tool_call_end`.
     /// - What: вытаскивает имя из заголовка (срезает `functions.` и суффикс `:N`/`:call_id`), аргументы декодирует как JSON-объект.
     /// - Dependencies: `WebToolProtocolEmulator.jsonScalarString`.
-    public static func parseKimiK2Calls(from text: String) -> [WebToolCall] {
+    package static func parseKimiK2Calls(from text: String) -> [WebToolCall] {
         guard text.contains("<|tool_call_begin|>") else { return [] }
         var calls: [WebToolCall] = []
         var cursor = text.startIndex
@@ -38,7 +38,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: чистое имя инструмента.
     /// - What: срезает префикс пространства имён и суффикс индекса/айди после первого `:`.
     /// - Dependencies: none.
-    public static func kimiToolName(_ rawHeader: String) -> String {
+    package static func kimiToolName(_ rawHeader: String) -> String {
         var name = rawHeader.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.hasPrefix("functions.") {
             name = String(name.dropFirst("functions.".count))
@@ -53,7 +53,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: `[String: String]` аргументы, nil при битом JSON.
     /// - What: декодирует JSON-объект тем же скаляризатором, что и остальные диалекты.
     /// - Dependencies: `WebToolProtocolEmulator.jsonScalarString`.
-    public static func kimiArguments(_ jsonText: String) -> [String: String]? {
+    package static func kimiArguments(_ jsonText: String) -> [String: String]? {
         guard let data = jsonText.trimmingCharacters(in: .whitespacesAndNewlines)
             .data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -70,7 +70,7 @@ extension ExtraToolCallFormatParsers {
     /// - Output: вызовы из Hermes-Pro блоков `<tool_call>{…}</tool_call>`.
     /// - What: балансированным сканом находит JSON-объект внутри каждого блока (вложенные аргументы не рвут границу) и разбирает его как единый вызов, включая arguments-строкой.
     /// - Dependencies: `WebToolProtocolEmulator.balancedJSONObject`, `parseSingleCall`.
-    public static func parseHermesProCalls(from text: String) -> [WebToolCall] {
+    package static func parseHermesProCalls(from text: String) -> [WebToolCall] {
         guard text.contains("<tool_call>") || text.contains("<tool_call ") else { return [] }
         var calls: [WebToolCall] = []
         var cursor = text.startIndex

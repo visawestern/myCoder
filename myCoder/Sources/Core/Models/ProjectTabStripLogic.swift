@@ -1,17 +1,17 @@
 import Foundation
 
 /// Модель одной вкладки проекта в тонкой полосе над чатом.
-public struct ProjectTab: Equatable, Identifiable {
-    public let id: String
-    public let name: String
-    public let path: String
+package struct ProjectTab: Equatable, Identifiable {
+    package let id: String
+    package let name: String
+    package let path: String
 }
 
 /// Чистая логика полосы вкладок: порядок по недавности, закрытие и
 /// наследование настроек родительского чата новым чатом того же проекта.
-public enum ProjectTabStripLogic {
-    public static let maxTabs = 12
-    public static let canChangeBeforeFirstMessage = true
+package enum ProjectTabStripLogic {
+    package static let maxTabs = 12
+    package static let canChangeBeforeFirstMessage = true
 
     /// Строит список вкладок в порядке недавнего использования.
     ///
@@ -21,7 +21,7 @@ public enum ProjectTabStripLogic {
     /// - What: берёт только открытые ID, ограничивая список `maxTabs`.
     ///   Повторяющийся id проекта не роняет построение: берётся первый.
     /// - Dependencies:`Workspace`, `ProjectTab`.
-    public static func makeTabs(projects: [Workspace], recentIDs: [String],
+    package static func makeTabs(projects: [Workspace], recentIDs: [String],
                          openIDs: [String],
                          standaloneName: String = L.t("No project")) -> [ProjectTab] {
         let byID = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -36,7 +36,7 @@ public enum ProjectTabStripLogic {
 
     /// Открытые вкладки по недавности: сначала те, что есть в недавних (в их
     /// порядке), затем остальные открытые в порядке открытия.
-    public static func orderedOpenIDs(openIDs: [String], recentIDs: [String]) -> [String] {
+    package static func orderedOpenIDs(openIDs: [String], recentIDs: [String]) -> [String] {
         var seen = Set<String>()
         let ordered = recentIDs.filter { openIDs.contains($0) && seen.insert($0).inserted }
         let leftovers = openIDs.filter { seen.insert($0).inserted }
@@ -44,7 +44,7 @@ public enum ProjectTabStripLogic {
     }
 
     /// Перемещает проект в начало списка недавних.
-    public static func open(recentIDs: [String], id: String) -> [String] {
+    package static func open(recentIDs: [String], id: String) -> [String] {
         ([id] + recentIDs.filter { $0 != id }).prefix(maxTabs).map { $0 }
     }
 
@@ -57,7 +57,7 @@ public enum ProjectTabStripLogic {
     ///   выпавшие из недавних, не теряются). Если закрыта выбранная —
     ///   следующей становится открытая вкладка по недавности; иначе выбранная
     ///   остаётся (если открыта). Последняя закрытая вкладка → `nil`.
-    public static func close(openIDs: [String], recentIDs: [String], selectedID: String,
+    package static func close(openIDs: [String], recentIDs: [String], selectedID: String,
                       closingID: String) -> (openIDs: [String], recentIDs: [String], nextSelected: String?) {
         let open = openIDs.filter { $0 != closingID }
         let recent = recentIDs.filter { $0 != closingID }
@@ -68,15 +68,15 @@ public enum ProjectTabStripLogic {
     }
 
     /// Настройки, которые наследует новый чат проекта.
-    public static func inheritance(from parent: ChatSession) -> NewChatInheritance {
+    package static func inheritance(from parent: ChatSession) -> NewChatInheritance {
         NewChatInheritance(directory: parent.directory, branch: parent.branch,
                            providerID: parent.providerID, modelID: parent.modelID)
     }
 }
 
-public struct NewChatInheritance: Equatable {
-    public let directory: String
-    public let branch: String?
-    public let providerID: String?
-    public let modelID: String?
+package struct NewChatInheritance: Equatable {
+    package let directory: String
+    package let branch: String?
+    package let providerID: String?
+    package let modelID: String?
 }

@@ -1,17 +1,17 @@
 import Foundation
 
-public struct Project: Identifiable, Codable {
-    public let id: String
-    public var name: String
-    public var path: String
-    public var description: String?
-    public var agent: String?
-    public var tasks: [TaskItem]?
-    public var goal: Goal?
-    public let createdAt: Date
-    public var lastOpenedAt: Date
+package struct Project: Identifiable, Codable {
+    package let id: String
+    package var name: String
+    package var path: String
+    package var description: String?
+    package var agent: String?
+    package var tasks: [TaskItem]?
+    package var goal: Goal?
+    package let createdAt: Date
+    package var lastOpenedAt: Date
     
-    public init(id: String = UUID().uuidString, name: String, path: String, description: String? = nil, agent: String? = nil) {
+    package init(id: String = UUID().uuidString, name: String, path: String, description: String? = nil, agent: String? = nil) {
         self.id = id
         self.name = name
         self.path = path
@@ -28,7 +28,7 @@ public struct Project: Identifiable, Codable {
         self.lastOpenedAt = now
     }
     
-    public var initials: String {
+    package var initials: String {
         let words = name.split(separator: " ")
         if words.count >= 2 {
             return "\(words[0].prefix(1))\(words[1].prefix(1))".uppercased()

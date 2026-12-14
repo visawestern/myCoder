@@ -3,16 +3,16 @@ import Foundation
 /// Изображение из буфера обмена как данные (base64 + MIME).
 /// Вынесено в Core (модулизация, раунд 1): AppKit-фабрики живут
 /// расширением в приложении (`ClipboardImage+AppKit.swift`).
-public struct ClipboardImage: Identifiable, Sendable {
-    public let id = UUID()
-    public let base64: String
-    public let mimeType: String
+package struct ClipboardImage: Identifiable, Sendable {
+    package let id = UUID()
+    package let base64: String
+    package let mimeType: String
 
-    public var pngData: Data {
+    package var pngData: Data {
         Data(base64Encoded: base64) ?? Data()
     }
 
-    public init(base64: String, mimeType: String = "image/png") {
+    package init(base64: String, mimeType: String = "image/png") {
         self.base64 = base64
         self.mimeType = mimeType
     }
@@ -23,7 +23,7 @@ public struct ClipboardImage: Identifiable, Sendable {
     /// - Output: true, если начинаются с сигнатуры PNG.
     /// - What: сверка первых 8 байт.
     /// - Dependencies: нет.
-    public static func hasPNGSignature(_ data: Data) -> Bool {
+    package static func hasPNGSignature(_ data: Data) -> Bool {
         let signature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
         guard data.count >= signature.count else { return false }
         return data.prefix(signature.count).elementsEqual(signature)

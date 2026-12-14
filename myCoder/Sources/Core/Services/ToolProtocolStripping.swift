@@ -8,11 +8,11 @@ import Foundation
 /// `content` и показывался как ответ — вместе с «⏳ Running tools...».
 /// Чистился только ```tool, поэтому DSML/Anthropic/function_call протекали
 /// в пузырь. Вызовы должны жить в tool-call частях, а не в тексте.
-public enum ToolProtocolStripping {
+package enum ToolProtocolStripping {
 
     /// Полный видимый текст: без блоков вызовов, без статус-строк, без
     /// лишних пустых строк. Служебные токены MiniMax вырезаются первым шагом.
-    public static func visibleText(from text: String) -> String {
+    package static func visibleText(from text: String) -> String {
         guard !text.isEmpty else { return text }
         var out = stripMiniMaxTokens(text)
 
@@ -125,7 +125,7 @@ public enum ToolProtocolStripping {
     ///   2026-12-06: отрисовывалась пустым CODE-спойлером); настоящий код
     ///   с содержимым сюда не попадает — у него есть строки с буквами.
     /// - Dependencies: нет.
-    public static func isOnlyFenceMarkers(_ text: String) -> Bool {
+    package static func isOnlyFenceMarkers(_ text: String) -> Bool {
         for line in text.components(separatedBy: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty { continue }
@@ -143,7 +143,7 @@ public enum ToolProtocolStripping {
     ///   из fence (директива владельца 2026-12-05); настоящие блоки кода
     ///   с содержимым не трогаются.
     /// - Dependencies: нет.
-    public static func removeEmptyFences(_ text: String) -> String {
+    package static func removeEmptyFences(_ text: String) -> String {
         guard text.contains("```") else { return text }
         guard let regex = try? NSRegularExpression(
             pattern: "```[^\\n`]*\\n\\s*```", options: []) else { return text }
@@ -154,20 +154,20 @@ public enum ToolProtocolStripping {
     }
 
     /// Есть ли в тексте хоть один блок вызова инструмента.
-    public static func containsToolProtocol(_ text: String) -> Bool {
+    package static func containsToolProtocol(_ text: String) -> Bool {
         visibleText(from: text) != collapseBlankLines(text)
     }
 
     // MARK: - Blocks
 
-    public static func removeBlocks(_ text: String, open: String, close: String) -> String {
+    package static func removeBlocks(_ text: String, open: String, close: String) -> String {
         let pattern = "\(open)[\\s\\S]*?\(close)"
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
         let range = NSRange(location: 0, length: (text as NSString).length)
         return regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
     }
 
-    public static func removeSelfClosingTags(_ text: String, pattern: String) -> String {
+    package static func removeSelfClosingTags(_ text: String, pattern: String) -> String {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
         let range = NSRange(location: 0, length: (text as NSString).length)
         return regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
@@ -186,7 +186,7 @@ public enum ToolProtocolStripping {
     ///   идущими сразу за ними вызовами. Закрывающий тег модели часто теряют
     ///   (owner screenshot 2026-12-05), поэтому незакрытый вариант — не
     ///   исключение, а штатная ветка.
-    public static func removeToolCallBlocks(_ text: String) -> String {
+    package static func removeToolCallBlocks(_ text: String) -> String {
         guard text.contains("<tool_call") else { return text }
         var out = removeBlocks(text, open: "<tool_call\\b[^>]*>", close: "</tool_call\\s*>")
         out = removeUnclosedToolCallBlocks(out)
@@ -205,7 +205,7 @@ public enum ToolProtocolStripping {
     ///   или с неканоническим именем текст не трогается.
     /// - Dependencies: `WebToolProtocolEmulator.canonicalToolName`,
     ///   `WebToolProtocolEmulator.balancedJSONObject`.
-    public static func removeNamedBareToolCalls(_ text: String) -> String {
+    package static func removeNamedBareToolCalls(_ text: String) -> String {
         guard text.contains("name=") else { return text }
         let ns = text as NSString
         var ranges: [Range<String.Index>] = []
@@ -261,7 +261,7 @@ public enum ToolProtocolStripping {
     /// - What: весь текст — один сбалансированный объект, все ключи —
     ///   известные ключи аргументов тулов.
     /// - Dependencies: `WebToolProtocolEmulator.balancedJSONObject`.
-    public static func removeLoneArgObjectFragments(_ text: String) -> String {
+    package static func removeLoneArgObjectFragments(_ text: String) -> String {
         isLoneArgObject(text) ? "" : text
     }
 
@@ -272,7 +272,7 @@ public enum ToolProtocolStripping {
     /// - What: сбалансированный объект на весь текст; все ключи — известные
     ///   аргументы; настоящий JSON с прочими ключами не матчится.
     /// - Dependencies: `WebToolProtocolEmulator.balancedJSONObject`.
-    public static func isLoneArgObject(_ text: String) -> Bool {
+    package static func isLoneArgObject(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("{"), trimmed.hasSuffix("}") else { return false }
         guard let (object, next) = WebToolProtocolEmulator.balancedJSONObject(
@@ -293,7 +293,7 @@ public enum ToolProtocolStripping {
     /// тексте ответа они — дубликат спойлера. Удаляем только объекты с
     /// известным именем инструмента и ключом аргументов, чтобы не задеть
     /// обычный JSON в прозе.
-    public static func removeBareJSONToolCalls(_ text: String) -> String {
+    package static func removeBareJSONToolCalls(_ text: String) -> String {
         // Только "name": битый вызов со скриншота владельца (2026-12-07)
         // вообще без ключа "args" — ранний выход по args пропускал его в чат.
         guard text.contains("\"name\"") else {
@@ -364,7 +364,7 @@ public enum ToolProtocolStripping {
     /// - Output: текст без этих блоков; проза вокруг сохраняется.
     /// - What: удаляет ровно диапазоны, которые `salvageBareWriteCalls` признал вызовами.
     /// - Dependencies: `WebToolProtocolEmulator.salvageBareWriteCalls`, `collapseBlankLines`.
-    public static func removeSalvagedBareWriteCalls(_ text: String) -> String {
+    package static func removeSalvagedBareWriteCalls(_ text: String) -> String {
         let salvaged = WebToolProtocolEmulator.salvageBareWriteCalls(in: text)
         guard !salvaged.isEmpty else { return text }
         var out = text
@@ -388,7 +388,7 @@ public enum ToolProtocolStripping {
     /// - What: имя достаётся regex'ом по сырому тексту; обычный JSON в
     ///   прозе с неканоническим именем или с одним лишь именем не трогается.
     /// - Dependencies: `WebToolProtocolEmulator.canonicalToolName`.
-    public static func looksLikeToolCallObject(_ object: String) -> Bool {
+    package static func looksLikeToolCallObject(_ object: String) -> Bool {
         guard object.contains("\"name\""),
               let regex = try? NSRegularExpression(
                 pattern: "\"name\"\\s*:\\s*\"([^\"]+)\"") else { return false }
@@ -414,7 +414,7 @@ public enum ToolProtocolStripping {
     /// - What: скобка поглощается только если на её строке кроме неё
     ///   ничего нет — проза после вызова не трогается.
     /// - Dependencies: нет.
-    public static func callRangeEnd(in text: String, from end: String.Index) -> String.Index {
+    package static func callRangeEnd(in text: String, from end: String.Index) -> String.Index {
         var probe = end
         while probe < text.endIndex && text[probe].isWhitespace {
             probe = text.index(after: probe)
@@ -448,12 +448,12 @@ public enum ToolProtocolStripping {
     private static let unclosedToolFencePattern = #"```tool\s*\n(?:(?!```)[\s\S])*$"#
 
     /// Есть ли незакрытый ```tool fence.
-    public static func containsUnclosedToolFence(_ text: String) -> Bool {
+    package static func containsUnclosedToolFence(_ text: String) -> Bool {
         firstMatch(of: unclosedToolFencePattern, in: text) != nil
     }
 
     /// Убрать незакрытый ```tool fence (до конца текста).
-    public static func removeUnclosedToolFence(_ text: String) -> String {
+    package static func removeUnclosedToolFence(_ text: String) -> String {
         guard containsUnclosedToolFence(text) else { return text }
         guard let regex = try? NSRegularExpression(pattern: unclosedToolFencePattern, options: []) else {
             return text
@@ -465,13 +465,13 @@ public enum ToolProtocolStripping {
     }
 
     /// Есть ли в тексте голый вызов инструмента.
-    public static func containsInlineToolCall(_ text: String) -> Bool {
+    package static func containsInlineToolCall(_ text: String) -> Bool {
         guard text.contains("{"), text.contains("\"") else { return false }
         return firstMatch(of: inlineToolCallPattern, in: text) != nil
     }
 
     /// Убрать голые вызовы, сохранив prose вокруг них.
-    public static func removeInlineToolCalls(_ text: String) -> String {
+    package static func removeInlineToolCalls(_ text: String) -> String {
         guard containsInlineToolCall(text) else { return text }
         guard let regex = try? NSRegularExpression(pattern: inlineToolCallPattern, options: []) else {
             return text
@@ -503,7 +503,7 @@ public enum ToolProtocolStripping {
     }
 
     /// Есть ли в тексте спец-токены протокола вызова.
-    public static func containsSpecialTokenProtocol(_ text: String) -> Bool {
+    package static func containsSpecialTokenProtocol(_ text: String) -> Bool {
         guard text.contains("<|") else { return false }
         return firstMatch(of: tokenPattern, in: text) != nil
     }
@@ -512,7 +512,7 @@ public enum ToolProtocolStripping {
     /// затем подтирает оставшиеся одиночные спец-токены. Незакрытый
     /// `<|messagemodel…|>` — оборванный стримом вызов: после него прозы нет.
     /// Проза вокруг токенов не трогается.
-    public static func removeSpecialTokenBlocks(_ text: String) -> String {
+    package static func removeSpecialTokenBlocks(_ text: String) -> String {
         guard text.contains("<|") else { return text }
         var out = text
         let openToken = "<\\|messagemodel\\|+>"
@@ -569,7 +569,7 @@ public enum ToolProtocolStripping {
         return kept.joined(separator: "\n")
     }
 
-    public static func collapseBlankLines(_ text: String) -> String {
+    package static func collapseBlankLines(_ text: String) -> String {
         text.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }

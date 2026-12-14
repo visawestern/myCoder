@@ -1,22 +1,22 @@
 import CoreGraphics
 
-public enum InputLayout {
+package enum InputLayout {
     /// Карточка должна вмещать селекты с метками до 20 символов.
-    public static let cardMaxWidth: CGFloat = 680
+    package static let cardMaxWidth: CGFloat = 680
     /// Ширина селекта провайдера/варианта/маршрутизации: 20 символов.
-    public static let composerSelectorMaxWidth: CGFloat = 160
+    package static let composerSelectorMaxWidth: CGFloat = 160
     /// Ширина селекта модели: те же 20 символов, что у остальных селектов.
-    public static let modelSelectorMaxWidth: CGFloat = 160
+    package static let modelSelectorMaxWidth: CGFloat = 160
     /// Минимум текстового селекта тулбара: ~10 символов на 11pt шрифте
     /// плюс иконка и шеврон (owner 2026-12-12: метки резались и налезали
     /// друг на друга при минимуме 68pt).
-    public static let selectorMinWidth: CGFloat = 88
+    package static let selectorMinWidth: CGFloat = 88
     /// Минимум коротких селектов (режим агента, вариант модели).
-    public static let compactSelectorMinWidth: CGFloat = 72
+    package static let compactSelectorMinWidth: CGFloat = 72
     /// Минимум иконки-селекта без текстовой метки (режим контекста).
-    public static let iconSelectorMinWidth: CGFloat = 36
+    package static let iconSelectorMinWidth: CGFloat = 36
     /// Зазор между элементами тулбара композера.
-    public static let toolbarSpacing: CGFloat = 6
+    package static let toolbarSpacing: CGFloat = 6
 
     /// Ширина одного текстового селекта тулбара по измеренной ширине:
     /// остаток после резерва (плюс, иконка контекста, кнопка отправки, зазоры)
@@ -29,7 +29,7 @@ public enum InputLayout {
     /// - What: при карточке 680pt и пяти селектах даёт ~103pt — больше
     ///   селект-минимума в 10 символов.
     /// - Dependencies: `iconSelectorMinWidth`, `toolbarSpacing`, `composerSelectorMaxWidth`.
-    public static func allocatedSelectorWidth(containerWidth: CGFloat,
+    package static func allocatedSelectorWidth(containerWidth: CGFloat,
                                        textSelectorCount: Int,
                                        reservedExtra: CGFloat = 0) -> CGFloat {
         guard textSelectorCount > 0 else { return selectorMinWidth }
@@ -37,13 +37,13 @@ public enum InputLayout {
         let share = (containerWidth - reserved) / CGFloat(textSelectorCount)
         return min(max(share, 56), composerSelectorMaxWidth)
     }
-    public static let cardContentPadding: CGFloat = 14
-    public static let capsuleCornerRadius: CGFloat = 22
-    public static let textMinHeight: CGFloat = 24
-    public static let textMaxHeight: CGFloat = 72
-    public static let compactTextHeight: CGFloat = 36
-    public static let textLineLimit = 4
-    public static let toolbarVerticalPadding: CGFloat = 8
-    public static let toolbarHorizontalPadding: CGFloat = 12
-    public static let sectionSpacing: CGFloat = 0
+    package static let cardContentPadding: CGFloat = 14
+    package static let capsuleCornerRadius: CGFloat = 22
+    package static let textMinHeight: CGFloat = 24
+    package static let textMaxHeight: CGFloat = 72
+    package static let compactTextHeight: CGFloat = 36
+    package static let textLineLimit = 4
+    package static let toolbarVerticalPadding: CGFloat = 8
+    package static let toolbarHorizontalPadding: CGFloat = 12
+    package static let sectionSpacing: CGFloat = 0
 }

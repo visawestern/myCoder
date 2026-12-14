@@ -3,7 +3,7 @@ import Foundation
 extension AppLocalization {
     /// Part 2 of the translation table (the table is split so that
     /// every module stays inside the size budget).
-    public static func translationsPart2() -> [String: [String: String]] {
+    package static func translationsPart2() -> [String: [String: String]] {
         [
         "locPer1KTokens": ["en": "per 1K tokens", "ru": "за 1K токенов", "es": "por 1K tokens", "fr": "par 1K tokens", "de": "pro 1K Tokens", "zh": "每 1K token", "ja": "1Kトークンあたり", "ko": "1K 토큰당", "pt": "por 1K tokens", "ar": "لكل 1K رمز"],
         "locToolResultFixOn": ["en": "Tool result fix: ON", "ru": "Исправление результата инструмента: ВКЛ", "es": "Corrección de resultado de herramienta: ON", "fr": "Correction du résultat d'outil : ON", "de": "Tool-Ergebnis-Fix: EIN", "zh": "工具结果修复：开", "ja": "ツール結果修正：ON", "ko": "도구 결과 수정: 켜기", "pt": "Correção do resultado da ferramenta: ON", "ar": "إصلاح نتيجة الأداة: تشغيل"],

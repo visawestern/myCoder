@@ -16,23 +16,23 @@ import Foundation
 /// 3. `orchestrator` — внутренняя модель оркестрирует ход: собирает контекст
 ///    и после каждого ответа внешней модели разбирает его как адвокат
 ///    дьявола, придираясь к мелочам, но НЕ предлагая готовых решений.
-public enum ContextMode: String, CaseIterable, Codable, Sendable {
+package enum ContextMode: String, CaseIterable, Codable, Sendable {
     case normal
     case pointContext
     case orchestrator
 
     /// Ключ UserDefaults, где хранится выбранный режим.
-    public static let storageKey = "com.mycoder.contextMode"
+    package static let storageKey = "com.mycoder.contextMode"
 }
 
 /// Чистые правила режимов: доступность, отображение на конвейер, миграция.
-public enum ContextModeLogic {
+package enum ContextModeLogic {
 
     /// - Input: режим.
     /// - Output: true, если нужна назначенная внутренняя модель.
     /// - What: обычный режим модели не требует; два других собирает именно она.
     /// - Dependencies: `ContextMode`.
-    public static func requiresInternalModel(_ mode: ContextMode) -> Bool {
+    package static func requiresInternalModel(_ mode: ContextMode) -> Bool {
         mode != .normal
     }
 
@@ -40,7 +40,7 @@ public enum ContextModeLogic {
     /// - Output: true, когда перед отправкой собирается точечный контекст.
     /// - What: в обычном режиме сбор не ведётся вовсе.
     /// - Dependencies: `ContextMode`.
-    public static func collectsPointContext(_ mode: ContextMode) -> Bool {
+    package static func collectsPointContext(_ mode: ContextMode) -> Bool {
         mode != .normal
     }
 
@@ -50,7 +50,7 @@ public enum ContextModeLogic {
     /// - What: точечный режим включает внутреннюю модель сам, отдельного
     ///   переключателя планировщика больше нет.
     /// - Dependencies: `ContextMode`.
-    public static func usesInternalPlanner(_ mode: ContextMode) -> Bool {
+    package static func usesInternalPlanner(_ mode: ContextMode) -> Bool {
         mode != .normal
     }
 
@@ -59,7 +59,7 @@ public enum ContextModeLogic {
     ///   делает разбор «адвоката дьявола» и возвращает разбор в работу.
     /// - What: отличие оркестратора от точечного режима.
     /// - Dependencies: `ContextMode`.
-    public static func runsDevilsAdvocate(_ mode: ContextMode) -> Bool {
+    package static func runsDevilsAdvocate(_ mode: ContextMode) -> Bool {
         mode == .orchestrator
     }
 
@@ -71,7 +71,7 @@ public enum ContextModeLogic {
     ///   требует назначить модель. Сам выбор пользователя при этом не
     ///   перезаписывается.
     /// - Dependencies: `requiresInternalModel`.
-    public static func effectiveMode(selected: ContextMode, hasInternalModel: Bool) -> ContextMode {
+    package static func effectiveMode(selected: ContextMode, hasInternalModel: Bool) -> ContextMode {
         if requiresInternalModel(selected) && !hasInternalModel { return .normal }
         return selected
     }
@@ -82,7 +82,7 @@ public enum ContextModeLogic {
     /// - What: выбрать режим, которому нечем работать, нельзя — вместо тихой
     ///   деградации пользователь сначала назначает модель.
     /// - Dependencies: `requiresInternalModel`.
-    public static func canSelect(_ selected: ContextMode, hasInternalModel: Bool) -> Bool {
+    package static func canSelect(_ selected: ContextMode, hasInternalModel: Bool) -> Bool {
         !requiresInternalModel(selected) || hasInternalModel
     }
 
@@ -97,7 +97,7 @@ public enum ContextModeLogic {
     ///   выключен → обычный. Прежний отдельный флаг планировщика в режиме
     ///   больше не участвует.
     /// - Dependencies: `ContextMode`.
-    public static func migrated(stored: String?,
+    package static func migrated(stored: String?,
                          legacyPointContext: Bool) -> ContextMode {
         if let stored, let mode = ContextMode(rawValue: stored) {
             return mode
@@ -116,7 +116,7 @@ public enum ContextModeLogic {
     ///   копии того же id, и только потом глобальную миграцию. Битый raw
     ///   игнорируется на каждой ступени.
     /// - Dependencies: `migrated`.
-    public static func resolved(sessionRaw: String?, loadedRaw: String?,
+    package static func resolved(sessionRaw: String?, loadedRaw: String?,
                          stored: String?, legacyPointContext: Bool) -> ContextMode {
         if let sessionRaw, let mode = ContextMode(rawValue: sessionRaw) {
             return mode

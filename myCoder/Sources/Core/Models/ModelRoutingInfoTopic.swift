@@ -10,7 +10,7 @@ import Foundation
 /// Вход: тема (режим, область, цепочка, журнал или роль).
 /// Выход: иконка, заголовок и строки карточки.
 /// Зависимости: `ModelRole`.
-public enum ModelRoutingInfoTopic: Hashable {
+package enum ModelRoutingInfoTopic: Hashable {
     case mode
     case scope
     case chain
@@ -18,11 +18,11 @@ public enum ModelRoutingInfoTopic: Hashable {
     case role(ModelRole)
 
     /// Одна строка карточки: SF Symbol и английский ключ текста.
-    public struct Line: Hashable {
-        public let symbol: String
-        public let text: String
+    package struct Line: Hashable {
+        package let symbol: String
+        package let text: String
 
-        public init(symbol: String, text: String) {
+        package init(symbol: String, text: String) {
             self.symbol = symbol
             self.text = text
         }
@@ -30,7 +30,7 @@ public enum ModelRoutingInfoTopic: Hashable {
 
     /// - Input: тема. - Output: SF Symbol заголовка.
     /// - What: крупная иконка карточки. - Dependencies: `ModelRole.symbolName`.
-    public var symbol: String {
+    package var symbol: String {
         switch self {
         case .mode: return "arrow.triangle.swap"
         case .scope: return "square.stack.3d.up"
@@ -42,7 +42,7 @@ public enum ModelRoutingInfoTopic: Hashable {
 
     /// - Input: тема. - Output: английский ключ заголовка.
     /// - What: заголовок карточки. - Dependencies: `ModelRole.displayName`.
-    public var title: String {
+    package var title: String {
         switch self {
         case .mode: return "Routing mode"
         case .scope: return "Scope"
@@ -55,7 +55,7 @@ public enum ModelRoutingInfoTopic: Hashable {
     /// - Input: тема. - Output: строки карточки (иконка + ключ текста).
     /// - What: короткое пояснение «что, когда, какая модель».
     /// - Dependencies: `roleLines`.
-    public var lines: [Line] {
+    package var lines: [Line] {
         switch self {
         case .mode:
             return [
@@ -90,7 +90,7 @@ public enum ModelRoutingInfoTopic: Hashable {
     /// - Input: роль. - Output: три строки: что делает, когда, какая модель.
     /// - What: пояснение роли без «простыни» в самой панели.
     /// - Dependencies: нет.
-    public static func roleLines(_ role: ModelRole) -> [Line] {
+    package static func roleLines(_ role: ModelRole) -> [Line] {
         let texts: (String, String, String)
         switch role {
         case .dispatch:
@@ -146,7 +146,7 @@ extension ModelRole {
     /// - Input: роль. - Output: SF Symbol роли.
     /// - What: иконка роли в панели, карточке и схеме цепочки.
     /// - Dependencies: нет.
-    public var symbolName: String {
+    package var symbolName: String {
         switch self {
         case .dispatch: return "arrow.triangle.branch"
         case .planning: return "list.bullet.clipboard"
