@@ -75,7 +75,10 @@ echo "━━━ Режим: $MODE"
 python3 - "$OUT/list.txt" "$SHARDS" "$TARGET" "$OUT" <<'PY'
 import re, sys, collections, os
 path, shards, target, out = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+# Группа → (библиотека, число тестов). У Swift Testing id кончается
+# скобками `name()`/`name(arg:)`, у XCTest — `Class/testMethod` без скобок.
 groups = collections.Counter()
+lib = {}
 for line in open(path, errors="replace"):
     line = line.strip()
     if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*[/(]", line):
@@ -84,30 +87,47 @@ for line in open(path, errors="replace"):
         continue
     key = line.split("/", 1)[0] + ("/" if "/" in line else "")
     groups[key] += 1
+    lib[key] = "swift-testing" if line.endswith(")") else "xctest"
 total = sum(groups.values())
 size = max(1, total // max(1, shards * 6))
-chunks, cur, n = [], [], 0
-for key, cnt in sorted(groups.items(), key=lambda kv: -kv[1]):
-    cur.append(key); n += cnt
-    if n >= size:
-        chunks.append((n, cur)); cur, n = [], 0
-if cur:
-    chunks.append((n, cur))
+# Порция содержит тесты одной библиотеки: процесс запускает только её
+# (--disable-xctest / --disable-swift-testing). Иначе SwiftPM в каждой
+# порции перечисляет XCTest-классы и гоняет XCTest с пустым выбором.
+chunks = []
+for kind in ("swift-testing", "xctest"):
+    cur, n = [], 0
+    for key, cnt in sorted(((k, c) for k, c in groups.items() if lib[k] == kind), key=lambda kv: -kv[1]):
+        cur.append(key); n += cnt
+        if n >= size:
+            chunks.append((n, kind, cur)); cur, n = [], 0
+    if cur:
+        chunks.append((n, kind, cur))
+chunks.sort(key=lambda c: -c[0])
 os.makedirs(f"{out}/queue", exist_ok=True)
-for i, (cnt, keys) in enumerate(chunks, 1):
+for i, (cnt, kind, keys) in enumerate(chunks, 1):
     with open(f"{out}/queue/{i:04d}", "w") as f:
-        f.write("|".join(re.escape(k) for k in keys))
+        f.write(kind + "\n" + "|".join(re.escape(k) for k in keys) + "\n")
     with open(f"{out}/chunk-{i:04d}.count", "w") as f:
         f.write(str(cnt))
-print(f"{total} тестов в {len(groups)} группах → {len(chunks)} порций на {shards} процессов")
+xc = sum(c for c, k, _ in chunks if k == "xctest")
+print(f"{total} тестов ({xc} XCTest) в {len(groups)} группах → {len(chunks)} порций на {shards} процессов")
 PY
 
 mkdir -p "$OUT/claimed"
 echo "━━━ Прогон (логи порций: $OUT/chunk-NNNN.log)"
 start=$(date +%s)
 
+# Прогон одной порции под watchdog; код выхода — в chunk-N.exit.
+run_chunk() {
+    WATCHDOG_LOG="$OUT/chunk-$1.log" WATCHDOG_STALL="$STALL" WATCHDOG_TIMEOUT="$TIMEOUT" \
+        "$SCRIPT_DIR/test-watchdog.sh" swift test --skip-build "$extra" "$only" \
+        --disable-sandbox --filter "$(sed -n 2p "$OUT/claimed/$1")" >"$OUT/chunk-$1.watchdog" 2>&1
+    echo $? >"$OUT/chunk-$1.exit"
+}
+
 worker() {
-    local w="$1" extra c t0
+    local w="$1" c t0 kind
+    local extra only
     mkdir -p "$TMPROOT/$w"
     export TMPDIR="$TMPROOT/$w/"
     if [ "$MODE" = "ignore-lock" ]; then
@@ -121,10 +141,16 @@ worker() {
         # mv атомарен: порцию получает ровно один процесс.
         mv "$OUT/queue/$c" "$OUT/claimed/$c" 2>/dev/null || continue
         t0=$(date +%s)
-        WATCHDOG_LOG="$OUT/chunk-$c.log" WATCHDOG_STALL="$STALL" WATCHDOG_TIMEOUT="$TIMEOUT" \
-            "$SCRIPT_DIR/test-watchdog.sh" swift test --skip-build "$extra" \
-            --disable-sandbox --filter "$(cat "$OUT/claimed/$c")" >"$OUT/chunk-$c.watchdog" 2>&1
-        echo $? >"$OUT/chunk-$c.exit"
+        kind="$(sed -n 1p "$OUT/claimed/$c")"
+        if [ "$kind" = "xctest" ]; then only="--disable-swift-testing"; else only="--disable-xctest"; fi
+        run_chunk "$c"
+        # Упал, не начав ни одного теста, — сбой запуска, а не тестов:
+        # один повтор. Первый вывод остаётся в chunk-N.first.log, и
+        # итог печатает его причину, даже если повтор прошёл.
+        if [ "$(cat "$OUT/chunk-$c.exit")" != "0" ] && ! grep -q "started\." "$OUT/chunk-$c.log"; then
+            mv "$OUT/chunk-$c.log" "$OUT/chunk-$c.first.log"
+            run_chunk "$c"
+        fi
         echo "$w $t0 $(date +%s)" >"$OUT/chunk-$c.time"
         echo "  порция $c: код $(cat "$OUT/chunk-$c.exit"), $(( $(date +%s) - t0 )) с, процесс $w"
     done
@@ -154,33 +180,53 @@ xc_start = re.compile(r"^Test Case '(.+?)' started\.")
 xc_end = re.compile(r"^Test Case '(.+?)' (passed|failed|skipped) \(([0-9.]+) seconds\)")
 def read(p, default=""):
     return open(p).read().strip() if os.path.exists(p) else default
+st_issue = re.compile(r'^✘ Test (.+?) recorded an issue at (.+)$')
+st_run = re.compile(r'^run with \d+ tests?')   # итог прогона, не тест
+err_line = re.compile(r'error|fatal|crash|signal|could not|cannot|unable', re.I)
 res, bad, slow, chunk_times, busy = [], False, [], [], {}
-for log in sorted(glob.glob(f"{out}/chunk-*.log")):
+for log in sorted(glob.glob(f"{out}/chunk-[0-9][0-9][0-9][0-9].log")):
     c = re.findall(r"chunk-(\d+)\.log", log)[0]
     code = read(f"{out}/chunk-{c}.exit", "?")
     tm = read(f"{out}/chunk-{c}.time").split()
     secs = int(tm[2]) - int(tm[1]) if len(tm) == 3 else 0
     if tm: busy[tm[0]] = busy.get(tm[0], 0) + secs
-    chunk_times.append((secs, c, read(f"{out}/chunk-{c}.count", "?")))
-    started, ended, failed = [], set(), set()
-    for raw in open(log, errors="replace"):
-        line = raw.rstrip("\n")
+    expected = read(f"{out}/chunk-{c}.count", "?")
+    chunk_times.append((secs, c, expected))
+    started, ended, failed, issues = [], set(), set(), {}
+    text_lines = [raw.rstrip("\n") for raw in open(log, errors="replace")]
+    for line in text_lines:
         if m := st_start.match(line): started.append(m.group(1))
         elif m := xc_start.match(line): started.append(m.group(1))
         if m := st_end.match(line): ended.add(m.group(1))
         if m := st_fail.match(line): failed.add(m.group(1))
+        if m := st_issue.match(line): issues.setdefault(m.group(1), m.group(2))
         if m := st_time.match(line): slow.append((float(m.group(2)), m.group(1)))
         if m := xc_end.match(line):
             ended.add(m.group(1)); slow.append((float(m.group(3)), m.group(1)))
             if m.group(2) == "failed": failed.add(m.group(1))
+    failed = {t for t in failed if not st_run.match(t)}
     if code != "0" or failed:
         bad = True
         status = "ЗАВИСЛА (снята watchdog)" if code == "124" else f"код {code}"
-        res.append(f"порция {c}: {status}, {secs} с, упало {len(failed)}")
-        for t in sorted(failed): res.append(f"    упал: {t}")
+        res.append(f"порция {c}: {status}, {secs} с, начато {len(set(started))} из {expected}, упало {len(failed)}")
+        for t in sorted(failed):
+            res.append(f"    упал: {t}")
+            if t in issues: res.append(f"        {issues[t][:300]}")
         if code == "124":
             for t in [t for t in dict.fromkeys(started) if t not in ended][-10:]:
                 res.append(f"    не закончился: {t}")
+        if not started:
+            # Процесс упал до первого теста: причина — в его собственном выводе.
+            tail = [l for l in text_lines if err_line.search(l)][-6:] or text_lines[-6:]
+            res += [f"    вывод: {l[:300]}" for l in tail]
+    first = f"{out}/chunk-{c}.first.log"
+    if os.path.exists(first):
+        # Первый запуск не дошёл до тестов; повтор — сама порция выше.
+        lines_first = [raw.rstrip("\n") for raw in open(first, errors="replace")]
+        tail = [l for l in lines_first if err_line.search(l)][-6:] or lines_first[-6:]
+        res.append(f"порция {c}: первый запуск упал до тестов, повтор {'прошёл' if code == '0' and not failed else 'тоже упал'}")
+        res += [f"    вывод: {l[:300]}" for l in tail]
+slow = [(t, n) for t, n in slow if not st_run.match(n)]
 left = len(os.listdir(f"{out}/queue")) if os.path.isdir(f"{out}/queue") else 0
 lines = [f"Порций: {len(chunk_times)}, не взято: {left}, общее время {wall} с",
          f"Загрузка процессов: {100 * sum(busy.values()) // (shards * wall)}% "
@@ -190,7 +236,7 @@ lines.append("")
 lines.append("Самые долгие порции (с, номер, тестов):")
 for secs, c, cnt in sorted(chunk_times, reverse=True)[:8]:
     lines.append(f"    {secs:5d} с  порция {c}  ({cnt} тестов)")
-lines.append("Самые медленные тесты:")
+lines.append("Самые медленные тесты (у @MainActor-тестов время включает очередь к главному потоку процесса):")
 for secs, name in sorted(slow, reverse=True)[:15]:
     lines.append(f"    {secs:8.2f} с  {name}")
 text = "\n".join(lines)
