@@ -143,7 +143,6 @@ struct AppStateStorageMaintenanceTests {
         #expect(archived.reduce(0) { $0 + $1.archived } >= 0)
 
         state.unarchiveSessionInDatabase(id: session.id)
-        #expect(true)
     }
 
     @Test("renameSessionInDatabase/sessionTranscriptMarkdown/deleteSessionInDatabaseUI")

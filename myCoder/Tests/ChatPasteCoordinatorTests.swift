@@ -27,7 +27,7 @@ struct ChatPasteCoordinatorTests {
     func startIdempotent() {
         coordinator.start()
         coordinator.start()
-        #expect(true, "дважды — без падения, guard monitor == nil отработал")
+        // Дважды — без падения: guard monitor == nil отработал.
     }
 
     // MARK: - register / unregister

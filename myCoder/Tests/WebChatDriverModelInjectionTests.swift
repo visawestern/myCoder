@@ -117,7 +117,6 @@ struct WebChatDriverModelInjectionTests {
         )
         await driver.injectParameters(params, profile: profile)
         // Фейк evaluateJS возвращает nil — инъекция честно no-op, без краша.
-        #expect(true)
     }
 
     @Test("injectParameters: пустой profile — мгновенный возврат")
@@ -126,7 +125,7 @@ struct WebChatDriverModelInjectionTests {
         let driver = makeDriver(bridge: bridge, vendor: .kimi)
         let params = ModelCallParameters(temperature: 0.7)
         await driver.injectParameters(params, profile: WebModelParameterProfile())
-        #expect(true)
+        #expect(bridge.clickedSelectors.isEmpty, "пустой профиль — ни одного клика")
     }
 
     @Test("ChatGPT Auto: при отсутствии контрола инъекция модели не блокирует отправку")

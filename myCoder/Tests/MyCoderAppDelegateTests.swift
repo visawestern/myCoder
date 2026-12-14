@@ -36,6 +36,6 @@ struct MyCoderAppDelegateTests {
     func shutdownRealSafely() {
         let delegate = MyCoderAppDelegate()
         delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
-        #expect(true)
+        // Дошли сюда — реальные синглтоны не упали.
     }
 }

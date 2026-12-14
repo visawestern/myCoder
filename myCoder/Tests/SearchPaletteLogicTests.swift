@@ -115,11 +115,11 @@ struct SearchPaletteLogicTests {
                                   contents: ["обычный текст"])
         // Кавычки, минус, NOT, скобки, кавычки-пара — экранирование приватными
         // escapeFTSQuery/sqlEscape: запрос не бросает, ответ — список.
-        _ = SearchPaletteLogic.searchWithinSession(sessionId: chatId, query: "\"quoted\"")
-        _ = SearchPaletteLogic.searchWithinSession(sessionId: chatId, query: "a-b")
-        _ = SearchPaletteLogic.searchWithinSession(sessionId: chatId, query: "NOT x")
-        _ = SearchPaletteLogic.searchWithinSession(sessionId: chatId, query: "(парен)")
-        #expect(true)
+        // В чате только «обычный текст» — ни один запрос ничего не находит.
+        for query in ["\"quoted\"", "a-b", "NOT x", "(парен)"] {
+            #expect(SearchPaletteLogic.searchWithinSession(sessionId: chatId, query: query).isEmpty,
+                    "запрос \(query)")
+        }
     }
 
     @Test("searchWithinSession: апостроф в sessionId — sqlEscape не роняет")

@@ -315,7 +315,7 @@ struct StopGenerationFlowTests {
     func stopGenerationNotificationNoObserver() {
         // Post with no observers — should not crash
         NotificationCenter.default.post(name: .stopGeneration, object: nil)
-        #expect(true)  // Reaching here means no crash
+        // Reaching here means no crash.
     }
     
     // MARK: - Message Row Integration

@@ -39,10 +39,9 @@ struct ProviderAPIKeyStoreTests {
             try body()
             Issue.record("Expected ProviderAPIKeyError.notFound")
         } catch let error as ProviderAPIKeyError {
-            if case .notFound = error {
-                #expect(true, "notFound для отсутствующего ключа")
-            } else {
+            guard case .notFound = error else {
                 Issue.record("Expected notFound, got \(error)")
+                return
             }
         } catch {
             Issue.record("Expected ProviderAPIKeyError.notFound, got \(error)")

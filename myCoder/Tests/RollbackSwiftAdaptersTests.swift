@@ -158,7 +158,6 @@ struct RollbackSwiftAdaptersTests {
         try marker.markUndoEntryUsed(id: UUID().uuidString)
         // Экранирование кавычки: инъекция через id безопасна.
         try marker.markUndoEntryUsed(id: "x'; DROP TABLE undo_stack; --")
-        #expect(true)
     }
 
     // MARK: - RollbackUndoLoader

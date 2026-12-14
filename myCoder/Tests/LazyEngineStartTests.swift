@@ -66,7 +66,6 @@ struct LazyEngineStartTests {
         bridge.engineBootstrap = nil
         await bridge.ensureEngineStartedIfNeeded()
         // просто не должно упасть; start некому вызвать
-        #expect(true)
     }
 
     @Test func startsOnlyOnceAcrossCalls() async {

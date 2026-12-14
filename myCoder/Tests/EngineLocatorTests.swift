@@ -96,8 +96,6 @@ struct EngineLocatorTests {
         // невалидный конфиг не мешает найти реальный.)
         if let info = EngineLocator.locate() {
             #expect(info.appURL.path != missing, "битый путь не возвращается")
-        } else {
-            #expect(true, "движка нет — nil")
         }
     }
 

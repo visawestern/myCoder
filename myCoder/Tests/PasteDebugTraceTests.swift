@@ -64,7 +64,6 @@ struct PasteDebugTraceTests {
         setenv("MIMO_DEBUG_PASTE", "1", 1)
         defer { unsetenv("MIMO_DEBUG_PASTE") }
         PasteDebugTrace.log("no-store", "message")
-        #expect(true)
     }
 
     // MARK: - describePasteboard

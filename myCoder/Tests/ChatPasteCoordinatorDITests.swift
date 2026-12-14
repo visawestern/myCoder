@@ -40,6 +40,5 @@ struct ChatPasteCoordinatorDITests {
         coordinator.register(store: store, onInsertText: { _ in })
         // Окно не key → всё равно skip; проверяем что вызов не падает.
         _ = coordinator.performPaste()
-        #expect(true)
     }
 }
