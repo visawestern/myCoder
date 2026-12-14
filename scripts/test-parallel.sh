@@ -4,8 +4,9 @@
 #
 # Почему не просто `swift test`: две трети suites помечены @MainActor и
 # в одном процессе идут по одной на главном потоке — это одно ядро.
-# Здесь тесты собираются один раз, делятся на группы по suites, и каждая
-# группа идёт отдельным процессом со своим главным потоком и своим TMPDIR
+# Здесь тесты собираются один раз, suites делятся на небольшие порции,
+# и SHARDS процессов разбирают их из очереди, каждый со своим главным
+# потоком и своим TMPDIR
 # (своя тестовая SQLite-база). Каждый процесс под test-watchdog.sh:
 # если группа молчит STALL секунд без нагрузки на CPU, она снимается,
 # а в итоге печатается, какой тест начался и не закончился.
@@ -17,7 +18,7 @@
 #   SKIP_BUILD=1 ./scripts/test-parallel.sh    # без пересборки
 #   STALL=120 ./scripts/test-parallel.sh       # порог зависания, с
 #
-# Логи: logs/test-parallel/shard-N.log, итог: logs/test-parallel/summary.txt
+# Логи: logs/test-parallel/chunk-NNNN.log, итог: logs/test-parallel/summary.txt
 # Код выхода: 0 — всё зелёное, 1 — есть упавшие или зависшие.
 # Если SwiftPM не принимает --ignore-lock, каждый процесс работает со
 # своей APFS-копией .build в /tmp/mycoder-par (удаляется следующим прогоном).
@@ -68,9 +69,11 @@ else
 fi
 echo "━━━ Режим: $MODE"
 
-# Группы suites → SHARDS фильтров, по числу тестов (большие первыми).
+# Suites → небольшие порции (примерно по 1/6 доли одного процесса) в
+# очереди, крупные первыми. Процессы берут следующую порцию, как только
+# освобождаются, — один долгий suite не держит остальные ядра пустыми.
 python3 - "$OUT/list.txt" "$SHARDS" "$TARGET" "$OUT" <<'PY'
-import re, sys, collections
+import re, sys, collections, os
 path, shards, target, out = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
 groups = collections.Counter()
 for line in open(path, errors="replace"):
@@ -81,60 +84,84 @@ for line in open(path, errors="replace"):
         continue
     key = line.split("/", 1)[0] + ("/" if "/" in line else "")
     groups[key] += 1
-bins = [[0, []] for _ in range(max(1, min(shards, len(groups))))]
-for key, n in sorted(groups.items(), key=lambda kv: -kv[1]):
-    b = min(bins, key=lambda x: x[0])
-    b[0] += n
-    b[1].append(key)
-for i, (n, keys) in enumerate(bins, 1):
-    with open(f"{out}/shard-{i}.filter", "w") as f:
+total = sum(groups.values())
+size = max(1, total // max(1, shards * 6))
+chunks, cur, n = [], [], 0
+for key, cnt in sorted(groups.items(), key=lambda kv: -kv[1]):
+    cur.append(key); n += cnt
+    if n >= size:
+        chunks.append((n, cur)); cur, n = [], 0
+if cur:
+    chunks.append((n, cur))
+os.makedirs(f"{out}/queue", exist_ok=True)
+for i, (cnt, keys) in enumerate(chunks, 1):
+    with open(f"{out}/queue/{i:04d}", "w") as f:
         f.write("|".join(re.escape(k) for k in keys))
-    with open(f"{out}/shard-{i}.count", "w") as f:
-        f.write(str(n))
-print(f"{sum(groups.values())} тестов в {len(groups)} группах → {len(bins)} процессов")
+    with open(f"{out}/chunk-{i:04d}.count", "w") as f:
+        f.write(str(cnt))
+print(f"{total} тестов в {len(groups)} группах → {len(chunks)} порций на {shards} процессов")
 PY
 
-echo "━━━ Прогон (логи: $OUT/shard-N.log; живой вывод: tail -f $OUT/shard-1.log)"
+mkdir -p "$OUT/claimed"
+echo "━━━ Прогон (логи порций: $OUT/chunk-NNNN.log)"
 start=$(date +%s)
-pids=""
-for f in "$OUT"/shard-*.filter; do
-    n="$(basename "$f" .filter | sed 's/shard-//')"
-    mkdir -p "$TMPROOT/$n"
-    (
-        export TMPDIR="$TMPROOT/$n/"
-        if [ "$MODE" = "ignore-lock" ]; then
-            set -- --ignore-lock
-        else
-            cp -cR "$ROOT/.build" "$TMPROOT/$n/build" 2>/dev/null \
-                || cp -R "$ROOT/.build" "$TMPROOT/$n/build"
-            set -- --scratch-path "$TMPROOT/$n/build"
-        fi
-        WATCHDOG_LOG="$OUT/shard-$n.log" WATCHDOG_STALL="$STALL" WATCHDOG_TIMEOUT="$TIMEOUT" \
-            "$SCRIPT_DIR/test-watchdog.sh" swift test --skip-build "$@" \
-            --disable-sandbox --filter "$(cat "$f")" >"$OUT/shard-$n.watchdog" 2>&1
-        echo $? >"$OUT/shard-$n.exit"
-    ) &
-    pids="$pids $!"
-done
 
+worker() {
+    local w="$1" extra c t0
+    mkdir -p "$TMPROOT/$w"
+    export TMPDIR="$TMPROOT/$w/"
+    if [ "$MODE" = "ignore-lock" ]; then
+        extra="--ignore-lock"
+    else
+        cp -cR "$ROOT/.build" "$TMPROOT/$w/build" 2>/dev/null \
+            || cp -R "$ROOT/.build" "$TMPROOT/$w/build"
+        extra="--scratch-path=$TMPROOT/$w/build"
+    fi
+    for c in $(ls "$OUT/queue"); do
+        # mv атомарен: порцию получает ровно один процесс.
+        mv "$OUT/queue/$c" "$OUT/claimed/$c" 2>/dev/null || continue
+        t0=$(date +%s)
+        WATCHDOG_LOG="$OUT/chunk-$c.log" WATCHDOG_STALL="$STALL" WATCHDOG_TIMEOUT="$TIMEOUT" \
+            "$SCRIPT_DIR/test-watchdog.sh" swift test --skip-build "$extra" \
+            --disable-sandbox --filter "$(cat "$OUT/claimed/$c")" >"$OUT/chunk-$c.watchdog" 2>&1
+        echo $? >"$OUT/chunk-$c.exit"
+        echo "$w $t0 $(date +%s)" >"$OUT/chunk-$c.time"
+        echo "  порция $c: код $(cat "$OUT/chunk-$c.exit"), $(( $(date +%s) - t0 )) с, процесс $w"
+    done
+}
+
+pids=""
+w=1
+while [ "$w" -le "$SHARDS" ]; do
+    worker "$w" &
+    pids="$pids $!"
+    w=$((w + 1))
+done
 for p in $pids; do
     wait "$p"
 done
-echo "━━━ Готово за $(( $(date +%s) - start )) с"
+wall=$(( $(date +%s) - start ))
+echo "━━━ Готово за $wall с"
 
-python3 - "$OUT" <<'PY'
+python3 - "$OUT" "$SHARDS" "$wall" <<'PY'
 import glob, os, re, sys
-out = sys.argv[1]
+out, shards, wall = sys.argv[1], int(sys.argv[2]), max(1, int(sys.argv[3]))
 st_start = re.compile(r'^◇ Test (.+?) started\.')
 st_end = re.compile(r'^[✔✘➜] Test (.+?) (?:passed|failed|skipped)')
 st_fail = re.compile(r'^✘ Test (.+?) (?:failed|recorded an issue)')
 st_time = re.compile(r'^[✔✘] Test (.+?) (?:passed|failed) after ([0-9.]+) seconds')
 xc_start = re.compile(r"^Test Case '(.+?)' started\.")
 xc_end = re.compile(r"^Test Case '(.+?)' (passed|failed|skipped) \(([0-9.]+) seconds\)")
-lines_out, bad, slow = [], False, []
-for log in sorted(glob.glob(f"{out}/shard-*.log"), key=lambda p: int(re.findall(r"(\d+)", os.path.basename(p))[0])):
-    n = re.findall(r"(\d+)", os.path.basename(log))[0]
-    code = open(f"{out}/shard-{n}.exit").read().strip() if os.path.exists(f"{out}/shard-{n}.exit") else "?"
+def read(p, default=""):
+    return open(p).read().strip() if os.path.exists(p) else default
+res, bad, slow, chunk_times, busy = [], False, [], [], {}
+for log in sorted(glob.glob(f"{out}/chunk-*.log")):
+    c = re.findall(r"chunk-(\d+)\.log", log)[0]
+    code = read(f"{out}/chunk-{c}.exit", "?")
+    tm = read(f"{out}/chunk-{c}.time").split()
+    secs = int(tm[2]) - int(tm[1]) if len(tm) == 3 else 0
+    if tm: busy[tm[0]] = busy.get(tm[0], 0) + secs
+    chunk_times.append((secs, c, read(f"{out}/chunk-{c}.count", "?")))
     started, ended, failed = [], set(), set()
     for raw in open(log, errors="replace"):
         line = raw.rstrip("\n")
@@ -146,18 +173,27 @@ for log in sorted(glob.glob(f"{out}/shard-*.log"), key=lambda p: int(re.findall(
         if m := xc_end.match(line):
             ended.add(m.group(1)); slow.append((float(m.group(3)), m.group(1)))
             if m.group(2) == "failed": failed.add(m.group(1))
-    stuck = [t for t in dict.fromkeys(started) if t not in ended]
-    status = {"0": "ок", "124": "ЗАВИС (снят watchdog)"}.get(code, f"код {code}")
-    if code != "0" or failed: bad = True
-    lines_out.append(f"процесс {n}: {status}; начато {len(set(started))}, упало {len(failed)}")
-    for t in sorted(failed): lines_out.append(f"    упал: {t}")
-    if code == "124":
-        for t in stuck[-10:]: lines_out.append(f"    не закончился: {t}")
-lines_out.append("")
-lines_out.append("Самые медленные тесты:")
+    if code != "0" or failed:
+        bad = True
+        status = "ЗАВИСЛА (снята watchdog)" if code == "124" else f"код {code}"
+        res.append(f"порция {c}: {status}, {secs} с, упало {len(failed)}")
+        for t in sorted(failed): res.append(f"    упал: {t}")
+        if code == "124":
+            for t in [t for t in dict.fromkeys(started) if t not in ended][-10:]:
+                res.append(f"    не закончился: {t}")
+left = len(os.listdir(f"{out}/queue")) if os.path.isdir(f"{out}/queue") else 0
+lines = [f"Порций: {len(chunk_times)}, не взято: {left}, общее время {wall} с",
+         f"Загрузка процессов: {100 * sum(busy.values()) // (shards * wall)}% "
+         f"(занятость каждого: " + ", ".join(f"{w}:{busy[w]}с" for w in sorted(busy, key=int)) + ")"]
+lines += res or ["Упавших и зависших нет."]
+lines.append("")
+lines.append("Самые долгие порции (с, номер, тестов):")
+for secs, c, cnt in sorted(chunk_times, reverse=True)[:8]:
+    lines.append(f"    {secs:5d} с  порция {c}  ({cnt} тестов)")
+lines.append("Самые медленные тесты:")
 for secs, name in sorted(slow, reverse=True)[:15]:
-    lines_out.append(f"    {secs:8.2f} с  {name}")
-text = "\n".join(lines_out)
+    lines.append(f"    {secs:8.2f} с  {name}")
+text = "\n".join(lines)
 print(text)
 open(f"{out}/summary.txt", "w").write(text + "\n")
 sys.exit(1 if bad else 0)
