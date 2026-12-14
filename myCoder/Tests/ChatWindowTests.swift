@@ -201,6 +201,13 @@ struct ChatWindowTests {
         #expect(!row.contains("contentHash: RenderedPairBuilder.contentHash(message: message)\n"))
     }
 
+    @Test("Корень кэша markdown при прогреве совпадает с корнем строки ленты")
+    func markdownCacheRootMatchesRow() {
+        #expect(MessageStore.markdownCacheRoot(nil) == nil)
+        #expect(MessageStore.markdownCacheRoot("") == nil)
+        #expect(MessageStore.markdownCacheRoot("/p") == "/p")
+    }
+
     /// - Input: сообщения окна (включая стримящее) и корень проекта.
     /// - Output: строки только нестримящих, по id, с совпадающим хэшем.
     /// - What: параллельная подготовка рендера при открытии чата строит

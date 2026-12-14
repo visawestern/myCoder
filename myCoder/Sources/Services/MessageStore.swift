@@ -562,7 +562,7 @@ class MessageStore: ObservableObject {
                     texts: proseTexts,
                     fontSize: fontSize,
                     textColor: textColor,
-                    projectRoot: root,
+                    projectRoot: MessageStore.markdownCacheRoot(root),
                     codeSettings: settings,
                     isLightInterface: isLight
                 )

@@ -186,7 +186,7 @@ extension MessageStore {
             texts: proseTexts,
             fontSize: profile.fontSize,
             textColor: profile.textColor,
-            projectRoot: profile.projectRoot,
+            projectRoot: MessageStore.markdownCacheRoot(profile.projectRoot),
             codeSettings: profile.codeSettings,
             isLightInterface: profile.isLightInterface,
             threshold: 0

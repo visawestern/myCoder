@@ -25,6 +25,19 @@ extension MessageStore {
         }
     }
 
+    /// Корень проекта для ключа кэша markdown — так же, как его передаёт
+    /// строка ленты (`MessageRowView`: пустой корень → nil). Иначе засев
+    /// с "" и показ с nil дают разные ключи и прогрев пропадает.
+    ///
+    /// - Input: корень профиля прогрева.
+    /// - Output: nil для пустого или отсутствующего корня, иначе корень.
+    /// - What: нормализация ключа кэша.
+    /// - Dependencies: нет.
+    nonisolated static func markdownCacheRoot(_ root: String?) -> String? {
+        guard let root, !root.isEmpty else { return nil }
+        return root
+    }
+
     /// - Input: загруженные сообщения и корень проекта.
     /// - Output: готовые данные рендера по id сообщений (только нестримящие, хвост окна).
     /// - What: чистая параллельная подготовка строк: `RenderedPairBuilder.buildRow`
