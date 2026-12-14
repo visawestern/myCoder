@@ -16,6 +16,12 @@ package enum LocalizationRuntime {
     private static let translationCacheLock = NSLock()
     private static var translationCache: [String: String] = [:]
 
+    /// Потолок кэша: `L.t` иногда зовётся с динамической строкой (имя
+    /// файла, текст ошибки), и без потолка такие ключи копились бы до
+    /// конца сессии. Статических ключей ~2 тыс. на язык — в потолок
+    /// они помещаются; при переполнении кэш просто сбрасывается.
+    package static let translationCacheLimit = 8192
+
     /// Число записей кэша переводов (диагностика/тесты).
     package static var cachedTranslationCount: Int {
         translationCacheLock.lock()
@@ -25,7 +31,8 @@ package enum LocalizationRuntime {
 
     /// - Input: ключ, язык, замыкание разрешения при промахе.
     /// - Output: перевод (из кэша или свеже разрешённый).
-    /// - What: потокобезопасный мемо-изирующий доступ к разрешению.
+    /// - What: потокобезопасный мемо-изирующий доступ к разрешению;
+    ///   при достижении `translationCacheLimit` кэш сбрасывается.
     /// - Dependencies: `translationCache`, `translationCacheLock`.
     private static func cachedTranslation(
         _ key: String, language: AppLanguage, resolve: () -> String
@@ -39,6 +46,9 @@ package enum LocalizationRuntime {
         translationCacheLock.unlock()
         let value = resolve()
         translationCacheLock.lock()
+        if translationCache.count >= translationCacheLimit {
+            translationCache.removeAll(keepingCapacity: true)
+        }
         translationCache[cacheKey] = value
         translationCacheLock.unlock()
         return value
