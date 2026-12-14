@@ -91,6 +91,18 @@ extension LocalizationRuntime {
         "Review found problems, the correction model is fixing them:":
             "Ревью нашло проблемы, модель исправления их чинит:",
         "Review still has findings after the correction limit:":
-            "После всех исправлений у ревью остались замечания:"
+            "После всех исправлений у ревью остались замечания:",
+        "Router: split the turn between role models": "Роутер: делить ход между моделями ролей",
+        "Planner and reviewer read the project, executor gets files and commands":
+            "Планировщик и ревьюер читают проект, исполнитель получает файлы и команды",
+        "Roles in the chain": "Роли в цепочке",
+        "Planner + executor": "Планировщик + исполнитель",
+        "All roles": "Все роли",
+        "This mode cannot run without this role": "Без этой роли режим не работает",
+        "Model rotation": "Ротация моделей",
+        "On a limit or repeated errors the turn continues on the next model. The first one comes back when its limit resets; without a reset time it is checked every 30 minutes.":
+            "При лимите или повторных ошибках ход продолжается на следующей модели. Первая возвращается, когда её лимит сбросится; если время сброса не сообщено, проверка каждые 30 минут.",
+        "Add model": "Добавить модель",
+        "Move up": "Выше"
     ]
 }

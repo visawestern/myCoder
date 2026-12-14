@@ -1,0 +1,97 @@
+import Foundation
+
+/// Pure edits behind the router panel's switches (owner 2026-12-13): router
+/// on/off, which roles of the chain run, the "planner + executor" preset,
+/// role tools on/off and the model rotation list.
+enum ModelRoutingSwitchesLogic {
+    /// Roles the panel lets the owner switch: every role a Build chain can
+    /// run (correction follows review, so it has no switch of its own).
+    static let switchableRoles: [ModelRole] = [.dispatch, .planning, .research, .execution, .review, .finalResponse]
+
+    /// Roles that stay on in the "planner + executor" preset.
+    static let plannerAndExecutor: Set<ModelRole> = [.planning, .execution]
+
+    /// - Input: конфигурация, true — роутер включён.
+    /// - Output: конфигурация с режимом «по ролям» или «одна модель».
+    /// - What: выключение роутера не стирает назначения ролей.
+    /// - Dependencies: `ModelRoutingConfiguration.changingMode`.
+    static func settingRouter(_ configuration: ModelRoutingConfiguration, on: Bool) -> ModelRoutingConfiguration {
+        configuration.changingMode(to: on ? .perRole : .single)
+    }
+
+    /// - Input: конфигурация, роль, включить или выключить.
+    /// - Output: новая конфигурация; список nil, когда включены все роли.
+    /// - What: переключает одну роль цепочки.
+    /// - Dependencies: `ModelRoutingConfiguration.enabledRoles`.
+    static func settingRole(_ configuration: ModelRoutingConfiguration,
+                            _ role: ModelRole,
+                            enabled: Bool) -> ModelRoutingConfiguration {
+        var copy = configuration
+        var roles = configuration.enabledRoles ?? Set(ModelRole.allCases)
+        if enabled { roles.insert(role) } else { roles.remove(role) }
+        copy.enabledRoles = roles == Set(ModelRole.allCases) ? nil : roles
+        return copy
+    }
+
+    /// - Input: конфигурация. - Output: в цепочке только планировщик и исполнитель.
+    /// - What: остальные роли цепочки выключены; роли вне цепочки
+    ///   (сжатие, зрение, вызов инструментов) остаются включёнными.
+    /// - Dependencies: `switchableRoles`.
+    static func applyingPlannerAndExecutor(_ configuration: ModelRoutingConfiguration) -> ModelRoutingConfiguration {
+        var copy = configuration
+        let off = Set(switchableRoles).subtracting(plannerAndExecutor).union([.correction])
+        copy.enabledRoles = Set(ModelRole.allCases).subtracting(off)
+        return copy
+    }
+
+    /// - Input: конфигурация. - Output: все роли включены.
+    /// - What: сброс переключателей ролей. - Dependencies: нет.
+    static func enablingAllRoles(_ configuration: ModelRoutingConfiguration) -> ModelRoutingConfiguration {
+        var copy = configuration
+        copy.enabledRoles = nil
+        return copy
+    }
+
+    /// - Input: роль, режим агента. - Output: true — выключить нельзя.
+    /// - What: шаг, без которого режим не работает (исполнитель или план).
+    /// - Dependencies: `TurnRouteGraph.mandatoryRoles`.
+    static func isLocked(_ role: ModelRole, agentMode: AgentMode) -> Bool {
+        TurnRouteGraph.mandatoryRoles(agentMode: agentMode).contains(role)
+    }
+
+    /// - Input: конфигурация, модель. - Output: модель в конце списка ротации.
+    /// - What: пустая модель и повтор не добавляются.
+    /// - Dependencies: `ModelAssignment.isComplete`.
+    static func addingToRotation(_ configuration: ModelRoutingConfiguration,
+                                 _ assignment: ModelAssignment) -> ModelRoutingConfiguration {
+        var copy = configuration
+        guard assignment.isComplete,
+              !copy.rotation.contains(where: { sameModel($0, assignment) }) else { return copy }
+        copy.rotation.append(assignment)
+        return copy
+    }
+
+    /// - Input: конфигурация, позиция. - Output: список без этой модели.
+    /// - What: позиция вне списка ничего не меняет. - Dependencies: нет.
+    static func removingFromRotation(_ configuration: ModelRoutingConfiguration, at index: Int) -> ModelRoutingConfiguration {
+        var copy = configuration
+        guard copy.rotation.indices.contains(index) else { return copy }
+        copy.rotation.remove(at: index)
+        return copy
+    }
+
+    /// - Input: конфигурация, позиция. - Output: модель на шаг выше в очереди.
+    /// - What: порядок списка — порядок переключения. - Dependencies: нет.
+    static func movingUpInRotation(_ configuration: ModelRoutingConfiguration, at index: Int) -> ModelRoutingConfiguration {
+        var copy = configuration
+        guard index > 0, copy.rotation.indices.contains(index) else { return copy }
+        copy.rotation.swapAt(index, index - 1)
+        return copy
+    }
+
+    /// - Input: две модели. - Output: true — тот же провайдер и модель.
+    /// - What: параметры вызова не делают модель другой. - Dependencies: нет.
+    static func sameModel(_ lhs: ModelAssignment, _ rhs: ModelAssignment) -> Bool {
+        lhs.providerID == rhs.providerID && lhs.modelID == rhs.modelID
+    }
+}

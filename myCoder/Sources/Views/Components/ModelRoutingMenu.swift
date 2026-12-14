@@ -92,6 +92,7 @@ struct ModelRoutingPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             modeSection
             scopeSection
+            ModelRoutingSwitchesSection(save: save)
             if isPerRole {
                 Divider()
                 if let snapshot {
@@ -103,6 +104,8 @@ struct ModelRoutingPanel: View {
                         .foregroundColor(Color.mimo.textMuted)
                 }
             }
+            Divider()
+            ModelRotationSection(save: save)
             Divider()
             journalSection
         }
