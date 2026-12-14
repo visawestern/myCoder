@@ -13,6 +13,11 @@ package enum MessageMetadataCodec {
     package struct Decoded: Equatable {
         package let sendInfo: MessageSendInfo?
         package let contextSummary: String?
+
+        package init(sendInfo: MessageSendInfo? = nil, contextSummary: String? = nil) {
+            self.sendInfo = sendInfo
+            self.contextSummary = contextSummary
+        }
     }
 
     private struct Envelope: Codable {

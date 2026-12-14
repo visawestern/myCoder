@@ -23,6 +23,12 @@ package struct WebToolCallParseIssue: Equatable {
     package let reason: String
     /// The offending block, truncated for logs and feedback.
     package let raw: String
+
+    package init(toolName: String, reason: String, raw: String) {
+        self.toolName = toolName
+        self.reason = reason
+        self.raw = raw
+    }
 }
 
 /// The set of tools we teach a plain web chat to "call" so it behaves like a

@@ -16,9 +16,9 @@ struct BrowserProcessArgumentsTests {
     }
 
     @Test func legacyHeadlessSettingCannotAddAnArgument() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/EngineStatusCenter.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/EngineStatusCenter.swift")
         #expect(!source.contains("config.headless"))
-        let launcher = try RepoRoot.sourceText("myCoder/Sources/Services/BrowserProcess.swift")
+        let launcher = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/BrowserProcess.swift")
         #expect(!launcher.contains("args.append(\"--headless\")"))
         #expect(launcher.contains("process.arguments = config.launchArguments"))
     }
@@ -52,7 +52,7 @@ struct BrowserProcessArgumentsTests {
 
     @Test("Сигнал старта браузерной сессии существует и постукивается из browser_fetch")
     func sessionStartSignalIsWired() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/ProjectWebToolExecutor+Tools.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ProjectWebToolExecutor+Tools.swift")
         #expect(source.contains("Notification.Name.antiBrowserSessionDidStart") || source.contains(".antiBrowserSessionDidStart"))
         #expect(source.contains("antiBrowserSessionDidStart, object: nil"))
     }

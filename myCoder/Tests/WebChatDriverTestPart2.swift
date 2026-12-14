@@ -76,7 +76,7 @@ struct WebChatApprovalInterruptionTests {
 
     @Test("real bridge selects the last matching element via querySelectorAll (F-LLM-3)")
     func realBridgeReadsLastElement() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/AntiBrowserAutomationBridge+Reads.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/AntiBrowserAutomationBridge+Reads.swift")
         #expect(source.contains("querySelectorAll"))
         #expect(source.contains("els[els.length - 1]"))
     }

@@ -72,6 +72,11 @@ package struct UsageDateRange: Equatable {
     package let start: Date
     package let end: Date
 
+    package init(start: Date, end: Date) {
+        self.start = start
+        self.end = end
+    }
+
     package static func lastDays(_ days: Int, now: Date = Date()) -> UsageDateRange {
         UsageDateRange(start: now.addingTimeInterval(-Double(days) * 86400), end: now)
     }

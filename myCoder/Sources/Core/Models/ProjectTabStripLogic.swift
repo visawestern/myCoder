@@ -5,6 +5,12 @@ package struct ProjectTab: Equatable, Identifiable {
     package let id: String
     package let name: String
     package let path: String
+
+    package init(id: String, name: String, path: String) {
+        self.id = id
+        self.name = name
+        self.path = path
+    }
 }
 
 /// Чистая логика полосы вкладок: порядок по недавности, закрытие и
@@ -79,4 +85,11 @@ package struct NewChatInheritance: Equatable {
     package let branch: String?
     package let providerID: String?
     package let modelID: String?
+
+    package init(directory: String, branch: String? = nil, providerID: String? = nil, modelID: String? = nil) {
+        self.directory = directory
+        self.branch = branch
+        self.providerID = providerID
+        self.modelID = modelID
+    }
 }

@@ -57,6 +57,10 @@ struct DirectTurnLoopTests {
         var task = BackgroundCommandTask(id: "t1", command: "ls", workingDirectory: "/")
         task.output = "a.txt"
         task.exitCode = 0
+        // needsCompletionReport требует settled-вывода (гонка cancel/complete,
+        // фикс 14.12): без outputSettled отчёт не приходит второй раз — пустой
+        // «Результат недоступен» в карточке.
+        task.outputSettled = true
         #expect(BackgroundCommandLogic.needsCompletionReport(task, reported: []))
         task.deliveredInline = true
         #expect(!BackgroundCommandLogic.needsCompletionReport(task, reported: []))

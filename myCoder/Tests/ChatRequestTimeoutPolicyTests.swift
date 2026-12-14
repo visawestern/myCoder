@@ -30,7 +30,7 @@ struct ChatRequestTimeoutPolicyTests {
 
     @Test("MimoServeClient.sendMessage использует долгоживущую сессию")
     func mimoSendUsesLongRunningSession() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/MimoServeClient.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/MimoServeClient.swift")
         #expect(source.contains("longRunningSession"))
         #expect(!source.contains("request.timeoutInterval = 600"))
     }

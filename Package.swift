@@ -10,6 +10,7 @@ let package = Package(
     products: [
         .library(name: "MyCoderCore", targets: ["MyCoderCore"]),
         .library(name: "MyCoderStorage", targets: ["MyCoderStorage"]),
+        .library(name: "MyCoderServices", targets: ["MyCoderServices"]),
         .executable(name: "myCoder", targets: ["myCoder"]),
         // Enforced Coding Standards: project linter, `swift run mycoder-lint`.
         .executable(name: "mycoder-lint", targets: ["MyCoderLint"])
@@ -38,15 +39,27 @@ let package = Package(
                 .process("Resources")
             ]
         ),
+        // Модуль 3 (раунд модулизации, план Клода): сеть, инструменты,
+        // оркестратор, браузерный движок. Папка ServicesLayer — чтобы не
+        // пересекаться с остатком папки Services в приложении.
+        .target(
+            name: "MyCoderServices",
+            dependencies: [
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderStorage")
+            ],
+            path: "myCoder/Sources/ServicesLayer"
+        ),
         .executableTarget(
             name: "myCoder",
             dependencies: [
                 .product(name: "SQLite", package: "SQLite.swift"),
                 .byName(name: "MyCoderCore"),
-                .byName(name: "MyCoderStorage")
+                .byName(name: "MyCoderStorage"),
+                .byName(name: "MyCoderServices")
             ],
             path: "myCoder/Sources",
-            exclude: ["Core", "Storage"]
+            exclude: ["Core", "Storage", "ServicesLayer"]
         ),
         .executableTarget(
             name: "MyCoderLint",
@@ -64,12 +77,12 @@ let package = Package(
         ),
         .testTarget(
             name: "myCoderTests",
-            dependencies: ["myCoder", "MyCoderLint", .byName(name: "MyCoderCore"), .byName(name: "MyCoderStorage")],
+            dependencies: ["myCoder", "MyCoderLint", .byName(name: "MyCoderCore"), .byName(name: "MyCoderStorage"), .byName(name: "MyCoderServices")],
             path: "myCoder/Tests"
         ),
         .testTarget(
             name: "myCoderManualTests",
-            dependencies: ["myCoder", .byName(name: "MyCoderCore"), .byName(name: "MyCoderStorage")],
+            dependencies: ["myCoder", .byName(name: "MyCoderCore"), .byName(name: "MyCoderStorage"), .byName(name: "MyCoderServices")],
             path: "myCoder/ManualTests"
         )
     ]

@@ -10,6 +10,11 @@ package struct ProjectMemoryStore {
     /// Префикс пространства имён проекта (`ProjectTableNamespace.tablePrefix`).
     package let prefix: String
 
+    package init(db: Connection, prefix: String) {
+        self.db = db
+        self.prefix = prefix
+    }
+
     private var chunks: Table { Table("\(prefix)_memory_chunks") }
     private static let id = Expression<String>("id")
     private static let projectId = Expression<String>("project_id")

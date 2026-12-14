@@ -444,7 +444,7 @@ struct TaskHarnessSelectionTests {
     @Test("Перезапуск web-сессии не подменяет harness задачи общим промптом")
     func webSessionRestartKeepsActiveHarness() throws {
         let sources = try RepoRoot.sourceTextOfFamily(
-            in: "myCoder/Sources/Services", prefixes: ["WebChatDriver"])
+            in: "myCoder/Sources/ServicesLayer", prefixes: ["WebChatDriver"])
         // Общая преамбула собирается в одном месте: и запуск хода, и оба
         // перезапуска сессии берут её оттуда — активный harness не теряется.
         let builds = sources.components(separatedBy: "WebToolProtocolEmulator.systemPreamble(").count - 1

@@ -9,6 +9,11 @@ import Foundation
 package struct ModelWindow: Equatable {
     package let context: Int?
     package let output: Int?
+
+    package init(context: Int? = nil, output: Int? = nil) {
+        self.context = context
+        self.output = output
+    }
 }
 
 /// Loads the opencode reference dictionary. `load(from:)` is pure and testable;

@@ -15,6 +15,18 @@ package struct PromptArchiveManifest: Codable, Equatable, Sendable {
     package let jsonlBytes: Int
     package let categories: [String: Int]
 
+    package init(source: String, commit: String, license: String, licenseNotice: String, fetchedAt: String, fragmentCount: Int, jsonlSHA256: String, jsonlBytes: Int, categories: [String: Int]) {
+        self.source = source
+        self.commit = commit
+        self.license = license
+        self.licenseNotice = licenseNotice
+        self.fetchedAt = fetchedAt
+        self.fragmentCount = fragmentCount
+        self.jsonlSHA256 = jsonlSHA256
+        self.jsonlBytes = jsonlBytes
+        self.categories = categories
+    }
+
     package enum CodingKeys: String, CodingKey {
         case source, commit, license
         case licenseNotice = "license_notice"
@@ -24,17 +36,6 @@ package struct PromptArchiveManifest: Codable, Equatable, Sendable {
         case jsonlBytes = "jsonl_bytes"
         case categories
     }
-package init(source: String, commit: String, license: String, licenseNotice: String, fetchedAt: String, fragmentCount: Int, jsonlSHA256: String, jsonlBytes: Int, categories: [String: Int]) {
-    self.source = source
-    self.commit = commit
-    self.license = license
-    self.licenseNotice = licenseNotice
-    self.fetchedAt = fetchedAt
-    self.fragmentCount = fragmentCount
-    self.jsonlSHA256 = jsonlSHA256
-    self.jsonlBytes = jsonlBytes
-    self.categories = categories
-}
 }
 
 /// Снапшот, прочитанный из бандла приложения.
@@ -43,11 +44,12 @@ package struct PromptArchiveSnapshot: Sendable, Equatable {
     /// Байты JSONL: по их контрольной сумме база узнаёт, что снапшот сменился.
     package let data: Data
     package let fragments: [PromptFragment]
-package init(manifest: PromptArchiveManifest, data: Data, fragments: [PromptFragment]) {
-    self.manifest = manifest
-    self.data = data
-    self.fragments = fragments
-}
+
+    package init(manifest: PromptArchiveManifest, data: Data, fragments: [PromptFragment]) {
+        self.manifest = manifest
+        self.data = data
+        self.fragments = fragments
+    }
 }
 
 package enum PromptArchiveBundleError: Error, Equatable, LocalizedError {

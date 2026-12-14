@@ -22,6 +22,14 @@ package enum PromptArchiveStore {
         package let license: String
         package let fragmentCount: Int
         package let importedAt: Date
+
+        package init(commitSHA: String, bundleSHA256: String, license: String, fragmentCount: Int, importedAt: Date) {
+            self.commitSHA = commitSHA
+            self.bundleSHA256 = bundleSHA256
+            self.license = license
+            self.fragmentCount = fragmentCount
+            self.importedAt = importedAt
+        }
     }
 
     package enum ImportResult: Equatable {
@@ -32,6 +40,11 @@ package enum PromptArchiveStore {
     package struct SearchHit: Equatable {
         package let id: String
         package let score: Int
+
+        package init(id: String, score: Int) {
+            self.id = id
+            self.score = score
+        }
     }
 
     // MARK: - Import

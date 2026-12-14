@@ -40,9 +40,9 @@ package enum CandidateRanker {
         guard !terms.isEmpty else { return [] }
 
         struct Scored {
-            let entry: ContextBoardEntry
-            let score: Double
-            let matched: [SymbolDeclaration]
+            package let entry: ContextBoardEntry
+            package let score: Double
+            package let matched: [SymbolDeclaration]
         }
 
         var scored: [Scored] = []

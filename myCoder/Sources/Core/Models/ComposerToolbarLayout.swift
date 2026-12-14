@@ -16,6 +16,12 @@ package struct ComposerToolbarLayout: Equatable {
     /// true — второстепенные селекты показаны только иконкой.
     package let compactSecondary: Bool
 
+    package init(selectorWidth: CGFloat, modelWidth: CGFloat, compactSecondary: Bool) {
+        self.selectorWidth = selectorWidth
+        self.modelWidth = modelWidth
+        self.compactSecondary = compactSecondary
+    }
+
     /// Базовые размеры элементов при масштабе 1,0 (пункты).
     package static let plusWidth: CGFloat = 22
     package static let contextWidth: CGFloat = 36

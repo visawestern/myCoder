@@ -1,0 +1,466 @@
+import Foundation
+import MyCoderCore
+import MyCoderStorage
+import Darwin
+
+/// Процесс-менеджер браузера AntiBrowser: запуск, ожидание готовности,
+/// watchdog-перезапуск и завершение. Один процесс на всё приложение.
+@MainActor
+package final class BrowserProcess {
+
+    package struct Config {
+        package static let defaultProfileDir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/MyCoder/AntiBrowserProfile")
+
+        package var profileDir: URL = defaultProfileDir
+        package var apiPort: Int = 5390
+        package var engine: AntiBrowserEngineInfo
+        /// Безоконный режим движка (owner directive 2026-12-03): рабочие
+        /// сессии `browser_fetch` идут headless, а окно поднимается только по
+        /// явному «Войти» — иначе логин негде вводить.
+        package var headless: Bool = false
+
+        package init(profileDir: URL = defaultProfileDir, apiPort: Int = 5390, engine: AntiBrowserEngineInfo, headless: Bool = false) {
+            self.profileDir = profileDir
+            self.apiPort = apiPort
+            self.engine = engine
+            self.headless = headless
+        }
+
+        package var apiBase: String { "http://127.0.0.1:\(apiPort)" }
+
+        /// Постоянный профиль всегда; `--headless=new` — только для рабочих
+        /// сессий. Профиль общий, поэтому вход и cookies сохраняются в любом
+        /// режиме.
+        package var launchArguments: [String] {
+            var args = ["--user-data-dir=\(profileDir.path)"]
+            if headless { args.append(BrowserLaunchModeLogic.headlessFlag) }
+            return args
+        }
+    }
+
+    private(set) var config: Config
+    /// PID запущенного движка или -1. Нужен, чтобы завершение можно было
+    /// проверять на уровне ОС (`kill(pid, 0)`), не полагаясь на доставку
+    /// уведомлений `Process` через run loop (они могут не прийти под
+    /// нагрузкой — тогда метод завершения завис бы навсегда).
+    package var processIdentifier: pid_t { process?.processIdentifier ?? -1 }
+    private var process: Process?
+    /// Путь lock-файла «наш/чужой» процесса: вычисляется от профиля, чтобы
+    /// владение портом проверялось даже до первого запуска (когда лог ещё
+    /// не писался). Раньше хранился nil до `launchSilently()`.
+    private var lockFileURL: URL {
+        config.profileDir.appendingPathComponent("mycoder.lock")
+    }
+    private var engineLogHandle: FileHandle?
+    /// Проба живости не должна убивать браузер на одиночном таймауте:
+    /// под нагрузкой (несколько тяжёлых сайтов) UI-поток отвечает медленнее
+    /// 2 с, и раньше watchdog принимал это за смерть процесса. Теперь нужен
+    /// ряд подряд идущих неудачных проб.
+    private var consecutiveProbeFailures = 0
+    private static let probeTimeout: TimeInterval = 5
+    private static let probeFailureThreshold = 3
+
+    /// Лог движка рядом с профилем: раньше stderr уходил в /dev/null, и
+    /// причина завершения браузера была невидима.
+    private var engineLogURL: URL {
+        config.profileDir.appendingPathComponent("antibrowser-engine.log")
+    }
+
+    // MARK: - Состояние
+
+    package var isRunning: Bool {
+        guard let process, process.isRunning else { return false }
+        return true
+    }
+
+    /// Живой ли процесс браузера сейчас отвечает на локальный REST API.
+    package func isReachable(timeout: TimeInterval = 2) async -> Bool {
+        guard let url = URL(string: "\(config.apiBase)/version") else { return false }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            return false
+        }
+        return true
+    }
+
+    // MARK: - Запуск
+
+    /// Запускает (или переиспользует) браузер и ждёт готовности REST API.
+    package func ensureRunning(timeout: TimeInterval = 60) async throws {
+        if await isReachable() {
+            // Порт занят живым браузером. Считаем его своим только если
+            // процесс известен нам и жив, либо есть наш lock-файл.
+            if isOwnedProcessAlive() {
+                return
+            }
+            throw BrowserProcessError.portOccupied(port: config.apiPort)
+        }
+        try launchSilently()
+        try await waitUntilReady(timeout: timeout)
+    }
+
+    private func launchSilently() throws {
+        guard FileManager.default.fileExists(atPath: config.engine.binaryURL.path) else {
+            throw EngineLocatorError.notFound
+        }
+        // Профиль и lock-файл.
+        let fm = FileManager.default
+        try fm.createDirectory(at: config.profileDir, withIntermediateDirectories: true)
+        try? fm.removeItem(at: lockFileURL)
+
+        let process = Process()
+        process.executableURL = config.engine.binaryURL
+        // Минимум следов в командной строке: профиль — единственный
+        // обязательный аргумент. Геометрия окна задаётся кодом движка
+        // (browser_window_state.cc: принудительно за экраном), первый запуск и
+        // восстановление сессии — префсами профиля (prepareProfileForEngine).
+        prepareProfileForEngine()
+        process.arguments = config.launchArguments
+        let handle = openEngineLog()
+        process.standardOutput = handle ?? FileHandle.nullDevice
+        process.standardError = handle ?? FileHandle.nullDevice
+        try process.run()
+        self.process = process
+        writeLockFile(pid: process.processIdentifier)
+        log("launch pid=\(process.processIdentifier) args=\(config.launchArguments.joined(separator: " "))")
+    }
+
+    /// Готовит профиль к запуску БЕЗ «светящихся» флагов командной строки:
+    /// единый персистентный профиль, первый запуск уже пройден
+    /// (first_run_completed), восстановление окон из сессии запрещено
+    /// (session.restore_on_startup=4), флаг краша очищен (нет вопросика
+    /// «Восстановить страницы?»), стартовое окно выключено, геометрия —
+    /// за экраном. Правила живут в `EngineProfilePreparation` (чистые,
+    /// покрыты тестами — пункт 5).
+    private func prepareProfileForEngine() {
+        // Local State: отметить первый запуск как пройденный; запретить
+        // стартовое окно (движок запускается без окна, оно создаётся по
+        // кнопке «Войти»).
+        let localStatePath = config.profileDir.appendingPathComponent("Local State")
+        // Default/Preferences: не восстанавливать окна; геометрия — за экраном.
+        let prefsPath = config.profileDir
+            .appendingPathComponent("Default", isDirectory: true)
+            .appendingPathComponent("Preferences")
+
+        let localState = readJSON(at: localStatePath)
+        let prefs = readJSON(at: prefsPath)
+        let prepared = EngineProfilePreparation.apply(localState: localState, preferences: prefs)
+        writeJSON(prepared.localState, to: localStatePath)
+        writeJSON(prepared.preferences, to: prefsPath)
+        log("профиль подготовлен: единый профиль, восстановление выключено, окно за экраном")
+    }
+
+    /// Читает JSON-файл профиля (или создаёт пустой словарь).
+    private func readJSON(at url: URL) -> [String: Any] {
+        if let data = try? Data(contentsOf: url),
+           let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            return parsed
+        }
+        return [:]
+    }
+
+    /// Пишет JSON-словарь в файл профиля (создаёт каталоги при необходимости).
+    private func writeJSON(_ json: [String: Any], to url: URL) {
+        guard let out = try? JSONSerialization.data(withJSONObject: json,
+                                                    options: [.sortedKeys]) else {
+            return
+        }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try? out.write(to: url, options: .atomic)
+    }
+
+    // MARK: - Готовность
+
+    package func waitUntilReady(timeout: TimeInterval = 60) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if await isReachable() {
+                return
+            }
+            if let process, !process.isRunning {
+                throw BrowserProcessError.exitedEarly
+            }
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        throw BrowserProcessError.timeout(seconds: timeout)
+    }
+
+    // MARK: - Watchdog
+
+    /// Проверяет живость и перезапускает, если процесс умер или API молчит
+    /// несколько проб подряд. Одиночный медленный ответ не считается смертью:
+    /// под нагрузкой UI-поток браузера отвечает дольше короткого таймаута.
+    package func watchdogRestartIfNeeded() async throws {
+        guard let process else { return }
+        if await isReachable(timeout: Self.probeTimeout) {
+            if consecutiveProbeFailures > 0 {
+                log("watchdog: API снова отвечает после \(consecutiveProbeFailures) неудачных проб")
+            }
+            consecutiveProbeFailures = 0
+            return
+        }
+        guard process.isRunning else {
+            log("watchdog: процесс завершился (status=\(process.terminationStatus), reason=\(process.terminationReason.rawValue)) — перезапуск")
+            consecutiveProbeFailures = 0
+            terminate()
+            try await ensureRunning()
+            return
+        }
+        consecutiveProbeFailures += 1
+        log("watchdog: API не отвечает \(consecutiveProbeFailures)/\(Self.probeFailureThreshold)")
+        guard consecutiveProbeFailures >= Self.probeFailureThreshold else { return }
+        consecutiveProbeFailures = 0
+        log("watchdog: API молчит \(Self.probeFailureThreshold) проб подряд — перезапуск движка")
+        terminate()
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        try await ensureRunning()
+    }
+
+    // MARK: - Завершение
+
+    /// Зачищает любой процесс, слушающий порт движка (по умолчанию 5390).
+    /// Страховка для выхода из приложения: даже если движок был поднят мимо
+    /// EngineStatusCenter (например, вручную для отладки), myCoder не должен
+    /// оставлять его жить в фоне (живой прогон 2026-11-04).
+    package static func terminateAnyRunningEngine(apiPort: Int = 5390) {
+        let probe = "http://127.0.0.1:\(apiPort)/version"
+        guard let url = URL(string: probe) else { return }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 0.5
+        let sem = DispatchSemaphore(value: 0)
+        let probeResult = LockedFlag()
+        URLSession.shared.dataTask(with: req) { _, response, _ in
+            probeResult.set((response as? HTTPURLResponse)?.statusCode != nil)
+            sem.signal()
+        }.resume()
+        guard sem.wait(timeout: .now() + 0.6) == .success, probeResult.value else { return }
+        // Порт отвечает — ищем PID через lsof и шлём SIGTERM.
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+        task.arguments = ["-nP", "-iTCP:\(apiPort)", "-sTCP:LISTEN", "-t"]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = Pipe()
+        do {
+            try task.run()
+            // Ждём выхода на уровне ОС: `waitUntilExit()` на главном потоке
+            // требует прокачки run loop и может не разблокироваться под
+            // нагрузкой (lsof при этом уже записал вывод в pipe).
+            let lsofDeadline = Date().addingTimeInterval(2)
+            while task.isRunning && Date() < lsofDeadline {
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+            let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            for line in out.split(separator: "\n") {
+                // Порт может слушать чужая программа: убиваем только движок
+                // с НАШИМ профилем (аудит 2026-12-11, F21).
+                if let pid = Int(line.trimmingCharacters(in: .whitespaces)),
+                   commandLineBelongsToOurEngine(commandLine(of: pid_t(pid)),
+                                                 profileDir: Config.defaultProfileDir.path) {
+                    posixKill(pid: pid_t(pid))
+                }
+            }
+        } catch {
+            // lsof недоступен — двигаемся дальше, EngineStatusCenter уже остановлен.
+        }
+    }
+
+    /// - Input: командная строка процесса и путь профиля движка.
+    /// - Output: true, если процесс запущен с `--user-data-dir=<профиль>`.
+    /// - What: отличает наш движок от любой другой программы на том же порту.
+    /// - Dependencies: нет (чистая функция).
+    package static func commandLineBelongsToOurEngine(_ commandLine: String, profileDir: String) -> Bool {
+        let flag = "--user-data-dir=\(profileDir)"
+        guard let range = commandLine.range(of: flag) else { return false }
+        // Сразу после пути — конец строки или пробел, а не продолжение имени
+        // (`…/AntiBrowserProfile-other`).
+        return range.upperBound == commandLine.endIndex
+            || commandLine[range.upperBound] == " "
+    }
+
+    /// - Input: PID.
+    /// - Output: командная строка процесса или пустая строка.
+    /// - What: читает её через `/bin/ps -o command=`, ждёт не дольше 2 с.
+    /// - Dependencies: `/bin/ps`.
+    private static func commandLine(of pid: pid_t) -> String {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/ps")
+        task.arguments = ["-o", "command=", "-p", String(pid)]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = FileHandle.nullDevice
+        guard (try? task.run()) != nil else { return "" }
+        let deadline = Date().addingTimeInterval(2)
+        while task.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        if task.isRunning { task.terminate(); return "" }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return String(decoding: data, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func posixKill(pid: Int32) {
+        if Darwin.kill(pid, SIGTERM) == 0 {
+            Thread.sleep(forTimeInterval: 0.5)
+            if Darwin.kill(pid, 0) == 0 { _ = Darwin.kill(pid, SIGKILL) }
+        }
+    }
+
+    /// Завершает процесс движка: мягкий SIGTERM, затем SIGKILL на уровне ОС.
+    /// Всё ожидание — через `kill(pid, 0)` + `Thread.sleep`, без опроса
+    /// `Process.isRunning` и без чтения `terminationStatus`: под нагрузкой
+    /// уведомления Foundation могут не быть доставлены (метод завис бы),
+    /// а статус у живого процесса бросает NSException (проверено 2026-11-16).
+    package func terminate() {
+        guard let process else { return }
+        let pid = process.processIdentifier
+        if process.isRunning {
+            log("terminate: отправляю SIGTERM pid=\(pid)")
+            // SIGTERM: мягкое завершение. Раньше здесь был `interrupt()`,
+            // то есть SIGINT (аудит 2026-12-11, F51).
+            process.terminate()
+        }
+        // Даём шанс корректно закрыться. Опрос ТОЛЬКО на уровне ОС:
+        // `Process.isRunning` требует прокачки run loop, а под нагрузкой
+        // (полный прогон тысяч параллельных тестов) доставка уведомления
+        // может не произойти — цикл завис бы навсегда.
+        // Метод блокирует главный actor, поэтому ожидание короткое:
+        // до 2 с на SIGTERM и до 1 с на SIGKILL (было 5 + 3, F51).
+        var deadline = Date().addingTimeInterval(2)
+        while Darwin.kill(pid, 0) == 0 && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        if Darwin.kill(pid, 0) == 0 {
+            log("terminate: SIGTERM не сработал, kill pid=\(pid)")
+            // Некоторые процессы игнорируют SIGTERM (напр. python с SIG_IGN):
+            // добиваем SIGKILL напрямую на уровне ОС.
+            _ = Darwin.kill(pid, SIGKILL)
+            deadline = Date().addingTimeInterval(1)
+            while Darwin.kill(pid, 0) == 0 && Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        }
+        // Статус НЕ читаем: у ещё живого (или не переведённого) процесса
+        // `terminationStatus` бросает NSException «task still running».
+        let aliveAfterKill = Darwin.kill(pid, 0) == 0
+        let suffix = aliveAfterKill ? " (не завершился после kill)" : ""
+        log("terminate: выход pid=\(pid)\(suffix)")
+        try? FileManager.default.removeItem(at: lockFileURL)
+        engineLogHandle?.closeFile()
+        engineLogHandle = nil
+        self.process = nil
+    }
+
+    // MARK: - Лог движка
+
+    /// Открывает лог движка на дозапись (переживает перезапуски — иначе
+    /// следы предыдущего падения теряются) и возвращает handle для stdout/stderr.
+    private func openEngineLog() -> FileHandle? {
+        let fm = FileManager.default
+        let url = engineLogURL
+        try? fm.createDirectory(at: url.deletingLastPathComponent(),
+                                withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: url.path) {
+            guard fm.createFile(atPath: url.path, contents: nil) else {
+                return nil
+            }
+        }
+        guard let handle = try? FileHandle(forWritingTo: url) else {
+            return nil
+        }
+        _ = try? handle.seekToEnd()
+        engineLogHandle?.closeFile()
+        engineLogHandle = handle
+        return handle
+    }
+
+    private func log(_ message: String) {
+        guard let handle = engineLogHandle else { return }
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let line = "[myCoder \(stamp)] \(message)\n"
+        if let data = line.data(using: .utf8) {
+            try? handle.write(contentsOf: data)
+        }
+    }
+
+    // MARK: - Singleton
+
+    private func isOwnedProcessAlive() -> Bool {
+        if let process, process.isRunning {
+            return true
+        }
+        guard let pidText = try? String(contentsOf: lockFileURL, encoding: .utf8),
+              let pid = Int32(pidText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              pid > 0,
+              kill(pid, 0) == 0 else {
+            return false
+        }
+        return true
+    }
+
+    private func writeLockFile(pid: Int32) {
+        let text = "\(pid)\n"
+        _ = try? text.write(to: lockFileURL, atomically: true, encoding: .utf8)
+    }
+    package init(config: Config) {
+        self.config = config
+    }
+
+}
+
+package enum BrowserProcessError: LocalizedError {
+    case portOccupied(port: Int)
+    case timeout(seconds: TimeInterval)
+    case exitedEarly
+
+    package var errorDescription: String? {
+        switch self {
+        case .portOccupied(let port):
+            return "Порт \(port) занят другим браузером. Закройте его или смените порты в настройках myCoder."
+        case .timeout(let seconds):
+            return "Браузер не стал доступен за \(Int(seconds)) с."
+        case .exitedEarly:
+            return "Браузер завершился сразу после запуска."
+        }
+    }
+}
+
+/// Режим запуска движка AntiBrowser (owner directive 2026-12-03, вариант B):
+/// headless для рабочих сессий, видимое окно только для явного «Войти».
+package enum BrowserLaunchModeLogic {
+    /// Флаг безоконного режима Chromium.
+    package static let headlessFlag = "--headless=new"
+
+    /// Нужен ли безоконный режим.
+    ///
+    /// - Parameter isLoginRequest: запуск ради явного входа пользователя.
+    ///   Тогда движок обязан быть видимым — иначе вводить логин негде.
+    package static func isHeadless(isLoginRequest: Bool) -> Bool {
+        !isLoginRequest
+    }
+}
+
+/// Потокобезопасный флаг для ответа пробы порта: колбэк URLSession пишет
+/// его на своём потоке, а читает вызывающий поток (F21).
+private final class LockedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = false
+
+    /// - Input: новое значение. - Output: none.
+    /// - What: запись под замком. - Dependencies: NSLock.
+    package func set(_ newValue: Bool) {
+        lock.lock(); stored = newValue; lock.unlock()
+    }
+
+    /// - Input: none. - Output: текущее значение.
+    /// - What: чтение под замком. - Dependencies: NSLock.
+    package var value: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return stored
+    }
+}

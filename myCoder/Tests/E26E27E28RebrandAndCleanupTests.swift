@@ -54,7 +54,7 @@ struct E26E27E28RebrandAndCleanupTests {
 
     @Test("no dead neutralizeServeBranding production code remains")
     func noNeutralizeServeBrandingDeadCode() throws {
-        let s = try RepoRoot.sourceText("myCoder/Sources/Services/LocalProviderConfig.swift")
+        let s = try RepoRoot.sourceText("myCoder/Sources/Core/Services/LocalProviderConfig.swift")
         #expect(!s.contains("neutralizeServeBranding"),
                 "neutralizeServeBranding is defined but never called — dead code must be removed")
     }

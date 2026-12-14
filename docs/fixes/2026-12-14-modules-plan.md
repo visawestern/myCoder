@@ -253,8 +253,8 @@ CI: GitHub Actions на аккаунте сейчас недоступны (ли
 | 2026-12-14 | План (этот документ) | ✅ |
 | 2026-12-14 | Раунд 0. Швы S1–S5 | ⏳ S1/S2/S3 сделаны (AppLog в Core); S4 частично (ContextQueryPlanner, PromptFragment, SnapshotError, HarnessDecision — по мере extraction); S5 уходит в раунд 4 |
 | 2026-12-14 | Раунд 1. MyCoderCore | ⏳ первый транш (71 файл): модуль и `MyCoderCoreTests` отдельно, полный прогон 8006 тестов exit 0; остальные Foundation-файлы переезжают в раундах 2–3 |
-| 2026-12-15 | Раунд 2. MyCoderStorage | ⏳ первый транш: SQLite-слой (35+ файлов) в `MyCoderStorage`, `MyCoderStorageTests`, ресурсы переехали в Storage (`.module` там же), lint-правило `architecture-storage-no-ui`; приложение собирается чисто, живой запуск OK |
-| | Раунд 3. MyCoderServices | ⏳ |
+| 2026-12-15 | Раунд 2. MyCoderStorage | ✅ первый транш: SQLite-слой (59 файлов с замыканием раунда 3) в `MyCoderStorage`, `MyCoderStorageTests`, ресурсы переехали в Storage (`.module` там же), lint-правило `architecture-storage-no-ui`; сборка, живой запуск и полный прогон 8011 тестов — в проверках раунда 3 |
+| 2026-12-15 | Раунд 3. MyCoderServices | ⏳ первый транш: `MyCoderServices` (150 файлов в `Sources/ServicesLayer`): сеть/клиенты, ProjectWebToolExecutor и тулы, оркестратор, ExpectedTask, браузерный движок (AntiBrowser/WebChatDriver), LSP, ротация моделей; замыкание — `DatabaseBridge`/`ToolCall*` в Storage, чистая логика и `ContextPack` — в Core, `MyCoderAPIServer.appendLog` → `AppLog` (шов S3). Проверки: каждый модуль отдельно 0/0, приложение и тесты 0/0, lint 0 новых (3772 ≤ 3773, база перегенерирована под переезды), полный прогон 8011 тестов за 1494 с — одно падение `saveSpecWizardDraft` (флэйк записи в БД под нагрузкой load 17; соло и в предыдущем полном прогоне зелёный), `.app` v2.119.30 собран и запущен (API отвечает, AX-дерево 556 узлов). Не закрыто: остаток `Sources/Services` (342 файла: MyCoderAPIServer, AppActionRouter, AppState-склейка) и `MyCoderServicesTests` — раунд 4 |
 | | Раунд 4. MyCoderUI + тонкий App | ⏳ |
 
 ## Ревью коммитов 2026-12-14 (до плана)

@@ -124,7 +124,7 @@ struct ModelSwitchCompactionWiringTests {
         let panel = try RepoRoot.chatPanelSourceText
         #expect(panel.contains("transport: URLSessionDirectChatTransport("))
         #expect(panel.contains("timeout: ConversationCompactionLogic.summaryRequestTimeout"))
-        let logic = try RepoRoot.sourceText("myCoder/Sources/Services/ConversationCompactionLogic.swift")
+        let logic = try RepoRoot.sourceText("myCoder/Sources/Core/Services/ConversationCompactionLogic.swift")
         #expect(logic.contains("static let summaryRequestTimeout"))
     }
 }

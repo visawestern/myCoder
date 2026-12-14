@@ -9,6 +9,13 @@ package struct CodeIndexSummary: Equatable, Sendable {
     package let unchanged: Int
     package let stale: Int
     package let counts: CodeIndexCounts
+
+    package init(parsed: Int, unchanged: Int, stale: Int, counts: CodeIndexCounts) {
+        self.parsed = parsed
+        self.unchanged = unchanged
+        self.stale = stale
+        self.counts = counts
+    }
 }
 
 package struct CodeNeighbor: Equatable, Sendable {
@@ -22,11 +29,27 @@ package struct CodeNeighbor: Equatable, Sendable {
     package let name: String
     package let startLine: Int?
     package let endLine: Int?
+
+    package init(edge: CodeEdgeKind, isOutgoing: Bool, confidence: CodeEdgeConfidence, path: String, kind: String, name: String, startLine: Int? = nil, endLine: Int? = nil) {
+        self.edge = edge
+        self.isOutgoing = isOutgoing
+        self.confidence = confidence
+        self.path = path
+        self.kind = kind
+        self.name = name
+        self.startLine = startLine
+        self.endLine = endLine
+    }
 }
 
 package struct CodeSearchHit: Equatable, Sendable {
     package let symbol: CodeSymbol
     package let neighbors: [CodeNeighbor]
+
+    package init(symbol: CodeSymbol, neighbors: [CodeNeighbor]) {
+        self.symbol = symbol
+        self.neighbors = neighbors
+    }
 }
 
 package struct CodeSymbolBody: Equatable, Sendable {
@@ -35,6 +58,12 @@ package struct CodeSymbolBody: Equatable, Sendable {
     package let text: String
     /// The on-disk hash that was checked before any line was returned.
     package let verifiedHash: String
+
+    package init(symbol: CodeSymbol, text: String, verifiedHash: String) {
+        self.symbol = symbol
+        self.text = text
+        self.verifiedHash = verifiedHash
+    }
 }
 
 /// Orchestrates the graph: incremental indexing from the project file index,

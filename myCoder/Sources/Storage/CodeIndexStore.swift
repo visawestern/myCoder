@@ -10,14 +10,15 @@ package struct CodeIndexFileState: Equatable, Sendable {
     package let size: Int
     package let mtime: Double
     package let isStale: Bool
-package init(path: String, language: String, hash: String, size: Int, mtime: Double, isStale: Bool) {
-    self.path = path
-    self.language = language
-    self.hash = hash
-    self.size = size
-    self.mtime = mtime
-    self.isStale = isStale
-}
+
+    package init(path: String, language: String, hash: String, size: Int, mtime: Double, isStale: Bool) {
+        self.path = path
+        self.language = language
+        self.hash = hash
+        self.size = size
+        self.mtime = mtime
+        self.isStale = isStale
+    }
 }
 
 package struct CodeIndexCounts: Equatable, Sendable {
@@ -25,12 +26,13 @@ package struct CodeIndexCounts: Equatable, Sendable {
     package let staleFiles: Int
     package let symbols: Int
     package let edges: Int
-package init(files: Int, staleFiles: Int, symbols: Int, edges: Int) {
-    self.files = files
-    self.staleFiles = staleFiles
-    self.symbols = symbols
-    self.edges = edges
-}
+
+    package init(files: Int, staleFiles: Int, symbols: Int, edges: Int) {
+        self.files = files
+        self.staleFiles = staleFiles
+        self.symbols = symbols
+        self.edges = edges
+    }
 }
 
 package enum CodeIndexError: LocalizedError {
@@ -68,6 +70,11 @@ package enum CodeIndexError: LocalizedError {
 package struct CodeIndexStore {
     package let db: Connection
     package let tablePrefix: String
+
+    package init(db: Connection, tablePrefix: String) {
+        self.db = db
+        self.tablePrefix = tablePrefix
+    }
 
     private static let schemaLock = NSLock()
     private static var ensuredSchemaKeys: Set<String> = []

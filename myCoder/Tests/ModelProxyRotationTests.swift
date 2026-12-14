@@ -68,8 +68,8 @@ struct ModelProxyRotationTests {
 
     @Test("Запросы к моделям берут сессию из списка прокси")
     func transportsUseRotation() throws {
-        let client = try RepoRoot.sourceText("myCoder/Sources/Services/DirectChatClient.swift")
-        let streamer = try RepoRoot.sourceText("myCoder/Sources/Services/DirectChatStreamer.swift")
+        let client = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/DirectChatClient.swift")
+        let streamer = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/DirectChatStreamer.swift")
         let state = try RepoRoot.sourceText("myCoder/Sources/App/AppState.swift")
         #expect(client.contains("ModelProxyRotation.shared.session("))
         #expect(streamer.contains("ModelProxyRotation.shared.session("))

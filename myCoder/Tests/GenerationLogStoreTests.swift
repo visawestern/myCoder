@@ -62,7 +62,7 @@ struct GenerationLogStoreTests {
         let tools = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+RoutedTools.swift")
         #expect(tools.contains("routed turn start (per-role tools)"))
         #expect(tools.contains("routed tool turn finish"))
-        let loop = try RepoRoot.sourceText("myCoder/Sources/Services/RoleToolLoop.swift")
+        let loop = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/RoleToolLoop.swift")
         #expect(loop.contains("routed tool"))
     }
 

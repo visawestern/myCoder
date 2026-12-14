@@ -2,57 +2,6 @@ import Foundation
 
 // MARK: - Pack
 
-struct ContextCitation: Equatable, Sendable {
-    let path: String
-    let startLine: Int
-    let endLine: Int
-    let symbol: String?
-}
-
-struct ContextSection: Equatable, Sendable {
-    let title: String
-    let body: String
-}
-
-struct DroppedSource: Equatable, Sendable {
-    let path: String
-    let reason: String
-}
-
-struct ContextManifest: Equatable, Sendable {
-    /// Paths that really made it into the pack, in order.
-    let included: [String]
-    /// Paths that were considered and left out, with the reason.
-    let dropped: [DroppedSource]
-    /// How many files were ranked before the budget was applied.
-    let considered: Int
-}
-
-struct CompiledContextPack: Equatable, Sendable {
-    let sections: [ContextSection]
-    let citations: [ContextCitation]
-    let unknowns: [String]
-    let manifest: ContextManifest
-    let estimatedTokens: Int
-    let text: String
-    /// Ids of the stored project memories that made it into the pack.
-    let memoryIDs: [String]
-    /// The task state that replaced the raw transcript, when one was built.
-    let ledgerSummary: String?
-    /// How the query plan was produced, when the optional local planner ran.
-    /// `.fallback` stays visible in the pack instead of being hidden.
-    let planStatus: LocalQueryPlanStatus?
-    /// The system instruction sent alongside this pack. Kept so the context
-    /// viewer can show the whole payload, not only the evidence half.
-    let systemPrompt: String?
-
-    /// The complete payload in assembly order: system instruction, then point
-    /// context, then the user's request. `text` is only the wire half.
-    var auditText: String {
-        guard let systemPrompt, !systemPrompt.isEmpty else { return text }
-        return "## Системная инструкция\n\(systemPrompt)\n\n\(text)"
-    }
-}
 
 /// Assembles the context for one user message: plan → candidates → real code
 /// blocks → budget → pack. Deterministic by construction (no model, no dates).

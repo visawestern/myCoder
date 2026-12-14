@@ -24,12 +24,3 @@ struct AttentionBlinkDot: View {
     }
 }
 
-/// Единое уведомление «внимание изменилось» (одобрения инструментов и т.п.),
-/// чтобы строки сайдбара перечитывали свои «звоночки».
-enum SidebarAttentionNotification {
-    static let changed = Notification.Name("myCoderAttentionChanged")
-
-    static func post() {
-        NotificationCenter.default.post(name: changed, object: nil)
-    }
-}

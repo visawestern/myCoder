@@ -20,6 +20,11 @@ package struct StorageResetPlan: Equatable {
     package let scope: StorageResetScope
     /// Paths that will be deleted by this scenario.
     package let deletesPaths: [String]
+
+    package init(scope: StorageResetScope, deletesPaths: [String]) {
+        self.scope = scope
+        self.deletesPaths = deletesPaths
+    }
 }
 
 package enum StorageResetLogic {

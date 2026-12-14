@@ -292,11 +292,11 @@ extension ProjectDatabaseManager {
     /// prefixed with the project namespace (`p_<hex>_<base>`); the prefix is
     /// stripped before validating against the known base names.
     private enum SchemaIdentifier {
-        static let tables: Set<String> = [
+        package static let tables: Set<String> = [
             "sessions", "messages", "message_parts", "tool_calls",
             "file_changes", "undo_stack", "request_history", "project_metadata"
         ]
-        static let columns: Set<String> = [
+        package static let columns: Set<String> = [
             "id", "session_id", "title", "created_at", "updated_at", "directory",
             "branch", "agent_mode", "model_id", "provider_id",
             "parent_session_id", "is_archived", "tokens_used", "cost_usd",
@@ -312,7 +312,7 @@ extension ProjectDatabaseManager {
             "target_path", "snapshot_id", "can_undo", "payload", "key", "value"
         ]
 
-        static func validate(table: String, column: String) -> Bool {
+        package static func validate(table: String, column: String) -> Bool {
             tables.contains(stripPrefix(table)) && columns.contains(column)
         }
 

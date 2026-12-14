@@ -398,11 +398,7 @@ package enum HarnessDecisionLogic {
         package let modules: Set<TaskHarnessModule>
         package let implementation: Bool
         package let notes: [String]
-    package init(modules: Set<TaskHarnessModule>, implementation: Bool, notes: [String]) {
-        self.modules = modules
-        self.implementation = implementation
-        self.notes = notes
-    }
+
     }
 
     /// Сводит классификацию модели, интент и признаки запроса в форму хода.

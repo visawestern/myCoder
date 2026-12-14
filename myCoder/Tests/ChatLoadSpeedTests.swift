@@ -24,7 +24,7 @@ struct ChatLoadSpeedTests {
 
     @Test("Окно сообщений читает части одним пакетом, а не запросом на сообщение")
     func batchedPartsWiring() throws {
-        let bridge = try RepoRoot.sourceText("myCoder/Sources/Services/DatabaseBridge+MessageParts.swift")
+        let bridge = try RepoRoot.sourceText("myCoder/Sources/Storage/DatabaseBridge+MessageParts.swift")
         #expect(bridge.contains("getMessagePartsLite(messageIds:"))
         #expect(!bridge.contains("getMessagePartsLite(messageId: record.id)"))
     }

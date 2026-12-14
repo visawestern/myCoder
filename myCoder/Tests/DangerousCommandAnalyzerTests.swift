@@ -220,8 +220,8 @@ struct DangerousCommandAnalyzerTests {
 
     @Test("Инструмент run_command проверяет команду перед запуском")
     func executorIsWiredToSafetyGate() throws {
-        let mainSource = try RepoRoot.sourceText("myCoder/Sources/Services/ProjectWebToolExecutor.swift")
-        let backgroundSource = (try? RepoRoot.sourceText("myCoder/Sources/Services/ProjectWebToolExecutor+BackgroundTools.swift")) ?? ""
+        let mainSource = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ProjectWebToolExecutor.swift")
+        let backgroundSource = (try? RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ProjectWebToolExecutor+BackgroundTools.swift")) ?? ""
         let source = mainSource + backgroundSource
         let gateIndex = source.range(of: "ProjectShellRunner.safetyBlock(")
         let startIndex = source.range(of: "BackgroundCommandCenter.shared.start(")
@@ -235,7 +235,7 @@ struct DangerousCommandAnalyzerTests {
 
     @Test("Фоновый терминал сам блокирует катастрофы даже без модели")
     func backgroundCenterHasHardGuard() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/BackgroundCommandCenter.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/BackgroundCommandCenter.swift")
         #expect(source.contains("DestructiveCommandGuard.blockReason(for: command"))
     }
 

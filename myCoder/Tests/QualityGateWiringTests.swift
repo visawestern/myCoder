@@ -18,7 +18,7 @@ struct QualityGateWiringTests {
         #expect(source.contains("NoStopOrderStore.setOrdered(sessionID:"))
         #expect(source.contains("PlanTodoBridge.planItems"))
         #expect(source.contains("AnswerQualityGate.note("), "вердикт должен быть виден в чате")
-        let gate = try RepoRoot.sourceText("myCoder/Sources/Services/AnswerQualityGate.swift")
+        let gate = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/AnswerQualityGate.swift")
         #expect(gate.contains("InternalModelRunner.complete"), "ревьюер идёт через назначенные внутренние модели")
     }
 
@@ -32,7 +32,7 @@ struct QualityGateWiringTests {
 
     @Test("Текст авто-продолжения помечен и несёт разбор контроля качества")
     func feedbackIsMarked() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/AnswerQualityGate.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/AnswerQualityGate.swift")
         #expect(source.contains("команды останавливаться не было"))
         #expect(source.contains("[Авто-продолжение: контроль качества]"))
     }

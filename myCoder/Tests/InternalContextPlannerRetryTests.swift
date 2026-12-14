@@ -20,7 +20,7 @@ struct InternalContextPlannerRetryTests {
     func plannerHasNoBudget() {
         // Источник не должен содержать таймаут-механику: откажемся от 20s/300s
         // бюджета целиком — ждём ответа или ошибку соединения.
-        let source = (try? RepoRoot.sourceText("myCoder/Sources/Services/TurnPresentation.swift")) ?? ""
+        let source = (try? RepoRoot.sourceText("myCoder/Sources/ServicesLayer/TurnPresentation.swift")) ?? ""
         #expect(!source.contains("withTimeout"))
         #expect(!source.contains("TimeoutError"))
         #expect(!source.contains("did not answer within"))

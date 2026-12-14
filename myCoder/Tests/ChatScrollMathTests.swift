@@ -43,10 +43,14 @@ struct ChatScrollMathTests {
 
     // MARK: - isAtBottom / isAtTop
 
-    @Test("isAtBottom: у самого низа и в пределах slack")
+    @Test("isAtBottom: у самого низа; slack по умолчанию 0 (директива 2026-12-12)")
     func atBottomVariants() {
-        #expect(ChatScrollMath.isAtBottom(offset: 499, maxOffset: 500))
+        // Slack по умолчанию — 0: строго у самого низа. Раньше дефолт был
+        // положительным, и 499/500 считался «у низа» — после директивы
+        // владельца («раскрытие спойлера не дёргает ленту вниз») дефолт 0.
+        #expect(!ChatScrollMath.isAtBottom(offset: 499, maxOffset: 500))
         #expect(ChatScrollMath.isAtBottom(offset: 500, maxOffset: 500))
+        #expect(ChatScrollMath.isAtBottom(offset: 499, maxOffset: 500, slack: 3))
         #expect(ChatScrollMath.isAtBottom(offset: 498, maxOffset: 500, slack: 3))
         #expect(!ChatScrollMath.isAtBottom(offset: 100, maxOffset: 500))
         #expect(ChatScrollMath.isAtBottom(offset: 0, maxOffset: 0))

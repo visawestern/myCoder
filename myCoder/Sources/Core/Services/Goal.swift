@@ -44,7 +44,7 @@ package struct UserGoal: Codable, Identifiable, Equatable, Sendable {
             self.subtasks = subtasks
         }
 
-        enum CodingKeys: String, CodingKey {
+        package enum CodingKeys: String, CodingKey {
             case title, status, note, subtasks
         }
 

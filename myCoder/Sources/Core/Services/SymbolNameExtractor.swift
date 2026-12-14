@@ -7,11 +7,13 @@ package struct SymbolDeclaration: Equatable {
     package let kind: String
     /// 1-based line of the declaration.
     package let line: Int
-package init(name: String, kind: String, line: Int) {
-    self.name = name
-    self.kind = kind
-    self.line = line
-}
+
+    package init(name: String, kind: String, line: Int) {
+        self.name = name
+        self.kind = kind
+        self.line = line
+    }
+
 }
 
 /// A declaration with its real line span, used by the code graph so a tool can
@@ -21,12 +23,14 @@ package struct SymbolBlock: Equatable {
     package let kind: String
     package let startLine: Int
     package let endLine: Int
-package init(name: String, kind: String, startLine: Int, endLine: Int) {
-    self.name = name
-    self.kind = kind
-    self.startLine = startLine
-    self.endLine = endLine
-}
+
+    package init(name: String, kind: String, startLine: Int, endLine: Int) {
+        self.name = name
+        self.kind = kind
+        self.startLine = startLine
+        self.endLine = endLine
+    }
+
 }
 
 /// Extracts declared symbol names (functions, types, variables) from source
@@ -211,7 +215,7 @@ package enum SymbolNameExtractor {
 
         /// First opening brace at or after `offset`, and strictly before
         /// `limit`. Binary search keeps this O(log n) per declaration.
-        func firstOpen(from offset: Int, before limit: Int) -> Int? {
+        package func firstOpen(from offset: Int, before limit: Int) -> Int? {
             guard !opens.isEmpty, offset < limit else { return nil }
             var low = 0
             var high = opens.count
@@ -223,7 +227,7 @@ package enum SymbolNameExtractor {
             return opens[low]
         }
 
-        func close(forOpen open: Int) -> Int? {
+        package func close(forOpen open: Int) -> Int? {
             closes[open]
         }
     }
@@ -539,7 +543,7 @@ package enum SymbolNameExtractor {
             starts = values
         }
 
-        func line(at offset: Int) -> Int {
+        package func line(at offset: Int) -> Int {
             var low = 0
             var high = starts.count - 1
             var result = 1

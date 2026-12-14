@@ -279,16 +279,3 @@ struct StorageStats {
     }
 }
 
-// MARK: - CustomProvider Extension для работы с UserDefaults
-
-extension CustomProvider {
-    /// Получить API key из UserDefaults вместо plain storage.
-    /// Fallback на plain apiKey для обратной совместимости после миграции.
-    func getSecureAPIKey() -> String? {
-        if let apiKeyStoreKey = DatabaseBridge.shared.getProviderAPIKey(providerId: self.id) {
-            return apiKeyStoreKey
-        }
-        // Fallback to plain storage for backward compatibility
-        return apiKey.isEmpty ? nil : apiKey
-    }
-}

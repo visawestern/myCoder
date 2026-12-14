@@ -17,6 +17,10 @@ package enum ConversationCompactionLogic {
     /// the recent turns and drop them from the model history.
     package struct Plan {
         package let toSummarize: [Message]
+
+        package init(toSummarize: [Message]) {
+            self.toSummarize = toSummarize
+        }
     }
 
     package static func isSummary(_ message: Message) -> Bool {
@@ -77,6 +81,12 @@ package enum ConversationCompactionLogic {
         package let text: String
         package let includedCount: Int
         package let omittedCount: Int
+
+        package init(text: String, includedCount: Int, omittedCount: Int) {
+            self.text = text
+            self.includedCount = includedCount
+            self.omittedCount = omittedCount
+        }
     }
 
     package static func transcriptSelection(messages: [Message],

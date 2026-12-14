@@ -16,7 +16,7 @@ struct CodeIndexSearchBudgetTests {
 
     @Test("Поиск индексирует только пустой стор")
     func searchIndexesOnlyEmptyStore() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/CodeIndexService.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/Storage/CodeIndexService.swift")
         #expect(source.contains("counts().symbols == 0"),
                 "полная индексация должна быть условной, а не на каждый поиск")
     }

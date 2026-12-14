@@ -11,6 +11,11 @@ package struct TaskLedgerStore {
     /// Префикс пространства имён проекта (`ProjectTableNamespace.tablePrefix`).
     package let prefix: String
 
+    package init(db: Connection, prefix: String) {
+        self.db = db
+        self.prefix = prefix
+    }
+
     private var ledgers: Table { Table("\(prefix)_task_ledgers") }
     private static let sessionID = Expression<String>("session_id")
     private static let projectID = Expression<String>("project_id")

@@ -16,6 +16,17 @@ package enum ProjectHistoryExporter {
         package let toolResult: String?
         package let toolCallId: String?
         package let sequenceOrder: Int
+
+        package init(id: String, type: String, content: String? = nil, toolName: String? = nil, toolArgs: String? = nil, toolResult: String? = nil, toolCallId: String? = nil, sequenceOrder: Int) {
+            self.id = id
+            self.type = type
+            self.content = content
+            self.toolName = toolName
+            self.toolArgs = toolArgs
+            self.toolResult = toolResult
+            self.toolCallId = toolCallId
+            self.sequenceOrder = sequenceOrder
+        }
     }
 
     package struct ExportedMessage: Codable, Equatable {
@@ -26,6 +37,16 @@ package enum ProjectHistoryExporter {
         package let reasoning: String?
         package let isFinished: Bool
         package let parts: [ExportedPart]
+
+        package init(id: String, role: String, content: String, createdAt: Date, reasoning: String? = nil, isFinished: Bool, parts: [ExportedPart]) {
+            self.id = id
+            self.role = role
+            self.content = content
+            self.createdAt = createdAt
+            self.reasoning = reasoning
+            self.isFinished = isFinished
+            self.parts = parts
+        }
     }
 
     package struct ExportedSession: Codable, Equatable {
@@ -38,6 +59,18 @@ package enum ProjectHistoryExporter {
         package let agentMode: String
         package let isArchived: Bool
         package let messages: [ExportedMessage]
+
+        package init(id: String, title: String, createdAt: Date, updatedAt: Date, directory: String, branch: String? = nil, agentMode: String, isArchived: Bool, messages: [ExportedMessage]) {
+            self.id = id
+            self.title = title
+            self.createdAt = createdAt
+            self.updatedAt = updatedAt
+            self.directory = directory
+            self.branch = branch
+            self.agentMode = agentMode
+            self.isArchived = isArchived
+            self.messages = messages
+        }
     }
 
     package struct ExportedRequestHistoryEntry: Codable, Equatable {
@@ -46,6 +79,14 @@ package enum ProjectHistoryExporter {
         package let type: String
         package let payload: String
         package let createdAt: Date
+
+        package init(id: String, sessionId: String? = nil, type: String, payload: String, createdAt: Date) {
+            self.id = id
+            self.sessionId = sessionId
+            self.type = type
+            self.payload = payload
+            self.createdAt = createdAt
+        }
     }
 
     package struct ExportBundle: Codable, Equatable {
@@ -55,6 +96,15 @@ package enum ProjectHistoryExporter {
         package let stableProjectId: String
         package let sessions: [ExportedSession]
         package let requestHistory: [ExportedRequestHistoryEntry]
+
+        package init(schemaVersion: Int, exportedAt: Date, projectPath: String, stableProjectId: String, sessions: [ExportedSession], requestHistory: [ExportedRequestHistoryEntry]) {
+            self.schemaVersion = schemaVersion
+            self.exportedAt = exportedAt
+            self.projectPath = projectPath
+            self.stableProjectId = stableProjectId
+            self.sessions = sessions
+            self.requestHistory = requestHistory
+        }
     }
 
     package enum ExportError: Error, LocalizedError {
@@ -138,6 +188,12 @@ package enum ProjectHistoryExporter {
         package var importedSessions: Int = 0
         package var importedMessages: Int = 0
         package var importedRequestHistoryEntries: Int = 0
+
+        package init(importedSessions: Int = 0, importedMessages: Int = 0, importedRequestHistoryEntries: Int = 0) {
+            self.importedSessions = importedSessions
+            self.importedMessages = importedMessages
+            self.importedRequestHistoryEntries = importedRequestHistoryEntries
+        }
     }
 
     /// Restores an export bundle into `db`. Upserts by id, so importing the

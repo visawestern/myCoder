@@ -6,12 +6,13 @@ package struct CatalogMCPTokenSpec: Codable, Equatable {
     package let method: String
     package let body: String
     package let tokenKeys: [String]
-package init(url: String, method: String, body: String, tokenKeys: [String]) {
-    self.url = url
-    self.method = method
-    self.body = body
-    self.tokenKeys = tokenKeys
-}
+
+    package init(url: String, method: String, body: String, tokenKeys: [String]) {
+        self.url = url
+        self.method = method
+        self.body = body
+        self.tokenKeys = tokenKeys
+    }
 }
 
 package struct CatalogSkillItem: Codable, Identifiable, Equatable {
@@ -91,12 +92,13 @@ package struct AgentResourceCatalogDocument: Codable, Equatable {
     package let updatedAt: String
     package let skills: [CatalogSkillItem]
     package let mcpServers: [CatalogMCPServerItem]
-package init(version: Int, updatedAt: String, skills: [CatalogSkillItem], mcpServers: [CatalogMCPServerItem]) {
-    self.version = version
-    self.updatedAt = updatedAt
-    self.skills = skills
-    self.mcpServers = mcpServers
-}
+
+    package init(version: Int, updatedAt: String, skills: [CatalogSkillItem], mcpServers: [CatalogMCPServerItem]) {
+        self.version = version
+        self.updatedAt = updatedAt
+        self.skills = skills
+        self.mcpServers = mcpServers
+    }
 }
 
 package enum AgentResourceCatalog {
