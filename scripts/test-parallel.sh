@@ -19,6 +19,8 @@
 #
 # Логи: logs/test-parallel/shard-N.log, итог: logs/test-parallel/summary.txt
 # Код выхода: 0 — всё зелёное, 1 — есть упавшие или зависшие.
+# Если SwiftPM не принимает --ignore-lock, каждый процесс работает со
+# своей APFS-копией .build в /tmp/mycoder-par (удаляется следующим прогоном).
 # ═══════════════════════════════════════════════════════════════
 set -uo pipefail
 
@@ -33,12 +35,6 @@ STALL="${STALL:-180}"
 TIMEOUT="${TIMEOUT:-1800}"
 OUT="$ROOT/logs/test-parallel"
 TMPROOT="/tmp/mycoder-par"   # коротко: unix-сокеты в TMPDIR ограничены 104 символами
-
-if ! swift test --help 2>/dev/null | grep -q -- "--ignore-lock"; then
-    echo "Этому SwiftPM не хватает --ignore-lock: параллельные процессы будут ждать лок .build." >&2
-    echo "Нужен Swift 6 или новее." >&2
-    exit 2
-fi
 
 rm -rf "$OUT" "$TMPROOT"
 mkdir -p "$OUT" "$TMPROOT"
@@ -57,6 +53,20 @@ swift test list --skip-build >"$OUT/list.txt" 2>"$OUT/list.err" || {
     echo "swift test list упал, см. $OUT/list.err" >&2
     exit 1
 }
+
+# Два swift test в одной .build ждут лок друг друга. Если SwiftPM
+# понимает --ignore-lock (в Swift 6 флаг есть, но скрыт из --help),
+# процессы делят одну .build. Иначе каждый процесс получает свою
+# копию .build: на APFS `cp -c` делает её мгновенно и без места на диске.
+if swift test list --skip-build --ignore-lock >/dev/null 2>"$OUT/probe.err"; then
+    MODE="ignore-lock"
+else
+    MODE="clone"
+    if ! cp -c "$ROOT/Package.swift" "$TMPROOT/.clone-probe" 2>/dev/null; then
+        echo "Внимание: cp -c не работает (не APFS?) — копии .build будут полными и займут место." >&2
+    fi
+fi
+echo "━━━ Режим: $MODE"
 
 # Группы suites → SHARDS фильтров, по числу тестов (большие первыми).
 python3 - "$OUT/list.txt" "$SHARDS" "$TARGET" "$OUT" <<'PY'
@@ -92,8 +102,15 @@ for f in "$OUT"/shard-*.filter; do
     mkdir -p "$TMPROOT/$n"
     (
         export TMPDIR="$TMPROOT/$n/"
+        if [ "$MODE" = "ignore-lock" ]; then
+            set -- --ignore-lock
+        else
+            cp -cR "$ROOT/.build" "$TMPROOT/$n/build" 2>/dev/null \
+                || cp -R "$ROOT/.build" "$TMPROOT/$n/build"
+            set -- --scratch-path "$TMPROOT/$n/build"
+        fi
         WATCHDOG_LOG="$OUT/shard-$n.log" WATCHDOG_STALL="$STALL" WATCHDOG_TIMEOUT="$TIMEOUT" \
-            "$SCRIPT_DIR/test-watchdog.sh" swift test --skip-build --ignore-lock \
+            "$SCRIPT_DIR/test-watchdog.sh" swift test --skip-build "$@" \
             --disable-sandbox --filter "$(cat "$f")" >"$OUT/shard-$n.watchdog" 2>&1
         echo $? >"$OUT/shard-$n.exit"
     ) &
