@@ -85,6 +85,12 @@ extension LocalizationRuntime {
         "Runs only when that happens, inside execution and correction.":
             "Запускается только в этом случае, внутри выполнения и исправления.",
         "A free tool-call model fits, e.g. OpenRouter scaledown/toolcall:free.":
-            "Подойдёт бесплатная модель вызова инструментов, например OpenRouter scaledown/toolcall:free."
+            "Подойдёт бесплатная модель вызова инструментов, например OpenRouter scaledown/toolcall:free.",
+        "The execution model is not on an OpenAI-compatible provider, so the router ran as text only, without files and commands.":
+            "Модель исполнителя не на OpenAI-совместимом провайдере, поэтому роутер отработал только текстом, без файлов и команд.",
+        "Review found problems, the correction model is fixing them:":
+            "Ревью нашло проблемы, модель исправления их чинит:",
+        "Review still has findings after the correction limit:":
+            "После всех исправлений у ревью остались замечания:"
     ]
 }

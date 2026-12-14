@@ -174,7 +174,7 @@ struct ModelRoutingPanel: View {
             primary: primary,
             available: available,
             providerNames: names,
-            chain: TurnRouteGraph.build(agentMode: appState.agentMode).initialRoles,
+            chain: TurnRouteGraph.build(agentMode: appState.agentMode, disabledRoles: appState.modelRoutingConfiguration.disabledRoles).initialRoles,
             rows: rows
         )
     }
@@ -342,7 +342,7 @@ struct ModelRoutingPanel: View {
         VStack(alignment: .leading, spacing: 4) {
             sectionHeader(L.t("Turn chain"), topic: .chain, chain: snapshot.chain)
             RoutingChainStrip(roles: snapshot.chain)
-                .help(TurnRouteGraph.build(agentMode: appState.agentMode).chainPreview)
+                .help(TurnRouteGraph.build(agentMode: appState.agentMode, disabledRoles: appState.modelRoutingConfiguration.disabledRoles).chainPreview)
             if appState.modelRoutingUsesMultipleProviders() {
                 Label(L.t("The chain sends data to several providers. Check that this is allowed for your code and data."),
                       systemImage: "exclamationmark.triangle.fill")

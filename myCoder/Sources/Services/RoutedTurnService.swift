@@ -222,7 +222,8 @@ enum RoutedTurnExecutor {
         let graph = TurnRouteGraph.build(
             agentMode: snapshot.agentMode,
             hasImages: !snapshot.images.isEmpty,
-            mainSupportsVision: snapshot.mainSupportsVision
+            mainSupportsVision: snapshot.mainSupportsVision,
+            disabledRoles: snapshot.configuration.disabledRoles
         )
         let resolver = ModelRouteResolver(configuration: snapshot.configuration, primary: snapshot.primary)
 

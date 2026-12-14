@@ -1,0 +1,150 @@
+import Foundation
+
+/// Pure decisions of the router turn WITH tools (owner 2026-12-13):
+/// the context is assembled once by the normal send pipeline and handed down
+/// the chain; readers (planning, research, review) read the project through
+/// `RoleToolLoop`; writers (execution, correction) run in the chat's normal
+/// tool loop with files, commands, approvals and the access gate.
+enum RoutedToolTurnLogic {
+    /// HTTP target of the writer roles (the chat tool loop speaks to an
+    /// OpenAI-compatible endpoint).
+    struct WriterTarget: Equatable {
+        let baseURL: String
+        let apiKey: String?
+        let model: String
+    }
+
+    /// What one graph node does in the tool turn.
+    enum Stage: Equatable {
+        /// One role request or a read-only tool loop with these tools.
+        case reader(tools: Set<String>)
+        /// Normal chat tool loop: files and commands.
+        case writer
+        /// Review with read-only tools, then correction as a writer.
+        case reviewCycle
+        /// Not run: the writer's answer already is the visible answer.
+        case skip
+    }
+
+    /// - Input: вид транспорта роли. - Output: цель для цикла чата или nil.
+    /// - What: только OpenAI-совместимый транспорт умеет цикл инструментов чата.
+    /// - Dependencies: `RoleTransportKind`.
+    static func writerTarget(for kind: RoleTransportKind) -> WriterTarget? {
+        if case .openAICompatible(let baseURL, let apiKey, let model) = kind {
+            return WriterTarget(baseURL: baseURL, apiKey: apiKey, model: model)
+        }
+        return nil
+    }
+
+    /// Whether the owner left role tools on (otherwise the old text-only chain).
+    ///
+    /// - Input: конфигурация роутера. - Output: true — ход с инструментами.
+    /// - What: переключатель «Роли работают с инструментами» в панели.
+    /// - Dependencies: `ModelRoutingConfiguration.rolesUseTools`.
+    static func toolsEnabled(_ configuration: ModelRoutingConfiguration) -> Bool {
+        configuration.rolesUseTools
+    }
+
+    /// Why this turn must fall back to the text-only chain, if it must.
+    ///
+    /// - Input: режим агента, транспорт исполнителя.
+    /// - Output: nil — можно с инструментами; иначе английский ключ причины.
+    /// - What: в режиме плана исполнителя нет; иначе исполнитель должен быть
+    ///   на OpenAI-совместимом провайдере (MiMo Serve, ACP, OpenCode и веб не
+    ///   умеют цикл инструментов чата).
+    /// - Dependencies: `writerTarget`.
+    static func textOnlyReason(agentMode: AgentMode, executionKind: RoleTransportKind) -> String? {
+        if agentMode == .plan { return nil }
+        guard writerTarget(for: executionKind) != nil else { return textOnlyNote }
+        return nil
+    }
+
+    /// Visible note when the router falls back to text only.
+    static let textOnlyNote = "The execution model is not on an OpenAI-compatible provider, so the router ran as text only, without files and commands."
+
+    /// - Input: роль, есть ли исполнитель в графе.
+    /// - Output: что делает узел в ходе с инструментами.
+    /// - What: читающие роли читают, пишущие идут в цикл чата, итоговый
+    ///   ответ пропускается после исполнителя (его ответ уже виден).
+    /// - Dependencies: `RoleToolAccess`.
+    static func stage(for role: ModelRole, graphHasWriter: Bool) -> Stage {
+        if role == .review { return .reviewCycle }
+        if RoleToolAccess.writes(role) { return .writer }
+        if role == .finalResponse, graphHasWriter { return .skip }
+        return .reader(tools: RoleToolAccess.readTools(for: role))
+    }
+
+    /// The executor's message: the same assembled context plus what the
+    /// planner and the researcher produced.
+    ///
+    /// - Input: текст запроса (контекст уже собран), артефакты ролей.
+    /// - Output: текст пользователя для цикла чата исполнителя.
+    /// - What: добавляет план, собранные факты и описание картинок.
+    /// - Dependencies: `ModelRole.displayName`.
+    static func executorText(modelText: String, artifacts: [ModelRole: String]) -> String {
+        var sections = [modelText]
+        for role in [ModelRole.vision, .planning, .research] {
+            guard let text = artifacts[role]?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !text.isEmpty else { continue }
+            sections.append("\(role.displayName) result (from the router):\n\(text)")
+        }
+        if sections.count > 1 {
+            sections.append("Follow the plan above. You have the project's files and commands; changes go through the usual approvals.")
+        }
+        return sections.joined(separator: "\n\n")
+    }
+
+    /// - Input: текст запроса, отчёт исполнителя, замечания ревью.
+    /// - Output: текст пользователя для исправления.
+    /// - What: исправить ровно найденное ревью, ничего сверх.
+    /// - Dependencies: `ReviewResponseParser.findingsText`.
+    static func correctionText(modelText: String, executionReport: String, findings: [String]) -> String {
+        """
+        \(modelText)
+
+        What the executor reported:
+        \(executionReport)
+
+        Review findings to fix (from the router's reviewer):
+        \(ReviewResponseParser.findingsText(findings))
+
+        Fix every finding in the project with your tools, or say exactly why one cannot be fixed. Do not change anything else.
+        """
+    }
+
+    /// - Input: роль, назначение, вход, результат или ошибка, время старта.
+    /// - Output: запись журнала маршрута.
+    /// - What: одна форма записи для читающих и пишущих узлов.
+    /// - Dependencies: `TurnRouteJournalEntry`.
+    static func journalEntry(role: ModelRole,
+                             assignment: ModelAssignment,
+                             sessionID: String?,
+                             startedAt: Date,
+                             inputs: [ModelRole],
+                             result: ModelRoleResult?,
+                             error: String?) -> TurnRouteJournalEntry {
+        TurnRouteJournalEntry(
+            id: UUID().uuidString,
+            sessionID: sessionID,
+            role: role,
+            assignment: assignment,
+            startedAt: startedAt,
+            finishedAt: Date(),
+            inputArtifacts: inputs.map(\.rawValue).sorted(),
+            result: result?.text,
+            usage: result?.usage,
+            rawResponses: result?.rawResponses,
+            error: error
+        )
+    }
+
+    /// Whether the writer's turn ended in a provider error instead of work.
+    ///
+    /// - Input: текст сообщения исполнителя.
+    /// - Output: true, если цикл чата записал ошибку модели.
+    /// - What: ревью по ошибке не запускается.
+    /// - Dependencies: нет (префикс из `runOpenAICompatibleDirectTurn`).
+    static func writerFailed(messageText: String) -> Bool {
+        messageText.hasPrefix("Local model error:")
+    }
+}

@@ -283,14 +283,14 @@ extension ChatPanelView {
         // BEFORE the route guard: a routed send never uses the composer's
         // nominal provider branch, and each node fails honestly on its own.
         if appState.modelRoutingConfiguration.mode == .perRole {
-            await runRoutedTurn(
-                assistantID: assistantID,
-                sendSessionID: sendSessionID,
+            // 2026-12-13: readers read the project, writers keep files and commands.
+            await runPerRoleTurn(RoutedToolTurnInput(
+                assistantID: assistantID, sendSessionID: sendSessionID,
                 request: TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText),
-                files: files,
-                images: images,
-                agentMode: agentMode
-            )
+                modelText: preparation.modelText, files: files, images: images,
+                preparation: preparation, sysPrompt: sysPrompt, agentMode: agentMode,
+                isProjectlessTurn: prepared.capturedProjectRoot.isEmpty
+            ))
             return
         }
 

@@ -120,7 +120,10 @@ extension AppState {
             // S12: роль без своего назначения работает на основной модели —
             // она тоже готова. Раньше считались только явные назначения
             // («Маршруты: 0» при шести ролях с моделью).
-            let roles = TurnRouteGraph.build(agentMode: agentMode).initialRoles
+            let roles = TurnRouteGraph.build(
+                agentMode: agentMode,
+                disabledRoles: modelRoutingConfiguration.disabledRoles
+            ).initialRoles
             let ready = ModelRoutingPanelLogic.readyRoleCount(
                 configuration: modelRoutingConfiguration,
                 primary: primaryModelAssignment(),
