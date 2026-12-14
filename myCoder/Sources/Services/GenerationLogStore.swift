@@ -3,8 +3,18 @@ import Foundation
 /// Одна строка консоли генерации: момент и текст события.
 struct GenerationLogEntry: Identifiable, Equatable {
     let id = UUID()
-    let date: Date
-    let text: String
+    var date: Date
+    var text: String
+    /// Ключ потоковой строки: подряд идущие события с тем же ключом
+    /// (дельты стрима) сливаются в одну строку со счётчиком.
+    var streamKey: String?
+    /// Сколько событий слито в эту строку.
+    var repeats = 1
+
+    /// Текст строки консоли: последнее событие и счётчик, если их несколько.
+    var displayText: String {
+        repeats > 1 ? "\(text) ×\(repeats)" : text
+    }
 }
 
 /// Чистая логика консоли генерации: штамп времени и фильтрация.
@@ -61,16 +71,26 @@ final class GenerationLogStore: ObservableObject {
 
     /// Добавить событие в лог сессии.
     ///
-    /// - Input: id сессии чата и текст события.
+    /// - Input: id сессии чата, текст события и необязательный ключ
+    ///   потоковой строки.
     /// - Output: none.
-    /// - What: append + вытеснение сверх потолка.
+    /// - What: append + вытеснение сверх потолка; событие с тем же
+    ///   `streamKey`, что у последней строки, обновляет её счётчик
+    ///   вместо новой строки (дельты стрима идут десятками в секунду).
     /// - Dependencies: нет.
-    func log(sessionID: String, _ text: String) {
+    func log(sessionID: String, _ text: String, streamKey: String? = nil) {
         guard !sessionID.isEmpty else { return }
-        // Правка на месте: без копии всего массива сессии на каждое
-        // событие (дельты стрима пишутся десятками в секунду).
+        if let streamKey,
+           let last = entriesBySession[sessionID]?.indices.last,
+           entriesBySession[sessionID]?[last].streamKey == streamKey {
+            entriesBySession[sessionID]?[last].text = text
+            entriesBySession[sessionID]?[last].date = Date()
+            entriesBySession[sessionID]?[last].repeats += 1
+            return
+        }
+        // Правка на месте: без копии всего массива сессии на каждое событие.
         entriesBySession[sessionID, default: []].append(
-            GenerationLogEntry(date: Date(), text: text))
+            GenerationLogEntry(date: Date(), text: text, streamKey: streamKey))
         let overflow = (entriesBySession[sessionID]?.count ?? 0) - capacity
         if overflow > 0 {
             entriesBySession[sessionID]?.removeFirst(overflow)

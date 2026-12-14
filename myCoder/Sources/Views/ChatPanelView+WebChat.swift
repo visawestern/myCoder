@@ -284,7 +284,8 @@ extension ChatPanelView {
             case .streaming(let text):
                 Task { @MainActor in
                     GenerationLogStore.shared.log(
-                        sessionID: chatID, "web streaming \(text.count) chars")
+                        sessionID: chatID, "web streaming \(text.count) chars",
+                        streamKey: "web-streaming")
                 }
             default:
                 break

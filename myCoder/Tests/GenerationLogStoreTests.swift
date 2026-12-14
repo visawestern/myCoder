@@ -62,4 +62,15 @@ struct GenerationLogStoreTests {
         for index in 0..<5 { store.log(sessionID: "s", "e\(index)") }
         #expect(store.entries(sessionID: "s").map(\.text) == ["e2", "e3", "e4"])
     }
+
+    @Test("Дельты стрима с одним ключом сливаются в одну строку со счётчиком")
+    func streamDeltasCoalesce() {
+        let store = GenerationLogStore()
+        store.log(sessionID: "s", "send start")
+        for size in 1...4 { store.log(sessionID: "s", "delta +\(size)", streamKey: "delta") }
+        store.log(sessionID: "s", "tool read")
+        store.log(sessionID: "s", "delta +9", streamKey: "delta")
+        let entries = store.entries(sessionID: "s")
+        #expect(entries.map(\.displayText) == ["send start", "delta +4 ×4", "tool read", "delta +9"])
+    }
 }

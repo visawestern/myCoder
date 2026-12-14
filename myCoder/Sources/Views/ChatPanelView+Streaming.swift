@@ -127,12 +127,16 @@ extension ChatPanelView {
         guard sessionID == turnSessionID || sessionID == messageStore.currentSessionID else { return }
 
         // Консоль генерации: каждое принятое событие хода — строка лога.
-        let genLog: (String) -> Void = { text in
+        let genLog: (String, String?) -> Void = { text, streamKey in
             if let sid = turnSessionID ?? (sessionID.isEmpty ? nil : sessionID) {
-                GenerationLogStore.shared.log(sessionID: sid, text)
+                GenerationLogStore.shared.log(sessionID: sid, text, streamKey: streamKey)
             }
         }
-        genLog("SSE \(type)")
+        // Части сообщения пишут свои строки ниже; общая строка — для
+        // остальных событий, иначе каждая дельта давала бы две записи.
+        if type != "message.part.delta" && type != "message.part.updated" {
+            genLog("SSE \(type)", nil)
+        }
 
         switch type {
         case "question.asked":
@@ -157,7 +161,7 @@ extension ChatPanelView {
             let field = props["field"] as? String ?? ""
             
             if field == "text" && !delta.isEmpty {
-                genLog("SSE delta text +\(delta.count) chars")
+                genLog("SSE delta text +\(delta.count) chars", "sse-delta")
                 streamingText += delta
                 messageStore.update(id: currentAssistantMessageID ?? "") { msg in
                     msg.content = streamingText
@@ -189,7 +193,7 @@ extension ChatPanelView {
                 switch partType {
                 case "text":
                     if let text = part["text"] as? String, !text.isEmpty {
-                        genLog("part text \(text.count) chars")
+                        genLog("part text \(text.count) chars", "part-text")
                         streamingText = text
                         msg.content = text
                         MessageResponseMergeLogic.upsertTextPart(&msg.parts, text: text)
@@ -205,7 +209,7 @@ extension ChatPanelView {
                     let result = part["result"] as? String
                     genLog("tool \(toolName) "
                         + (result.map { "result \($0.count) chars" } ?? "pending")
-                        + " callID=\(part["callID"] as? String ?? part["id"] as? String ?? "-")")
+                        + " callID=\(part["callID"] as? String ?? part["id"] as? String ?? "-")", nil)
                     PlanQuestionLogic.upsertToolCall(&msg.parts, name: toolName, args: input, result: result, callID: part["callID"] as? String ?? part["id"] as? String)
                     if PlanQuestionLogic.isQuestionTool(toolName), result == nil {
                         msg.isStreaming = false
@@ -222,11 +226,11 @@ extension ChatPanelView {
                         )
                     }
                 case "step-start":
-                    genLog("step-start")
+                    genLog("step-start", nil)
                     msg.parts.append(.stepStart)
                     appState.showGoal = true
                 case "step-finish":
-                    genLog("step-finish")
+                    genLog("step-finish", nil)
                     msg.parts.append(.stepFinish)
                 default:
                     break
@@ -264,7 +268,7 @@ extension ChatPanelView {
                     }
                     currentAssistantMessageID = updateID
                     if let finish = info["finish"] as? String, finish == "stop" {
-                        genLog("message.updated finish=stop")
+                        genLog("message.updated finish=stop", nil)
                         messageStore.setFinished(id: updateID)
                     }
                 }

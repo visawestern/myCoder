@@ -61,7 +61,7 @@ struct GenerationLogView: View {
                             .interfaceFont(size: 11, design: .monospaced)
                             .foregroundColor(Color.mimo.textMuted)
                             .lineLimit(1)
-                        Text(entry.text)
+                        Text(entry.displayText)
                             .interfaceFont(size: 11, design: .monospaced)
                             .foregroundColor(Color.mimo.textPrimary)
                             .textSelection(.enabled)
