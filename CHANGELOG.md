@@ -8,6 +8,7 @@
 
 ### Добавлено
 
+- `scripts/test-parallel.sh`: полный прогон тестов на всех ядрах — одна сборка, группы suites в отдельных процессах со своим TMPDIR, снятие зависшей группы с именем незакончившегося теста, список самых медленных тестов
 - Модуль `MyCoderCore` (раунд 1 модуляризации): модели, локализация и чистая логика сервисов в `myCoder/Sources/Core`, доступ `package`; таргет `MyCoderCoreTests`; правило lint `architecture-core-no-ui` (Core не импортирует SwiftUI, AppKit, SQLite)
 - Меню правой кнопки для строк чата, консоль генерации, отдельная вкладка настроек агента, API `ui.rightClick` / `ui.menu` / `ui.menuClick` (из ветки `wip/modularization-core`)
 - `CHANGELOG.md` в корне репозитория; линтер `root-no-stray-files` его разрешает (F65).

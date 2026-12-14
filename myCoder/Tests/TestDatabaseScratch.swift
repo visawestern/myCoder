@@ -9,9 +9,11 @@ import Foundation
 /// Production code is untouched: `ProjectDatabaseManager` already exposes
 /// `manager(forProjectPath:homeDirectory:)` for exactly this purpose.
 enum TestDatabaseScratch {
-    private static let root = URL(fileURLWithPath: "/tmp/mycoder-tests", isDirectory: true)
+    /// Под $TMPDIR: у каждого процесса scripts/test-parallel.sh свой TMPDIR.
+    private static let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mycoder-tests", isDirectory: true)
 
-    /// A fresh isolated directory under /tmp for one test.
+    /// A fresh isolated directory under $TMPDIR for one test.
     static func directory(_ prefix: String) throws -> URL {
         let dir = root.appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -29,7 +31,7 @@ enum TestDatabaseScratch {
         homeLock.lock()
         defer { homeLock.unlock() }
         if let existing = homesByPath[normalized] { return existing }
-        let home = URL(fileURLWithPath: "/tmp/mycoder-tests/db-home-\(abs(normalized.hashValue))", isDirectory: true)
+        let home = root.appendingPathComponent("db-home-\(abs(normalized.hashValue))", isDirectory: true)
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         homesByPath[normalized] = home
         return home

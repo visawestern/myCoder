@@ -70,3 +70,6 @@ FETCH_HEAD
 .workbuddy-ai/
 
 
+
+# scripts/test-parallel.sh run output
+logs/test-parallel/

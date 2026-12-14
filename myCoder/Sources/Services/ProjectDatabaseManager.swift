@@ -347,7 +347,11 @@ final class ProjectDatabaseManager {
     /// on) the user's multi-GB database (same seam as `AppActionRouter.homeDirectory`).
     static var defaultHomeDirectory: URL {
         if TestRunDetector.isRunningTests {
-            return URL(fileURLWithPath: "/tmp/mycoder-tests/default-home", isDirectory: true)
+            // Под $TMPDIR, а не /tmp: параллельные процессы тестов
+            // (scripts/test-parallel.sh) получают каждый свой TMPDIR
+            // и не делят одну SQLite-базу.
+            return FileManager.default.temporaryDirectory
+                .appendingPathComponent("mycoder-tests/default-home", isDirectory: true)
         }
         return FileManager.default.homeDirectoryForCurrentUser
     }
