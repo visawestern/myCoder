@@ -124,6 +124,10 @@ final class ProjectSnapshotManager {
     private static let schemaLock = NSLock()
     private static var ensuredSchemaKeys: Set<String> = []
 
+    /// - Input: `db`, `table`.
+    /// - Output: нет (throws при ошибке DDL).
+    /// - What: создаёт таблицу снимков один раз на соединение.
+    /// - Dependencies: `createTable`, `schemaLock`
     static func ensureSchema(db: Connection, table: String) throws {
         let schemaKey = "\(ObjectIdentifier(db))|\(table)"
         schemaLock.lock()
@@ -132,6 +136,17 @@ final class ProjectSnapshotManager {
             return
         }
         schemaLock.unlock()
+        try createTable(db: db, table: table)
+        schemaLock.lock()
+        ensuredSchemaKeys.insert(schemaKey)
+        schemaLock.unlock()
+    }
+
+    /// - Input: `db`, `table`.
+    /// - Output: нет (throws при ошибке DDL).
+    /// - What: `CREATE TABLE IF NOT EXISTS` без кэша (восстановление бэкапа).
+    /// - Dependencies: `Connection.execute`
+    static func createTable(db: Connection, table: String) throws {
         try db.execute("""
             CREATE TABLE IF NOT EXISTS \(table) (
                 id TEXT PRIMARY KEY NOT NULL,
@@ -144,8 +159,15 @@ final class ProjectSnapshotManager {
                 payload BLOB
             )
             """)
+    }
+
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: забывает кэш DDL после DROP namespace (таблицу надо создать заново).
+    /// - Dependencies: `schemaLock`
+    static func resetSchemaCache() {
         schemaLock.lock()
-        ensuredSchemaKeys.insert(schemaKey)
+        ensuredSchemaKeys.removeAll()
         schemaLock.unlock()
     }
 

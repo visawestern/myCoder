@@ -34,6 +34,8 @@ final class ProjectFileIndexStore {
     /// write-попытка на общей БД (BUSY-спин под нагрузкой, аудит 2026-12-14).
     /// Ключ включает identity соединения: после wipe-and-reopen кэш не врёт.
     private static var ensuredSchemaKeys: Set<String> = []
+    /// Замок только кэша DDL: сброс (после DROP namespace) не ждёт `dbLock`.
+    private static let schemaLock = NSLock()
 
     static let kind = "file_index"
 
@@ -235,8 +237,24 @@ final class ProjectFileIndexStore {
     /// - Dependencies: `Connection.execute`
     private static func ensureSchema(db: Connection, table: String, meta: String) -> Bool {
         let schemaKey = "\(ObjectIdentifier(db))|\(table)|\(meta)"
-        if ensuredSchemaKeys.contains(schemaKey) { return true }
-        let filesSQL = """
+        schemaLock.lock()
+        let ensured = ensuredSchemaKeys.contains(schemaKey)
+        schemaLock.unlock()
+        if ensured { return true }
+        guard (try? createTables(db: db, table: table, meta: meta)) != nil else { return false }
+        schemaLock.lock()
+        ensuredSchemaKeys.insert(schemaKey)
+        schemaLock.unlock()
+        return true
+    }
+
+    /// - Input: `db`, `table`, `meta`.
+    /// - Output: нет (throws при ошибке DDL).
+    /// - What: `CREATE TABLE IF NOT EXISTS` индекса и его meta без кэша
+    ///   (восстановление бэкапа).
+    /// - Dependencies: `Connection.execute`
+    static func createTables(db: Connection, table: String, meta: String) throws {
+        try db.execute("""
             CREATE TABLE IF NOT EXISTS \(table) (
                 path TEXT PRIMARY KEY NOT NULL,
                 hash TEXT NOT NULL,
@@ -245,17 +263,23 @@ final class ProjectFileIndexStore {
                 language TEXT NOT NULL,
                 text BLOB
             )
-            """
-        let metaSQL = """
+            """)
+        try db.execute("""
             CREATE TABLE IF NOT EXISTS \(meta) (
                 key TEXT PRIMARY KEY NOT NULL,
                 value TEXT NOT NULL
             )
-            """
-        guard (try? db.execute(filesSQL)) != nil else { return false }
-        guard (try? db.execute(metaSQL)) != nil else { return false }
-        ensuredSchemaKeys.insert(schemaKey)
-        return true
+            """)
+    }
+
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: забывает кэш DDL после DROP namespace (таблицы надо создать заново).
+    /// - Dependencies: `schemaLock`
+    static func resetSchemaCache() {
+        schemaLock.lock()
+        ensuredSchemaKeys.removeAll()
+        schemaLock.unlock()
     }
 
     /// - Input: `db`, `meta`.

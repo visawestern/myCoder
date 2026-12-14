@@ -165,6 +165,51 @@ struct ProjectNamespaceTransferTests {
         #expect(try manager.sessionCount() == 1)
     }
 
+    @Test("replace переносит чеклист, снимки, индекс файлов и кодграф (2026-12-14)")
+    func replaceKeepsSideTables() throws {
+        let env = try makeEnv(name: "side")
+        defer { try? FileManager.default.removeItem(at: env.base) }
+        let manager = try seed(env)
+        let prefix = manager.tablePrefix
+        let todos = "\(prefix)_todos"
+        try ProjectSideTableSchema.createAll(db: manager.db, tablePrefix: prefix)
+        try manager.db.run("INSERT INTO \(todos) (position, item_json) VALUES (0, '{}')")
+
+        let backupURL = env.base.appendingPathComponent("backup.db")
+        try ProjectNamespaceTransfer.export(manager: manager, to: backupURL)
+        try ProjectNamespaceTransfer.replace(from: backupURL, into: manager)
+
+        for table in [todos, "\(prefix)_snapshots", "\(prefix)_file_index",
+                      "\(prefix)_file_index_meta", "\(prefix)_code_files",
+                      "\(prefix)_code_symbols", "\(prefix)_code_edges"] {
+            let exists = (try? manager.db.scalar(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", table)) as? Int64
+            #expect(exists == 1, "после восстановления нет таблицы \(table)")
+        }
+        let rows = (try? manager.db.scalar("SELECT count(*) FROM \(todos)")) as? Int64
+        #expect(rows == 1, "строка чеклиста из бэкапа не восстановлена")
+    }
+
+    @Test("после dropNamespace кэш DDL сброшен: запись в чеклист снова работает")
+    func dropResetsSideSchemaCache() throws {
+        let env = try makeEnv(name: "dropcache")
+        defer { try? FileManager.default.removeItem(at: env.base) }
+        let manager = try seed(env)
+        let todos = "\(manager.tablePrefix)_todos"
+        let snapshots = "\(manager.tablePrefix)_snapshots"
+        try ProjectTodoStore.ensureSchema(db: manager.db, table: todos)
+        try ProjectSnapshotManager.ensureSchema(db: manager.db, table: snapshots)
+
+        try ProjectNamespaceTransfer.dropNamespace(manager)
+
+        // Раньше ключ кэша оставался, DDL не выполнялся и INSERT падал.
+        try ProjectTodoStore.ensureSchema(db: manager.db, table: todos)
+        try ProjectSnapshotManager.ensureSchema(db: manager.db, table: snapshots)
+        try manager.db.run("INSERT INTO \(todos) (position, item_json) VALUES (0, '{}')")
+        let rows = (try? manager.db.scalar("SELECT count(*) FROM \(todos)")) as? Int64
+        #expect(rows == 1)
+    }
+
     @Test("dropNamespace удаляет все таблицы проекта")
     func dropRemovesEverything() throws {
         let env = try makeEnv(name: "drop")

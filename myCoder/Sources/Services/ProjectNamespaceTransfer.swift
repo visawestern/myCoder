@@ -139,7 +139,8 @@ enum ProjectNamespaceTransfer {
     /// - Output: нет.
     /// - What: заменяет данные namespace строками из бэкапа.
     /// - Dependencies: `namespaceObjects`, `dropNamespace`, `copyRows`,
-    ///   `ProjectDatabaseManager.createSchema`, SQLite (ATTACH).
+    ///   `ProjectDatabaseManager.createSchema`, `ProjectSideTableSchema`,
+    ///   SQLite (ATTACH).
     static func replace(from sourceURL: URL, into manager: ProjectDatabaseManager) throws {
         let escapedPath = sourceURL.path.replacingOccurrences(of: "'", with: "''")
         try manager.db.execute("ATTACH DATABASE '\(escapedPath)' AS source")
@@ -166,9 +167,15 @@ enum ProjectNamespaceTransfer {
             }
         }
 
+        // Откат транзакции может вернуть или убрать таблицы: кэш DDL
+        // сбрасываем при любом исходе.
+        defer { ProjectSideTableSchema.resetCaches() }
         try manager.db.transaction {
             try dropNamespace(manager)
             try manager.createSchema()
+            // Чеклист, снимки, индекс файлов и кодграф — тоже таблицы
+            // namespace (с 2026-12-13); без них строки бэкапа не копировались.
+            try ProjectSideTableSchema.createAll(db: manager.db, tablePrefix: manager.tablePrefix)
             let ownTables = try namespaceObjects(manager.db, prefix: manager.tablePrefix)
                 .filter { $0.type == "table" && !$0.sql.contains("USING fts5") }
             for table in ownTables where sourceTables.contains(table.name) {
@@ -223,6 +230,9 @@ enum ProjectNamespaceTransfer {
         for object in objects where object.type == "table" {
             try manager.db.execute("DROP TABLE IF EXISTS \(object.name)")
         }
+        // Кэш DDL чеклиста/снимков/индекса/кодграфа считал таблицы созданными:
+        // без сброса запись в них падала «no such table» до перезапуска.
+        ProjectSideTableSchema.resetCaches()
     }
 
     /// Оценочный размер данных проекта в единой базе (байты).

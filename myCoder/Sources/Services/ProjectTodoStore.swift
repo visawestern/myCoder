@@ -9,6 +9,9 @@ import SQLite
 /// изолируется namespace-ом своей сессии (как раньше изолировался каталогом).
 enum ProjectTodoStore {
     private static let lock = NSLock()
+    /// Отдельный замок кэша DDL: сброс кэша (после DROP namespace) не ждёт
+    /// `lock`, который держат на время записи в базу.
+    private static let schemaLock = NSLock()
     private static var ensuredSchemaKeys: Set<String> = []
     /// - Input: `projectPath`, `sessionID`, `isProjectless`.
     /// - Output: owner-ключ namespace.
@@ -145,16 +148,40 @@ enum ProjectTodoStore {
     /// - Input: `db`, `table`.
     /// - Output: нет (throws при ошибке DDL).
     /// - What: создаёт таблицу один раз на соединение.
-    /// - Dependencies: `Connection.execute`
+    /// - Dependencies: `createTable`, `schemaLock`
     static func ensureSchema(db: Connection, table: String) throws {
         let schemaKey = "\(ObjectIdentifier(db))|\(table)"
-        if ensuredSchemaKeys.contains(schemaKey) { return }
+        schemaLock.lock()
+        let ensured = ensuredSchemaKeys.contains(schemaKey)
+        schemaLock.unlock()
+        if ensured { return }
+        try createTable(db: db, table: table)
+        schemaLock.lock()
+        ensuredSchemaKeys.insert(schemaKey)
+        schemaLock.unlock()
+    }
+
+    /// - Input: `db`, `table`.
+    /// - Output: нет (throws при ошибке DDL).
+    /// - What: `CREATE TABLE IF NOT EXISTS` без кэша (восстановление бэкапа).
+    /// - Dependencies: `Connection.execute`
+    static func createTable(db: Connection, table: String) throws {
         try db.execute("""
             CREATE TABLE IF NOT EXISTS \(table) (
                 position INTEGER PRIMARY KEY NOT NULL,
                 item_json TEXT NOT NULL
             )
             """)
-        ensuredSchemaKeys.insert(schemaKey)
+    }
+
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: забывает кэш DDL: после DROP namespace таблицу надо создать
+    ///   заново, иначе запись падает «no such table» до перезапуска.
+    /// - Dependencies: `schemaLock`
+    static func resetSchemaCache() {
+        schemaLock.lock()
+        ensuredSchemaKeys.removeAll()
+        schemaLock.unlock()
     }
 }

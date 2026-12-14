@@ -87,7 +87,22 @@ struct CodeIndexStore {
         Self.schemaLock.unlock()
     }
 
-    private func createSchemaUnlocked() throws {
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: забывает кэш DDL после DROP namespace (таблицы надо создать заново).
+    /// - Dependencies: `schemaLock`
+    static func resetSchemaCache() {
+        schemaLock.lock()
+        ensuredSchemaKeys.removeAll()
+        schemaLock.unlock()
+    }
+
+    /// - Input: нет (соединение и префикс хранилища).
+    /// - Output: нет (throws при ошибке DDL).
+    /// - What: DDL кодграфа без кэша; восстановление бэкапа создаёт таблицы
+    ///   до копирования строк.
+    /// - Dependencies: `Connection.execute`
+    func createSchemaUnlocked() throws {
         try db.execute("""
             CREATE TABLE IF NOT EXISTS \(filesTable) (
                 path TEXT PRIMARY KEY,
