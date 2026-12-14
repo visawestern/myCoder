@@ -58,7 +58,7 @@ struct ClipboardImageTests {
                 Issue.record("Expected image from clipboard")
                 return
             }
-            let clipImage = ClipboardImage(nsImage: image)
+            let clipImage = ClipboardImage.fromAppKit(nsImage: image)
             #expect(!clipImage.base64.isEmpty)
             #expect(clipImage.mimeType == "image/png")
         }
@@ -71,7 +71,7 @@ struct ClipboardImageTests {
         NSColor.green.drawSwatch(in: NSRect(x: 0, y: 0, width: 4, height: 4))
         testImage.unlockFocus()
 
-        let clipImage = ClipboardImage(nsImage: testImage)
+        let clipImage = ClipboardImage.fromAppKit(nsImage: testImage)
         #expect(clipImage.pngData.count > 0)
     }
 

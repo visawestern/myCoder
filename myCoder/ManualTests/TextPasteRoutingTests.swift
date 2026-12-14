@@ -11,14 +11,14 @@ struct TextPasteRoutingTests {
     func textDataRejectedAsPNG() {
         let text = "This is definitely not an image, just a long plain-text clipboard payload."
         let data = Data(text.utf8)
-        #expect(ClipboardImage(imageData: data, mimeType: "image/png") == nil)
+        #expect(ClipboardImage.from(imageData: data, mimeType: "image/png") == nil)
     }
 
     @Test("Plain text data is not accepted under any raw image mime type")
     func textDataRejectedForAllMimeTypes() {
         let data = Data(String(repeating: "lorem ipsum dolor sit amet ", count: 10).utf8)
         for mime in ["image/png", "image/tiff", "image/jpeg", "image/heic", "image/heif"] {
-            #expect(ClipboardImage(imageData: data, mimeType: mime) == nil, "accepted text as \(mime)")
+            #expect(ClipboardImage.from(imageData: data, mimeType: mime) == nil, "accepted text as \(mime)")
         }
     }
 
@@ -34,7 +34,7 @@ struct TextPasteRoutingTests {
             Issue.record("Failed to build PNG fixture")
             return
         }
-        #expect(ClipboardImage(imageData: png, mimeType: "image/png") != nil)
+        #expect(ClipboardImage.from(imageData: png, mimeType: "image/png") != nil)
     }
 
     @Test("Pasteboard with only plain text yields no attachments")

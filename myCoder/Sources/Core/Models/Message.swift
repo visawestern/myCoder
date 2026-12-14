@@ -391,4 +391,10 @@ public struct ToolCall: Identifiable {
     public let name: String
     public let arguments: String
     public var result: String?
+
+    public init(name: String, arguments: String, result: String? = nil) {
+        self.name = name
+        self.arguments = arguments
+        self.result = result
+    }
 }

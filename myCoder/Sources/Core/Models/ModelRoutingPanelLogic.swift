@@ -16,6 +16,11 @@ public enum ModelRoutingPanelLogic {
         public let providerID: String
         public let models: [String]
         public var id: String { providerID }
+
+        public init(providerID: String, models: [String]) {
+            self.providerID = providerID
+            self.models = models
+        }
     }
 
     /// - Input: id провайдера и карта id → имя.

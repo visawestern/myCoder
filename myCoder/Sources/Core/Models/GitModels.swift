@@ -3,6 +3,11 @@ import Foundation
 public struct GitChanges {
     public let additions: Int
     public let deletions: Int
+
+    public init(additions: Int, deletions: Int) {
+        self.additions = additions
+        self.deletions = deletions
+    }
     
     public var net: Int { additions - deletions }
     public var formatted: String { "+\(additions) -\(deletions)" }
@@ -14,6 +19,13 @@ public struct FileChange: Identifiable {
     public let additions: Int
     public let deletions: Int
     public let status: FileChangeStatus
+
+    public init(path: String, additions: Int, deletions: Int, status: FileChangeStatus) {
+        self.path = path
+        self.additions = additions
+        self.deletions = deletions
+        self.status = status
+    }
     
     public var displayStatus: String {
         switch status {
