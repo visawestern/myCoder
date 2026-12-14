@@ -222,7 +222,9 @@ struct SplitToolInspectorView: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
-                    .foregroundColor(Color.mimo.cyan)
+                    // Цвет текста спойлера тулов — как у спойлера
+                    // рассуждений (owner request 2026-12-14).
+                    .foregroundColor(Color.mimo.thinking)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(HandCursorButtonStyle())
@@ -246,7 +248,7 @@ struct SplitToolInspectorView: View {
                     }
                     .foregroundColor(isComplete
                         ? (hasFailure ? Color.mimo.error : Color.mimo.success)
-                        : Color.mimo.cyan)
+                        : Color.mimo.thinking)
 
                     MessageActionButton(
                         icon: "stop.fill",

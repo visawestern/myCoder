@@ -83,6 +83,34 @@ enum AppAccessibilityBridgeData {
         ]
     }
 
+    /// Ответ `ui.menu`: пункты открытых меню с индексом среди пунктов, а не
+    /// среди всех узлов AX-приложения (по нему `ui.menuClick` выбирает пункт).
+    /// - Input: `items` — отфильтрованные пункты `AXMenuItem`.
+    /// - Output: словарь `count` + `items` (index/title/identifier/frame).
+    /// - What: превращает Entry в REST-строки без AX-вызовов.
+    /// - Dependencies: `AppAccessibilityMatcher.Entry`.
+    static func menuPayload(items: [AppAccessibilityMatcher.Entry]) -> [String: Any] {
+        [
+            "count": items.count,
+            "items": items.enumerated().map { offset, entry in
+                var row: [String: Any] = [
+                    "index": offset,
+                    "role": entry.role,
+                    "title": entry.title,
+                    "identifier": entry.identifier,
+                    "enabled": entry.enabled
+                ]
+                if let frame = entry.frame {
+                    row["frame"] = [
+                        "x": frame.x, "y": frame.y,
+                        "width": frame.width, "height": frame.height
+                    ]
+                }
+                return row
+            }
+        ]
+    }
+
     /// Разбор `path` вида `0.1.2` в индексы. Первый индекс обязан быть 0
     /// (корень дерева). Не-int компоненты отбрасываются (как и в мосте).
     static func pathComponents(_ path: String) -> [Int]? {

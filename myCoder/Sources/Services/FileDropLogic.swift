@@ -76,7 +76,7 @@ enum FileDropLogic {
 
         for (type, mimeType) in imageTypes {
             guard let data = pasteboard.data(forType: type),
-                  let clipImage = ClipboardImage(imageData: data, mimeType: mimeType) else {
+                  let clipImage = ClipboardImage.from(imageData: data, mimeType: mimeType) else {
                 continue
             }
             return ClipboardPasteResult(images: [clipImage])
@@ -115,7 +115,7 @@ enum MessageInputDropSupport {
 
             if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
                let data = await loadImageData(from: provider),
-               let clipImage = ClipboardImage(imageData: data, mimeType: "image/png") {
+               let clipImage = ClipboardImage.from(imageData: data, mimeType: "image/png") {
                 collected.images.append(clipImage)
             }
         }
@@ -143,7 +143,7 @@ enum MessageInputDropSupport {
 
             if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
                let data = await loadImageData(from: provider),
-               let clipImage = ClipboardImage(imageData: data, mimeType: "image/png") {
+               let clipImage = ClipboardImage.from(imageData: data, mimeType: "image/png") {
                 collected.images.append(clipImage)
             }
         }

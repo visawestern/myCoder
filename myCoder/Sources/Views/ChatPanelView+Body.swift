@@ -105,6 +105,12 @@ extension ChatPanelView {
             ChatScrollProbe()
                 .frame(width: 0, height: 0)
         )
+        // Консоль генерации на уровне ленты (не на индикаторе): иначе
+        // завершение генерации убрало бы вью вместе с открытой консолью.
+        .sheet(isPresented: $showGenerationLog) {
+            GenerationLogView(
+                sessionID: messageStore.currentSessionID ?? "")
+        }
     }
 
     /// - Input: снимок фида.
@@ -200,6 +206,18 @@ extension ChatPanelView {
         // зависшим (owner request 2026-12-03).
         if visibleSessionIsStreaming {
             HStack(spacing: 8) {
+                // Звёздочка по запросу владельца открывает консоль
+                // генерации этого чата (лог каждого действия со временем).
+                Button {
+                    showGenerationLog = true
+                } label: {
+                    Image(systemName: "sparkle")
+                        .interfaceFont(size: 12)
+                        .foregroundColor(Color.mimo.brand)
+                }
+                .buttonStyle(.plain)
+                .help(L.t("Generation log"))
+                .accessibilityIdentifier("generationLogButton")
                 ProgressView()
                     .controlSize(.small)
                     .scaleEffect(0.7)

@@ -167,4 +167,62 @@ struct AppAccessibilityTreeWalkTests {
         let limited = AppAccessibilityBridge.tree(maxDepth: 3, limit: 1)
         #expect(limited["count"] as? Int == 1)
     }
+
+    @Test("menu/menuClick: открытое меню приложения читается и нажимается через DI")
+    func menuItemsAndClick() throws {
+        AppAccessibilityBridgeTestLock.lock()
+        defer { AppAccessibilityBridgeTestLock.unlock() }
+        let oldR = AppAccessibilityBridge.attributeReader
+        let oldT = AppAccessibilityBridge.isTrusted
+        let oldW = AppAccessibilityBridge.keyWindowProvider
+        let oldA = AppAccessibilityBridge.applicationElementProvider
+        let oldP = AppAccessibilityBridge.performAction
+        defer {
+            restore(oldR, trusted: oldT, window: oldW)
+            AppAccessibilityBridge.applicationElementProvider = oldA
+            AppAccessibilityBridge.performAction = oldP
+        }
+
+        let appRoot = token(), menu = token(), copy = token(), paste = token()
+        var copyPoint = CGPoint(x: 10, y: 100)
+        var copySize = CGSize(width: 120, height: 20)
+        var pastePoint = CGPoint(x: 10, y: 124)
+        var pasteSize = CGSize(width: 120, height: 20)
+        let attrs: [Int: [String: Any]] = [
+            Self.key(appRoot): [kAXRoleAttribute: "AXApplication",
+                                kAXChildrenAttribute: [menu]],
+            Self.key(menu): [kAXRoleAttribute: "AXMenu",
+                             kAXChildrenAttribute: [copy, paste]],
+            Self.key(copy): [kAXRoleAttribute: "AXMenuItem", kAXTitleAttribute: "Copy",
+                             kAXEnabledAttribute: true,
+                             kAXPositionAttribute: AXValueCreate(.cgPoint, &copyPoint)!,
+                             kAXSizeAttribute: AXValueCreate(.cgSize, &copySize)!],
+            Self.key(paste): [kAXRoleAttribute: "AXMenuItem", kAXTitleAttribute: "Paste",
+                              kAXEnabledAttribute: true,
+                              kAXPositionAttribute: AXValueCreate(.cgPoint, &pastePoint)!,
+                              kAXSizeAttribute: AXValueCreate(.cgSize, &pasteSize)!],
+        ]
+        install(attributes: attrs, root: appRoot)
+        AppAccessibilityBridge.applicationElementProvider = { appRoot }
+        AppAccessibilityBridge.performAction = { _, _ in .success }
+
+        let payload = try AppAccessibilityBridge.menu()
+        #expect(payload["count"] as? Int == 2)
+        let items = payload["items"] as? [[String: Any]] ?? []
+        #expect(items.map { $0["title"] as? String } == ["Copy", "Paste"])
+        #expect(items.first?["index"] as? Int == 0)
+
+        let pressed = try AppAccessibilityBridge.menuClick(params: ["title": "Copy"])
+        #expect(pressed["status"] as? String == "pressed")
+        #expect(pressed["title"] as? String == "Copy")
+
+        #expect(throws: AppActionError.self) {
+            try AppAccessibilityBridge.menuClick(params: ["title": "Nope"])
+        }
+
+        AppAccessibilityBridge.isTrusted = { false }
+        #expect(throws: AppActionError.self) {
+            try AppAccessibilityBridge.menu()
+        }
+    }
 }

@@ -149,21 +149,33 @@ struct SettingsTabNavigationTests {
         // visible tab list: the plan (Раздел 1 Блок 3) merged Model settings
         // into a single Providers tab, and SettingsView renders only
         // `SettingsTab.visibleCases`. LSP Servers was added as a visible tab
-        // (директива 2026-11-08), so the visible count is now 11.
-        #expect(SettingsTab.allCases.count == 12)
+        // (директива 2026-11-08); Agent was split out of Indexing
+        // (директива владельца 2026-12-14: оркестратор не в индексации),
+        // so visible count is now 12.
+        #expect(SettingsTab.allCases.count == 13)
         #expect(SettingsTab.allCases.contains(.modelSettings))
     }
 
-    @Test("the visible tab list is the consolidated 11-tab Providers set, no Model settings")
+    @Test("the visible tab list is the consolidated 12-tab Providers set, no Model settings")
     func settingsTabVisibleList() {
-        #expect(SettingsTab.visibleCases.count == 11)
+        #expect(SettingsTab.visibleCases.count == 12)
         #expect(!SettingsTab.visibleCases.contains(.modelSettings))
         let expected: [SettingsTab] = [
             .general, .codePreview, .providers, .skills,
             .mcpServers, .lspServers, .plugins, .commands, .indexing,
-            .storage, .usage
+            .agent, .storage, .usage
         ]
         #expect(SettingsTab.visibleCases == expected)
+    }
+
+    @Test("Оркестратор и режимы контекста живут в Agent, а не в Indexing (owner 2026-12-14)")
+    func orchestratorNotInIndexing() throws {
+        let indexing = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/IndexingSettingsView.swift")
+        #expect(!indexing.contains("locContextModeOrchestrator"))
+        #expect(!indexing.contains("ContextMode.allCases"))
+        let agent = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/AgentSettingsView.swift")
+        #expect(agent.contains("locContextModeOrchestrator"))
+        #expect(agent.contains("ContextMode.allCases"))
     }
 
     @Test("SettingsTab each case has unique id matching rawValue")

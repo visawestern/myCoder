@@ -19,17 +19,39 @@ import AppKit
 /// - Output: нет; строка записана в общий буфер.
 /// - What: общий путь для меню строк сайдбара.
 /// - Dependencies: AppKit `NSPasteboard`.
-private func copyChatIDToClipboard(_ string: String) {
-    let pasteboard = NSPasteboard.general
-    pasteboard.clearContents()
-    pasteboard.setString(string, forType: .string)
-}
-
 struct ProjectlessChatRow: View {
     let node: SidebarProjectlessChatNode
     @EnvironmentObject var appState: AppState
     @State private var isHovered = false
     @State private var needsAttentionNow = false
+    @State private var isRenaming = false
+    @State private var renameText = ""
+
+    private func commitRename() {
+        isRenaming = false
+        appState.renameSessionInDatabaseUI(id: node.id, title: renameText)
+    }
+
+    /// Полное меню правого клика: у чата без проекта нет workspace, но
+    /// rename/share/export/archive/delete/pin применимы по id сессии.
+    private var menuActions: ChatRowMenuActions {
+        var finderAction: (() -> Void)?
+        if let url = SessionRowActions.showInFinderURL(directory: node.session.directory) {
+            finderAction = { appState.openFolderInFinder(url.path) }
+        }
+        return ChatRowMenuActions(
+            sessionID: node.id,
+            title: node.title,
+            isPinned: node.isPinned,
+            onShare: { appState.shareSessionTranscript(sessionId: node.id) },
+            onExport: { Task { _ = await appState.exportSessionTranscript(sessionId: node.id) } },
+            onShowInFinder: finderAction,
+            onNewTask: nil,
+            onArchive: { appState.archiveSessionInDatabaseUI(id: node.id) },
+            onDelete: { appState.deleteSessionInDatabaseUI(id: node.id) },
+            onTogglePin: { appState.toggleSidebarPin(id: SidebarPinID.chat(node.id)) }
+        )
+    }
 
     private func refreshAttention() {
         needsAttentionNow = SidebarAttentionLogic.chatNeedsAttention(
@@ -53,7 +75,17 @@ struct ProjectlessChatRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            chatRow
+            if isRenaming {
+                ChatRowRenameField(
+                    text: $renameText,
+                    leadingPadding: 14,
+                    isRenaming: isRenaming,
+                    onCommit: commitRename,
+                    onCancel: { isRenaming = false }
+                )
+            } else {
+                chatRow
+            }
             SubagentDisclosure(parentSessionID: node.id, children: node.children)
         }
     }
@@ -123,15 +155,9 @@ struct ProjectlessChatRow: View {
         .cornerRadius(6)
         .contentShape(RoundedRectangle(cornerRadius: 6))
         // Действия строки — правый клик (директива владельца 2026-12-13:
-        // без кнопки меню в строке названия чата).
-        .contextMenu {
-            Button(L.t("Copy chat ID")) {
-                copyChatIDToClipboard(node.id)
-            }
-            Button(L.t(node.isPinned ? "Unpin chat" : "Pin chat to top")) {
-                appState.toggleSidebarPin(id: SidebarPinID.chat(node.id))
-            }
-        }
+        // без кнопки меню в строке названия чата). Owner report 2026-12-14:
+        // меню должно быть полным, с удалением, как у проектного чата.
+        .chatRowContextMenu(menuActions, isRenaming: $isRenaming, renameText: $renameText)
         .onAppear(perform: refreshAttention)
         .onReceive(NotificationCenter.default.publisher(for: SidebarAttentionNotification.changed)) { _ in
             refreshAttention()
@@ -150,8 +176,6 @@ struct SessionTaskRow: View {
     var isHovered: Bool = false
     @EnvironmentObject var appState: AppState
     @State private var isRenaming = false
-    @FocusState private var isRenameFocused: Bool
-    @State private var showingDeleteConfirm = false
     @State private var renameText = ""
     @State private var needsAttentionNow = false
     @State private var isRowHovered = false
@@ -180,6 +204,31 @@ struct SessionTaskRow: View {
     private var showsHoverActions: Bool {
         isHovered || isRowHovered
     }
+
+    /// Полное меню правого клика. «Show in Finder» и «New task» зависят от
+    /// workspace: у сессии без каталога пункт Finder скрыт.
+    private var menuActions: ChatRowMenuActions {
+        var finderAction: (() -> Void)?
+        if SessionRowActions.showInFinderURL(session: session, workspace: workspace) != nil {
+            finderAction = {
+                appState.openFolderInFinder(
+                    session.directory.isEmpty ? workspace.path : session.directory
+                )
+            }
+        }
+        return ChatRowMenuActions(
+            sessionID: session.id,
+            title: session.title,
+            isPinned: false,
+            onShare: { appState.shareSessionTranscript(sessionId: session.id) },
+            onExport: { Task { _ = await appState.exportSessionTranscript(sessionId: session.id) } },
+            onShowInFinder: finderAction,
+            onNewTask: { appState.startNewTask(in: workspace) },
+            onArchive: { appState.archiveSessionInDatabaseUI(id: session.id) },
+            onDelete: { appState.deleteSessionInDatabaseUI(id: session.id) },
+            onTogglePin: nil
+        )
+    }
     
     private var timeBadge: String {
         let interval = Date().timeIntervalSince(session.updatedAt)
@@ -195,39 +244,13 @@ struct SessionTaskRow: View {
         // поверх неё, а не сосед в потоке (owner report 2026-12-06).
         ZStack(alignment: .trailing) {
             if isRenaming {
-                HStack(spacing: 6) {
-                    TextField(L.t("Chat title"), text: $renameText)
-                        .textFieldStyle(.plain)
-                        .interfaceFont(size: 12)
-                        .foregroundColor(Color.mimo.textPrimary)
-                        .focused($isRenameFocused)
-                        .onAppear { isRenameFocused = true }
-                        .onSubmit(commitRename)
-                        .onChange(of: isRenameFocused) { _, focused in
-                            if !focused, isRenaming { commitRename() }
-                        }
-                        .onExitCommand { isRenaming = false }
-
-                    Button(action: commitRename) {
-                        Image(systemName: "checkmark")
-                            .interfaceFont(size: 10, weight: .semibold)
-                            .foregroundColor(Color.mimo.cyan)
-                    }
-                    .buttonStyle(HandCursorButtonStyle())
-                    .help(L.t("Save title"))
-
-                    Button(action: { isRenaming = false }) {
-                        Image(systemName: "xmark")
-                            .interfaceFont(size: 10)
-                            .foregroundColor(Color.mimo.textMuted)
-                    }
-                    .buttonStyle(HandCursorButtonStyle())
-                    .help(L.t("Cancel rename"))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, SidebarChatRowLayout.childIndent)
-                .padding(.trailing, 14)
-                .padding(.vertical, 5)
+                ChatRowRenameField(
+                    text: $renameText,
+                    leadingPadding: SidebarChatRowLayout.childIndent,
+                    isRenaming: isRenaming,
+                    onCommit: commitRename,
+                    onCancel: { isRenaming = false }
+                )
             } else {
                 Button(action: { appState.selectSession(session) }) {
                     HStack(spacing: 8) {
@@ -309,39 +332,7 @@ struct SessionTaskRow: View {
         .contentShape(RoundedRectangle(cornerRadius: 6))
         // Те же действия — правым кликом по строке (директива владельца
         // 2026-12-13: кнопки меню в строке названия чата больше нет).
-        .contextMenu {
-            Button(L.t("Rename…")) {
-                        renameText = session.title
-                        isRenaming = true
-                    }
-                    // Стенограмма строится только по нажатию: ShareLink(item:)
-                    // читал всю историю чата на каждую перерисовку строки.
-                    Button(L.t("Share transcript")) {
-                        appState.shareSessionTranscript(sessionId: session.id)
-                    }
-                    Button(L.t("Copy chat ID")) {
-                        copyChatIDToClipboard(session.id)
-                    }
-                    Button(L.t("Export transcript…")) {
-                        Task { _ = await appState.exportSessionTranscript(sessionId: session.id) }
-                    }
-                    Divider()
-                    if SessionRowActions.showInFinderURL(session: session, workspace: workspace) != nil {
-                        Button(L.t(AppLocalizationKey.locShowInFinder)) {
-                            appState.openFolderInFinder(session.directory.isEmpty ? workspace.path : session.directory)
-                        }
-                    }
-                    Button(L.t(AppLocalizationKey.locNewTaskSidebar)) {
-                        appState.startNewTask(in: workspace)
-                    }
-                    Button(L.t(AppLocalizationKey.locArchive)) {
-                        appState.archiveSessionInDatabaseUI(id: session.id)
-                    }
-                    Divider()
-                    Button(L.t("Delete…"), role: .destructive) {
-                        showingDeleteConfirm = true
-                    }
-        }
+        .chatRowContextMenu(menuActions, isRenaming: $isRenaming, renameText: $renameText)
         .onHover { hovering in isRowHovered = hovering }
         .onAppear(perform: refreshAttention)
         .onReceive(NotificationCenter.default.publisher(for: SidebarAttentionNotification.changed)) { _ in
@@ -349,14 +340,6 @@ struct SessionTaskRow: View {
         }
         .onReceive(appState.$pendingQuestionRequest) { _ in
             refreshAttention()
-        }
-        .alert(L.t("Delete this chat?"), isPresented: $showingDeleteConfirm) {
-            Button(L.t(AppLocalizationKey.locDelete), role: .destructive) {
-                appState.deleteSessionInDatabaseUI(id: session.id)
-            }
-            Button(L.t(AppLocalizationKey.locCancel), role: .cancel) {}
-        } message: {
-            Text(L.t("This permanently removes the chat and its messages from the local database. It cannot be undone."))
         }
     }
 }

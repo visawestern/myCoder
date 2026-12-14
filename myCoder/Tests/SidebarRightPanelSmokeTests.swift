@@ -159,13 +159,16 @@ struct SidebarRightPanelSmokeTests {
     /// его скопировать из меню чата (owner directive 2026-12-07).
     @Test("SessionTaskRow: меню чата копирует id чата")
     func sessionTaskRowCopiesChatID() throws {
+        // Меню общее для обеих строк (owner report 2026-12-14), поэтому
+        // строка подключает модификатор, а пункт живёт в ChatRowMenu.swift.
         let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
         let section = try #require(
             source.components(separatedBy: "struct SessionTaskRow").dropFirst().first)
-        let menuStart = try #require(section.range(of: ".contextMenu {"))
-        let menu = section[menuStart.lowerBound...].prefix(800)
+        #expect(section.contains("chatRowContextMenu("))
+
+        let menu = try RepoRoot.sourceText("myCoder/Sources/Views/ChatRowMenu.swift")
         #expect(menu.contains("Copy chat ID"))
-        #expect(menu.contains("copyChatIDToClipboard(session.id)"))
+        #expect(menu.contains("copyChatIDToClipboard(actions.sessionID)"))
     }
 
     @Test("ProjectlessChatRow: меню копирует id чата")
@@ -174,8 +177,35 @@ struct SidebarRightPanelSmokeTests {
         let section = try #require(
             source.components(separatedBy: "struct ProjectlessChatRow").dropFirst().first?
             .components(separatedBy: "struct SessionTaskRow").first)
-        #expect(section.contains("Copy chat ID"))
-        #expect(section.contains("copyChatIDToClipboard(node.id)"))
+        #expect(section.contains("chatRowContextMenu("))
+        #expect(section.contains("node.id"))
+    }
+
+    /// Owner report 2026-12-14: у чата без проекта правый клик показывал
+    /// только «Copy chat ID»/«Pin», без удаления. Оба вида строк обязаны
+    /// использовать общее полное меню.
+    @Test("Строки чатов: полное общее меню, удаление есть у обоих")
+    func chatRowsUseSharedFullMenu() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let projectless = try #require(
+            source.components(separatedBy: "struct ProjectlessChatRow").dropFirst().first?
+            .components(separatedBy: "struct SessionTaskRow").first)
+        #expect(projectless.contains("chatRowContextMenu("))
+        #expect(projectless.contains("deleteSessionInDatabaseUI(id: node.id)"))
+        #expect(!projectless.contains("Button(node.isPinned ? \"Unpin chat\" : \"Pin chat to top\")"),
+                "пин переехал в общее меню, а не отдельный Button")
+
+        let session = try #require(
+            source.components(separatedBy: "struct SessionTaskRow").dropFirst().first)
+        #expect(session.contains("chatRowContextMenu("))
+        #expect(session.contains("deleteSessionInDatabaseUI(id: session.id)"))
+
+        let menu = try RepoRoot.sourceText("myCoder/Sources/Views/ChatRowMenu.swift")
+        for title in ["Rename…", "Share transcript", "Copy chat ID",
+                      "Export transcript…", "Delete…"] {
+            #expect(menu.contains(title), "в общем меню нет пункта \(title)")
+        }
+        #expect(menu.contains("ChatRowMenuLogic.items("), "меню строится из тестируемой логики")
     }
 
     @Test("Строки чатов: меню-кнопки нет, действия — в contextMenu (owner 2026-12-13)")
@@ -184,19 +214,24 @@ struct SidebarRightPanelSmokeTests {
         let projectless = try #require(
             source.components(separatedBy: "struct ProjectlessChatRow").dropFirst().first?
             .components(separatedBy: "struct SessionTaskRow").first)
-        #expect(projectless.contains(".contextMenu"))
+        // Сам `.contextMenu` теперь внутри общего модификатора меню.
+        #expect(projectless.contains("chatRowContextMenu("))
         #expect(!projectless.contains("ellipsis"), "шеврон/ellipsis-кнопка убрана из строки чата без проекта")
         let session = try #require(
             source.components(separatedBy: "struct SessionTaskRow").dropFirst().first)
-        #expect(session.contains(".contextMenu"))
+        #expect(session.contains("chatRowContextMenu("))
         #expect(!session.contains("ellipsis.vertical"), "кнопка меню убрана из строки проектного чата")
+
+        let menu = try RepoRoot.sourceText("myCoder/Sources/Views/ChatRowMenu.swift")
+        #expect(menu.contains(".contextMenu"), "меню строится общим модификатором")
     }
 
     @Test("copyChatIDToClipboard пишет строку в общий буфер")
     func copyChatIDHelperUsesPasteboard() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        // Хелпер переехал в общий ChatRowMenu.swift вместе с меню.
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatRowMenu.swift")
         let helper = try #require(
-            source.range(of: "private func copyChatIDToClipboard"))
+            source.range(of: "func copyChatIDToClipboard"))
         let body = source[helper.lowerBound...].prefix(500)
         #expect(body.contains("NSPasteboard.general"))
         #expect(body.contains("setString"))

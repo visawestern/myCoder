@@ -253,12 +253,32 @@ extension MyCoderAPIServerBrowserAPITests {
         #expect(full["error"] as? String == "no window")
     }
 
-    @Test("cgPoint: AX-координаты (верх-слева) конвертируются в CG (низ-слева)")
-    func mouseCGPointConversion() {
-        let point = ChatScrollBridge.cgPoint(axX: 100, axY: 200, screenHeight: 1080)
+    @Test("cocoaPoint: AX-координаты (верх-слева) конвертируются в Cocoa (низ-слева) для hit-теста")
+    func mouseCocoaPointConversion() {
+        let point = ChatScrollBridge.cocoaPoint(axX: 100, axY: 200, screenHeight: 1080)
         #expect(point.x == 100)
         #expect(point.y == 880)
-        let origin = ChatScrollBridge.cgPoint(axX: 0, axY: 0, screenHeight: 1080)
+        let origin = ChatScrollBridge.cocoaPoint(axX: 0, axY: 0, screenHeight: 1080)
         #expect(origin.y == 1080)
+    }
+
+    @Test("eventPoint: CGEvent ждёт top-left координаты AX без зеркалирования")
+    func mouseEventPointIsAXIdentity() {
+        let point = ChatScrollBridge.eventPoint(axX: 143.6, axY: 270.4)
+        #expect(point.x == 143.6)
+        #expect(point.y == 270.4)
+    }
+
+    @Test("right click: правая пара событий, левый клик не изменился")
+    func rightClickEventTypes() {
+        let left = ChatScrollBridge.clickEventTypes(right: false)
+        #expect(left.down.rawValue == CGEventType.leftMouseDown.rawValue)
+        #expect(left.up.rawValue == CGEventType.leftMouseUp.rawValue)
+        #expect(left.button.rawValue == CGMouseButton.left.rawValue)
+
+        let right = ChatScrollBridge.clickEventTypes(right: true)
+        #expect(right.down.rawValue == CGEventType.rightMouseDown.rawValue)
+        #expect(right.up.rawValue == CGEventType.rightMouseUp.rawValue)
+        #expect(right.button.rawValue == CGMouseButton.right.rawValue)
     }
 }

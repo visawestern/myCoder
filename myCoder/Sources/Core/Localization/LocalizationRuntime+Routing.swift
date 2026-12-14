@@ -1,0 +1,112 @@
+import Foundation
+
+/// Русские строки панели маршрутизации (S12, owner 2026-12-12): имена ролей,
+/// подписи панели и тексты карточек-пояснений `ModelRoutingInfoTopic`.
+/// Подключены в `LocalizationRuntime.t` после основного словаря.
+extension LocalizationRuntime {
+    public static let routingRussian: [String: String] = [
+        "Request routing": "Маршрутизация запроса",
+        "Context research": "Сбор контекста",
+        "Execution": "Выполнение",
+        "Review": "Ревью",
+        "Correction": "Исправление",
+        "Summary / handoff": "Сжатие / передача",
+        "Vision / OCR": "Зрение / OCR",
+        "Final response": "Итоговый ответ",
+        "Scope": "Область",
+        "Turn chain": "Цепочка хода",
+        "Roles": "Роли",
+        "Other roles": "Другие роли",
+        "main · %@": "основная · %@",
+        "Main model (%@)": "Основная модель (%@)",
+        "Search models": "Поиск модели",
+        "No models found": "Ничего не найдено",
+        "Loading…": "Загрузка…",
+        "What is this?": "Что это?",
+        "Routing journal (%d)": "Журнал маршрута (%d)",
+        "Single model: every step uses the model chosen in the composer.":
+            "Единая модель: все шаги идут на модель из панели ввода.",
+        "Per-role routes: each step of the chain gets its own provider and model.":
+            "Маршруты по ролям: у каждого шага цепочки свой провайдер и модель.",
+        "A role without its own model uses the main one.":
+            "Роль без своей модели работает на основной.",
+        "No hidden fallback: if a role's model is unavailable, the turn stops with a clear error.":
+            "Скрытой подмены нет: если модель роли недоступна, ход остановится с понятной ошибкой.",
+        "Project: the routes apply to every chat in this project.":
+            "Проект: маршруты действуют во всех чатах проекта.",
+        "Chat: the routes apply only to this chat and override the project.":
+            "Чат: маршруты только для этого чата и важнее проектных.",
+        "Steps of one turn in the current mode. Review and correction repeat up to 2 times.":
+            "Шаги одного хода в текущем режиме. Ревью и исправление повторяются до 2 раз.",
+        "Shows which model ran each step of the last routed turn, with tokens and errors.":
+            "Показывает, какая модель выполнила каждый шаг хода, с токенами и ошибками.",
+        "Reads your message and decides what kind of work it is.": "Читает запрос и решает, какая это работа.",
+        "Runs first in every turn.": "Запускается первой в каждом ходе.",
+        "A small fast model is enough.": "Хватит маленькой быстрой модели.",
+        "Breaks the task into steps and sets acceptance criteria.":
+            "Разбивает задачу на шаги и задаёт критерии готовности.",
+        "Runs in Build and Plan modes before any work.": "Работает в режимах Build и Plan до начала работы.",
+        "Pick a model that reasons well.": "Нужна модель, которая хорошо рассуждает.",
+        "Gathers files, symbols and facts the task needs.": "Собирает файлы, символы и факты для задачи.",
+        "Runs after planning, before execution.": "Работает после плана, перед выполнением.",
+        "Needs tool calls; a fast model with a long context fits.":
+            "Нужны вызовы инструментов; подойдёт быстрая модель с длинным контекстом.",
+        "Edits code, runs tools and writes the working answer.":
+            "Правит код, запускает инструменты и пишет рабочий ответ.",
+        "The main step of the turn.": "Главный шаг хода.",
+        "Use your strongest coding model with tool calls.":
+            "Ставьте самую сильную модель для кода с вызовами инструментов.",
+        "Checks the changes, tests and risks independently.": "Независимо проверяет правки, тесты и риски.",
+        "Runs after execution; findings go to correction.":
+            "Работает после выполнения; замечания уходят на исправление.",
+        "A different model than execution catches more mistakes.":
+            "Другая модель, не та что на выполнении, ловит больше ошибок.",
+        "Fixes exactly what review found.": "Исправляет ровно то, что нашло ревью.",
+        "Runs only when review has findings, up to 2 cycles.":
+            "Запускается только при замечаниях ревью, до 2 циклов.",
+        "Usually the same model as execution.": "Обычно та же модель, что на выполнении.",
+        "Summarizes long history so later calls fit the context.":
+            "Сжимает длинную историю, чтобы следующие вызовы влезли в контекст.",
+        "Runs when the chat gets long or work is handed off.":
+            "Запускается, когда чат длинный или работа передаётся дальше.",
+        "A cheap model with a long context fits.": "Подойдёт дешёвая модель с длинным контекстом.",
+        "Reads images and screenshots, including text on them.":
+            "Читает картинки и скриншоты, включая текст на них.",
+        "Runs only when you attach images and the main model can't see them.":
+            "Запускается, только если есть картинки, а основная модель их не видит.",
+        "Needs a model with the vision badge.": "Нужна модель со значком vision.",
+        "Writes the answer you see from the work done, without inventing anything.":
+            "Пишет ответ, который вы видите, из сделанной работы, ничего не придумывая.",
+        "Runs last in every turn.": "Запускается последней в каждом ходе.",
+        "Pick a model that writes clearly in your language.": "Нужна модель, которая понятно пишет на вашем языке.",
+        "Tool calls": "Вызов инструментов",
+        "Writes one correct tool call when the working model only announced an action or broke the call format.":
+            "Пишет один правильный вызов инструмента, когда рабочая модель только объявила действие или сломала формат вызова.",
+        "Runs only when that happens, inside execution and correction.":
+            "Запускается только в этом случае, внутри выполнения и исправления.",
+        "A free tool-call model fits, e.g. OpenRouter scaledown/toolcall:free.":
+            "Подойдёт бесплатная модель вызова инструментов, например OpenRouter scaledown/toolcall:free.",
+        "The execution model is not on an OpenAI-compatible provider, so the router ran as text only, without files and commands.":
+            "Модель исполнителя не на OpenAI-совместимом провайдере, поэтому роутер отработал только текстом, без файлов и команд.",
+        "Review found problems, the correction model is fixing them:":
+            "Ревью нашло проблемы, модель исправления их чинит:",
+        "Review still has findings after the correction limit:":
+            "После всех исправлений у ревью остались замечания:",
+        "Router: split the turn between role models": "Роутер: делить ход между моделями ролей",
+        "Planner and reviewer read the project, executor gets files and commands":
+            "Планировщик и ревьюер читают проект, исполнитель получает файлы и команды",
+        "Roles in the chain": "Роли в цепочке",
+        "Planner + executor": "Планировщик + исполнитель",
+        "All roles": "Все роли",
+        "This mode cannot run without this role": "Без этой роли режим не работает",
+        "Model rotation": "Ротация моделей",
+        "On a limit or repeated errors the turn continues on the next model. The first one comes back when its limit resets; without a reset time it is checked every 30 minutes.":
+            "При лимите или повторных ошибках ход продолжается на следующей модели. Первая возвращается, когда её лимит сбросится; если время сброса не сообщено, проверка каждые 30 минут.",
+        "Add model": "Добавить модель",
+        "Move up": "Выше",
+        "Model %@ hit its limit, continuing on %@": "Модель %@ упёрлась в лимит, продолжаю на %@",
+        "Model %@ keeps failing, continuing on %@": "Модель %@ раз за разом выдаёт ошибку, продолжаю на %@",
+        "Model %@ refused the request, continuing on %@": "Модель %@ отклонила запрос, продолжаю на %@",
+        "All models are at their limit, waiting until %@": "Все модели в лимите, жду до %@"
+    ]
+}

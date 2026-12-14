@@ -439,17 +439,25 @@ final class AppActionRouter {
             return AppAccessibilityBridge.tree(maxDepth: depth, limit: limit)
         case "ui.click":
             return try AppAccessibilityBridge.click(params: params)
-        case "ui.mouseMove", "ui.mouseClick":
+        case "ui.mouseMove", "ui.mouseClick", "ui.rightClick":
             guard let x = params["x"] as? NSNumber else {
                 throw AppActionError.missingParameter("x")
             }
             guard let y = params["y"] as? NSNumber else {
                 throw AppActionError.missingParameter("y")
             }
-            if action == "ui.mouseMove" {
+            switch action {
+            case "ui.mouseMove":
                 return ChatScrollBridge.shared.moveMouse(axX: x.doubleValue, axY: y.doubleValue)
+            case "ui.rightClick":
+                return ChatScrollBridge.shared.rightClickMouse(axX: x.doubleValue, axY: y.doubleValue)
+            default:
+                return ChatScrollBridge.shared.clickMouse(axX: x.doubleValue, axY: y.doubleValue)
             }
-            return ChatScrollBridge.shared.clickMouse(axX: x.doubleValue, axY: y.doubleValue)
+        case "ui.menu":
+            return try AppAccessibilityBridge.menu()
+        case "ui.menuClick":
+            return try AppAccessibilityBridge.menuClick(params: params)
         case "ui.setValue":
             return try AppAccessibilityBridge.setValue(params: params)
         case "ui.invoke":

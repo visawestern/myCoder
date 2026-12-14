@@ -226,7 +226,7 @@ struct FileDropLogicTests {
     @Test("applyDrop(binding): только файл — картинки не тронуты")
     func applyDropFilesOnlyToBindings() async throws {
         let files = try tempFiles(names: ["a.txt"])
-        var images = [ClipboardImage(imageData: pngData(), mimeType: "image/png")!]
+        var images = [ClipboardImage.from(imageData: pngData(), mimeType: "image/png")!]
         var filesList: [FileInfo] = []
         let imagesBinding = Binding(get: { images }, set: { images = $0 })
         let filesBinding = Binding(get: { filesList }, set: { filesList = $0 })

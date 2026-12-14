@@ -112,6 +112,8 @@ struct SettingsContent: View {
                         CommandsSettingsView()
                     case .indexing:
                         IndexingSettingsView()
+                    case .agent:
+                        AgentSettingsView()
                     case .storage:
                         StorageSettingsView()
                     case .usage:
@@ -181,6 +183,90 @@ struct SettingsToggleRow: View {
             Toggle("", isOn: $isOn)
                 .toggleStyle(.switch)
                 .labelsHidden()
+        }
+    }
+}
+
+/// Чистая логика числовой строки настроек: кламп и разбор поля.
+enum SettingsNumberLogic {
+    static func clamped(_ value: Int, in range: ClosedRange<Int>) -> Int {
+        min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    /// Разобрать текст поля; nil — не число (значение не меняется).
+    static func parsed(_ text: String, in range: ClosedRange<Int>) -> Int? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Int(trimmed) else { return nil }
+        return clamped(value, in: range)
+    }
+}
+
+/// Числовая настройка владельца (2026-12-14): подпись, кнопка «−»,
+/// текстовое поле со значением, кнопка «+» по бокам. Нативный Stepper
+/// прятал значение за шеврони — значение обязано быть видно и правимо.
+struct SettingsNumberRow: View {
+    let title: String
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+
+    @State private var text: String = ""
+    @FocusState private var focused: Bool
+
+    private func commit() {
+        if let parsed = SettingsNumberLogic.parsed(text, in: range) {
+            value = parsed
+        }
+        text = String(value)
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .interfaceFont(size: 13)
+                .foregroundColor(Color.mimo.textPrimary)
+
+            Spacer(minLength: 8)
+
+            Button {
+                value = SettingsNumberLogic.clamped(value - 1, in: range)
+            } label: {
+                Image(systemName: "minus")
+                    .frame(width: 22, height: 16)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(value <= range.lowerBound)
+            .accessibilityLabel("−")
+            .accessibilityIdentifier("settingsNumberMinus")
+
+            TextField("", text: $text)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 54)
+                .multilineTextAlignment(.center)
+                .interfaceFont(size: 13, design: .monospaced)
+                .focused($focused)
+                .disableAutocorrection(true)
+                .onSubmit(commit)
+                .onChange(of: focused) { _, isFocused in
+                    if !isFocused { commit() }
+                }
+                .accessibilityIdentifier("settingsNumberField")
+
+            Button {
+                value = SettingsNumberLogic.clamped(value + 1, in: range)
+            } label: {
+                Image(systemName: "plus")
+                    .frame(width: 22, height: 16)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(value >= range.upperBound)
+            .accessibilityLabel("+")
+            .accessibilityIdentifier("settingsNumberPlus")
+        }
+        .onAppear { text = String(value) }
+        .onChange(of: value) { _, newValue in
+            if !focused { text = String(newValue) }
         }
     }
 }

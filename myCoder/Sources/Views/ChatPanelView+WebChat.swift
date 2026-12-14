@@ -32,6 +32,9 @@ extension ChatPanelView {
             WebProviderStore.save(WebProviderStore.upsert(effectiveConfig, in: WebProviderStore.load()))
         }
         activeWebProviderID = effectiveConfig.id
+        GenerationLogStore.shared.log(
+            sessionID: chatID,
+            "web turn start provider=\(effectiveConfig.id) model=\(effectiveConfig.selectedModel)")
 
         // AntiBrowser: один движок, одна вкладка на чат. Повторный вход в
         // тот же чат переиспользует запомненную вкладку браузера.
@@ -268,8 +271,21 @@ extension ChatPanelView {
             switch event {
             case .toolCall(let call):
                 MyCoderAPIServer.appendLog("🧰 web toolCall: \(call.name) args=\(call.arguments)")
+                Task { @MainActor in
+                    GenerationLogStore.shared.log(
+                        sessionID: chatID, "web tool \(call.name) start")
+                }
             case .toolResult(let name, let result):
                 MyCoderAPIServer.appendLog("🧰 web toolResult: \(name) len=\(result.count)")
+                Task { @MainActor in
+                    GenerationLogStore.shared.log(
+                        sessionID: chatID, "web tool \(name) result \(result.count) chars")
+                }
+            case .streaming(let text):
+                Task { @MainActor in
+                    GenerationLogStore.shared.log(
+                        sessionID: chatID, "web streaming \(text.count) chars")
+                }
             default:
                 break
             }

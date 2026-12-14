@@ -16,7 +16,7 @@ struct AppActionAccessTests {
     @Test("каталог: у всех действий есть access, наборы не пересекаются и существуют")
     func catalogCarriesAccessLevels() {
         let names = AppActionRouter.catalog.compactMap { $0["name"] as? String }
-        #expect(names.count == 107)
+        #expect(names.count == 110)
         for entry in AppActionRouter.catalog {
             let access = entry["access"] as? String
             #expect(["remoteAllowed", "localOnly", "confirmationRequired"].contains(access ?? ""),

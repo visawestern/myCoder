@@ -63,6 +63,20 @@ struct MessageRowMarkdownView: View {
     }
 
     var body: some View {
+        // Пузырь ассистента всегда предлагает детям всю доступную ширину:
+        // без этого VStack с shrink-wrap измерялась по самому узкому
+        // сегменту, и текстовая поверхность застревала в промежуточной
+        // ширине (owner report 2026-12-14). Пользовательский пузырь
+        // по-прежнему обнимает текст у правого края.
+        if isUser {
+            bubble
+        } else {
+            bubble
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var bubble: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                 switch segment {

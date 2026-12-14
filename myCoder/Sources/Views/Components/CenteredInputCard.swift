@@ -169,7 +169,7 @@ struct CenteredInputCard: View {
                 for url in urls {
                     if let data = try? Data(contentsOf: url),
                        let nsImage = NSImage(data: data) {
-                        let clipImage = ClipboardImage(nsImage: nsImage)
+                        let clipImage = ClipboardImage.fromAppKit(nsImage: nsImage)
                         attachmentStore.importResult(ClipboardPasteResult(images: [clipImage]))
                     }
                 }

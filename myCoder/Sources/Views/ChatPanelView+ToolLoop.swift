@@ -24,6 +24,10 @@ extension ChatPanelView {
         timelineParts: [MessagePartContent]
     ) async throws -> DirectChatResult {
         let notifyQuotaWait = { (message: String) in
+            if let sid = self.messageStore.sessionID(owningMessageID: assistantID)
+                ?? self.messageStore.currentSessionID {
+                GenerationLogStore.shared.log(sessionID: sid, "quota wait: \(message)")
+            }
             self.messageStore.update(id: assistantID) { msg in
                 let statusLine = "⏳ \(message)"
                 if !msg.content.contains(statusLine) {
@@ -63,6 +67,11 @@ extension ChatPanelView {
             // A provider that does not implement SSE answers 400/405/422/501.
             if case .http(let status, _) = error,
                [400, 405, 422, 501].contains(status) {
+                if let sid = self.messageStore.sessionID(owningMessageID: assistantID)
+                    ?? self.messageStore.currentSessionID {
+                    GenerationLogStore.shared.log(
+                        sessionID: sid, "SSE failed HTTP \(status) → completion fallback")
+                }
                 return try await DirectChatClient.send(
                     baseURL: baseURL,
                     apiKey: apiKey,

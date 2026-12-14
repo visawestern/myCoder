@@ -210,6 +210,16 @@ extension AppActionRouter {
             param("x", "number", true, "AX screen x (top-left origin)"),
             param("y", "number", true, "AX screen y (top-left origin)")
         ]),
+        action("ui.rightClick", "Right-click at an AX screen point (opens the context menu)", [
+            param("x", "number", true, "AX screen x (top-left origin)"),
+            param("y", "number", true, "AX screen y (top-left origin)")
+        ]),
+        action("ui.menu", "List items of currently open menus (e.g. the context menu after ui.rightClick)", []),
+        action("ui.menuClick", "Press an item of an open menu by title/identifier/index", [
+            param("title", "string", false, nil),
+            param("identifier", "string", false, nil),
+            param("index", "int", false, "Index among open menu items")
+        ]),
         action("ui.invoke", "Press an action button internally (no Accessibility permission)", [
             param("action", "string", true, "Action name from GET /api/actions"),
             param("params", "object", false, "Nested action parameters")

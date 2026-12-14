@@ -212,16 +212,28 @@ extension ChatScrollBridge {
 
     // MARK: - Mouse inside the app (owner directive 2026-12-06)
 
-    /// Конверсия координат: AX (верхний левый угол) → CG (нижний левый).
+    /// Конверсия AX (верхний левый угол) → Cocoa (нижний левый): нужна
+    /// только для `hitChain`/AppKit-геометрии, НЕ для CGEvent.
     ///
-    /// - Input: `axX`, `axY` — экранная точка в AX-координатах (как кадры
-    ///   `ui.tree`); `screenHeight` — высота главного экрана.
-    /// - Output: точка CGEvent.
-    /// - What: x без изменений, y зеркалится от высоты экрана — та же
-    ///   конвенция, что у `postWheel`.
+    /// - Input: `axX`, `axY` — экранная точка в AX-координатах; `screenHeight`.
+    /// - Output: точка в Cocoa-координатах.
+    /// - What: x без изменений, y зеркалится от высоты экрана.
     /// - Dependencies: нет (чистая функция).
-    static func cgPoint(axX: Double, axY: Double, screenHeight: Double) -> CGPoint {
+    static func cocoaPoint(axX: Double, axY: Double, screenHeight: Double) -> CGPoint {
         CGPoint(x: axX, y: screenHeight - axY)
+    }
+
+    /// Точка для `CGEvent`/`CGWarpMouseCursorPosition`: Quartz уже использует
+    /// AX-конвенцию (начало — левый верхний угол), поэтому зеркалить нельзя.
+    ///
+    /// - Input: `axX`, `axY` — точка AX.
+    /// - Output: та же точка для CG.
+    /// - What: identity-конверсия, зафиксированная отдельной функцией, чтобы
+    ///   не перепутать её с `cocoaPoint` (баг зеркалирования найден 2026-12-14:
+    ///   правый клик уходил в низ экрана).
+    /// - Dependencies: нет (чистая функция).
+    static func eventPoint(axX: Double, axY: Double) -> CGPoint {
+        CGPoint(x: axX, y: axY)
     }
 
     /// Вывести приложение вперёд — иначе события уходят чужому процессу.
@@ -261,7 +273,8 @@ extension ChatScrollBridge {
             return ["ok": false, "error": "no window"]
         }
         let mainHeight = NSScreen.main?.frame.height ?? 0
-        let cg = Self.cgPoint(axX: axX, axY: axY, screenHeight: Double(mainHeight))
+        let cocoa = Self.cocoaPoint(axX: axX, axY: axY, screenHeight: Double(mainHeight))
+        let cg = Self.eventPoint(axX: axX, axY: axY)
         activateApplication()
         CGWarpMouseCursorPosition(cg)
         if let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
@@ -276,7 +289,7 @@ extension ChatScrollBridge {
             "ax": ["x": axX, "y": axY],
             "point": ["x": Double(cg.x), "y": Double(cg.y)]
         ]
-        report["hit"] = hitChain(atScreenPoint: cg)
+        report["hit"] = hitChain(atScreenPoint: cocoa)
         lastCommand = report
         Self.appendLog(report)
         return report
@@ -291,24 +304,58 @@ extension ChatScrollBridge {
     ///   точке — приложение видит обычный клик по хит-тесту.
     /// - Dependencies: `moveMouse`, `CGEvent`.
     func clickMouse(axX: Double, axY: Double) -> [String: Any] {
+        postMouseClick(axX: axX, axY: axY, right: false)
+    }
+
+    /// Правый клик в экранной точке: открывает контекстное меню так же, как
+    /// живая мышь (owner directive 2026-12-14 — API должно давать полное
+    /// управление, включая удалённое).
+    ///
+    /// - Input: `axX`, `axY` — точка в AX-координатах.
+    /// - Output: отчёт `source: rightClick`, события асинхронные.
+    /// - What: тот же путь, что у левого клика, но rightMouseDown/rightMouseUp.
+    /// - Dependencies: `postMouseClick`.
+    func rightClickMouse(axX: Double, axY: Double) -> [String: Any] {
+        postMouseClick(axX: axX, axY: axY, right: true)
+    }
+
+    /// Типы HID-событий клика. Чистая функция: покрыта без окна и событий.
+    ///
+    /// - Input: `right` — какой кнопкой кликаем.
+    /// - Output: down/up типы CGEvent и кнопка события.
+    /// - What: левая пара (leftMouseDown/Up) или правая (rightMouseDown/Up).
+    /// - Dependencies: CoreGraphics.
+    static func clickEventTypes(right: Bool)
+        -> (down: CGEventType, up: CGEventType, button: CGMouseButton) {
+        right ? (.rightMouseDown, .rightMouseUp, .right)
+              : (.leftMouseDown, .leftMouseUp, .left)
+    }
+
+    /// HID-события одного клика: движение уже сделано, здесь только пара down/up.
+    ///
+    /// - Input: `axX`/`axY` — точка AX; `right` — кнопка.
+    /// - Output: отчёт `queued` с источником mouseClick/rightClick.
+    /// - What: `moveMouse`, затем через 250 мс down+up выбранной кнопки.
+    /// - Dependencies: `moveMouse`, `clickEventTypes`, `CGEvent`.
+    private func postMouseClick(axX: Double, axY: Double, right: Bool) -> [String: Any] {
         guard mouseWindow() != nil else {
             return ["ok": false, "error": "no window"]
         }
-        let mainHeight = NSScreen.main?.frame.height ?? 0
-        let cg = Self.cgPoint(axX: axX, axY: axY, screenHeight: Double(mainHeight))
+        let cg = Self.eventPoint(axX: axX, axY: axY)
         _ = moveMouse(axX: axX, axY: axY)
+        let types = Self.clickEventTypes(right: right)
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 250_000_000)
-            for type in [CGEventType.leftMouseDown, CGEventType.leftMouseUp] {
+            for type in [types.down, types.up] {
                 if let event = CGEvent(mouseEventSource: nil, mouseType: type,
-                                       mouseCursorPosition: cg, mouseButton: .left) {
+                                       mouseCursorPosition: cg, mouseButton: types.button) {
                     event.postToPid(getpid())
                 }
             }
         }
         let report: [String: Any] = [
             "ok": true,
-            "source": "mouseClick",
+            "source": right ? "rightClick" : "mouseClick",
             "queued": true,
             "ax": ["x": axX, "y": axY],
             "point": ["x": Double(cg.x), "y": Double(cg.y)]
