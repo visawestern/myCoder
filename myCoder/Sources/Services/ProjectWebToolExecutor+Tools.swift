@@ -98,12 +98,30 @@ extension ProjectWebToolExecutor {
     /// Shared by todo_write and the granular task_* tools.
     func saveTodoItems(_ todos: [[String: Any]], operation: String) -> String {
         do {
+            // Undo + история как у файловых правок (§4: чеклист живёт
+            // таблицами БД, снимок — предыдущие элементы, не файл).
+            let previous = loadTodoItems()
             try ProjectTodoStore.saveItems(
                 todos,
                 projectPath: projectRoot,
                 sessionID: sessionId,
                 isProjectless: isProjectless
             )
+            if let undoManager, let sessionId {
+                let previousJSON = previous.isEmpty
+                    ? nil
+                    : try? JSONSerialization.data(withJSONObject: previous)
+                try? undoManager.recordTodoChange(
+                    sessionId: sessionId,
+                    previousTodosJSON: previousJSON,
+                    projectless: isProjectless
+                )
+                try? undoManager.db.recordRequestHistory(
+                    sessionId: sessionId,
+                    type: "file_edit",
+                    payload: "{\"path\":\"todos:\(sessionId)\",\"operation\":\"\(operation)\"}"
+                )
+            }
             return "ok: saved \(todos.count) todo\(todos.count == 1 ? "" : "s")"
         } catch {
             return "error: \(error.localizedDescription)"

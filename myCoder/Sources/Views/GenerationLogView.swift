@@ -9,6 +9,7 @@ struct GenerationLogView: View {
 
     @ObservedObject private var store = GenerationLogStore.shared
     @State private var filterText = ""
+    @Environment(\.dismiss) private var dismiss
 
     private var visibleEntries: [GenerationLogEntry] {
         GenerationLogLogic.filtered(
@@ -32,6 +33,17 @@ struct GenerationLogView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .interfaceFont(size: 11, weight: .semibold)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help(L.t("Close"))
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("generationLogClose")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

@@ -85,7 +85,8 @@ struct MessageRowMarkdownView: View {
                         text: prose,
                         fontSize: 14,
                         projectRoot: projectRoot,
-                        isLightInterface: resolvedIsLight
+                        isLightInterface: resolvedIsLight,
+                        prefersFullWidth: !isUser
                     )
                 case .code(let language, let code):
                     CodeBlockSpoilerView(language: language, code: code)

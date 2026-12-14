@@ -325,7 +325,7 @@ struct LocalQueryPlannerTests {
         #expect(appSource.contains("var isLocalQueryPlannerEnabled: Bool"))
 
         let settingsSource = try RepoRoot.sourceText(
-            "myCoder/Sources/Views/Settings/IndexingSettingsView.swift"
+            "myCoder/Sources/Views/Settings/AgentSettingsView.swift"
         )
         // Планировщик больше не отдельный переключатель: его включает режим
         // контекста (точечный/оркестратор) — директива 2026-12-05.

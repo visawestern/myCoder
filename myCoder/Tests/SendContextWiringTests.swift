@@ -30,7 +30,7 @@ struct SendContextWiringTests {
 
     @Test("В настройках есть переключатели трёх режимов контекста")
     func settingsExposeToggle() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/IndexingSettingsView.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/AgentSettingsView.swift")
         #expect(source.contains("locPointContext"))
         #expect(source.contains("binding(for: mode)"))
         #expect(source.contains("ContextMode.allCases"))

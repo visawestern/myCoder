@@ -236,7 +236,7 @@ class DatabaseManager {
     func initialize() {
         do {
             db = try Connection(dbPath)
-            db?.busyTimeout = 5.0
+            db?.busyTimeout = 30.0
         } catch {
             print("❌ DatabaseManager open error: \(error)")
             return

@@ -39,7 +39,8 @@ extension ChatPanelView {
             isLoading: visibleSessionIsStreaming,
             isLoadingChat: presentation == .centered,
             onForceSendQueued: forceSendQueued,
-            onEditQueued: editQueuedMessage
+            onEditQueued: editQueuedMessage,
+            onForceSendExpectedTask: { executeDeferredInline($0) }
         )
         // Centered-композер пустого чата живёт вне ScrollView-ветки, где
         // стоят onChange/loadDraft: без этих модификаторов черновик НОВОГО

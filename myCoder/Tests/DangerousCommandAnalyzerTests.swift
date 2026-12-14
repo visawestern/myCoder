@@ -236,7 +236,7 @@ struct DangerousCommandAnalyzerTests {
     @Test("Фоновый терминал сам блокирует катастрофы даже без модели")
     func backgroundCenterHasHardGuard() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/Services/BackgroundCommandCenter.swift")
-        #expect(source.contains("DestructiveCommandGuard.blockReason(for: command)"))
+        #expect(source.contains("DestructiveCommandGuard.blockReason(for: command"))
     }
 
     // MARK: - Ворота исполнения

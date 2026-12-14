@@ -191,7 +191,7 @@ struct ProjectHistoryIntegrityTests {
         #expect(try dest.getMessages(sessionId: "s1").count == 1)
     }
 
-    @Test("A project's stable id survives being relinked to a new registry path after a rename")
+    @Test("Переименование папки: новый namespace, relink сохраняет registry stable_id (2026-12-13)")
     func relinkPreservesStableIdentity() throws {
         let registry = DatabaseManager.createInMemory()
         let originalPath = try makeTempProjectDir("relink-original")
@@ -217,8 +217,11 @@ struct ProjectHistoryIntegrityTests {
         )
         ProjectDatabaseManager.evictProject(projectPath: originalPath)
         ProjectDatabaseManager.evictProject(projectPath: renamedPath)
+        // Директива владельца 2026-12-13: namespace не мигрирует при
+        // переименовании папки — новый путь получает новый namespace
+        // и новый stable_id (старый остаётся в единой БД нетронутым).
         let movedDB = try TestDatabaseScratch.manager(forProjectPath: renamedPath, home: URL(fileURLWithPath: renamedPath, isDirectory: true))
-        #expect(try movedDB.stableProjectId() == stableId, "moving the .mycoder folder must preserve the stable id")
+        #expect(try movedDB.stableProjectId() != stableId, "новый namespace после переименования — новый stable_id (директива 2026-12-13)")
 
         let newId = try registry.relinkProject(
             oldId: ChatSession.normalizedPath(originalPath),

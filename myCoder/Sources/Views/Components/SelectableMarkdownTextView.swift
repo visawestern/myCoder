@@ -21,6 +21,11 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
     /// Explicit render profile for the attributed-string cache. Nil means
     /// "follow the current color scheme".
     var isLightInterface: Bool? = nil
+    /// Пузырь ассистента: игнорировать узкие transient-proposal SwiftUI
+    /// (при стриминге он измеряет строки с proposal 0/71/112/213 на
+    /// проходе идеального размера, и строка застревала узкой колонкой —
+    /// owner report 14.12). Ширина берётся у платформы-хоста.
+    var prefersFullWidth: Bool = false
 
     @Environment(\.interfaceFontScale) private var interfaceFontScale
     @Environment(\.codeDisplaySettings) private var codeSettings
@@ -127,16 +132,36 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
         pathView.window?.invalidateCursorRects(for: pathView)
     }
 
+    /// Измерение текстовой поверхности под предложение SwiftUI.
+    ///
+    /// - Input: proposal и живое представление.
+    /// - Output: размер с высотой по кэшу замеров для выбранной ширины.
+    /// - What: proposal=0 нелегитимен и трактуется как отсутствие;
+    ///   ассистентский пузырь (`prefersFullWidth`) игнорирует узкие
+    ///   transient-proposal идеального прохода и берёт ширину хоста —
+    ///   иначе при стриминге строка застревала колонкой 71–213 pt
+    ///   (живая диагностика 14.12: proposal=112 при хосте 840).
+    /// - Dependencies: `MarkdownAttributedStringBuilder`, `chatHostWidth`.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView textView: NSTextView, context: Context) -> CGSize? {
-        // В живом чате SwiftUI может измерять строку без ширины
-        // (proposal.width == nil): откат к bounds.width брал устаревший
-        // кадр пулового view, и текст застревал в узкой колонке до конца
-        // сессии (owner report 2026-12-14). Вместо этого берём ширину
-        // ближайшего предка, шире текущего кадра, — она уже отражает
-        // раскладку ленты.
-        let width = proposal.width
-            ?? Self.availableWidth(from: textView)
-            ?? textView.bounds.width
+        // Разрешение ширины (живая диагностика 14.12): SwiftUI на проходе
+        // идеального размера шлёт proposal 0/71/112/213/∞. В скролле чата
+        // ассистентский пузырь берёт ширину хоста (выделена раскладкой,
+        // ограничена клипом) — иначе строка застревала узкой колонкой.
+        // Вне скролла — прежнее поведение proposal/bounds: возврат ширины
+        // больше proposal там раскачивает shrink-wrap хостинг петлёй роста
+        // bounds до ловушки NSLayoutConstraint (тесты прямого хостинга).
+        let finiteProposal = proposal.width.flatMap { ($0 > 0 && $0.isFinite) ? $0 : nil }
+        let scrollHost = prefersFullWidth ? Self.chatHostWidth(from: textView) : nil
+        let width: CGFloat
+        if let scrollHost, finiteProposal.map({ $0 < scrollHost }) ?? true {
+            width = scrollHost
+        } else if let finiteProposal {
+            width = finiteProposal
+        } else {
+            // proposal 0/∞ вне скролла: прежний путь proposal→bounds
+            // (стабилен за счёт кэша высот по той же ширине).
+            width = proposal.width ?? textView.bounds.width
+        }
         guard width > 0 else { return nil }
         MarkdownAttributedStringBuilder.noteSizeThatFitsCall()
         let height = MarkdownAttributedStringBuilder.cachedMeasuredHeight(
@@ -157,18 +182,15 @@ struct SelectableMarkdownTextView: NSViewRepresentable {
         FileOpenMenuCoordinator()
     }
 
-    /// Ширина ближайшего предка, шире текущего кадра самого view.
-    ///
-    /// - Input: текстовая поверхность.
-    /// - Output: ширина предка или nil, если все предки не шире кадра.
-    /// - What: подъём по superview-цепочке; первый предок шире кадра
-    ///   даёт доступную ширину ленты для измерения без proposal.
-    /// - Dependencies: нет.
-    private static func availableWidth(from textView: NSTextView) -> CGFloat? {
+    /// Ширина непосредственного платформы-хоста: SwiftUI выделяет его
+    /// по фактической раскладке. Петля роста bounds, которую давал возврат
+    /// этой ширины раньше, шла от сайд-эффекта `setFrameSize` в измерении
+    /// (убрана 14.12); без него возврат стабилен и в прямом хостинге.
+    private static func chatHostWidth(from textView: NSTextView) -> CGFloat? {
         var ancestor = textView.superview
         while let view = ancestor {
-            if view.bounds.width > textView.bounds.width + 1 {
-                return view.bounds.width
+            if view.bounds.width > 0 {
+                return view.bounds.width.isFinite ? view.bounds.width : nil
             }
             ancestor = view.superview
         }

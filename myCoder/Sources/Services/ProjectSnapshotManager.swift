@@ -65,6 +65,74 @@ final class ProjectSnapshotManager {
         return snapshotId
     }
 
+    /// Снимок произвольных данных (не файла) — для undo состояний,
+    /// которые живут таблицами БД (чеклист сессии после §4).
+    ///
+    /// - Input: данные (nil = состояния не было), виртуальный путь, операция, сессия.
+    /// - Output: id снимка.
+    /// - What: та же строка снимка, что у `snapshotFile`, payload сжат как обычно.
+    /// - Dependencies: `StorageCompression`
+    @discardableResult
+    func snapshotData(_ data: Data?, filePath: String, operation: String, sessionId: String) throws -> String {
+        let snapshotId = "\(sessionId)_\(Date().timeIntervalSince1970)_\(UUID().uuidString.prefix(8))"
+        var payload: Data?
+        var encoding = "raw"
+        if let data {
+            if let compressed = StorageCompression.compress(data) {
+                payload = compressed
+                encoding = "zlib"
+            } else {
+                payload = data
+            }
+        }
+        try database.db.run("""
+            INSERT OR REPLACE INTO \(table)
+            (id, file_path, operation, session_id, created_at, existed, encoding, payload)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, [
+                snapshotId,
+                filePath,
+                operation,
+                sessionId,
+                Date().timeIntervalSince1970,
+                data != nil ? 1 : 0,
+                encoding,
+                payload.map { Blob(bytes: [UInt8]($0)) }
+            ])
+        return snapshotId
+    }
+
+    /// Данные снимка как были сохранены (`snapshotData`): nil, если
+    /// состояния до правки не существовало.
+    ///
+    /// - Input: `snapshotId`.
+    /// - Output: распакованные данные или nil.
+    /// - What: только чтение строки снимка, файл не трогает.
+    /// - Dependencies: `StorageCompression`
+    func restoreData(snapshotId: String) throws -> Data? {
+        guard let rows = try? SQLiteSafeQuery.rows(database.db.prepare("""
+            SELECT existed, encoding, payload
+            FROM \(table) WHERE id = ? LIMIT 1
+            """, [snapshotId])),
+            let row = rows.first,
+            let existed = intValue(row[0]),
+            let encoding = row[1] as? String else {
+            throw SnapshotError.snapshotNotFound
+        }
+        guard existed != 0 else { return nil }
+        guard let blob = row[2] as? Blob else {
+            throw SnapshotError.snapshotNotFound
+        }
+        let stored = Data(blob.bytes)
+        if encoding == "zlib" {
+            guard let decompressed = StorageCompression.decompress(stored) else {
+                throw SnapshotError.invalidMetadata
+            }
+            return decompressed
+        }
+        return stored
+    }
+
     /// - Input: `snapshotId`.
     /// - Output: нет (throws при отсутствии снимка).
     /// - What: восстанавливает файл из BLOB или удаляет созданный.

@@ -592,7 +592,7 @@ extension MarkdownAttributedStringBuilder {
         let containerBoundingRect = layoutManager.usedRect(for: container)
         let insets = textView.textContainerInset
         let height = ceil(containerBoundingRect.height) + insets.height * 2
-        textView.setFrameSize(NSSize(width: width, height: max(height, 1)))
+        // Без setFrameSize: кадр выставит SwiftUI (петля роста bounds, 14.12).
         return max(height, 1)
     }
 }

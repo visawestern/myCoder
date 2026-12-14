@@ -10,6 +10,7 @@ struct BottomInputBar: View {
     @ObservedObject var attachmentStore: MessageAttachmentStore
     /// Directives sent while a turn ran (orchestrator intake).
     @ObservedObject var expectedTaskStore: ExpectedTaskStore
+    var onForceSendExpectedTask: ((ExpectedTask) -> Void)? = nil
     @Binding var showFilePicker: Bool
     @ObservedObject var messageQueue: MessageQueue
     var contextUsage: ContextUsage? = nil
@@ -64,7 +65,7 @@ struct BottomInputBar: View {
         let tasks = expectedTaskStore.tasks(for: appState.selectedSession?.id ?? "")
             .filter(ExpectedTaskPresentationLogic.isActionable)
         if !tasks.isEmpty {
-            ExpectedTasksSection(store: expectedTaskStore)
+            ExpectedTasksSection(store: expectedTaskStore, onForceSend: onForceSendExpectedTask)
                 .padding(.horizontal, 12)
                 .padding(.top, 6)
             Divider()

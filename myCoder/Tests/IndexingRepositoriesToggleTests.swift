@@ -58,7 +58,7 @@ struct IndexingRepositoriesToggleTests {
 
     @Test("Заголовок instant-grep не содержит пометки Beta ни на одном языке")
     func noBetaMarker() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/AppLocalization+Translations1.swift")
+        let source = try RepoRoot.localizationSourceText
         guard let line = source.components(separatedBy: "\n")
             .first(where: { $0.contains(#""locIndexRepositoriesForInstantGrep""#) }) else {
             Issue.record("ключ локализации instant-grep не найден")

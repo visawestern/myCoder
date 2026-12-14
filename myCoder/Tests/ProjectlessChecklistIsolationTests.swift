@@ -35,8 +35,11 @@ struct ProjectlessChecklistIsolationTests {
     func projectlessSessionsAreIsolated() async throws {
         let home = try home()
         defer { try? FileManager.default.removeItem(at: home) }
-        let a = executor(home: home, sessionId: "chat-a")
-        let b = executor(home: home, sessionId: "chat-b")
+        // Уникальные id: таблицы живут в общем DatabaseManager.shared —
+        // фиксированные "chat-a/chat-b" пересекались между прогонами
+        // и параллельными процессами (остатки строк в настоящей БД).
+        let a = executor(home: home, sessionId: "chat-a-\(UUID().uuidString)")
+        let b = executor(home: home, sessionId: "chat-b-\(UUID().uuidString)")
 
         let write = await a.execute(WebToolCall(name: "todo_write",
             arguments: ["todos": #"[{"id":"1","content":"Рыбы","status":"in_progress"}]"#]))

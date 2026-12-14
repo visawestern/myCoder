@@ -443,6 +443,9 @@ extension ChatPanelView {
         images: [ClipboardImage],
         agentMode: AgentMode
     ) async {
+        if let sid = sendSessionID ?? messageStore.currentSessionID {
+            GenerationLogStore.shared.log(sessionID: sid, "routed turn start")
+        }
         let snapshot = await MainActor.run {
             buildRoutedTurnSnapshot(
                 sessionID: sendSessionID,
@@ -459,6 +462,10 @@ extension ChatPanelView {
             Task { @MainActor in
                 guard self.currentAssistantMessageID == assistantID else { return }
                 let line = "⚙️ \(role.displayName) → \(assignment.providerID)/\(assignment.modelID)…"
+                if let sid = self.messageStore.sessionID(owningMessageID: assistantID)
+                    ?? self.messageStore.currentSessionID {
+                    GenerationLogStore.shared.log(sessionID: sid, "node \(line)")
+                }
                 self.streamingText = line
                 self.messageStore.update(id: assistantID) { msg in
                     msg.content = line
@@ -466,6 +473,16 @@ extension ChatPanelView {
             }
         }
         await MainActor.run {
+            if let sid = sendSessionID ?? messageStore.currentSessionID {
+                let statusText: String
+                switch outcome.status {
+                case .completed: statusText = "completed"
+                case .reviewLimitReached: statusText = "reviewLimitReached"
+                case .cancelled: statusText = "cancelled"
+                case .failed(let m): statusText = "failed: \(m.prefix(80))"
+                }
+                GenerationLogStore.shared.log(sessionID: sid, "routed turn finish \(statusText)")
+            }
             // The journal records EVERY node that ran — including failed and
             // cancelled ones — before the message shows the final state.
             for entry in outcome.entries {

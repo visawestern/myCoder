@@ -496,7 +496,7 @@ struct SplitToolInspectorView: View {
                     .scaleEffect(0.55)
             }
         }
-        .foregroundColor(Color.mimo.textSecondary)
+        .foregroundColor(Color.mimo.thinking)
         .padding(.horizontal, 8)
         .frame(height: 26)
         .background(isSelected ? Color.mimo.brand.opacity(0.12) : Color.clear)
@@ -514,7 +514,7 @@ struct SplitToolInspectorView: View {
             // одной строкой за границей панели (owner report 2026-12-03).
             Text(value)
                 .interfaceFont(size: 11, design: .monospaced)
-                .foregroundColor(Color.mimo.textSecondary)
+                .foregroundColor(Color.mimo.thinking)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

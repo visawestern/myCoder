@@ -48,7 +48,12 @@ enum ChatWorkStateService {
         return ChatWorkSnapshot(
             sessionID: sessionID,
             isLoading: isLoading,
-            currentToolName: calls.last(where: { $0.result == nil })?.name,
+            // Текущий инструмент имеет смысл только у живого хода: у
+            // простаивающего чата последний вызов без результата — это
+            // оборванный прошлый ход, а у lite-истории из БД результата
+            // нет ни у одного вызова. Без гейта фоновая директива вечно
+            // выглядела «занятой» чужой историей (owner 14.12).
+            currentToolName: isLoading ? calls.last(where: { $0.result == nil })?.name : nil,
             stage: WorkStageLogic.stage(recentToolNames: calls.map(\.name)),
             filesTouchedThisTurn: touchedFiles(in: calls),
             pendingApprovals: approvals,

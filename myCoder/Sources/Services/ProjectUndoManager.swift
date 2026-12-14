@@ -31,6 +31,11 @@ final class ProjectUndoManager {
     /// Runs `execute`, having first captured a snapshot of `filePath` so the
     /// change can be rolled back later. If `execute` throws, the orphaned
     /// snapshot is discarded and no undo entry is recorded.
+    ///
+    /// - Input: операция, путь файла, сессия, id сообщения модели (опц.).
+    /// - Output: нет (throws при сбое снимка или самой правки).
+    /// - What: снимок до правки; запись в стек undo — только после успеха.
+    /// - Dependencies: `ProjectSnapshotManager`, `insertUndoEntry`.
     func executeWithUndo(
         operation: String,
         filePath: String,
@@ -74,6 +79,52 @@ final class ProjectUndoManager {
         return true
     }
 
+    /// Undo-запись для сохранения чеклиста сессии: предыдущее содержимое
+    /// таблиц todo — снимком данных, откат возвращает его обратно
+    /// (файлового `todos.json` больше нет после §4, undo не должен
+    /// зависеть от его существования).
+    ///
+    /// - Input: сессия, JSON предыдущих элементов (nil — чеклиста не было),
+    ///   признак безпроектного чата (куда писать при откате).
+    /// - Output: нет.
+    /// - What: снимок данных + запись стека с метаданными режима.
+    /// - Dependencies: `ProjectSnapshotManager`, `insertUndoEntry`
+    func recordTodoChange(sessionId: String, previousTodosJSON: Data?, projectless: Bool) throws {
+        let targetPath = "todos:\(sessionId)" + (projectless ? ":projectless" : "")
+        let snapshotId = try snapshotManager.snapshotData(
+            previousTodosJSON, filePath: targetPath,
+            operation: "todo_write", sessionId: sessionId)
+        try db.insertUndoEntry(
+            id: UUID().uuidString,
+            sessionId: sessionId,
+            actionType: "todo_write",
+            targetPath: targetPath,
+            snapshotId: snapshotId,
+            metadata: nil
+        )
+    }
+
+    /// Откат записи чеклиста: предыдущие элементы из снимка данных
+    /// возвращаются в таблицы todo той же сессии.
+    private func undoTodoEntry(_ entry: ProjectUndoEntryRecord, snapshotId: String) throws {
+        let data = try snapshotManager.restoreData(snapshotId: snapshotId)
+        let items: [[String: Any]]
+        if let data,
+           let decoded = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            items = decoded
+        } else {
+            items = []
+        }
+        let projectless = entry.targetPath?.hasSuffix(":projectless") == true
+        try ProjectTodoStore.saveItems(
+            items,
+            projectPath: snapshotManager.projectPath,
+            sessionID: entry.sessionId,
+            isProjectless: projectless
+        )
+        try db.markUndoEntryUsed(id: entry.id)
+    }
+
     /// Rolls back exactly one specific action, regardless of how many newer
     /// actions have happened since — this is the point-in-time rollback the
     /// legacy "undo everything" stack could not do.
@@ -86,6 +137,10 @@ final class ProjectUndoManager {
         }
         guard let snapshotId = entry.snapshotId else {
             throw ProjectUndoError.missingSnapshot
+        }
+        if entry.actionType == "todo_write" {
+            try undoTodoEntry(entry, snapshotId: snapshotId)
+            return
         }
         try snapshotManager.restoreFromSnapshot(snapshotId: snapshotId)
         try db.markUndoEntryUsed(id: id)

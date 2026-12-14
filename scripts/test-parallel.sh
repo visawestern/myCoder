@@ -31,7 +31,11 @@ cd "$ROOT"
 
 TARGET="${1:-}"
 CPUS="$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)"
-SHARDS="${SHARDS:-$CPUS}"
+# Дефолт — половина ядер: 16 процессов на 16 ядрах + живое приложение
+# давят память/CPU, порции умирали посреди тестов (14.12, chunks 0013/0046).
+DEFAULT_SHARDS=$(( CPUS / 2 ))
+[ "$DEFAULT_SHARDS" -lt 2 ] && DEFAULT_SHARDS=2
+SHARDS="${SHARDS:-$DEFAULT_SHARDS}"
 STALL="${STALL:-180}"
 TIMEOUT="${TIMEOUT:-1800}"
 OUT="$ROOT/logs/test-parallel"
@@ -55,11 +59,15 @@ swift test list --skip-build >"$OUT/list.txt" 2>"$OUT/list.err" || {
     exit 1
 }
 
-# Два swift test в одной .build ждут лок друг друга. Если SwiftPM
-# понимает --ignore-lock (в Swift 6 флаг есть, но скрыт из --help),
-# процессы делят одну .build. Иначе каждый процесс получает свою
-# копию .build: на APFS `cp -c` делает её мгновенно и без места на диске.
-if swift test list --skip-build --ignore-lock >/dev/null 2>"$OUT/probe.err"; then
+# Два swift test в одной .build ждут лок друг друга. Проба флага
+# --ignore-lock проходит для `swift test list`, но сам `swift test`
+# при старте 16 процессов всё равно уходит в «build.db is locked»
+# (прогон 14.12: половина порций не стартовала). Поэтому дефолт —
+# clone: каждый процесс получает свою копию .build (на APFS `cp -c`
+# делает её мгновенно и почти без места). Ignore-lock — только
+# осознанно через PAR_IGNORE_LOCK=1 на машинах, где он реально снят.
+if [ "${PAR_IGNORE_LOCK:-0}" = "1" ] \
+   && swift test list --skip-build --ignore-lock >/dev/null 2>"$OUT/probe.err"; then
     MODE="ignore-lock"
 else
     MODE="clone"
@@ -128,6 +136,8 @@ run_chunk() {
 worker() {
     local w="$1" c t0 kind
     local extra only
+    # Расходимся по старту: одновременные cp -cR .build — шторм метаданных.
+    sleep "$w"
     mkdir -p "$TMPROOT/$w"
     export TMPDIR="$TMPROOT/$w/"
     if [ "$MODE" = "ignore-lock" ]; then

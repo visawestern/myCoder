@@ -18,6 +18,7 @@ struct CenteredInputCard: View {
     var maxTextHeight: CGFloat? = nil
     var onForceSendQueued: (QueuedMessage) -> Void = { _ in }
     var onEditQueued: (QueuedMessage) -> Void = { _ in }
+    var onForceSendExpectedTask: ((ExpectedTask) -> Void)? = nil
     @State private var showWorkspaceDropdown = false
     @State private var showPlusMenu = false
     @State private var showPhotoPicker = false
@@ -84,7 +85,7 @@ struct CenteredInputCard: View {
         VStack(spacing: InputCardLayoutLogic.sectionSpacing) {
             if !expectedTaskStore.tasks(for: appState.selectedSession?.id ?? "")
                 .filter(ExpectedTaskPresentationLogic.isActionable).isEmpty {
-                ExpectedTasksSection(store: expectedTaskStore)
+                ExpectedTasksSection(store: expectedTaskStore, onForceSend: onForceSendExpectedTask)
                 capsuleDivider
             }
 

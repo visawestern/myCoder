@@ -197,6 +197,19 @@ struct CastPanelHost: View {
 /// screenshot loop. The chat panel and the right-sidebar CHROMECAST PiP share
 /// this controller, so one tab is polled exactly once. If the store has not
 /// reached this tab yet, `.task` activates it on the next runloop.
+/// Наблюдающая обёртка над `BrowserCastView`: без неё representable не
+/// узнавал о новых кадрах (`@Published frame` контроллера никто не слушал,
+/// и каст навсегда оставался пустым, пока родитель не перерисуется по
+/// другой причине — owner report 14.12, белый хромкаст).
+private struct ObservedBrowserCastView: View {
+    @ObservedObject var screencast: ScreencastController
+    let bridge: AntiBrowserAutomationBridge
+
+    var body: some View {
+        BrowserCastView(screencast: screencast, bridge: bridge)
+    }
+}
+
 struct SharedCastPanelHost: View {
     @ObservedObject var store: WebBrowserCastStore
     let config: WebBrowserPanelConfig
@@ -206,7 +219,7 @@ struct SharedCastPanelHost: View {
             if store.config == config,
                let screencast = store.controller,
                let bridge = store.bridge {
-                BrowserCastView(screencast: screencast, bridge: bridge)
+                ObservedBrowserCastView(screencast: screencast, bridge: bridge)
             } else {
                 Color.mimo.background
             }

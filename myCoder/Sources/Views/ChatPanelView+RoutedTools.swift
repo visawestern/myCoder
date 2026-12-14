@@ -29,6 +29,10 @@ extension ChatPanelView {
     /// Что: один раз решает путь, затем роли идут по графу.
     /// Зависимости: `RoutedToolTurnLogic`, `runRoutedTurn`, `buildRoutedTurnSnapshot`.
     func runPerRoleTurn(_ input: RoutedToolTurnInput) async {
+        if let sid = input.sendSessionID ?? messageStore.currentSessionID {
+            GenerationLogStore.shared.log(
+                sessionID: sid, "routed turn start (per-role tools)")
+        }
         let snapshot = await MainActor.run {
             buildRoutedTurnSnapshot(
                 sessionID: input.sendSessionID,
@@ -306,6 +310,12 @@ extension ChatPanelView {
     /// - Зависимости: `messageStore`, `streamingText`.
     func showRouteProgress(role: ModelRole, assignment: ModelAssignment, messageID: String?) async {
         await MainActor.run {
+            if let sid = messageID.flatMap({ messageStore.sessionID(owningMessageID: $0) })
+                ?? messageStore.currentSessionID {
+                GenerationLogStore.shared.log(
+                    sessionID: sid,
+                    "role \(role.displayName) → \(assignment.providerID)/\(assignment.modelID)")
+            }
             appState.isLoading = true
             appState.isStreaming = true
             let line = "⚙️ \(role.displayName) → \(assignment.providerID)/\(assignment.modelID)…"
@@ -353,6 +363,11 @@ extension ChatPanelView {
                               text: String?,
                               writerAnswered: Bool = false) async {
         await MainActor.run {
+            if let sid = input.sendSessionID ?? messageStore.currentSessionID {
+                GenerationLogStore.shared.log(
+                    sessionID: sid,
+                    "routed tool turn finish entries=\(entries.count) text=\(text?.count ?? 0) chars")
+            }
             for entry in entries { appState.recordRouteJournalEntry(entry) }
             let chips = RoutedTurnLogic.chips(entries: entries)
             messageStore.update(id: messageID) { msg in

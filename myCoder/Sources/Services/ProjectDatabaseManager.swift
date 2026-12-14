@@ -289,7 +289,7 @@ final class ProjectDatabaseManager {
             withIntermediateDirectories: true
         )
         let connection = try Connection(dbURL.path)
-        connection.busyTimeout = 5.0
+        connection.busyTimeout = 30.0
         // E21 (plan Раздел 7 п.46): WAL journaling — concurrent readers don't
         // block the writer and the -wal file makes crash recovery trivial.
         try connection.execute("PRAGMA journal_mode=WAL")

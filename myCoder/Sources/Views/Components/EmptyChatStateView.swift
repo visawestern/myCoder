@@ -13,6 +13,7 @@ struct EmptyChatStateView: View {
     let isLoadingChat: Bool
     var onForceSendQueued: (QueuedMessage) -> Void = { _ in }
     var onEditQueued: (QueuedMessage) -> Void = { _ in }
+    var onForceSendExpectedTask: ((ExpectedTask) -> Void)? = nil
 
     var body: some View {
         GeometryReader { geometry in
@@ -64,7 +65,8 @@ struct EmptyChatStateView: View {
                         autoGrow: true,
                         maxTextHeight: maxTextHeight,
                         onForceSendQueued: onForceSendQueued,
-                        onEditQueued: onEditQueued
+                        onEditQueued: onEditQueued,
+                        onForceSendExpectedTask: onForceSendExpectedTask
                     )
                     .frame(maxWidth: InputLayout.cardMaxWidth)
                 }

@@ -141,10 +141,24 @@ enum RoleToolExecutorFactory {
     static func make(projectRoot: String, sessionID: String?) -> RoleToolLoop.Execute {
         let executor = ProjectWebToolExecutor(projectRoot: projectRoot, sessionId: sessionID, accessLevel: .fullAccess)
         return { call in
+            if let sessionID {
+                await MainActor.run {
+                    GenerationLogStore.shared.log(
+                        sessionID: sessionID, "routed tool \(call.name) start")
+                }
+            }
             if let outside = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: projectRoot) {
                 return "denied: \(outside) is outside the project. Router roles only read inside the project."
             }
-            return await executor.execute(call, userApproved: true)
+            let result = await executor.execute(call, userApproved: true)
+            if let sessionID {
+                await MainActor.run {
+                    GenerationLogStore.shared.log(
+                        sessionID: sessionID,
+                        "routed tool \(call.name) result \(result.count) chars")
+                }
+            }
+            return result
         }
     }
 }

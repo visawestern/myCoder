@@ -44,7 +44,7 @@ struct InternalModelOnboardingWiringTests {
 
     @Test("Баннер показывается при режиме с внутренней моделью и пустом списке моделей")
     func bannerAppearsWhenPlannerOnAndStoreEmpty() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/IndexingSettingsView.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/AgentSettingsView.swift")
         #expect(source.contains("ContextModeLogic.requiresInternalModel(appState.contextMode) && internalModelStore.models.isEmpty"))
         #expect(source.contains("locPlannerNoInternalModelTitle"))
         #expect(source.contains("locPlannerNoInternalModelBody"))
@@ -52,7 +52,7 @@ struct InternalModelOnboardingWiringTests {
 
     @Test("Баннер ведёт в настройки провайдеров одним нажатием")
     func bannerJumpsToProviders() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/IndexingSettingsView.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/AgentSettingsView.swift")
         #expect(source.contains("appState.showSettings = true"))
         #expect(source.contains("appState.settingsTab = .providers"))
         #expect(source.contains("locAddInternalModel"))
@@ -60,7 +60,7 @@ struct InternalModelOnboardingWiringTests {
 
     @Test("Баннер реактивный: стор наблюдается")
     func bannerObservesStore() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/IndexingSettingsView.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/AgentSettingsView.swift")
         #expect(source.contains("@ObservedObject private var internalModelStore = InternalModelStore.shared"))
     }
 }

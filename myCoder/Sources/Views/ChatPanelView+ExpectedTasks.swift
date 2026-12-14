@@ -54,15 +54,21 @@ extension ChatPanelView {
 /// - What: collects live chat state
 /// - Dependencies: ChatWorkStateService, messageStore, ToolApprovalCenter
     func expectedTaskSnapshot(for task: ExpectedTask) -> ChatWorkSnapshot {
-        ChatWorkStateService.snapshot(
+        // Каждый чат — отдельный контейнер (owner 14.12): снимок целиком
+        // сессионный. Глобальный isLoading/цель/ветка чужого чата раньше
+        // уводили «продолжай» в простаивающем чате в defer из-за хода в другом.
+        let isVisibleChat = task.sessionID == messageStore.currentSessionID
+        return ChatWorkStateService.snapshot(
             sessionID: task.sessionID,
-            isLoading: appState.isLoading,
-            messages: messageStore.messages,
+            isLoading: appState.streamingSessionIDs.contains(task.sessionID),
+            messages: isVisibleChat
+                ? messageStore.messages
+                : DatabaseBridge.shared.loadMessages(sessionId: task.sessionID),
             approvals: ToolApprovalCenter.shared.pendingApprovals(in: task.sessionID),
-            subagents: appState.subagentSessions,
+            subagents: appState.subagentSessions.filter { $0.parentSessionID == task.sessionID },
             expectedTasks: ExpectedTaskStore.shared.tasks(for: task.sessionID),
-            goalTitle: appState.currentSessionGoal,
-            gitBranch: appState.gitBranch
+            goalTitle: isVisibleChat ? appState.currentSessionGoal : nil,
+            gitBranch: isVisibleChat ? appState.gitBranch : nil
         )
     }
 
@@ -140,7 +146,7 @@ extension ChatPanelView {
                 ExpectedTaskStore.shared.update(id: task.id, sessionID: task.sessionID) { stored in
                     _ = ExpectedTaskStatusLogic.transition(&stored, to: .queuedInline)
                 }
-                if !appState.isLoading { messageQueue.processNext() }
+                if !appState.streamingSessionIDs.contains(task.sessionID) { messageQueue.processNext() }
             case .deferToCheckpoint:
                 // Планировщик мог ответить уже после того, как ход
                 // закончился: чекпоинт к этому моменту прошёл, и директива
@@ -263,7 +269,7 @@ extension ChatPanelView {
             )
             requeued = true
         }
-        if requeued, !appState.isLoading { messageQueue.processNext() }
+        if requeued, !appState.streamingSessionIDs.contains(sessionID) { messageQueue.processNext() }
     }
 
     /// Исполнение отложенной по условию директивы без перепланирования:
@@ -273,7 +279,7 @@ extension ChatPanelView {
     /// - Output: none.
     /// - What: enqueue с expectedTaskID; задача → queuedInline (триггер снят).
     /// - Dependencies: `messageQueue`, `ExpectedTaskStore`, `ExpectedTaskStatusLogic`.
-    private func executeDeferredInline(_ task: ExpectedTask) {
+    func executeDeferredInline(_ task: ExpectedTask) {
         // Уже стоит в очереди (повторная переоценка) — не дублируем.
         guard !messageQueue.pendingMessages.contains(where: { $0.expectedTaskID == task.id }) else { return }
         messageQueue.enqueue(
@@ -291,7 +297,7 @@ extension ChatPanelView {
             }
             _ = ExpectedTaskStatusLogic.transition(&stored, to: .queuedInline)
         }
-        if !appState.isLoading { messageQueue.processNext() }
+        if !appState.streamingSessionIDs.contains(task.sessionID) { messageQueue.processNext() }
     }
 
     // MARK: - Goal waves (Stage 4)

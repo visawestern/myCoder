@@ -294,7 +294,7 @@ actor BackgroundCommandCenter {
     /// - What: polling-цикл `pollCompletion` с дедлайном.
     /// - Dependencies: `pollCompletion`.
     func awaitCompletion(id: String, timeoutSeconds: TimeInterval) async -> BackgroundCommandTask? {
-        if let task = tasks[id], task.isCompleted {
+        if let task = tasks[id], task.isCompleted, task.outputSettled {
             return task
         }
         guard tasks[id] != nil else { return nil }
@@ -318,7 +318,9 @@ actor BackgroundCommandCenter {
         while true {
             if let task = tasks[id] {
                 lastSeen = task
-                if task.isCompleted { return task }
+                // isCompleted наступает раньше слияния вывода при отмене:
+                // ждём outputSettled, иначе wait видит пустой результат.
+                if task.isCompleted, task.outputSettled { return task }
             } else if let lastSeen {
                 return lastSeen
             }
@@ -467,12 +469,17 @@ actor BackgroundCommandCenter {
                 task.liveOutput = ""
                 let marker = task.output.hasPrefix("\n") ? String(task.output.dropFirst()) : task.output
                 task.output = marker.isEmpty ? output : output + "\n" + marker
+                task.outputSettled = true
+                tasks[id] = task
+            } else if task.state == .terminated {
+                task.outputSettled = true
                 tasks[id] = task
             }
             return
         }
         task.state = timedOut ? .terminated : .completed
         task.output = output
+        task.outputSettled = true
         task.liveOutput = ""
         task.exitCode = exitCode
         task.finishedAt = Date()

@@ -110,19 +110,22 @@ struct E09E10ToolUndoHistoryTests {
         let result = await executeWithRetry(exec, root: root, WebToolCall(name: "todo_write", arguments: ["todos": todos]))
         #expect(result.hasPrefix("ok"))
 
-        let todoPath = (root as NSString).appendingPathComponent(".mycoder/todos.json")
-        #expect(FileManager.default.fileExists(atPath: todoPath))
+        // §4: чеклист живёт таблицами основной БД, файла todos.json нет;
+        // undo — снимок предыдущих элементов (ProjectUndoManager).
+        let saved = ProjectTodoStore.loadItems(projectPath: root, sessionID: "s1", isProjectless: false)
+        #expect(saved.count == 1)
+        #expect(saved.first?["content"] as? String == "Review")
         let entries = try undo.history(sessionId: "s1")
         #expect(entries.count == 1)
         #expect(entries[0].actionType == "todo_write")
-        #expect(entries[0].targetPath == todoPath)
+        #expect(entries[0].targetPath == "todos:s1")
         let history = try undo.db.getRequestHistory(sessionId: "s1")
         #expect(history.count == 1)
         #expect(history[0].type == "file_edit")
-        #expect(history[0].payload.contains("todos.json"))
+        #expect(history[0].payload.contains("todos"))
 
         #expect(try undo.undoMostRecent(sessionId: "s1"))
-        #expect(!FileManager.default.fileExists(atPath: todoPath))
+        #expect(ProjectTodoStore.loadItems(projectPath: root, sessionID: "s1", isProjectless: false).isEmpty)
     }
 
     @Test("failed operation records no undo entry and no request_history row")

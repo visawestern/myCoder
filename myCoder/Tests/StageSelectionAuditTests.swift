@@ -27,9 +27,13 @@ struct StageSelectionAuditTests {
     }
 
     @Test("Ledger со пустым содержанием закрывается warning, а не done")
-    func emptyLedgerIsWarning() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+DirectSendContext.swift")
-        #expect(source.contains("status: (taskLedger?.summaryText.isEmpty ?? true) ? .warning : .done"))
+    func emptyLedgerIsWarning() {
+        // Статус решает ContextAssemblyLogLogic.ledgerResult (F5): пустo
+        // на продолжении — warning; на первом ходе — норма (done).
+        #expect(ContextAssemblyLogLogic.ledgerResult(summary: "", isFirstTurn: false).1 == .warning)
+        #expect(ContextAssemblyLogLogic.ledgerResult(summary: nil, isFirstTurn: false).1 == .warning)
+        #expect(ContextAssemblyLogLogic.ledgerResult(summary: "", isFirstTurn: true).1 == .done)
+        #expect(ContextAssemblyLogLogic.ledgerResult(summary: "x", isFirstTurn: false).1 == .done)
     }
 
     @Test("isGitBusy нельзя присвоить напрямую: только счётчик begin/end")

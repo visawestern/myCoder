@@ -269,9 +269,17 @@ struct BackgroundToolAsyncTests {
 
     @Test("несколько фоновых задач одного чата завершаются независимо")
     func multipleBackgroundTasksIndependent() async throws {
+        // Повторы: гонка «cancel → wait до слияния вывода из пайпов»
+        // плавала только под нагрузкой (outputSettled, 14.12).
+        for iteration in 0..<5 {
+            try await cancelWaitRound(iteration: iteration)
+        }
+    }
+
+    private func cancelWaitRound(iteration: Int) async throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
-        let exec = makeExecutor(root: root, session: "chat-bg-multi")
+        let exec = makeExecutor(root: root, session: "chat-bg-multi-\(iteration)")
         let s1 = await exec.execute(WebToolCall(name: "run_command",
             arguments: ["command": "echo one; tail -f /dev/null", "background": "true"]))
         let s2 = await exec.execute(WebToolCall(name: "run_command",
@@ -280,11 +288,24 @@ struct BackgroundToolAsyncTests {
             Issue.record("background старты должны дать разные id: \(s1) / \(s2)")
             return
         }
+        // Shell должен успеть выполнить echo до отмены: без этого ожидания
+        // SIGTERM убивает процесс до вывода, и «вывод потерян» — гонка теста,
+        // а не центра (liveOutput обновляется накопителем раз в секунду).
+        for id in [id1, id2] {
+            var waited: TimeInterval = 0
+            while waited < 10 {
+                let snapshot = await BackgroundCommandCenter.shared.task(id: id)
+                if (snapshot?.liveOutput ?? "").contains("one")
+                    || (snapshot?.liveOutput ?? "").contains("two") { break }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                waited += 0.1
+            }
+        }
         await BackgroundCommandCenter.shared.cancel(id: id1)
         await BackgroundCommandCenter.shared.cancel(id: id2)
         let w2 = await exec.execute(WebToolCall(name: "wait_background", arguments: ["id": id2]))
         let w1 = await exec.execute(WebToolCall(name: "wait_background", arguments: ["id": id1]))
-        #expect(w1.contains("one"))
-        #expect(w2.contains("two"))
+        #expect(w1.contains("one"), "итерация \(iteration): \(w1)")
+        #expect(w2.contains("two"), "итерация \(iteration): \(w2)")
     }
 }

@@ -7,6 +7,9 @@ struct ExpectedTaskCard: View {
     let task: ExpectedTask
     var onOpenChild: ((String) -> Void)? = nil
     var onCancel: (() -> Void)? = nil
+    /// Принудительная отправка отложенной директивы в основной поток
+    /// в обход решения оркестратора (owner 14.12).
+    var onForceSend: (() -> Void)? = nil
 
     private var tone: Color {
         switch ExpectedTaskPresentationLogic.tone(for: task.status) {
@@ -65,6 +68,18 @@ struct ExpectedTaskCard: View {
                 .help(L.t(AppLocalizationKey.subagentsTitle))
             }
 
+            if let onForceSend,
+               task.status == .deferred || task.status == .interrupted {
+                Button { onForceSend() } label: {
+                    Image(systemName: "paperplane.fill")
+                        .interfaceFont(size: 10)
+                        .foregroundColor(Color.mimo.brand)
+                }
+                .buttonStyle(HandCursorButtonStyle())
+                .help(L.t("Send now"))
+                .accessibilityIdentifier("expectedTaskForceSend")
+            }
+
             if let onCancel, ExpectedTaskPresentationLogic.isActionable(task) {
                 Button { onCancel() } label: {
                     Image(systemName: "xmark")
@@ -86,6 +101,7 @@ struct ExpectedTaskCard: View {
 /// bottom bar and the centered card.
 struct ExpectedTasksSection: View {
     @ObservedObject var store: ExpectedTaskStore
+    var onForceSend: ((ExpectedTask) -> Void)? = nil
     @EnvironmentObject var appState: AppState
 
     var body: some View {
@@ -96,7 +112,8 @@ struct ExpectedTasksSection: View {
                 ExpectedTaskCard(
                     task: task,
                     onOpenChild: { childID in openSubagentChat(childID) },
-                    onCancel: { ExpectedTaskDispatcher.shared.cancel(taskID: task.id, sessionID: task.sessionID) }
+                    onCancel: { ExpectedTaskDispatcher.shared.cancel(taskID: task.id, sessionID: task.sessionID) },
+                    onForceSend: onForceSend.map { handler in { handler(task) } }
                 )
             }
         }

@@ -174,10 +174,17 @@ enum RepoRoot {
     }
 
     /// The whole localization source (keys + every translation table).
+    /// Локализация переехала в Core при модулизации (раунд 1):
+    /// читаем обе папки, чтобы переезд не ломал читателей.
     static var localizationSourceText: String {
         get throws {
-            try sourceTextOfFamily(in: "myCoder/Sources/Services",
-                                   prefixes: ["AppLocalization"])
+            let inCore = try sourceTextOfFamily(
+                in: "myCoder/Sources/Core/Localization",
+                prefixes: ["AppLocalization", "LocalizationRuntime"])
+            let inServices = try sourceTextOfFamily(
+                in: "myCoder/Sources/Services",
+                prefixes: ["AppLocalization"])
+            return inCore + "\n" + inServices
         }
     }
 
