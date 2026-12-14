@@ -145,6 +145,26 @@ enum ProjectTodoStore {
         _ = try? db.run("DELETE FROM \(table)")
     }
 
+    /// - Input: id удалённого чата, `database`.
+    /// - Output: нет.
+    /// - What: удаляет таблицу чеклиста чата без проекта (`session:<id>`);
+    ///   у проектного чата такой таблицы нет — тогда вызов ничего не делает.
+    ///   Без этого таблицы удалённых чатов копились в базе.
+    /// - Dependencies: `DatabaseManager`, `schemaLock`
+    static func dropSessionTable(sessionID: String,
+                                 database: DatabaseManager = .shared) {
+        guard !sessionID.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        guard let db = database.db else { return }
+        let table = tableName(projectPath: "", sessionID: sessionID, isProjectless: true)
+        _ = try? db.run("DROP TABLE IF EXISTS \(table)")
+        let schemaKey = "\(ObjectIdentifier(db))|\(table)"
+        schemaLock.lock()
+        ensuredSchemaKeys.remove(schemaKey)
+        schemaLock.unlock()
+    }
+
     /// - Input: `db`, `table`.
     /// - Output: нет (throws при ошибке DDL).
     /// - What: создаёт таблицу один раз на соединение.

@@ -61,6 +61,25 @@ struct ProjectlessChecklistIsolationTests {
         #expect(other.todoTableName() != expected)
     }
 
+    @Test("Удаление чата без проекта удаляет таблицу его чеклиста")
+    func dropSessionTableRemovesChecklist() throws {
+        let database = DatabaseManager.createInMemory()
+        let sessionID = "drop-\(UUID().uuidString)"
+        try ProjectTodoStore.saveItems([["id": "1", "content": "Рыбы", "status": "pending"]],
+                                       projectPath: "", sessionID: sessionID,
+                                       isProjectless: true, database: database)
+        let table = ProjectTodoStore.tableName(projectPath: "", sessionID: sessionID,
+                                               isProjectless: true)
+        let exists = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='\(table)'"
+        #expect((try? database.db?.scalar(exists)) as? Int64 == 1)
+
+        ProjectTodoStore.dropSessionTable(sessionID: sessionID, database: database)
+        #expect((try? database.db?.scalar(exists)) as? Int64 == 0)
+        // После удаления таблица создаётся заново при следующей записи.
+        #expect(ProjectTodoStore.loadItems(projectPath: "", sessionID: sessionID,
+                                           isProjectless: true, database: database).isEmpty)
+    }
+
     @Test("Чат с проектом по-прежнему делит чеклист внутри проекта (регрессия)")
     func projectChatKeepsProjectChecklist() async throws {
         let root = FileManager.default.temporaryDirectory
