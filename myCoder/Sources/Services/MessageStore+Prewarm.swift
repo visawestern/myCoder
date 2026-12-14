@@ -13,9 +13,11 @@ extension MessageStore {
         renderedPrewarmTask?.cancel()
         let sessionID = currentSessionID
         renderedPrewarmTask = Task.detached(priority: .utility) { [weak self] in
+            // Строка ленты считает хэш с корнем-строкой ("" без проекта):
+            // с nil хэш не совпадал и засев молча пропускал все строки.
             let rows = MessageStore.prewarmRenderedRows(
                 messages: messages,
-                projectRoot: projectRoot)
+                projectRoot: projectRoot ?? "")
             guard !Task.isCancelled, let self, let sessionID else { return }
             await MainActor.run {
                 self.seedRenderedRows(rows, feedMessages: messages, sessionId: sessionID)

@@ -108,7 +108,7 @@ struct ProjectlessChatRow: View {
                             .foregroundColor(node.isPinned ? Color.mimo.brand : Color.mimo.textMuted)
                     }
                     .buttonStyle(HandCursorButtonStyle())
-                    .help(node.isPinned ? "Unpin chat" : "Pin chat to top")
+                    .help(L.t(node.isPinned ? "Unpin chat" : "Pin chat to top"))
                     .accessibilityIdentifier("sidebar.pinChat")
                 }
                 .padding(.trailing, 6)
@@ -128,7 +128,7 @@ struct ProjectlessChatRow: View {
             Button(L.t("Copy chat ID")) {
                 copyChatIDToClipboard(node.id)
             }
-            Button(node.isPinned ? "Unpin chat" : "Pin chat to top") {
+            Button(L.t(node.isPinned ? "Unpin chat" : "Pin chat to top")) {
                 appState.toggleSidebarPin(id: SidebarPinID.chat(node.id))
             }
         }
