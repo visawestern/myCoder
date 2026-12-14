@@ -237,6 +237,12 @@ struct AppActionRouterSessionActionsTests {
         let state = makeState()
         // Мост accessibility требует инициализированного NSApplication.
         _ = NSApplication.shared
+        // AX-швы — глобальные статики: без лока их подменяют параллельные
+        // тесты моста, а без подмены ответ зависит от того, выдал ли macOS
+        // раннеру Accessibility (тогда приходит отказ в разрешении, а не
+        // «No key window»).
+        let restoreBridge = AppAccessibilityBridgeTestLock.pinTrustedWithoutWindow()
+        defer { restoreBridge() }
 
         let activated = try await AppActionRouter.shared.perform(
             action: "app.activate", params: [:], appState: state)
@@ -246,7 +252,7 @@ struct AppActionRouterSessionActionsTests {
             action: "ui.screenshots.list", params: [:], appState: state)
         #expect(shots["screenshots"] is [[String: Any]])
 
-        // Ключевого окна в тестовом прогоне нет — клик отклоняется.
+        // Ключевого окна нет — клик и ввод отклоняются честной ошибкой.
         await expectAppError("No key window") {
             try await AppActionRouter.shared.perform(
                 action: "ui.click", params: ["title": "Anything"], appState: state)
