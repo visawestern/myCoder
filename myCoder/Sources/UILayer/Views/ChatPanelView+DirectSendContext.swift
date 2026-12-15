@@ -26,7 +26,8 @@ extension ChatPanelView {
         turnSessionID: String?,
         agentMode: AgentMode,
         priorTurnsForContext: [ChatHistoryBuilder.Turn],
-        text: String
+        text: String,
+        focusFiles: [String] = []
     ) async -> DirectSendContextCollection {
         let pointContextProjectRoot = projectRoot
         let hasProjectForContext = hasProject
@@ -254,6 +255,10 @@ extension ChatPanelView {
                     records: recordsForContext,
                     priorTurns: priorTurnsForContext,
                     ledger: taskLedger,
+                    focusFiles: ContextFocusFiles.boardPaths(
+                        focusFiles,
+                        board: board ?? ContextBoard(projectPath: pointContextProjectRoot, entries: [], builtAt: Date()),
+                        projectRoot: pointContextProjectRoot),
                     complete: planningComplete
                 )
             }.value

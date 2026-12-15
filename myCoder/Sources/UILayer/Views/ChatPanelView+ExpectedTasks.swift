@@ -96,59 +96,23 @@ extension ChatPanelView {
             ExpectedTaskStore.shared.update(id: task.id, sessionID: task.sessionID) { stored in
                 _ = ExpectedTaskStatusLogic.transition(&stored, to: .assessing)
             }
-            // Точечный контекст — ДО вердикта оркестратора (owner 14.12):
-            // планировщик видит актуальные файлы/цитаты/пробелы, а не только
-            // снапшот хода. Сборка по тому же пути, что у обычного хода.
+            // Файлы директивы — ДО вердикта оркестратора (owner 14.12).
+            // Только детерминированный ранжир по индексу: полный сбор
+            // контекста хода здесь помечал чат «собирается контекст» без
+            // снятия метки (отправка молча блокировалась), писал шаги в
+            // панель идущего хода и гонял модель-планировщик впустую.
             var pointContextSummary: String?
             if appState.isPointContextEnabled, !projectRoot.isEmpty {
-                let priorTurns = await MainActor.run { () -> [ChatHistoryBuilder.Turn] in
-                    ConversationCompactionLogic.historyForModel(messageStore.messages(in: task.sessionID))
-                        .map { ChatHistoryBuilder.Turn(role: roleString($0.role), content: $0.content, isFinished: $0.isFinished) }
-                }
-                let collected = await collectDirectSendContext(
-                    projectRoot: projectRoot,
-                    hasProject: true,
-                    needsContextPrep: true,
-                    sendSessionID: task.sessionID,
-                    turnSessionID: task.sessionID,
-                    agentMode: appState.agentMode,
-                    priorTurnsForContext: priorTurns,
-                    text: task.text
-                )
-                let preparation = await SendContextPreparationLogic.prepareAsync(
-                    message: task.text,
-                    records: collected.pointContextRecords,
-                    projectPath: projectRoot,
-                    isEnabled: true,
-                    memories: collected.projectMemories,
-                    ledger: collected.taskLedger,
-                    localPlan: collected.localPlan,
-                    board: collected.preparedBoard,
-                    priorTurns: priorTurns,
-                    isPlanMode: false,
-                    systemPrompt: nil,
-                    skillsDirectory: MyCoderPaths.skillsDir(
-                        homeDirectory: FileManager.default.homeDirectoryForCurrentUser),
-                    impact: collected.impactReport,
-                    runningBackgroundTasks: await BackgroundCommandCenter.shared
-                        .snapshot(sessionID: task.sessionID).filter { !$0.isCompleted },
-                    fullWindowTokens: nil,
-                    lspSection: nil
-                )
-                if let pack = preparation.pack {
-                    var lines = ["status=\(preparation.status) sections=\(pack.sections.count) citations=\(pack.citations.count) estTokens=\(pack.estimatedTokens)"]
-                    lines.append("sections: " + pack.sections.map(\.title).joined(separator: ", "))
-                    if !pack.citations.isEmpty {
-                        lines.append("citations: " + pack.citations.prefix(10).map(\.path).joined(separator: ", "))
-                    }
-                    if !pack.unknowns.isEmpty {
-                        lines.append("unknowns: " + pack.unknowns.prefix(5).joined(separator: "; "))
-                    }
-                    pointContextSummary = lines.joined(separator: "\n")
-                }
+                let records = await Self.recordsForPointContext(projectPath: projectRoot)
+                let directive = task.text
+                pointContextSummary = await Task.detached(priority: .utility) {
+                    IntakeContextSummaryLogic.summary(
+                        board: ContextBoardBuilder.build(projectPath: projectRoot, records: records),
+                        query: directive)
+                }.value
                 GenerationLogStore.shared.log(
                     sessionID: task.sessionID,
-                    "point context compiled before verdict: \(pointContextSummary != nil ? "pack" : String(describing: preparation.status))")
+                    "intake context before verdict: \(pointContextSummary == nil ? "no index match" : "ranked files")")
             }
             let proposal = await OrchestratorIntakePlanner.assess(
                 task: task,

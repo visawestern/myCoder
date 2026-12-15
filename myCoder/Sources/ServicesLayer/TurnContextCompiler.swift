@@ -34,6 +34,7 @@ package enum TurnContextCompiler {
                         impact: ImpactReport? = nil,
                         runningBackgroundTasks: [BackgroundCommandTask] = [],
                         lspSection: ContextSection? = nil,
+                        focusFiles: [String] = [],
                         onStage: (@Sendable (ContextStageLogLogic.Stage) -> Void)? = nil) -> CompiledContextPack {
         let deterministic = ContextQueryPlanner.plan(for: message)
         let plan = merged(deterministic, with: localPlan?.plan)
@@ -61,6 +62,17 @@ package enum TurnContextCompiler {
         var seenCandidatePaths = Set<String>()
         candidates = candidates.filter { seenCandidatePaths.insert($0.path).inserted }
         candidates = Array(candidates.prefix(max(1, maxFiles)))
+        // Файлы, с которыми чат работал последними, — после точных
+        // кандидатов и сверх их лимита: на «продолжай» лексика пуста, а
+        // удалённой модели не нужно заново искать то, что она только что
+        // правила (оркестрация, 2026-12-15). Пути уже в форме доски.
+        for path in focusFiles.prefix(ContextFocusFiles.maxFiles)
+        where !candidates.contains(where: { $0.path == path }) {
+            guard let entry = board.entries.first(where: { $0.path == path }) else { continue }
+            candidates.append(ContextCandidate(path: path, language: entry.language, score: 0,
+                                               lastModified: entry.lastModified, estimatedBytes: entry.size,
+                                               matchedSymbols: []))
+        }
         // A path the user typed explicitly always comes first.
         let explicit = Set(plan.files)
         if !explicit.isEmpty {
@@ -154,6 +166,10 @@ package enum TurnContextCompiler {
             skillSections = TurnEvidence.matchingSkills(query: evidenceQuery, skillsDirectory: skillsDirectory)
         }
         sections.append(contentsOf: skillSections)
+        if let criteria = localPlan?.plan?.acceptance, !criteria.isEmpty {
+            sections.append(ContextSection(title: acceptanceSectionTitle, body:
+                criteria.map { "- " + $0 }.joined(separator: "\n")))
+        }
         if let questions = localPlan?.plan?.questions, !questions.isEmpty {
             sections.append(ContextSection(title: "Вопросы внутренней модели", body:
                 "Гипотезы для проверки по коду, не готовые выводы:\n" + questions.map { "- " + $0 }.joined(separator: "\n")))
@@ -416,12 +432,44 @@ package enum TurnContextCompiler {
 
     // MARK: - Render
 
+    /// Заголовок секции критериев приёмки: по нему приёмщик находит их в
+    /// сохранённом аудите пака.
+    package static let acceptanceSectionTitle = "Критерии приёмки"
+
+    /// - Input: сохранённый аудит пака пользовательского хода.
+    /// - Output: критерии приёмки из секции «Критерии приёмки» или [].
+    /// - What: строки «- …» до следующего заголовка «## ».
+    /// - Dependencies: `acceptanceSectionTitle`.
+    package static func acceptanceCriteria(inAudit audit: String) -> [String] {
+        guard let start = audit.range(of: "## \(acceptanceSectionTitle)\n") else { return [] }
+        var criteria: [String] = []
+        for line in audit[start.upperBound...].components(separatedBy: "\n") {
+            if line.hasPrefix("## ") { break }
+            if line.hasPrefix("- ") { criteria.append(String(line.dropFirst(2))) }
+        }
+        return criteria
+    }
+
+    /// Короткий контракт: что уже прочитано хостом и когда читать самому.
+    package static let contextContract = """
+    Блоки кода ниже хост прочитал с диска перед этим ходом; номера строк реальные. \
+    Не перечитывай включённые строки инструментами — читай только то, чего нет в блоках \
+    или что перечислено в «Не вошло», и файлы, которые ты сам изменил в этом ходе. \
+    Если в «Критериях приёмки» есть пункты, ответ принимается только при выполнении каждого.
+    """
+
     package static func render(sections: [ContextSection],
                        unknowns: [String],
                        dropped: [DroppedSource],
                        detailedDrop: Bool = true) -> String {
         var parts: [String] = []
         var historyBody: String?
+        // Контракт контекста для удалённой модели (оркестрация, 2026-12-15):
+        // без него она не знала, что блоки кода — свежее чтение хоста с
+        // реальными номерами строк, и по привычке перечитывала те же файлы.
+        if sections.contains(where: { ContextDeduplication.filePath(in: $0) != nil || $0.title == AttachedFilePromptLogic.sectionTitle }) {
+            parts.append("## Как читать этот контекст\n" + contextContract)
+        }
         // Все секции, кроме «История чата» и «Запрос», идут в исходном
         // порядке; история переносится ближе к концу — сразу перед
         // «Запрос» (директива 2026-11-14).

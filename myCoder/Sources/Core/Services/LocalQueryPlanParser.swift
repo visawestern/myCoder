@@ -40,6 +40,10 @@ package enum LocalQueryPlanParser {
     package static let maxInstructionLength = 400
     package static let maxFragments = 4
     package static let maxFragmentIDLength = 120
+    /// Критериев приёмки больше шести — это уже не критерии, а план работ.
+    /// Лишние отбрасываются, а не валят весь план: это не нарушение формы.
+    package static let maxAcceptance = 6
+    package static let maxAcceptanceLength = 300
 
     private static let lineReference = try? NSRegularExpression(pattern: #":\d{1,6}\b"#)
     /// Characters that do not belong in a name, a term or a tag.
@@ -78,6 +82,7 @@ package enum LocalQueryPlanParser {
         let skills = try strings(object, keys: ["skills"], field: "skills")
         let instructions = try strings(object, keys: ["instructions"], field: "instructions")
         let rawModules = try strings(object, keys: ["modules"], field: "modules")
+        let acceptance = try strings(object, keys: ["acceptance", "acceptance_criteria"], field: "acceptance")
 
         var modules: [TaskHarnessModule] = []
         var unknownModules: [String] = []
@@ -103,7 +108,8 @@ package enum LocalQueryPlanParser {
             skills: dedupe(skills),
             instructions: dedupe(instructions),
             modules: modules,
-            fragments: fragments
+            fragments: fragments,
+            acceptance: Array(dedupe(acceptance).prefix(maxAcceptance))
         )
         return (plan, unknownModules)
     }
@@ -187,7 +193,8 @@ package enum LocalQueryPlanParser {
             skills: dedupe(skills),
             instructions: plan.instructions,
             modules: plan.modules,
-            fragments: plan.fragments
+            fragments: plan.fragments,
+            acceptance: plan.acceptance
         )
         for miss in dropped {
             logger.debug("planner dropped unknown entity: \(miss, privacy: .public)")
@@ -250,6 +257,7 @@ package enum LocalQueryPlanParser {
         switch field {
         case "questions": limit = maxQuestionLength
         case "instructions": limit = maxInstructionLength
+        case "acceptance": limit = maxAcceptanceLength
         default: limit = maxValueLength
         }
         if value.count > limit {
@@ -260,7 +268,7 @@ package enum LocalQueryPlanParser {
         }
         // Natural-language guidance may contain ordinary punctuation, but
         // not executable snippets or multiline tool blocks.
-        if field == "questions" || field == "instructions" {
+        if field == "questions" || field == "instructions" || field == "acceptance" {
             if value.contains("```") || value.contains("{") || value.contains("}")
                 || value.contains("<") || value.contains(">") {
                 throw LocalQueryPlanError.codeDetected(field: field)

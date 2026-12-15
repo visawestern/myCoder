@@ -31,11 +31,16 @@ package struct LocalQueryPlan: Equatable, Sendable {
     /// внутренняя модель считает полезными для этого хода. Максимум два
     /// уходят в ход; незнакомые id отбрасываются хостом молча.
     package let fragments: [String]
+    /// Проверяемые критерии приёмки (оркестрация, 2026-12-15): внутренняя
+    /// модель заранее говорит, по чему примет работу. Удалённая модель видит
+    /// их в пакете, приёмщик проверяет ответ по каждому — без догадок о том,
+    /// «что имелось в виду».
+    package let acceptance: [String]
 
     package init(intent: LocalQueryIntent, terms: [String], symbols: [String], files: [String],
          memoryTags: [String], questions: [String] = [], skills: [String] = [],
          instructions: [String] = [], modules: [TaskHarnessModule] = [],
-         fragments: [String] = []) {
+         fragments: [String] = [], acceptance: [String] = []) {
         self.intent = intent
         self.terms = terms
         self.symbols = symbols
@@ -46,12 +51,13 @@ package struct LocalQueryPlan: Equatable, Sendable {
         self.instructions = instructions
         self.modules = modules
         self.fragments = fragments
+        self.acceptance = acceptance
     }
 
     package var isEmpty: Bool {
         terms.isEmpty && symbols.isEmpty && files.isEmpty && memoryTags.isEmpty
             && questions.isEmpty && skills.isEmpty && instructions.isEmpty
-            && modules.isEmpty && fragments.isEmpty
+            && modules.isEmpty && fragments.isEmpty && acceptance.isEmpty
     }
 }
 
@@ -171,7 +177,8 @@ package enum LocalPlannerContextBuilder {
                       maxFiles: Int = maxFiles,
                       taskContext: String = "",
                       graphContext: String = "",
-                      skillIDs: [String] = []) -> LocalPlannerContext {
+                      skillIDs: [String] = [],
+                      focusFiles: [String] = []) -> LocalPlannerContext {
         let plan = ContextQueryPlanner.plan(for: message)
         let query = (plan.terms + plan.symbols).joined(separator: " ")
         let candidates = CandidateRanker.rank(
@@ -193,6 +200,16 @@ package enum LocalPlannerContextBuilder {
                 entities.append(LocalPlannerEntity(kind: .symbol, path: path, name: symbol.name))
             }
         }
+        // Файлы, с которыми чат работал последними, идут первыми: на
+        // «продолжай» лексика пуста, а нужные файлы известны (2026-12-15).
+        var focusPaths = Set<String>()
+        for path in focusFiles {
+            guard let entry = board.entries.first(where: { $0.path == path }),
+                  focusPaths.insert(path).inserted else { continue }
+            append(path: path, symbols: entry.symbols)
+        }
+        let focusNote = focusPaths.isEmpty ? "" :
+            "Файлы, с которыми чат работал последними (читал или правил): \(focusFiles.filter { focusPaths.contains($0) }.joined(separator: ", "))."
         var discoveryNote = ""
         if candidates.isEmpty {
             let eligible = board.entries.filter {
@@ -201,12 +218,14 @@ package enum LocalPlannerContextBuilder {
                     && $0.size <= CandidateRanker.maxCandidateFileBytes
             }.sorted { $0.path < $1.path }
             let visible = Array(eligible.prefix(maxDiscoveryFiles))
-            for entry in visible { append(path: entry.path, symbols: entry.symbols) }
+            for entry in visible where !focusPaths.contains(entry.path) {
+                append(path: entry.path, symbols: entry.symbols)
+            }
             if !eligible.isEmpty {
                 discoveryNote = "Семантический обзор: точных совпадений запроса нет; каталог показывает \(visible.count) из \(eligible.count) файлов. Отсутствие файла в этом ограниченном каталоге не доказывает отсутствие зависимости."
             }
         } else {
-            for candidate in candidates {
+            for candidate in candidates where !focusPaths.contains(candidate.path) {
                 // A filename match is useful even if none of its symbols
                 // matched a query token: show its real declarations too.
                 let symbols = candidate.matchedSymbols.isEmpty
@@ -228,7 +247,7 @@ package enum LocalPlannerContextBuilder {
         }
 
         return LocalPlannerContext(entities: entities, memoryTags: tags,
-                                   taskContext: [discoveryNote, taskContext].filter { !$0.isEmpty }.joined(separator: "\n\n"),
+                                   taskContext: [focusNote, discoveryNote, taskContext].filter { !$0.isEmpty }.joined(separator: "\n\n"),
                                    graphContext: graphContext,
                                    skillIDs: skillIDs)
     }

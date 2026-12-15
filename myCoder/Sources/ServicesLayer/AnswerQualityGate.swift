@@ -31,6 +31,33 @@ package enum NoStopOrderStore {
     }
 }
 
+/// Оценка прошлого раунда приёмки по сессии: раунд доработки, который не
+/// поднял оценку, останавливает цикл (иначе три одинаковых круга жгли токены
+/// удалённой модели). В памяти: относится к одной цепочке авто-продолжений.
+package enum QualityGateRoundStore {
+    private static let lock = NSLock()
+    private static var scores: [String: Int] = [:]
+
+    /// - Input: sessionID; глубина авто-продолжения (0 — ход человека).
+    /// - Output: оценка прошлого раунда этой цепочки или nil.
+    /// - What: на ходе человека цепочка начинается заново.
+    /// - Dependencies: `lock`, `scores`.
+    package static func previousScore(sessionID: String, depth: Int) -> Int? {
+        lock.lock(); defer { lock.unlock() }
+        if depth == 0 { scores[sessionID] = nil }
+        return scores[sessionID]
+    }
+
+    /// - Input: оценка раунда; sessionID.
+    /// - Output: нет (запись в памяти).
+    /// - What: запоминает оценку для сравнения со следующим раундом.
+    /// - Dependencies: `lock`, `scores`.
+    package static func record(score: Int, sessionID: String) {
+        lock.lock(); defer { lock.unlock() }
+        scores[sessionID] = score
+    }
+}
+
 /// The internal model's devil's-advocate verdict on the big model's answer.
 package struct QualityGateVerdict: Equatable, Sendable {
     package let score: Int
@@ -103,7 +130,13 @@ package enum AnswerQualityGate {
 
     // MARK: - Reviewer prompt
 
-    package static func verdictPrompt(request: String, answer: String, planText: String, toolEvidence: String = "") -> [DirectChatMessage] {
+    /// - Input: задача пользователя, работа модели, план, факты хоста,
+    ///   критерии приёмки, заданные до работы.
+    /// - Output: system+user сообщения для внутреннего ревьюера.
+    /// - What: строгая приёмка по задаче и критериям, без выдуманных требований.
+    /// - Dependencies: `qualityThreshold`.
+    package static func verdictPrompt(request: String, answer: String, planText: String, toolEvidence: String = "",
+                                      acceptance: [String] = []) -> [DirectChatMessage] {
         let system = """
         Ты строгий внутренний ревьюер (адвокат дьявола) приложения myCoder. \
         Ты оцениваешь качество выполнения задачи большой языковой моделью. \
@@ -117,6 +150,10 @@ package enum AnswerQualityGate {
         - requiresUser = true только когда вмешательство пользователя критически \
         необходимо (нет доступов/креденшелов, опасное действие, внешняя блокировка). \
         Простая незакрытая работа требуетUser = false.
+        - Если даны КРИТЕРИИ ПРИЁМКИ — проверь каждый по ответу и фактам хоста; \
+        невыполненный критерий дословно попадает в missing. Других требований \
+        сверх задачи и критериев не выдумывай: missing — только то, без чего \
+        задача пользователя не выполнена. Нечего требовать — missing пуст.
         """
         var user = """
         ЗАДАЧА ПОЛЬЗОВАТЕЛЯ:
@@ -124,6 +161,9 @@ package enum AnswerQualityGate {
 
         ПЛАН (текущие статусы):
         \(planText.isEmpty ? "(открытых пунктов нет в тексте)" : planText)
+
+        КРИТЕРИИ ПРИЁМКИ (заданы до работы):
+        \(acceptance.isEmpty ? "(не заданы)" : acceptance.map { "- " + $0 }.joined(separator: "\n"))
 
         РАБОТА МОДЕЛИ ЗА ВСЮ СЕССИЮ (все завершённые ответы, newest last):
         \(answer)
@@ -147,6 +187,26 @@ package enum AnswerQualityGate {
     package static func effectiveRequest(firstUser: String, current: String) -> String {
         if firstUser.isEmpty || firstUser == current { return current }
         return firstUser + "\n\nТекущий запрос:\n" + current
+    }
+
+    /// Префикс авто-продолжения гейта: по нему ход узнаётся как служебный.
+    package static let feedbackPrefix = "[Авто-продолжение: контроль качества]"
+
+    /// - Input: текст пользовательского сообщения.
+    /// - Output: true для сообщений, которые отправил сам хост (продолжение
+    ///   гейта, цели или доработки при закрытии цели), а не человек.
+    /// - What: ревьюер должен судить по задаче пользователя; раньше «текущим
+    ///   запросом» на авто-ходе становился текст прошлого разбора.
+    /// - Dependencies: префиксы `continueFeedback`,
+    ///   `GoalVerificationPromptBuilder`, `GoalCompletionReportLogic.reworkPrompt`.
+    package static func isAutomaticContinuation(_ text: String) -> Bool {
+        let prefixes = [
+            feedbackPrefix,
+            "Продолжай по плану, обнови прогресс.",
+            "Continue per the plan and update progress.",
+            "Исправь пункты плана с качеством ниже"
+        ]
+        return prefixes.contains { text.hasPrefix($0) }
     }
 
     // MARK: - Verdict parsing
@@ -267,10 +327,20 @@ package enum AnswerQualityGate {
 
     // MARK: - Decision
 
+    /// - Input: вердикт; готов ли план; заказано ли авто-продолжение;
+    ///   уже выполненное; оценка прошлого раунда этого же запроса (nil на
+    ///   первом раунде).
+    /// - Output: принять, вернуть модели разбор или остановиться и спросить
+    ///   пользователя.
+    /// - What: строгий приёмщик без пустых понуканий (оркестрация,
+    ///   2026-12-15): нечего требовать — принято; раунд не поднял оценку —
+    ///   цикл не продолжается вслепую, решает пользователь.
+    /// - Dependencies: `continueFeedback`.
     package static func decision(verdict: QualityGateVerdict,
                          planComplete: Bool,
                          noStopOrdered: Bool,
-                         alreadyDone: String = "") -> QualityGateDecision {
+                         alreadyDone: String = "",
+                         previousScore: Int? = nil) -> QualityGateDecision {
         if verdict.requiresUser {
             return .askUser(reason: verdict.reason.isEmpty
                 ? "внутренний ревьюер требует вмешательства пользователя"
@@ -282,31 +352,45 @@ package enum AnswerQualityGate {
         if verdict.score >= qualityThreshold {
             return .accept(reason: "оценка \(verdict.score) ≥ \(qualityThreshold)")
         }
-        if noStopOrdered {
-            return .continueTurn(feedback: continueFeedback(verdict: verdict, alreadyDone: alreadyDone))
+        // Ревьюер не назвал ни одного конкретного недочёта: продолжение
+        // было бы понуканием без содержания — модель стала бы «улучшать»
+        // наугад и ломать сделанное.
+        if verdict.missing.isEmpty {
+            return .accept(reason: "оценка \(verdict.score), конкретных недочётов ревьюер не назвал")
         }
-        return .accept(reason: "оценка \(verdict.score) — авто-продолжение не заказано")
+        guard noStopOrdered else {
+            return .accept(reason: "оценка \(verdict.score) — авто-продолжение не заказано")
+        }
+        if let previousScore, verdict.score <= previousScore {
+            return .askUser(reason: "доработка не подняла оценку (\(previousScore) → \(verdict.score)) — "
+                + "дальше по кругу без вашего решения не продолжаю")
+        }
+        return .continueTurn(feedback: continueFeedback(verdict: verdict, alreadyDone: alreadyDone))
     }
 
-    /// The message automatically sent back into the big model: the analysis,
-    /// what is missing, and the fact that nobody told it to stop.
+    /// The message automatically sent back into the big model. Only what
+    /// blocks acceptance and what must not be redone — no recital of the
+    /// model's own work and no pep talk (оркестрация, 2026-12-15): лишние
+    /// слова тратят токены удалённой модели и подталкивают её переделывать
+    /// уже принятое.
+    /// - Input: вердикт ревьюера; сводка уже выполненных вызовов.
+    /// - Output: текст авто-продолжения для удалённой модели.
+    /// - What: нумерованный список непринятого и запрет повторов.
+    /// - Dependencies: `feedbackPrefix`, `qualityThreshold`.
     package static func continueFeedback(verdict: QualityGateVerdict, alreadyDone: String = "") -> String {
         var lines: [String] = []
-        lines.append("[Авто-продолжение: контроль качества] Оценка выполнения: \(verdict.score)/100 (порог \(qualityThreshold)).")
-        if !verdict.findings.isEmpty {
-            lines.append("Сделано: " + verdict.findings.joined(separator: "; "))
-        }
-        if !verdict.missing.isEmpty {
-            lines.append("Не сделано или сделано плохо: " + verdict.missing.joined(separator: "; "))
+        lines.append("\(feedbackPrefix) Приёмка не пройдена: \(verdict.score)/100 (порог \(qualityThreshold)). Не принято:")
+        for (index, item) in verdict.missing.enumerated() {
+            lines.append("\(index + 1). \(item)")
         }
         if !verdict.reason.isEmpty {
-            lines.append("Обоснование ревьюера: \(verdict.reason)")
+            lines.append("Обоснование: \(verdict.reason)")
         }
         if !alreadyDone.isEmpty {
             lines.append("УЖЕ ВЫПОЛНЕНО И ЗАФИКСИРОВАНО ХОСТОМ (не повторяй эти вызовы — они уже дали результат выше):\n" + alreadyDone)
         }
-        lines.append("Продолжай работу: команды останавливаться не было — план должен быть выполнен целиком. "
-            + "Закрой каждый пункт из «не сделано» реальной работой; отчёт словами без работы не принимается.")
+        lines.append("Закрой только перечисленные пункты реальной работой (правка, запуск проверки); остальное не трогай. "
+            + "Если пункт ошибочен — докажи это фактом (вывод команды, строка кода), а не словами.")
         return lines.joined(separator: "\n")
     }
 
@@ -320,7 +404,7 @@ package enum AnswerQualityGate {
         case .accept(let reason):
             line += " Принято: \(reason)."
         case .continueTurn:
-            line += " Оценка ниже \(qualityThreshold), план не готов — разбор отправлен модели, работа продолжается."
+            line += " Оценка ниже \(qualityThreshold) — непринятые пункты отправлены модели на доработку."
         case .askUser(let reason):
             line += " Требуется пользователь: \(reason)"
         }
@@ -352,6 +436,8 @@ package enum AnswerQualityGateRunner {
                          reviewWithoutPlan: Bool = false,
                          toolEvidence: String = "",
                          alreadyDone: String = "",
+                         acceptance: [String] = [],
+                         previousScore: Int? = nil,
                          complete: ([DirectChatMessage]) async throws -> String = { messages in
                              try await InternalModelRunner.complete(messages: messages)
                          }) async -> Outcome {
@@ -365,7 +451,8 @@ package enum AnswerQualityGateRunner {
         }
         let planText = planItems.map(PlanTodoBridge.planLine(for:)).joined(separator: "\n")
         let messages = AnswerQualityGate.verdictPrompt(
-            request: request, answer: answer, planText: planText, toolEvidence: toolEvidence)
+            request: request, answer: answer, planText: planText, toolEvidence: toolEvidence,
+            acceptance: acceptance)
         // Директива владельца 2026-12-11: ошибка/пустой ответ локальной
         // модели повторяется до 10 раз; сдаёмся только потом — с честным
         // флагом для чата, а не с выдуманной оценкой и не молча.
@@ -390,7 +477,8 @@ package enum AnswerQualityGateRunner {
                 verdict: verdict,
                 planComplete: false,
                 noStopOrdered: noStopOrdered,
-                alreadyDone: alreadyDone
+                alreadyDone: alreadyDone,
+                previousScore: previousScore
             ),
             verdict: verdict
         )

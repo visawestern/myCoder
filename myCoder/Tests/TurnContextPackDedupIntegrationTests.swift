@@ -30,7 +30,10 @@ struct TurnContextPackDedupIntegrationTests {
             }
         }
         """ + String(repeating: "// слой-наполнитель, чтобы в файле были строки за пределами блока символа\n",
-                     count: 100)
+                     count: 300)
+        // 300 строк — файл заведомо больше порога «малый файл целиком»
+        // (TurnContextCompiler.wholeFileMaxBytes): тесту нужен блок символа
+        // и строки за его пределами.
         try store.write(to: root.appendingPathComponent("UserStore.swift"),
                         atomically: true, encoding: .utf8)
         return root

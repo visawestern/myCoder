@@ -110,8 +110,59 @@ struct AnswerQualityGateTests {
             return
         }
         #expect(feedback.contains("87"))
-        #expect(feedback.contains("команды останавливаться не было"))
-        #expect(feedback.contains("тесты не прогнаны"))
+        #expect(feedback.contains("1. тесты не прогнаны"))
+        // Строгий приёмщик без понуканий: ни пересказа сделанного, ни
+        // «команды останавливаться не было».
+        #expect(!feedback.contains("фикс применён"))
+        #expect(!feedback.contains("команды останавливаться"))
+    }
+
+    @Test("Ревьюер не назвал недочётов — принимаем, а не гоняем модель вслепую")
+    func acceptWhenNothingConcreteIsMissing() {
+        let verdict = QualityGateVerdict(score: 80, findings: ["всё сделано"], missing: [],
+                                         requiresUser: false, reason: "")
+        if case .accept = AnswerQualityGate.decision(
+            verdict: verdict, planComplete: false, noStopOrdered: true) {} else {
+            Issue.record("без конкретных недочётов продолжения быть не должно")
+        }
+    }
+
+    @Test("Раунд доработки не поднял оценку — цикл останавливается и решает пользователь")
+    func noProgressStopsTheLoop() {
+        if case .askUser(let reason) = AnswerQualityGate.decision(
+            verdict: lowVerdict, planComplete: false, noStopOrdered: true, previousScore: 87) {
+            #expect(reason.contains("87 → 87"))
+        } else {
+            Issue.record("повтор без роста оценки должен останавливать цикл")
+        }
+        if case .continueTurn = AnswerQualityGate.decision(
+            verdict: lowVerdict, planComplete: false, noStopOrdered: true, previousScore: 70) {} else {
+            Issue.record("рост оценки — продолжаем")
+        }
+    }
+
+    @Test("Служебные продолжения не считаются запросом пользователя")
+    func automaticContinuationIsRecognized() {
+        let feedback = AnswerQualityGate.continueFeedback(verdict: lowVerdict)
+        #expect(AnswerQualityGate.isAutomaticContinuation(feedback))
+        #expect(AnswerQualityGate.isAutomaticContinuation(
+            GoalVerificationPromptBuilder.continuationMessage(language: .russian)))
+        #expect(!AnswerQualityGate.isAutomaticContinuation("почини загрузку пользователя"))
+    }
+
+    @Test("Критерии приёмки уходят ревьюеру")
+    func reviewerPromptCarriesAcceptance() {
+        let messages = AnswerQualityGate.verdictPrompt(
+            request: "запрос", answer: "ответ", planText: "",
+            acceptance: ["тест на баг падает до и проходит после"])
+        #expect(messages.last?.content.contains("- тест на баг падает до и проходит после") == true)
+    }
+
+    @Test("Критерии приёмки читаются из аудита пака")
+    func acceptanceCriteriaFromAudit() {
+        let audit = "## Системная инструкция\nx\n\n## Критерии приёмки\n- первый\n- второй\n\n## Запрос\n- не критерий"
+        #expect(TurnContextCompiler.acceptanceCriteria(inAudit: audit) == ["первый", "второй"])
+        #expect(TurnContextCompiler.acceptanceCriteria(inAudit: "## Запрос\nx").isEmpty)
     }
 
     @Test("Без приказа авто-продолжения нет — оценка показывается, ход завершается")

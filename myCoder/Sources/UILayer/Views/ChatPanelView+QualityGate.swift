@@ -10,12 +10,16 @@ extension ChatPanelView {
     /// - What: гейт качества по всей сессии; недоступность локальной модели
     ///   после повторов пишется в чат пользователю.
     /// - Dependencies: `AnswerQualityGateRunner`, `TurnToolEvidence`, `messageStore`.
-    package func runAnswerQualityGate(sessionID: String?, request: String, depth: Int) async {
-        guard depth < AnswerQualityGate.maxAutoContinues else { return }
-        guard let sessionID, !sessionID.isEmpty else { return }
+    /// - Output: true, если гейт сам отправил продолжение: его цепочка уже
+    ///   прошла собственную проверку цели, и внешний ход её не повторяет.
+    @discardableResult
+    package func runAnswerQualityGate(sessionID: String?, request: String, depth: Int,
+                                      goalVerifyDepth: Int = 0) async -> Bool {
+        guard depth < AnswerQualityGate.maxAutoContinues else { return false }
+        guard let sessionID, !sessionID.isEmpty else { return false }
         // The turn must be fully finished: streaming or an unanswered plan
         // question is an unfinished turn, the gate has nothing to review.
-        let turn = await MainActor.run { () -> (answer: String, toolEvidence: String, alreadyDone: String, effectiveRequest: String, projectRoot: String?)? in
+        let turn = await MainActor.run { () -> (answer: String, toolEvidence: String, alreadyDone: String, effectiveRequest: String, acceptance: [String], projectRoot: String?)? in
             guard !appState.isStreaming,
                   appState.pendingQuestionRequest?.sessionID != sessionID else { return nil }
             let messages = messageStore.messages(in: sessionID)
@@ -38,21 +42,35 @@ extension ChatPanelView {
                  evidence: TurnToolEvidence.toolsSection(parts: message.parts),
                  alreadyDone: TurnToolEvidence.successfulCallsSummary(parts: message.parts))
             })
-            // Задача пользователя — первый user-ход сессии; текущий запрос дополняет.
-            let firstUser = messages.first(where: { $0.role == .user && !$0.content.isEmpty })?.content ?? ""
+            // Задача пользователя — первый user-ход сессии; текущий запрос —
+            // последнее сообщение ЧЕЛОВЕКА. Служебное продолжение (разбор
+            // прошлого раунда, «продолжай по плану») запросом не считается:
+            // иначе ревьюер судил работу по собственному прошлому разбору.
+            let humanMessages = messages.filter {
+                $0.role == .user && !$0.content.isEmpty
+                    && !AnswerQualityGate.isAutomaticContinuation($0.content)
+            }
+            let firstUser = humanMessages.first?.content ?? ""
+            let currentHuman = humanMessages.last
             let effectiveRequest = AnswerQualityGate.effectiveRequest(
-                firstUser: firstUser, current: request)
+                firstUser: firstUser, current: currentHuman?.content ?? request)
+            // Критерии приёмки — те, что внутренняя модель задала ДО работы
+            // по этому запросу (секция пака его хода).
+            let acceptance = currentHuman?.parts.flatMap { part -> [String] in
+                guard case .compiledContext(let audit) = part else { return [] }
+                return TurnContextCompiler.acceptanceCriteria(inAudit: audit)
+            } ?? []
             return (aggregated.answer, aggregated.evidence, aggregated.alreadyDone,
-                    effectiveRequest, appState.selectedWorkspace?.path)
+                    effectiveRequest, acceptance, appState.selectedWorkspace?.path)
         }
-        guard let turn else { return }
+        guard let turn else { return false }
         let planItems = turn.projectRoot.map { PlanTodoBridge.planItems(projectPath: $0) } ?? []
         // Оркестратор (режим контекста 2026-12-05) разбирает КАЖДЫЙ ответ,
         // даже когда плана в проекте нет: проверять надо само задание, а не
         // только пункты чек-листа. Обычный ход по-прежнему пропускает гейт
         // при закрытом/пустом плане.
         let orchestrated = await MainActor.run { appState.runsDevilsAdvocate }
-        guard orchestrated || !AnswerQualityGate.planIsComplete(items: planItems) else { return }
+        guard orchestrated || !AnswerQualityGate.planIsComplete(items: planItems) else { return false }
 
         // В оркестраторе внутренняя модель сама ведёт ход до выполнения
         // задания: отдельной команды «не останавливайся» не требуется.
@@ -64,7 +82,9 @@ extension ChatPanelView {
             noStopOrdered: noStopOrdered,
             reviewWithoutPlan: orchestrated,
             toolEvidence: turn.toolEvidence,
-            alreadyDone: turn.alreadyDone
+            alreadyDone: turn.alreadyDone,
+            acceptance: turn.acceptance,
+            previousScore: QualityGateRoundStore.previousScore(sessionID: sessionID, depth: depth)
         )
         // Локальная модель молчала все повторы: честно пишем в чат
         // пользователю (не модели) — оценки не было, работа не оценивалась.
@@ -79,6 +99,7 @@ extension ChatPanelView {
             }
         }
         if let verdict = outcome.verdict {
+            QualityGateRoundStore.record(score: verdict.score, sessionID: sessionID)
             let note = AnswerQualityGate.note(for: verdict, decision: outcome.decision)
             await MainActor.run {
                 messageStore.append(
@@ -93,8 +114,11 @@ extension ChatPanelView {
                 files: [],
                 agentModeOverride: nil,
                 sessionID: sessionID,
-                qualityGateDepth: depth + 1
+                qualityGateDepth: depth + 1,
+                goalVerifyDepth: goalVerifyDepth
             )
+            return true
         }
+        return false
     }
 }

@@ -22,6 +22,13 @@ struct QualityGateWiringTests {
         #expect(gate.contains("InternalModelRunner.complete"), "ревьюер идёт через назначенные внутренние модели")
     }
 
+    @Test("Продолжение приёмщика исключает повторную проверку цели того же ответа")
+    func gateContinuationSkipsOuterGoalVerification() throws {
+        let source = try RepoRoot.chatPanelSourceText
+        #expect(source.contains("guard !gateContinued else { return }"))
+        #expect(source.contains("goalVerifyDepth: goalVerifyDepth"))
+    }
+
     @Test("Авто-продолжение уходит в ту же сессию и ограничено по глубине")
     func autoContinueIsBounded() throws {
         let source = try RepoRoot.chatPanelSourceText
@@ -33,7 +40,7 @@ struct QualityGateWiringTests {
     @Test("Текст авто-продолжения помечен и несёт разбор контроля качества")
     func feedbackIsMarked() throws {
         let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/AnswerQualityGate.swift")
-        #expect(source.contains("команды останавливаться не было"))
+        #expect(source.contains("Приёмка не пройдена"))
         #expect(source.contains("[Авто-продолжение: контроль качества]"))
     }
 }

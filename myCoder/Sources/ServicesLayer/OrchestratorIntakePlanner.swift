@@ -120,10 +120,10 @@ package enum OrchestratorIntakePlanner {
         if let goal = snapshot.goalTitle { lines.append("- goal: \(goal)") }
         if let step = snapshot.goalStep { lines.append("- goal step: \(step)") }
         if let branch = snapshot.gitBranch { lines.append("- git branch: \(branch)") }
-        // Точечный контекст собран ДО вердикта (owner 14.12): оркестратор
-        // видит актуальную картину evidence, а не только снапшот хода.
+        // Файлы директивы по индексу — ДО вердикта (owner 14.12): диспетчер
+        // сравнивает их с файлами идущего хода, а не гадает по тексту.
         if let pointContextSummary, !pointContextSummary.isEmpty {
-            lines.append("- point context (compiled before verdict):")
+            lines.append("- directive context (before verdict):")
             lines.append(pointContextSummary)
         }
         if !snapshot.gitDirtyFiles.isEmpty {

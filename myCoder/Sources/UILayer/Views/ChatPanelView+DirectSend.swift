@@ -54,11 +54,9 @@ extension ChatPanelView {
             projectRoot: pointContextProjectRoot,
             hasProject: hasProjectForContext,
             needsContextPrep: true,
-            sendSessionID: sendSessionID,
-            turnSessionID: turnSessionID,
-            agentMode: agentMode,
-            priorTurnsForContext: priorTurnsForContext,
-            text: text
+            sendSessionID: sendSessionID, turnSessionID: turnSessionID,
+            agentMode: agentMode, priorTurnsForContext: priorTurnsForContext,
+            text: text, focusFiles: prepared.focusFiles
         )
         if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) { return }
         let pointContextRecords = directContext.pointContextRecords
@@ -191,7 +189,8 @@ extension ChatPanelView {
                 }
             },
             fullWindowTokens: fullWindowTokens,
-            lspSection: lspSection, attachedFiles: files
+            lspSection: lspSection, attachedFiles: files,
+            priorAttachedFiles: prepared.priorAttachedFiles, focusFiles: prepared.focusFiles
         )
         if StreamDiagnostics.isEnabled {
             StreamDiagnostics.log(

@@ -34,7 +34,15 @@ extension ChatPanelView {
         // (owner report 2026-12-07): обычное задание цель не плодит. План
         // существующей активной цели при этом достраивается при пустом плане.
         await ensureOrchestratorGoal(sessionID: gateSessionID, request: text)
-        await runAnswerQualityGate(sessionID: gateSessionID, request: text, depth: qualityGateDepth)
+        // Одна цепочка продолжений на ход (оркестрация, 2026-12-15): если
+        // приёмщик вернул работу на доработку, вложенный ход уже прошёл и
+        // приёмку, и проверку цели по своему итоговому ответу. Повторная
+        // проверка цели здесь судила бы тот же ответ второй раз и слала
+        // второе, параллельное продолжение со сброшенным счётчиком.
+        let gateContinued = await runAnswerQualityGate(
+            sessionID: gateSessionID, request: text, depth: qualityGateDepth,
+            goalVerifyDepth: goalVerifyDepth)
+        guard !gateContinued else { return }
         await runGoalVerification(sessionID: gateSessionID, noProgressCount: goalVerifyDepth)
     }
 

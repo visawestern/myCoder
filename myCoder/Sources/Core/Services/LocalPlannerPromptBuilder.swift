@@ -28,7 +28,8 @@ package enum LocalPlannerPromptBuilder {
      "skills": ["installed skill ids from the catalog"],
      "questions": ["bounded questions for the main model to investigate"],
      "instructions": ["task-specific guidance on HOW to perform the task"],
-     "fragments": ["up to 2 ids from the allowed reference list"]}
+     "fragments": ["up to 2 ids from the allowed reference list"],
+     "acceptance": ["up to 6 checkable acceptance criteria"]}
      Allowed reference fragment ids: \(allowedFragmentIDs.joined(separator: ", ")).
      Choose fragments only when one clearly fits the task; they are rules
      the main model will read for this task. Omit the field when nothing fits.
@@ -76,6 +77,13 @@ package enum LocalPlannerPromptBuilder {
     instructions. Do not include implementation code, tool calls, or invented
     files in instructions; each instruction must be one line, at most 400
     characters. Do not answer the request or write the implementation.
+    "acceptance" is how the work will be accepted: up to six criteria that a
+    reviewer can check against the answer, the changed files and the tool
+    results, each one line, at most 300 characters, derived only from the
+    user's request and project rules (for example: the reported failure is
+    covered by a test that fails before and passes after; every caller of a
+    renamed symbol is updated; the build and tests were run and passed). No
+    wishes beyond the request. Omit the field for a pure question.
     """
     }
 

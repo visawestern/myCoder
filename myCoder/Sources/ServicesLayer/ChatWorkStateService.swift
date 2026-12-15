@@ -138,6 +138,31 @@ package enum ChatWorkStateService {
         return paths
     }
 
+    /// Files the chat worked with (read or changed), most recent first.
+/// - Input: messages of the chat
+/// - Output: path arguments of reading/mutating tool calls, newest first, unique
+/// - What: the next turn most likely needs the files the previous turns
+///   touched; `ContextFocusFiles` turns them into index paths
+/// - Dependencies: toolCalls, WorkStageLogic tool sets, pathArgumentKeys
+    package static func recentFiles(in messages: [Message], limit: Int) -> [String] {
+        guard limit > 0 else { return [] }
+        let relevant = WorkStageLogic.mutatingTools.union(["read_file", "read_symbol"])
+        var paths: [String] = []
+        var seen = Set<String>()
+        for call in toolCalls(in: messages).reversed() {
+            guard relevant.contains(call.name.lowercased()),
+                  let args = arguments(from: call.args) else { continue }
+            for key in pathArgumentKeys {
+                if let path = args[key], !path.isEmpty {
+                    if seen.insert(path).inserted { paths.append(path) }
+                    break
+                }
+            }
+            if paths.count >= limit { break }
+        }
+        return paths
+    }
+
     /// Tool arguments are a JSON object string; a truncated payload yields nil
     /// instead of a made-up dictionary.
 /// - Input: raw JSON string

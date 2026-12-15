@@ -38,6 +38,17 @@ package enum AttachedFilePromptLogic {
     /// при построении следующих ходов чата.
     package static let historyStart = "<!-- myCoder-attached-files:start -->"
     package static let historyEnd = "<!-- myCoder-attached-files:end -->"
+    /// Скрытая строка с абсолютным путём вложения: по ней следующие ходы
+    /// находят файл после перезапуска (сами `Message.files` в базе не живут).
+    package static let pathMarkerPrefix = "<!-- myCoder-attached-file: "
+    package static let pathMarkerSuffix = " -->"
+    /// Подзаголовок группы файлов из прошлых сообщений чата.
+    package static let priorHeading = "Приложены ранее в этом чате — содержимое текущее, перечитано с диска перед этим ходом:"
+    /// Общий потолок на файлы из прошлых сообщений: старое вложение не
+    /// должно съедать бюджет хода; сверх него — только имя и путь.
+    package static let maxPriorTotalBytes = 192 * 1024
+    /// Сколько прошлых вложений вообще рассматривать (самые свежие).
+    package static let maxPriorFiles = 8
 
     /// - Input: вложения композера и корень проекта (может быть пустым).
     /// - Output: секция для промпта, пути вложенных файлов, предупреждение.
@@ -46,16 +57,27 @@ package enum AttachedFilePromptLogic {
     ///   секции и предупреждение, без молчаливой обрезки.
     /// - Dependencies: `maxFileBytes`, `FileManager`, `Data(contentsOf:)`.
     package static func read(files: [FileInfo],
+                             priorFiles: [FileInfo] = [],
                              projectRoot: String,
-                             maxBytes: Int = maxFileBytes) -> AttachedFilePrompt {
-        guard !files.isEmpty else {
+                             maxBytes: Int = maxFileBytes,
+                             maxPriorBytes: Int = maxPriorTotalBytes) -> AttachedFilePrompt {
+        let currentPaths = Set(files.compactMap { $0.path.map(standardized) })
+        let prior = priorFiles.filter { file in
+            guard let path = file.path, !path.isEmpty else { return false }
+            return !currentPaths.contains(standardized(path))
+        }
+        guard !files.isEmpty || !prior.isEmpty else {
             return AttachedFilePrompt(section: nil, includedPaths: [], warning: nil)
         }
         var blocks: [String] = []
+        var markers: [String] = []
         var includedPaths: [String] = []
         var warnings: [String] = []
         var anyIncluded = false
         for file in files {
+            if let path = file.path, !path.isEmpty {
+                markers.append(pathMarkerPrefix + standardized(path) + pathMarkerSuffix)
+            }
             guard let path = file.path, !path.isEmpty else {
                 blocks.append("### \(file.name) — не прочитан: путь не указан")
                 warnings.append("Файл \(file.name) не прочитан: путь не указан.")
@@ -105,11 +127,35 @@ package enum AttachedFilePromptLogic {
             blocks.append("### \(file.name)\n\(fence)\n\(content)\n\(fence)")
             includedPaths.append(contentsOf: pathForms(path: path, projectRoot: projectRoot))
         }
-        var lines: [String] = []
+        var priorBlocks: [String] = []
+        var priorUsed = 0
+        for file in prior {
+            guard let path = file.path else { continue }
+            let absolute = standardized(path)
+            guard let data = FileManager.default.contents(atPath: absolute) else {
+                priorBlocks.append("### \(file.name) — приложен ранее, сейчас не читается (удалён или перемещён): \(absolute)")
+                continue
+            }
+            guard data.count <= maxBytes, priorUsed + data.count <= maxPriorBytes,
+                  let content = String(data: data, encoding: .utf8) else {
+                priorBlocks.append("### \(file.name) — приложен ранее, целиком не включён (лимит вложений хода); дочитай инструментом: \(absolute)")
+                continue
+            }
+            priorUsed += data.count
+            anyIncluded = true
+            let fence = codeFence(for: content)
+            priorBlocks.append("### \(file.name)\n\(fence)\n\(content)\n\(fence)")
+            includedPaths.append(contentsOf: pathForms(path: absolute, projectRoot: projectRoot))
+        }
+        var lines: [String] = markers
         if anyIncluded {
             lines.append("Каждый файл приложен целиком — перечитывать инструментами не нужно.")
         }
         lines.append(contentsOf: blocks)
+        if !priorBlocks.isEmpty {
+            lines.append(priorHeading)
+            lines.append(contentsOf: priorBlocks)
+        }
         let body = historyStart + "\n" + lines.joined(separator: "\n") + "\n" + historyEnd
         let warning = warnings.isEmpty ? nil : warnings.joined(separator: "\n")
         return AttachedFilePrompt(
@@ -170,17 +216,95 @@ package enum AttachedFilePromptLogic {
     }
 
     /// - Input: текст пользовательского хода и сохранённые части сообщения.
-    /// - Output: текст для истории, дополненный полными файлами из аудита.
-    /// - What: извлекает только секции с собственными маркерами; прочие
-    ///   compiled-context пакеты не копируются повторно.
-    /// - Dependencies: `historyStart`, `historyEnd`, `MessagePartContent`.
+    /// - Output: текст для истории с короткой пометкой о приложенных файлах.
+    /// - What: история хранит только факт вложения («приложены: a.html»),
+    ///   а не снимок файла. Полный снимок в истории дробился сжатием истории
+    ///   на сотни ложных «тезисов», обрезался до 600 символов и к тому же
+    ///   устаревал после правок; содержимое теперь каждый ход перечитывается
+    ///   с диска (`priorFiles` в `read`).
+    /// - Dependencies: `historySection(in:)`, `attachedNames(in:)`.
     package static func historyContent(content: String, parts: [MessagePartContent]) -> String {
-        let sections = parts.compactMap { part -> String? in
-            guard case .compiledContext(let auditText) = part else { return nil }
-            return historySection(in: auditText)
+        let names = parts.flatMap { part -> [String] in
+            guard case .compiledContext(let auditText) = part,
+                  let section = historySection(in: auditText) else { return [] }
+            return attachedNames(in: section)
         }
-        guard !sections.isEmpty else { return content }
-        return content + "\n\n" + sections.joined(separator: "\n\n")
+        guard !names.isEmpty else { return content }
+        return content + "\n\n[Приложены файлы: \(names.joined(separator: ", "))]"
+    }
+
+    /// - Input: секция вложений между маркерами.
+    /// - Output: имена файлов текущего хода (без группы «приложены ранее»).
+    /// - What: заголовки `### имя[ — пометка]` до подзаголовка прошлых вложений.
+    /// - Dependencies: `priorHeading`.
+    private static func attachedNames(in section: String) -> [String] {
+        var names: [String] = []
+        var insideFence: String?
+        for line in section.components(separatedBy: "\n") {
+            if let fence = insideFence {
+                if line == fence { insideFence = nil }
+                continue
+            }
+            if line.hasPrefix("````") || line.hasPrefix("```") {
+                insideFence = line
+                continue
+            }
+            if line == priorHeading { break }
+            guard line.hasPrefix("### ") else { continue }
+            let title = String(line.dropFirst(4))
+            let name = title.components(separatedBy: " — ").first ?? title
+            if !name.isEmpty { names.append(name) }
+        }
+        return names
+    }
+
+    /// - Input: сообщения чата (файлы и части), самое старое первым.
+    /// - Output: файлы, приложенные пользователем в этих сообщениях, самые
+    ///   свежие первыми, без повторов, не больше `maxPriorFiles`.
+    /// - What: путь берётся из `Message.files` (живёт в памяти сессии) и из
+    ///   скрытых маркеров в аудите пака (переживает перезапуск).
+    /// - Dependencies: `pathMarkerPrefix`, `historySection(in:)`.
+    package static func priorFiles(in messages: [(files: [FileInfo]?, parts: [MessagePartContent])],
+                                   limit: Int = maxPriorFiles) -> [FileInfo] {
+        var result: [FileInfo] = []
+        var seen = Set<String>()
+        for message in messages.reversed() {
+            var paths = (message.files ?? []).compactMap(\.path)
+            for part in message.parts {
+                guard case .compiledContext(let auditText) = part,
+                      let section = historySection(in: auditText) else { continue }
+                paths.append(contentsOf: markedPaths(in: section))
+            }
+            for path in paths where !path.isEmpty {
+                let absolute = standardized(path)
+                guard seen.insert(absolute).inserted else { continue }
+                let name = (absolute as NSString).lastPathComponent
+                let type = FileType.from(ext: (absolute as NSString).pathExtension)
+                result.append(FileInfo(name: name, type: type, path: absolute))
+                if result.count >= limit { return result }
+            }
+        }
+        return result
+    }
+
+    /// - Input: секция вложений.
+    /// - Output: абсолютные пути из скрытых маркеров.
+    /// - What: строки вида `<!-- myCoder-attached-file: путь -->`.
+    /// - Dependencies: `pathMarkerPrefix`, `pathMarkerSuffix`.
+    private static func markedPaths(in section: String) -> [String] {
+        section.components(separatedBy: "\n").compactMap { line in
+            guard line.hasPrefix(pathMarkerPrefix), line.hasSuffix(pathMarkerSuffix) else { return nil }
+            let path = line.dropFirst(pathMarkerPrefix.count).dropLast(pathMarkerSuffix.count)
+            return path.isEmpty ? nil : String(path)
+        }
+    }
+
+    /// - Input: путь с диска.
+    /// - Output: нормализованный абсолютный путь.
+    /// - What: убирает `.`/`..`, чтобы один файл сравнивался как один.
+    /// - Dependencies: `URL.standardizedFileURL`.
+    private static func standardized(_ path: String) -> String {
+        URL(fileURLWithPath: path).standardizedFileURL.path
     }
 
     /// - Input: сохранённый аудит полного пакета.

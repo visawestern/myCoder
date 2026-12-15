@@ -69,12 +69,19 @@ package enum SendContextPreparationLogic {
                         budgetTokens: Int = TurnContextCompiler.defaultBudgetTokens,
                         fullWindowTokens: Int? = nil,
                         lspSection: ContextSection? = nil,
-                        attachedFiles: [FileInfo] = []) -> SendContextPreparation {
+                        attachedFiles: [FileInfo] = [],
+                        priorAttachedFiles: [FileInfo] = [],
+                        focusFiles: [String] = []) -> SendContextPreparation {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         // Приложенные файлы читаются локально и идут в промпт целиком на
         // любом маршруте (даже без пака): file-part до OpenAI-compatible
         // провайдера не доходит, а excerpt'а из пака модели не хватало.
-        let attached = AttachedFilePromptLogic.read(files: attachedFiles, projectRoot: projectPath)
+        // Файлы, приложенные в прошлых сообщениях чата, перечитываются с диска
+        // каждый ход: модель видит их текущее содержимое (в т.ч. после своих
+        // правок), а не устаревший снимок в истории.
+        let attached = AttachedFilePromptLogic.read(files: attachedFiles,
+                                                    priorFiles: priorAttachedFiles,
+                                                    projectRoot: projectPath)
         let attachedText = AttachedFilePromptLogic.applying(attached.section, to: message)
         guard isEnabled, !trimmed.isEmpty else {
             return SendContextPreparation(modelText: attached.isEmpty ? message : attachedText,
@@ -137,6 +144,7 @@ package enum SendContextPreparationLogic {
             impact: impact,
             runningBackgroundTasks: runningBackgroundTasks,
             lspSection: lspSection,
+            focusFiles: ContextFocusFiles.boardPaths(focusFiles, board: board, projectRoot: projectPath),
             onStage: onStage
         )
         let pack = attached.isEmpty ? compiled : AttachedFilePromptLogic.applied(attached, to: compiled)
@@ -215,7 +223,9 @@ package enum SendContextPreparationLogic {
                             budgetTokens: Int = TurnContextCompiler.defaultBudgetTokens,
                             fullWindowTokens: Int? = nil,
                             lspSection: ContextSection? = nil,
-                            attachedFiles: [FileInfo] = []) async -> SendContextPreparation {
+                            attachedFiles: [FileInfo] = [],
+                            priorAttachedFiles: [FileInfo] = [],
+                            focusFiles: [String] = []) async -> SendContextPreparation {
         await Task.detached(priority: .userInitiated) {
             prepare(
                 message: message,
@@ -237,7 +247,9 @@ package enum SendContextPreparationLogic {
                 budgetTokens: budgetTokens,
                 fullWindowTokens: fullWindowTokens,
                 lspSection: lspSection,
-                attachedFiles: attachedFiles
+                attachedFiles: attachedFiles,
+                priorAttachedFiles: priorAttachedFiles,
+                focusFiles: focusFiles
             )
         }.value
     }

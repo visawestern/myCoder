@@ -22,6 +22,12 @@ package struct DirectSendPreparationResult {
     package var sendSessionID: String?
     package var appendedUserMessageID: String?
     package var earlySendInfo: MessageSendInfo
+    /// Файлы, приложенные в прошлых сообщениях чата: перечитываются с диска
+    /// каждый ход (модель видит текущую версию, а не снимок в истории).
+    package var priorAttachedFiles: [FileInfo] = []
+    /// Пути из прошлых вызовов инструментов (читал/правил), самые свежие
+    /// первыми: кандидаты точечного контекста на «продолжай».
+    package var focusFiles: [String] = []
 
     package init(assistantID: String, selectedID: String? = nil, messageID: String, agentMode: AgentMode, sendOptions: MessageSendOptions, localProviders: [LocalProviderConfig], route: SendRoute, turnSessionID: String? = nil, capturedProjectRoot: String, capturedToolRoot: String, capturedModelID: String, capturedParameters: ModelCallParameters, priorTurnsForContext: [ChatHistoryBuilder.Turn], earlyPreparedSessionID: String? = nil, sendSessionID: String? = nil, appendedUserMessageID: String? = nil, earlySendInfo: MessageSendInfo) {
         self.assistantID = assistantID
@@ -169,6 +175,13 @@ extension ChatPanelView {
         // data AND the chat history; project-less chats use the history as
         // their context. Computed BEFORE the user message is appended so the
         // current message never leaks into its own context.
+        let priorWork = await MainActor.run { () -> (attached: [FileInfo], focus: [String]) in
+            let msgs = messageStore.messages(in: turnSessionID)
+            return (
+                AttachedFilePromptLogic.priorFiles(in: msgs.filter { $0.role == .user }.map { (files: $0.files, parts: $0.parts) }),
+                ChatWorkStateService.recentFiles(in: msgs, limit: ContextFocusFiles.maxFiles * 4)
+            )
+        }
         let priorTurnsForContext = await MainActor.run { () -> [ChatHistoryBuilder.Turn] in
             let msgs = messageStore.messages(in: turnSessionID)
             // C1: сводка сжатия идёт модели как реплика, а не отбрасывается.
@@ -256,7 +269,7 @@ extension ChatPanelView {
                 appState.selectedSession = preparedSession
             }
         }
-        return DirectSendPreparationResult(
+        var result = DirectSendPreparationResult(
             assistantID: assistantID,
             selectedID: selectedID,
             messageID: messageID,
@@ -275,5 +288,8 @@ extension ChatPanelView {
             appendedUserMessageID: appendedUserMessageID,
             earlySendInfo: earlySendInfo
         )
+        result.priorAttachedFiles = priorWork.attached
+        result.focusFiles = priorWork.focus
+        return result
     }
 }

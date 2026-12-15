@@ -18,15 +18,25 @@ extension TurnContextCompiler {
         )
     }
 
-    /// One block per file: the most relevant symbol, or the line the user
-    /// pointed at. Several overlapping blocks of the same file waste the
-    /// budget and add nothing.
+    /// Файл не больше этого размера уходит удалённой модели целиком: кусок
+    /// в 60–80 строк из небольшого файла почти всегда заставлял её дочитывать
+    /// тот же файл инструментом — лишний ход и лишние токены (оркестрация,
+    /// 2026-12-15). ~12 КБ ≈ 3k токенов, в бюджет пака помещается с запасом.
+    package static let wholeFileMaxBytes = 12 * 1024
+
+    /// One block per file: the line the user pointed at, the whole file when
+    /// it is small, or the most relevant symbol. Several overlapping blocks of
+    /// the same file waste the budget and add nothing.
     package static func reference(for candidate: ContextCandidate,
                           plan: ContextQueryPlan) -> TaskReference? {
         if plan.files.contains(candidate.path), let line = plan.lineNumbers.first {
             return TaskReference(path: candidate.path, symbol: nil,
                                  startLine: max(1, line - 5),
                                  endLine: line + 25, why: nil)
+        }
+        if candidate.estimatedBytes > 0, candidate.estimatedBytes <= wholeFileMaxBytes {
+            return TaskReference(path: candidate.path, symbol: nil,
+                                 startLine: nil, endLine: nil, why: nil)
         }
         if let symbol = candidate.matchedSymbols.first {
             return TaskReference(path: candidate.path, symbol: symbol.name,

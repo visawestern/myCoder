@@ -142,10 +142,10 @@ struct AttachedFilePromptLogicTests {
         #expect(preparation.modelText.contains("ASYNC_ATTACHMENT_MARKER"))
     }
 
-    @Test("Полное вложение восстанавливается из сохранённой части compiledContext")
-    func fullAttachmentReplaysIntoHistory() {
+    @Test("История хранит факт вложения, а не устаревший снимок файла")
+    func historyKeepsOnlyAttachmentNames() {
         let audit = "## Системная инструкция\nправила\n\n" + "## Приложенные файлы\n"
-            + AttachedFilePromptLogic.historyStart + "\n### aquarium.html\nFULL_HISTORY_MARKER\n"
+            + AttachedFilePromptLogic.historyStart + "\n### aquarium.html\n````\nFULL_HISTORY_MARKER\n### not-a-heading\n````\n"
             + AttachedFilePromptLogic.historyEnd + "\n## Запрос\nсобери standalone"
         let history = AttachedFilePromptLogic.historyContent(
             content: "первичный запрос",
@@ -153,9 +153,82 @@ struct AttachedFilePromptLogicTests {
         )
 
         #expect(history.contains("первичный запрос"))
-        #expect(history.contains("FULL_HISTORY_MARKER"))
-        #expect(history.contains(AttachedFilePromptLogic.historyStart))
+        #expect(history.contains("[Приложены файлы: aquarium.html]"))
+        #expect(!history.contains("FULL_HISTORY_MARKER"))
+        #expect(!history.contains("not-a-heading"))
         #expect(!history.contains("правила"))
         #expect(!history.contains("собери standalone"))
+    }
+
+    @Test("Вложение прошлого хода перечитывается с диска: модель видит текущую версию")
+    func priorAttachmentIsReReadFresh() throws {
+        let root = try makeProject()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("aquarium.html")
+        try "OLD_VERSION".write(to: file, atomically: true, encoding: .utf8)
+        let first = AttachedFilePromptLogic.read(
+            files: [FileInfo(name: "aquarium.html", type: .html, path: file.path)],
+            projectRoot: root.path)
+        let audit = "## Приложенные файлы\n" + (first.section?.body ?? "")
+
+        // Модель правит файл, пользователь пишет следующее сообщение без вложений.
+        try "NEW_VERSION".write(to: file, atomically: true, encoding: .utf8)
+        let prior = AttachedFilePromptLogic.priorFiles(in: [(files: nil, parts: [.compiledContext(audit)])])
+        #expect(prior.map(\.path) == [URL(fileURLWithPath: file.path).standardizedFileURL.path])
+
+        let preparation = SendContextPreparationLogic.prepare(
+            message: "добавь рыбок",
+            records: [],
+            projectPath: "",
+            isEnabled: false,
+            priorAttachedFiles: prior
+        )
+        #expect(preparation.modelText.contains("NEW_VERSION"))
+        #expect(!preparation.modelText.contains("OLD_VERSION"))
+        #expect(preparation.modelText.contains(AttachedFilePromptLogic.priorHeading))
+    }
+
+    @Test("Файл, приложенный и сейчас, и раньше, вкладывается один раз")
+    func currentAttachmentWinsOverPrior() throws {
+        let root = try makeProject()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("a.js")
+        try "ONCE_MARKER".write(to: file, atomically: true, encoding: .utf8)
+        let info = FileInfo(name: "a.js", type: .javascript, path: file.path)
+        let prompt = AttachedFilePromptLogic.read(files: [info], priorFiles: [info], projectRoot: root.path)
+        let body = prompt.section?.body ?? ""
+        #expect(body.components(separatedBy: "ONCE_MARKER").count == 2)
+        #expect(!body.contains(AttachedFilePromptLogic.priorHeading))
+    }
+
+    @Test("Прошлые вложения сверх общего лимита идут только путём")
+    func priorAttachmentsRespectTotalBudget() throws {
+        let root = try makeProject()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = root.appendingPathComponent("a.txt")
+        let b = root.appendingPathComponent("b.txt")
+        try String(repeating: "a", count: 800).write(to: a, atomically: true, encoding: .utf8)
+        try String(repeating: "b", count: 800).write(to: b, atomically: true, encoding: .utf8)
+        let prompt = AttachedFilePromptLogic.read(
+            files: [],
+            priorFiles: [FileInfo(name: "a.txt", type: .unknown, path: a.path),
+                         FileInfo(name: "b.txt", type: .unknown, path: b.path)],
+            projectRoot: root.path,
+            maxPriorBytes: 1_000)
+        let body = prompt.section?.body ?? ""
+        #expect(body.contains(String(repeating: "a", count: 800)))
+        #expect(!body.contains(String(repeating: "b", count: 800)))
+        #expect(body.contains("дочитай инструментом"))
+    }
+
+    @Test("Прошлые вложения: самые свежие первыми, без повторов")
+    func priorFilesNewestFirstUnique() {
+        let older = FileInfo(name: "x.js", type: .javascript, path: "/tmp/p/x.js")
+        let newer = FileInfo(name: "y.js", type: .javascript, path: "/tmp/p/y.js")
+        let files = AttachedFilePromptLogic.priorFiles(in: [
+            (files: [older], parts: []),
+            (files: [newer, older], parts: [])
+        ])
+        #expect(files.map(\.name) == ["y.js", "x.js"])
     }
 }

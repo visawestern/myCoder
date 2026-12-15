@@ -10,6 +10,7 @@ package enum TurnContextPlanningService {
                                     records: [FileIndexRecord],
                                     priorTurns: [ChatHistoryBuilder.Turn],
                                     ledger: TaskLedger?,
+                                    focusFiles: [String] = [],
                                                                         complete: (@Sendable ([DirectChatMessage]) async throws -> String)? = nil) async -> LocalQueryPlanResult {
         let skillsRoot = MyCoderPaths.skillsDir(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
         let catalog = TurnEvidence.skillCatalog(directory: skillsRoot)
@@ -24,7 +25,8 @@ package enum TurnContextPlanningService {
             ?? "Граф недоступен; проверь зависимости поиском в коде."
         let context = LocalPlannerContextBuilder.build(message: message, board: board, memories: memories,
                                                        taskContext: taskContext, graphContext: graphContext,
-                                                       skillIDs: catalog.map(\.id))
+                                                       skillIDs: catalog.map(\.id),
+                                                       focusFiles: focusFiles)
         // M1: per-role routing may inject the routed .planning transport; nil
         // keeps the default internal-model completion. Passthrough only — the
         // fallback semantics (catch → .fallback(reason:)) stay in the planner.
