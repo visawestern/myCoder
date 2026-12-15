@@ -17,13 +17,18 @@ package struct DirectChatResult: Equatable {
     /// Raw SSE data payloads (or the raw JSON body for non-streaming) in
     /// server arrival order. Debug aid surfaced by the "Сырой ответ" button.
     package let rawEvents: [String]
+    /// Why the provider stopped (`stop`, `length`, `tool_calls`…); nil when
+    /// the provider did not say. `length` means the output limit cut the
+    /// answer (live 2026-12-15: kitani defaults to 1024 tokens).
+    package let finishReason: String?
 
     package init(content: String, reasoning: String? = nil, usage: UsageCapture? = nil,
-         rawEvents: [String] = []) {
+         rawEvents: [String] = [], finishReason: String? = nil) {
         self.content = content
         self.reasoning = reasoning
         self.usage = usage
         self.rawEvents = rawEvents
+        self.finishReason = finishReason
     }
 }
 
@@ -71,6 +76,8 @@ package enum DirectChatClient {
 
         var content: String?
         var reasoning: String?
+        let finishReason = ((json["choices"] as? [[String: Any]])?.first?["finish_reason"] as? String)
+            ?? (json["done_reason"] as? String)
         // OpenAI: choices[0].message.content
         if let choices = json["choices"] as? [[String: Any]],
            let message = choices.first?["message"] as? [String: Any] {
@@ -92,7 +99,8 @@ package enum DirectChatClient {
         return DirectChatResult(
             content: content,
             reasoning: normalizedReasoning(reasoning),
-            usage: usage
+            usage: usage,
+            finishReason: finishReason
         )
     }
 

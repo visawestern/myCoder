@@ -43,7 +43,13 @@ extension ChatPanelView {
             // No rotation list: the old path, same model with retries.
             let parts = timelineParts
             let model = targets.first?.model ?? activeModel
-            return try await RequestRetryPolicy.withRetries {
+            return try await RequestRetryPolicy.withRetries(onRetry: { notice in
+                // Повтор виден сразу: статус рядом с «Генерация...» и строка консоли.
+                await ChatConsoleLog.record(sessionID, "⚠︎ " + notice.text)
+                if let sessionID {
+                    await MainActor.run { GenerationLogStore.shared.setStatus(sessionID: sessionID, "⚠︎ " + notice.text) }
+                }
+            }) {
                 try await streamDirectChat(
                     baseURL: targets.first?.baseURL ?? "", apiKey: targets.first?.apiKey, model: model,
                     messages: messages, parameters: ModelCallParametersStore.parameters(for: model),

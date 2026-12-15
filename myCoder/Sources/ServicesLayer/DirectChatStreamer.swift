@@ -73,6 +73,12 @@ package struct DirectChatStreamAccumulator {
     package private(set) var rawText = ""
     /// Raw `data:` payloads in arrival order (debug "Сырой ответ" button).
     package private(set) var rawEvents: [String] = []
+    /// Last non-empty `finish_reason` the provider sent (`length` = cut by
+    /// the output limit). A later chunk with `null` never erases it.
+    package private(set) var finishReason: String?
+    /// Error message a provider sent INSIDE the SSE stream
+    /// (`data: {"error":{"message":…}}`) instead of an HTTP status.
+    package private(set) var streamError: String?
 
     /// The visible reasoning text: real plain thinking only. Providers that
     /// send non-text reasoning records (e.g. mercury-3's
@@ -105,7 +111,13 @@ package struct DirectChatStreamAccumulator {
         }
 
         var changed = false
+        if let message = Self.errorMessage(in: json) {
+            streamError = message
+        }
         if let choice = (json["choices"] as? [[String: Any]])?.first {
+            if let reason = choice["finish_reason"] as? String, !reason.isEmpty {
+                finishReason = reason
+            }
             if let delta = choice["delta"] as? [String: Any],
                apply(delta) {
                 changed = true
@@ -138,8 +150,21 @@ package struct DirectChatStreamAccumulator {
             content: content,
             reasoning: visibleReasoning.isEmpty ? nil : visibleReasoning,
             usage: usage,
-            rawEvents: rawEvents
+            rawEvents: rawEvents,
+            finishReason: finishReason
         )
+    }
+
+    /// - Input: one decoded SSE payload.
+    /// - Output: the provider's error text, or nil when the chunk is not an error.
+    /// - What: reads `error.message`, a plain `error` string or `detail`.
+    /// - Dependencies: none.
+    package static func errorMessage(in json: [String: Any]) -> String? {
+        if let error = json["error"] as? [String: Any] {
+            return (error["message"] as? String) ?? (error["code"] as? String) ?? "provider error"
+        }
+        if let error = json["error"] as? String, !error.isEmpty { return error }
+        return nil
     }
 
     /// Result of a response body that was not SSE at all.
@@ -333,6 +358,11 @@ package enum DirectChatStreamer {
             return fallback
         }
         guard !accumulator.isEmpty else {
+            // The provider reported an error inside the stream: surface its
+            // text (retryable like a gateway failure) instead of "empty".
+            if let streamError = accumulator.streamError {
+                throw DirectChatError.http(status: 503, body: streamError)
+            }
             if accumulator.sawDataLine {
                 throw DirectChatError.emptyResponse
             }

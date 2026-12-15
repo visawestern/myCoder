@@ -52,7 +52,10 @@ package enum RequestRetryPolicy {
 
     /// Выполняет `operation`, ретрая только транзиентные сбои.
     /// `attempts` — суммарное число попыток (включая первую).
+    /// `onRetry` (owner 2026-12-15) вызывается перед каждой паузой: повторы
+    /// раньше шли молча до ~5 минут, а чат показывал только «Генерация...».
     package static func withRetries<T>(attempts: Int = defaultMaxAttempts,
+                               onRetry: ((RetryNotice) async -> Void)? = nil,
                                operation: () async throws -> T) async throws -> T {
         var attempt = 0
         while attempt < attempts {
@@ -68,6 +71,8 @@ package enum RequestRetryPolicy {
                 }
                 attempt += 1
                 let delay = delayBeforeRetry(attempt: attempt)
+                await onRetry?(RetryNotice(nextAttempt: attempt + 1, maxAttempts: attempts,
+                                           delaySeconds: delay, error: error))
                 // try (не try?): отмена во время паузы пробрасывается наружу,
                 // а не глотается с последующим лишним запросом к провайдеру.
                 try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
@@ -75,5 +80,23 @@ package enum RequestRetryPolicy {
         }
         // Недостижимо: цикл выходит только через return или итоговый throw.
         throw DirectChatError.transport("retries exhausted")
+    }
+}
+
+/// Один предстоящий повтор: какая попытка, из скольких, через сколько и почему.
+package struct RetryNotice {
+    /// Номер следующей попытки (1-based, первая попытка — 1).
+    package let nextAttempt: Int
+    package let maxAttempts: Int
+    package let delaySeconds: TimeInterval
+    package let error: Error
+
+    /// - Input: none. - Output: строка «ошибка — повтор N из M через S с».
+    /// - What: текст для статуса рядом с «Генерация...» и для консоли.
+    /// - Dependencies: `ChatConsoleLog.shortError`, `L.t`.
+    package var text: String {
+        let seconds = delaySeconds < 10 ? String(format: "%.1f", delaySeconds) : String(Int(delaySeconds))
+        return L.t("Request failed: %@ — retry %@ of %@ in %@ s",
+                   ChatConsoleLog.shortError(error), String(nextAttempt), String(maxAttempts), seconds)
     }
 }

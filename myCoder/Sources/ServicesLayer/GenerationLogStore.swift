@@ -66,6 +66,9 @@ package final class GenerationLogStore: ObservableObject {
     package let capacity: Int
 
     @Published package private(set) var entriesBySession: [String: [GenerationLogEntry]] = [:]
+    /// Временный статус рядом с «Генерация...» (owner 2026-12-15): ошибка
+    /// запроса и ближайший повтор. Снимается, как только пошёл ответ.
+    @Published package private(set) var statusBySession: [String: String] = [:]
 
     package init(capacity: Int = 5000) {
         self.capacity = max(1, capacity)
@@ -107,6 +110,23 @@ package final class GenerationLogStore: ObservableObject {
     /// - Dependencies: `shared`.
     package nonisolated static func record(_ sessionID: String, _ text: String) async {
         await MainActor.run { shared.log(sessionID: sessionID, text) }
+    }
+
+    /// Поставить (или снять, `nil`) временный статус генерации сессии.
+    /// - Input: id сессии и текст статуса.
+    /// - Output: none.
+    /// - What: пустой id игнорируется; повтор того же текста не публикуется.
+    /// - Dependencies: нет.
+    package func setStatus(sessionID: String, _ text: String?) {
+        guard !sessionID.isEmpty, statusBySession[sessionID] != text else { return }
+        statusBySession[sessionID] = text
+    }
+
+    /// Временный статус генерации сессии.
+    /// - Input: id сессии. - Output: текст или nil.
+    /// - What: чтение. - Dependencies: нет.
+    package func status(sessionID: String) -> String? {
+        statusBySession[sessionID]
     }
 
     /// Записи одной сессии в хронологическом порядке.

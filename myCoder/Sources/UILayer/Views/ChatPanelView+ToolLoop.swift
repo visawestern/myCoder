@@ -45,6 +45,10 @@ extension ChatPanelView {
                 onQuotaWait: notifyQuotaWait
             ) { update in
                 let reasoning = update.reasoning.isEmpty ? nil : update.reasoning
+                // Пошёл ответ — временный статус ошибки/повтора больше не актуален.
+                if let sid = self.messageStore.sessionID(owningMessageID: assistantID) {
+                    GenerationLogStore.shared.setStatus(sessionID: sid, nil)
+                }
                 self.messageStore.update(id: assistantID) { msg in
                     if !update.content.isEmpty {
                         msg.content = update.content
@@ -277,6 +281,12 @@ extension ChatPanelView {
         MyCoderAPIServer.appendLog(
             "⏸ queued local tool approvals: " + approvals.map { "\($0.tool) id=\($0.id)" }.joined(separator: ", ")
         )
+        let consoleSession = messageStore.sessionID(owningMessageID: assistantID)
+        let names = approvals.map(\.tool).joined(separator: ", ")
+        Task { await ChatConsoleLog.record(consoleSession, "⏸ approval requested: \(names)") }
+        if let consoleSession {
+            GenerationLogStore.shared.setStatus(sessionID: consoleSession, "⏸ " + L.t("Waiting for your approval: %@", names))
+        }
         if needsUserAttention { playLocalApprovalSound() }
     }
 
@@ -351,6 +361,9 @@ extension ChatPanelView {
         MyCoderAPIServer.appendLog(
             "⏸ local tool approval resolved: \(approval.tool) approved=\(approved) id=\(approval.id)"
         )
+        let consoleSession = messageStore.sessionID(owningMessageID: assistantID)
+        if let consoleSession { GenerationLogStore.shared.setStatus(sessionID: consoleSession, nil) }
+        Task { await ChatConsoleLog.record(consoleSession, "⏵ approval \(approved ? "granted" : "denied"): \(approval.tool)") }
         return approved
     }
 
