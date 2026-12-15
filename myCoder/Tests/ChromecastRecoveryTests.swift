@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import CoreGraphics
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Регрессия пустого CHROMECAST (owner report 2026-12-15: превью чёрное,
 /// панель «Local file» пустая, «вроде работает, но не работает»).
