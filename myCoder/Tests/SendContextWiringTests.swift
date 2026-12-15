@@ -14,6 +14,7 @@ struct SendContextWiringTests {
     func sendUsesCompiler() throws {
         let source = try RepoRoot.chatPanelSourceText
         #expect(source.contains("SendContextPreparationLogic.prepareAsync("))
+        #expect(source.contains("attachedFiles: files"))
         #expect(source.contains("appState.beginContextCompilation(sessionID: sendSessionID)"))
         #expect(source.contains("appState.endContextCompilation(sessionID: sendSessionID)"))
         #expect(source.contains("SendContextPreparationLogic.contextParts("))

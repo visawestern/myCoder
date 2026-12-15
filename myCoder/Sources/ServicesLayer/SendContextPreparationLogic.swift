@@ -68,19 +68,29 @@ package enum SendContextPreparationLogic {
                         onStage: (@Sendable (ContextStageLogLogic.Stage) -> Void)? = nil,
                         budgetTokens: Int = TurnContextCompiler.defaultBudgetTokens,
                         fullWindowTokens: Int? = nil,
-                        lspSection: ContextSection? = nil) -> SendContextPreparation {
+                        lspSection: ContextSection? = nil,
+                        attachedFiles: [FileInfo] = []) -> SendContextPreparation {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Приложенные файлы читаются локально и идут в промпт целиком на
+        // любом маршруте (даже без пака): file-part до OpenAI-compatible
+        // провайдера не доходит, а excerpt'а из пака модели не хватало.
+        let attached = AttachedFilePromptLogic.read(files: attachedFiles, projectRoot: projectPath)
+        let attachedText = AttachedFilePromptLogic.applying(attached.section, to: message)
         guard isEnabled, !trimmed.isEmpty else {
-            return SendContextPreparation(modelText: message, pack: nil,
-                                          warning: extraWarning, status: .disabled)
+            return SendContextPreparation(modelText: attached.isEmpty ? message : attachedText,
+                                          pack: nil,
+                                          warning: combinedWarning(attached.warning, extraWarning),
+                                          status: .disabled)
         }
         // An open project supplies evidence even before the first chat turn.
         // Plan mode is NOT an exception: a chat without a project has nothing
         // to collect on its first message, and the model must not receive a
         // fabricated pack (user directive 2026-11-13).
         guard !projectPath.isEmpty || !priorTurns.isEmpty else {
-            return SendContextPreparation(modelText: message, pack: nil,
-                                          warning: extraWarning, status: .projectlessFirstTurn)
+            return SendContextPreparation(modelText: attached.isEmpty ? message : attachedText,
+                                          pack: nil,
+                                          warning: combinedWarning(attached.warning, extraWarning),
+                                          status: .projectlessFirstTurn)
         }
         // A chat without a project: the previous chat messages are the only
         // context that exists. They are compiled into a chat-history pack.
@@ -88,11 +98,14 @@ package enum SendContextPreparationLogic {
         // nothing was wrong — the send is complete without project evidence.
         guard !projectPath.isEmpty else {
             if let pack = TurnContextCompiler.compileChatHistory(message: message, turns: priorTurns, systemPrompt: systemPrompt) {
-                return SendContextPreparation(modelText: pack.text, pack: pack,
-                                              warning: extraWarning, status: .chatContext)
+                let merged = attached.isEmpty ? pack : AttachedFilePromptLogic.applied(attached, to: pack)
+                return SendContextPreparation(modelText: merged.text, pack: merged,
+                                              warning: combinedWarning(attached.warning, extraWarning),
+                                              status: .chatContext)
             }
-            return SendContextPreparation(modelText: message, pack: nil,
-                                          warning: combinedWarning(nil, extraWarning),
+            return SendContextPreparation(modelText: attached.isEmpty ? message : attachedText,
+                                          pack: nil,
+                                          warning: combinedWarning(attached.warning, extraWarning),
                                           status: .projectless)
         }
         let board = preparedBoard ?? ContextBoardBuilder.build(projectPath: projectPath, records: records)
@@ -109,7 +122,7 @@ package enum SendContextPreparationLogic {
         } else {
             effectiveBudget = budgetTokens
         }
-        let pack = TurnContextCompiler.compile(
+        let compiled = TurnContextCompiler.compile(
             message: trimmed,
             board: board,
             projectRoot: projectPath,
@@ -126,10 +139,12 @@ package enum SendContextPreparationLogic {
             lspSection: lspSection,
             onStage: onStage
         )
+        let pack = attached.isEmpty ? compiled : AttachedFilePromptLogic.applied(attached, to: compiled)
         // Keep the task history, project rules, model fallback and known gaps
         // even when no source file matched. Absence of code is visible in the pack.
         let hasEvidence = !pack.citations.isEmpty || !pack.memoryIDs.isEmpty || pack.ledgerSummary != nil
-        var warning = combinedWarning(nil, extraWarning)
+            || !attached.includedPaths.isEmpty
+        var warning = combinedWarning(attached.warning, extraWarning)
         // Final full-window verification: request+system alone may exceed the
         // window (never truncated) — say so honestly instead of claiming fit.
         if let fullWindowTokens,
@@ -139,7 +154,7 @@ package enum SendContextPreparationLogic {
                contentTokens: ContextUsageLogic.estimateTokens(pack.text)
            ) {
             warning = combinedWarning(
-                "Запрос и системная инструкция превышают полное окно модели \(fullWindowTokens) токенов — отправлены целиком.",
+                "Системная инструкция, запрос, точечный контекст и приложенные файлы превышают полное окно модели \(fullWindowTokens) токенов — отправлены целиком.",
                 warning
             )
         }
@@ -199,7 +214,8 @@ package enum SendContextPreparationLogic {
                             onStage: (@Sendable (ContextStageLogLogic.Stage) -> Void)? = nil,
                             budgetTokens: Int = TurnContextCompiler.defaultBudgetTokens,
                             fullWindowTokens: Int? = nil,
-                            lspSection: ContextSection? = nil) async -> SendContextPreparation {
+                            lspSection: ContextSection? = nil,
+                            attachedFiles: [FileInfo] = []) async -> SendContextPreparation {
         await Task.detached(priority: .userInitiated) {
             prepare(
                 message: message,
@@ -220,7 +236,8 @@ package enum SendContextPreparationLogic {
                 onStage: onStage,
                 budgetTokens: budgetTokens,
                 fullWindowTokens: fullWindowTokens,
-                lspSection: lspSection
+                lspSection: lspSection,
+                attachedFiles: attachedFiles
             )
         }.value
     }
@@ -241,6 +258,9 @@ package enum SendContextPreparationLogic {
             }
             if !pack.memoryIDs.isEmpty {
                 facts.append("память: \(pack.memoryIDs.count)")
+            }
+            if pack.sections.contains(where: { $0.title == AttachedFilePromptLogic.sectionTitle }) {
+                facts.append("приложенные файлы")
             }
             if let ledger = pack.ledgerSummary, !ledger.isEmpty {
                 facts.append("состояние задачи")

@@ -180,7 +180,11 @@ extension ChatPanelView {
                 history.removeLast()
             }
             return history.map {
-                ChatHistoryBuilder.Turn(role: roleString($0.role), content: $0.content, isFinished: $0.isFinished)
+                ChatHistoryBuilder.Turn(
+                    role: roleString($0.role),
+                    content: AttachedFilePromptLogic.historyContent(content: $0.content, parts: $0.parts),
+                    isFinished: $0.isFinished
+                )
             }
         }
         // Every message collects context, including the first one in a chat

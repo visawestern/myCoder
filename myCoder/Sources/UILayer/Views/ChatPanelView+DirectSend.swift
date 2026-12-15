@@ -191,7 +191,7 @@ extension ChatPanelView {
                 }
             },
             fullWindowTokens: fullWindowTokens,
-            lspSection: lspSection
+            lspSection: lspSection, attachedFiles: files
         )
         if StreamDiagnostics.isEnabled {
             StreamDiagnostics.log(
