@@ -144,6 +144,14 @@ extension ChatPanelView {
             if call.arguments["__mycoder_truncated"] == "1", validationError == nil {
                 validationError = .incompleteJSON
             }
+            // MCP-тул подключённого рантайма — не «неизвестный»: валидацию
+            // встроенной таблицы он не проходит по определению, решение по
+            // нему принимает гейт доступа ниже (mcp__ → requireApproval).
+            if case .unknownTool = validationError,
+               LiveMCPRuntime.shared.mcpDescriptor(
+                   forQualifiedName: WebToolProtocolEmulator.canonicalized(call).name) != nil {
+                validationError = nil
+            }
             // Plan/Compose modes are read-only: mutating tools are refused
             // right away, without a security prompt (user directive
             // 2026-10-30, extended to compose 2026-11-05).

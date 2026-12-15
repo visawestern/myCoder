@@ -53,7 +53,9 @@ extension ToolInstructionGuide {
     package static func build(tools: [WebEmulatedTool] = WebEmulatedTool.allCases,
                       agentMode: AgentMode = .build,
                       skillIDs: [String] = [],
-                      mcpServerIDs: [String] = []) -> String {
+                      mcpServerIDs: [String] = [],
+                      mcpTools: [MCPToolDescriptor] = [],
+                      mcpUnavailable: [String] = []) -> String {
         let allowed = tools.filter { tool in
             // Каталог — не runtime-вызов: write/edit в plan-режиме видны
             // модели (она может писать файлы плана по plan-пути), а решение
@@ -104,6 +106,22 @@ extension ToolInstructionGuide {
         parts.append(contentsOf: allowed.map { tool in
             "### \(tool.rawValue)\n\(tool.description)\nArguments: \(tool.argumentSchema)\n\(notes(for: tool))"
         })
+        // MCP-тулы реального рантайма: квалифицированные имена и живые
+        // схемы из tools/list. Раздел появляется только когда серверы
+        // реально подключились в этом ходу (mcpTools непуст).
+        if !mcpTools.isEmpty {
+            var section = [
+                "## MCP tools (qualified names)",
+                "Call them exactly like built-in tools, with the qualified name in the \"name\" field of the ```tool block. The host executes them on the named MCP server and returns the real result."
+            ]
+            for tool in mcpTools.sorted(by: { $0.qualifiedName < $1.qualifiedName }) {
+                section.append("### \(tool.qualifiedName)\nServer: \(tool.serverID). \(tool.description)\nArguments: \(tool.inputSchemaJSON)")
+            }
+            parts.append(section.joined(separator: "\n"))
+        }
+        if !mcpUnavailable.isEmpty {
+            parts.append("MCP servers unavailable this turn: \(mcpUnavailable.sorted().joined(separator: "; ")). Do not claim their tools ran.")
+        }
         return parts.joined(separator: "\n\n")
     }
 }

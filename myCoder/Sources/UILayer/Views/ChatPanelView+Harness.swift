@@ -24,7 +24,9 @@ extension ChatPanelView {
         message: String,
         localPlan: LocalQueryPlanResult?,
         priorTurns: [ChatHistoryBuilder.Turn],
-        isGoalTurn: Bool = false
+        isGoalTurn: Bool = false,
+        mcpTools: [MCPToolDescriptor] = [],
+        mcpUnavailable: [String] = []
     ) -> TurnDelivery.Instruction {
         TurnDelivery.build(
             route: route,
@@ -36,7 +38,9 @@ extension ChatPanelView {
             localPlan: localPlan,
             previousRequest: HarnessDecisionLogic.previousRequest(
                 turns: priorTurns, current: message),
-            isGoalTurn: isGoalTurn
+            isGoalTurn: isGoalTurn,
+            mcpTools: mcpTools,
+            mcpUnavailable: mcpUnavailable
         )
     }
 }

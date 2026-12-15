@@ -87,6 +87,8 @@ extension ChatPanelView {
                 sessionID: sendSessionID
             )
         }
+        let mcpDiscovery = await discoverMCPForRoute(route, sessionID: sendSessionID)
+        let mcpUnavailable = mcpDiscovery.unavailable
         // Harness выбирается под этот запрос: текст + план внутренней модели
         // (он готов выше) + предыдущий запрос чата для «продолжай».
         let instruction = ChatPanelView.turnInstruction(
@@ -98,7 +100,9 @@ extension ChatPanelView {
             message: text,
             localPlan: localPlan,
             priorTurns: priorTurnsForContext,
-            isGoalTurn: appState.sessionGoal(forSession: sendSessionID) != nil
+            isGoalTurn: appState.sessionGoal(forSession: sendSessionID) != nil,
+            mcpTools: mcpDiscovery.tools,
+            mcpUnavailable: mcpUnavailable
         )
         let sysPrompt = instruction.text
         await MainActor.run {
@@ -261,30 +265,10 @@ extension ChatPanelView {
         }
         let parts = MessagePartsBuilder.build(text: modelText, files: files, images: images)
         await MainActor.run {
-            currentAssistantMessageID = assistantID
-            if retryPlan == nil {
-                var initialParts: [MessagePartContent] = []
-                if let contextAssemblyReport {
-                    initialParts.append(.contextAssembly(contextAssemblyReport))
-                }
-                messageStore.append(
-                    Message(id: assistantID, role: .assistant, content: "",
-                            isStreaming: true, parts: initialParts),
-                    to: sendSessionID
-                )
-            } else {
-                messageStore.update(id: assistantID) { message in
-                    message.content = ""
-                    message.isFinished = false
-                    message.isStreaming = true
-                    if let contextAssemblyReport {
-                        MessageResponseMergeLogic.upsertContextAssemblyPart(
-                            &message.parts,
-                            report: contextAssemblyReport
-                        )
-                    }
-                }
-            }
+            beginAssistantMessage(
+                assistantID: assistantID, sessionID: sendSessionID,
+                retry: retryPlan != nil,
+                contextAssemblyReport: contextAssemblyReport)
             appState.isLoading = true
 
             appState.isStreaming = true

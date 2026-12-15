@@ -148,6 +148,10 @@ extension ChatPanelView {
                     }
                 }
                 // Item 5: a limit moves the turn to the next model of the rotation list.
+                let iterationStartedAt = Date()
+                await Self.logTurnRequest(
+                    iteration: iteration, model: activeModel,
+                    messages: conversation, sessionID: sendSessionID)
                 let result = try await streamDirectChatRotating(
                     targets: rotationTargets, messages: conversation, assistantID: assistantID,
                     sessionID: sendSessionID, timelineParts: &timelineParts, activeModel: &activeModel
@@ -161,10 +165,22 @@ extension ChatPanelView {
                         file: "/tmp/mycoder_agent.log"
                     )
                 }
+                await Self.logTurnResponse(
+                    result, iteration: iteration,
+                    startedAt: iterationStartedAt, sessionID: sendSessionID)
                 if let reasoning = result.reasoning, !reasoning.isEmpty {
                     if reasoningStartedAt == nil { reasoningStartedAt = Date() }
                     reasoningChunks.append(reasoning)
                     timelineParts.append(.reasoning(reasoning))
+                }
+                // Ответ оборван лимитом вывода: вызовы из него НЕ исполняем
+                // (половина write_file хуже, чем ничего) — note в чат,
+                // объяснение модели, следующая итерация.
+                if await handleCutByOutputLimit(
+                    result, conversation: &conversation,
+                    timelineParts: &timelineParts, assistantID: assistantID,
+                    sessionID: sendSessionID) {
+                    continue
                 }
                 var calls = WebToolProtocolEmulator.parseToolCalls(from: response, modelID: activeModel, providerID: appState.selectedProviderID)
                 if calls.isEmpty,
@@ -173,6 +189,7 @@ extension ChatPanelView {
                 }
                 if calls.isEmpty, let formatted = await toolCallRoleRepair(
                     response: response, conversation: conversation, sessionID: sendSessionID) { calls = [formatted] }
+                await Self.logParsedCalls(calls, sessionID: sendSessionID)
                 let afterMalformedFeedback = previousWasMalformedFeedback
                 previousWasMalformedFeedback = false
                 let isLastIteration = DirectTurnLoopLogic.isLastIteration(iteration, maxIterations: maxIterations)
@@ -281,6 +298,12 @@ extension ChatPanelView {
                 // вызовы (мутации, одобрения, интерактив) идут как раньше.
                 let parallelResults = await parallelToolResults(
                     prepared, executor: executor, repeatCache: &repeatCache)
+                for item in prepared {
+                    if let executedResult = parallelResults[item.callID] {
+                        await Self.logToolResult(
+                            item.call, result: executedResult, sessionID: sendSessionID)
+                    }
+                }
 
                 var resultsBlock = ""
                 for item in prepared {

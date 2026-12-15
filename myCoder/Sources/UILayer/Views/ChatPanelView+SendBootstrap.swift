@@ -1,0 +1,83 @@
+import Foundation
+
+import MyCoderCore
+import MyCoderStorage
+
+/// Подготовка отправки: MCP-discovery эмулированных маршрутов и создание
+/// assistant-сообщения хода (вынесено из `ChatPanelView+DirectSend.swift`
+/// ради лимита строк файла).
+extension ChatPanelView {
+    /// Подключить MCP-серверы для эмулированного маршрута.
+    ///
+    /// - Input: `route` — транспорт хода; `sessionID` — чат (для консоли).
+    /// - Output: живые дескрипторы тулов и строки недоступных серверов
+    ///   с причинами; для native-маршрутов — пусто.
+    /// - What: серверы из `mcp.json` подключаются ОДИН раз на сессию
+    ///   рантайма параллельно с таймаутом на сервер; медленный сервер не
+    ///   блокирует остальные и честно попадает в unavailable.
+    /// - Dependencies: `LiveMCPRuntime`, `AgentResourcesLoader`, `ChatConsoleLog`.
+    package func discoverMCPForRoute(
+        _ route: SendRoute, sessionID: String?
+    ) async -> (tools: [MCPToolDescriptor], unavailable: [String]) {
+        switch route {
+        case .openAICompatible, .web:
+            let servers = AgentResourcesLoader.loadMCPServers().filter(\.isEnabled)
+            guard !servers.isEmpty else { return ([], []) }
+            let discovered = await LiveMCPRuntime.shared.discover(servers: servers)
+            let unavailable = discovered.failures.keys.sorted().map { serverID in
+                "\(serverID) (\(discovered.failures[serverID] ?? ""))"
+            }
+            if !discovered.tools.isEmpty || !unavailable.isEmpty {
+                await ChatConsoleLog.record(
+                    sessionID,
+                    "MCP: \(discovered.tools.count) tools; unavailable: \(unavailable.joined(separator: "; "))"
+                )
+            }
+            return (discovered.tools, unavailable)
+        default:
+            return ([], [])
+        }
+    }
+
+    /// Создать (или оживить для retry) пустое assistant-сообщение хода.
+    ///
+    /// - Input: `assistantID`/`sessionID` — куда писать; `retry` — ход
+    ///   повторяет существующее сообщение; `contextAssemblyReport` —
+    ///   отчёт сборки контекста для спойлера первым в сообщении.
+    /// - Output: нет (мутирует стор сообщений и текущий id).
+    /// - What: свежий ход создаёт сообщение со спойлером сборки контекста;
+    ///   retry сбрасывает контент и заменяет спойлер новым отчётом.
+    /// - Dependencies: `MessageResponseMergeLogic.upsertContextAssemblyPart`.
+    @MainActor
+    package func beginAssistantMessage(
+        assistantID: String,
+        sessionID: String?,
+        retry: Bool,
+        contextAssemblyReport: ContextAssemblyReport?
+    ) {
+        currentAssistantMessageID = assistantID
+        if !retry {
+            var initialParts: [MessagePartContent] = []
+            if let contextAssemblyReport {
+                initialParts.append(.contextAssembly(contextAssemblyReport))
+            }
+            messageStore.append(
+                Message(id: assistantID, role: .assistant, content: "",
+                        isStreaming: true, parts: initialParts),
+                to: sessionID
+            )
+        } else {
+            messageStore.update(id: assistantID) { message in
+                message.content = ""
+                message.isFinished = false
+                message.isStreaming = true
+                if let contextAssemblyReport {
+                    MessageResponseMergeLogic.upsertContextAssemblyPart(
+                        &message.parts,
+                        report: contextAssemblyReport
+                    )
+                }
+            }
+        }
+    }
+}

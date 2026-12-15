@@ -227,8 +227,11 @@ struct ContextAssemblyChatPartTests {
     func wiring() throws {
         let directSend = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+DirectSend.swift")
         #expect(directSend.contains("ContextAssemblyLogLogic.report(from:"))
-        #expect(directSend.contains("upsertContextAssemblyPart("))
         #expect(directSend.contains("preservingContextAssemblyParts("))
+        // Создание assistant-сообщения со спойлером вынесено в SendBootstrap.
+        let bootstrap = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+SendBootstrap.swift")
+        #expect(bootstrap.contains("upsertContextAssemblyPart("))
+        #expect(directSend.contains("beginAssistantMessage("))
 
         for path in [
             "myCoder/Sources/UILayer/Views/ChatPanelView+DirectOpenAI.swift",

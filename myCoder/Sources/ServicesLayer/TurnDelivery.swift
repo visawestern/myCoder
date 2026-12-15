@@ -70,7 +70,9 @@ package enum TurnDelivery {
                       previousRequest: String? = nil,
                       isMyCoderProject: Bool? = nil,
                       isGoalTurn: Bool = false,
-                      archive: ArchiveInjection = .automatic) -> Instruction {
+                      archive: ArchiveInjection = .automatic,
+                      mcpTools: [MCPToolDescriptor] = [],
+                      mcpUnavailable: [String] = []) -> Instruction {
         let inMyCoder = isMyCoderProject
             ?? TaskInstructionCatalog.isMyCoderRepository(projectRoot: projectRoot)
         let decision = harness ?? TaskInstructionCatalog.harness(
@@ -117,7 +119,8 @@ package enum TurnDelivery {
                 isGitRepo: (try? GitRepository.repositoryRoot(for: projectRoot)) != nil))]
             parts.append(NamedBlock(title: "Tool guide", text: ToolInstructionGuide.build(
                 tools: tools, agentMode: agentMode,
-                skillIDs: skillIDs, mcpServerIDs: mcpServerIDs)))
+                skillIDs: skillIDs, mcpServerIDs: mcpServerIDs,
+                mcpTools: mcpTools, mcpUnavailable: mcpUnavailable)))
             parts.append(NamedBlock(title: "Response conduct", text: HarnessPromptQuality.compactConductLine))
             parts.append(NamedBlock(title: "Uncertainty contract", text: HarnessPromptQuality.compactUncertaintyLine))
             parts.append(NamedBlock(title: "Safety", text: HarnessPromptQuality.compactSafetyGuardrail))
@@ -193,13 +196,16 @@ package enum TurnDelivery {
                                   previousRequest: String? = nil,
                                   isMyCoderProject: Bool? = nil,
                                   isGoalTurn: Bool = false,
-                                  archive: ArchiveInjection = .automatic) -> String {
+                                  archive: ArchiveInjection = .automatic,
+                                  mcpTools: [MCPToolDescriptor] = [],
+                                  mcpUnavailable: [String] = []) -> String {
         build(route: route, userRules: userRules, projectRoot: projectRoot,
               isProject: isProject, agentMode: agentMode, profile: profile,
               homeDirectory: homeDirectory, message: message, localPlan: localPlan,
               harness: harness, previousRequest: previousRequest,
               isMyCoderProject: isMyCoderProject, isGoalTurn: isGoalTurn,
-              archive: archive).text
+              archive: archive, mcpTools: mcpTools,
+              mcpUnavailable: mcpUnavailable).text
     }
 
     /// Строка журнала сборки контекста: какой harness выбран и из каких блоков

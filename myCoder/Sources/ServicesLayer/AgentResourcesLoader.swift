@@ -11,15 +11,22 @@ package struct MCPServerEntry: Identifiable, Equatable {
     package let url: String?
     /// Launch arguments for a stdio-transport MCP server.
     package let args: [String]
+    /// Extra environment for the server process (`env` in mcp.json).
+    package let env: [String: String]
+    /// Working directory for the server process (`cwd` in mcp.json).
+    package let cwd: String?
 
     package init(id: String, name: String, command: String?, isEnabled: Bool,
-         url: String? = nil, args: [String] = []) {
+         url: String? = nil, args: [String] = [],
+         env: [String: String] = [:], cwd: String? = nil) {
         self.id = id
         self.name = name
         self.command = command
         self.isEnabled = isEnabled
         self.url = url
         self.args = args
+        self.env = env
+        self.cwd = cwd
     }
 }
 
@@ -169,13 +176,16 @@ package enum AgentResourcesLoader {
             let command = (config["command"] as? String) ?? url
             let args = config["args"] as? [String] ?? []
             let disabled = config["disabled"] as? Bool ?? false
+            let env = (config["env"] as? [String: Any])?.compactMapValues { $0 as? String } ?? [:]
             return MCPServerEntry(
                 id: key,
                 name: key,
                 command: command,
                 isEnabled: !disabled,
                 url: url,
-                args: args
+                args: args,
+                env: env,
+                cwd: config["cwd"] as? String
             )
         }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }

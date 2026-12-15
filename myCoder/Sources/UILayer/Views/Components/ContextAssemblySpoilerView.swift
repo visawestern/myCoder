@@ -37,6 +37,10 @@ package struct ContextAssemblySpoilerView: View {
         return "\(title) · \(report.summary)"
     }
 
+    /// - Input: `toggle` — нет входов.
+    /// - Output: нет.
+    /// - What: переключает раскрытие и фиксирует выбор в ChatSpoilerStore.
+    /// - Dependencies: ChatSpoilerStore.
     private func toggle() {
         let newValue = !isExpanded
         ChatSpoilerStore.shared.setExpanded(newValue, spoilerID: spoilerID)

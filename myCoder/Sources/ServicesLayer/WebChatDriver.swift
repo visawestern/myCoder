@@ -524,7 +524,12 @@ package struct WebChatDriver {
                     case .allow:
                         break
                     }
-                    if let validationError = WebToolProtocolEmulator.validate(call, projectRoot: projectRoot, accessLevel: accessLevel) {
+                    // MCP-тул живого рантайма валидацию встроенной таблицы не
+                    // проходит по определению — решение уже принял гейт выше.
+                    let isKnownMCPTool = LiveMCPRuntime.shared.mcpDescriptor(
+                        forQualifiedName: WebToolProtocolEmulator.canonicalized(call).name) != nil
+                    if !isKnownMCPTool,
+                       let validationError = WebToolProtocolEmulator.validate(call, projectRoot: projectRoot, accessLevel: accessLevel) {
                         let msg = WebToolProtocolEmulator.validationResultText(for: validationError, callName: call.name)
                         resultsBlock += WebToolProtocolEmulator.formatToolResult(name: call.name, result: msg) + "\n"
                         emit(.toolResult(name: call.name, result: msg))

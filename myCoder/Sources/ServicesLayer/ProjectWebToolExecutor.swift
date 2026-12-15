@@ -52,6 +52,9 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// DI-шов для тестов: заменяет решение access gate. Дефолт nil — реальный
     /// `WebToolAccessGate.permission` (прод-поведение не меняется).
     package var accessDecision: ((WebToolCall, AccessLevel, String) -> Bool)? = nil
+    /// MCP-рантайм для квалифицированных вызовов `mcp__<server>__<tool>`:
+    /// по умолчанию общий живой клиент, в тестах подставляется фейк.
+    package var mcpRuntime: (any MCPToolCalling)? = LiveMCPRuntime.shared
     /// T2 (ревью 2026-12-13): вызов одобрен пользователем на красной
     /// карточке разрушительной команды — внутренняя модель его не
     /// перепроверяет. Ставится только в `execute(_:userApproved:destructiveCardApproved:)`.
@@ -211,6 +214,7 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// The actual tool dispatch without the approval gate (the gate lives in
     /// execute(_:) / the driver's approval-box flow, never here).
     private func run(_ call: WebToolCall) async -> String {
+        if let mcpResult = runMCPCallIfApplicable(call) { return mcpResult }
         // Resolve model-specific spellings ("Bash", "git-commit", ...) to the
         // canonical tool AND normalize argument names ("file_path" → "path")
         // BEFORE dispatch, so every wire format executes identically.
