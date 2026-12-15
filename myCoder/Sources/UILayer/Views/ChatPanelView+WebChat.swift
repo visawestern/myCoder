@@ -314,7 +314,12 @@ extension ChatPanelView {
                     self.messageStore.update(id: assistantID) { m in
                         m.content = merged
                         m.isStreaming = true
-                        if !toolParts.isEmpty { m.parts = toolParts }
+                        if !toolParts.isEmpty {
+                            m.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
+                                from: m.parts,
+                                into: toolParts
+                            )
+                        }
                     }
                 case .toolCall(let call):
                     // A tool round finished: close the current text block so
@@ -328,14 +333,20 @@ extension ChatPanelView {
                     )
                     let toolParts = toolPartsBox.parts
                     self.messageStore.update(id: assistantID) { m in
-                        m.parts = toolParts
+                        m.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
+                            from: m.parts,
+                            into: toolParts
+                        )
                         m.isStreaming = true
                     }
                 case .toolResult(let name, let result):
                     toolPartsBox.completeLast(name: name, result: result)
                     let toolParts = toolPartsBox.parts
                     self.messageStore.update(id: assistantID) { m in
-                        m.parts = toolParts
+                        m.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
+                            from: m.parts,
+                            into: toolParts
+                        )
                         m.isStreaming = true
                     }
                 case .approvalRequest(let request):
@@ -343,7 +354,12 @@ extension ChatPanelView {
                     // awaitAnswer until the user resolves it.
                     let toolParts = toolPartsBox.parts
                     self.messageStore.update(id: assistantID) { m in
-                        if !toolParts.isEmpty { m.parts = toolParts }
+                        if !toolParts.isEmpty {
+                            m.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
+                                from: m.parts,
+                                into: toolParts
+                            )
+                        }
                         m.pendingApprovalID = request.id
                         m.pendingApprovalTool = request.tool
                         m.pendingApprovalMessage = request.message
@@ -361,14 +377,24 @@ extension ChatPanelView {
                             m.content = merged; m.isFinished = finished; m.isStreaming = streaming
                             // Keep the tool spoilers: parts survive the
                             // final answer instead of being wiped.
-                            if !toolPartsBox.parts.isEmpty { m.parts = toolPartsBox.parts }
+                            if !toolPartsBox.parts.isEmpty {
+                                m.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
+                                    from: m.parts,
+                                    into: toolPartsBox.parts
+                                )
+                            }
                         }
                         self.finishWebTurn()
                     case .appendStatus(let line):
                         self.messageStore.update(id: assistantID) { m in
                             m.content = m.content.isEmpty ? line : "\(m.content)\n\(line)"
                             m.isStreaming = false
-                            if !toolPartsBox.parts.isEmpty { m.parts = toolPartsBox.parts }
+                            if !toolPartsBox.parts.isEmpty {
+                                m.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
+                                    from: m.parts,
+                                    into: toolPartsBox.parts
+                                )
+                            }
                         }
                         if WebChatEventPresenter.blocksUntilUserAction(event) || line.contains("fresh session") {
                             self.appState.resetWebSession(bindingKey)

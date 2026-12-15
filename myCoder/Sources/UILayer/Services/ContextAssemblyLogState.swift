@@ -73,14 +73,17 @@ extension AppState {
     /// Вход: `facts` — реальные итоги сборки; `sessionID` — чат сборки.
     /// Выход: нет.
     /// Зависимости: `ContextAssemblyLogLogic.finalize`.
+    @discardableResult
     package func completeContextAssembly(_ facts: ContextAssemblyLogLogic.Facts,
-                                 sessionID: String?) {
+                                 sessionID: String?) -> ContextAssemblyLogLogic.Log {
         let key = ContextSessionStatusLogic.key(sessionID)
-        guard !key.isEmpty else { return }
+        guard !key.isEmpty else { return .empty }
         let log = contextAssemblyLogs[key] ?? .empty
-        contextAssemblyLogs[key] = ContextAssemblyLogLogic.finalize(
+        let finalized = ContextAssemblyLogLogic.finalize(
             log: log,
             facts: facts
         )
+        contextAssemblyLogs[key] = finalized
+        return finalized
     }
 }

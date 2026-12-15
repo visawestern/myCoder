@@ -33,6 +33,8 @@ extension DatabaseBridge {
             partId = "\(messageId)-compiled-context-\(text.hashValue)-\(sequenceOrder)"
         case .orchestratorNote(let text):
             partId = "\(messageId)-orchestrator-note-\(text.hashValue)-\(sequenceOrder)"
+        case .contextAssembly:
+            partId = "\(messageId)-context-assembly-\(sequenceOrder)"
         }
 
         switch part {
@@ -67,6 +69,12 @@ extension DatabaseBridge {
 
         case .orchestratorNote(let text):
             try insert(partId, messageId, "orchestrator_note", text,
+                       nil, nil, nil, nil, sequenceOrder)
+
+        case .contextAssembly(let report):
+            let data = (try? JSONEncoder().encode(report)) ?? Data("{}".utf8)
+            try insert(partId, messageId, "context_assembly",
+                       String(data: data, encoding: .utf8) ?? "{}",
                        nil, nil, nil, nil, sequenceOrder)
         }
     }
@@ -272,6 +280,13 @@ extension DatabaseBridge {
             return .compiledContext(content ?? "")
         case "orchestrator_note":
             return .orchestratorNote(content ?? "")
+        case "context_assembly":
+            if let content,
+               let data = content.data(using: .utf8),
+               let report = try? JSONDecoder().decode(ContextAssemblyReport.self, from: data) {
+                return .contextAssembly(report)
+            }
+            return .text("")
         default:
             return .text("")
         }
@@ -330,6 +345,13 @@ extension DatabaseBridge {
             return .compiledContext(lite.content ?? "")
         case "orchestrator_note":
             return .orchestratorNote(lite.content ?? "")
+        case "context_assembly":
+            if let content = lite.content,
+               let data = content.data(using: .utf8),
+               let report = try? JSONDecoder().decode(ContextAssemblyReport.self, from: data) {
+                return .contextAssembly(report)
+            }
+            return .text("")
         default:
             return .text("")
         }

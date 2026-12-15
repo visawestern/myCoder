@@ -304,6 +304,30 @@ package enum ChatExportLogic {
             return ["type": "compiled_context", "text": text]
         case .orchestratorNote(let text):
             return ["type": "orchestrator_note", "text": text]
+        case .contextAssembly(let report):
+            var dict: [String: Any] = [
+                "type": "context_assembly",
+                "summary": report.summary,
+                "entries": report.entries.map { entry -> [String: Any] in
+                    var item: [String: Any] = [
+                        "id": entry.id,
+                        "key": entry.key,
+                        "title": entry.title,
+                        "request": entry.request,
+                        "processing": entry.processing,
+                        "result": entry.result,
+                        "status": entry.status.rawValue
+                    ]
+                    if let duration = entry.durationMilliseconds {
+                        item["durationMilliseconds"] = duration
+                    }
+                    return item
+                }
+            ]
+            if let duration = report.durationMilliseconds {
+                dict["durationMilliseconds"] = duration
+            }
+            return dict
         }
     }
 

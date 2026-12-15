@@ -39,6 +39,10 @@ extension MessageRow {
             if !text.isEmpty {
                 OrchestratorNoteView(text: text, spoilerID: spoilerID)
             }
+        case .contextAssembly(let report):
+            if report.hasEntries {
+                ContextAssemblySpoilerView(report: report, spoilerID: spoilerID)
+            }
         case .image(let base64, let mimeType):
             if !base64.isEmpty {
                 TappableChatImage(image: ClipboardImage(base64: base64, mimeType: mimeType))

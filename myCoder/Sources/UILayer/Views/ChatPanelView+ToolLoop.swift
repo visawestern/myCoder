@@ -59,10 +59,13 @@ extension ChatPanelView {
                             msg.reasoningStartedAt = Date()
                         }
                     }
-                    msg.parts = AssistantTurnPartsLogic.directStreamingParts(
-                        timeline: timelineParts,
-                        reasoning: reasoning,
-                        answer: update.content
+                    msg.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
+                        from: msg.parts,
+                        into: AssistantTurnPartsLogic.directStreamingParts(
+                            timeline: timelineParts,
+                            reasoning: reasoning,
+                            answer: update.content
+                        )
                     )
                     msg.isStreaming = true
                 }
@@ -407,7 +410,10 @@ extension ChatPanelView {
         content: String? = nil
     ) {
         messageStore.update(id: assistantID) { msg in
-            msg.parts = parts
+            msg.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
+                from: msg.parts,
+                into: parts
+            )
             if let content { msg.content = content }
             msg.isStreaming = true
         }

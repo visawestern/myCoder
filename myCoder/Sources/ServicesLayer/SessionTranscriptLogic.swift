@@ -47,7 +47,7 @@ package enum SessionTranscriptLogic {
                 chunks.append("[image]")
             case .orchestratorNote(let text):
                 chunks.append(text)
-            case .text, .reasoning, .stepStart, .stepFinish, .routeInfo, .compiledContext:
+            case .text, .reasoning, .stepStart, .stepFinish, .routeInfo, .compiledContext, .contextAssembly:
                 break
             }
         }

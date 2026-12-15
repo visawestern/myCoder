@@ -49,7 +49,8 @@ package enum ContextAssemblyLogLogic {
         package let startedAt: Date
         package var finishedAt: Date?
 
-        package init(key: String,
+        package init(id: UUID = UUID(),
+             key: String,
              title: String,
              request: String,
              processing: String,
@@ -57,7 +58,7 @@ package enum ContextAssemblyLogLogic {
              status: Status = .running,
              startedAt: Date = Date(),
              finishedAt: Date? = nil) {
-            self.id = UUID()
+            self.id = id
             self.key = key
             self.title = title
             self.request = request
@@ -80,6 +81,14 @@ package enum ContextAssemblyLogLogic {
         package var startedAt: Date?
         package var finishedAt: Date?
         package var summary: String
+
+        package init(entries: [Entry], isRunning: Bool, startedAt: Date?, finishedAt: Date?, summary: String) {
+            self.entries = entries
+            self.isRunning = isRunning
+            self.startedAt = startedAt
+            self.finishedAt = finishedAt
+            self.summary = summary
+        }
 
         package static let empty = Log(entries: [], isRunning: false, startedAt: nil, finishedAt: nil, summary: "")
 
@@ -232,6 +241,89 @@ package enum ContextAssemblyLogLogic {
             return updated
         }
         return updated
+    }
+
+    // MARK: - Chat part
+
+    /// Снимок журнала для хранения в сообщении (часть `.contextAssembly`).
+    ///
+    /// - Input: `log` — финализированный журнал сборки.
+    /// - Output: Core-структура `ContextAssemblyReport` с теми же записями.
+    /// - What: переносит реальные поля журнала в Codable-структуру Core,
+    ///   чтобы ServicesLayer не протекал в Core и сообщение переживало
+    ///   сохранение/загрузку.
+    /// - Dependencies: `ContextAssemblyLogLogic`, `ContextAssemblyReport`.
+    package static func report(from log: Log) -> ContextAssemblyReport {
+        let duration: Int?
+        if let startedAt = log.startedAt, let finishedAt = log.finishedAt {
+            duration = max(0, Int((finishedAt.timeIntervalSince(startedAt) * 1000).rounded()))
+        } else {
+            duration = nil
+        }
+        return ContextAssemblyReport(
+            entries: log.entries.map { entry in
+                ContextAssemblyReport.Entry(
+                    id: entry.id.uuidString,
+                    key: entry.key,
+                    title: entry.title,
+                    request: entry.request,
+                    processing: entry.processing,
+                    result: entry.result,
+                    status: reportStatus(entry.status),
+                    durationMilliseconds: entry.durationMilliseconds
+                )
+            },
+            summary: log.summary,
+            durationMilliseconds: duration
+        )
+    }
+
+    /// Записи журнала для переиспользования `ContextAssemblyEntryRow` в
+    /// спойлере чата.
+    ///
+    /// - Input: `report` — сохранённый отчёт части сообщения.
+    /// - Output: `[Entry]` с теми же id, статусами и длительностями.
+    /// - What: восстанавливает модель UI-строки из Core-структуры; длительность
+    ///   выражена через пару startedAt/finishedAt, которую считает `Entry`.
+    /// - Dependencies: `ContextAssemblyReport`.
+    package static func displayEntries(from report: ContextAssemblyReport) -> [Entry] {
+        let epoch = Date(timeIntervalSince1970: 0)
+        return report.entries.map { entry in
+            let id = UUID(uuidString: entry.id) ?? UUID()
+            return Entry(
+                id: id,
+                key: entry.key,
+                title: entry.title,
+                request: entry.request,
+                processing: entry.processing,
+                result: entry.result,
+                status: logStatus(entry.status),
+                startedAt: epoch,
+                finishedAt: entry.durationMilliseconds.map {
+                    epoch.addingTimeInterval(Double($0) / 1000)
+                }
+            )
+        }
+    }
+
+    private static func reportStatus(_ status: Status) -> ContextAssemblyReport.Status {
+        switch status {
+        case .running: return .running
+        case .done: return .done
+        case .warning: return .warning
+        case .failed: return .failed
+        case .skipped: return .skipped
+        }
+    }
+
+    private static func logStatus(_ status: ContextAssemblyReport.Status) -> Status {
+        switch status {
+        case .running: return .running
+        case .done: return .done
+        case .warning: return .warning
+        case .failed: return .failed
+        case .skipped: return .skipped
+        }
     }
 
     // MARK: - Titles

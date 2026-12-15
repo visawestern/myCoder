@@ -198,7 +198,7 @@ extension ChatPanelView {
                 file: "/tmp/mycoder_agent.log"
             )
         }
-        await MainActor.run {
+        let contextAssemblyReport: ContextAssemblyReport? = await MainActor.run {
             appState.setContextStage(
                 ContextStageLogLogic.doneLine(
                     fileCount: preparation.pack?.manifest.included.count ?? 0,
@@ -210,7 +210,7 @@ extension ChatPanelView {
             )
             // Close the journal: every action now has its real outcome, and
             // the skipped ones say why they were skipped.
-            appState.completeContextAssembly(ContextAssemblyLogLogic.Facts(
+            let finalizedLog = appState.completeContextAssembly(ContextAssemblyLogLogic.Facts(
                 preparation: preparation,
                 projectRoot: pointContextProjectRoot,
                 contextEnabled: appState.isPointContextEnabled,
@@ -221,6 +221,9 @@ extension ChatPanelView {
                 historyTurnCount: priorTurnsForContext.count
             ), sessionID: sendSessionID)
             appState.endContextCompilation(sessionID: sendSessionID)
+            return finalizedLog.hasEntries
+                ? ContextAssemblyLogLogic.report(from: finalizedLog)
+                : nil
         }
         if await abandonCancelledTurnIfNeeded(sendSessionID: sendSessionID) { return }
         let modelText: String
@@ -260,8 +263,13 @@ extension ChatPanelView {
         await MainActor.run {
             currentAssistantMessageID = assistantID
             if retryPlan == nil {
+                var initialParts: [MessagePartContent] = []
+                if let contextAssemblyReport {
+                    initialParts.append(.contextAssembly(contextAssemblyReport))
+                }
                 messageStore.append(
-                    Message(id: assistantID, role: .assistant, content: "", isStreaming: true),
+                    Message(id: assistantID, role: .assistant, content: "",
+                            isStreaming: true, parts: initialParts),
                     to: sendSessionID
                 )
             } else {
@@ -269,6 +277,12 @@ extension ChatPanelView {
                     message.content = ""
                     message.isFinished = false
                     message.isStreaming = true
+                    if let contextAssemblyReport {
+                        MessageResponseMergeLogic.upsertContextAssemblyPart(
+                            &message.parts,
+                            report: contextAssemblyReport
+                        )
+                    }
                 }
             }
             appState.isLoading = true
@@ -556,7 +570,10 @@ extension ChatPanelView {
                     self.messageStore.update(id: self.currentAssistantMessageID ?? "") { msg in
                         msg.content = merged.content
                         msg.reasoning = merged.reasoning
-                        msg.parts = merged.parts
+                        msg.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
+                            from: msg.parts,
+                            into: merged.parts
+                        )
                         msg.isFinished = !waitingForQuestion
                         msg.isStreaming = waitingForQuestion
                     }

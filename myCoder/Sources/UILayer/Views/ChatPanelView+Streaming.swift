@@ -317,7 +317,7 @@ extension ChatPanelView {
             switch part {
             case .toolCall, .stepStart, .stepFinish:
                 return true
-            case .text, .reasoning, .image, .routeInfo, .compiledContext, .orchestratorNote:
+            case .text, .reasoning, .image, .routeInfo, .compiledContext, .orchestratorNote, .contextAssembly:
                 return false
             }
         } ?? false

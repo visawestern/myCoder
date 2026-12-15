@@ -285,6 +285,75 @@ package struct MessageSendInfo: Codable, Equatable, Hashable {
     }
 }
 
+/// Итог сборки точечного контекста для одного хода: что было запрошено,
+/// как обработано и что вернулось на каждой стадии. Хранится в сообщении
+/// частью `.contextAssembly` и показывается в чате под спойлером; Core не
+/// зависит от `ContextAssemblyLogLogic` из ServicesLayer.
+package struct ContextAssemblyReport: Equatable, Codable, Sendable {
+    package enum Status: String, Codable, Equatable, Sendable {
+        case running
+        case done
+        case warning
+        case failed
+        case skipped
+    }
+
+    package struct Entry: Identifiable, Equatable, Codable, Sendable {
+        package let id: String
+        package let key: String
+        package let title: String
+        package let request: String
+        package let processing: String
+        package let result: String
+        package let status: Status
+        package let durationMilliseconds: Int?
+
+        package init(
+            id: String = UUID().uuidString,
+            key: String,
+            title: String,
+            request: String,
+            processing: String,
+            result: String,
+            status: Status,
+            durationMilliseconds: Int?
+        ) {
+            self.id = id
+            self.key = key
+            self.title = title
+            self.request = request
+            self.processing = processing
+            self.result = result
+            self.status = status
+            self.durationMilliseconds = durationMilliseconds
+        }
+    }
+
+    package var entries: [Entry]
+    package var summary: String
+    package var durationMilliseconds: Int?
+
+    package init(entries: [Entry], summary: String, durationMilliseconds: Int? = nil) {
+        self.entries = entries
+        self.summary = summary
+        self.durationMilliseconds = durationMilliseconds
+    }
+
+    package var hasEntries: Bool { !entries.isEmpty }
+    package var hasProblems: Bool {
+        entries.contains { $0.status == .warning || $0.status == .failed }
+    }
+
+    /// Стабильный идентификатор части для SwiftUI/кэша строки: меняется при
+    /// любом изменении состава, статусов или результатов записей.
+    package var id: String {
+        let parts = entries.map { entry in
+            "\(entry.id):\(entry.status.rawValue):\(entry.durationMilliseconds ?? -1):\(entry.result.count)"
+        }.joined(separator: "|")
+        return "context-assembly-\(entries.count)-\(summary.hashValue)-\(parts.hashValue)"
+    }
+}
+
 package enum MessagePartContent: Identifiable {
     case text(String)
     case reasoning(String)
@@ -303,6 +372,9 @@ package enum MessagePartContent: Identifiable {
     /// The full point context that was compiled locally and sent with this
     /// message (user directive D2: the button shows it in full, no summary).
     case compiledContext(String)
+    /// Этапы сборки точечного контекста этого хода — показываются в чате
+    /// под спойлером (та же логика, что у tool-call спойлеров).
+    case contextAssembly(ContextAssemblyReport)
 
     package var id: String {
         switch self {
@@ -323,6 +395,8 @@ package enum MessagePartContent: Identifiable {
             // (live freeze 2026-12-07). Fingerprint = size + head/tail:
             // same-length replacements are noticed, cost stays O(256).
             return "compiled-context-\(text.count)-\(text.prefix(128))-\(text.suffix(128))"
+        case .contextAssembly(let report):
+            return report.id
         }
     }
 }

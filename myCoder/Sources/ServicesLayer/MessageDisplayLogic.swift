@@ -219,10 +219,19 @@ package enum MessageDisplayLogic {
         into target: [MessagePartContent]
     ) -> [MessagePartContent] {
         let markers = source.filter(isExecutionStepMarker)
-        guard !markers.isEmpty else { return target }
+        let contextParts = source.filter(MessageResponseMergeLogic.isContextAssemblyPart)
+        guard !markers.isEmpty || !contextParts.isEmpty else { return target }
 
         var merged = markers
-        for part in target where !isExecutionStepMarker(part) {
+        // Спойлер сборки контекста не теряется при сворачивании thinking-
+        // сообщения в ответ; дубль не добавляется.
+        let missingContext = contextParts.filter { candidate in
+            !target.contains(where: MessageResponseMergeLogic.isContextAssemblyPart)
+                && candidate.id == contextParts.first?.id
+        }
+        merged.append(contentsOf: missingContext)
+        for part in target where !isExecutionStepMarker(part)
+            && !(MessageResponseMergeLogic.isContextAssemblyPart(part) && !missingContext.isEmpty) {
             merged.append(part)
         }
         return merged
@@ -296,6 +305,7 @@ package enum MessageDisplayLogic {
         if message.attachedImages?.isEmpty == false { return false }
         if hasImageParts(message) { return false }
         if message.tokensAdded != nil || message.tokensRemoved != nil { return false }
+        if message.parts.contains(where: MessageResponseMergeLogic.isContextAssemblyPart) { return false }
         return true
     }
 
@@ -348,7 +358,7 @@ package enum MessageDisplayLogic {
                     appendReasoning(text, into: &reasoningChunks)
                 case .stepStart, .stepFinish:
                     continue
-                case .text, .toolCall, .image, .orchestratorNote:
+                case .text, .toolCall, .image, .orchestratorNote, .contextAssembly:
                     extraParts.append(part)
                 case .routeInfo:
                     // Route metadata renders in the header chips only.

@@ -114,7 +114,7 @@ package enum InterruptedTurnRepairLogic {
                 if SendWaitAnswerLogic.isRealAnswer(text) { return true }
             case .toolCall, .image, .compiledContext, .orchestratorNote:
                 return true
-            case .reasoning, .stepStart, .stepFinish, .routeInfo:
+            case .reasoning, .stepStart, .stepFinish, .routeInfo, .contextAssembly:
                 continue
             }
         }

@@ -60,6 +60,55 @@ package enum MessageResponseMergeLogic {
         }
     }
 
+    /// Поставить/заменить спойлер сборки контекста в начале сообщения.
+    ///
+    /// - Input: `parts` — части сообщения; `report` — отчёт сборки.
+    /// - Output: нет (мутирует `parts`).
+    /// - What: убирает прежнюю часть `.contextAssembly` (retry) и вставляет
+    ///   новую первой, чтобы спойлер стоял над ответом; пустой отчёт не
+    ///   добавляет пустой спойлер.
+    /// - Dependencies: `MessagePartContent`.
+    package static func upsertContextAssemblyPart(
+        _ parts: inout [MessagePartContent],
+        report: ContextAssemblyReport
+    ) {
+        parts.removeAll { part in
+            if case .contextAssembly = part { return true }
+            return false
+        }
+        guard report.hasEntries else { return }
+        parts.insert(.contextAssembly(report), at: 0)
+    }
+
+    /// Сохранить спойлер сборки контекста при перезаписи таймлайна.
+    ///
+    /// - Input: `existing` — текущие части сообщения; `replacement` — новый
+    ///   набор частей (текст/рассуждение/тулы).
+    /// - Output: части с сохранённой частью `.contextAssembly` из `existing`.
+    /// - What: стриминг и финальный merge часто заменяют `message.parts`
+    ///   целиком; без переноса спойлер исчезал после первого же тика. Если
+    ///   замена уже содержит свой отчёт, дубль не добавляется.
+    /// - Dependencies: `MessagePartContent`.
+    package static func preservingContextAssemblyParts(
+        from existing: [MessagePartContent],
+        into replacement: [MessagePartContent]
+    ) -> [MessagePartContent] {
+        guard !replacement.contains(where: isContextAssemblyPart) else { return replacement }
+        guard let kept = existing.first(where: isContextAssemblyPart) else { return replacement }
+        return [kept] + replacement
+    }
+
+    /// Является ли часть спойлером сборки контекста.
+    ///
+    /// - Input: `part` — часть сообщения.
+    /// - Output: true для `.contextAssembly`.
+    /// - What: единая проверка для переноса между заменами частей.
+    /// - Dependencies: `MessagePartContent`.
+    package static func isContextAssemblyPart(_ part: MessagePartContent) -> Bool {
+        if case .contextAssembly = part { return true }
+        return false
+    }
+
     package static func deduplicatedParts(_ parts: [MessagePartContent]) -> [MessagePartContent] {
         var result: [MessagePartContent] = []
         for part in parts {

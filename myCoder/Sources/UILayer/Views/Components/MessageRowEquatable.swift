@@ -100,6 +100,8 @@ package enum MessageRenderEquality {
             return mime1 == mime2 && data1 == data2
         case let (.routeInfo(chips1), .routeInfo(chips2)):
             return chips1 == chips2
+        case let (.contextAssembly(a), .contextAssembly(b)):
+            return a == b
         default:
             return false
         }
