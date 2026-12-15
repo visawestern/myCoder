@@ -77,8 +77,10 @@ struct WebBrowserCastLogicTests {
     func localFileNavigationUsesCastTabKey() throws {
         // Live-баг 2026-12-12: панель смотрела таб local-file|проект|чат (пустой),
         // а navigate шёл в мост по голому chatID — файл грузился не в ту вкладку.
-        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Context.swift")
-        #expect(source.contains("WebBrowserCastLogic.tabKey(for: config)"))
-        #expect(!source.contains("bridge(tabKey: config.chatID)"))
+        // Открытие локального файла живёт в WebBrowserCastStore.activate:
+        // мост таба каста строится по WebBrowserCastLogic.tabKey(for: requested).
+        let store = try RepoRoot.sourceText("myCoder/Sources/UILayer/Services/WebBrowserCastStore.swift")
+        #expect(store.contains("WebBrowserCastLogic.tabKey(for: requested)"))
+        #expect(!store.contains("bridge(tabKey: config.chatID)"))
     }
 }

@@ -51,6 +51,8 @@ package struct RightPanelView: View {
                 ProgressSection(spoiler: binding)
                 Divider()
                 GoalsSection(spoiler: binding)
+                Divider()
+                ConsoleSection(spoiler: binding)
             }
         }
         .background(Color.mimo.surface)

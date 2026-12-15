@@ -106,12 +106,8 @@ extension ChatPanelView {
             ChatScrollProbe()
                 .frame(width: 0, height: 0)
         )
-        // Консоль генерации на уровне ленты (не на индикаторе): иначе
-        // завершение генерации убрало бы вью вместе с открытой консолью.
-        .sheet(isPresented: $showGenerationLog) {
-            GenerationLogView(
-                sessionID: messageStore.currentSessionID ?? "")
-        }
+        // Консоль генерации живёт секцией правого сайдбара (owner
+        // 2026-12-15): модальное окно закрывало проекты из вида.
     }
 
     /// - Input: снимок фида.
@@ -210,7 +206,8 @@ extension ChatPanelView {
                 // Звёздочка по запросу владельца открывает консоль
                 // генерации этого чата (лог каждого действия со временем).
                 Button {
-                    showGenerationLog = true
+                    appState.showGoal = true
+                    appState.revealConsoleRequests += 1
                 } label: {
                     Image(systemName: "sparkle")
                         .interfaceFont(size: 12)

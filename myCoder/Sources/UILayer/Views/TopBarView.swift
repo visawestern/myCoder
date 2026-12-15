@@ -170,12 +170,31 @@ package struct TopBarView: View {
                 action: { appState.showGoal.toggle() }
             )
 
+            // Терминал — только иконка с тултипом (owner 2026-12-15:
+            // подпись съедала место, рядом встала кнопка консоли).
             TopBarButton(
                 icon: "terminal",
                 label: L.t(AppLocalizationKey.locTerminal),
                 isActive: appState.showTerminal,
+                showsLabel: false,
                 action: { appState.showTerminal.toggle() }
             )
+            .help(L.t(AppLocalizationKey.locTerminal))
+
+            // Консоль чата (owner 2026-12-15): иконка со звёздочкой рядом с
+            // терминалом; раскрывает секцию консоли в правом сайдбаре,
+            // проекты при этом не закрываются.
+            TopBarButton(
+                icon: "sparkle",
+                label: L.t("Generation log"),
+                isActive: false,
+                showsLabel: false,
+                action: {
+                    appState.showGoal = true
+                    appState.revealConsoleRequests += 1
+                }
+            )
+            .help(L.t("Generation log"))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -207,6 +226,9 @@ package struct TopBarButton: View {
     package let icon: String
     package let label: String
     package let isActive: Bool
+    /// Показывать ли текстовую подпись рядом с иконкой; false — только
+    /// иконка (подпись остаётся тултипом у вызывающего).
+    package var showsLabel = true
     package let action: () -> Void
 
     package var body: some View {
@@ -215,8 +237,10 @@ package struct TopBarButton: View {
                 Image(systemName: icon)
                     .interfaceFont(size: 14)
 
-                Text(label)
-                    .interfaceFont(size: 12, weight: isActive ? .semibold : .regular)
+                if showsLabel {
+                    Text(label)
+                        .interfaceFont(size: 12, weight: isActive ? .semibold : .regular)
+                }
             }
             .foregroundColor(isActive ? Color.mimo.brand : Color.mimo.textSecondary)
             .padding(.horizontal, 10)

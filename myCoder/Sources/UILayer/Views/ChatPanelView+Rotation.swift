@@ -44,10 +44,18 @@ extension ChatPanelView {
             let parts = timelineParts
             let model = targets.first?.model ?? activeModel
             return try await RequestRetryPolicy.withRetries(onRetry: { notice in
-                // Повтор виден сразу: статус рядом с «Генерация...» и строка консоли.
+                // Повтор виден сразу и в трёх местах: статус рядом с
+                // «Генерация...», строка консоли и заметка ПРЯМО в сообщении
+                // чата (owner 2026-12-15: лимиты исчерпаны, а в чате пусто).
                 await ChatConsoleLog.record(sessionID, "⚠︎ " + notice.text)
                 if let sessionID {
-                    await MainActor.run { GenerationLogStore.shared.setStatus(sessionID: sessionID, "⚠︎ " + notice.text) }
+                    await MainActor.run {
+                        GenerationLogStore.shared.setStatus(sessionID: sessionID, "⚠︎ " + notice.text)
+                        self.messageStore.update(id: assistantID) { msg in
+                            msg.parts = AssistantTurnPartsLogic.upsertRetryNote(
+                                msg.parts, text: "⚠︎ " + notice.text)
+                        }
+                    }
                 }
             }) {
                 try await streamDirectChat(

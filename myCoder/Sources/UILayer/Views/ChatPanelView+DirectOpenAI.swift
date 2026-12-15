@@ -514,13 +514,8 @@ extension ChatPanelView {
                         // Никаких «⏳ Running tools...»: статус не
                         // должен застревать в сохранённом сообщении.
                         msg.content = iterationProse
-                        msg.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
-                            from: msg.parts,
-                            into: AssistantTurnPartsLogic.directTimelineParts(
-                                timeline: timelineParts,
-                                answer: ""
-                            )
-                        )
+                        msg.parts = mergedDisplayParts(existing: msg.parts, into: AssistantTurnPartsLogic.directTimelineParts(
+                            timeline: timelineParts, answer: ""))
                         msg.reasoning = reasoning ?? ""
                         msg.reasoningStartedAt = reasoningStartedAt
                         msg.isStreaming = true
@@ -545,13 +540,8 @@ extension ChatPanelView {
                     msg.content = ToolProtocolStripping.visibleText(from: finalText)
                     msg.usage = finalUsage
                     msg.rawResponses = allRawEvents.isEmpty ? nil : allRawEvents
-                    msg.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
-                        from: msg.parts,
-                        into: AssistantTurnPartsLogic.directTimelineParts(
-                            timeline: timelineParts,
-                            answer: finalText
-                        )
-                    )
+                    msg.parts = mergedDisplayParts(existing: msg.parts, into: AssistantTurnPartsLogic.directTimelineParts(
+                        timeline: timelineParts, answer: finalText))
                     msg.reasoning = reasoning ?? ""
                     msg.reasoningStartedAt = reasoningStartedAt
                     msg.reasoningEndedAt = reasoning == nil ? nil : Date()

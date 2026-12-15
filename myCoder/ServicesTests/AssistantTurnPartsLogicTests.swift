@@ -110,4 +110,72 @@ struct AssistantTurnPartsLogicTests {
         let parts = AssistantTurnPartsLogic.directParts(reasoning: "", toolParts: [], answer: "готово")
         #expect(kinds(parts) == ["text"])
     }
+
+    // MARK: - Retry notes (owner 2026-12-15: лимиты/повторы — в чат)
+
+    @Test("upsertRetryNote: первая заметка добавляется, следующая заменяет её")
+    func upsertRetryNote() {
+        var parts: [MessagePartContent] = [
+            .contextAssembly(sampleReportForRetryNote()),
+            .text("черновик")
+        ]
+        parts = AssistantTurnPartsLogic.upsertRetryNote(parts, text: "⚠︎ Request failed: HTTP 503 — retry 2 of 10 in 2.0 s")
+        #expect(kinds(parts) == ["contextAssembly", "text", "orchestratorNote"])
+        parts = AssistantTurnPartsLogic.upsertRetryNote(parts, text: "⚠︎ Request failed: HTTP 503 — retry 3 of 10 in 4.0 s")
+        #expect(kinds(parts) == ["contextAssembly", "text", "orchestratorNote"])
+        guard case .orchestratorNote(let text) = parts[2] else {
+            Issue.record("expected retry note at index 2")
+            return
+        }
+        #expect(text.contains("retry 3 of 10"))
+    }
+
+    @Test("upsertRetryNote: чужие orchestratorNote не трогает")
+    func upsertRetryNoteKeepsOtherNotes() {
+        let parts = AssistantTurnPartsLogic.upsertRetryNote(
+            [.orchestratorNote("план готов"), .text("x")],
+            text: "⚠︎ Request failed: HTTP 503 — retry 2 of 10 in 2.0 s")
+        #expect(kinds(parts) == ["orchestratorNote", "text", "orchestratorNote"])
+        guard case .orchestratorNote(let first) = parts[0] else {
+            Issue.record("expected plan note at index 0")
+            return
+        }
+        #expect(first == "план готов")
+    }
+
+    @Test("preservingRetryNotes: заметка переживает перезапись таймлайна перед ответом")
+    func preservingRetryNotes() {
+        let note = "⚠︎ Request failed: HTTP 503 — retry 4 of 10 in 8.0 s"
+        let existing: [MessagePartContent] = [
+            .orchestratorNote(note),
+            .text("старый")
+        ]
+        let replacement: [MessagePartContent] = [
+            .toolCall(name: "read_file", args: "{}", result: "ok", callID: "c1"),
+            .text("ответ")
+        ]
+        let merged = AssistantTurnPartsLogic.preservingRetryNotes(from: existing, into: replacement)
+        #expect(kinds(merged) == ["tool:read_file", "orchestratorNote", "text"])
+        guard case .orchestratorNote(let kept) = merged[1] else {
+            Issue.record("expected retry note before answer")
+            return
+        }
+        #expect(kept == note)
+
+        // Дубль не плодится, если замена уже содержит заметку.
+        let selfContained = AssistantTurnPartsLogic.preservingRetryNotes(
+            from: existing,
+            into: [.orchestratorNote(note), .text("итог")])
+        #expect(kinds(selfContained) == ["orchestratorNote", "text"])
+    }
+
+    private func sampleReportForRetryNote() -> ContextAssemblyReport {
+        ContextAssemblyReport(
+            entries: [ContextAssemblyReport.Entry(
+                id: "11111111-1111-1111-1111-111111111111",
+                key: "request", title: "Запрос", request: "q",
+                processing: "p", result: "r", status: .done,
+                durationMilliseconds: 1)],
+            summary: "s", durationMilliseconds: 1)
+    }
 }

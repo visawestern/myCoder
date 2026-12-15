@@ -53,6 +53,9 @@ package final class BrowserProcess {
         config.profileDir.appendingPathComponent("mycoder.lock")
     }
     private var engineLogHandle: FileHandle?
+    /// Движок подключён по API к уже живому процессу (не наш Process):
+    /// terminate/stop его НЕ закрывают (owner 2026-12-15).
+    private var isExternalEngine = false
     /// Проба живости не должна убивать браузер на одиночном таймауте:
     /// под нагрузкой (несколько тяжёлых сайтов) UI-поток отвечает медленнее
     /// 2 с, и раньше watchdog принимал это за смерть процесса. Теперь нужен
@@ -89,17 +92,96 @@ package final class BrowserProcess {
     // MARK: - Запуск
 
     /// Запускает (или переиспользует) браузер и ждёт готовности REST API.
+    ///
+    /// - Input: `timeout` — сколько ждать готовности после запуска.
+    /// - Output: none; бросает при отказе запуска.
+    /// - What: порт занят живым AntiBrowser → подключаемся к нему по API
+    ///   и НИКОГДА не закрываем чужой процесс (owner 2026-12-15); порт занят
+    ///   чужой программой → прежний отказ; порт свободен → свой запуск.
+    /// - Dependencies: `BrowserProcessAdoptLogic`, `isReachable`.
     package func ensureRunning(timeout: TimeInterval = 60) async throws {
         if await isReachable() {
-            // Порт занят живым браузером. Считаем его своим только если
-            // процесс известен нам и жив, либо есть наш lock-файл.
-            if isOwnedProcessAlive() {
+            switch await BrowserProcessAdoptLogic.decide(
+                port: config.apiPort,
+                lockPID: lockPID(),
+                ownedAlive: isOwnedProcessAlive(),
+                versionBody: await fetchVersionBody()
+            ) {
+            case .adopt:
+                adoptLiveEngine()
                 return
+            case .refusePortOccupied:
+                throw BrowserProcessError.portOccupied(port: config.apiPort)
+            case .launch:
+                break
             }
-            throw BrowserProcessError.portOccupied(port: config.apiPort)
         }
         try launchSilently()
         try await waitUntilReady(timeout: timeout)
+    }
+
+    /// Тема Adopt/foreign решения — см. `BrowserProcessAdoptLogic`.
+    private func fetchVersionBody() async -> String? {
+        guard let url = URL(string: "\(config.apiBase)/version") else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 2
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    /// - Input: нет входов.
+    /// - Output: PID из lock-файла профиля или nil.
+    /// - What: чтение нашего маркера владения живым движком.
+    /// - Dependencies: lock-файл профиля.
+    private func lockPID() -> Int32? {
+        guard let text = try? String(contentsOf: lockFileURL, encoding: .utf8),
+              let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              pid > 0 else { return nil }
+        return pid
+    }
+
+    /// Забрать живой движок с занятого порта под своё управление по API.
+    ///
+    /// - Input: нет входов.
+    /// - Output: none.
+    /// - What: пишет PID слушателя в lock-файл и помечает процесс внешним:
+    ///   `terminate()` такой движок НЕ трогает (owner 2026-12-15).
+    /// - Dependencies: `listenerPID`, lock-файл профиля.
+    private func adoptLiveEngine() {
+        if let pid = Self.listenerPID(port: config.apiPort) {
+            BrowserProcessAdoptLogic.writeLock(pid: pid, to: lockFileURL)
+            log("adopt: подключились к живому AntiBrowser pid=\(pid) на порту \(config.apiPort) (не закрываем)")
+        } else {
+            log("adopt: подключились к живому AntiBrowser на порту \(config.apiPort), PID неизвестен")
+        }
+        isExternalEngine = true
+        process = nil
+    }
+
+    /// PID процесса, слушающего TCP-порт (через lsof).
+    ///
+    /// - Input: `port` — TCP-порт.
+    /// - Output: первый PID слушателя или nil.
+    /// - What: `/usr/sbin/lsof -nP -iTCP:<port> -sTCP:LISTEN -t`.
+    /// - Dependencies: lsof.
+    package static func listenerPID(port: Int) -> Int32? {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+        task.arguments = ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-t"]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = Pipe()
+        guard (try? task.run()) != nil else { return nil }
+        let deadline = Date().addingTimeInterval(2)
+        while task.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        if task.isRunning { task.terminate(); return nil }
+        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        return out.split(separator: "\n").compactMap {
+            Int32($0.trimmingCharacters(in: .whitespaces))
+        }.first
     }
 
     private func launchSilently() throws {
@@ -195,6 +277,9 @@ package final class BrowserProcess {
     /// несколько проб подряд. Одиночный медленный ответ не считается смертью:
     /// под нагрузкой UI-поток браузера отвечает дольше короткого таймаута.
     package func watchdogRestartIfNeeded() async throws {
+        // Внешний движок (adopt): watchdog только наблюдает, рестарт чужого
+        // процесса запрещён (owner 2026-12-15).
+        if isExternalEngine { return }
         guard let process else { return }
         if await isReachable(timeout: Self.probeTimeout) {
             if consecutiveProbeFailures > 0 {
@@ -317,6 +402,13 @@ package final class BrowserProcess {
     /// уведомления Foundation могут не быть доставлены (метод завис бы),
     /// а статус у живого процесса бросает NSException (проверено 2026-11-16).
     package func terminate() {
+        if isExternalEngine {
+            // Чужой живой Chromium не закрываем никогда (owner 2026-12-15):
+            // stop() приложения лишь отсоединяется от него по API.
+            log("terminate пропущен: движок внешний (adopt), процесс не трогаем")
+            isExternalEngine = false
+            return
+        }
         guard let process else { return }
         let pid = process.processIdentifier
         if process.isRunning {

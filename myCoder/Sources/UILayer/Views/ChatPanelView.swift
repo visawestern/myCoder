@@ -54,8 +54,6 @@ package struct ChatPanelView: View {
     /// Chat whose queued message is open in the composer (F34).
     @State package var queuedEditSessionID: String?
     @State package var showFilePicker = false
-    /// Консоль генерации чата со звёздочки у индикатора «Генерация».
-    @State package var showGenerationLog = false
     @State package var streamingText = ""
     @State package var currentAssistantMessageID: String?
     @State package var currentTask: Task<Void, Never>?

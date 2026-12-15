@@ -59,14 +59,8 @@ extension ChatPanelView {
                             msg.reasoningStartedAt = Date()
                         }
                     }
-                    msg.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
-                        from: msg.parts,
-                        into: AssistantTurnPartsLogic.directStreamingParts(
-                            timeline: timelineParts,
-                            reasoning: reasoning,
-                            answer: update.content
-                        )
-                    )
+                    msg.parts = mergedDisplayParts(existing: msg.parts, into: AssistantTurnPartsLogic.directStreamingParts(
+                        timeline: timelineParts, reasoning: reasoning, answer: update.content))
                     msg.isStreaming = true
                 }
             }
@@ -407,6 +401,24 @@ extension ChatPanelView {
         )
     }
 
+    /// Слить замену частей с сохранением служебных заметок хода.
+    ///
+    /// - Input: `existing` — текущие части сообщения; `replacement` — новые.
+    /// - Output: части со спойлером сборки контекста первым и retry-заметкой
+    ///   перед финальным текстом.
+    /// - What: единый шов для всех публикаций таймлайна (стрим/финал/тулы),
+    ///   чтобы перезапись `parts` не сносила видимые в чате события.
+    /// - Dependencies: `MessageResponseMergeLogic`, `AssistantTurnPartsLogic`.
+    package func mergedDisplayParts(
+        existing: [MessagePartContent],
+        into replacement: [MessagePartContent]
+    ) -> [MessagePartContent] {
+        AssistantTurnPartsLogic.preservingRetryNotes(
+            from: existing,
+            into: MessageResponseMergeLogic.preservingContextAssemblyParts(
+                from: existing, into: replacement))
+    }
+
     /// Публикует таймлайн-части в сообщение чата (стриминг).
     ///
     /// Вход: части, id assistant-сообщения, опциональный контент.
@@ -418,10 +430,7 @@ extension ChatPanelView {
         content: String? = nil
     ) {
         messageStore.update(id: assistantID) { msg in
-            msg.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
-                from: msg.parts,
-                into: parts
-            )
+            msg.parts = mergedDisplayParts(existing: msg.parts, into: parts)
             if let content { msg.content = content }
             msg.isStreaming = true
         }
