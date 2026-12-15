@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Guard-ветви `AppState+Git` без запуска `gh`: отсутствующий workspace,
 /// невалидное имя репозитория, недоступный GitHub CLI.

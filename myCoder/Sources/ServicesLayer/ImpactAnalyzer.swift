@@ -99,7 +99,7 @@ package struct ImpactReport: Equatable, Sendable {
         lines.append("")
         lines.append("Вспомогательные вопросы (проверь доказательствами, не считай предположения фактами):")
         lines += questions.map { "  - \($0)" }
-        return ContextSection(title: "Вопросы харнесса о зависимостях", body: lines.joined(separator: "\n"))
+        return ContextSection(title: ContextSection.impactTitle, body: lines.joined(separator: "\n"))
     }
 }
 

@@ -69,7 +69,7 @@ package struct MarkdownImageMessageView: View {
                     MarkdownImagePreviewSheet(path: path, title: fallbackTitle)
                 }
             } else if !alt.isEmpty {
-                Text("[картинка: \(alt)]")
+                Text(L.t("[image: %@]", alt))
                     .interfaceFont(size: 12)
                     .foregroundColor(Color.mimo.textMuted)
             }

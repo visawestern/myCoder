@@ -22,7 +22,11 @@ done < <(python3 - "$ROOT" <<'PY'
 import glob, re, sys
 root = sys.argv[1]
 names = []
-for path in glob.glob(root + '/myCoder/Tests/**/*.swift', recursive=True):
+# Все автоматические тестовые цели: myCoder/Tests, CoreTests, StorageTests,
+# ServicesTests, LintTests. ManualTests сюда не входят.
+for path in sorted(glob.glob(root + '/myCoder/*Tests/**/*.swift', recursive=True)):
+    if '/myCoder/ManualTests/' in path:
+        continue
     text = open(path, errors='replace').read()
     # swift-testing --filter matches the SUITE TYPE name, not the display name.
     for match in re.finditer(r'(?m)^@Suite[^\n]*\n(?:@[^\n]*\n)*struct (\w+)', text):

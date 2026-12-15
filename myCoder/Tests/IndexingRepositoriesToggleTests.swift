@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Переключатель «Index repositories for instant grep» должен реально
 /// включать/выключать индексацию (раньше это была мёртвая настройка: она

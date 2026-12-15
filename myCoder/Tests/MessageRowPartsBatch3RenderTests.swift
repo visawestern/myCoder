@@ -5,6 +5,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Рендер-покрытие частей строки сообщения: чипсы маршрута, спойлер
 /// размышлений, ручка изменения ширины и инспектор вызовов инструментов.

@@ -498,7 +498,7 @@ package enum ContextAssemblyLogLogic {
     ///   «индекс пуст или стадия не запускалась».
     /// - Dependencies: нет.
     package static func graphResult(sections: [ContextSection], unknowns: [String] = []) -> (String, Status) {
-        guard let graph = sections.first(where: { $0.title == "Граф кода" }) else {
+        guard let graph = sections.first(where: { $0.title == ContextSection.codeGraphTitle }) else {
             if let failure = unknowns.first(where: { $0.hasPrefix("граф кода недоступен") }) {
                 return ("Граф кода не собран: \(failure)", .failed)
             }

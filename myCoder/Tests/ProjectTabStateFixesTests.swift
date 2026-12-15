@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderStorageTestSupport
 
 /// Регрессии состояния полосы вкладок проектов (AppState + REST):
 /// закрытие при >12 открытых вкладках, выбор неоткрытой вкладки, вкладка

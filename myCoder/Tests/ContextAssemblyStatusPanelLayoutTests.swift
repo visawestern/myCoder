@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Регрессия owner-report 2026-12-12: раскрытие строки состояния (журнала
 /// сборки контекста) изменяло высоту нижней панели, и лента чата прыгала.

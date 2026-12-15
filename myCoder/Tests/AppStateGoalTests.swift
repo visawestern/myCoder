@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderStorageTestSupport
 
 /// Покрытие `AppState+Goal`: `projectUndoManager` (nil без workspace,
 /// создание с workspace), `currentSessionGoal`, `goalContext(for:)`

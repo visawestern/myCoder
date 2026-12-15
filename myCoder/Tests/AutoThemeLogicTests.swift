@@ -2,6 +2,7 @@ import Testing
 import Foundation
 import SwiftUI
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Owner directive 2026-12-07: the theme menu starts with "Auto" — Sci-Fi
 /// Light from 10:00 to 18:00, Dark at all other times, re-checked every

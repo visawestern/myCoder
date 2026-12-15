@@ -225,7 +225,8 @@ extension ChatPanelView {
             )
             appState.finishContextAction(
                 key: ContextAssemblyLogLogic.requestKey,
-                result: "История: \(priorTurnsForContext.count) ход(ов); проект: \(capturedProjectRoot.isEmpty ? "не открыт" : capturedProjectRoot)",
+                result: ContextActionText.requestResult(
+                    priorTurns: priorTurnsForContext.count, projectRoot: capturedProjectRoot),
                 sessionID: sendSessionID
             )
         }

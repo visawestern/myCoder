@@ -67,7 +67,11 @@ package struct ChromecastSection: View {
 }
 
 /// The PiP image itself. Observing only the store keeps 3 FPS frame updates
-/// from re-rendering the whole right panel.
+/// from re-rendering the whole right panel; the frames themselves reach the
+/// picture through `ObservedBrowserCastView`. Rendering `BrowserCastView`
+/// directly here left the PiP black forever: nothing observed the
+/// controller's `frame`, so the representable never got a new image
+/// (owner report 2026-12-15).
 private struct ChromecastThumbnail: View {
     @ObservedObject package var store: WebBrowserCastStore
     package let config: WebBrowserPanelConfig
@@ -83,7 +87,9 @@ private struct ChromecastThumbnail: View {
                 if store.config == config,
                    let screencast = store.controller,
                    let bridge = store.bridge {
-                    BrowserCastView(screencast: screencast, bridge: bridge)
+                    ObservedBrowserCastView(screencast: screencast, bridge: bridge,
+                                            navigationError: store.navigationError,
+                                            compact: true)
                         // The thumbnail is a preview, not a second input
                         // surface: a click opens the real browser panel.
                         .allowsHitTesting(false)

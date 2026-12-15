@@ -2,6 +2,7 @@ import Testing
 import Foundation
 import CoreGraphics
 @testable import myCoder
+import MyCoderTestSupport
 
 /// CHROMECAST must stay on after the browser panel is hidden: the right-panel
 /// PiP thumbnail keeps showing the last live tab. These pure rules decide

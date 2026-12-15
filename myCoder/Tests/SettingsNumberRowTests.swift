@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Числовые настройки «− поле +» (owner report 2026-12-14): значение
 /// видно текстовым полем, кнопки по бокам, кламп по диапазону.

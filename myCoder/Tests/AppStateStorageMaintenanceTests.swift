@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderStorageTestSupport
 
 /// Покрытие обслуживания хранилища (`AppState+StorageMaintenance`): чтение
 /// статистики, каталожные обходы проектов, архивация/разархивация своей

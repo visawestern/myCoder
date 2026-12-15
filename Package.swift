@@ -77,19 +77,72 @@ let package = Package(
             name: "MyCoderLint",
             path: "myCoder/Lint"
         ),
+        // Общие помощники тестов без зависимостей (поиск корня репозитория,
+        // потокобезопасная коробка). Обычная библиотека, а не тестовая цель:
+        // тестовые цели не могут зависеть друг от друга.
+        .target(
+            name: "MyCoderTestSupport",
+            path: "myCoder/TestSupport/Common"
+        ),
+        // Изолированная тестовая база (scratch-home), нужна тестам Storage и выше.
+        .target(
+            name: "MyCoderStorageTestSupport",
+            dependencies: [
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderStorage")
+            ],
+            path: "myCoder/TestSupport/Storage"
+        ),
+        // Тесты по модулям (2026-12-15): каждая цель собирается только со
+        // своим модулем и модулями ниже, без UI и приложения.
         .testTarget(
             name: "MyCoderCoreTests",
-            dependencies: [.byName(name: "MyCoderCore")],
+            dependencies: [
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderTestSupport")
+            ],
             path: "myCoder/CoreTests"
         ),
         .testTarget(
             name: "MyCoderStorageTests",
-            dependencies: [.byName(name: "MyCoderStorage"), .byName(name: "MyCoderCore")],
+            dependencies: [
+                .product(name: "SQLite", package: "SQLite.swift"),
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderStorage"),
+                .byName(name: "MyCoderTestSupport"),
+                .byName(name: "MyCoderStorageTestSupport")
+            ],
             path: "myCoder/StorageTests"
         ),
         .testTarget(
+            name: "MyCoderServicesTests",
+            dependencies: [
+                .product(name: "SQLite", package: "SQLite.swift"),
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderStorage"),
+                .byName(name: "MyCoderServices"),
+                .byName(name: "MyCoderTestSupport"),
+                .byName(name: "MyCoderStorageTestSupport")
+            ],
+            path: "myCoder/ServicesTests"
+        ),
+        .testTarget(
+            name: "MyCoderLintTests",
+            dependencies: ["MyCoderLint"],
+            path: "myCoder/LintTests"
+        ),
+        // UI, AppState, вьюхи и приложение целиком.
+        .testTarget(
             name: "myCoderTests",
-            dependencies: ["myCoder", "MyCoderLint", .byName(name: "MyCoderCore"), .byName(name: "MyCoderStorage"), .byName(name: "MyCoderServices"), .byName(name: "MyCoderUI")],
+            dependencies: [
+                "myCoder",
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderStorage"),
+                .byName(name: "MyCoderServices"),
+                .byName(name: "MyCoderUI"),
+                .byName(name: "MyCoderTestSupport"),
+                .byName(name: "MyCoderStorageTestSupport")
+            ],
             path: "myCoder/Tests"
         ),
         .testTarget(

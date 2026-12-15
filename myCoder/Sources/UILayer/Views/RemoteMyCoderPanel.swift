@@ -13,35 +13,35 @@ package struct RemoteMyCoderPanel: View {
     @State private var sessionKey = ""
     @State private var actionName = "app.state"
     @State private var actionParams = "{}"
-    @State private var status = "Не подключено"
+    @State private var status = L.t("Not connected")
     @State private var stateText = "{}"
     @State private var remoteImage: NSImage?
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(L.t("Удалённый myCoder")).interfaceFont(size: 18, weight: .semibold)
+            Text(L.t("Remote myCoder")).interfaceFont(size: 18, weight: .semibold)
                 .foregroundColor(Color.mimo.textPrimary)
 
             HStack(spacing: 8) {
-                TextField(L.t("Хост"), text: $host).zcodeTextFieldStyle()
-                TextField(L.t("Порт"), text: $port).zcodeTextFieldStyle().frame(width: 80)
-                SecureField(L.t("Токен"), text: $token).zcodeTextFieldStyle()
-                SecureField(L.t("Ключ сессии"), text: $sessionKey).zcodeTextFieldStyle()
-                Button(L.t("Подключиться")) { runConnect() }
+                TextField(L.t("Host"), text: $host).zcodeTextFieldStyle()
+                TextField(L.t("Port"), text: $port).zcodeTextFieldStyle().frame(width: 80)
+                SecureField(L.t("Token"), text: $token).zcodeTextFieldStyle()
+                SecureField(L.t("Session key"), text: $sessionKey).zcodeTextFieldStyle()
+                Button(L.t("Connect")) { runConnect() }
                     .buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.brand)
-                Button(L.t("Отключиться")) { runDisconnect() }
+                Button(L.t("Disconnect")) { runDisconnect() }
                     .buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.textSecondary)
             }
 
             HStack(spacing: 8) {
-                TextField(L.t("Действие (например app.sidebar.toggle)"), text: $actionName)
+                TextField(L.t("Action (e.g. app.sidebar.toggle)"), text: $actionName)
                     .zcodeTextFieldStyle()
-                TextField(L.t("Параметры JSON"), text: $actionParams).zcodeTextFieldStyle()
-                Button(L.t("Выполнить")) { runAction() }
+                TextField(L.t("Parameters JSON"), text: $actionParams).zcodeTextFieldStyle()
+                Button(L.t("Run")) { runAction() }
                     .buttonStyle(HandCursorButtonStyle()).foregroundColor(Color.mimo.brand)
-                Button(L.t("Скриншот")) { runScreenshot() }
+                Button(L.t("Screenshot")) { runScreenshot() }
                     .buttonStyle(HandCursorButtonStyle())
-                Button(L.t("Обновить")) { runState() }
+                Button(L.t("Refresh")) { runState() }
                     .buttonStyle(HandCursorButtonStyle())
             }
 
@@ -61,7 +61,7 @@ package struct RemoteMyCoderPanel: View {
                     if let image = remoteImage {
                         Image(nsImage: image).resizable().scaledToFit()
                     } else {
-                        Text(L.t("Скриншот удалённого окна появится здесь"))
+                        Text(L.t("The remote window screenshot will appear here"))
                             .foregroundColor(Color.mimo.textMuted)
                     }
                 }
@@ -71,7 +71,7 @@ package struct RemoteMyCoderPanel: View {
 
             HStack {
                 Spacer()
-                Button(L.t("Закрыть")) { dismiss() }
+                Button(L.t("Close")) { dismiss() }
                     .buttonStyle(HandCursorButtonStyle())
             }
         }
@@ -90,9 +90,9 @@ package struct RemoteMyCoderPanel: View {
             do {
                 let result = try await AppActionRouter.shared.perform(
                     action: "remote.connect", params: params, appState: appState)
-                status = "Подключено: \(result["sessionId"] as? String ?? "ok")"
+                status = L.t("Connected: %@", result["sessionId"] as? String ?? "ok")
                 await refreshState()
-            } catch { status = "Ошибка: \(error.localizedDescription)" }
+            } catch { status = L.t("Error: %@", error.localizedDescription) }
         }
     }
 
@@ -100,7 +100,7 @@ package struct RemoteMyCoderPanel: View {
         Task {
             _ = try? await AppActionRouter.shared.perform(
                 action: "remote.disconnect", params: [:], appState: appState)
-            status = "Отключено"
+            status = L.t("Disconnected")
             stateText = "{}"
             remoteImage = nil
         }
@@ -115,15 +115,15 @@ package struct RemoteMyCoderPanel: View {
             let result = try await AppActionRouter.shared.perform(
                 action: "remote.state", params: ["refresh": true], appState: appState)
             stateText = Self.pretty(result)
-            status = "Состояние обновлено"
-        } catch { status = "Ошибка: \(error.localizedDescription)" }
+            status = L.t("State refreshed")
+        } catch { status = L.t("Error: %@", error.localizedDescription) }
     }
 
     private func runAction() {
         Task {
             guard let data = actionParams.data(using: .utf8),
                   let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-                status = "Параметры должны быть JSON-объектом"
+                status = L.t("Parameters must be a JSON object")
                 return
             }
             do {
@@ -131,9 +131,9 @@ package struct RemoteMyCoderPanel: View {
                     action: "remote.invoke",
                     params: ["action": actionName, "params": object],
                     appState: appState)
-                status = "Выполнено: \(Self.pretty(result))"
+                status = L.t("Done: %@", Self.pretty(result))
                 await refreshState()
-            } catch { status = "Ошибка: \(error.localizedDescription)" }
+            } catch { status = L.t("Error: %@", error.localizedDescription) }
         }
     }
 
@@ -144,9 +144,9 @@ package struct RemoteMyCoderPanel: View {
                     action: "remote.screenshot", params: [:], appState: appState)
                 if let data = RemoteActionDisplay.screenshot {
                     remoteImage = NSImage(data: data)
-                    status = "Скриншот удалённого окна получен (\(data.count) байт)"
+                    status = L.t("Remote window screenshot received (%d bytes)", data.count)
                 }
-            } catch { status = "Ошибка: \(error.localizedDescription)" }
+            } catch { status = L.t("Error: %@", error.localizedDescription) }
         }
     }
 

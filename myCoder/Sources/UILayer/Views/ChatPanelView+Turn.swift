@@ -364,7 +364,7 @@ extension ChatPanelView {
                 if let sessionID {
                     messageStore.append(
                         Message(id: UUID().uuidString, role: .system,
-                                content: "🎯 Цель выполнена: \(goal.title). Запущена итоговая проверка плана.",
+                                content: GoalFeedText.goalAchieved(title: goal.title),
                                 isStreaming: false),
                         to: sessionID)
                 }
@@ -376,7 +376,7 @@ extension ChatPanelView {
                 if let sessionID {
                     messageStore.append(
                         Message(id: UUID().uuidString, role: .system,
-                                content: "🎉 План полностью проверен и отмечен прогрессом >95/100. Цель остановлена.",
+                                content: GoalFeedText.planVerified,
                                 isStreaming: false),
                         to: sessionID)
                 }

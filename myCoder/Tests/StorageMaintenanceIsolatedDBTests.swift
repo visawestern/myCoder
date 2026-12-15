@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderStorageTestSupport
 
 /// Ветви `AppState+StorageMaintenance` с реальными сессиями projectDB через
 /// DI-шов `homeDirectory` (изолированная БД в /tmp, не трогает ~/.mycoder).

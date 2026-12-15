@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Скорость открытия чата (owner 2026-12-12: «глюки по долгой загрузке
 /// чата и сообщений»).

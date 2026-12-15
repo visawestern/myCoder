@@ -175,7 +175,7 @@ package struct CompiledContextSheet: View {
 
     private var displayText: String {
         if !text.isEmpty { return text }
-        return fallback ?? "Контекст не собран."
+        return fallback ?? L.t("Context was not collected.")
     }
 
     package var body: some View {

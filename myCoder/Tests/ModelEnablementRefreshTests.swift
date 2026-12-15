@@ -2,6 +2,7 @@ import Testing
 import Foundation
 import Combine
 @testable import myCoder
+import MyCoderTestSupport
 
 /// R16: switching a model or a provider off must change what the user sees in
 /// the same pass. The old model row wrote the flag to `UserDefaults` and bumped

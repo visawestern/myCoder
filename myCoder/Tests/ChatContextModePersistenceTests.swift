@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Режим контекста запоминается на каждый чат: свой режим у каждого чата
 /// применяется при его выборе и пишется обратно при изменении.

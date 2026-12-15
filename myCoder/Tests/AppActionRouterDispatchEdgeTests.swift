@@ -5,6 +5,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Dispatch-ветви `AppActionRouter.perform`, ещё не задетые helper-тестами:
 /// project.finder / project.creation / toolApproval.resolve.

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Спойлер сборки контекста в чате: часть сообщения, персистенция,
 /// сегментация, сравнение строк и сохранение при перезаписи таймлайна.
