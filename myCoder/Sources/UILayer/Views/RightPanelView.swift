@@ -1,16 +1,8 @@
 import SwiftUI
 
-/// Правая панель: набор сворачиваемых секций (гит, хромкаст, субагенты,
-/// терминал, план, цель).
-///
-/// Каждая секция — спойлер: заголовок с шевроном, клик по которому скрывает
-/// содержимое. Состояние свёрнутости принадлежит открытому чату, поэтому
-/// переключение чатов возвращает ту раскладку, которую пользователь оставил в
-/// каждом из них.
-///
-/// Входы: выделенный чат (`AppState.selectedSession`).
-/// Выходы: вертикальный список секций.
-/// Зависимости: `RightPanelSpoilerStore` (хранение), секции панели.
+/// Правая панель: сворачиваемые секции (консоль, гит, хромкаст, субагенты,
+/// терминал, план, цель). Свёрнутость — на чат (`RightPanelSpoilerStore`).
+/// Входы: выделенный чат. Выходы: вертикальный список секций.
 package struct RightPanelView: View {
     @EnvironmentObject package var appState: AppState
     @StateObject private var spoilers = RightPanelSpoilerStore()
@@ -36,29 +28,46 @@ package struct RightPanelView: View {
             }
         )
     }
-
     package var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 0) {
-                GitToolsSection(spoiler: binding)
-                Divider()
-                ChromecastSection(spoiler: binding)
-                Divider()
-                SubagentsSection(spoiler: binding)
-                Divider()
-                TerminalSection(spoiler: binding)
-                Divider()
-                ProgressSection(spoiler: binding)
-                Divider()
-                GoalsSection(spoiler: binding)
-                Divider()
-                ConsoleSection(spoiler: binding)
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 0) {
+                    // Консоль первой (owner 2026-12-15): клик по кнопке
+                    // консоли виден сразу, а не под фолдом всех секций.
+                    ConsoleSection(spoiler: binding)
+                        .id("right-panel-console")
+                    Divider()
+                    GitToolsSection(spoiler: binding)
+                    Divider()
+                    ChromecastSection(spoiler: binding)
+                    Divider()
+                    SubagentsSection(spoiler: binding)
+                    Divider()
+                    TerminalSection(spoiler: binding)
+                    Divider()
+                    ProgressSection(spoiler: binding)
+                    Divider()
+                    GoalsSection(spoiler: binding)
+                }
             }
+            .onChange(of: appState.revealConsoleRequests) { _, _ in scrollToConsole(proxy) }
+            .onAppear { if appState.revealConsoleRequests > 0 { scrollToConsole(proxy) } }
         }
         .background(Color.mimo.surface)
     }
-}
 
+    /// Прокрутить панель к секции консоли.
+    ///
+    /// - Input: `proxy` — прокси скролла панели.
+    /// - Output: none.
+    /// - What: scrollTo верхней границы секции консоли с анимацией.
+    /// - Dependencies: нет.
+    private func scrollToConsole(_ proxy: ScrollViewProxy) {
+        withAnimation(.easeOut(duration: 0.2)) {
+            proxy.scrollTo("right-panel-console", anchor: .top)
+        }
+    }
+}
 package struct GitToolsSection: View {
     @EnvironmentObject package var appState: AppState
     /// Свёрнутость секции и клик по её заголовку.
@@ -71,13 +80,11 @@ package struct GitToolsSection: View {
     @State private var hasRemote = false
     
     private var language: AppLanguage { appState.appLanguage }
-    
     private var hasChanges: Bool {
         appState.sessionGitTotals.additions > 0
             || appState.sessionGitTotals.deletions > 0
             || !appState.vcsChanges.isEmpty
     }
-
     private var autoSummary: String {
         CommitMessageComposer.summary(
             fileNames: appState.vcsChanges.map { ($0.path as NSString).lastPathComponent },
@@ -85,7 +92,6 @@ package struct GitToolsSection: View {
             deletions: appState.sessionGitTotals.deletions
         )
     }
-    
     package var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             RightPanelSpoilerHeader(
@@ -106,7 +112,6 @@ package struct GitToolsSection: View {
                 .buttonStyle(HandCursorButtonStyle())
                 .disabled(appState.isGitBusy)
             }
-
             RightPanelSpoilerBody(isCollapsed: spoiler.isCollapsed(.git)) {
                 gitBody
             }
@@ -172,17 +177,14 @@ package struct GitToolsSection: View {
                     .background(Color.mimo.backgroundAlt)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
-
             if isGitInitialized {
             HStack(spacing: 8) {
                 Image(systemName: RightPanelLayout.changesIcon)
                     .interfaceFont(size: 13)
                     .foregroundColor(Color.mimo.textMuted)
-
                 Text(AppLocalization.string(.gitChanges, language: language))
                     .interfaceFont(size: 13)
                     .foregroundColor(Color.mimo.textPrimary)
-
                 Spacer()
 
                 if hasChanges {
