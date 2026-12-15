@@ -37,6 +37,11 @@ extension ChatPanelView {
         // S11: сразу после программного ухода от низа (навигатор, фокус)
         // запоздавший снапшот ещё видит старый низ — latch не включаем.
         let suppressed = scrollTracking.isFollowSuppressed()
+        // Якорь у низа: при сжатии документа не выше нового дна, иначе
+        // кламп раскладки выглядел бы как уход вверх от старого якоря.
+        if snapshot.maxOffsetY < scrollTracking.followAnchorOffsetY {
+            scrollTracking.followAnchorOffsetY = snapshot.maxOffsetY
+        }
         let followingByRule = ChatScrollLogic.followingTail(
             previousOffsetY: scrollTracking.lastOffsetY,
             currentOffsetY: snapshot.offsetY,
@@ -44,7 +49,8 @@ extension ChatPanelView {
             wasFollowing: isChatBottomVisible,
             isUserScrolling: userScrolling,
             previousMaxOffsetY: scrollTracking.lastMaxOffsetY,
-            currentMaxOffsetY: snapshot.maxOffsetY)
+            currentMaxOffsetY: snapshot.maxOffsetY,
+            anchorOffsetY: scrollTracking.followAnchorOffsetY)
         // S1c: программный прыжок к низу ещё не устоялся — его собственное
         // settle-уменьшение offset (scrollTo садится на reading-позицию
         // ниже max) не гасит latch; гасит только жест пользователя вверх,
@@ -58,6 +64,11 @@ extension ChatPanelView {
         let previousMaxOffsetY = scrollTracking.lastMaxOffsetY
         scrollTracking.lastOffsetY = snapshot.offsetY
         scrollTracking.lastMaxOffsetY = snapshot.maxOffsetY
+        // Якорь обновляется только у самого низа: кумулятивный уход вверх
+        // от него ловит мелкие шаги трекпада/колеса (owner 15.12).
+        if snapshot.isAtBottom {
+            scrollTracking.followAnchorOffsetY = snapshot.offsetY
+        }
         if isChatBottomVisible != following {
             isChatBottomVisible = following
             messageStore.isPinnedToBottom = following

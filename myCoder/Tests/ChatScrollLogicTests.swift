@@ -209,6 +209,40 @@ struct ChatScrollLogicTests {
             previousOffsetY: 1000, currentOffsetY: 800, isAtBottom: true, wasFollowing: true))
     }
 
+    @Test("Follow: кумулятивный уход вверх мелкими шагами выключает (якорь у низа)")
+    func followingTailCumulativeUp() {
+        // Трекпад/колесо шлёт много мелких снапшотов: шаг 0.3pt ниже порога
+        // 0.5, но суммарно пользователь ушёл вверх от низа на 3pt — follow
+        // обязан выключиться (директива владельца: хоть чуть-чуть вверх).
+        #expect(!ChatScrollLogic.followingTail(
+            previousOffsetY: 999.7, currentOffsetY: 999.4, isAtBottom: false,
+            wasFollowing: true, isUserScrolling: true,
+            anchorOffsetY: 1000))
+        #expect(!ChatScrollLogic.followingTail(
+            previousOffsetY: 998, currentOffsetY: 997, isAtBottom: false,
+            wasFollowing: true, isUserScrolling: true,
+            anchorOffsetY: 1000))
+        // Тот же кумулятивный уход без жеста пользователя, но документ не
+        // сжался (S11): тоже уход от низа — follow выключен.
+        #expect(!ChatScrollLogic.followingTail(
+            previousOffsetY: 999.7, currentOffsetY: 999.4, isAtBottom: false,
+            wasFollowing: true, isUserScrolling: false,
+            previousMaxOffsetY: 1000, currentMaxOffsetY: 1000,
+            anchorOffsetY: 1000))
+        // Кумулятивный уход при сжавшемся документе без жеста — кламп
+        // раскладки, latch не трогаем (S11/C1).
+        #expect(ChatScrollLogic.followingTail(
+            previousOffsetY: 999.7, currentOffsetY: 999.4, isAtBottom: false,
+            wasFollowing: true, isUserScrolling: false,
+            previousMaxOffsetY: 1000, currentMaxOffsetY: 800,
+            anchorOffsetY: 1000))
+        // У самого якоря (offset не ушёл) — follow остаётся включён.
+        #expect(ChatScrollLogic.followingTail(
+            previousOffsetY: 1000, currentOffsetY: 1000, isAtBottom: false,
+            wasFollowing: true, isUserScrolling: true,
+            anchorOffsetY: 1000))
+    }
+
     @Test("Автоприжатие к низу: только при включённом latch и не у самого низа (owner 2026-12-12)")
     func shouldPinToBottomRule() {
         // Latch включён (кнопки «вниз» нет), контент вырос — тянемся к низу.

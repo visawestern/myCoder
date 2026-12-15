@@ -199,9 +199,10 @@ package enum ChatScrollLogic {
     /// Рост контента сам по себе follow не выключает — иначе кнопка
     /// мигала бы посреди стрима.
     ///
-    /// - Input: предыдущий и текущий offsetY, признак «у самого низа», прошлый follow.
+    /// - Input: предыдущий и текущий offsetY, признак «у самого низа», прошлый follow,
+    ///   якорь у низа (кумулятивный уход вверх мелкими шагами).
     /// - Output: новый follow.
-    /// - What: у низа → true; сдвиг вверх >0.5pt → false; иначе прежнее значение.
+    /// - What: у низа → true; сдвиг вверх >0.5pt от прошлого снапшота или от якоря → false; иначе прежнее значение.
     ///   Проверка низа идёт первой (F-MV-1): у низа offset может уменьшиться
     ///   сам (переключение в короткий чат, свёрнутый спойлер, prune-кламп) —
     ///   это не пользовательский скролл вверх.
@@ -226,9 +227,16 @@ package enum ChatScrollLogic {
                               wasFollowing: Bool,
                               isUserScrolling: Bool = true,
                               previousMaxOffsetY: CGFloat? = nil,
-                              currentMaxOffsetY: CGFloat? = nil) -> Bool {
+                              currentMaxOffsetY: CGFloat? = nil,
+                              anchorOffsetY: CGFloat? = nil) -> Bool {
         if isAtBottom { return true }
-        let movedUp = currentOffsetY < previousOffsetY - 0.5
+        // Шаг между соседними снапшотами может быть мельче порога 0.5pt
+        // (трекпад шлёт много мелких дельт) — суммарный уход вверх от
+        // якоря у низа ловит cumulative-проверка (owner: «хоть чуть-чуть
+        // проскролил вверх» — следование выключено).
+        let stepUp = currentOffsetY < previousOffsetY - 0.5
+        let cumulativeUp = anchorOffsetY.map { currentOffsetY < $0 - 0.5 } ?? false
+        let movedUp = stepUp || cumulativeUp
         if isUserScrolling, movedUp { return false }
         if movedUp, let previousMaxOffsetY, let currentMaxOffsetY,
            currentMaxOffsetY >= previousMaxOffsetY - 0.5 {
@@ -283,6 +291,11 @@ package final class ChatScrollTracking {
     package init() {}
     /// Offset прошлого снапшота: по направлению сдвига считается latch.
     package var lastOffsetY: CGFloat = 0
+    /// Якорь у низа: offset в последний момент, когда лента была у самого
+    /// низа. Кумулятивный уход вверх от якоря (>0.5pt) гасит follow даже
+    /// если каждый шаг трекпада/колеса мельче порога шага (owner 15.12).
+    /// При сжатии документа якорь клампится к новому низу во вью.
+    package var followAnchorOffsetY: CGFloat = 0
     /// До этого момента активное сообщение навигатора не пересчитывается:
     /// идёт программный переход, промежуточные строки не должны мигать.
     package var currentMessageFrozenUntil: Date?
