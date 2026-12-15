@@ -15,7 +15,7 @@ struct BrowserCastObserverTests {
             "myCoder/Sources/UILayer/Views/Components/BrowserCastView.swift")
         #expect(source.contains("struct ObservedBrowserCastView"))
         #expect(source.contains("@ObservedObject package var screencast: ScreencastController"))
-        #expect(source.contains("ObservedBrowserCastView(screencast: screencast, bridge: bridge)"))
+        #expect(source.contains("ObservedBrowserCastView(screencast: screencast, bridge: bridge,"))
     }
 
     @Test("Принудительная отправка: кнопка на карточке отложенной директивы")

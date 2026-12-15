@@ -193,7 +193,8 @@ package enum AppLocalizationKey: String, CaseIterable {
     case locTerminalCopyCommand, locTerminalCopyOutput, locTerminalRemove, locTerminalCopied
     case locTerminal, locCopyChat, locPickElement, locNotConfigured
     case locBrowser, locBrowserShow, locBrowserHide
-    case locChromecast, locChromecastHint
+    case locChromecast, locChromecastHint, locChromecastNoPicture, locChromecastBadFrame
+    case locBrowserOpenFileFailed
     case locPanelCollapseSection, locPanelExpandSection, locPlanOpenFull, locBackgroundFinished
     case locConnectionFailed, locRequiresAPIKey, locEnableToolCalling, locEnableACP
     case locToolAndQuotas, locInteractiveQuestion
