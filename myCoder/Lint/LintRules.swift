@@ -30,8 +30,12 @@ enum LintRules {
     ]
     /// Импорты, запрещённые модулю Core (модулизация 2026-12-14).
     static let coreForbiddenImports: Set<String> = [
-        "import SwiftUI", "import AppKit", "import SQLite", "import UIKit"
+        "import SwiftUI", "import AppKit", "import SQLite", "import SQLite3", "import UIKit"
     ]
+    /// SQLite — зависимость только `MyCoderStorage`: другой модуль, импортирующий
+    /// его, работает с базой в обход слоя хранения и опирается на модуль, которого
+    /// нет в его зависимостях в Package.swift (видим лишь транзитивно).
+    static let sqliteImports: Set<String> = ["import SQLite", "import SQLite3"]
     static let rootAllowedFiles: Set<String> = [
         ".DS_Store", ".gitignore", ".gitattributes", "LICENSE", "CHANGELOG.md",
         "Package.swift", "Package.resolved", "README.md",
@@ -145,6 +149,22 @@ enum LintRules {
     private static func hasCyrillic(_ text: String) -> Bool {
         text.unicodeScalars.contains { (0x400...0x4FF).contains(Int($0.value)) }
     }
+
+    /// - Input: путь от корня репозитория.
+    /// - Output: true, если файл — UI-код, где текст обязан идти через `L.t`.
+    /// - What: Views и App слоя UI плюс точка входа приложения. Пути после
+    ///   разделения на модули; старые `Sources/Views`/`Sources/App` больше не
+    ///   существуют, и правило по ним молча ничего не проверяло.
+    /// - Dependencies: раскладка `Package.swift` (MyCoderUI, myCoder).
+    static func isUISource(_ path: String) -> Bool {
+        uiSourcePrefixes.contains { path.hasPrefix($0) }
+    }
+
+    static let uiSourcePrefixes = [
+        "myCoder/Sources/UILayer/Views/",
+        "myCoder/Sources/UILayer/App/",
+        "myCoder/Sources/AppEntry/"
+    ]
 
     /// - Input: путь (Views/App) и строки исходника.
     /// - Output: нарушение на каждый сырой кириллический литерал.
@@ -265,8 +285,10 @@ enum LintRules {
     /// - Output: нарушения архитектурных границ импортов.
     /// - What: Models не импортирует UI, Views не импортирует SQLite,
     ///   модуль Core (`Sources/Core`) — ни UI, ни SQLite: он собирается и
-    ///   тестируется без приложения.
-    /// - Dependencies: слои `Sources/Models`, `Sources/Views`, `Sources/Core`.
+    ///   тестируется без приложения; SQLite импортирует только Storage
+    ///   (у Core и Views на это свои правила, нарушение не дублируется).
+    /// - Dependencies: слои `Sources/Models`, `Sources/Views`, `Sources/Core`,
+    ///   `Sources/Storage`.
     static func imports(path: String, lines: [String]) -> [LintViolation] {
         var violations: [LintViolation] = []
         for (i, line) in lines.enumerated() {
@@ -290,10 +312,19 @@ enum LintRules {
                     rule: "architecture-storage-no-ui", path: path, line: i + 1,
                     message: "Storage must stay UI-free (SQLite layer), found `\(stripped)`"))
             }
-            if path.contains("myCoder/Sources/UILayer/Views/"), stripped == "import SQLite" {
+            let isViews = path.contains("myCoder/Sources/UILayer/Views/")
+            if isViews, sqliteImports.contains(stripped) {
                 violations.append(LintViolation(
                     rule: "architecture-views-no-sqlite", path: path, line: i + 1,
                     message: "Views must not touch SQLite directly; use a store/service"))
+            }
+            if path.contains("myCoder/Sources/"), !isViews,
+               !path.contains("myCoder/Sources/Storage/"),
+               !path.contains("myCoder/Sources/Core/"),
+               sqliteImports.contains(stripped) {
+                violations.append(LintViolation(
+                    rule: "architecture-sqlite-only-storage", path: path, line: i + 1,
+                    message: "Only MyCoderStorage may import SQLite; go through a Storage API, found `\(stripped)`"))
             }
         }
         return violations

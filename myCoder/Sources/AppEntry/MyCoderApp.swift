@@ -77,8 +77,8 @@ struct MyCoderApp: App {
                 .keyboardShortcut("z", modifiers: [.command, .option])
                 .disabled(appState.selectedSession == nil)
             }
-            CommandMenu("Скриншоты") {
-                Button("Сохранить скриншот") {
+            CommandMenu(L.t("Screenshots")) {
+                Button(L.t("Save screenshot")) {
                     Task { @MainActor in
                         do {
                             let info = try ScreenshotsStore.captureAndSave()
@@ -91,7 +91,7 @@ struct MyCoderApp: App {
                 }
                 .keyboardShortcut("s", modifiers: [.command, .option])
                 Divider()
-                Button("Открыть папку скриншотов") {
+                Button(L.t("Open screenshots folder")) {
                     ScreenshotsStore.reveal()
                 }
             }

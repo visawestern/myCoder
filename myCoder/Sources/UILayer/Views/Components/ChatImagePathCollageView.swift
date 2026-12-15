@@ -107,23 +107,23 @@ private struct ThumbnailCell: View {
         Button {
             copyImage(image)
         } label: {
-            Label(L.t("Скопировать картинку"), systemImage: "doc.on.doc")
+            Label(L.t("Copy image"), systemImage: "doc.on.doc")
         }
         Button {
             copyPath(path)
         } label: {
-            Label(L.t("Скопировать путь"), systemImage: "link")
+            Label(L.t("Copy path"), systemImage: "link")
         }
         Divider()
         Button {
             ChatFileOpenLogic.revealInFinder(fileURL: URL(fileURLWithPath: path))
         } label: {
-            Label(L.t("Открыть в Finder"), systemImage: "folder")
+            Label(L.t("Open in Finder"), systemImage: "folder")
         }
         Button {
             ChatFileOpenLogic.open(fileURL: URL(fileURLWithPath: path), applicationURL: nil)
         } label: {
-            Label(L.t("Открыть с помощью…"), systemImage: "arrow.right.circle")
+            Label(L.t("Open with…"), systemImage: "arrow.right.circle")
         }
     }
 
@@ -154,14 +154,14 @@ package struct InlineImagePreviewSheet: View {
                     .scaledToFit()
                     .frame(maxWidth: 720, maxHeight: 640)
             } else {
-                Text(L.t("Не удалось открыть картинку"))
+                Text(L.t("Could not open the image"))
                     .interfaceFont(size: 12)
                     .foregroundColor(Color.mimo.error)
             }
             Text(URL(fileURLWithPath: path).lastPathComponent)
                 .interfaceFont(size: 11, design: .monospaced)
                 .foregroundColor(Color.mimo.textSecondary)
-            Button(L.t("Закрыть")) { dismiss() }
+            Button(L.t("Close")) { dismiss() }
                 .buttonStyle(HandCursorButtonStyle())
                 .foregroundColor(Color.mimo.brand)
         }

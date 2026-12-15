@@ -142,6 +142,42 @@ struct MyCoderLintTests {
             path: "myCoder/Sources/Core/Models/A.swift", lines: lines("import Foundation")).isEmpty)
     }
 
+    @Test func uiCyrillicScopeFollowsModuleLayout() {
+        for path in ["myCoder/Sources/UILayer/Views/A.swift",
+                     "myCoder/Sources/UILayer/App/A.swift",
+                     "myCoder/Sources/AppEntry/A.swift"] {
+            #expect(LintRules.isUISource(path), "\(path)")
+        }
+        for path in ["myCoder/Sources/ServicesLayer/A.swift",
+                     "myCoder/Sources/UILayer/Services/A.swift",
+                     "myCoder/Sources/Core/A.swift",
+                     "myCoder/Sources/Views/A.swift"] {
+            #expect(!LintRules.isUISource(path), "\(path)")
+        }
+    }
+
+    @Test func onlyStorageMayImportSQLite() {
+        for path in ["myCoder/Sources/ServicesLayer/A.swift",
+                     "myCoder/Sources/UILayer/Services/A.swift",
+                     "myCoder/Sources/AppEntry/A.swift"] {
+            for banned in ["import SQLite", "import SQLite3"] {
+                let result = LintRules.imports(path: path, lines: lines(banned))
+                #expect(result.map(\.rule) == ["architecture-sqlite-only-storage"], "\(path) \(banned)")
+            }
+        }
+        for banned in ["import SQLite", "import SQLite3"] {
+            #expect(LintRules.imports(
+                path: "myCoder/Sources/Storage/A.swift", lines: lines(banned)).isEmpty, "\(banned)")
+        }
+        // Core и Views ловятся своими правилами — без второго нарушения.
+        #expect(LintRules.imports(
+            path: "myCoder/Sources/Core/A.swift", lines: lines("import SQLite3")).map(\.rule)
+            == ["architecture-core-no-ui"])
+        #expect(LintRules.imports(
+            path: "myCoder/Sources/UILayer/Views/A.swift", lines: lines("import SQLite")).map(\.rule)
+            == ["architecture-views-no-sqlite"])
+    }
+
     @Test func servicesMayImportSwiftUI() {
         #expect(LintRules.imports(
             path: "myCoder/Sources/Services/A.swift", lines: lines("import SwiftUI")).isEmpty)

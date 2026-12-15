@@ -89,6 +89,9 @@ struct StageSelectionAuditTests {
         let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+DirectSendContext.swift")
         #expect(source.contains("mineAndPersist("))
         #expect(source.contains("sourceMessages: combined"))
-        #expect(source.contains("новых из переписки"))
+        // Число добытых чанков уходит в итог шага памяти (текст — ContextActionText).
+        #expect(source.contains("mined: minedCount"))
+        #expect(ContextActionText.memoryResult(failed: false, failureReason: "", chunks: 1, mined: 1)
+            .contains("новых из переписки"))
     }
 }

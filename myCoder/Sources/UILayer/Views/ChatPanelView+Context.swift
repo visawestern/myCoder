@@ -395,9 +395,9 @@ extension ChatPanelView {
             default:
                 break
             }
-            reply = result.reply.isEmpty ? "🎯 Целей нет." : result.reply
+            reply = result.reply.isEmpty ? GoalFeedText.noGoals : result.reply
         } catch {
-            reply = "Ошибка команды цели: \(error.localizedDescription)"
+            reply = GoalFeedText.commandFailed(error.localizedDescription)
         }
         if let launchedGoalID {
             _ = GoalLauncher.launch(

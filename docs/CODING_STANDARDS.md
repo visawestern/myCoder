@@ -29,6 +29,7 @@ compliant-код).
 | `unchecked-sendable` | `@unchecked Sendable` только с реальной синхронизацией (NSLock/NSCondition/DispatchQueue/…) | Состояние и конкурентность — самое слабое место |
 | `architecture-models-no-swiftui` | `Models/` не импортирует SwiftUI/AppKit | Модель переносима и тестируется без UI |
 | `architecture-views-no-sqlite` | `Views/` не импортирует SQLite | Доступ к данным — через store/service |
+| `architecture-sqlite-only-storage` | SQLite импортирует только модуль `MyCoderStorage` (`Sources/Storage`) | Работа с базой — через API Storage; модуль не опирается на транзитивную зависимость |
 | `root-no-stray-files` | В корне репозитория только объявленные файлы | Никакого мусора вроде DNS-записей в корне |
 
 Правила работают по коду, а не по тексту: комментарии и строковые литералы

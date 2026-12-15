@@ -81,9 +81,10 @@ extension ChatPanelView {
         await MainActor.run {
             appState.startContextAction(
                 key: ContextAssemblyLogLogic.systemKey,
-                title: "Системная инструкция",
-                request: "Модель: \(capturedModelID); проект: \(capturedProjectRoot.isEmpty ? "не открыт" : capturedProjectRoot); режим: \(agentMode.rawValue)",
-                processing: "Собираю правила проекта, режим работы и правила провайдера",
+                title: ContextActionText.systemTitle,
+                request: ContextActionText.systemRequest(
+                    modelID: capturedModelID, projectRoot: capturedProjectRoot, mode: agentMode.rawValue),
+                processing: ContextActionText.systemProcessing,
                 sessionID: sendSessionID
             )
         }
@@ -166,11 +167,11 @@ extension ChatPanelView {
                 let request: String
                 switch stage {
                 case .skills:
-                    request = "Каталог скиллов: \(skillsDirectory.path)\n\(PointContextQueryLogic.evidenceRequestSummary(boundedQuery))"
+                    request = ContextActionText.skillsRequest(directoryPath: skillsDirectory.path, query: boundedQuery)
                 case .graph:
                     request = PointContextQueryLogic.graphRequestSummary(boundedQuery, indexedFileCount: indexedFileCount)
                 case .files:
-                    request = "Бюджет: \(TurnContextCompiler.defaultBudgetTokens) токенов · кандидатов до \(TurnContextCompiler.defaultMaxFiles)\n\(PointContextQueryLogic.evidenceRequestSummary(boundedQuery))"
+                    request = ContextActionText.filesRequest(query: boundedQuery)
                 case .impact:
                     request = PointContextQueryLogic.requestSummary(for: text)
                 default:
@@ -203,8 +204,8 @@ extension ChatPanelView {
                 ContextStageLogLogic.doneLine(
                     fileCount: preparation.pack?.manifest.included.count ?? 0,
                     memoryCount: preparation.pack?.memoryIDs.count ?? 0,
-                    hasGraph: preparation.pack?.sections.contains { $0.title == "Граф кода" } ?? false,
-                    hasImpact: preparation.pack?.sections.contains { $0.title.contains("зависимостях") } ?? false
+                    hasGraph: preparation.pack?.sections.contains { $0.title == ContextSection.codeGraphTitle } ?? false,
+                    hasImpact: preparation.pack?.sections.contains { $0.title == ContextSection.impactTitle } ?? false
                 ),
                 sessionID: sendSessionID
             )

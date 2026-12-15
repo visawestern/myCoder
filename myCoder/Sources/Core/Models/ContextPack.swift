@@ -18,6 +18,12 @@ package struct ContextCitation: Equatable, Sendable {
 }
 
 package struct ContextSection: Equatable, Sendable {
+    /// Заголовок секции графа кода: его пишут сборщики улик, а по нему
+    /// журнал и вьюха узнают, был ли граф в паке.
+    package static let codeGraphTitle = "Граф кода"
+    /// Заголовок секции вопросов харнесса о зависимостях (анализ влияния).
+    package static let impactTitle = "Вопросы харнесса о зависимостях"
+
     package let title: String
     package let body: String
 

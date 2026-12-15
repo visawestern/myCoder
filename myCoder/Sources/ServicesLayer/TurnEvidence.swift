@@ -171,11 +171,11 @@ package enum TurnEvidence {
             // файлы индекса вместо честного, но бесполезного «граф пуст».
             let files = graphFallbackFiles(query: query, records: records)
             guard !files.isEmpty else {
-                return ContextSection(title: "Граф кода", body: "нет символов, подходящих под запрос")
+                return ContextSection(title: ContextSection.codeGraphTitle, body: "нет символов, подходящих под запрос")
             }
             var lines = ["Символы по запросу не найдены в графе; файлы индекса, совпадающие с запросом:"]
             lines.append(contentsOf: files.map { "- file \($0.path)" })
-            return ContextSection(title: "Граф кода", body: lines.joined(separator: "\n"))
+            return ContextSection(title: ContextSection.codeGraphTitle, body: lines.joined(separator: "\n"))
         }
         var lines: [String] = []
         for hit in hits {
@@ -189,7 +189,7 @@ package enum TurnEvidence {
                 lines.append("  \(arrow) \(edge) \(neighbor.name) — \(neighbor.path)\(location)\(confidence)")
             }
         }
-        return ContextSection(title: "Граф кода", body: lines.joined(separator: "\n"))
+        return ContextSection(title: ContextSection.codeGraphTitle, body: lines.joined(separator: "\n"))
     }
 
     /// F3: запасной запрос графа из имён кандидатов.
@@ -248,7 +248,7 @@ package enum TurnEvidence {
     /// pack must say so honestly instead of silently dropping the section, so
     /// the model sees why the graph is missing (bюджет стадии графа).
     package static func graphGap(reason: String) -> ContextSection {
-        ContextSection(title: "Граф кода", body: reason)
+        ContextSection(title: ContextSection.codeGraphTitle, body: reason)
     }
 
     // MARK: - Pieces

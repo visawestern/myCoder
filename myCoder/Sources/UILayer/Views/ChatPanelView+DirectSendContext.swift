@@ -50,7 +50,7 @@ extension ChatPanelView {
                 appState.startContextAction(
                     key: ContextAssemblyLogLogic.indexKey,
                     title: ContextAssemblyLogLogic.title(for: .index),
-                    request: "Корень проекта: \(pointContextProjectRoot)",
+                    request: ContextActionText.indexRequest(projectRoot: pointContextProjectRoot),
                     processing: ContextStageLogLogic.line(for: .index),
                     sessionID: sendSessionID
                 )
@@ -59,9 +59,7 @@ extension ChatPanelView {
             await MainActor.run {
                 appState.finishContextAction(
                     key: ContextAssemblyLogLogic.indexKey,
-                    result: pointContextRecords.isEmpty
-                        ? "Индекс пуст: файлов в индексе 0."
-                        : "Файлов в индексе: \(pointContextRecords.count).",
+                    result: ContextActionText.indexResult(fileCount: pointContextRecords.count),
                     status: pointContextRecords.isEmpty ? .warning : .done,
                     sessionID: sendSessionID
                 )
@@ -73,14 +71,14 @@ extension ChatPanelView {
                 appState.setContextStage(
                     ContextStageLogLogic.line(
                         for: .memory,
-                        detail: pointContextRecords.isEmpty ? "" : "файлов в индексе: \(pointContextRecords.count)"
+                        detail: ContextActionText.memoryStageDetail(fileCount: pointContextRecords.count)
                     ),
                     sessionID: sendSessionID
                 )
                 appState.startContextAction(
                     key: ContextAssemblyLogLogic.memoryKey,
                     title: ContextAssemblyLogLogic.title(for: .memory),
-                    request: "Память проекта: \(pointContextProjectRoot)",
+                    request: ContextActionText.memoryRequest(projectRoot: pointContextProjectRoot),
                     processing: ContextStageLogLogic.line(for: .memory),
                     sessionID: sendSessionID
                 )
@@ -129,11 +127,11 @@ extension ChatPanelView {
             await MainActor.run {
                 appState.finishContextAction(
                     key: ContextAssemblyLogLogic.memoryKey,
-                    result: memoryLoadFailed
-                        ? "Память проекта не прочитана: \(L.t(AppLocalizationKey.locMemoryLoadFailed))"
-                        : minedCount > 0
-                            ? "Чанков памяти: \(projectMemories.count) (новых из переписки: \(minedCount))."
-                            : "Чанков памяти: \(projectMemories.count).",
+                    result: ContextActionText.memoryResult(
+                        failed: memoryLoadFailed,
+                        failureReason: L.t(AppLocalizationKey.locMemoryLoadFailed),
+                        chunks: projectMemories.count,
+                        mined: minedCount),
                     status: memoryLoadFailed ? .warning : .done,
                     sessionID: sendSessionID
                 )
@@ -148,9 +146,11 @@ extension ChatPanelView {
                 await MainActor.run {
                     appState.startContextAction(
                         key: ContextAssemblyLogLogic.ledgerKey,
-                        title: "Состояние задачи",
-                        request: "Сессия: \(ledgerSessionID); цель: \(appState.sessionGoal(forSession: ledgerSessionID) ?? "не задана")",
-                        processing: "Читаю сохранённое состояние задачи и объединяю его с видимыми ходами",
+                        title: ContextActionText.ledgerTitle,
+                        request: ContextActionText.ledgerRequest(
+                            sessionID: ledgerSessionID,
+                            goal: appState.sessionGoal(forSession: ledgerSessionID)),
+                        processing: ContextActionText.ledgerProcessing,
                         sessionID: sendSessionID
                     )
                 }

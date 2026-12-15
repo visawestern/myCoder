@@ -23,7 +23,7 @@ package enum TurnPresentation {
             case "План запроса", "Состояние задачи", "Вопросы внутренней модели", "Инструкции задачи": group = "Задача"
             case "История чата": group = "Диалог"
             case "Память проекта": group = "Память"
-            case "Граф кода", "Вопросы харнесса о зависимостях": group = "Связи"
+            case ContextSection.codeGraphTitle, ContextSection.impactTitle: group = "Связи"
             case "Пробелы", "Не вошло": group = "Пробелы"
             case "Запрос", "Запрос пользователя": group = "Запрос"
             case "Контекст", "Точечный контекст": group = "Контекст"

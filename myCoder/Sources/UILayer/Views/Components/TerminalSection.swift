@@ -188,7 +188,7 @@ package struct TerminalSection: View {
                 .foregroundColor(Color.mimo.textSecondary)
                 .lineLimit(2)
             HStack(alignment: .top, spacing: 4) {
-                Text(task.visibleOutput.isEmpty ? "(нет вывода)" : task.visibleOutput)
+                Text(task.visibleOutput.isEmpty ? L.t("(no output)") : task.visibleOutput)
                     .interfaceFont(size: 10, design: .monospaced)
                     .foregroundColor(Color.mimo.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -28,7 +28,7 @@ package struct RollbackReportSheet: View {
             Image(systemName: report.plan.full ? "arrow.uturn.backward.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundColor(.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text(report.plan.full ? "Откат выполнен" : "Откат частичный")
+                Text(L.t(report.plan.full ? "Rollback complete" : "Rollback partial"))
                     .interfaceFont(size: 14, weight: .semibold)
                 if let reason = report.plan.stopReason {
                     Text(reason)
@@ -108,8 +108,8 @@ package struct RollbackDiffRow: View {
                 Spacer()
             }
             HStack(spacing: 8) {
-                side(title: "До", text: diff.before, color: .red)
-                side(title: "После", text: diff.after, color: .green)
+                side(title: L.t("Before"), text: diff.before, color: .red)
+                side(title: L.t("After"), text: diff.after, color: .green)
             }
         }
         .padding(10)
@@ -122,7 +122,7 @@ package struct RollbackDiffRow: View {
                 .interfaceFont(size: 10, weight: .semibold)
                 .foregroundColor(color)
             ScrollView {
-                Text(text.isEmpty ? "(пусто)" : text)
+                Text(text.isEmpty ? L.t("(empty)") : text)
                     .interfaceFont(size: 11, design: .monospaced)
                     .foregroundColor(Color.mimo.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
