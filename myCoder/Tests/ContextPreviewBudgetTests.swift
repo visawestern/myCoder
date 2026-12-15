@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Live API audit 2026-11-04: `POST /api/context-preview` sometimes hit the
 /// handler's 60 s deadline on the owner's real project (1008 indexed files).

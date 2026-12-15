@@ -14,7 +14,9 @@
 # Использование:
 #   ./scripts/test-parallel.sh                 # все ядра, все цели
 #   SHARDS=8 ./scripts/test-parallel.sh        # 8 процессов
-#   ./scripts/test-parallel.sh myCoderTests    # только одна цель
+#   ./scripts/test-parallel.sh MyCoderCoreTests  # только одна цель
+#     (цели: MyCoderCoreTests, MyCoderStorageTests, MyCoderServicesTests,
+#      MyCoderLintTests, myCoderTests, myCoderManualTests)
 #   SKIP_BUILD=1 ./scripts/test-parallel.sh    # без пересборки
 #   STALL=120 ./scripts/test-parallel.sh       # порог зависания, с
 #

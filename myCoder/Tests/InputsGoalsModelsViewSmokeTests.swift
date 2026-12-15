@@ -6,6 +6,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Рендер-покрытие ввода, целей, моделей и провайдеров. Вью настоящие;
 /// биндинги — константы (рендер не должен менять состояние теста), колбэки —

@@ -5,6 +5,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Порядок секций на вкладке MCP: сначала уже добавленные/установленные
 /// серверы, затем библиотека для добавления — как у LSP, плагинов и команд

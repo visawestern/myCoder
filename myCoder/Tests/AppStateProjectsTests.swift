@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderStorageTestSupport
 
 /// Покрытие `AppState+Projects`: addWorkspace (новый путь → id = каноничный
 /// путь + регистрация в БД; повторный вызов → тот же workspace без дубля;

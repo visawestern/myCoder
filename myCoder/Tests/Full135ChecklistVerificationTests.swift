@@ -5,6 +5,7 @@ import Foundation
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 // ═══════════════════════════════════════════════════════════
 // FULL 135-POINT CHECKLIST — VERIFICATION TESTS

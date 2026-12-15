@@ -2,6 +2,7 @@ import Testing
 import Foundation
 import SwiftUI
 @testable import myCoder
+import MyCoderTestSupport
 
 @MainActor
 @Suite("SET-05 MCP Tab")

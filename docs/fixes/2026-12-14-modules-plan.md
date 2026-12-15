@@ -149,10 +149,19 @@ MyCoderCore      модели данных и чистая логика (Foundat
 
 | Тест-таргет | Зависит от | Что туда |
 |---|---|---|
-| `MyCoderCoreTests` | Core | тесты чистой логики (~440 файлов) |
-| `MyCoderStorageTests` | Core, Storage | хранилища, миграции, бэкап (~56) |
-| `MyCoderServicesTests` | до Services | клиенты, оркестратор, инструменты (~195) |
-| `myCoderTests` | всё | UI, харнессы, смоук (~260) |
+| `MyCoderCoreTests` | Core | тесты чистой логики (124 файла) |
+| `MyCoderStorageTests` | Core, Storage | хранилища, миграции, бэкап (48) |
+| `MyCoderServicesTests` | до Services | клиенты, оркестратор, инструменты, рендер, markdown (597) |
+| `MyCoderLintTests` | MyCoderLint | правила линтера (1) |
+| `myCoderTests` | всё | UI, AppState, харнессы, смоук (192) |
+
+Сделано 2026-12-15. Файл попадал в нижний таргет, если все его символы
+объявлены в этом модуле или ниже (скрипт по исходникам, без сборки);
+общие помощники тестов, которыми пользуются разные уровни, вынесены в
+библиотеки `MyCoderTestSupport` (`RepoRoot`, `SendableBox`) и
+`MyCoderStorageTestSupport` (`TestDatabaseScratch`) в
+`myCoder/TestSupport`. Если файл не собирается в своём таргете, значит,
+он использует символ уровня выше: его место — в таргете выше.
 
 `@testable import` остаётся, но каждого своего модуля.
 

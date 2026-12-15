@@ -2,6 +2,7 @@ import Testing
 import Foundation
 import AppKit
 @testable import myCoder
+import MyCoderTestSupport
 
 @MainActor
 @Suite("Prompt Autogrow")

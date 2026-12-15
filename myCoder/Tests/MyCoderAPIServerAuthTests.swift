@@ -6,6 +6,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Аудит C1 + C4: отрицательный `Content-Length` и обязательный токен
 /// локального REST API.

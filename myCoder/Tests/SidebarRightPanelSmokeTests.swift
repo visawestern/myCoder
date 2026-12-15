@@ -6,6 +6,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Рендер-покрытие сайдбара (проекты, чаты, строки сессий), секций правой
 /// панели и премиальных git-диалогов. Вью настоящие; биндинги — константы,

@@ -5,6 +5,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// API-покрытие режимов контекста и черновика чата: переключение режима,
 /// чтение/запись черновика через роутер, каталог содержит новые действия.

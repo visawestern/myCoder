@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderStorageTestSupport
 
 /// Покрытие веток `AppActionRouter`, не затронутых базовым пакетом:
 /// создание/открытие/выбор проекта, снапшот с открытым проектом (счётчик

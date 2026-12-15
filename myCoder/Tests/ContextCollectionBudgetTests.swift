@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 /// The user directive (2026-11-08): the CUMULATIVE context collection must
 /// not exceed five minutes.

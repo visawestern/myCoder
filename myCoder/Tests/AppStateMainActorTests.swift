@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Аудит B2: состояние приложения должно жить на главном акторе.
 /// Аудит B1 (остаток): сервер обязан быть полностью асинхронным — без
