@@ -24,10 +24,15 @@ extension EngineStatusCenter: EngineBootstrapping {}
 /// Модель вкладок: каждый чат имеет свой ключ (`tab_key`); браузер создаёт
 /// вкладку на ключ при первом обращении и переиспользует её при повторном.
 package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
-    private let tabKey: String
+    /// Ключ вкладки чата в движке (`tab_key`); читается кастом для диагностики.
+    package let tabKey: String
     private var apiPort: Int
     private var profileDir: URL?
     private var apiToken: String
+    /// Последний адрес, на который вкладка успешно ушла. Если движок
+    /// перезапустился и вкладка пропала, она создаётся заново сразу на нём —
+    /// каст и чат продолжают показывать ту же страницу, а не пустую.
+    private var lastNavigatedURL: String?
     /// Источник запуска движка (инъекция для тестов). Nil-override означает
     /// явное отключение запуска; если свойство не менялось — используется
     /// `EngineStatusCenter.shared` на MainActor.
@@ -104,19 +109,60 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         }
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         guard http.statusCode == 200, let json else {
-            let detail = json?["error"] as? [String: Any]
-            let message = detail?["message"] as? String
-                ?? String(data: data, encoding: .utf8)
-                ?? ""
-            throw error(11, "API \(http.statusCode): \(message)")
+            throw apiError(AntiBrowserAPIFailure(status: http.statusCode, body: data))
         }
         return json
     }
 
-    /// POST с телом JSON → словарь.
+    /// - Input: разобранный отказ API.
+    /// - Output: ошибка моста (домен и код 11 прежние); сам отказ лежит в
+    ///   `userInfo`, чтобы вызывающий мог отличить восстановимый случай.
+    /// - What: упаковка `AntiBrowserAPIFailure` в `NSError`.
+    /// - Dependencies: `AntiBrowserAPIFailure`.
+    private func apiError(_ failure: AntiBrowserAPIFailure) -> NSError {
+        NSError(domain: "AntiBrowserBridge", code: 11, userInfo: [
+            NSLocalizedDescriptionKey: failure.description,
+            AntiBrowserAPIFailure.userInfoKey: failure
+        ])
+    }
+
+    /// - Input: любая ошибка запроса.
+    /// - Output: отказ API или nil для сетевых и прочих ошибок.
+    /// - What: обратное к `apiError`.
+    /// - Dependencies: `AntiBrowserAPIFailure`.
+    package static func apiFailure(of error: Error) -> AntiBrowserAPIFailure? {
+        (error as NSError).userInfo[AntiBrowserAPIFailure.userInfoKey] as? AntiBrowserAPIFailure
+    }
+
+    /// - Input: путь ручки и тело JSON.
+    /// - Output: ответ движка словарём.
+    /// - What: POST с ленивым стартом движка. На 401/403 токен один раз
+    ///   перечитывается из профиля: перезапущенный движок пишет в `Local
+    ///   State` новый, а живой мост держал старый и получал отказ вечно.
+    /// - Dependencies: `ensureEngineStartedIfNeeded`, `request`, `readToken`.
     private func post(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
         await ensureEngineStartedIfNeeded()
-        return try await request(path, body: body)
+        do {
+            return try await request(path, body: body)
+        } catch let caught {
+            guard Self.apiFailure(of: caught)?.isUnauthorized == true,
+                  reloadTokenFromProfile() else {
+                throw caught
+            }
+            return try await request(path, body: body)
+        }
+    }
+
+    /// - Input: нет.
+    /// - Output: true, если в профиле лежит другой непустой токен.
+    /// - What: перечитывает токен `Local State`; повтор запроса имеет смысл
+    ///   только при смене токена.
+    /// - Dependencies: `readToken`.
+    private func reloadTokenFromProfile() -> Bool {
+        let fresh = Self.readToken(profileDir: profileDir)
+        guard !fresh.isEmpty, fresh != apiToken else { return false }
+        apiToken = fresh
+        return true
     }
 
     /// Ленивый старт движка: первый реальный REST-запрос через мост сам
@@ -147,7 +193,10 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         }
     }
 
-    /// Убеждается, что вкладка чата существует (создаёт при необходимости).
+    /// - Input: необязательный стартовый адрес вкладки.
+    /// - Output: нет; бросает, если движок не подготовил вкладку.
+    /// - What: убеждается, что вкладка чата существует (создаёт при необходимости).
+    /// - Dependencies: `post`.
     private func ensureTab(url: String? = nil) async throws {
         var body: [String: Any] = ["tab_key": tabKey]
         if let url {
@@ -159,11 +208,23 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         }
     }
 
-    /// POST /page/<ручка> с tab_key.
+    /// - Input: имя страничной ручки и дополнительные поля тела.
+    /// - Output: ответ движка словарём.
+    /// - What: POST /page/<ручка> с tab_key. Если движок ответил «вкладки
+    ///   нет» (перезапуск движка, закрытая вкладка), вкладка создаётся заново
+    ///   на последнем адресе и запрос повторяется один раз. Раньше каст после
+    ///   перезапуска движка получал `no_tab` на каждый кадр и оставался пустым.
+    /// - Dependencies: `post`, `ensureTab`.
     private func page(_ name: String, _ extra: [String: Any] = [:]) async throws -> [String: Any] {
         var body: [String: Any] = ["tab_key": tabKey]
         for (k, v) in extra { body[k] = v }
-        return try await post("/page/\(name)", body)
+        do {
+            return try await post("/page/\(name)", body)
+        } catch let caught {
+            guard Self.apiFailure(of: caught)?.isMissingTab == true else { throw caught }
+            try await ensureTab(url: name == "navigate" ? nil : lastNavigatedURL)
+            return try await post("/page/\(name)", body)
+        }
     }
 
     /// Значение `result` из /page/evaluate.
@@ -206,6 +267,7 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         guard (result["ok"] as? Bool) == true else {
             throw error(13, "Навигация не удалась на \(url)")
         }
+        lastNavigatedURL = url
         // Ждём готовности документа (до 15 с).
         let deadline = Date().addingTimeInterval(15)
         while Date() < deadline {
@@ -463,89 +525,6 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
 
     package func wait(ms: Int) async {
         try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
-    }
-
-    package func readModelItems(modelItemSelector: String) async throws -> [String] {
-        let script = """
-        (() => [...document.querySelectorAll(\(WebJSString.encode(modelItemSelector)))]
-          .map(e => (e.innerText || '').trim()).filter(t => t.length > 0))()
-        """
-        return (try await evaluate(script) as? [String]) ?? []
-    }
-
-    package func readModelCandidates(modelItemSelector: String) async throws -> [WebModelDOMItem] {
-        let script = """
-        (() => [...document.querySelectorAll(\(WebJSString.encode(modelItemSelector)))].map(e => {
-          const r = e.getBoundingClientRect();
-          return {
-            label: (e.innerText || '').trim().split('\\n')[0],
-            fullText: (e.innerText || '').trim(),
-            identity: e.id || e.className || e.tagName,
-            isVisible: r.width > 0 && r.height > 0,
-            isSelectable: !e.disabled,
-            isDisabled: !!e.disabled,
-            isLeaf: e.children.length === 0,
-            sourceSelector: \(WebJSString.encode(modelItemSelector)),
-          };
-        }))()
-        """
-        guard let items = try await evaluate(script) as? [[String: Any]] else { return [] }
-        return items.compactMap { d in
-            guard let label = d["label"] as? String else { return nil }
-            return WebModelDOMItem(
-                label: label,
-                identity: d["identity"] as? String ?? "",
-                isVisible: d["isVisible"] as? Bool ?? false,
-                isSelectable: d["isSelectable"] as? Bool ?? true,
-                isDisabled: d["isDisabled"] as? Bool ?? false,
-                isLeaf: d["isLeaf"] as? Bool ?? true,
-                sourceSelector: d["sourceSelector"] as? String ?? modelItemSelector,
-                fullText: d["fullText"] as? String)
-        }
-    }
-
-    package func readVisibleModelCandidates() async throws -> [WebModelDOMItem] {
-        let script = """
-        (() => {
-          const sels = ["[role='option']", "[role='menuitem']",
-                        "[class*='model-item']", "[class*='model-option']"];
-          const out = [];
-          for (const s of sels) {
-            for (const e of document.querySelectorAll(s)) {
-              const r = e.getBoundingClientRect();
-              if (r.width <= 0 || r.height <= 0) continue;
-              const inSurface = !!e.closest('[data-state="open"],[role="dialog"],'
-                + '[class*="popover"],[class*="picker"],[class*="menu"]');
-              const inSidebar = !!e.closest('[class*="sidebar"],[id*="sidebar"]');
-              if (inSidebar && !inSurface) continue;
-              out.push({
-                label: (e.innerText || '').trim().split('\\n')[0],
-                fullText: (e.innerText || '').trim(),
-                identity: e.id || e.className || e.tagName,
-                isVisible: true,
-                isSelectable: !e.disabled,
-                isDisabled: !!e.disabled,
-                isLeaf: e.children.length === 0,
-                sourceSelector: s,
-              });
-            }
-          }
-          return out;
-        })()
-        """
-        guard let items = try await evaluate(script) as? [[String: Any]] else { return [] }
-        return items.compactMap { d in
-            guard let label = d["label"] as? String else { return nil }
-            return WebModelDOMItem(
-                label: label,
-                identity: d["identity"] as? String ?? "",
-                isVisible: true,
-                isSelectable: d["isSelectable"] as? Bool ?? true,
-                isDisabled: d["isDisabled"] as? Bool ?? false,
-                isLeaf: d["isLeaf"] as? Bool ?? true,
-                sourceSelector: d["sourceSelector"] as? String ?? "",
-                fullText: d["fullText"] as? String)
-        }
     }
 
     package func evaluateJS(_ script: String) async throws -> Any? {

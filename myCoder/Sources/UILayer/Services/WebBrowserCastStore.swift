@@ -61,6 +61,36 @@ package enum WebBrowserCastLogic {
         CGSize(width: width, height: width / thumbnailAspectRatio)
     }
 
+    /// Pause between screenshots of the cast loop.
+    ///
+    /// - Input: how many screenshots in a row have failed (0 after a frame).
+    /// - Output: nanoseconds to sleep: ~3 FPS while frames arrive, doubling
+    ///   per failure up to 3 s so a dead engine is not hammered 3 times a
+    ///   second, yet a revived one is picked up within seconds.
+    /// - What: back-off for the screenshot loop.
+    /// - Dependencies: none.
+    package static func frameDelayNanoseconds(consecutiveFailures: Int) -> UInt64 {
+        let base: UInt64 = 300_000_000
+        let cap: UInt64 = 3_000_000_000
+        guard consecutiveFailures > 0 else { return base }
+        let shift = UInt64(min(consecutiveFailures, 4))
+        return min(base << shift, cap)
+    }
+
+    /// Whether a screenshot failure goes to the app log.
+    ///
+    /// - Input: the failure text logged last (nil = none yet / recovered),
+    ///   the current failure text, and the failure streak length.
+    /// - Output: true for a new kind of failure and every 100th repeat, so the
+    ///   log shows why the cast is empty without one line per frame.
+    /// - What: throttle for cast diagnostics.
+    /// - Dependencies: none.
+    package static func shouldLogFailure(lastLogged: String?,
+                                         current: String,
+                                         consecutiveFailures: Int) -> Bool {
+        lastLogged != current || consecutiveFailures % 100 == 0
+    }
+
     /// AntiBrowser tab key of a panel config.
     ///
     /// - Parameter config: provider/project/chat identity.
@@ -88,17 +118,25 @@ package final class WebBrowserCastStore: ObservableObject {
     @Published package private(set) var controller: ScreencastController?
     /// Input bridge of the same tab (used by the interactive chat panel).
     @Published package private(set) var bridge: AntiBrowserAutomationBridge?
+    /// Why the last navigation of this tab failed (for example, opening a
+    /// local file); nil after a successful navigation or a tab switch. Before
+    /// this the failure was swallowed and the cast just stayed empty.
+    @Published package private(set) var navigationError: String?
 
     /// Point the always-on cast at `requested`, reusing the controller when
     /// the tab did not change.
     ///
-    /// - Parameter requested: tab to cast; nil stops the loop.
+    /// - Input: `requested` — tab to cast; nil stops the loop.
+    /// - Output: none; publishes the new tab, controller and bridge.
+    /// - What: replaces the screenshot loop only when the tab changes.
+    /// - Dependencies: `WebBrowserCastLogic`, `AntiBrowserTabManager`.
     package func activate(_ requested: WebBrowserPanelConfig?) {
         guard WebBrowserCastLogic.needsNewController(current: config, requested: requested) else {
             return
         }
         controller?.stop()
         config = requested
+        navigationError = nil
         guard let requested else {
             controller = nil
             bridge = nil
@@ -111,5 +149,28 @@ package final class WebBrowserCastStore: ObservableObject {
         next.start()
         bridge = tabBridge
         controller = next
+    }
+
+    /// Navigates the cast tab and keeps the outcome visible.
+    ///
+    /// - Input: `url` — page to open in the tab of `config`.
+    /// - Output: none; on failure `navigationError` holds a readable reason
+    ///   and the app log gets a line, on success it is cleared.
+    /// - What: the one navigation path of the cast (the "Open in Internal
+    ///   Browser" menu): navigating the SAME tab the cast shows, so the key
+    ///   always equals `WebBrowserCastLogic.tabKey(for:)`.
+    /// - Dependencies: `AntiBrowserAutomationBridge.navigate`, `AppLog`, `L`.
+    package func navigate(to url: URL, displayName: String) async {
+        guard let bridge else { return }
+        let tab = config
+        do {
+            try await bridge.navigate(to: url.absoluteString)
+            if config == tab { navigationError = nil }
+        } catch {
+            AppLog.append("cast[\(bridge.tabKey)]: navigation to \(url.absoluteString) failed: \(error.localizedDescription)")
+            guard config == tab else { return }
+            navigationError = L.t(AppLocalizationKey.locBrowserOpenFileFailed,
+                                  displayName, error.localizedDescription)
+        }
     }
 }

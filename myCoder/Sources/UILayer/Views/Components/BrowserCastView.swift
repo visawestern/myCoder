@@ -198,23 +198,117 @@ package struct CastPanelHost: View {
     }
 }
 
+/// Наблюдающая обёртка над `BrowserCastView`: без неё representable не
+/// узнавал о новых кадрах (`@Published frame` контроллера никто не слушал,
+/// и каст навсегда оставался пустым, пока родитель не перерисуется по
+/// другой причине — owner report 14.12, белый хромкаст). Её же использует
+/// превью CHROMECAST: раньше оно рисовало `BrowserCastView` напрямую и
+/// оставалось чёрным (owner report 15.12).
+///
+/// Пока кадра нет или снимки падают, поверх каста видна причина
+/// (`CastStatusOverlay`), а не пустой прямоугольник.
+package struct ObservedBrowserCastView: View {
+    @ObservedObject package var screencast: ScreencastController
+    package let bridge: AntiBrowserAutomationBridge
+    /// Ошибка навигации вкладки (например, локальный файл не открылся).
+    package var navigationError: String?
+    /// Превью в правой панели: только значок, текст — во всплывающей подсказке.
+    package var compact = false
+
+    package var body: some View {
+        ZStack(alignment: .top) {
+            BrowserCastView(screencast: screencast, bridge: bridge)
+            CastStatusOverlay(
+                hasFrame: screencast.frame != nil,
+                problem: navigationError ?? screencast.failure,
+                compact: compact
+            )
+        }
+    }
+}
+
+/// Состояние каста поверх картинки: ожидание первого кадра, причина пустого
+/// каста или полоса с ошибкой над последним (уже устаревшим) кадром.
+private struct CastStatusOverlay: View {
+    let hasFrame: Bool
+    let problem: String?
+    let compact: Bool
+
+    var body: some View {
+        if let problem {
+            if hasFrame {
+                banner(problem)
+            } else {
+                blocker(problem)
+            }
+        } else if !hasFrame {
+            ProgressView()
+                .scaleEffect(compact ? 0.6 : 0.9)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// - Input: текст причины.
+    /// - Output: экран вместо пустого каста: значок, заголовок и причина
+    ///   (в компактном превью — только значок с подсказкой).
+    /// - What: показ, почему браузер не прислал картинку.
+    /// - Dependencies: `L.t`, `Color.mimo`.
+    private func blocker(_ problem: String) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle")
+                .interfaceFont(size: compact ? 16 : 22)
+                .foregroundColor(Color.mimo.warning)
+            if !compact {
+                Text(L.t(AppLocalizationKey.locChromecastNoPicture))
+                    .interfaceFont(size: 13)
+                    .foregroundColor(Color.mimo.textPrimary)
+                Text(problem)
+                    .interfaceFont(size: 11)
+                    .foregroundColor(Color.mimo.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(compact ? 6 : 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .help(problem)
+    }
+
+    /// - Input: текст причины.
+    /// - Output: полоса над кадром (в превью — значок в углу).
+    /// - What: последний кадр остаётся, но видно, что он не обновляется.
+    /// - Dependencies: `Color.mimo`.
+    @ViewBuilder
+    private func banner(_ problem: String) -> some View {
+        if compact {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .interfaceFont(size: 11)
+                .foregroundColor(Color.mimo.warning)
+                .padding(4)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .help(problem)
+        } else {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundColor(Color.mimo.warning)
+                Text(problem)
+                    .foregroundColor(Color.mimo.textPrimary)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                Spacer(minLength: 0)
+            }
+            .interfaceFont(size: 11)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.mimo.surface.opacity(0.95))
+        }
+    }
+}
+
 /// Renders the app-wide always-on cast instead of creating a second
 /// screenshot loop. The chat panel and the right-sidebar CHROMECAST PiP share
 /// this controller, so one tab is polled exactly once. If the store has not
 /// reached this tab yet, `.task` activates it on the next runloop.
-/// Наблюдающая обёртка над `BrowserCastView`: без неё representable не
-/// узнавал о новых кадрах (`@Published frame` контроллера никто не слушал,
-/// и каст навсегда оставался пустым, пока родитель не перерисуется по
-/// другой причине — owner report 14.12, белый хромкаст).
-private struct ObservedBrowserCastView: View {
-    @ObservedObject package var screencast: ScreencastController
-    package let bridge: AntiBrowserAutomationBridge
-
-    package var body: some View {
-        BrowserCastView(screencast: screencast, bridge: bridge)
-    }
-}
-
 package struct SharedCastPanelHost: View {
     @ObservedObject package var store: WebBrowserCastStore
     package let config: WebBrowserPanelConfig
@@ -224,7 +318,8 @@ package struct SharedCastPanelHost: View {
             if store.config == config,
                let screencast = store.controller,
                let bridge = store.bridge {
-                ObservedBrowserCastView(screencast: screencast, bridge: bridge)
+                ObservedBrowserCastView(screencast: screencast, bridge: bridge,
+                                        navigationError: store.navigationError)
             } else {
                 Color.mimo.background
             }

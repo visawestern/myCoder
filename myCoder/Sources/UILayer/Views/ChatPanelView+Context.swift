@@ -436,7 +436,7 @@ extension ChatPanelView {
     /// - Output: none; панель браузера разворачивается и навигирует на файл.
     /// - What: при отсутствии конфига создаёт локальный, активирует каст,
     ///   навигирует мост AntiBrowser на file:// и разворачивает панель.
-    /// - Dependencies: `AntiBrowserTabManager`, `WebBrowserPanelConfig`.
+    /// - Dependencies: `WebBrowserCastStore` (активация и навигация), `WebBrowserPanelConfig`.
     package func handleOpenFileInInternalBrowser(_ notification: Notification) {
         guard let path = notification.userInfo?["path"] as? String else { return }
         let url = URL(fileURLWithPath: path)
@@ -449,14 +449,12 @@ extension ChatPanelView {
                 chatID: appState.selectedSession?.id ?? "local-file")
         }
         if let config = appState.webBrowserPanelConfig {
-            appState.webBrowserCast.activate(config)
-            Task {
-                // Навигация — в ТОТ ЖЕ таб, что показывает каст: ключ обязан
-                // совпадать с tabKey(config); голый chatID заводил пустой дубль.
-                try? await AntiBrowserTabManager.shared
-                    .bridge(tabKey: WebBrowserCastLogic.tabKey(for: config))
-                    .navigate(to: url.absoluteString)
-            }
+            let cast = appState.webBrowserCast
+            cast.activate(config)
+            // Навигация — в ТОТ ЖЕ таб, что показывает каст (мост стора), а
+            // ошибка видна на касте и в логе: раньше `try?` её глотал, и
+            // панель «Local file» оставалась пустой без объяснения.
+            Task { await cast.navigate(to: url, displayName: url.lastPathComponent) }
         }
         webBrowserPanelExpanded = true
     }
