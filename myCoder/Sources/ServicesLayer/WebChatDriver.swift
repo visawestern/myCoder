@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Drives a full agentic loop over a plain web chat, turning a tool-less web
 /// model into a coding agent (plan Раздел 12 Блок 2 п.15). Pure orchestration:
 /// all browser I/O goes through `BrowserAutomationBridge` and all tool execution

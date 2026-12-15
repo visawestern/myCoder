@@ -12,7 +12,7 @@ struct SpoilerExpandLogicTests {
     /// `SpoilerHeaderPreviewLogicTests`.
     @Test("Нет 4-строчного collapsed preview в рендере рассуждения")
     func noFixedFourLineCollapsedPreview() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/ThinkingSpoilerView.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/ThinkingSpoilerView.swift")
         #expect(!source.contains("collapsedPreview"))
         #expect(!source.contains("collapsedPreviewHeight"))
     }

@@ -45,7 +45,7 @@ struct AppTerminationLogicTests {
         #expect(en.stopTitle == "Stop and quit")
         #expect(!en.message.contains("Pause and quit"))
 
-        let delegate = try RepoRoot.sourceText("myCoder/Sources/App/MyCoderAppDelegate.swift")
+        let delegate = try RepoRoot.sourceText("myCoder/Sources/AppEntry/MyCoderAppDelegate.swift")
         #expect(!delegate.contains("pauseTitle"))
         #expect(delegate.contains("onChoice(.stop)"))
     }

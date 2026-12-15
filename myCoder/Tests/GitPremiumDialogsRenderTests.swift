@@ -1,6 +1,10 @@
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Рендер-покрытие премиальных git-диалогов и их общих элементов.
 ///

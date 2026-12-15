@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Resolves how an outgoing message should be delivered based on the currently
 /// selected provider, so sending adapts to web / local / custom / ACP / serve
 /// providers instead of only the MiMo Serve path (fixes the "message sends

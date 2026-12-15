@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 package struct MCPServerEntry: Identifiable, Equatable {
     package let id: String
     package let name: String

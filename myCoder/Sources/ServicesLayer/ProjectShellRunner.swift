@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Runs a shell command as a real, bounded process (E12 — Раздел 12 п.18).
 /// Captures stdout + stderr and returns a combined result with the exit code,
 /// so gated commands at `.fullAccess` genuinely execute instead of returning a

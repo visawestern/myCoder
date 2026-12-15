@@ -38,11 +38,11 @@ struct StageSelectionAuditTests {
 
     @Test("isGitBusy нельзя присвоить напрямую: только счётчик begin/end")
     func gitBusyFlagIsCounterDerived() throws {
-        let appStateGit = try RepoRoot.sourceText("myCoder/Sources/App/AppState+Git.swift")
+        let appStateGit = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+Git.swift")
         #expect(appStateGit.contains("var isGitBusy: Bool { gitBusyCount > 0 }"))
-        for path in ["myCoder/Sources/Views/GitPanelView.swift",
-                     "myCoder/Sources/Views/RightPanelView.swift",
-                     "myCoder/Sources/App/AppState+Git.swift"] {
+        for path in ["myCoder/Sources/UILayer/Views/GitPanelView.swift",
+                     "myCoder/Sources/UILayer/Views/RightPanelView.swift",
+                     "myCoder/Sources/UILayer/App/AppState+Git.swift"] {
             let source = try RepoRoot.sourceText(path)
             #expect(!source.contains("isGitBusy = true"), "\(path): прямое присваивание true мимо счётчика")
             #expect(!source.contains("isGitBusy = false"), "\(path): прямое присваивание false мимо счётчика")
@@ -61,11 +61,11 @@ struct StageSelectionAuditTests {
     @Test("Видимые технические подписи убраны с главного экрана: суть — в тултипах")
     func technicalLabelsMovedToTooltips() throws {
         // Цель не задана: строка над композером больше не рисуется.
-        let goalPanel = try RepoRoot.sourceText("myCoder/Sources/Views/Components/GoalStatusPanel.swift")
+        let goalPanel = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/GoalStatusPanel.swift")
         #expect(!goalPanel.contains("Text(L.t(AppLocalizationKey.locGoalNoneInChat))"))
 
         // Статус-бар: соединения — точка с тултипом, а не слово.
-        let statusBar = try RepoRoot.sourceText("myCoder/Sources/Views/StatusBarView.swift")
+        let statusBar = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/StatusBarView.swift")
         #expect(!statusBar.contains("Text(appState.selectedProviderConnected"))
         #expect(statusBar.contains(".help(appState.selectedProviderConnected"))
         #expect(statusBar.contains("selectedProviderLabel"), "имя провайдера вместо UUID; UUID/endpoint — в тултипе")
@@ -76,17 +76,17 @@ struct StageSelectionAuditTests {
         #expect(inputViews.contains(".help(log.summary.isEmpty"))
 
         // Терминал без команд — пустой секции нет вовсе.
-        let terminal = try RepoRoot.sourceText("myCoder/Sources/Views/Components/TerminalSection.swift")
+        let terminal = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/TerminalSection.swift")
         #expect(!terminal.contains("locTerminalEmpty"))
 
         // Git без репозитория: строки изменений/ветки не рендерятся.
-        let rightPanel = try RepoRoot.sourceText("myCoder/Sources/Views/RightPanelView.swift")
+        let rightPanel = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/RightPanelView.swift")
         #expect(rightPanel.contains("if isGitInitialized {\n            HStack(spacing: 8) {\n                Image(systemName: RightPanelLayout.changesIcon)"))
     }
 
     @Test("Сборка майнит память из ленты перед компиляцией")
     func sendPathMinesMemory() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+DirectSendContext.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+DirectSendContext.swift")
         #expect(source.contains("mineAndPersist("))
         #expect(source.contains("sourceMessages: combined"))
         #expect(source.contains("новых из переписки"))

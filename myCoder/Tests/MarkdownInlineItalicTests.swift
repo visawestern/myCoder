@@ -1,5 +1,9 @@
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 @MainActor
 @Suite("Markdown Inline Italic")

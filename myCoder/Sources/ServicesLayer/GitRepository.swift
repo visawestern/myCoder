@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 package enum GitCommandError: Error, LocalizedError, Equatable {
     case notARepository
     case emptyCommitMessage

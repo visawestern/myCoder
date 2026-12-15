@@ -373,7 +373,7 @@ struct ChatMarkdownCacheTests {
 
     @Test("MessageStore ставит в prewarm только prose и профиль панели")
     func storePrewarmsProseWithPanelProfile() throws {
-        let store = try RepoRoot.sourceText("myCoder/Sources/Services/MessageStore.swift")
+        let store = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/MessageStore.swift")
         #expect(store.contains("MarkdownMediaSegmentLogic.proseTexts"))
         #expect(store.contains("markdownPrewarmFontSize"))
         #expect(store.contains("markdownPrewarmIsLightInterface"))

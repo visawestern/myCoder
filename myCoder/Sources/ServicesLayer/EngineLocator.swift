@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Информация о найденной сборке AntiBrowser.
 package struct AntiBrowserEngineInfo {
     package let appURL: URL

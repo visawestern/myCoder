@@ -3,6 +3,10 @@ import SwiftUI
 import Testing
 
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Регрессия раскладки чата (owner report 2026-12-14): завершённые строки
 /// ассистента рендерили текст узкой колонкой (~140 pt) с наползанием на

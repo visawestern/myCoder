@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Catalog snapshot needed to resolve ANY role assignment (not just the
 /// composer's current selection) into a concrete transport. Values only —
 /// credentials stay in their existing secure stores and are read through the

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Result of a direct API call
 package struct DirectAPIResult: Codable, Equatable {
     /// Whether the request succeeded

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Cooldowns of limited models. Shared between turns: the next turn starts on
 /// a free model, and the first model comes back once its cooldown has passed.
 package final class ModelCooldownStore: @unchecked Sendable {

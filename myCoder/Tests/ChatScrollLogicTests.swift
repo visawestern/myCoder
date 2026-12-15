@@ -21,7 +21,7 @@ struct ChatScrollLogicTests {
         // скролла — запас снизу был 36 pt вместо 20% (проверено живым
         // приложением). Preference-репорт остаётся для координат строк.
         let signals = try RepoRoot.sourceText(
-            "myCoder/Sources/Views/Components/ChatScrollSystemSignals.swift")
+            "myCoder/Sources/UILayer/Views/Components/ChatScrollSystemSignals.swift")
         #expect(source.contains("ChatScrollSystemSignals(viewportHeight: $chatViewportHeight)"))
         #expect(source.contains(".chatScrollSpaceReporter()"))
         #expect(signals.contains(".onScrollGeometryChange"))
@@ -60,7 +60,7 @@ struct ChatScrollLogicTests {
 
     @Test("Смена сессии сбрасывает замеры прошлого чата, а не тянет их за собой")
     func sessionChangeResetsMeasuredGeometry() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
         // Иначе первый же снапшот новой сессии считал pin по нижней точке
         // старого чата и мог прокрутить новый чат в случайное место.
         let change = try #require(source.range(of: "func handleSessionChange"))
@@ -163,7 +163,7 @@ struct ChatScrollLogicTests {
 
     @Test("Монитор колеса только считает события, не двигает скролл")
     func wheelMonitorIsDiagnosticsOnly() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
         // Авто-прикрепления нет, поэтому направление и timestamp колеса
         // никому не нужны: монитор остался ради счётчика диагностики.
         // C1 (2026-12-12): монитор отмечает жест пользователя над лентой
@@ -226,7 +226,7 @@ struct ChatScrollLogicTests {
 
     @Test("jumpToTail повторно материализует последнюю строку после раскладки (S1)")
     func jumpToTailRematerializesTail() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
         guard let start = source.range(of: "func jumpToTail"),
               let end = source.range(of: "func releaseTailFollow") else {
             Issue.record("jumpToTail/releaseTailFollow не найдены")
@@ -257,7 +257,7 @@ struct ChatScrollLogicTests {
 
     @Test("Лента выбирает стек по сессии целиком, без вложенности (S1b)")
     func feedStackChosenPerSession() throws {
-        let body = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Body.swift")
+        let body = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Body.swift")
         guard let start = body.range(of: "func chatFeedStack"),
               let end = body.range(of: "func chatScrollObservers") else {
             Issue.record("chatFeedStack/chatScrollObservers не найдены")
@@ -278,7 +278,7 @@ struct ChatScrollLogicTests {
 
     @Test("Диагностический wheel API использует ту же карту направления")
     func postWheelUsesDirectionHelper() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/ChatScrollBridge+API.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ChatScrollBridge+API.swift")
         #expect(source.contains("ChatScrollLogic.wheelEventDelta("))
         #expect(!source.contains("direction == \"up\" ? abs(pixels) : -abs(pixels)"))
     }
@@ -288,7 +288,7 @@ struct ChatScrollLogicTests {
         // Правило владельца (2026-12-12): пока кнопки «вниз» нет (latch
         // включён), рост контента прижимает ленту к низу; как только читатель
         // ушёл вверх и кнопка появилась — лента сама больше не тянется.
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
         #expect(source.contains("ChatScrollLogic.followingTail("))
         #expect(!source.contains("func followTailIfNeeded"))
         // Директива владельца (2026-12-11): ни компенсация пагинации, ни
@@ -325,7 +325,7 @@ struct ChatScrollLogicTests {
         let panel = try RepoRoot.chatPanelSourceText
         #expect(panel.contains("scrollToBottomOverlay(proxy:"))
         #expect(panel.contains("followTailOnContentGrowth()"))
-        let paging = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Paging.swift")
+        let paging = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Paging.swift")
         // Кнопка «вниз» живёт в Scroll и жёстко ведёт к низу полной истории;
         // в Paging остались только переходы навигатора по полной ленте.
         #expect(source.contains("activateTailFollow()"))
@@ -336,7 +336,7 @@ struct ChatScrollLogicTests {
 
     @Test("Смена сессии и открытие чата — единственная авто-прокрутка, один переход")
     func onlySessionSwitchesMoveTheFeed() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
         // Все переходы вниз (кнопка, открытие чата, смена сессии) идут через
         // jumpToTail (последняя строка + fallback-якорь); ещё одна точка —
         // явный фокус на сообщение из уведомления. Больше ничего:
@@ -411,7 +411,7 @@ struct ChatScrollLogicTests {
     /// - Dependencies: `RepoRoot.sourceText`.
     @Test("jumpToTail: grace-окно и пин после применения scrollTo (S1c)")
     func jumpToTailGraceAndSettledPin() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
         guard let start = source.range(of: "func jumpToTail"),
               let end = source.range(of: "func releaseTailFollow") else {
             Issue.record("jumpToTail/releaseTailFollow не найдены")
@@ -437,13 +437,13 @@ struct ChatScrollLogicTests {
     /// - Dependencies: `RepoRoot.sourceText`.
     @Test("Клик в навигаторе выключает следование до подгрузки (S11)")
     func navigatorJumpReleasesFollowFirst() throws {
-        let paging = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Paging.swift")
+        let paging = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Paging.swift")
         let jump = try #require(paging.range(of: "func jumpToNavigatorMessage("))
         let tail = paging[jump.upperBound...]
         let release = try #require(tail.range(of: "releaseTailFollow()"))
         let seek = try #require(tail.range(of: "seekMessage("))
         #expect(release.lowerBound < seek.lowerBound)
-        let scroll = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        let scroll = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
         #expect(scroll.contains("!scrollTracking.isFollowSuppressed()"))
     }
 }

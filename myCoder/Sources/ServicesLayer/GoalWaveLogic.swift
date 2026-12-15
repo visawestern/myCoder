@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// One eligible plan step with its position in the stored plan. The index is
 /// carried separately so two steps with the same title can never update each
 /// other.

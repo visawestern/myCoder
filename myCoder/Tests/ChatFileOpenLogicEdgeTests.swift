@@ -149,22 +149,22 @@ struct ChatFileOpenLogicEdgeTests {
     @Test("finder seam is the single point: нет прямых NSWorkspace в Views/App")
     func finderSeamIsSinglePoint() throws {
         let files = [
-            "myCoder/Sources/App/AppState+Sessions.swift",
-            "myCoder/Sources/App/MyCoderApp.swift",
-            "myCoder/Sources/Views/SidebarSheets.swift",
-            "myCoder/Sources/Views/Components/InputViews.swift",
-            "myCoder/Sources/Views/Components/InputViews+ContextAssembly.swift",
-            "myCoder/Sources/Views/Components/SelectableMarkdownTextView.swift",
-            "myCoder/Sources/Views/Components/MarkdownImageMessageView.swift",
-            "myCoder/Sources/Views/Components/ChatImagePathCollageView.swift",
-            "myCoder/Sources/Views/SidebarChatRows.swift",
-            "myCoder/Sources/Services/ScreenshotsStore.swift"
+            "myCoder/Sources/UILayer/App/AppState+Sessions.swift",
+            "myCoder/Sources/AppEntry/MyCoderApp.swift",
+            "myCoder/Sources/UILayer/Views/SidebarSheets.swift",
+            "myCoder/Sources/UILayer/Views/Components/InputViews.swift",
+            "myCoder/Sources/UILayer/Views/Components/InputViews+ContextAssembly.swift",
+            "myCoder/Sources/UILayer/Views/Components/SelectableMarkdownTextView.swift",
+            "myCoder/Sources/UILayer/Views/Components/MarkdownImageMessageView.swift",
+            "myCoder/Sources/UILayer/Views/Components/ChatImagePathCollageView.swift",
+            "myCoder/Sources/UILayer/Views/SidebarChatRows.swift",
+            "myCoder/Sources/ServicesLayer/ScreenshotsStore.swift"
         ]
         for file in files {
             let source = try RepoRoot.sourceText(file)
             #expect(!source.contains("NSWorkspace.shared"), "\(file) зовёт NSWorkspace напрямую")
         }
-        let seamFile = try RepoRoot.sourceText("myCoder/Sources/Services/ChatFileOpenLogic.swift")
+        let seamFile = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ChatFileOpenLogic.swift")
         #expect(seamFile.contains("NSWorkspace.shared.open(url)"))
     }
 }

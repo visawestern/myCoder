@@ -27,7 +27,7 @@ struct ChatLoadingStateTests {
     @Test("Загрузка в пустом чате и inline-индикатор используют ту же формулировку")
     func everyLoadingStateUsesSameWording() throws {
         let panel = try RepoRoot.chatPanelSourceText
-        let emptyState = try sourceText("myCoder/Sources/Views/Components/EmptyChatStateView.swift")
+        let emptyState = try sourceText("myCoder/Sources/UILayer/Views/Components/EmptyChatStateView.swift")
         #expect(panel.contains("locLoadingMessages"))
         #expect(emptyState.contains("locLoadingMessages"))
         #expect(!panel.contains("locLoadingChat"))
@@ -37,8 +37,8 @@ struct ChatLoadingStateTests {
     @Test("API state пробрасывает активную загрузку истории")
     func snapshotExposesLoadingFlag() throws {
         // После разбивки роутера на модули snapshot() живёт в +Snapshots.swift.
-        let router = try sourceText("myCoder/Sources/Services/AppActionRouter.swift")
-        let snapshots = try sourceText("myCoder/Sources/Services/AppActionRouter+Snapshots.swift")
+        let router = try sourceText("myCoder/Sources/UILayer/Services/AppActionRouter.swift")
+        let snapshots = try sourceText("myCoder/Sources/UILayer/Services/AppActionRouter+Snapshots.swift")
         #expect(router.contains("\"isLoadingMessages\"") || snapshots.contains("\"isLoadingMessages\""))
         let app = try RepoRoot.appStateSourceText
         #expect(app.contains("loadingChatSessionID"))

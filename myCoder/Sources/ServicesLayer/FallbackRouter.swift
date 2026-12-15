@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Route type for smart fallback sending messages
 /// Fallback router that selects the best method for sending messages.
 ///

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Deterministic preparation of the AntiBrowser engine's profile (plan item
 /// 5, user directive 2026-11-13):
 ///   • the SAME persistent profile is always used — a login survives restarts,

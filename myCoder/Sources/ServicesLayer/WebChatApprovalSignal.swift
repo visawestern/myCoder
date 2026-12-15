@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Одноместное сообщение одобрения: состояние под NSLock (Phase 4.3).
 package final class WebChatApprovalSignal: @unchecked Sendable {
 

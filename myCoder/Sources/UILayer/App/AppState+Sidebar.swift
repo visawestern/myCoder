@@ -1,0 +1,152 @@
+import Foundation
+import SwiftUI
+import AppKit
+
+/// Сайдбар: рабочие области, чаты, закрепление.
+extension AppState {
+    
+    package var displayedWorkspaces: [Workspace] {
+        let visible = WorkspaceArchiveVisibilityLogic.visible(
+            workspaces,
+            registry: projectRegistryEntries,
+            selectedPath: selectedWorkspace?.path
+        )
+        let known = sidebarKnownSessions
+        let nameFiltered = SidebarWorkspaceLogic.filtered(visible, query: workspaceFilterQuery)
+        let sessionFiltered = SidebarWorkspaceLogic.filteredBySessionCount(nameFiltered, sessions: known, preset: workspaceFilterPreset)
+        return SidebarWorkspaceLogic.sorted(sessionFiltered, order: workspaceSortOrder, sessions: known)
+    }
+
+    /// Every chat the sidebar knows about: all projects' chats plus the
+    /// project-less ones. Used for the sidebar's filters and sorting, so a
+    /// non-selected project is not counted as empty (F71).
+    package var sidebarKnownSessions: [ChatSession] {
+        var byID: [String: ChatSession] = [:]
+        for session in sessions { byID[session.id] = session }
+        for projectSessions in sidebarProjectSessions.values {
+            for session in projectSessions { byID[session.id] = session }
+        }
+        for session in sidebarProjectlessSessions { byID[session.id] = session }
+        return Array(byID.values)
+    }
+
+    /// The sidebar tree: projects (with their chats) plus one top-level row
+    /// per chat without a project. Built in a single pass so every chat has
+    /// exactly one parent (F71).
+    package var sidebarTreeItems: [SidebarTreeItem] {
+        SidebarTreeBuilder.build(
+            workspaces: displayedWorkspaces,
+            sessionsByWorkspaceID: sidebarProjectSessions,
+            projectlessSessions: sidebarProjectlessSessions,
+            pinnedIDs: pinnedSidebarItemIDs,
+            childrenByParentID: sidebarChildrenByParentID
+        )
+    }
+
+    /// Chats of one project for the sidebar. The selected project answers
+    /// from the in-memory list, other projects from their own database.
+/// - Input: workspace
+/// - Output: that project's chats
+/// - What: selected project answers from memory, others from their DB cache
+/// - Dependencies: sidebarProjectSessions, sessions
+    package func sidebarSessions(for workspace: Workspace) -> [ChatSession] {
+        if let cached = sidebarProjectSessions[workspace.id] {
+            return cached
+        }
+        return sessions.filter { $0.belongs(to: workspace) }
+    }
+
+    /// Load one project's chats for the sidebar (once per project). The same
+    /// read also fills the sub-agent children cache, so a chat with children
+    /// can show its disclosure immediately.
+/// - Input: workspace, force
+/// - Output: none
+/// - What: one project read fills chats and sub-agent children
+/// - Dependencies: DatabaseBridge.loadSessionTree, sidebarProjectSessions, sidebarChildrenByParentID
+    @MainActor
+    package func loadSidebarSessions(for workspace: Workspace, force: Bool = false) {
+        guard force || sidebarProjectSessions[workspace.id] == nil else { return }
+        let path = workspace.path
+        let id = workspace.id
+        Task { @MainActor in
+            let tree = databaseBridge.loadSessionTree(projectId: path)
+            sidebarProjectSessions[id] = tree.roots
+            sidebarChildrenByParentID.merge(tree.childrenByParentID) { _, new in new }
+        }
+    }
+
+    /// Re-read the selected project's chats after a sub-agent changed, so the
+    /// sidebar shows fresh child statuses without a relaunch.
+    @MainActor
+    package func reloadSidebarChildrenForSelectedProject() {
+        if let workspace = selectedWorkspace {
+            loadSidebarSessions(for: workspace, force: true)
+        } else {
+            refreshSidebarProjectlessSessions()
+        }
+    }
+
+    /// Expand or collapse the sub-agent list of one sidebar chat.
+    @MainActor
+    package func toggleSidebarChatExpansion(_ sessionID: String) {
+        if expandedSidebarChatIDs.contains(sessionID) {
+            expandedSidebarChatIDs.remove(sessionID)
+        } else {
+            expandedSidebarChatIDs.insert(sessionID)
+        }
+        SidebarChatExpansionStore.save(expandedSidebarChatIDs, defaults: defaults)
+    }
+
+    /// Clear all cached sidebar chats. Used after a full database reset so the
+    /// sidebar cannot keep showing chats that no longer exist (bug report
+    /// 2026-10-30).
+    @MainActor
+    package func clearSidebarSessionCaches() {
+        sidebarProjectSessions = [:]
+        sidebarProjectlessSessions = []
+        sidebarChildrenByParentID = [:]
+    }
+
+    /// Store one project's chats for the sidebar tree.
+    @MainActor
+    package func updateSidebarSessions(projectID: String, sessions: [ChatSession]) {
+        sidebarProjectSessions[projectID] = sessions
+    }
+
+    /// Store the chats that belong to no project.
+    @MainActor
+    package func updateSidebarProjectlessSessions(_ sessions: [ChatSession]) {
+        sidebarProjectlessSessions = sessions
+    }
+
+    /// Reload the chats that belong to no project.
+    @MainActor
+    package func refreshSidebarProjectlessSessions() {
+        let tree = databaseBridge.loadStandaloneSessionTree()
+        sidebarProjectlessSessions = tree.roots
+        sidebarChildrenByParentID.merge(tree.childrenByParentID) { _, new in new }
+    }
+
+    /// Pin or unpin a sidebar row (project or project-less chat).
+    @MainActor
+    package func toggleSidebarPin(id: String) {
+        if pinnedSidebarItemIDs.contains(id) {
+            pinnedSidebarItemIDs.remove(id)
+        } else {
+            pinnedSidebarItemIDs.insert(id)
+        }
+        SidebarPinStore.save(pinnedSidebarItemIDs, defaults: defaults)
+    }
+
+    /// Reload the global project registry after Storage/Archive mutations so
+    /// the sidebar reflects the action immediately instead of requiring a
+    /// relaunch. Unknown registry rows remain non-destructive to workspaces.
+    @MainActor
+    package func refreshProjectRegistry() {
+        projectRegistryEntries = ProjectRegistryStore.load()
+    }
+
+    package var userDisplayName: String { UserProfileDisplay.displayName() }
+
+    package var userInitials: String { UserProfileDisplay.initials(from: userDisplayName) }
+}

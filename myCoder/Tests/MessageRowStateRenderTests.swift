@@ -1,6 +1,10 @@
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Рендер `MessageRow` в богатых состояниях: card одобрения, встроенные
 /// изображения, скомпилированный контекст, reasoning и chip'ы маршрута.

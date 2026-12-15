@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// TDD для центра интерактивных вопросов: драйвер ждёт ответ пользователя,
 /// resolve отпускает ожидание, устаревшие id не срабатывают. Каждый тест

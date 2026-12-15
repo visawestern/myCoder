@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Detects when a web model refuses to use tools without trying — e.g. Kimi
 /// live 2026-09-11: "инструменты недоступны в этом окружении", "у меня нет
 /// доступа к вашему компьютеру". Such a refusal would otherwise be accepted

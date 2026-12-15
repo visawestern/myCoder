@@ -1,6 +1,10 @@
 import Testing
 import Foundation
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 @MainActor
 @Suite("Материализация контекста и разбивка под окно модели")

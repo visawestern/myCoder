@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// AI-powered conversation summarization for web-provider session restarts.
 /// When a web model hits its per-chat token limit, the full transcript is
 /// summarized using an assigned internal model so the next

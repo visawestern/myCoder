@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Detailed, generated documentation for the emulated executor. Kept separate
 /// from the compact web preamble so its existing paste budgets stay unchanged.
 package enum ToolInstructionGuide {

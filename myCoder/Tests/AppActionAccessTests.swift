@@ -1,6 +1,10 @@
 import Testing
 import Foundation
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Phase 4.1: уровни доступа действий. Remote-канал (запечатанные вызовы
 /// пульта) раньше диспатчил ЛЮБОЕ действие роутера; теперь DENY BY DEFAULT:

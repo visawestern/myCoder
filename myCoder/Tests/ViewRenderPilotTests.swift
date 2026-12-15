@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Пилот: проверяем, что рендер реальных вью через NSHostingView работает в
 /// тестовом процессе и исполняет body-цепочки (покрытие Views).

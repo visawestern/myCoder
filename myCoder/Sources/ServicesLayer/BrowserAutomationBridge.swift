@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Abstraction over a controllable browser (plan Раздел 12 Блок 3 п.27). The
 /// live implementation drives Playwright MCP; tests inject a scripted bridge.
 /// All methods are async and side-effecting on a real browser tab.

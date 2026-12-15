@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Политика тулов в режимах «План» и «Compose».
 ///
 /// Оба режима — только для чтения: запросы на безопасность/одобрения

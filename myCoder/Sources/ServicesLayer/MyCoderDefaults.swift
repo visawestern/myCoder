@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Canonical UserDefaults identity for myCoder: `com.mycoder.*`.
 package enum MyCoderDefaults {
     package static func key(_ suffix: String) -> String {

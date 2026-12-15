@@ -1,0 +1,447 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+extension ChatPanelView {
+    @MainActor
+    package func syncBackgroundActivity() {
+        var ids = messageStore.streamingSessionIDs
+        if let pending = appState.pendingQuestionRequest {
+            ids.insert(pending.sessionID)
+        }
+        if ids != appState.streamingSessionIDs {
+            appState.streamingSessionIDs = ids
+        }
+    }
+
+    /// Whether the chat currently on screen has a live turn. The composer
+    /// shows Stop only for that chat; a background turn is stopped from its
+    /// own row/chat, not from an unrelated composer.
+    package var visibleSessionIsStreaming: Bool {
+        guard let sessionID = messageStore.currentSessionID else { return false }
+        return appState.streamingSessionIDs.contains(sessionID)
+    }
+
+    package func editMessageFromNotification(_ notification: Notification) {
+        guard let messageID = notification.userInfo?["messageId"] as? String,
+              let message = messageStore.messages.first(where: { $0.id == messageID }) else { return }
+        // Правка сообщения = откат + отправка (owner directive 2026-12-03):
+        // не просто грузим текст в composer, а выполняем ту же процедуру
+        // отката, что кнопка «Откатить к этому запросу» — гасим агентов,
+        // откатываем файлы, урезаем чат. Затем открывается редактор.
+        let sessionID = messageStore.sessionID(owningMessageID: messageID)
+            ?? messageStore.currentSessionID
+            ?? appState.selectedSession?.id
+        guard let sessionID else { return }
+        // Редактировать можно запрос пользователя: у ответа модели «откат к
+        // этому запросу» бессмысленен.
+        guard message.role == .user else {
+            loadMessageIntoComposer(message)
+            return
+        }
+        Task {
+            await performRollback(targetMessageID: messageID, sessionID: sessionID)
+            await MainActor.run {
+                loadMessageIntoComposer(message)
+            }
+        }
+    }
+
+    /// Полноценный откат диалога к запросу пользователя: план → аудитор →
+    /// безопасное исполнение (корзина+снапшоты) → урезание чата → чип.
+    @MainActor
+    package func handleRollbackRequest(_ notification: Notification) {
+        guard let messageID = notification.userInfo?["messageId"] as? String else { return }
+        let sessionID = (notification.userInfo?["chatId"] as? String)
+            ?? appState.selectedSession?.id
+        guard let sessionID else { return }
+        Task {
+            await performRollback(targetMessageID: messageID, sessionID: sessionID)
+        }
+    }
+
+    /// Остановить всё, что сейчас работает в этом чате: генерацию, субагентов
+    /// и фоновые команды. Откат не должен соревноваться с живым агентом,
+    /// который пишет файлы прямо во время восстановления (owner directive
+    /// 2026-12-03).
+    @MainActor
+    package func stopEverythingForRollback(sessionID: String) async {
+        // Генерация этого чата: отменяем задачу, рвём SSE, гасим серверную
+        // сессию. Очередь не трогаем — её сообщения уйдут после отката.
+        if messageStore.currentSessionID == sessionID {
+            stopGeneration(cancelQueued: false)
+        } else {
+            await appState.stopWebGeneration(
+                providerID: appState.selectedProviderID,
+                projectID: sessionID,
+                chatID: sessionID
+            )
+        }
+        // Фоновые команды чата: без этого откат правит файлы из-под процесса,
+        // который в них же пишет. Центр — @MainActor, поэтому идём через
+        // Task на главном акторе, а не из синхронного контекста.
+        let runningTaskIDs = await BackgroundCommandCenter.shared.activeTasks()
+            .filter { $0.sessionID == nil || $0.sessionID == sessionID }
+            .map(\.id)
+        for id in runningTaskIDs {
+            await BackgroundCommandCenter.shared.cancel(id: id)
+        }
+    }
+
+    @MainActor
+    package func performRollback(targetMessageID: String, sessionID: String) async {
+        // Сначала гасим всё активное в чате — иначе агент домойшет файлы
+        // параллельно с восстановлением, и откат «откатывает» не то.
+        await stopEverythingForRollback(sessionID: sessionID)
+        // Живой фид, если чат открыт; иначе — полный срез из БД (API-откат
+        // невыбранного чата). `RollbackDialogueLoader` — чистая функция с тестами.
+        let messages = RollbackDialogueLoader.resolve(
+            for: sessionID,
+            fromStore: { messageStore.messages(in: sessionID) },
+            fromDatabase: { DatabaseBridge.shared.loadMessages(sessionId: $0) }
+        )
+        guard !messages.isEmpty else { return }
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        // Проект отката определяется сессией, а не тем, что открыто в
+        // сайдбаре: API-откат может относиться к другому чату. Для чата без
+        // проекта рабочий каталог — домашний, как и при выполнении
+        // инструментов (`ProjectlessWorkspaceLogic`).
+        let sessionDirectory = DatabaseBridge.shared.sessionDirectory(forSessionID: sessionID)
+        let projectPath = ProjectlessWorkspaceLogic.workingDirectory(
+            sessionDirectory: sessionDirectory,
+            workspacePath: appState.selectedWorkspace?.path,
+            homeDirectory: home.path
+        )
+
+        let input = RollbackContextBuilder.build(from: messages)
+        let entries = RollbackUndoLoader.load(
+            sessionID: sessionID, projectPath: projectPath, homeDirectory: home)
+
+        let context = RollbackCoordinatorContext(
+            targetMessageID: targetMessageID,
+            messages: input.messages,
+            undoEntries: entries,
+            irreversibleActions: input.irreversibleActions,
+            snapshotRestoring: RollbackSnapshotRestorer(projectPath: projectPath),
+            trashStoring: RollbackTrashStore(homeDirectory: home),
+            undoMarking: RollbackUndoMarker(projectPath: projectPath)
+        )
+
+        let chip = await RollbackCoordinator.run(context: context, auditor: internalAuditor)
+
+        let deps = RollbackChatApplier.Dependencies(
+            messages: messages,
+            sessionID: sessionID,
+            homeDirectory: home,
+            removeMessage: { id in
+                // Когда фид не загружен (API-откат невыбранного чата),
+                // `MessageStore.remove` вернёт false и не тронет БД — поэтому
+                // удаление дублируется напрямую в БД.
+                if !self.messageStore.remove(id: id) {
+                    DatabaseBridge.shared.deleteMessage(id: id)
+                }
+            },
+            appendMessage: { msg in
+                self.messageStore.append(msg, to: sessionID)
+            },
+            restorePrompt: { text in
+                self.messageText = text
+            }
+        )
+        try? RollbackChatApplier.apply(chip: chip, dependencies: deps)
+    }
+
+    /// Аудитор отката: внутренняя модель (если доступна). При недоступности
+    /// координатор честно переходит на детерминированный план.
+    package var internalAuditor: RollbackCoordinator.Auditor {
+        { system, user in
+            try await InternalModelRunner.complete(messages: [
+                DirectChatMessage(role: "system", content: system),
+                DirectChatMessage(role: "user", content: user),
+            ])
+        }
+    }
+
+    package func resendMessageFromNotification(_ notification: Notification) {
+        guard let messageID = notification.userInfo?["messageId"] as? String,
+              let message = messageStore.messages.first(where: { $0.id == messageID }) else { return }
+        resendMessage(message)
+    }
+
+    package func handleAPISendRequest(_ notification: Notification) {
+        guard let message = notification.userInfo?["message"] as? String, !message.isEmpty else { return }
+        let chatId = notification.userInfo?["chatId"] as? String
+        // A sub-agent chat is driven by its parent agent: an API message
+        // addressed to it is refused, never appended to its transcript.
+        if let chatId, !chatId.isEmpty,
+           let target = appState.liveSession(forChatTab: chatId),
+           SubagentChatAccessLogic.isReadOnly(target) {
+            appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
+            return
+        }
+        // Запуск цели: только на пустой очереди и никогда поверх текущего
+        // хода. Пока чат занят, запоминаем ровно один запуск — задвоения нет.
+        if notification.userInfo?["goalLaunch"] as? Bool == true,
+           !GoalActivationLogic.canActivate(
+               isLoading: appState.isLoading,
+               queuedCount: messageQueue.pendingMessages.count) {
+            pendingGoalLaunch = (message: message, chatID: chatId)
+            return
+        }
+        if let chatId, !chatId.isEmpty {
+            messageStore.currentSessionID = chatId
+        }
+        sendAutomatically(message)
+    }
+
+    /// Sends text that did not come from the composer (HTTP API, goal launch,
+    /// spec-node prompt) without touching what the user is typing.
+    ///
+    /// - Input: the text to send.
+    /// - Output: none.
+    /// - What: stashes the composer's text and attachments, sends `text` alone
+    ///   through the normal send path, then puts the user's draft back. A
+    ///   queued message being edited goes back to the queue. Before, the
+    ///   automatic text replaced the draft and the user's attachments were
+    ///   sent along with it (audit 2026-12-11, F30).
+    /// - Dependencies: `sendMessage`, `restoreStashedDraftIfNeeded`,
+    ///   `stashedComposerDraft`, `messageQueue`.
+    @MainActor
+    package func sendAutomatically(_ text: String) {
+        // P6 (ревью 2026-12-13): пока собирается контекст прошлой отправки,
+        // `sendMessage` отказывает и оставляет текст в поле, а следующая
+        // строка возвращала туда черновик пользователя — автоматический текст
+        // пропадал молча. Он встаёт в очередь чата и уйдёт после хода.
+        if appState.isCompilingContext {
+            messageQueue.enqueue(
+                text: text,
+                type: MessageType(from: appState.agentMode),
+                sessionID: messageStore.currentSessionID ?? appState.selectedSession?.id
+            )
+            return
+        }
+        let current = ComposerDraftSnapshot(
+            text: messageText,
+            files: attachmentStore.attachedFiles,
+            images: attachmentStore.attachedImages
+        )
+        if composerHoldsQueuedMessage, !current.isEmpty {
+            messageQueue.enqueue(
+                text: current.text,
+                files: current.files,
+                images: current.images,
+                type: MessageType(from: appState.agentMode),
+                sessionID: queuedEditSessionID
+                    ?? messageStore.currentSessionID
+                    ?? appState.selectedSession?.id
+            )
+            composerHoldsQueuedMessage = false
+        } else if !current.isEmpty, stashedComposerDraft == nil {
+            stashedComposerDraft = current
+        }
+        restoreStashedDraftAfterSend = stashedComposerDraft != nil
+        attachmentStore.clear()
+        messageText = text
+        sendMessage()
+        // A send refused before it consumed the composer must still give the
+        // user their draft back (no-op when the send already restored it).
+        restoreStashedDraftIfNeeded()
+    }
+
+    /// Отправляет отложенный запуск цели, когда очередь чата опустела.
+    ///
+    /// - Input: нет — читает `pendingGoalLaunch`, `appState.isLoading` и
+    ///   очередь сообщений.
+    /// - Output: нет — при готовности отправляет стартовый промпт цели тем же
+    ///   send-путём и очищает отложенный запуск.
+    /// - What: цель не прерывает работу и не задваивается (директива
+    ///   2026-12-05): ждёт пустой очереди, затем активируется один раз.
+    /// - Dependencies: `GoalActivationLogic.canActivate`, `sendMessage`.
+    package func flushPendingGoalLaunch() {
+        guard let pending = pendingGoalLaunch else { return }
+        guard GoalActivationLogic.canActivate(
+            isLoading: appState.isLoading,
+            queuedCount: messageQueue.pendingMessages.count) else { return }
+        pendingGoalLaunch = nil
+        if let chatID = pending.chatID, !chatID.isEmpty {
+            messageStore.currentSessionID = chatID
+        }
+        sendAutomatically(pending.message)
+    }
+
+    /// Stop / roll back / repeat the model-switch compaction from outside the
+    /// app (the HTTP API). The banner offers the same actions — this is the
+    /// same code path, not a second implementation.
+    @MainActor
+    package func handleAPICompactionControl(_ notification: Notification) {
+        guard let control = notification.userInfo?["action"] as? String else { return }
+        switch control {
+        case "stop":
+            stopModelSwitchCompaction()
+        case "rollback":
+            rollbackModelSwitchCompaction()
+        case "retry":
+            retryModelSwitchCompaction()
+        case "chooseModel":
+            chooseAlternativeModelFromNotice(notification)
+        default:
+            break
+        }
+    }
+
+    /// Pick one of the offered alternatives (the banner's model menu) from
+    /// outside the app. Only the models the banner offers can be chosen — the
+    /// notice is the list of models that hold the context without compaction.
+    @MainActor
+    package func chooseAlternativeModelFromNotice(_ notification: Notification) {
+        guard let providerID = notification.userInfo?["providerID"] as? String,
+              let modelID = notification.userInfo?["modelID"] as? String,
+              let notice = appState.modelSwitchCompactionNotice,
+              let candidate = notice.alternatives.first(where: {
+                  $0.providerID == providerID && $0.id == modelID
+              }) else { return }
+        chooseLargerModel(candidate)
+    }
+
+    package func handleLocalToolApprovalResolved(_ notification: Notification) {
+        guard let approvalID = notification.userInfo?["approvalID"] as? String,
+              let approved = notification.userInfo?["approved"] as? Bool else { return }
+        Task { @MainActor in
+            let assistantID = ToolApprovalCenter.shared.assistantID(for: approvalID)
+            ToolApprovalCenter.shared.resolve(id: approvalID, approved: approved)
+            appState.notificationService.remove(approvalID)
+            if let assistantID {
+                messageStore.update(id: assistantID) { msg in
+                    msg.pendingApprovals.removeAll { $0.id == approvalID }
+                }
+            }
+            MyCoderAPIServer.appendLog(
+                "⏸ local tool approval tapped: id=\(approvalID) approved=\(approved)"
+            )
+        }
+    }
+
+    package func handleWebToolApprovalResolved(_ notification: Notification) {
+        guard let approvalID = notification.userInfo?["approvalID"] as? String,
+              let approved = notification.userInfo?["approved"] as? Bool else { return }
+        activeApprovalBox?.resolve(id: approvalID, approved: approved)
+        // Clear the card from the assistant message: the driver resumes with
+        // the verdict and the turn continues.
+        if let idx = messageStore.messages.firstIndex(where: {
+            $0.pendingApprovalID == approvalID
+        }) {
+            messageStore.update(id: messageStore.messages[idx].id) { m in
+                m.pendingApprovalID = nil
+                m.pendingApprovalTool = nil
+                m.pendingApprovalMessage = nil
+                m.pendingApprovalIsDestructive = false
+            }
+        }
+    }
+
+    package func copyEntireChat() {
+        switch ChatCopyLogic.result(from: messageStore.messages) {
+        case .empty:
+            NotificationCenter.default.post(name: .copyEntireChatUnavailable, object: nil)
+        case .copied(let transcript):
+            NSPasteboard.general.clearContents()
+            let didCopy = NSPasteboard.general.setString(transcript, forType: .string)
+            NotificationCenter.default.post(
+                name: didCopy ? .copyEntireChatCompleted : .copyEntireChatUnavailable,
+                object: nil
+            )
+        }
+    }
+
+    /// Copy or save the chat in one of the eight export variants.
+    /// Input: the variant chosen in the top-bar menu. Output: none; copy
+    /// variants fill the pasteboard, save variants open a real save panel and
+    /// write the file. Dependencies: `ChatExportLogic`, `ChatHTMLBook`,
+    /// AppState (title + user-visible notice).
+    @MainActor
+    package func exportChat(variant: ChatExportVariant) {
+        let title = appState.selectedSession?.title ?? L.t("Chat")
+        // Экспорт должен содержать полные результаты тулов: история могла
+        // грузиться в lite-режиме, поэтому сначала дозагружаем.
+        let hydratedMessages = DatabaseBridge.shared.hydrateToolResults(messageStore.messages)
+        guard let content = ChatExportLogic.content(
+            for: variant,
+            messages: hydratedMessages,
+            title: title
+        ) else {
+            NotificationCenter.default.post(name: .copyEntireChatUnavailable, object: nil)
+            appState.shellActionNotice = L.t("Nothing to export in this chat yet.")
+            appState.shellActionNoticeTone = .warning
+            return
+        }
+        if variant.isCopy {
+            NSPasteboard.general.clearContents()
+            let didCopy = NSPasteboard.general.setString(content, forType: .string)
+            NotificationCenter.default.post(
+                name: didCopy ? .copyEntireChatCompleted : .copyEntireChatUnavailable,
+                object: nil
+            )
+            return
+        }
+        saveExport(content: content, variant: variant, title: title)
+    }
+
+    /// Write one save variant through the system save panel.
+    /// Input: already-rendered content + variant + chat title. Output: none;
+    /// success and failure surface through `shellActionNotice`.
+    /// Dependencies: NSSavePanel, UniformTypeIdentifiers.
+    @MainActor
+    private func saveExport(content: String, variant: ChatExportVariant, title: String) {
+        let panel = NSSavePanel()
+        if let extensionName = variant.fileExtension,
+           let type = UTType(filenameExtension: extensionName) {
+            panel.allowedContentTypes = [type]
+        } else {
+            panel.allowedContentTypes = [.plainText]
+        }
+        panel.nameFieldStringValue = ChatExportLogic.fileName(title: title, variant: variant)
+        panel.canCreateDirectories = true
+        panel.prompt = L.t("Save")
+        Task { @MainActor in
+            guard await SheetModalSupport.panel(panel) == .OK, let url = panel.url else { return }
+            do {
+                try content.write(to: url, atomically: true, encoding: .utf8)
+                appState.shellActionNotice = L.t("Saved %@", url.lastPathComponent)
+                appState.shellActionNoticeTone = .success
+            } catch let error {
+                appState.shellActionNotice = L.t("Could not save the chat: %@", error.localizedDescription)
+                appState.shellActionNoticeTone = .error
+            }
+        }
+    
+        }
+    package var displayMessages: [Message] {
+        MessageDisplayLogic.messagesForDisplay(messageStore.messages)
+    }
+    
+    /// Sends a queued spec-node prompt exactly once, after the target chat has
+    /// loaded and no other request is in flight.
+    @MainActor
+    package func flushPendingSpecNodePrompt() {
+        guard let pending = appState.pendingSpecNodePrompt else { return }
+        if SpecNodePromptFlushLogic.needsHistoryLoad(
+            pendingSessionID: pending.sessionID,
+            selectedSessionID: appState.selectedSession?.id,
+            loadedSessionID: messageStore.loadedSessionID,
+            isLoadingMessages: messageStore.isLoadingMessages
+        ) {
+            loadSessionMessages(sessionID: pending.sessionID)
+            return
+        }
+        guard SpecNodePromptFlushLogic.shouldFlush(
+            pendingSessionID: pending.sessionID,
+            selectedSessionID: appState.selectedSession?.id,
+            currentSessionID: messageStore.currentSessionID,
+            loadedSessionID: messageStore.loadedSessionID,
+            isLoadingMessages: messageStore.isLoadingMessages,
+            isBusy: appState.isLoading
+        ) else { return }
+        appState.pendingSpecNodePrompt = nil
+        sendAutomatically(pending.text)
+    }
+}

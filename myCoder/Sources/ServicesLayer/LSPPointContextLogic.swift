@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// LSP-assisted point context (plan item 10).
 ///
 /// When a language server covers the files that will enter the point-context

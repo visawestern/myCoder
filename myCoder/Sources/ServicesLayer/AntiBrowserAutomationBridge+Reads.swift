@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 extension AntiBrowserAutomationBridge {
     /// - Input: CSS-селектор элемента.
     /// - Output: innerText первого matching элемента или "".

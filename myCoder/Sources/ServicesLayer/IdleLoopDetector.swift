@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Harness-tax C3 idle-loop killer (KDD 2026: idle steps are the main tax —
 /// every one re-sends the whole context; up to 29% of runs end in TIME/HANG).
 /// Pure and testable: the driver feeds each parsed tool call; the third

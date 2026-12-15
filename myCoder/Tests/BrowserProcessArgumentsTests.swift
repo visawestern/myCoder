@@ -59,9 +59,9 @@ struct BrowserProcessArgumentsTests {
 
     @Test("Миниокно браузера поднимается по сигналу, не дожидаясь конца вызова")
     func panelPresentsOnSessionStart() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/App/AppState+WebPanel.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+WebPanel.swift")
         #expect(source.contains("func presentBrowserPanelForCurrentChat()"))
-        let appState = try RepoRoot.sourceText("myCoder/Sources/App/AppState.swift")
+        let appState = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState.swift")
         #expect(appState.contains("forName: .antiBrowserSessionDidStart"))
         #expect(appState.contains("presentBrowserPanelForCurrentChat()"))
     }

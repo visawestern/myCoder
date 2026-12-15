@@ -1,6 +1,10 @@
 import Testing
 import Foundation
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 @MainActor
 @Suite("E11 — real MCP health check (Раздел 4 п.5): probe classification, stdio resolution, HTTP probe, registry persistence, status mapping")

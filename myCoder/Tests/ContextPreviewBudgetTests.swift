@@ -16,7 +16,7 @@ struct ContextPreviewBudgetTests {
 
     @Test("Предпросмотр ограничивает impact-проход бюджетом")
     func previewBoundsImpactPass() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/ContextPreviewService.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ContextPreviewService.swift")
         #expect(source.contains("ImpactBudget.runSync("))
         #expect(source.contains("ImpactAnalyzer.report("))
         #expect(!source.contains("Task.detached(priority: .utility) { () -> ImpactReport? in"),

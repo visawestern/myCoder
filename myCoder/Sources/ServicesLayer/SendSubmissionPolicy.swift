@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Round 30 — submission verification for browser-automation sends.
 ///
 /// A single `click()` on the send control is NOT proof that the vendor page

@@ -18,10 +18,10 @@ struct TurnToolRootTests {
     @Test("Отправка не читает папку и цель видимого чата")
     func sendPathUsesTurnSession() throws {
         let files = [
-            "myCoder/Sources/Views/ChatPanelView+DirectSendPreparation.swift",
-            "myCoder/Sources/Views/ChatPanelView+DirectSend.swift",
-            "myCoder/Sources/Views/ChatPanelView+DirectOpenAI.swift",
-            "myCoder/Sources/Views/ChatPanelView+DirectSendContext.swift",
+            "myCoder/Sources/UILayer/Views/ChatPanelView+DirectSendPreparation.swift",
+            "myCoder/Sources/UILayer/Views/ChatPanelView+DirectSend.swift",
+            "myCoder/Sources/UILayer/Views/ChatPanelView+DirectOpenAI.swift",
+            "myCoder/Sources/UILayer/Views/ChatPanelView+DirectSendContext.swift",
         ]
         for file in files {
             let source = try RepoRoot.sourceText(file)

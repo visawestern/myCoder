@@ -1,6 +1,10 @@
 import Testing
 import Foundation
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Дедупликация на уровне собранного пакета: один файл — один блок, повторы
 /// памяти и зависимостей не раздувают итоговый текст перед отправкой модели.

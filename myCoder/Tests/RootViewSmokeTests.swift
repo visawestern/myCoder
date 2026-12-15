@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Рендер-покрытие корневых вью приложения: ContentView в разных состояниях,
 /// SettingsView на каждой вкладке, правая панель, шторки и статус-бар.

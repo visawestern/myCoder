@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 extension WebChatDriver {
     /// Start a new chat session by clicking the "New Chat" button.
     /// Returns the new chat URL or nil if could not determine.

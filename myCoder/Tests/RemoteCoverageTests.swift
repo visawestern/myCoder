@@ -2,6 +2,10 @@ import Foundation
 import Testing
 import AppKit
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Остальные ветви удалённой подсистемы: ошибки конверта, HTTP-помощники,
 /// inline-скриншот и проверки сервера — без сети и системное хранилище ключей.

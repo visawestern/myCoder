@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Шестой батч: SkillRegistryManager.updateAvailable (изолированный
 /// homeDirectory) и MarkdownMediaSegmentLogic.segments. Чистая логика с DI.

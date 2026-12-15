@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Проверка опасных shell-команд внутренней моделью (аудит A6).
 ///
 /// Жёсткая эвристика `DestructiveCommandGuard` ловит только катастрофы:

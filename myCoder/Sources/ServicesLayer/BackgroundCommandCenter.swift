@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Thread-safe accumulation for the independent stdout/stderr readability
 /// callbacks. All locking stays in synchronous code, never across an await.
 /// Output is capped (F-TRT-4): a verbose command (`yes`, a 10-minute build)

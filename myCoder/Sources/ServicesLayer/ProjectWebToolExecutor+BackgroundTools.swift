@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Асинхронные фоновые инструменты исполнителя (owner 2026-12-08):
 /// `run_command` с `background=true` стартует задачу и сразу возвращает
 /// `id=<uuid>`; `wait_background` ждёт итог; `list_background` показывает

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// One argument row rendered in the approval dialog.
 package struct WebToolApprovalParameter: Identifiable, Equatable {
     package let name: String

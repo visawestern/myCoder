@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Покрытие живого моста скролла чата: attach/detach к настоящему
 /// `NSScrollView`, снапшоты геометрии, установка смещения и диагностика

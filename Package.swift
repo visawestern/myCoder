@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "MyCoderCore", targets: ["MyCoderCore"]),
         .library(name: "MyCoderStorage", targets: ["MyCoderStorage"]),
         .library(name: "MyCoderServices", targets: ["MyCoderServices"]),
+        .library(name: "MyCoderUI", targets: ["MyCoderUI"]),
         .executable(name: "myCoder", targets: ["myCoder"]),
         // Enforced Coding Standards: project linter, `swift run mycoder-lint`.
         .executable(name: "mycoder-lint", targets: ["MyCoderLint"])
@@ -50,16 +51,27 @@ let package = Package(
             ],
             path: "myCoder/Sources/ServicesLayer"
         ),
-        .executableTarget(
-            name: "myCoder",
+        // Модуль 4 (раунд модулизации, план Клода): UI-слой — Views,
+        // Theme, AppState-склейка и API-мост. Папка UILayer — чтобы не
+        // пересекаться с остатком Services в приложении (транш B).
+        .target(
+            name: "MyCoderUI",
             dependencies: [
-                .product(name: "SQLite", package: "SQLite.swift"),
                 .byName(name: "MyCoderCore"),
                 .byName(name: "MyCoderStorage"),
                 .byName(name: "MyCoderServices")
             ],
-            path: "myCoder/Sources",
-            exclude: ["Core", "Storage", "ServicesLayer"]
+            path: "myCoder/Sources/UILayer"
+        ),
+        .executableTarget(
+            name: "myCoder",
+            dependencies: [
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderStorage"),
+                .byName(name: "MyCoderServices"),
+                .byName(name: "MyCoderUI")
+            ],
+            path: "myCoder/Sources/AppEntry"
         ),
         .executableTarget(
             name: "MyCoderLint",
@@ -77,12 +89,12 @@ let package = Package(
         ),
         .testTarget(
             name: "myCoderTests",
-            dependencies: ["myCoder", "MyCoderLint", .byName(name: "MyCoderCore"), .byName(name: "MyCoderStorage"), .byName(name: "MyCoderServices")],
+            dependencies: ["myCoder", "MyCoderLint", .byName(name: "MyCoderCore"), .byName(name: "MyCoderStorage"), .byName(name: "MyCoderServices"), .byName(name: "MyCoderUI")],
             path: "myCoder/Tests"
         ),
         .testTarget(
             name: "myCoderManualTests",
-            dependencies: ["myCoder", .byName(name: "MyCoderCore"), .byName(name: "MyCoderStorage"), .byName(name: "MyCoderServices")],
+            dependencies: ["myCoder", .byName(name: "MyCoderCore"), .byName(name: "MyCoderStorage"), .byName(name: "MyCoderServices"), .byName(name: "MyCoderUI")],
             path: "myCoder/ManualTests"
         )
     ]

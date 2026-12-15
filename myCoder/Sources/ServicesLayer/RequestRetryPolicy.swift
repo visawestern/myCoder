@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Политика повторных попыток для ТРАНЗИЕНТНЫХ сбоев провайдеров.
 ///
 /// Репорт 2026-10-30: «The provider returned an empty response…» — это

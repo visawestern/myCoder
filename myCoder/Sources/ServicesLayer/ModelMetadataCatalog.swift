@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Independent, bundled model metadata catalog generated from the public
 /// models.dev registry cached by OpenCode. The app never guesses values: a
 /// missing entry stays missing and can be filled manually per provider/model.

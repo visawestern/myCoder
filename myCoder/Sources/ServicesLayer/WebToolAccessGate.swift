@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Outcome of the access-level gate for one emulated tool call (Раздел 12 п.18).
 package enum WebToolPermission: Equatable {
     case allow

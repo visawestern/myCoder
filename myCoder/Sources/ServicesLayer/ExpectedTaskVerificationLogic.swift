@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// How a parallel sub-agent result is checked before its task counts as done.
 /// The verifier is a separate read-only sub-agent; its answer must end with a
 /// machine-readable verdict, and anything unparsable is a failure (the commit

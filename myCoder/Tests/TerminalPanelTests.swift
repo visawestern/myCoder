@@ -1,6 +1,10 @@
 import Testing
 import Foundation
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 // MARK: - TERM-01: Terminal Panel State Model
 

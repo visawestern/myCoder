@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Persistent storage for goals (ЦЕЛЬ) at `~/.mycoder/goals.json`.
 /// Mirrors the MCP/LSP registries: a small document with a list, upsert-aware,
 /// date-encoded ISO8601.

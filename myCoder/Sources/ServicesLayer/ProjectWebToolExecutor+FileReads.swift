@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Read-side helpers for the emulated file tools, split out of
 /// `ProjectWebToolExecutor.swift` to keep that module inside the 600-line
 /// budget. They are pure formatting/parsing functions with no executor state.

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// A project entry in the lightweight global registry (plan Раздел 8 Блок 2 п.11).
 /// The global DB stores ONLY this registry (paths + settings), not full history —
 /// so startup is fast and history lives in per-project DBs (Раздел 7).

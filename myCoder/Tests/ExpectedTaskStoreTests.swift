@@ -78,7 +78,7 @@ struct ExpectedTaskStoreTests {
 
     @Test("deferred reevaluation also picks up interrupted tasks (F-ET-3)")
     func reevaluateIncludesInterrupted() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+ExpectedTasks.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+ExpectedTasks.swift")
         #expect(source.contains(".interrupted"))
     }
 

@@ -29,7 +29,7 @@ struct InterfaceTypographyTests {
 
     @Test("ContentView does not use root scaleEffect for zoom")
     func contentViewSourceHasNoRootScaleEffect() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ContentView.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ContentView.swift")
         #expect(!source.contains(".scaleEffect(appState.settings.zoom"))
     }
 }

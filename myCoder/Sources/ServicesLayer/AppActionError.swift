@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Ошибки диспетчера действий (отражаются как HTTP-ошибки API).
 package enum AppActionError: LocalizedError {
     case unknownAction(String)

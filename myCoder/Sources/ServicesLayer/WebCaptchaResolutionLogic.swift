@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 package enum WebCaptchaResolutionAction: Equatable {
     case wait
     case resume

@@ -36,7 +36,7 @@ struct E26E27E28RebrandAndCleanupTests {
 
     @Test("auto-commit message no longer says 'from MiMo'")
     func noMiMoCommitMessage() throws {
-        let s = try RepoRoot.sourceText("myCoder/Sources/Views/BottomPanelView.swift")
+        let s = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/BottomPanelView.swift")
         #expect(!s.contains("Auto-commit from MiMo"),
                 "BottomPanelView still stamps commits with the old brand")
     }

@@ -6,7 +6,7 @@ import Testing
 struct CommitMessageComposerTests {
 
     private let sampleDiffStat = """
-     myCoder/Sources/Views/RightPanelView.swift | 120 ++++++++++++----
+     myCoder/Sources/UILayer/Views/RightPanelView.swift | 120 ++++++++++++----
      myCoder/Sources/Services/GitPublishFlowLogic.swift | 80 ++++++++
      myCoder/Tests/GitPublishFlowLogicTests.swift | 60 ++++++
      docs/FEATURE_REGISTRY.md | 4 +-

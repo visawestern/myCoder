@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Host-level git policy for agent tool calls (owner directive 2026-12-07).
 ///
 /// `git_commit`, `git_push` and `git_init` are the only git actions an agent

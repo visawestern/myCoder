@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Text-only transports carry the same per-turn instruction as role-based APIs.
 ///
 /// Каждая отправка собирает самодостаточный harness под конкретный запрос

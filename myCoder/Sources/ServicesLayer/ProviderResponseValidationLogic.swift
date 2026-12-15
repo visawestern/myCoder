@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 package enum ProviderResponseValidationLogic {
     package static let emptyCompletionMessage =
         "The provider returned an empty response. Check the selected model and retry."

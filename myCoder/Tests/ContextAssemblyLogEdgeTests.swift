@@ -1,6 +1,10 @@
 import Testing
 import Foundation
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Непокрытые ветви `ContextAssemblyLogLogic`: пустой запрос, повторное
 /// заполнение settle, set по отсутствующему ключу, все варианты	result-
@@ -182,7 +186,7 @@ struct ContextAssemblyLogEdgeTests {
     @Test("F3: запасной запрос графа из имён кандидатов")
     func graphFocusQueryFromCandidates() {
         let query = TurnEvidence.graphFocusQuery([
-            "myCoder/Sources/Views/ChatPanelView+Window.swift", "loadOlderPage", "ab", "loadOlderPage"
+            "myCoder/Sources/UILayer/Views/ChatPanelView+Window.swift", "loadOlderPage", "ab", "loadOlderPage"
         ])
         #expect(query == "ChatPanelView+Window loadOlderPage")
         #expect(TurnEvidence.graphFocusQuery([]).isEmpty)

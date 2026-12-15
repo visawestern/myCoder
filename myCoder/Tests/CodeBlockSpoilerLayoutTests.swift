@@ -2,6 +2,10 @@ import XCTest
 import SwiftUI
 import AppKit
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Guards the chat code spoiler against vertical truncation. The user saw a
 /// block whose header said "12 строк" while the expanded body stopped after

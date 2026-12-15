@@ -22,7 +22,7 @@ struct NewTaskFocusTests {
         let inputViews = try RepoRoot.inputViewsSourceText
         #expect(inputViews.contains("focusRequest: appState.inputFocusRequest"))
 
-        let zeroInset = try sourceText("myCoder/Sources/Views/Components/ZeroInsetTextField.swift")
+        let zeroInset = try sourceText("myCoder/Sources/UILayer/Views/Components/ZeroInsetTextField.swift")
         #expect(zeroInset.contains("focusRequest"))
         #expect(zeroInset.contains("makeFirstResponder"))
     }

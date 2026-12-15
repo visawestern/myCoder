@@ -58,7 +58,7 @@ struct ModelRoutingPanelTests {
     /// - Dependencies: `RepoRoot.sourceText`.
     @Test("Toolbar hides provider and model in per-role mode")
     func toolbarHidesSelectors() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/InputControls.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/InputControls.swift")
         #expect(source.contains("modelRoutingConfiguration.mode == .perRole"))
         #expect(source.contains("if !routesPerRole {\n                ProviderSelectorMenu()"))
         #expect(source.contains("showsParametersButton && !routesPerRole"))
@@ -70,11 +70,11 @@ struct ModelRoutingPanelTests {
     /// - Dependencies: `RepoRoot.sourceText`.
     @Test("Panel has no eager per-role model menus or description text")
     func panelIsLazy() throws {
-        let menu = try RepoRoot.sourceText("myCoder/Sources/Views/Components/ModelRoutingMenu.swift")
+        let menu = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/ModelRoutingMenu.swift")
         #expect(!menu.contains("Menu(providerID)"))
         #expect(!menu.contains("roleDescription"))
         #expect(menu.contains("ModelRoutingRolePicker("))
-        let picker = try RepoRoot.sourceText("myCoder/Sources/Views/Components/ModelRoutingRolePicker.swift")
+        let picker = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/ModelRoutingRolePicker.swift")
         #expect(picker.contains("LazyVStack"))
     }
 

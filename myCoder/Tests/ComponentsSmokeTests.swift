@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Рендер-покрытие отдельных компонент интерфейса: навигатор по вопросам,
 /// карточка плана-вопроса, очередь сообщений, баннер сжатия контекста,

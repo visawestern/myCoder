@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 extension Notification.Name {
     /// Браузерная сессия AntiBrowser реально пошла в работу: миниокно
     /// браузера (CHROMECAST) должно появиться сразу.

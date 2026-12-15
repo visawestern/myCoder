@@ -7,9 +7,9 @@ struct TaskConflictLogicTests {
 
     @Test("explicit file paths are extracted from text")
     func explicitPaths() {
-        let text = "Поправь myCoder/Sources/App/AppState.swift и README.md, проверь ./scripts/run-tests-only.sh"
+        let text = "Поправь myCoder/Sources/UILayer/App/AppState.swift и README.md, проверь ./scripts/run-tests-only.sh"
         let paths = TaskConflictLogic.explicitPaths(in: text)
-        #expect(paths.contains("myCoder/Sources/App/AppState.swift"))
+        #expect(paths.contains("myCoder/Sources/UILayer/App/AppState.swift"))
         #expect(paths.contains("README.md"))
         #expect(paths.contains("./scripts/run-tests-only.sh"))
     }

@@ -14,7 +14,8 @@ struct ModelSwitchCompactionWiringTests {
     @Test("Состояние уведомления живёт в AppState")
     func noticeStateIsPublished() throws {
         let source = try RepoRoot.appStateSourceText
-        #expect(source.contains("@Published var modelSwitchCompactionNotice"))
+        // После модулизации (раунд 4) декларация — `@Published package var`.
+        #expect(source.contains("@Published package var modelSwitchCompactionNotice"))
     }
 
     @Test("Чат реагирует на смену модели и решает по чистой логике")
@@ -45,7 +46,7 @@ struct ModelSwitchCompactionWiringTests {
 
     @Test("Баннер показывает стоп, откат, повтор и выбор модели")
     func bannerHasAllActions() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/ModelSwitchCompactionBanner.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/ModelSwitchCompactionBanner.swift")
         #expect(source.contains("onStop"))
         #expect(source.contains("onRollback"))
         #expect(source.contains("onRetry"))
@@ -58,7 +59,7 @@ struct ModelSwitchCompactionWiringTests {
         let panel = try RepoRoot.chatPanelSourceText
         #expect(panel.contains("appState.modelSwitchCompactionCandidates"))
 
-        let state = try RepoRoot.sourceText("myCoder/Sources/App/AppState+ModelSwitchCandidates.swift")
+        let state = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+ModelSwitchCandidates.swift")
         #expect(state.contains("var modelSwitchCompactionCandidates"))
         #expect(state.contains("serverProviders"))
         #expect(state.contains("customProviders"))
@@ -104,7 +105,7 @@ struct ModelSwitchCompactionWiringTests {
 
     @Test("Сжатие управляется и по HTTP, а не только кнопками баннера")
     func compactionIsControllableOverHTTP() throws {
-        let router = try RepoRoot.sourceText("myCoder/Sources/Services/AppActionRouter.swift")
+        let router = try RepoRoot.sourceText("myCoder/Sources/UILayer/Services/AppActionRouter.swift")
         #expect(router.contains("context.compaction.stop"))
         #expect(router.contains("context.compaction.rollback"))
         #expect(router.contains("context.compaction.retry"))

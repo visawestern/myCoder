@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Защита от крайне разрушительных shell-команд (audit A5). Full access
 /// разрешал исполнять `rm -rf /`, форматирование дисков, перезагрузку и
 /// fork-бомбы без каких-либо преград. Этот guard — чистая функция: по команде

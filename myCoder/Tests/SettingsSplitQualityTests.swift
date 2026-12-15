@@ -13,14 +13,14 @@ import Foundation
 struct SettingsSplitQualityTests {
 
     private static func settingsSwiftSources() throws -> [URL: String] {
-        try RepoRoot.swiftSourceTexts(in: "myCoder/Sources/Views/Settings")
+        try RepoRoot.swiftSourceTexts(in: "myCoder/Sources/UILayer/Views/Settings")
     }
 
     @Test("the shared emptyState helper is defined exactly once in the root SettingsView.swift, never duplicated in the Settings folder")
     func emptyStateDefinedOnce() throws {
         // The shared helper must live in the root file (where SettingsCard and
         // SettingsRow live) and must NOT be re-declared per sub-view.
-        let root = try RepoRoot.sourceText("myCoder/Sources/Views/SettingsView.swift")
+        let root = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/SettingsView.swift")
         let rootDefs = root.ranges(of: "func settingsEmptyState(").count
         #expect(rootDefs == 1,
                 "settingsEmptyState must be defined exactly once in SettingsView.swift (found \(rootDefs))")

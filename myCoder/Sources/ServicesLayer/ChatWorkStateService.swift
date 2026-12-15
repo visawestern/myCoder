@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// What the chat is doing right now, in one value: the orchestrator's eyes
 /// for deciding whether a new directive may run in parallel, must wait for a
 /// checkpoint, or can go straight into the main flow.

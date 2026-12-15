@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Filesystem boundary for a worktree worker: once a sub-agent runs in an
 /// isolated worktree, every file it touches must stay inside that worktree.
 /// The check resolves symlinks, so a link planted in the worktree cannot

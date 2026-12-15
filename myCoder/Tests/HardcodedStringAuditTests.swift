@@ -28,7 +28,7 @@ struct HardcodedStringAuditTests {
         let regexes = try Self.patterns.map {
             try NSRegularExpression(pattern: $0)
         }
-        let sources = try RepoRoot.allSwiftSourceTexts(in: "myCoder/Sources/Views")
+        let sources = try RepoRoot.allSwiftSourceTexts(in: "myCoder/Sources/UILayer/Views")
         var violations: [String] = []
 
         for (path, contents) in sources {

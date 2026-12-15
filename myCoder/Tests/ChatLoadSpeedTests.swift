@@ -17,7 +17,7 @@ struct ChatLoadSpeedTests {
 
     @Test("Открытие чата идёт через выбор источника, навигатор не грузится дважды")
     func sendWiring() throws {
-        let send = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Send.swift")
+        let send = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Send.swift")
         #expect(send.contains("SessionHistorySourceLogic.asksServer("))
         #expect(!send.contains("refreshNavigatorIndex("))
     }
@@ -31,7 +31,7 @@ struct ChatLoadSpeedTests {
 
     @Test("Обновление текста строки сравнивает экземпляр кэша, а не копию хранилища")
     func markdownUpdateAvoidsCopy() throws {
-        let view = try RepoRoot.sourceText("myCoder/Sources/Views/Components/SelectableMarkdownTextView.swift")
+        let view = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/SelectableMarkdownTextView.swift")
         #expect(view.contains("pathView.renderedAttributed !== attributed"))
         #expect(!view.contains("pathView.attributedString() != attributed"))
     }

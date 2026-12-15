@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Рендер-покрытие ввода, целей, моделей и провайдеров. Вью настоящие;
 /// биндинги — константы (рендер не должен менять состояние теста), колбэки —
@@ -244,7 +248,7 @@ struct InputsGoalsModelsViewSmokeTests {
     /// переключение чата (onChange читал старый контекст из захваченного self).
     @Test("GoalStatusPanel: onChange перезагружает с НОВЫМ контекстом")
     func goalStatusPanelReloadsWithNewContext() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/GoalStatusPanel.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/GoalStatusPanel.swift")
         #expect(source.contains("reload(context: newContext)"))
     }
 
@@ -252,8 +256,8 @@ struct InputsGoalsModelsViewSmokeTests {
     /// 2026-12-06): оверлей на поле не рендерился и был не виден.
     @Test("ContextModePicker живёт в тулбаре, а не оверлеем на поле")
     func contextModePickerInToolbar() throws {
-        let toolbar = try RepoRoot.sourceText("myCoder/Sources/Views/Components/InputControls.swift")
-        let bar = try RepoRoot.sourceText("myCoder/Sources/Views/Components/BottomInputBar.swift")
+        let toolbar = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/InputControls.swift")
+        let bar = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/BottomInputBar.swift")
         #expect(toolbar.contains("ContextModePicker()"))
         #expect(!bar.contains("ContextModePicker()"))
     }
@@ -262,8 +266,8 @@ struct InputsGoalsModelsViewSmokeTests {
     /// модели и показывала «(пусто)» при живом ответе в чате.
     @Test("GoalStatusPanel получает последний ответ модели от композера")
     func goalPanelReceivesLastAssistantText() throws {
-        let panel = try RepoRoot.sourceText("myCoder/Sources/Views/Components/GoalStatusPanel.swift")
-        let bar = try RepoRoot.sourceText("myCoder/Sources/Views/Components/BottomInputBar.swift")
+        let panel = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/GoalStatusPanel.swift")
+        let bar = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/BottomInputBar.swift")
         #expect(panel.contains("lastAssistantText"))
         #expect(bar.contains("lastAssistantText"))
     }

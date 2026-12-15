@@ -272,7 +272,7 @@ enum LintRules {
         for (i, line) in lines.enumerated() {
             let stripped = line.trimmingCharacters(in: .whitespaces)
             guard stripped.hasPrefix("import ") else { continue }
-            if path.contains("myCoder/Sources/Models/"),
+            if path.contains("myCoder/Sources/UILayer/Models/"),
                stripped == "import SwiftUI" || stripped == "import AppKit" {
                 violations.append(LintViolation(
                     rule: "architecture-models-no-swiftui", path: path, line: i + 1,
@@ -290,7 +290,7 @@ enum LintRules {
                     rule: "architecture-storage-no-ui", path: path, line: i + 1,
                     message: "Storage must stay UI-free (SQLite layer), found `\(stripped)`"))
             }
-            if path.contains("myCoder/Sources/Views/"), stripped == "import SQLite" {
+            if path.contains("myCoder/Sources/UILayer/Views/"), stripped == "import SQLite" {
                 violations.append(LintViolation(
                     rule: "architecture-views-no-sqlite", path: path, line: i + 1,
                     message: "Views must not touch SQLite directly; use a store/service"))

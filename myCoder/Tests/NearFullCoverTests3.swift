@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Третий батч точечных тестов: WorkspaceArchiveVisibility, EngineProfile,
 /// ModelSwitchCompactionSnapshot (sessionID в block). Чистая логика.

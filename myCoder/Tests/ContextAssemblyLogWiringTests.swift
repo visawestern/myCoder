@@ -50,7 +50,7 @@ struct ContextAssemblyLogWiringTests {
 
     @Test("Журнал виден по HTTP в /api/state")
     func journalIsVisibleOverHttp() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/ContextStateSnapshotLogic.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ContextStateSnapshotLogic.swift")
         #expect(source.contains("\"assemblyLog\""))
         #expect(source.contains("\"assemblySummary\""))
     }

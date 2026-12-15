@@ -281,11 +281,11 @@ struct TaskHarnessSelectionTests {
         #expect(!TaskInstructionCatalog.isMyCoderRepository(projectRoot: root.path))
         #expect(!TaskInstructionCatalog.isMyCoderRepository(projectRoot: ""))
         try FileManager.default.createDirectory(
-            at: root.appendingPathComponent("myCoder/Sources/Services"), withIntermediateDirectories: true)
+            at: root.appendingPathComponent("myCoder/Sources/Core"), withIntermediateDirectories: true)
         // Один Package.swift — ещё не myCoder.
         try "".write(to: root.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
         #expect(!TaskInstructionCatalog.isMyCoderRepository(projectRoot: root.path))
-        try "".write(to: root.appendingPathComponent("myCoder/Sources/Services/MyCoderPaths.swift"),
+        try "".write(to: root.appendingPathComponent("myCoder/Sources/Core/MyCoderPaths.swift"),
                     atomically: true, encoding: .utf8)
         #expect(TaskInstructionCatalog.isMyCoderRepository(projectRoot: root.path))
         // В репозитории myCoder ход с правками получает правило, чужой — нет.

@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// TDD for the scroll-stall fix: image-path extraction must not re-run a
 /// filesystem resolve for every token on every row evaluation — the resolved

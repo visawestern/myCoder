@@ -122,13 +122,13 @@ struct MyCoderLintTests {
 
     @Test func modelsMayNotImportSwiftUI() {
         let result = LintRules.imports(
-            path: "myCoder/Sources/Models/A.swift", lines: lines("import SwiftUI"))
+            path: "myCoder/Sources/UILayer/Models/A.swift", lines: lines("import SwiftUI"))
         #expect(result.first?.rule == "architecture-models-no-swiftui")
     }
 
     @Test func viewsMayNotImportSQLite() {
         let result = LintRules.imports(
-            path: "myCoder/Sources/Views/A.swift", lines: lines("import SQLite"))
+            path: "myCoder/Sources/UILayer/Views/A.swift", lines: lines("import SQLite"))
         #expect(result.first?.rule == "architecture-views-no-sqlite")
     }
 

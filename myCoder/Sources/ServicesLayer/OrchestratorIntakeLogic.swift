@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// A proposed outcome for a new directive, before deterministic clamping.
 package struct IntakeProposal: Equatable {
     package var disposition: ExpectedTask.Disposition

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 package enum LSPConfigMutationError: LocalizedError, Equatable {
     case invalidJSON
     case missingServersObject

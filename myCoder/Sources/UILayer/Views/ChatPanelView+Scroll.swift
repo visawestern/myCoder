@@ -1,0 +1,579 @@
+import SwiftUI
+import AppKit
+
+extension ChatPanelView {
+    /// Прокрутка чата: явные переходы плюс «прилипание» к низу.
+    ///
+    /// Правило владельца: автопрокрутка включена, пока не видна кнопка
+    /// «вниз»; любое движение вверх (колесо мыши или ползунок, хоть на
+    /// миллиметр) её выключает; возврат в самый низ включает снова.
+    /// Рост контента follow НЕ выключает — иначе кнопка мигала бы
+    /// посреди стрима. Поле `isChatBottomVisible` — latch этого правила
+    /// (true = follow включён, кнопки нет).
+
+    /// Applies a scroll snapshot to the view state: updates the follow latch
+    /// (кнопка «вниз» ⇔ follow выключен) и текущее сообщение навигатора.
+    /// Скролл ничего не подгружает и не двигает: тянет только кнопка вниз.
+    ///
+    /// Позиция скролла приходит одним AppKit-наблюдателем. В состоянии
+    /// обновляем только изменившиеся производные значения — иначе каждое
+    /// колесо перестраивало бы весь чат (прежние GeometryReader-preferences
+    /// делали именно это).
+    package func applyScrollSnapshot(_ snapshot: ChatScrollBridge.Snapshot,
+                                     proxy: ScrollViewProxy) {
+        guard snapshot.viewportHeight > 0 else { return }
+        // C4: `@State` пишется только при реальной смене высоты вьюпорта,
+        // а не на каждом тике — иначе скролл перерисовывал бы всю панель.
+        if abs(snapshot.viewportHeight - chatViewportHeight) > 0.5 {
+            chatViewportHeight = snapshot.viewportHeight
+        }
+        // Latch следования: сдвиг вверх РУКОЙ пользователя (колесо, трекпад,
+        // ползунок хоть на миллиметр) выключает follow и показывает кнопку;
+        // возврат в самый низ включает снова. Сдвиги раскладки (LazyVStack
+        // домерил строки, кламп offset, анимация scrollTo) latch больше не
+        // гасят (C1, 2026-12-12).
+        let bridge = ChatScrollBridge.shared
+        let userScrolling = bridge.isUserScrolling()
+        // S11: сразу после программного ухода от низа (навигатор, фокус)
+        // запоздавший снапшот ещё видит старый низ — latch не включаем.
+        let suppressed = scrollTracking.isFollowSuppressed()
+        let followingByRule = ChatScrollLogic.followingTail(
+            previousOffsetY: scrollTracking.lastOffsetY,
+            currentOffsetY: snapshot.offsetY,
+            isAtBottom: snapshot.isAtBottom,
+            wasFollowing: isChatBottomVisible,
+            isUserScrolling: userScrolling,
+            previousMaxOffsetY: scrollTracking.lastMaxOffsetY,
+            currentMaxOffsetY: snapshot.maxOffsetY)
+        // S1c: программный прыжок к низу ещё не устоялся — его собственное
+        // settle-уменьшение offset (scrollTo садится на reading-позицию
+        // ниже max) не гасит latch; гасит только жест пользователя вверх,
+        // который заодно отменяет окно прыжка и отложенные прижатия.
+        let jumpActive = scrollTracking.isTailJumpActive()
+        if jumpActive, userScrolling, !followingByRule {
+            scrollTracking.tailJumpUntil = nil
+        }
+        let following = !suppressed
+            && (jumpActive && !userScrolling ? true : followingByRule)
+        let previousMaxOffsetY = scrollTracking.lastMaxOffsetY
+        scrollTracking.lastOffsetY = snapshot.offsetY
+        scrollTracking.lastMaxOffsetY = snapshot.maxOffsetY
+        if isChatBottomVisible != following {
+            isChatBottomVisible = following
+            messageStore.isPinnedToBottom = following
+        }
+        // Follow включён, а низ уехал не от руки пользователя — вернуть
+        // (как в мессенджере: низ ленты стоит на месте, C2). Рост документа
+        // (раскрытый спойлер, новые строки) репин не триггерит: чтение
+        // не должно прыгать вниз (owner 14.12).
+        if ChatScrollLogic.shouldRepinAfterLayoutDrift(
+            isFollowing: following,
+            isUserScrolling: userScrolling,
+            isAtBottom: snapshot.isAtBottom,
+            previousMaxOffsetY: previousMaxOffsetY,
+            currentMaxOffsetY: snapshot.maxOffsetY) {
+            bridge.pinToBottom()
+        }
+        updateCurrentVisibleUserMessage(snapshot: snapshot)
+        // W1 (owner 2026-12-12): лента — окно, старые страницы подгружаются
+        // заранее при прокрутке вверх. Вставка сверху больше не уносит
+        // вьюпорт: мост компенсирует прирост высоты до отрисовки.
+        maybeLoadOlderPage(snapshot: snapshot)
+    }
+
+    /// Кнопка «вниз» в правом нижнем углу (вынесена из ChatPanelView.swift
+    /// ради лимита 600 строк файла).
+    /// - Input: proxy скролла ленты.
+    /// - Output: представление кнопки или пусто при включённом follow.
+    /// - What: показывает кнопку, пока latch follow выключен; нажатие
+    ///   жёстко уводит к самому низу полной истории.
+    /// - Dependencies: `activateTailFollow`, `ChatScrollLogic`.
+    @ViewBuilder
+    package func scrollToBottomOverlay(proxy: ScrollViewProxy, messageCount: Int) -> some View {
+        if ChatScrollLogic.showsScrollToBottomButton(
+            isBottomVisible: isChatBottomVisible,
+            messageCount: messageCount
+        ) {
+            ScrollToBottomButton {
+                // Жёстко вниз (owner 2026-12-12): прошлая позиция забыта —
+                // latch и активное сообщение сбрасываются на последнее
+                // ДО анимации, и ничто потом не тянет вьюпорт обратно.
+                // Без анимации: анимированный scrollTo останавливается у
+                // нижней кромки последней строки, выше настоящего низа, и
+                // спорил бы с прижатием к низу кадр за кадром (дрожь).
+                jumpToTail(proxy: proxy, animated: false)
+            }
+            .padding(.trailing, 16)
+            .padding(.bottom, 12)
+            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            .animation(.easeOut(duration: 0.15), value: isChatBottomVisible)
+        }
+    }
+
+    /// Явный переход к самому низу (кнопка «вниз»): latch и активное
+    /// сообщение обновляются СРАЗУ, до анимации, а прошлый offset забыт
+    /// (lastScrollOffsetY := текущий), чтобы транзитные снапшоты не
+    /// разрешили «текущим» промежуточные сообщения по пути вниз.
+    package func activateTailFollow() {
+        isChatBottomVisible = true
+        messageStore.isPinnedToBottom = true
+        let snapshot = ChatScrollBridge.shared.currentSnapshot()
+        scrollTracking.lastOffsetY = snapshot.offsetY
+        scrollTracking.lastMaxOffsetY = snapshot.maxOffsetY
+        scrollTracking.currentMessageFrozenUntil = nil
+        scrollTracking.followSuppressedUntil = nil
+        // Жест пользователя, начатый до нажатия, больше не считается:
+        // иначе инерция трекпада сразу погасила бы только что включённый latch.
+        ChatScrollBridge.shared.lastUserScrollAt = nil
+        // A3: якорь недавней подгрузки не должен тянуть ленту обратно.
+        ChatScrollBridge.shared.disarmPrependAnchors()
+        let lastUserID = messageStore.navigatorIndex.last?.id
+            ?? displayMessages.last(where: { $0.role == .user })?.id
+        if let lastUserID { currentUserMessageID = lastUserID }
+    }
+
+    /// Переход к самому низу в два этапа (owner 2026-12-12): сначала scrollTo
+    /// к якорю у низа, чтобы LazyVStack материализовал хвост, затем повторные
+    /// прижатия по ЖИВОЙ высоте документа, пока latch включён. Один scrollTo
+    /// по оценённым высотам уезжал в пустую область за ещё не измеренными
+    /// строками — экран оставался белым у самого низа.
+    ///
+    /// - Input: proxy скролла ленты и признак анимации первой фазы.
+    /// - Output: нет.
+    /// - What: фаза 1 — scrollTo к последней строке; фаза 2 — повторный
+    ///   scrollTo к ней же после раскладки (материализация хвоста) и pinToBottom
+    ///   по живой высоте документа с клампом перелёта.
+    /// - Dependencies: `activateTailFollow`, `ChatScrollBridge.pinToBottom`.
+    package func jumpToTail(proxy: ScrollViewProxy, animated: Bool) {
+        activateTailFollow()
+        // S1c: окно прыжка до последнего отложенного прижатия включительно.
+        // Пока оно активно, settle-уменьшение offset после scrollTo не
+        // гасит latch (см. applyScrollSnapshot).
+        scrollTracking.tailJumpUntil = Date().addingTimeInterval(0.9)
+        let sessionID = messageStore.currentSessionID
+        // Фаза 1 — к ПОСЛЕДНЕЙ СТРОКЕ, а не к сентинелу-якорю: по оценкам
+        // LazyVStack сентинел уезжал в пустоту за материализованными
+        // строками (пустой экран у самого низа). Последняя строка обязана
+        // материализоваться с реальной высотой.
+        let scrollToTail = {
+            if let lastID = displayMessages.last?.id {
+                proxy.scrollTo(lastID, anchor: .bottom)
+            } else {
+                proxy.scrollTo(ChatScrollLogic.bottomAnchorID, anchor: .bottom)
+            }
+        }
+        if animated {
+            withAnimation(.easeOut(duration: 0.2)) { scrollToTail() }
+        } else {
+            scrollToTail()
+        }
+        // Фаза 2. Основную работу делает наблюдатель кадра документа (C2):
+        // пока latch включён, каждое домеривание хвоста прижимает ленту к
+        // низу в том же проходе раскладки. Повторный `scrollTo` к последней
+        // строке (S1, 2026-12-13): после первой прокрутки LazyVStack мог
+        // разматериализовать хвост, и высота документа осталась из оценок —
+        // одно прижатие по offset ставило вьюпорт в пустоту (белый экран).
+        // Повторный id-scrollTo заставляет стек материализовать строку с
+        // реальной высотой; прижатие после него клампит возможный перелёт.
+        // S1c: пин — отдельным тиком ПОСЛЕ того, как scrollTo применился:
+        // немедленный pin в том же тике scrollTo перекрывал вновь, и offset
+        // оставался на reading-позиции ниже max, а её settle-уменьшение
+        // гасило latch (кнопка возвращалась при видимом хвосте).
+        for delay in [0.12, 0.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard (isChatBottomVisible || scrollTracking.isTailJumpActive()),
+                      messageStore.currentSessionID == sessionID,
+                      !scrollTracking.isFollowSuppressed(),
+                      !ChatScrollBridge.shared.isUserScrolling() else { return }
+                scrollToTail()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                    guard (isChatBottomVisible || scrollTracking.isTailJumpActive()),
+                          messageStore.currentSessionID == sessionID,
+                          !scrollTracking.isFollowSuppressed(),
+                          !ChatScrollBridge.shared.isUserScrolling() else { return }
+                    ChatScrollBridge.shared.pinToBottom()
+                }
+            }
+        }
+    }
+
+    /// Программный уход от низа (навигатор, фокус из уведомления, якорь API).
+    ///
+    /// - Input: нет.
+    /// - Output: нет — latch следования выключен, кнопка «вниз» видна.
+    /// - What: такой переход не жест колеса, поэтому сам latch не погасит
+    ///   (C1); без явного выключения следующий чанк стрима утянул бы
+    ///   читателя обратно вниз (C9).
+    /// - Dependencies: `isChatBottomVisible`, `messageStore.isPinnedToBottom`.
+    package func releaseTailFollow() {
+        // S11: переход ещё не доехал — запоздавший снапшот у старого низа
+        // не должен снова включить следование и утащить ленту вниз.
+        scrollTracking.followSuppressedUntil = Date().addingTimeInterval(0.8)
+        // S1c: уход от низа отменяет и окно прыжка — отложенные прижатия
+        // фазы 2 не должны вернуть ленту вниз после навигатора/фокуса.
+        scrollTracking.tailJumpUntil = nil
+        // A3: переход владеет вьюпортом — якорь подгрузки, взведённый до
+        // него, больше не возвращает ленту к прежней строке.
+        ChatScrollBridge.shared.disarmPrependAnchors()
+        if isChatBottomVisible {
+            isChatBottomVisible = false
+        }
+        messageStore.isPinnedToBottom = false
+    }
+
+    /// Автопрокрутка за ростом контента (стрим, новые сообщения, смена высоты
+    /// строк): работает ТОЛЬКО при включённом latch (кнопки «вниз» нет).
+    /// Стоит читателю уйти вверх — latch гаснет в applyScrollSnapshot, и
+    /// лента больше не тянется (owner 2026-12-12).
+    ///
+    /// - Input: нет (latch и снапшот читаются из состояния и моста).
+    /// - Output: нет — при включённом latch лента прижимается к низу.
+    /// - What: пока кнопки «вниз» нет, вьюпорт следует за новым контентом.
+    /// - Dependencies: `ChatScrollLogic.shouldPinToBottom`, `ChatScrollBridge.pinToBottom`.
+    package func followTailOnContentGrowth() {
+        // Пока пользователь крутит ленту сам, её не тянут: его жест ещё не
+        // дошёл до latch (снапшот приходит асинхронно).
+        guard !ChatScrollBridge.shared.isUserScrolling(),
+              !scrollTracking.isFollowSuppressed() else { return }
+        let snapshot = ChatScrollBridge.shared.currentSnapshot()
+        guard ChatScrollLogic.shouldPinToBottom(
+            isFollowing: isChatBottomVisible,
+            offsetY: snapshot.offsetY,
+            maxOffsetY: snapshot.maxOffsetY
+        ) else { return }
+        ChatScrollBridge.shared.pinToBottom()
+    }
+
+    /// Кадры пользовательских строк в content-пространстве. Меняются только
+    /// при изменении контента.
+    ///
+    /// - Input: кадры строк из preference; id последней строки ленты (из
+    ///   снимка фида того же прохода `body`).
+    /// - Output: нет — обновляет `chatRowFrames` и активное сообщение.
+    /// - What: C6 (2026-12-12): id берутся из сырой ленты, без повторного
+    ///   прогона конвейера отображения (`displayMessages`) на каждый чанк и
+    ///   каждую материализацию строки. Отображаемые id — подмножество сырых.
+    /// - Dependencies: `ChatNavigatorLayoutLogic.merged`, `followTailOnContentGrowth`.
+    package func handleUserRowFrames(_ value: [String: CGRect], latestID: String?) {
+        let validIDs = Set(messageStore.messages.map(\.id))
+        // Вставка сверху: видимая строка возвращается на свою высоту по
+        // свежему замеру (приём Telegram macOS), если прирост высоты
+        // включал и рост хвоста.
+        _ = ChatScrollBridge.shared.correctPrependRow(frames: value)
+
+        // Без пагинации (owner 2026-12-12) строки никогда не вставляются над
+        // вьюпортом и не урезаются, поэтому сдвигов кадров от prepend нет:
+        // только текущий замер поверх запомненных позиций.
+        // Merge, never replace: LazyVStack stops reporting off-screen rows and
+        // the navigator must still know where they are.
+        let merged = ChatNavigatorLayoutLogic.merged(
+            stored: chatRowFrames,
+            reported: value,
+            validIDs: validIDs
+        )
+        if merged != chatRowFrames {
+            chatRowFrames = merged
+        }
+
+        // Замер последней строки нужен только навигатору (кадры строк).
+        // Прокрутка считает цель по ЖИВОЙ высоте документа: этот замер
+        // устаревает, когда LazyVStack разматериаловывает дальние строки, и
+        // тогда `latestContentBottom` указывает на старое сообщение — чат
+        // считал читателя «прижатым» у него и стягивал обратно вниз (owner
+        // report 2026-12-03: колесом вверх не уйти ни на пиксель).
+        // Замер последней строки нужен только навигатору (кадры строк). Рост
+        // контента двигает скролл только при включённом follow — кнопка
+        // «вниз» скрыта (правило владельца, см. заголовок файла).
+        if let latestID, let frame = value[latestID],
+           latestContentBottom != frame.maxY {
+            latestContentBottom = frame.maxY
+        }
+        followTailOnContentGrowth()
+        updateCurrentVisibleUserMessage()
+    }
+
+    /// Watches the user's wheel and scroll-key scrolling in this window: counts events for
+    /// the diagnostics API (`wheelEventsObserved`) and marks a user gesture
+    /// when the pointer is over the feed. Only a user gesture may turn the
+    /// tail-follow latch off (C1, 2026-12-12); layout shifts no longer do.
+    package func installScrollWheelMonitor() {
+        guard scrollEventMonitor == nil else { return }
+        scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .keyDown]) { event in
+            // Клавиши прокрутки (PageUp/Down, стрелки, Home/End, пробел) в
+            // ленте — тоже жест пользователя: без этого во время стрима
+            // лента тянулась вниз, как будто прокрутки не было (2026-12-12).
+            if event.type == .keyDown {
+                ChatScrollBridge.shared.noteKeyEvent(event)
+                return event
+            }
+            // Счётчик диагностики + отметка жеста пользователя над лентой:
+            // только такой сдвиг вверх выключает следование за низом (C1).
+            ChatScrollBridge.shared.noteWheelEvent(event)
+            // W1: короткая лента не скроллится — жест вверх сам просит
+            // старую страницу.
+            loadOlderOnWheelIfNeeded(event)
+            return event
+        }
+        ChatScrollBridge.shared.noteScrollMonitorInstalled()
+    }
+
+    package func removeScrollWheelMonitor() {
+        if let monitor = scrollEventMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
+        scrollEventMonitor = nil
+    }
+
+    /// Keeps the visible message and the persisted draft in sync with the
+    /// session the chat is now showing.
+    package func handleSessionChange(_ newID: String?, proxy: ScrollViewProxy) {
+        guard ChatScrollLogic.shouldScrollOnSessionChange(
+            oldSessionID: scrolledSessionID,
+            newSessionID: newID
+        ) else { return }
+        scrolledSessionID = newID
+        ChatScrollBridge.shared.disarmPrependAnchors()
+        // Вход в чат — все спойлеры закрыты (owner report 2026-12-06):
+        // выбор предыдущего чата не протекает в новый.
+        ChatSpoilerStore.shared.reset()
+        // Frames belong to the previous chat's content. Keeping them would
+        // resolve a highlight against the wrong rows for one layout pass.
+        chatRowFrames = [:]
+        // Замеры низа/диапазона тоже относятся к прошлому чату: со старым
+        // latestContentBottom первый снапшот новой сессии считал pin по чужой
+        // геометрии и мог прокрутить ленту в случайное место.
+        latestContentBottom = 0
+        // Scroll-latch прошлого чата (F-MV-1): новый чат открывается у низа,
+        // а прошлый offset принадлежал чужой геометрии.
+        scrollTracking.lastOffsetY = 0
+        scrollTracking.currentMessageFrozenUntil = nil
+        isChatBottomVisible = true
+        currentUserMessageID = nil
+        DispatchQueue.main.async {
+            jumpToTail(proxy: proxy, animated: false)
+        }
+        loadDraft(for: newID)
+    }
+
+    package func scrollToBottomOnAppear(proxy: ScrollViewProxy) {
+        guard ChatScrollLogic.shouldScrollOnSessionChange(
+            oldSessionID: scrolledSessionID,
+            newSessionID: messageStore.currentSessionID
+        ) else { return }
+        scrolledSessionID = messageStore.currentSessionID
+        DispatchQueue.main.async {
+            jumpToTail(proxy: proxy, animated: false)
+        }
+    }
+
+
+    // MARK: - Notification focus (open the exact tool-call message)
+
+    /// Applies a pending "show this message" request once its chat is loaded.
+    /// The target may sit before the loaded tail; in that case older pages are
+    /// fetched first instead of silently doing nothing.
+    package func applyPendingMessageFocus(proxy: ScrollViewProxy) {
+        guard let request = appState.messageFocusRequest else { return }
+        guard MessageFocusLogic.applies(request, to: messageStore.currentSessionID) else { return }
+        guard !messageStore.isLoadingMessages else { return }
+
+        if MessageFocusLogic.isLoaded(messageID: request.messageID, in: messageStore.messages) {
+            revealFocusedMessage(request, proxy: proxy)
+            return
+        }
+        guard messageStore.hasMoreMessages else {
+            appState.clearMessageFocus(id: request.id)
+            appState.shellActionNotice = "This tool call is no longer in the chat history."
+            appState.shellActionNoticeTone = .error
+            return
+        }
+        loadOlderPagesForFocus(request, proxy: proxy)
+    }
+
+    package func revealFocusedMessage(_ request: MessageFocusRequest, proxy: ScrollViewProxy) {
+        appState.clearMessageFocus(id: request.id)
+        releaseTailFollow()
+        highlightedMessageID = request.messageID
+        highlightClearTask?.cancel()
+        highlightClearTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            guard !Task.isCancelled else { return }
+            if highlightedMessageID == request.messageID {
+                highlightedMessageID = nil
+            }
+        }
+        // LazyVStack needs a beat to lay the target row out; retry a few
+        // times instead of scrolling once into an empty slot.
+        for delay in [0.05, 0.25, 0.6] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard messageStore.currentSessionID == request.sessionID,
+                      MessageFocusLogic.isLoaded(messageID: request.messageID, in: messageStore.messages) else {
+                    return
+                }
+                withAnimation(.easeOut(duration: 0.25)) {
+                    proxy.scrollTo(request.messageID, anchor: .center)
+                }
+            }
+        }
+    }
+
+    /// Фокус на сообщение, которого нет в ленте: лента — окно (W1), поэтому
+    /// она догружается страницами до цели; не нашлось — честный отказ.
+    package func loadOlderPagesForFocus(_ request: MessageFocusRequest, proxy: ScrollViewProxy) {
+        guard focusLoadingTask == nil else { return }
+        // S11: подгрузка до цели — уже уход от низа; стрим не тянет вниз.
+        releaseTailFollow()
+        focusLoadingTask = Task { @MainActor in
+            defer { focusLoadingTask = nil }
+            guard let sessionID = messageStore.currentSessionID else { return }
+            _ = await seekMessage(request.messageID, sessionID: sessionID)
+            guard messageStore.currentSessionID == sessionID else { return }
+            guard MessageFocusLogic.applies(request, to: messageStore.currentSessionID),
+                  MessageFocusLogic.isLoaded(messageID: request.messageID, in: messageStore.messages) else {
+                appState.clearMessageFocus(id: request.id)
+                appState.shellActionNotice = "This tool call is no longer in the chat history."
+                appState.shellActionNoticeTone = .error
+                return
+            }
+            revealFocusedMessage(request, proxy: proxy)
+        }
+    }
+
+    package func handleSelectedSessionChange(_ newSessionID: String?) {
+        guard let sessionID = newSessionID else {
+            // Detach, do not clear: a model turn started in another chat keeps
+            // streaming into its own feed and must survive "no chat selected".
+            messageStore.detach()
+            parkQueuedEditIfLeaving(for: nil)
+            messageText = ""
+            attachmentStore.clear()
+            stashedComposerDraft = nil
+            restoreStashedDraftAfterSend = false
+            composerHoldsQueuedMessage = false
+            // M1: no chat selected → the composer shows the project default
+            // routing and an empty journal, not the previous chat's state.
+            reloadModelRouting()
+            return
+        }
+        // M1: routing configuration and executed-route journal are per chat.
+        reloadModelRouting()
+        prepareMarkdownPrewarmProfile()
+        if SessionReloadLogic.shouldReloadMessages(
+            hasCachedMessages: messageStore.hasLoadedMessages(sessionID: sessionID)
+        ) {
+            loadSessionMessages(sessionID: sessionID)
+        } else {
+            // The chat is already in memory: show it immediately. Re-reading it
+            // from the database would replace chunks of a turn that is still
+            // streaming into this chat.
+            messageStore.currentSessionID = sessionID
+        }
+        // User directive 2026-09-09: moving to another chat/project surfaces
+        // THAT chat's pooled webview ("another tab of the same site") when one
+        // exists; otherwise the panel keeps showing whatever it showed.
+        let projectID = appState.selectedWorkspace?.id
+            ?? appState.selectedWorkspace?.path ?? "global"
+        appState.showPanelForChatIfPooled(projectID: projectID, chatID: sessionID)
+    }
+
+    /// Prewarming only pays off when it uses exactly the render profile of the
+    /// visible rows (scaled font, theme, code settings). A fixed 14 pt / stale
+    /// theme produced entries the renderer never asked for, so it looked like
+    /// a cache but every row still rebuilt.
+    package func prepareMarkdownPrewarmProfile() {
+        messageStore.markdownPrewarmProjectRoot = appState.toolWorkingDirectory
+        messageStore.markdownPrewarmFontSize = InterfaceTypography.scaled(
+            14,
+            scale: appState.settings.zoom.fontScale
+        )
+        messageStore.markdownPrewarmTextColor = Color.mimo.textPrimary
+        messageStore.markdownPrewarmCodeSettings = CodeDisplaySettings(settings: appState.settings)
+        messageStore.markdownPrewarmIsLightInterface = Color.mimo.isLightTheme
+    }
+
+    package func handleLoadedSessionChange(_ sessionID: String?) {
+        if let sessionID {
+            reattachPendingApprovals(sessionID: sessionID)
+        }
+        flushPendingSpecNodePrompt()
+    }
+
+    package func handleViewAppear() {
+        ChatPasteCoordinator.shared.register(store: attachmentStore) { text in
+            if messageText.isEmpty {
+                messageText = text
+            } else {
+                messageText += text
+            }
+        }
+        messageQueue.setOnDiscard { queued in
+            settleQueuedDirective(queued, as: .cancelled)
+        }
+        messageQueue.setOnProcess { queued in
+            let target = queued.sessionID.flatMap { id in
+                appState.sessions.first { $0.id == id }
+            } ?? appState.selectedSession
+            guard SubagentChatAccessLogic.canCompose(target) else {
+                appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
+                messageQueue.enqueue(
+                    text: queued.text,
+                    files: queued.files,
+                    images: queued.images,
+                    type: queued.type,
+                    sessionID: queued.sessionID,
+                    expectedTaskID: queued.expectedTaskID
+                )
+                return
+            }
+            // F-ET-5: inline-директива фактически отправляется — задача
+            // завершена (queuedInline → done), а не висит вечно.
+            if let taskID = queued.expectedTaskID, let taskSessionID = queued.sessionID {
+                ExpectedTaskStore.shared.update(id: taskID, sessionID: taskSessionID) { stored in
+                    _ = ExpectedTaskStatusLogic.transition(&stored, to: .done)
+                }
+            }
+            // Tracked in `currentTask` so Stop cancels a queued turn too
+            // (audit 2026-12-11, F11).
+            self.currentTask = Task {
+                await self.sendDirectly(
+                    text: queued.text,
+                    files: queued.files,
+                    images: queued.images,
+                    agentModeOverride: queued.type.toAgentMode,
+                    sessionID: queued.sessionID
+                )
+            }
+        }
+        // Notes about dispatched parallel tasks are ordinary persisted
+        // messages: the user sees them immediately and the model gets them on
+        // its next call (the in-flight turn's context is never mutated).
+        let store = messageStore
+        ExpectedTaskDispatcher.shared.noteSink = { sessionID, text in
+            let message = Message(role: .assistant, content: text,
+                                  agentName: "orchestrator", isFinished: true)
+            DatabaseBridge.shared.saveMessage(message, sessionId: sessionID)
+            if store.currentSessionID == sessionID {
+                store.append(message, to: sessionID)
+            }
+        }
+        // Orchestrator intake limits come from Settings; applied when idle.
+        ExpectedTaskDispatcher.shared.applyLimits(ExpectedTaskLimits.resolved(
+            maxParallel: appState.settings.expectedTaskMaxParallel,
+            maxPerChat: appState.settings.expectedTaskMaxPerChat,
+            verifyRequired: appState.settings.expectedTaskVerifyRequired
+        ))
+        if let sessionID = appState.selectedSession?.id {
+            previousSessionID = sessionID
+            prepareMarkdownPrewarmProfile()
+            loadSessionMessages(sessionID: sessionID)
+        }
+        // M1: the panel can appear with a chat already selected (launch,
+        // window reopen) — load that chat's routing config and journal.
+        reloadModelRouting()
+        // The model that is selected when the panel appears is the baseline
+        // for the next switch: the notice names the model the chat came from.
+        lastSelectedModel = appState.effectiveSelectedModel()
+        flushPendingSpecNodePrompt()
+        syncBackgroundActivity()
+    }
+}

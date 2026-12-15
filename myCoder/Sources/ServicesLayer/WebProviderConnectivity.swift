@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Доступность веб-провайдера в селекторе чата (plan Раздел 13 п.4).
 /// Вход считается подтверждённым только после живой проверки страницы
 /// AntiBrowser; отметка хранится в `WebProviderConfig.loginConfirmedAt`.

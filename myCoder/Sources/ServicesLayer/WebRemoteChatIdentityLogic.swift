@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Pure validation for a remote browser conversation identity. A remote chat
 /// binding may be persisted only after one of these values is observed from the
 /// provider's current page; local UUIDs and page headings are never accepted.

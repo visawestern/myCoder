@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// What each role of the router may touch (owner 2026-12-13): the planner and
 /// the researcher only read, the reviewer only reads, and the roles that
 /// write (execution, correction) run in the normal chat tool loop with the

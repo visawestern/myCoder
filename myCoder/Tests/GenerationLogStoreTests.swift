@@ -48,7 +48,7 @@ struct GenerationLogStoreTests {
 
     @Test("Консоль: кнопка закрытия со сбросом sheet на месте")
     func closeButtonWired() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/GenerationLogView.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/GenerationLogView.swift")
         #expect(source.contains("@Environment(\\.dismiss)"))
         #expect(source.contains("generationLogClose"))
         #expect(source.contains("dismiss()"))
@@ -56,10 +56,10 @@ struct GenerationLogStoreTests {
 
     @Test("Хук: routed-ход пишет события консоли")
     func routedTurnHooksExist() throws {
-        let turn = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Turn.swift")
+        let turn = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Turn.swift")
         #expect(turn.contains("routed turn start"))
         #expect(turn.contains("routed turn finish"))
-        let tools = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+RoutedTools.swift")
+        let tools = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+RoutedTools.swift")
         #expect(tools.contains("routed turn start (per-role tools)"))
         #expect(tools.contains("routed tool turn finish"))
         let loop = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/RoleToolLoop.swift")

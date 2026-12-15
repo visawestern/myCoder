@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Рендер-покрытие сайдбара (проекты, чаты, строки сессий), секций правой
 /// панели и премиальных git-диалогов. Вью настоящие; биндинги — константы,
@@ -132,7 +136,7 @@ struct SidebarRightPanelSmokeTests {
     /// и собственный ховер внутри строки, а не у родителя в списке.
     @Test("SessionTaskRow: вся строка — hit area, ховер внутри строки")
     func sessionTaskRowWholeRowHitArea() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/SidebarChatRows.swift")
         let section = try #require(
             source.components(separatedBy: "struct SessionTaskRow").dropFirst().first)
         #expect(section.contains(".contentShape(RoundedRectangle(cornerRadius: 6))"))
@@ -148,7 +152,7 @@ struct SidebarRightPanelSmokeTests {
 
     @Test("ProjectlessChatRow: вся строка — hit area")
     func projectlessChatRowWholeRowHitArea() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/SidebarChatRows.swift")
         let section = try #require(
             source.components(separatedBy: "struct ProjectlessChatRow").dropFirst().first?
             .components(separatedBy: "struct SessionTaskRow").first)
@@ -161,19 +165,19 @@ struct SidebarRightPanelSmokeTests {
     func sessionTaskRowCopiesChatID() throws {
         // Меню общее для обеих строк (owner report 2026-12-14), поэтому
         // строка подключает модификатор, а пункт живёт в ChatRowMenu.swift.
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/SidebarChatRows.swift")
         let section = try #require(
             source.components(separatedBy: "struct SessionTaskRow").dropFirst().first)
         #expect(section.contains("chatRowContextMenu("))
 
-        let menu = try RepoRoot.sourceText("myCoder/Sources/Views/ChatRowMenu.swift")
+        let menu = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatRowMenu.swift")
         #expect(menu.contains("Copy chat ID"))
         #expect(menu.contains("copyChatIDToClipboard(actions.sessionID)"))
     }
 
     @Test("ProjectlessChatRow: меню копирует id чата")
     func projectlessChatRowCopiesChatID() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/SidebarChatRows.swift")
         let section = try #require(
             source.components(separatedBy: "struct ProjectlessChatRow").dropFirst().first?
             .components(separatedBy: "struct SessionTaskRow").first)
@@ -186,7 +190,7 @@ struct SidebarRightPanelSmokeTests {
     /// использовать общее полное меню.
     @Test("Строки чатов: полное общее меню, удаление есть у обоих")
     func chatRowsUseSharedFullMenu() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/SidebarChatRows.swift")
         let projectless = try #require(
             source.components(separatedBy: "struct ProjectlessChatRow").dropFirst().first?
             .components(separatedBy: "struct SessionTaskRow").first)
@@ -200,7 +204,7 @@ struct SidebarRightPanelSmokeTests {
         #expect(session.contains("chatRowContextMenu("))
         #expect(session.contains("deleteSessionInDatabaseUI(id: session.id)"))
 
-        let menu = try RepoRoot.sourceText("myCoder/Sources/Views/ChatRowMenu.swift")
+        let menu = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatRowMenu.swift")
         for title in ["Rename…", "Share transcript", "Copy chat ID",
                       "Export transcript…", "Delete…"] {
             #expect(menu.contains(title), "в общем меню нет пункта \(title)")
@@ -210,7 +214,7 @@ struct SidebarRightPanelSmokeTests {
 
     @Test("Строки чатов: меню-кнопки нет, действия — в contextMenu (owner 2026-12-13)")
     func chatRowsUseContextMenuNotMenuButton() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/SidebarChatRows.swift")
         let projectless = try #require(
             source.components(separatedBy: "struct ProjectlessChatRow").dropFirst().first?
             .components(separatedBy: "struct SessionTaskRow").first)
@@ -222,14 +226,14 @@ struct SidebarRightPanelSmokeTests {
         #expect(session.contains("chatRowContextMenu("))
         #expect(!session.contains("ellipsis.vertical"), "кнопка меню убрана из строки проектного чата")
 
-        let menu = try RepoRoot.sourceText("myCoder/Sources/Views/ChatRowMenu.swift")
+        let menu = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatRowMenu.swift")
         #expect(menu.contains(".contextMenu"), "меню строится общим модификатором")
     }
 
     @Test("copyChatIDToClipboard пишет строку в общий буфер")
     func copyChatIDHelperUsesPasteboard() throws {
         // Хелпер переехал в общий ChatRowMenu.swift вместе с меню.
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatRowMenu.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatRowMenu.swift")
         let helper = try #require(
             source.range(of: "func copyChatIDToClipboard"))
         let body = source[helper.lowerBound...].prefix(500)

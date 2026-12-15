@@ -10,7 +10,7 @@ import Testing
 struct AutomaticSendQueueTests {
     @Test("Пока собирается контекст, автоматический текст уходит в очередь")
     func queuedWhileCompiling() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Notifications.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Notifications.swift")
         let body = source.components(separatedBy: "func sendAutomatically(_ text: String) {").dropFirst().first ?? ""
         let guardRange = body.range(of: "if appState.isCompilingContext {")
         let enqueueRange = body.range(of: "messageQueue.enqueue(")

@@ -99,7 +99,7 @@ struct GoalCompletionAssessorTests {
 
     @Test("the completion gate fails closed when assessment is unavailable (F-GO-5)")
     func gateFailsClosed() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+GoalCompletion.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+GoalCompletion.swift")
         #expect(source.contains("assessmentUnavailableText()"))
         #expect(source.contains("state: .paused"))
     }

@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Покрытие `AppState+Database` (DatabaseManager-интеграция AppState):
 /// createOrUpdateProject + loadProjectsFromDatabase (маппинг в workspaces),

@@ -1,6 +1,10 @@
 import Testing
 import Foundation
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// User directive 2026-11-08: when the user switches to a model whose
 /// context window is smaller than the chat's current context, the chat must

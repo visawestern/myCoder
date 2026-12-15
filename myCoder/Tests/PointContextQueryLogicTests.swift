@@ -160,11 +160,11 @@ struct PointContextQueryLogicTests {
 
     @Test("Компилятор и стадии лога используют bounded-запрос, а не склейку всего плана")
     func pipelineUsesBoundedQuery() throws {
-        let compiler = try RepoRoot.sourceText("myCoder/Sources/Services/TurnContextCompiler.swift")
+        let compiler = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/TurnContextCompiler.swift")
         #expect(compiler.contains("PointContextQueryLogic.bounded(message: message, plan: plan)"))
         #expect(!compiler.contains("let query = (plan.terms + plan.symbols + plan.files).joined(separator: \" \")"))
 
-        let directSend = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+DirectSend.swift")
+        let directSend = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+DirectSend.swift")
         #expect(directSend.contains("graphRequestSummary"))
         #expect(!directSend.contains("\"Запрос к графу: \\(contextQuery)"))
     }

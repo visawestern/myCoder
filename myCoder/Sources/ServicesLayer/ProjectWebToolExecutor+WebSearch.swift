@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 extension ProjectWebToolExecutor {
     /// Интернет-поиск `web_search`: запрос к HTML-выдаче DuckDuckGo без
     /// API-ключа. Чистая логика (сборка URL, разбор выдачи, рендер) живёт

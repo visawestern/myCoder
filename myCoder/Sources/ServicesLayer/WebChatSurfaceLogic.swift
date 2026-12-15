@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Kimi model menu behavior (audits 2026-09-08/09): clicking "K3"/"K3 Swarm"
 /// navigates to the Agent product surface (`/agent…`) AND commits the choice
 /// there (live: label reads "K3" on `/agent?chat_enter_method=change_model`,

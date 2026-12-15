@@ -73,8 +73,8 @@ enum RepoRoot {
     /// Root `SettingsView.swift` plus every file in the `Settings/` folder.
     static var settingsSourceText: String {
         get throws {
-            let root = try sourceText("myCoder/Sources/Views/SettingsView.swift")
-            let folder = try allSourceText(in: "myCoder/Sources/Views/Settings")
+            let root = try sourceText("myCoder/Sources/UILayer/Views/SettingsView.swift")
+            let folder = try allSourceText(in: "myCoder/Sources/UILayer/Views/Settings")
             return root + "\n" + folder
         }
     }
@@ -85,7 +85,7 @@ enum RepoRoot {
     /// must not hide it from them.
     static var chatPanelSourceText: String {
         get throws {
-            let views = url.appendingPathComponent("myCoder/Sources/Views")
+            let views = url.appendingPathComponent("myCoder/Sources/UILayer/Views")
             let names = try FileManager.default.contentsOfDirectory(atPath: views.path)
                 .filter { $0.hasPrefix("ChatPanelView") && $0.hasSuffix(".swift") }
                 .sorted()
@@ -101,7 +101,7 @@ enum RepoRoot {
     /// code into a sibling file must not hide it from them.
     static var inputViewsSourceText: String {
         get throws {
-            let dir = url.appendingPathComponent("myCoder/Sources/Views/Components")
+            let dir = url.appendingPathComponent("myCoder/Sources/UILayer/Views/Components")
             let prefixes = ["InputViews", "CenteredInputCard", "BottomInputBar", "PendingMessageCard"]
             let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
                 .filter { name in
@@ -133,15 +133,20 @@ enum RepoRoot {
     /// The whole message-row source (main file + row parts + cards).
     static var messageRowSourceText: String {
         get throws {
-            try sourceTextOfFamily(in: "myCoder/Sources/Views/Components",
-                                   prefixes: ["MessageRow", "MessageContentSegment"])
+            // MessageRow* живут в UILayer/Views, MessageContentSegment при
+            // модулизации (раунд 4) переехал в ServicesLayer — читаем обе.
+            let inViews = try sourceTextOfFamily(in: "myCoder/Sources/UILayer/Views/Components",
+                                                 prefixes: ["MessageRow"])
+            let inServices = try sourceTextOfFamily(in: "myCoder/Sources/ServicesLayer",
+                                                    prefixes: ["MessageContentSegment"])
+            return inViews + "\n" + inServices
         }
     }
 
     /// The whole sidebar source (main file + workspace/notification/sheet parts).
     static var sidebarSourceText: String {
         get throws {
-            try sourceTextOfFamily(in: "myCoder/Sources/Views",
+            try sourceTextOfFamily(in: "myCoder/Sources/UILayer/Views",
                                    prefixes: ["Sidebar"])
         }
     }
@@ -152,7 +157,7 @@ enum RepoRoot {
         get throws {
             let inStorage = try sourceTextOfFamily(in: "myCoder/Sources/Storage",
                                                    prefixes: ["ProjectDatabase"])
-            let inServices = try sourceTextOfFamily(in: "myCoder/Sources/Services",
+            let inServices = try sourceTextOfFamily(in: "myCoder/Sources/ServicesLayer",
                                                     prefixes: ["ProjectDatabase"])
             return inStorage + "\n" + inServices
         }
@@ -161,7 +166,7 @@ enum RepoRoot {
     /// The whole local API server source (main file + focused route modules).
     static var apiServerSourceText: String {
         get throws {
-            try sourceTextOfFamily(in: "myCoder/Sources/Services",
+            try sourceTextOfFamily(in: "myCoder/Sources/UILayer/Services",
                                    prefixes: ["MyCoderAPIServer"])
         }
     }
@@ -172,7 +177,7 @@ enum RepoRoot {
     /// must not hide it from them.
     static var appStateSourceText: String {
         get throws {
-            try sourceTextOfFamily(in: "myCoder/Sources/App",
+            try sourceTextOfFamily(in: "myCoder/Sources/UILayer/App",
                                    prefixes: ["AppState"])
         }
     }
@@ -186,7 +191,7 @@ enum RepoRoot {
                 in: "myCoder/Sources/Core/Localization",
                 prefixes: ["AppLocalization", "LocalizationRuntime"])
             let inServices = try sourceTextOfFamily(
-                in: "myCoder/Sources/Services",
+                in: "myCoder/Sources/ServicesLayer",
                 prefixes: ["AppLocalization"])
             return inCore + "\n" + inServices
         }
@@ -196,7 +201,7 @@ enum RepoRoot {
     /// modules).
     static var modelSettingsSourceText: String {
         get throws {
-            try sourceTextOfFamily(in: "myCoder/Sources/Views/Settings",
+            try sourceTextOfFamily(in: "myCoder/Sources/UILayer/Views/Settings",
                                    prefixes: ["ModelSettings"])
         }
     }

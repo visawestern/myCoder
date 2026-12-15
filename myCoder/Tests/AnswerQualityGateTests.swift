@@ -262,7 +262,7 @@ struct AnswerQualityGateTests {
 
     @Test("Вызывающий пишет в чат об ошибке локальной модели (owner 2026-12-11)")
     func callerReportsLocalModelError() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+QualityGate.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+QualityGate.swift")
         #expect(source.contains("localModelUnavailable"))
         #expect(source.contains("aggregateWork("))
     }

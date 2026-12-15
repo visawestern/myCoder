@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Errors from the local OpenCode headless server (verified live against
 /// `opencode serve` 1.18.29: POST /session → POST /session/:id/message).
 package enum OpenCodeServeError: Error, Equatable, LocalizedError {

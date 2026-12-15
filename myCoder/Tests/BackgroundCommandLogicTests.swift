@@ -136,13 +136,13 @@ struct BackgroundCommandLogicTests {
     @Test("Правая панель читает активный срез, инъекция чата — полный (owner 2026-12-13)")
     func terminalReadsActiveSuffixOnly() throws {
         let terminal = try RepoRoot.sourceText(
-            "myCoder/Sources/Views/Components/TerminalSection.swift")
+            "myCoder/Sources/UILayer/Views/Components/TerminalSection.swift")
         #expect(terminal.contains("activeSnapshot(sessionID:"))
         #expect(!terminal.contains("snapshot(sessionID: sessionID)"))
         // Инъекция фонового результата в чат обязана видеть завершённые
         // задачи: её вызов snapshot(sessionID:) не переключаем.
         let chat = try RepoRoot.sourceText(
-            "myCoder/Sources/Views/ChatPanelView+DirectOpenAI.swift")
+            "myCoder/Sources/UILayer/Views/ChatPanelView+DirectOpenAI.swift")
         #expect(chat.contains("snapshot(sessionID:"))
     }
 

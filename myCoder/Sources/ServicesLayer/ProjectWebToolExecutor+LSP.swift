@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// LSP integration for the emulated tool executor.
 ///
 /// Two behaviors live here, both kept out of the main executor file so it

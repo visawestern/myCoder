@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Deterministic parser for project tool constraints.
 ///
 /// The input is the project's instruction file and the output is a small set of

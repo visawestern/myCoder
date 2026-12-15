@@ -1,6 +1,10 @@
 import Testing
 import Foundation
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Потоковый аккумулятор вывода subprocess + чистые части git-publish
 /// потока (one-time код, аргументы команд, описания ошибок).

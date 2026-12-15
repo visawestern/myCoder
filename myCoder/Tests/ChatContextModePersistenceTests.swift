@@ -51,7 +51,7 @@ struct ChatContextModePersistenceTests {
 
     @Test("кастомный routing-селектор стоит перед провайдером в панели ввода")
     func routingSelectorBeforeProvider() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/InputControls.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/InputControls.swift")
         guard let routing = source.range(of: "ModelRoutingMenu()"),
               let provider = source.range(of: "ProviderSelectorMenu()") else {
             Issue.record("селекторы не найдены в InputControls")

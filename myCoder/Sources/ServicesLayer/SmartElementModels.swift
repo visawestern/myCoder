@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Classifies web UI elements by their function (send button, input, dropdown, etc.)
 ///
 /// Used by `SmartElementFinder` to identify elements when catalog selectors fail.

@@ -1,0 +1,119 @@
+import AppKit
+import Foundation
+
+import MyCoderCore
+import MyCoderStorage
+/// Контекст окончания хода для решения о звуке.
+package struct CompletionTurnContext: Equatable {
+    /// Ход реально завершился ответом (не в процессе перегенерации).
+    package var completed: Bool
+    /// Есть активная цель — работа продолжается, звук не нужен.
+    package var activeGoalRunning: Bool
+    /// Ход закончился ошибкой.
+    package var endedWithError: Bool
+    /// Ход остановлен пользователем.
+    package var stoppedByUser: Bool
+    /// Модель ждёт ответа пользователя (вопрос/разрешение).
+    package var awaitingUserInput: Bool
+
+    package init(completed: Bool, activeGoalRunning: Bool, endedWithError: Bool, stoppedByUser: Bool, awaitingUserInput: Bool) {
+        self.completed = completed
+        self.activeGoalRunning = activeGoalRunning
+        self.endedWithError = endedWithError
+        self.stoppedByUser = stoppedByUser
+        self.awaitingUserInput = awaitingUserInput
+    }
+}
+
+package enum CompletionSoundDecision: Equatable {
+    case play
+    case skip
+}
+
+/// Чистое решение: звук завершения играет только когда чат закончил работу
+/// и нет активной цели / ошибки / остановки / ожидания пользователя
+/// (запрос 2026-11-13).
+package enum CompletionSoundLogic {
+
+    package static func decide(_ context: CompletionTurnContext) -> CompletionSoundDecision {
+        if !context.completed || context.awaitingUserInput || context.endedWithError
+            || context.stoppedByUser || context.activeGoalRunning {
+            return .skip
+        }
+        return .play
+    }
+
+    /// Builds the completion decision from the real goal store.
+    ///
+    /// - Input: home directory plus the same turn flags as `decide`.
+    /// - Output: `.play` only when the turn is really finished and idle.
+    /// - What: reads active goals from disk, then delegates to the pure
+    ///   `decide` so every caller follows one rule (including goal finalization).
+    /// - Dependencies: `GoalStore` (injected home makes this testable).
+    package static func decision(homeDirectory: URL,
+                         endedWithError: Bool = false,
+                         stoppedByUser: Bool = false,
+                         awaitingUserInput: Bool = false) -> CompletionSoundDecision {
+        decide(CompletionTurnContext(
+            completed: true,
+            activeGoalRunning: hasActiveGoal(homeDirectory: homeDirectory),
+            endedWithError: endedWithError,
+            stoppedByUser: stoppedByUser,
+            awaitingUserInput: awaitingUserInput
+        ))
+    }
+
+    /// Есть ли активная (работающая) цель — чистое чтение хранилища.
+    package static func hasActiveGoal(homeDirectory: URL) -> Bool {
+        GoalStore.load(homeDirectory: homeDirectory).contains { $0.state == .active }
+    }
+}
+
+/// Проигрыватель звука завершения. `playIfNeeded` идемпотентен в пределах
+/// `minInterval`: одно завершение хода может прийти из нескольких точек
+/// (стриминг + статусное событие), но звук должен прозвучать один раз.
+package final class CompletionSoundPlayer {
+    package static let shared = CompletionSoundPlayer()
+
+    private let lock = NSLock()
+    private var lastPlayedAt: Date?
+    /// Минимальный интервал между звуками, чтобы дубли одного хода не
+    /// проигрывались дважды.
+    private let minInterval: TimeInterval
+    /// Инъекция времени и звука: тесты проверяют дедупликацию, не издавая
+    /// реальных звуков и не завися от системных часов.
+    private let now: () -> Date
+    private let playSound: () -> Void
+
+    package init(
+        minInterval: TimeInterval = 2,
+        now: @escaping () -> Date = Date.init,
+        playSound: @escaping () -> Void = { NSSound(named: "Glass")?.play() }
+    ) {
+        self.minInterval = minInterval
+        self.now = now
+        self.playSound = playSound
+    }
+
+    /// Проигрывает звук, если с прошлого раза прошло не меньше `minInterval`.
+    /// Возвращает `true`, если звук действительно проигран.
+    @discardableResult
+    package func playIfNeeded() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let current = now()
+        if let last = lastPlayedAt, current.timeIntervalSince(last) < minInterval {
+            return false
+        }
+        lastPlayedAt = current
+        playSound()
+        return true
+    }
+
+    /// Сброс дедупликации (для тестов и перезапуска сессии).
+    package func reset() {
+        lock.lock()
+        lastPlayedAt = nil
+        lock.unlock()
+    }
+}

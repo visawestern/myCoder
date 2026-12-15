@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Builds the approval request the web-chat driver shows to the user before a
 /// gated tool runs.
 package enum WebChatApprovalRequestLogic {

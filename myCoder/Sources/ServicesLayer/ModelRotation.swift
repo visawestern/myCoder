@@ -1,6 +1,4 @@
 import Foundation
-import MyCoderCore
-import MyCoderStorage
 
 /// Model rotation (owner 2026-12-13, item 5): when the current model hits a
 /// limit, the turn continues on the next model of the rotation list at once;
@@ -10,6 +8,8 @@ import MyCoderStorage
 /// If every model is limited, the turn waits for the nearest reset instead of
 /// stopping, so night work goes on without the owner.
 
+import MyCoderCore
+import MyCoderStorage
 /// Why one request failed, as far as rotation is concerned.
 package enum ModelFailureKind: Equatable {
     /// Rate limit or quota; `resetAt` when the provider said when it ends.

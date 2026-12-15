@@ -70,7 +70,7 @@ struct PromptAutogrowTests {
 
     @Test("Compact prompt field uses a growing multiline editor, not a fixed single-line field")
     func compactFieldIsMultiline() throws {
-        let source = try sourceText("myCoder/Sources/Views/Components/InputControls.swift")
+        let source = try sourceText("myCoder/Sources/UILayer/Views/Components/InputControls.swift")
         // The compact prompt must always be a multiline (autogrow) editor;
         // a single-line NSTextField cannot grow and truncates input.
         #expect(source.contains("multiline: true"))
@@ -79,13 +79,13 @@ struct PromptAutogrowTests {
 
     @Test("Compact prompt max height allows growth beyond one line")
     func compactMaxHeightAllowsGrowth() throws {
-        let source = try sourceText("myCoder/Sources/Views/Components/InputControls.swift")
+        let source = try sourceText("myCoder/Sources/UILayer/Views/Components/InputControls.swift")
         #expect(!source.contains("compactSingleLine ? InputLayout.compactTextHeight : InputLayout.textMaxHeight"))
     }
 
     @Test("Высота поля не задаётся вручную из AppKit-слоя")
     func heightIsNotMutatedByRepresentable() throws {
-        let source = try sourceText("myCoder/Sources/Views/Components/ZeroInsetTextField.swift")
+        let source = try sourceText("myCoder/Sources/UILayer/Views/Components/ZeroInsetTextField.swift")
         // Регрессия: ручная установка frame из updateNSView дралась с layout
         // SwiftUI — поле залипало на двух строках и прокручивалось к каретке.
         #expect(!source.contains("scrollView.frame.size.height = height"))

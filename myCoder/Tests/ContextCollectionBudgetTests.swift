@@ -65,8 +65,8 @@ struct ContextCollectionBudgetTests {
     func bothPathsSpendTheSharedBudget() throws {
         let sources: [(String, String)] = [
             ("ChatPanelView (все модули)", try RepoRoot.chatPanelSourceText),
-            ("myCoder/Sources/Services/ContextPreviewService.swift",
-             try RepoRoot.sourceText("myCoder/Sources/Services/ContextPreviewService.swift")),
+            ("myCoder/Sources/ServicesLayer/ContextPreviewService.swift",
+             try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/ContextPreviewService.swift")),
         ]
         for (path, source) in sources {
             #expect(source.contains("ContextCollectionBudget.stageBudget("),

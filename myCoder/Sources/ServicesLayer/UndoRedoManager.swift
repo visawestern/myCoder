@@ -1,0 +1,238 @@
+import Foundation
+
+import MyCoderCore
+import MyCoderStorage
+/// Менеджер снимков файлов для системы отката (Undo/Rollback)
+/// Сохраняет копии файлов ДО каждого изменения, позволяет откатить
+package class FileSnapshotManager {
+    package static let shared = FileSnapshotManager()
+    
+    private let fileManager = FileManager.default
+    private let snapshotsBasePath: String
+
+    /// `snapshotsBasePath` injectable for tests; production uses
+    /// `~/.mycoder/snapshots` (the shared instance keeps the default).
+    package init(snapshotsBasePath: String? = nil) {
+        if let snapshotsBasePath {
+            self.snapshotsBasePath = snapshotsBasePath
+            try? FileManager.default.createDirectory(
+                atPath: snapshotsBasePath,
+                withIntermediateDirectories: true
+            )
+        } else {
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            let snapshotsDir = home.appendingPathComponent(".mycoder/snapshots")
+            try? FileManager.default.createDirectory(at: snapshotsDir, withIntermediateDirectories: true)
+            self.snapshotsBasePath = snapshotsDir.path
+        }
+    }
+    
+    /// Сохранить снимок файла перед изменением
+    /// - Returns: ID снимка для последующего восстановления
+    @discardableResult
+    package func snapshotFile(at path: String, operation: String, sessionId: String) throws -> String {
+        let snapshotId = "\(sessionId)_\(Date().timeIntervalSince1970)_\(UUID().uuidString.prefix(8))"
+        let snapshotDir = "\(snapshotsBasePath)/\(snapshotId)"
+        
+        try fileManager.createDirectory(atPath: snapshotDir, withIntermediateDirectories: true)
+        
+        if fileManager.fileExists(atPath: path) {
+            let content = try Data(contentsOf: URL(fileURLWithPath: path))
+            try content.write(to: URL(fileURLWithPath: "\(snapshotDir)/original"))
+            
+            // Сохраняем метаданные
+            let meta: [String: Any] = [
+                "filePath": path,
+                "operation": operation,
+                "timestamp": Date().timeIntervalSince1970,
+                "sessionId": sessionId,
+                "fileSize": content.count
+            ]
+            let metaData = try JSONSerialization.data(withJSONObject: meta, options: .prettyPrinted)
+            try metaData.write(to: URL(fileURLWithPath: "\(snapshotDir)/metadata.json"))
+        }
+        
+        return snapshotId
+    }
+    
+    /// Восстановить файл из снимка
+    package func restoreFromSnapshot(snapshotId: String) throws {
+        let snapshotDir = "\(snapshotsBasePath)/\(snapshotId)"
+        let originalPath = "\(snapshotDir)/original"
+        let metaPath = "\(snapshotDir)/metadata.json"
+        
+        guard fileManager.fileExists(atPath: originalPath),
+              fileManager.fileExists(atPath: metaPath) else {
+            throw SnapshotError.snapshotNotFound
+        }
+        
+        // Читаем метаданные
+        let metaData = try Data(contentsOf: URL(fileURLWithPath: metaPath))
+        // Битый JSON обязан дать `invalidMetadata`, а не сырой Cocoa-код
+        // (JSONSerialization бросает NSError), чтобы ошибка была понятной.
+        let meta: [String: Any]
+        do {
+            guard let decoded = try JSONSerialization.jsonObject(with: metaData) as? [String: Any] else {
+                throw SnapshotError.invalidMetadata
+            }
+            meta = decoded
+        } catch {
+            throw SnapshotError.invalidMetadata
+        }
+        guard let filePath = meta["filePath"] as? String else {
+            throw SnapshotError.invalidMetadata
+        }
+        
+        // Восстанавливаем файл
+        let originalContent = try Data(contentsOf: URL(fileURLWithPath: originalPath))
+        try originalContent.write(to: URL(fileURLWithPath: filePath), options: .atomic)
+    }
+    
+    /// Удалить снимок (после успешного commit или по истечении срока)
+    package func deleteSnapshot(snapshotId: String) {
+        let snapshotDir = "\(snapshotsBasePath)/\(snapshotId)"
+        try? fileManager.removeItem(atPath: snapshotDir)
+    }
+    
+    /// Очистить все снимки старше N дней
+    package func cleanOldSnapshots(maxAgeDays: Int = 7) {
+        guard let contents = try? fileManager.contentsOfDirectory(atPath: snapshotsBasePath) else { return }
+        
+        let cutoff = Date().addingTimeInterval(-TimeInterval(maxAgeDays * 86400))
+        
+        for item in contents {
+            let itemPath = "\(snapshotsBasePath)/\(item)"
+            guard let attrs = try? fileManager.attributesOfItem(atPath: itemPath),
+                  let modDate = attrs[.modificationDate] as? Date,
+                  modDate < cutoff else { continue }
+            try? fileManager.removeItem(atPath: itemPath)
+        }
+    }
+    
+    /// Получить размер всех снимков
+    package func snapshotsSizeBytes() -> UInt64 {
+        guard let contents = try? fileManager.contentsOfDirectory(atPath: snapshotsBasePath) else { return 0 }
+        var total: UInt64 = 0
+        for item in contents {
+            let itemPath = "\(snapshotsBasePath)/\(item)"
+            guard let attrs = try? fileManager.attributesOfItem(atPath: itemPath),
+                  let size = attrs[.size] as? UInt64 else { continue }
+            total += size
+        }
+        return total
+    }
+    
+    /// Получить список всех снимков с метаданными
+    package func listSnapshots(sessionId: String? = nil) -> [[String: Any]] {
+        guard let contents = try? fileManager.contentsOfDirectory(atPath: snapshotsBasePath) else { return [] }
+        
+        var snapshots: [[String: Any]] = []
+        for item in contents {
+            let metaPath = "\(snapshotsBasePath)/\(item)/metadata.json"
+            guard let metaData = try? Data(contentsOf: URL(fileURLWithPath: metaPath)),
+                  let meta = try? JSONSerialization.jsonObject(with: metaData) as? [String: Any] else { continue }
+            
+            if let sessionId, meta["sessionId"] as? String != sessionId { continue }
+            
+            var entry = meta
+            entry["snapshotId"] = item
+            snapshots.append(entry)
+        }
+        return snapshots.sorted { ($0["timestamp"] as? Double ?? 0) > ($1["timestamp"] as? Double ?? 0) }
+    }
+}
+
+/// Система Undo/Redo для операций с файлами
+package class UndoRedoManager {
+    package static let shared = UndoRedoManager()
+
+    private let db: DatabaseManager
+    private let snapshotManager: FileSnapshotManager
+
+    /// Инъецируемый инициализатор: прод использует синглтоны (дефолты),
+    /// тесты — in-memory БД и scratch-каталог снимков (без ~/.mycoder).
+    package init(db: DatabaseManager = .shared,
+         snapshotManager: FileSnapshotManager = .shared) {
+        self.db = db
+        self.snapshotManager = snapshotManager
+    }
+
+    /// Экранировать строку для безопасной интерполяции в SQL
+    private func sqlEscape(_ value: String) -> String {
+        value.replacingOccurrences(of: "'", with: "''")
+    }
+    
+    /// Выполнить операцию с автоматическим snapshot + запись в undo stack
+    package func executeWithUndo(
+        operation: String,
+        filePath: String,
+        sessionId: String,
+        execute: () throws -> Void
+    ) throws {
+        // 1. Сохраняем snapshot ДО изменения
+        let snapshotId = try snapshotManager.snapshotFile(
+            at: filePath,
+            operation: operation,
+            sessionId: sessionId
+        )
+        
+        // 2. Выполняем операцию
+        do {
+            try execute()
+        } catch {
+            // Если операция провалилась — удаляем orphan snapshot
+            snapshotManager.deleteSnapshot(snapshotId: snapshotId)
+            throw error
+        }
+        
+        // 3. Записываем в undo stack
+        let undoId = UUID().uuidString
+        let now = Int64(Date().timeIntervalSince1970)
+        
+        try db.exec("""
+            INSERT OR REPLACE INTO undo_stack (id, session_id, action_type, target_path, snapshot_id, created_at, can_undo)
+            VALUES ('\(sqlEscape(undoId))', '\(sqlEscape(sessionId))', '\(sqlEscape(operation))', '\(sqlEscape(filePath))', '\(sqlEscape(snapshotId))', \(now), 1)
+        """)
+    }
+    
+    /// Откатить последнюю операцию для сессии
+    package func undo(sessionId: String) throws -> Bool {
+        // Ищем последнюю undo-запись для сессии
+        struct UndoItem {
+            package let undoId: String
+            package let snapshotId: String
+            package let filePath: String
+        }
+        
+        guard let item: UndoItem = try db.query("""
+            SELECT id, snapshot_id, target_path FROM undo_stack
+            WHERE session_id = '\(sqlEscape(sessionId))' AND can_undo = 1
+            ORDER BY created_at DESC LIMIT 1
+        """).compactMap({ row in
+            guard row.count >= 3,
+                  let undoId = row[0] as? String,
+                  let snapshotId = row[1] as? String,
+                  let filePath = row[2] as? String else { return nil }
+            return UndoItem(undoId: undoId, snapshotId: snapshotId, filePath: filePath)
+        }).first else { return false }
+        
+        // Восстанавливаем из snapshot
+        try snapshotManager.restoreFromSnapshot(snapshotId: item.snapshotId)
+        
+        // Помечаем как отменённое (soft delete)
+        try db.exec("UPDATE undo_stack SET can_undo = 0 WHERE id = '\(sqlEscape(item.undoId))'")
+        
+        return true
+    }
+    
+    /// Получить историю изменений для сессии
+    package func history(sessionId: String) -> [[String: Any]] {
+        return snapshotManager.listSnapshots(sessionId: sessionId)
+    }
+    
+    /// Очистить старые снимки (вызывается раз в день)
+    package func cleanUp() {
+        snapshotManager.cleanOldSnapshots(maxAgeDays: 7)
+    }
+}
+

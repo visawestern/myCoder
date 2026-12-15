@@ -3,6 +3,10 @@ import Testing
 import CryptoKit
 import Network
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Регрессии аудита удалённого канала (порт 8767): падение на отрицательном
 /// Content-Length, повтор перехваченного конверта, выравнивание/пустой payload

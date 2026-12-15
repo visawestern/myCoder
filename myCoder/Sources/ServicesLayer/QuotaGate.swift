@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Process-wide, cross-chat quota gate (directive 2026-11-13).
 ///
 /// Every outgoing HTTP model request passes through `acquire` before it is

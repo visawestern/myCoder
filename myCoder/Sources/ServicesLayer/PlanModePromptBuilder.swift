@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Системный промпт режимов «План» и «Compose».
 ///
 /// Правила сверены с opencode v2.1.4 (plan-агент): режимы только для

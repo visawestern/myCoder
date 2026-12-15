@@ -1,6 +1,10 @@
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Рендер-покрытие частей строки сообщения: чипсы маршрута, спойлер
 /// размышлений, ручка изменения ширины и инспектор вызовов инструментов.
@@ -51,7 +55,7 @@ struct MessageRowPartsBatch3RenderTests {
 
     @Test("Аргументы и результат тула переносятся по словам, а не уезжают за кадр")
     func toolDetailWrapsInsteadOfHorizontalScroll() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/MessageRowParts.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/MessageRowParts.swift")
         let detail = source.components(separatedBy: "private func detailBlock").dropFirst().first ?? ""
         #expect(!detail.isEmpty)
         // Горизонтальный ScrollView + fixedSize(horizontal: true) печатали

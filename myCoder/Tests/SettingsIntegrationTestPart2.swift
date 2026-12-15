@@ -170,10 +170,10 @@ struct SettingsTabNavigationTests {
 
     @Test("Оркестратор и режимы контекста живут в Agent, а не в Indexing (owner 2026-12-14)")
     func orchestratorNotInIndexing() throws {
-        let indexing = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/IndexingSettingsView.swift")
+        let indexing = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Settings/IndexingSettingsView.swift")
         #expect(!indexing.contains("locContextModeOrchestrator"))
         #expect(!indexing.contains("ContextMode.allCases"))
-        let agent = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/AgentSettingsView.swift")
+        let agent = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Settings/AgentSettingsView.swift")
         #expect(agent.contains("locContextModeOrchestrator"))
         #expect(agent.contains("ContextMode.allCases"))
     }

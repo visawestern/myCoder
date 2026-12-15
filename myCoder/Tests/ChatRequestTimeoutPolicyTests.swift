@@ -37,7 +37,7 @@ struct ChatRequestTimeoutPolicyTests {
 
     @Test("SSE-поток не рвётся через 5/10 минут тишины")
     func sseHasNoFiniteCutoff() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/SSEClient.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/SSEClient.swift")
         #expect(source.contains("ChatNetworkTimeouts.noTimeout"))
         #expect(!source.contains("timeoutIntervalForRequest = 300"))
         #expect(!source.contains("timeoutIntervalForResource = 600"))
@@ -45,10 +45,10 @@ struct ChatRequestTimeoutPolicyTests {
 
     @Test("У серверного хода нет 90-секундного предохранителя")
     func serveTurnHasNo90SecondCutoff() throws {
-        let loop = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+ToolLoop.swift")
+        let loop = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+ToolLoop.swift")
         #expect(!loop.contains("90_000_000_000"))
         #expect(!loop.contains("startServeTimeout"))
-        let send = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+DirectSend.swift")
+        let send = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+DirectSend.swift")
         #expect(!send.contains("startServeTimeout"))
     }
 

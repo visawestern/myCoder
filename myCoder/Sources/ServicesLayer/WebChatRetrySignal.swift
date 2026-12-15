@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Bridges synchronous WebChatDriver events to the MainActor turn coordinator.
 /// Exactly one reason is retained; later duplicate injection errors are ignored.
 /// Одноместная причина повтора: состояние под NSLock (Phase 4.3).

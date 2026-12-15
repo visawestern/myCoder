@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Pre-execution gate that checks a tool call against the project's own
 /// instruction file (AGENTS.md / PERCH.md / CLAUDE.md / miagents.md).
 ///

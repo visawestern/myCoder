@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Persisted snapshot of the OpenCode serve provider catalog plus the last
 /// server address. Background work (internal models) runs without an AppState
 /// reference, so it needs the catalog and endpoint to resolve server-provided

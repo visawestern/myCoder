@@ -43,9 +43,9 @@ struct AppStateGitGuardTests {
 
     @Test("git apply sites revalidate the selection (F-AMT-2)")
     func gitApplySitesRevalidate() throws {
-        let git = try RepoRoot.sourceText("myCoder/Sources/App/AppState+Git.swift")
+        let git = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+Git.swift")
         #expect(git.contains("shouldApplyGitRefresh"))
-        let ctx = try RepoRoot.sourceText("myCoder/Sources/App/AppState+Context.swift")
+        let ctx = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+Context.swift")
         #expect(ctx.contains("selectedSession?.id == sessionID"))
     }
 

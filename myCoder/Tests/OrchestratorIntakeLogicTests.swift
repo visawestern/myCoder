@@ -59,7 +59,7 @@ struct OrchestratorIntakeLogicTests {
 
     @Test("production assess passes the worktree flag (F-WT-2)")
     func assessPassesWorktreeMode() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+ExpectedTasks.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+ExpectedTasks.swift")
         #expect(source.contains("worktreeMode:"))
         #expect(source.contains("canLaunch"))
     }
@@ -93,7 +93,7 @@ struct OrchestratorIntakeLogicTests {
 
     @Test("stopping a turn reevaluates deferred directives (owner 2026-12-11)")
     func stopReevaluatesDeferred() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Paging.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Paging.swift")
         #expect(source.contains("reevaluateDeferredExpectedTasks()"))
     }
 
@@ -141,7 +141,7 @@ struct OrchestratorIntakeLogicTests {
         // прошёл раньше. Ветка `.deferToCheckpoint` обязана сама проверить
         // наступившее условие и исполнить директиву, а не ждать нового хода.
         let source = try RepoRoot.sourceText(
-            "myCoder/Sources/Views/ChatPanelView+ExpectedTasks.swift")
+            "myCoder/Sources/UILayer/Views/ChatPanelView+ExpectedTasks.swift")
         guard let start = source.range(of: "case .deferToCheckpoint:"),
               let end = source.range(of: "case .noteOnly") else {
             Issue.record("ветка .deferToCheckpoint не найдена")
@@ -191,7 +191,7 @@ struct OrchestratorIntakeLogicTests {
 
     @Test("note/none от планировщика доходят до основного потока (P5)")
     func noteOnlyIsDeliveredAfterTheTurn() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+ExpectedTasks.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+ExpectedTasks.swift")
         let branch = source.components(separatedBy: "case .noteOnly, .none, .askUser:").dropFirst().first ?? ""
         let body = branch.components(separatedBy: "/// Worktree pipeline").first ?? ""
         #expect(body.contains("stored.deferTrigger = .afterMainTurn"))
@@ -263,7 +263,7 @@ struct OrchestratorIntakeLogicTests {
             #expect(AccessLevelPermissionLogic.effective(selected: level, contextMode: .normal)
                     == level)
         }
-        let controls = try RepoRoot.sourceText("myCoder/Sources/Views/Components/InputControls.swift")
+        let controls = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/InputControls.swift")
         #expect(controls.contains("appState.effectiveContextMode != .orchestrator"))
     }
 }

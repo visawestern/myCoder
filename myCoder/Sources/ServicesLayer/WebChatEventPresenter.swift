@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Maps WebChatDriver events to user-visible chat content (plan Раздел 12
 /// Блок 3 п.34 — show captcha in the chat). Pure/testable; the view renders
 /// the returned presentation (captcha screenshot inline, status lines, etc.).

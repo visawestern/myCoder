@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 // MARK: - Endpoint
 
 package enum MimoEndpoint {

@@ -40,10 +40,10 @@ struct FileLinkQuickLookTests {
     /// - Dependencies: `RepoRoot.sourceText`.
     @Test("Quick Look получает файл, а не ссылку поля ответа")
     func quickLookUsesCoordinatorSource() throws {
-        let field = try RepoRoot.sourceText("myCoder/Sources/Views/Components/SelectableMarkdownTextView.swift")
+        let field = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/SelectableMarkdownTextView.swift")
         #expect(field.contains("override func acceptsPreviewPanelControl"))
         #expect(field.contains("menuCoordinator?.attachPreviewPanel(panel)"))
-        let menu = try RepoRoot.sourceText("myCoder/Sources/Views/Components/FileOpenMenuCoordinator.swift")
+        let menu = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/FileOpenMenuCoordinator.swift")
         #expect(menu.contains("ChatFileLinkLogic.plainFilePath(rawPath)"))
     }
 }

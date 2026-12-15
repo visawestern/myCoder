@@ -2,6 +2,10 @@ import AppKit
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// TDD for the scroll-stall fix: inline file thumbnails must be loaded and
 /// scaled OFF the main thread and memoized, so scrolling through chat rows

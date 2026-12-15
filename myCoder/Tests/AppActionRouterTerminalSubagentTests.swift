@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Прямые API-действия терминала и субагента: процесс запускается через
 /// шов раннера, субагент — через шов запуска; сеть и настоящий шелл в тестах

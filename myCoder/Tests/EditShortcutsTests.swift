@@ -8,7 +8,7 @@ struct EditShortcutsTests {
 
     @Test("Edit menu replacement keeps Select All (Cmd+A)")
     func selectAllPresentInEditMenu() throws {
-        let app = try sourceText("myCoder/Sources/App/MyCoderApp.swift")
+        let app = try sourceText("myCoder/Sources/AppEntry/MyCoderApp.swift")
         // Replacing .pasteboard drops the standard Select All item; it must be re-added,
         // otherwise Cmd+A is dead in every text field.
         #expect(app.contains("Select All"))
@@ -18,7 +18,7 @@ struct EditShortcutsTests {
 
     @Test("Cut/Copy/Paste remain wired after menu replacement")
     func cutCopyPasteRemain() throws {
-        let app = try sourceText("myCoder/Sources/App/MyCoderApp.swift")
+        let app = try sourceText("myCoder/Sources/AppEntry/MyCoderApp.swift")
         #expect(app.contains(#"keyboardShortcut("x", modifiers: .command)"#))
         #expect(app.contains(#"keyboardShortcut("c", modifiers: .command)"#))
         #expect(app.contains(#"keyboardShortcut("v", modifiers: .command)"#))
@@ -26,10 +26,10 @@ struct EditShortcutsTests {
 
     @Test("Prompt text views enable undo (Cmd+Z)")
     func promptTextViewsAllowUndo() throws {
-        let zeroInset = try sourceText("myCoder/Sources/Views/Components/ZeroInsetTextField.swift")
+        let zeroInset = try sourceText("myCoder/Sources/UILayer/Views/Components/ZeroInsetTextField.swift")
         #expect(zeroInset.contains("allowsUndo = true"))
 
-        let pasteAware = try sourceText("myCoder/Sources/Views/Components/PasteAwareTextField.swift")
+        let pasteAware = try sourceText("myCoder/Sources/UILayer/Views/Components/PasteAwareTextField.swift")
         #expect(pasteAware.contains("allowsUndo = true"))
     }
 

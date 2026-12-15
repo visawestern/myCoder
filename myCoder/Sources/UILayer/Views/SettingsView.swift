@@ -1,0 +1,303 @@
+import SwiftUI
+
+package struct SettingsView: View {
+    @EnvironmentObject package var appState: AppState
+    
+    package var body: some View {
+        HStack(spacing: 0) {
+            SettingsSidebar()
+            
+            Divider()
+            
+            SettingsContent()
+        }
+        .frame(minWidth: 800, minHeight: 600)
+        .background(Color.mimo.background)
+        .preferredColorScheme(appState.appTheme.preferredColorScheme)
+    }
+}
+
+package struct SettingsSidebar: View {
+    @EnvironmentObject package var appState: AppState
+    
+    package var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: { appState.showSettings = false }) {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.left")
+                        .interfaceFont(size: 12)
+                    Text(AppLocalization.string(.settingsBackToWorkspace, language: appState.appLanguage))
+                        .interfaceFont(size: 13)
+                }
+                .foregroundColor(Color.mimo.textSecondary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .buttonStyle(HandCursorButtonStyle())
+            
+            Divider()
+            
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(SettingsTab.visibleCases) { tab in
+                        SettingsTabRow(tab: tab)
+                    }
+                }
+                .padding(.vertical, 8)
+            }
+            
+            Spacer()
+        }
+        .frame(width: 220)
+        .background(Color.mimo.backgroundAlt)
+    }
+}
+
+package struct SettingsTabRow: View {
+    package let tab: SettingsTab
+    @EnvironmentObject package var appState: AppState
+    
+    package var isSelected: Bool { appState.settingsTab == tab }
+    
+    package var body: some View {
+        Button(action: { appState.settingsTab = tab }) {
+            HStack(spacing: 10) {
+                Image(systemName: tab.icon)
+                    .interfaceFont(size: 14)
+                    .foregroundColor(isSelected ? Color.mimo.textPrimary : Color.mimo.textMuted)
+                    .frame(width: 20)
+                
+                Text(AppLocalization.settingsTabName(tab, language: appState.appLanguage))
+                    .interfaceFont(size: 13)
+                    .foregroundColor(isSelected ? Color.mimo.textPrimary : Color.mimo.textSecondary)
+                
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(isSelected ? Color.mimo.surface : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HandCursorButtonStyle())
+        .padding(.horizontal, 8)
+    }
+}
+
+package struct SettingsContent: View {
+    @EnvironmentObject package var appState: AppState
+    
+    package var body: some View {
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    switch appState.settingsTab {
+                    case .general:
+                        GeneralSettingsView()
+                    case .codePreview:
+                        CodePreviewSettingsView()
+                    case .modelSettings, .providers:
+                        // Unified Providers tab (plan Раздел 1): model/provider
+                        // selection columns + provider management + local providers.
+                        UnifiedProvidersView(availableWidth: max(0, geometry.size.width - 64))
+                    case .skills:
+                        SkillsSettingsView()
+                    case .mcpServers:
+                        MCPServersSettingsView()
+                    case .lspServers:
+                        LSPServersSettingsView()
+                    case .plugins:
+                        PluginsSettingsView()
+                    case .commands:
+                        CommandsSettingsView()
+                    case .indexing:
+                        IndexingSettingsView()
+                    case .agent:
+                        AgentSettingsView()
+                    case .storage:
+                        StorageSettingsView()
+                    case .usage:
+                        UsageSettingsView()
+                    }
+                }
+                .padding(32)
+            }
+        }
+    }
+}
+
+// MARK: - Shared UI Components
+
+package struct SettingsCard<Content: View>: View {
+    @ViewBuilder package let content: Content
+    
+    package var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content
+        }
+        .padding(16)
+        .background(Color.mimo.surface)
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.mimo.border, lineWidth: Color.mimo.isLightTheme ? 1 : 0)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+package struct SettingsRow<Trailing: View>: View {
+    package let title: String
+    package let description: String
+    @ViewBuilder package let trailing: Trailing
+    
+    package var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .interfaceFont(size: 14, weight: .medium)
+                        .foregroundColor(Color.mimo.textPrimary)
+                    Text(description)
+                        .interfaceFont(size: 12)
+                        .foregroundColor(Color.mimo.textMuted)
+                }
+                
+                Spacer()
+                
+                trailing
+            }
+        }
+        .padding(.vertical, 12)
+        
+        Divider()
+    }
+}
+
+package struct SettingsToggleRow: View {
+    package let title: String
+    package let description: String
+    @Binding package var isOn: Bool
+    
+    package var body: some View {
+        SettingsRow(title: title, description: description) {
+            Toggle("", isOn: $isOn)
+                .toggleStyle(.switch)
+                .labelsHidden()
+        }
+    }
+}
+
+/// Чистая логика числовой строки настроек: кламп и разбор поля.
+package enum SettingsNumberLogic {
+    /// - Input: значение и допустимый диапазон.
+    /// - Output: значение в границах диапазона.
+    /// - What: кламп.
+    /// - Dependencies: нет.
+    package static func clamped(_ value: Int, in range: ClosedRange<Int>) -> Int {
+        min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    /// Разобрать текст поля; nil — не число (значение не меняется).
+    /// - Input: текст поля и диапазон.
+    /// - Output: число в диапазоне или nil.
+    /// - What: разбор целого с обрезкой пробелов и клампом.
+    /// - Dependencies: `clamped`.
+    package static func parsed(_ text: String, in range: ClosedRange<Int>) -> Int? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Int(trimmed) else { return nil }
+        return clamped(value, in: range)
+    }
+}
+
+/// Числовая настройка владельца (2026-12-14): подпись, кнопка «−»,
+/// текстовое поле со значением, кнопка «+» по бокам. Нативный Stepper
+/// прятал значение за шеврони — значение обязано быть видно и правимо.
+package struct SettingsNumberRow: View {
+    package let title: String
+    @Binding package var value: Int
+    package let range: ClosedRange<Int>
+
+    @State private var text: String = ""
+    @FocusState private var focused: Bool
+
+    /// - Input: текст поля.
+    /// - Output: none.
+    /// - What: число из поля в `value`, поле — к фактическому значению.
+    /// - Dependencies: `SettingsNumberLogic`.
+    private func commit() {
+        if let parsed = SettingsNumberLogic.parsed(text, in: range) {
+            value = parsed
+        }
+        text = String(value)
+    }
+
+    package var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .interfaceFont(size: 13)
+                .foregroundColor(Color.mimo.textPrimary)
+
+            Spacer(minLength: 8)
+
+            Button {
+                value = SettingsNumberLogic.clamped(value - 1, in: range)
+            } label: {
+                Image(systemName: "minus")
+                    .frame(width: 22, height: 16)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(value <= range.lowerBound)
+            .accessibilityLabel("−")
+            .accessibilityIdentifier("settingsNumberMinus")
+
+            TextField("", text: $text)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 54)
+                .multilineTextAlignment(.center)
+                .interfaceFont(size: 13, design: .monospaced)
+                .focused($focused)
+                .disableAutocorrection(true)
+                .onSubmit(commit)
+                .onChange(of: focused) { _, isFocused in
+                    if !isFocused { commit() }
+                }
+                .accessibilityIdentifier("settingsNumberField")
+
+            Button {
+                value = SettingsNumberLogic.clamped(value + 1, in: range)
+            } label: {
+                Image(systemName: "plus")
+                    .frame(width: 22, height: 16)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(value >= range.upperBound)
+            .accessibilityLabel("+")
+            .accessibilityIdentifier("settingsNumberPlus")
+        }
+        .onAppear { text = String(value) }
+        .onChange(of: value) { _, newValue in
+            if !focused { text = String(newValue) }
+        }
+    }
+}
+
+// MARK: - Shared Empty State
+
+@ViewBuilder
+func settingsEmptyState(_ title: String, subtitle: String) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+        Text(title)
+            .interfaceFont(size: 14)
+            .foregroundColor(Color.mimo.textMuted)
+        Text(subtitle)
+            .interfaceFont(size: 12)
+            .foregroundColor(Color.mimo.textSecondary)
+    }
+    .padding(16)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Color.mimo.surface)
+    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.mimo.border, lineWidth: 1))
+    .clipShape(RoundedRectangle(cornerRadius: 8))
+}

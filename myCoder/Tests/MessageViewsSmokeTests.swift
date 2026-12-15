@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Рендер-покрытие компонент чата: строки сообщений, markdown, карточки
 /// действий, спойлеры, откат и картинки. Вью настоящие, данные — реальные

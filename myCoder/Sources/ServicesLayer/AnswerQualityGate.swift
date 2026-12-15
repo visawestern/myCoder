@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// The standing per-session order «не останавливайся, пока план не выполнен».
 ///
 /// In-memory by design: a restart clears it, and the user re-issues the

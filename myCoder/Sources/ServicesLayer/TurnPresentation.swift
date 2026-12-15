@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Pure formatting shared by the stored inspection snapshot and message UI.
 package enum TurnPresentation {
     package static func rawText(events: [String]?, fallback: String) -> String {

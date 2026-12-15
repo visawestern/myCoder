@@ -220,7 +220,7 @@ struct SidebarWorkspaceLogicTests {
 
     @Test("Project row: chevron leads before the avatar, no chat count; pin is always visible (owner 2026-12-14)")
     func projectRowLeadingCountChevronAndAlwaysVisiblePin() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarWorkspaces.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/SidebarWorkspaces.swift")
         // Scope to the project row itself: other sidebar components also use
         // ProjectAvatarView higher in the file.
         guard let sectionStart = source.range(of: "struct WorkspaceSidebarSection") else {

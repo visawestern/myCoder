@@ -196,7 +196,7 @@ struct ChatWindowTests {
         let message = Message(id: "x", role: .assistant, content: "**hi**")
         let built = RenderedPairBuilder.buildRow(message: message, projectRoot: "/p")
         #expect(built.contentHash == RenderedPairBuilder.contentHash(message: message, projectRoot: "/p"))
-        let row = try RepoRoot.sourceText("myCoder/Sources/Views/Components/MessageRowView.swift")
+        let row = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/MessageRowView.swift")
         #expect(row.contains("RenderedPairBuilder.contentHash(message: message, projectRoot: projectRoot)"))
         #expect(!row.contains("contentHash: RenderedPairBuilder.contentHash(message: message)\n"))
     }
@@ -295,12 +295,12 @@ struct ChatWindowTests {
 
     @Test("Чат открывается хвостом, навигатор и фокус ищут цель страницами")
     func wiringUsesWindow() throws {
-        let send = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Send.swift")
+        let send = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Send.swift")
         #expect(send.contains("limit: ChatWindowLogic.initialTail"))
         #expect(!send.contains("limit: nil"))
-        let paging = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Paging.swift")
+        let paging = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Paging.swift")
         #expect(paging.contains("await seekMessage(messageID, sessionID: sessionID)"))
-        let scroll = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
+        let scroll = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
         #expect(scroll.contains("maybeLoadOlderPage(snapshot: snapshot)"))
         #expect(scroll.contains("loadOlderOnWheelIfNeeded(event)"))
         #expect(!scroll.contains("loadFromDatabase(sessionId: sessionID, limit: nil)"))
@@ -351,7 +351,7 @@ struct ChatWindowTests {
     /// Строка чата в сайдбаре не строит выгрузку всего чата при отрисовке.
     @Test("Меню строки чата не читает весь чат при отрисовке")
     func sidebarRowDoesNotBuildTranscript() throws {
-        let rows = try RepoRoot.sourceText("myCoder/Sources/Views/SidebarChatRows.swift")
+        let rows = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/SidebarChatRows.swift")
         #expect(!rows.contains("ShareLink(item: appState.sessionTranscriptMarkdown"))
         #expect(rows.contains("shareSessionTranscript(sessionId:"))
     }

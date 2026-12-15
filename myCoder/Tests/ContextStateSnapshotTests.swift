@@ -1,6 +1,10 @@
 import Testing
 import Foundation
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// `/api/state` reported the selection and the UI, but nothing about the
 /// context pipeline: whether point context is on, whether the local planner is

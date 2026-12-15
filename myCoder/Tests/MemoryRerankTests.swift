@@ -58,11 +58,11 @@ struct MemoryRerankTests {
     @Test func fileProximityBoosts() {
         let chunks = [
             chunk("far", "SQLite history", files: ["other/file.swift"]),
-            chunk("near", "SQLite history", files: ["myCoder/Sources/Services/UsageDataPoint.swift"]),
+            chunk("near", "SQLite history", files: ["myCoder/Sources/Core/Services/UsageDataPoint.swift"]),
         ]
         let top = MemoryScorer.selectTop(
             query: "SQLite history", chunks: chunks, now: now,
-            openFiles: ["myCoder/Sources/Services/UsageDataPoint.swift"],
+            openFiles: ["myCoder/Sources/Core/Services/UsageDataPoint.swift"],
             budgetTokens: 800, threshold: 0.0)
         #expect(top.first?.id == "near")
     }

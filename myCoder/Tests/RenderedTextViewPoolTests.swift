@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Пул готовых `PathClickTextView` с сохранённой TextKit-раскладкой:
 /// при пересоздании строки view берётся из пула, а не создаётся заново.

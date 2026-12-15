@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// User-defined slash-command template (plan Раздел 5 Блок 1 / SET-07). A
 /// command is a `.md` template in `~/.mycoder/commands/<name>.md` with an
 /// optional frontmatter block (name, description) and a body that is injected

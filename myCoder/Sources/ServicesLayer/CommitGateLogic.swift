@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Mechanical gate in front of commit/push: while a directive that may still
 /// change files is in flight, the commit must wait for its results and their
 /// verification. This is not a model decision and never auto-approves.

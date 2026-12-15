@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Route type for smart fallback sending messages
 package enum SmartSendRoute: Equatable {
     /// Direct API call with endpoint

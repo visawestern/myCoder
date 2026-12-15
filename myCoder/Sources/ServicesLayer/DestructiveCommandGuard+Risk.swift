@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// How dangerous one shell command is. `safe` means the ordinary gate rules
 /// apply; `destructive` means the user must confirm through the RED card even
 /// at Full access (incident 2026-11-14: `rsync --delete` wiped a production

@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Чистая логика LRU-эвикции кэша отрендеренных сообщений. Единица
 /// хранения — ПАРА (вопрос пользователя + ответ). Лимиты: 100 пар на чат,

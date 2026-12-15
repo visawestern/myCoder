@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Одна строка консоли генерации: момент и текст события.
 package struct GenerationLogEntry: Identifiable, Equatable {
     package let id = UUID()

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// One atomic task of the current execution plan, in the shape the todo
 /// tools expose to the model.
 package struct PlanTodoItem: Equatable {

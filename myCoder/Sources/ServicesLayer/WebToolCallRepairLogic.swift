@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Stage-2 syntax repair for ambiguous or malformed tool-call blocks
 /// (directive 2026-11-13, план п.8).
 ///

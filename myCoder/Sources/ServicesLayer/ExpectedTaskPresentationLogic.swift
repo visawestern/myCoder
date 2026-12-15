@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// How an expected task is shown: status label, icon, tint and a readable
 /// reason. Pure, so the card's states are testable without SwiftUI.
 package enum ExpectedTaskPresentationLogic {

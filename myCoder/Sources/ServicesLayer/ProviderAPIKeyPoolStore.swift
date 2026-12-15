@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Persistence for a provider's API-key pool (extra keys beyond the primary
 /// `CustomProvider.apiKey`). Stored separately from the provider record so the
 /// sensitive material never rides the Codable provider model.

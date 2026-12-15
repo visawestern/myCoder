@@ -5,7 +5,7 @@ import Testing
 struct ComposerDropdownPresentationTests {
     @Test("Every bottom selector applies the shared 20-character label limit")
     func bottomSelectorsUseSharedLimit() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/InputControls.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/InputControls.swift")
 
         #expect(source.contains("Text(ComposerSelectorLabelLogic.truncate(appState.accessLevel.displayName))"))
         #expect(source.contains("Text(ComposerSelectorLabelLogic.truncate(appState.agentMode.displayName))"))
@@ -15,7 +15,7 @@ struct ComposerDropdownPresentationTests {
 
     @Test("Model dropdown renders one flat lazy list instead of a nested stack per group")
     func modelDropdownIsFlatAndLazy() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/ModelPickerDropdown.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/ModelPickerDropdown.swift")
 
         #expect(source.contains("LazyVStack(alignment: .leading, spacing: 2)"))
         #expect(source.contains("ForEach(dropdownItems)"))
@@ -30,7 +30,7 @@ struct ComposerDropdownPresentationTests {
 
     @Test("Каждое открытие дропдауна начинается со свёрнутых категорий")
     func dropdownStartsCollapsed() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/ModelPickerDropdown.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/ModelPickerDropdown.swift")
         #expect(source.contains("expandedGroups.removeAll()"))
         #expect(source.contains("expandedFamilies.removeAll()"))
         #expect(!source.contains("collapsedGroups"))

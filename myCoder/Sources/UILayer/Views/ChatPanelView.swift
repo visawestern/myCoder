@@ -1,0 +1,172 @@
+import SwiftUI
+import AppKit
+
+func localToolParts(
+    _ parts: [MessagePartContent],
+    settingResult result: String,
+    callID: String
+) -> [MessagePartContent] {
+    parts.map { part in
+        guard case .toolCall(let name, let args, _, let id) = part, id == callID else {
+            return part
+        }
+        return .toolCall(name: name, args: args, result: result, callID: id)
+    }
+}
+
+/// Composer contents saved while a queued message is being edited. Restored
+/// after that edited message is sent so the user's in-progress draft is not lost.
+package struct ComposerDraftSnapshot {
+    package let text: String
+    package let files: [FileInfo]
+    package let images: [ClipboardImage]
+
+    package var isEmpty: Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && files.isEmpty
+            && images.isEmpty
+    }
+}
+
+package struct PreparedLocalToolCall {
+    package let call: WebToolCall
+    package let callID: String
+    package let validationError: WebToolValidationError?
+    package let approval: PendingToolApproval?
+    /// Set in plan mode for mutating tools: the call is refused without a
+    /// user prompt, and this reason is reported back to the model.
+    package let denialReason: String?
+
+    package var argsSummary: String {
+        call.arguments.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+    }
+}
+
+package struct ChatPanelView: View {
+    @EnvironmentObject package var appState: AppState
+    @StateObject package var messageStore = MessageStore()
+    @StateObject package var messageQueue = MessageQueue()
+    @StateObject package var attachmentStore = MessageAttachmentStore()
+    @State package var messageText = ""
+    @State package var stashedComposerDraft: ComposerDraftSnapshot?
+    @State package var restoreStashedDraftAfterSend = false
+    @State package var composerHoldsQueuedMessage = false
+    /// Chat whose queued message is open in the composer (F34).
+    @State package var queuedEditSessionID: String?
+    @State package var showFilePicker = false
+    /// Консоль генерации чата со звёздочки у индикатора «Генерация».
+    @State package var showGenerationLog = false
+    @State package var streamingText = ""
+    @State package var currentAssistantMessageID: String?
+    @State package var currentTask: Task<Void, Never>?
+    @State package var previousSessionID: String?
+    @State package var isChatBottomVisible = true
+    /// Offset прошлого снапшота и заморозка активного сообщения навигатора.
+    /// Класс, а не `@State`-значения: тик скролла не перерисовывает панель (C4).
+    @State package var scrollTracking = ChatScrollTracking()
+    /// Persistent content-space frames of loaded rows (merged, never replaced,
+    /// so off-screen rows keep their last known position for the navigator).
+    @State package var chatRowFrames: [String: CGRect] = [:]
+    /// Latest assistant row bottom in content coordinates. Unlike a document
+    /// maximum this anchor remains valid when streamed text is replaced by a
+    /// much shorter tool card.
+    @State package var latestContentBottom: CGFloat = 0
+    /// Viewport measured once by the existing AppKit bridge; used only to size
+    /// the streaming follow tail, not for per-frame SwiftUI preferences.
+    @State package var chatViewportHeight: CGFloat = 0
+    /// Высота всей панели чата. Нужна только для потолка роста поля ввода:
+    /// поле не должно включать внутреннюю прокрутку на пятой строке.
+    @State package var panelHeight: CGFloat = 0
+    /// Отложенный запуск цели: чат был занят, поэтому стартовый промпт ждёт
+    /// пустой очереди. Одна запись — задвоения запуска не бывает.
+    @State package var pendingGoalLaunch: (message: String, chatID: String?)? = nil
+    /// Timestamp of the user's last wheel scroll: auto-scroll is suppressed
+    /// right after, so reading older messages is never yanked back.
+    /// Local AppKit monitor over wheel events. It exists only for the
+    /// diagnostics counter (`wheelEventsObserved`) — the chat no longer
+    /// auto-scrolls, so there is nothing to suppress (owner directive
+    /// 2026-12-03: remove all auto-attachment from the chat).
+    /// Ожидающее подтверждение повтора отправки (owner directive
+    /// 2026-12-03: перед отправкой спрашиваем).
+    @State package var retryConfirmation: RetryConfirmation?
+    @State package var scrollEventMonitor: Any?
+    @State package var currentUserMessageID: String?
+    @State package var scrolledSessionID: String?
+    /// Message to outline after a notification tap jumps to it.
+    @State package var highlightedMessageID: String?
+    @State package var highlightClearTask: Task<Void, Never>?
+    @State package var focusLoadingTask: Task<Void, Never>?
+    /// Восстановление черновика из БД в ходу: пока флаг поднят, изменения
+    /// текста/вложений не считаются пользовательским вводом и не пишутся
+    /// обратно (иначе черновик прошлого чата уехал бы в новый).
+    @State package var isRestoringDraft = false
+    /// Токен подписки `composerInputRequested` (см. ChatPanelView+Draft).
+    @State package var composerInputObserverToken: NSObjectProtocol?
+    @State package var isCompacting = false
+    /// Task of the automatic compaction that follows a model switch into a
+    /// smaller context window. It is kept here so the user can stop it and
+    /// so the send path can wait for it before building the history.
+    @State package var modelSwitchCompactionTask: Task<Void, Never>?
+    /// Generation counter of the model-switch compaction. A finished task may
+    /// only update the notice it started — a retry must not be overwritten by
+    /// the previous attempt.
+    @State package var modelSwitchCompactionGeneration = 0
+    /// Model that was selected before the last switch: the notice names both.
+    @State package var lastSelectedModel = ""
+    @State package var activeWebProviderID: String?
+    @State package var activeWebChatID: String?
+    @State package var webCatalogRefreshKeys: Set<String> = []
+    @State package var captchaSolverContext: WebCaptchaSolverContext?
+    /// Approval mailbox of the CURRENT web-agent turn: the Allow/Deny card
+    /// resolves the pending request through this box.
+    @State package var activeApprovalBox: WebToolApprovalBox?
+    /// Minimap vs half-chat panel (user directive 2026-09-09: minimap by
+    /// default, expand on tap). Persisted so the choice survives restarts.
+    @AppStorage("mycoder.webBrowserPanelExpanded") package var webBrowserPanelExpanded = false
+    package let sseClient = SSEClient()
+    package let db = DatabaseManager.shared
+
+    /// Раскрытый браузер — отдельная вкладка на весь чат. Вынесено в helper,
+    /// чтобы не перегружать type checker телом `ChatPanelView`.
+    private var showCenteredInput: Bool {
+        ChatPanelLayoutLogic.shouldUseCenteredInput(
+            messageCount: messageStore.messages.count,
+            browserPanelExpanded: webBrowserPanelExpanded,
+            hasBrowserPanelConfig: appState.webBrowserPanelConfig != nil)
+    }
+
+    package var body: some View {
+        // Один снимок фида на проход раскладки: сообщения, пары и паузы.
+        // Внутри `ForEach` эти значения обязаны быть готовыми — иначе
+        // каждая строка заново пересобирает весь фид (фриз 2026-12-07).
+        let feed = ChatFeedRenderLogic.snapshot(from: messageStore.messages)
+        // Тело разбито на отдельные функции с явными типами (owner
+        // 2026-12-12): одна длинная цепочка модификаторов вызывала
+        // type-check timeout компилятора (`.alert`, затем `.sheet`).
+        let column = VStack(spacing: 0) {
+            // User directive 2026-09-09: for a web provider the live vendor
+            // page is VISIBLE in the chat — a small minimap thumbnail by
+            // default (bottom-trailing overlay, expands on tap), or the
+            // half-chat panel when expanded. Both show the AntiBrowser cast
+            // of the provider's tab, so the page — login, conversation,
+            // in-flight stream — survives across requests; switching chats moves the
+            // panel to that chat's webview ("another tab of the same site").
+            // Non-web providers leave the panel as is.
+            if webBrowserPanelExpanded, appState.webBrowserPanelConfig != nil {
+                expandedBrowserPanel
+            } else if showCenteredInput {
+                centeredInputState
+            } else {
+                chatColumn(feed: feed)
+            }
+        }
+        let framed = chatPanelChrome(column)
+        let presented = chatPresentations(framed)
+        let observed = chatNotificationObserversB(
+            chatNotificationObserversA(
+                chatSessionObserversB(
+                    chatSessionObserversA(presented))))
+        observed
+    }
+}
+

@@ -11,16 +11,16 @@ struct BrowserCastObserverTests {
     @Test("Каст-вью обёрнут наблюдающей обёрткой")
     func castViewIsObserved() throws {
         let source = try RepoRoot.sourceText(
-            "myCoder/Sources/Views/Components/BrowserCastView.swift")
+            "myCoder/Sources/UILayer/Views/Components/BrowserCastView.swift")
         #expect(source.contains("struct ObservedBrowserCastView"))
-        #expect(source.contains("@ObservedObject var screencast: ScreencastController"))
+        #expect(source.contains("@ObservedObject package var screencast: ScreencastController"))
         #expect(source.contains("ObservedBrowserCastView(screencast: screencast, bridge: bridge)"))
     }
 
     @Test("Принудительная отправка: кнопка на карточке отложенной директивы")
     func forceSendButtonOnDeferredCard() throws {
         let source = try RepoRoot.sourceText(
-            "myCoder/Sources/Views/Components/ExpectedTaskCard.swift")
+            "myCoder/Sources/UILayer/Views/Components/ExpectedTaskCard.swift")
         #expect(source.contains("onForceSend"))
         #expect(source.contains("expectedTaskForceSend"))
         #expect(source.contains("task.status == .deferred"))
@@ -29,7 +29,7 @@ struct BrowserCastObserverTests {
     @Test("Снимок по чатам: снапшот не смотрит в глобальный isLoading")
     func snapshotIsPerSession() throws {
         let source = try RepoRoot.sourceText(
-            "myCoder/Sources/Views/ChatPanelView+ExpectedTasks.swift")
+            "myCoder/Sources/UILayer/Views/ChatPanelView+ExpectedTasks.swift")
         #expect(source.contains("streamingSessionIDs.contains(task.sessionID)"))
         #expect(!source.contains("isLoading: appState.isLoading"))
     }

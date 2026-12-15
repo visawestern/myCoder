@@ -104,8 +104,8 @@ struct ChatFollowSignalsTests {
 
     @Test("Переходы навигатора и фокуса выключают следование (C9)")
     func programmaticJumpsReleaseFollow() throws {
-        let scroll = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Scroll.swift")
-        let paging = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Paging.swift")
+        let scroll = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
+        let paging = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Paging.swift")
         let panel = try RepoRoot.chatPanelSourceText
         #expect(scroll.contains("func releaseTailFollow()"))
         let focus = try #require(scroll.range(of: "func revealFocusedMessage"))

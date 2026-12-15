@@ -30,10 +30,10 @@ struct CodeGraphAutoUpdaterTests {
 
     @Test("Изменение файла и открытие проекта планируют обновление графа")
     func watcherSchedulesGraph() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/App/AppState+FileIndex.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+FileIndex.swift")
         #expect(source.components(separatedBy: "CodeGraphAutoUpdater.shared.schedule").count == 3)
         #expect(source.contains("let autoGraph = settings.indexNewFolders"))
-        let state = try RepoRoot.sourceText("myCoder/Sources/App/AppState.swift")
+        let state = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState.swift")
         #expect(state.contains("oldValue.indexNewFolders != settings.indexNewFolders"))
     }
 }

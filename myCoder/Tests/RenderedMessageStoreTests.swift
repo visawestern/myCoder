@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// RAM-кэш отрендеренных пар сообщений (вопрос + ответ). Хранит только
 /// в памяти программы, чистится при выходе. Жизненный цикл записей

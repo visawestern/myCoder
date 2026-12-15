@@ -1,6 +1,10 @@
 import Testing
 import Foundation
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Неблокирующий sheet-промпт создания проекта (owner 2026-12-08):
 /// `runModal` останавливал главный поток — API-вызовы висли, пока открыто

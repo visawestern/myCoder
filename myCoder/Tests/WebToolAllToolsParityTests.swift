@@ -131,7 +131,7 @@ struct WebToolAllToolsParityTests {
         {
           "name": "read_symbol",
           "args": {
-            "path": "myCoder/Sources/Services/WebToolProtocolEmulator.swift",
+            "path": "myCoder/Sources/Core/Services/WebToolProtocolEmulator.swift",
             "name": "parseToolCalls"
           }
         }

@@ -10,7 +10,7 @@ import Testing
 struct UserMessageNavigatorPagingTests {
 
     private func navigatorSource() throws -> String {
-        try RepoRoot.sourceText("myCoder/Sources/Views/Components/UserMessageNavigator.swift")
+        try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/UserMessageNavigator.swift")
     }
 
     @Test("Кнопки вверх/вниз крупнее кружков и отделены зазором от списка")

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Сборка условных модулей хода по `HarnessDecision`: какие блоки правил
 /// уходят в этот запрос, в каком порядке и какого они размера.
 extension HarnessPromptQuality {

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Extracts the real model list from a vendor's web model-dropdown
 /// (plan Раздел 13 п.4). The browser layer reads the dropdown's option texts
 /// (via BrowserAutomationBridge.readText on the model-dropdown selector) and

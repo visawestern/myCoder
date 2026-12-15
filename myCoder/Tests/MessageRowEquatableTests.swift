@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// `.equatable()` строк сообщений (owner report 2026-12-06): чанк стрима
 /// одного сообщения не перерисовывает остальные, а любое рендер-значимое

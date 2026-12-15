@@ -15,7 +15,8 @@ struct AppStateMainActorTests {
     @Test("Класс AppState помечен @MainActor")
     func classIsMainActor() throws {
         let source = try RepoRoot.appStateSourceText
-        #expect(source.contains("@MainActor\nclass AppState: ObservableObject"))
+        // После модулизации (раунд 4) — `@MainActor\npackage class AppState`.
+        #expect(source.contains("@MainActor\npackage class AppState: ObservableObject"))
     }
 
     @Test("В сервере не осталось ни одного семафора")

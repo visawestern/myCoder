@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Detects a dangling intent: the model's prose announces that it is about to
 /// perform work, but the response contains no tool call, so nothing ran and
 /// the turn would end with a promise instead of a result (live evidence

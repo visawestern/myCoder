@@ -125,5 +125,5 @@ MyCoderUI  ──▶ MyCoderServices ──▶ MyCoderCore
 | 2026-12-14 | 0. Заготовка | ✅ план + инвентаризация | `8e589b4` |
 | 2026-12-14 | 1. MyCoderCore | ⏳ первый транш собран/протестирован (полный прогон 8006 exit 0); слои уточнены Клодом в modules-plan.md (Core/Storage/Services/UI) |
 | | 2. MyCoderServices | ⏳ первый транш (15.12, по уточнённому плану — это раунд 3 после Storage): `MyCoderServices` в `Sources/ServicesLayer` (150 файлов), замыкание в Core/Storage, `MimoServeClient` — open-класс для тестовых фейков; сборки модулей/app/тестов 0/0, lint 0 новых (3772), полный прогон 8011 (1 флэйк под нагрузкой), `.app` v2.119.30 живой. Остаток Services (342) — в раунде UI/финальной чистки | |
-| | 3. MyCoderUI | ⏳ не начат | |
-| | 4. Тонкий App | ⏳ не начат | |
+| | 3. MyCoderUI | ✅ (15.12, по уточнённому плану — раунд 4 вместе с Storage/Services): `MyCoderUI` в `Sources/UILayer` (258 файлов: Views, Theme, AppState-склейка, API-мост), рендер-тесты по-прежнему в `myCoderTests` с `@testable import` своего модуля | |
+| | 4. Тонкий App | ✅ (15.12): executable — только `Sources/AppEntry` (3 файла: `@main`, делегат, реэкспорты); в `Sources` нет файлов вне модулей (Core 134 / Storage 59 / Services 454 / UI 258 / AppEntry 3); полный набор тестов + `.app` вживую (8011 тестов, API/AX отвечают) | |

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Decides whether a path names a PLAN file (allowed into plan-mode memory)
 /// or a project file (must stop the model and ask for Coding mode).
 package enum PlanFilePathLogic {

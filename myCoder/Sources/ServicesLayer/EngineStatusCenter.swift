@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Фаза жизненного цикла движка AntiBrowser.
 package enum EnginePhase: Equatable {
     case idle

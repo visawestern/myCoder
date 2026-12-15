@@ -278,9 +278,9 @@ struct ExpectedTaskDispatcherTests {
 
     @Test("карточка и секция суб-агентов отменяют через диспетчер (F-MV-7)")
     func uiCancelGoesThroughDispatcher() throws {
-        let card = try RepoRoot.sourceText("myCoder/Sources/Views/Components/ExpectedTaskCard.swift")
+        let card = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/ExpectedTaskCard.swift")
         #expect(card.contains("ExpectedTaskDispatcher.shared.cancel"))
-        let section = try RepoRoot.sourceText("myCoder/Sources/Views/Components/SubagentsSection.swift")
+        let section = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/SubagentsSection.swift")
         #expect(section.contains("ExpectedTaskDispatcher.shared.cancel"))
     }
 }

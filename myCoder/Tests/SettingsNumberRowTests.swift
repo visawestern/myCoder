@@ -27,7 +27,7 @@ struct SettingsNumberRowTests {
     @Test("Настройки агента: число — полем между −/+, не Stepper")
     func agentSettingsUseNumberRow() throws {
         let source = try RepoRoot.sourceText(
-            "myCoder/Sources/Views/Settings/AgentSettingsView.swift")
+            "myCoder/Sources/UILayer/Views/Settings/AgentSettingsView.swift")
         #expect(!source.contains("Stepper(value:"))
         #expect(source.contains("SettingsNumberRow("))
         #expect(source.contains("range: 1...5"))
@@ -36,7 +36,7 @@ struct SettingsNumberRowTests {
 
     @Test("Строка настроек: кнопки −/+ по бокам текстового поля")
     func numberRowShape() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/SettingsView.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/SettingsView.swift")
         let section = try #require(
             source.components(separatedBy: "struct SettingsNumberRow").dropFirst().first)
         #expect(section.contains("TextField(\"\", text: $text)"))

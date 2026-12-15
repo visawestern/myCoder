@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Покрытие `MyCoderAPIServer+Actions`: хендлеры действий (`handleAction` —
 /// успех/ошибка/guard'ы), выбор (`handleSelect`), чтение состояния

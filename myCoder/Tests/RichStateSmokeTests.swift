@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Рендер-покрытие корневых вью с реальными данными: выбранный чат, шаги плана,
 /// субагенты, изменения git, записи реестра проектов. Условные ветки вью

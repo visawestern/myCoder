@@ -43,7 +43,7 @@ struct ModelRoutingWiringTests {
 
     @Test("Routing helpers live in the ChatPanelView+Routing extension")
     func routingExtensionExists() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+Routing.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Routing.swift")
         #expect(source.contains("buildRoutedTurnSnapshot"))
         #expect(source.contains("func reloadModelRouting"))
         #expect(source.contains("routedCompactionTransport"))
@@ -55,7 +55,7 @@ struct ModelRoutingWiringTests {
 
     @Test("Planner accepts the routed completion closure")
     func planningServiceHasCompletePassthrough() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Services/TurnContextPlanningService.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/TurnContextPlanningService.swift")
         #expect(source.contains("complete:"))
     }
 
@@ -84,7 +84,7 @@ struct ModelRoutingWiringTests {
 
     @Test("Deleting a chat clears its route journal and chat override")
     func deleteSessionCleansRoutingState() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/App/AppState+StorageMaintenance.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/App/AppState+StorageMaintenance.swift")
         guard let range = source.range(of: "func deleteSessionInDatabaseUI") else {
             Issue.record("deleteSessionInDatabaseUI missing")
             return
@@ -96,13 +96,13 @@ struct ModelRoutingWiringTests {
 
     @Test("Routing menu is wired into the composer input controls")
     func menuWiredIntoInputControls() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/InputControls.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/InputControls.swift")
         #expect(source.contains("ModelRoutingMenu()"))
     }
 
     @Test("Routing menu exposes mode, scope, roles, warnings, bulk actions and journal")
     func menuCoversChecklist() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Components/ModelRoutingMenu.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/ModelRoutingMenu.swift")
         #expect(source.contains("Применить ко всем"))
         #expect(source.contains("Сбросить к единой"))
         #expect(source.contains("chainPreview"))

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 // MARK: - Wire types
 
 /// One zero-based LSP position (line + UTF-16 character offset).

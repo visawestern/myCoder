@@ -1,0 +1,172 @@
+import Foundation
+
+import MyCoderCore
+import MyCoderStorage
+/// Runs the real context pipeline for a message without sending it, and
+/// returns exactly what the model would receive — the payload behind
+/// `POST /api/context-preview`. Same pieces as `sendDirectly`: index, memory,
+/// ledger-less preview, internal planner, impact pass, system instruction,
+/// skills and graph — so a live API check verifies the actual pipeline, not a
+/// second implementation of it.
+package enum ContextPreviewService {
+
+    package struct Request {
+        package let message: String
+        package let projectPath: String
+        package let isEnabled: Bool
+        package let isPlannerEnabled: Bool
+        package let systemPrompt: String
+        package let skillsDirectory: URL?
+        package let isPlanMode: Bool
+        /// Пересобирает инструкцию после планирования: реальная отправка
+        /// выбирает harness по «сообщение + план внутренней модели», и превью
+        /// обязано показать тот же harness, а не черновик до планирования.
+        package var systemPromptForPlan: ((LocalQueryPlanResult?) -> String)?
+
+        package init(message: String, projectPath: String, isEnabled: Bool, isPlannerEnabled: Bool, systemPrompt: String, skillsDirectory: URL? = nil, isPlanMode: Bool, systemPromptForPlan: ((LocalQueryPlanResult?) -> String)? = nil) {
+            self.message = message
+            self.projectPath = projectPath
+            self.isEnabled = isEnabled
+            self.isPlannerEnabled = isPlannerEnabled
+            self.systemPrompt = systemPrompt
+            self.skillsDirectory = skillsDirectory
+            self.isPlanMode = isPlanMode
+            self.systemPromptForPlan = systemPromptForPlan
+        }
+    }
+
+    /// Thread-safe stage log: the compiler reports from a detached task while
+    /// the caller waits for the result.
+    package final class StageCollector: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [ContextStageLogLogic.Stage] = []
+
+        package func append(_ stage: ContextStageLogLogic.Stage) {
+            lock.lock()
+            storage.append(stage)
+            lock.unlock()
+        }
+
+        package var stages: [ContextStageLogLogic.Stage] {
+            lock.lock()
+            defer { lock.unlock() }
+            return storage
+        }
+    }
+
+    package static func run(_ request: Request) async -> [String: Any] {
+        let trimmed = request.message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return ["error": "message is required"]
+        }
+        // One shared five-minute ceiling for the whole collection (user
+        // directive 2026-11-08): the stages below spend from what is left of
+        // it, so the preview can never take longer than the send it mirrors.
+        let collectionStartedAt = Date()
+        let records: [FileIndexRecord] = request.projectPath.isEmpty
+            ? []
+            : await Task.detached(priority: .utility) {
+                ProjectFileIndexStore.load(projectPath: request.projectPath)
+            }.value
+        var memories: [ProjectMemoryChunk] = []
+        if !request.projectPath.isEmpty {
+            memories = (try? await Task.detached(priority: .utility) {
+                try ProjectMemoryStore.loadChunks(projectPath: request.projectPath)
+            }.value) ?? []
+        }
+        var localPlan: LocalQueryPlanResult?
+        var board: ContextBoard?
+        if request.isPlannerEnabled, !request.projectPath.isEmpty {
+            let built: ContextBoard? = await ImpactBudget.runSync(
+                budget: .seconds(ContextCollectionBudget.stageBudget(
+                    ownLimit: ImpactBudget.defaultBudget,
+                    startedAt: collectionStartedAt
+                ))
+            ) {
+                ContextBoardBuilder.build(projectPath: request.projectPath, records: records)
+            }
+            board = built
+            localPlan = await TurnContextPlanningService.plan(message: trimmed, board: built ?? ContextBoard(projectPath: request.projectPath,
+                                                                                                                entries: [],
+                                                                                                                builtAt: Date()),
+                                                              memories: memories,
+                                                              records: records,
+                                                              priorTurns: [], ledger: nil)
+        }
+        // Точка parity с отправкой: инструкция собирается после планирования,
+        // когда план уже известен.
+        let systemPrompt = request.systemPromptForPlan?(localPlan) ?? request.systemPrompt
+        var impact: ImpactReport?
+        if !request.projectPath.isEmpty {
+            let query = {
+                let plan = ContextQueryPlanner.plan(for: trimmed)
+                return (plan.terms + plan.symbols).joined(separator: " ")
+            }()
+            // Live API audit 2026-11-04: this pass re-indexes the project and
+            // walks the whole graph synchronously. Unbounded, it made the
+            // 60 s preview deadline flaky on a 1008-file project — the same
+            // message alternated between `compiled` and a timeout. The send
+            // path already bounds it with ImpactBudget; the preview must use
+            // the identical deadline. A timed-out pass is a gap in evidence,
+            // never a dead endpoint.
+            let impactRoot = request.projectPath
+            let impactMessage = trimmed
+            let impactQuery = query
+            let impactRecords = records
+            let impactIntent = localPlan?.plan?.intent
+            let impactSemanticTerms = (localPlan?.plan?.terms ?? [])
+                + (localPlan?.plan?.symbols ?? [])
+                + (localPlan?.plan?.files ?? [])
+            let bounded: ImpactReport?? = await ImpactBudget.runSync(
+                budget: .seconds(ContextCollectionBudget.stageBudget(
+                    ownLimit: ImpactBudget.defaultBudget,
+                    startedAt: collectionStartedAt
+                ))
+            ) { () -> ImpactReport? in
+                try? ImpactAnalyzer.report(
+                    projectPath: impactRoot,
+                    message: impactMessage,
+                    query: impactQuery,
+                    records: impactRecords,
+                    intent: impactIntent,
+                    semanticTerms: impactSemanticTerms
+                )
+            }
+            impact = bounded ?? nil
+        }
+        let collector = StageCollector()
+        let preparation = await SendContextPreparationLogic.prepareAsync(
+            message: trimmed,
+            records: records,
+            projectPath: request.projectPath,
+            isEnabled: request.isEnabled,
+            memories: memories,
+            ledger: nil,
+            localPlan: localPlan,
+            board: board,
+            priorTurns: [],
+            isPlanMode: request.isPlanMode,
+            systemPrompt: systemPrompt,
+            skillsDirectory: request.skillsDirectory,
+            impact: impact,
+            onStage: { collector.append($0) }
+        )
+        var payload = ContextPreviewLogic.payload(
+            message: trimmed,
+            preparation: preparation,
+            stages: collector.stages,
+            systemPrompt: systemPrompt
+        )
+        payload["projectPath"] = request.projectPath
+        payload["indexedFiles"] = records.count
+        payload["memoryChunks"] = memories.count
+        payload["planner"] = localPlan.map { plan -> String in
+            switch plan.status {
+            case .local(let model): return model
+            case .fallback(let reason): return "fallback: \(reason)"
+            }
+        } ?? "off"
+        payload["impactDependents"] = impact?.dependents.count ?? 0
+        return payload
+    }
+}

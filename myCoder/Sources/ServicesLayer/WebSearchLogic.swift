@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Один результат интернет-поиска.
 ///
 /// Входы: нет (структура создаётся парсером).

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 package enum SessionSendLogic {
     /// Returns true when a new server session must be created before sending.
     package static func shouldCreateNewSession(selectedSessionID: String?) -> Bool {

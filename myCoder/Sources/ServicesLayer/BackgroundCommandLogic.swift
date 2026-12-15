@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Состояние одной фоновой команды (терминал).
 package struct BackgroundCommandTask: Identifiable, Equatable, Sendable {
     package enum State: String, Sendable {

@@ -6,7 +6,7 @@ import Testing
 struct TurnPlannerWiringRegressionTests {
     @Test func plannerContextUsesActualTaskSources() throws {
         let source = try RepoRoot.chatPanelSourceText
-        let planner = try RepoRoot.sourceText("myCoder/Sources/Services/TurnContextPlanningService.swift")
+        let planner = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/TurnContextPlanningService.swift")
         #expect(planner.contains("taskContext:"))
         #expect(planner.contains("graphContext:"))
         #expect(planner.contains("skillIDs:"))

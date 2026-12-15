@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Errors that can occur during web chat operations.
 package enum WebChatError: LocalizedError {
     case modelNotFound(String)

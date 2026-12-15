@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Состояние спойлеров чата (owner report 2026-12-06): выбор пользователя
 /// запоминается на визит в чат и перекрывает автоматику стрима; после

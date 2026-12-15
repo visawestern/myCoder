@@ -325,7 +325,7 @@ struct LocalQueryPlannerTests {
         #expect(appSource.contains("var isLocalQueryPlannerEnabled: Bool"))
 
         let settingsSource = try RepoRoot.sourceText(
-            "myCoder/Sources/Views/Settings/AgentSettingsView.swift"
+            "myCoder/Sources/UILayer/Views/Settings/AgentSettingsView.swift"
         )
         // Планировщик больше не отдельный переключатель: его включает режим
         // контекста (точечный/оркестратор) — директива 2026-12-05.
@@ -335,7 +335,7 @@ struct LocalQueryPlannerTests {
         let chatSource = try RepoRoot.chatPanelSourceText
         #expect(chatSource.contains("isLocalQueryPlannerEnabled"))
         #expect(chatSource.contains("TurnContextPlanningService.plan("))
-        let planningSource = try RepoRoot.sourceText("myCoder/Sources/Services/TurnContextPlanningService.swift")
+        let planningSource = try RepoRoot.sourceText("myCoder/Sources/ServicesLayer/TurnContextPlanningService.swift")
         #expect(planningSource.contains("InternalContextPlanner.plan("))
         #expect(planningSource.contains("LocalPlannerContextBuilder.build("))
         #expect(chatSource.contains("localPlan: localPlan"))

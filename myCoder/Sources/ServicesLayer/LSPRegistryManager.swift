@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Persistent registry of installed language server (LSP) metadata.
 /// Stored at `~/.mycoder/lsp/registry.json`, mirroring the MCP registry
 /// (`~/.mycoder/mcp/registry.json`). Records version/source/enabled state so

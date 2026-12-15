@@ -1,0 +1,109 @@
+import Foundation
+
+import MyCoderCore
+import MyCoderStorage
+extension MyCoderAPIServer {
+    // MARK: - Scroll API
+
+    /// GET /api/scroll — report the live chat scroll state: offset, content
+    /// range, whether the bottom is visible, the last command, and (with
+    /// `?samples=1`) recent offset samples. This is the read side of the
+    /// scroll diagnostics.
+    package func handleScroll(query: String = "") async -> String {
+        let sampleLimit = query.components(separatedBy: "&")
+            .first(where: { $0.hasPrefix("samples=") })
+            .flatMap { Int($0.dropFirst("samples=".count)) } ?? 0
+        let state = await Self.mainRead {
+            ChatScrollBridge.shared.state(
+                includeSamples: sampleLimit > 0,
+                sampleLimit: sampleLimit > 0 ? min(sampleLimit, 200) : 0
+            )
+        }
+        return jsonResponse(state)
+    }
+
+    /// POST /api/scroll — drive the chat scroll. Body:
+    ///   { "action": "scrollBy" | "toTop" | "toBottom" | "toAnchor" | "wheel",
+    ///     "pixels": 240,            // scrollBy: px (positive down)
+    ///     "direction": "up"|"down", // wheel only
+    ///     "times": 40,              // wheel only
+    ///     "intervalMs": 16,         // wheel only
+    ///     "anchor": "<messageId>" } // toAnchor only
+    /// Движок мыши (owner directive 2026-12-06): действия
+    /// `mouseMove`/`mouseClick` с `"x"`, `"y"` — экранная точка в
+    /// AX-координатах (верхний левый угол, кадры из `ui.tree`); курсор
+    /// ставится внутрь окна приложения настоящим warp + HID-событиями.
+    package func handleScroll(body: String, query: String = "") async -> String {
+        let data = body.data(using: .utf8)
+        let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let action = json?["action"] as? String ?? ""
+        let receivedAt = Date()
+        let result = await Self.mainRead { () -> [String: Any] in
+            let taskStartedAt = Date()
+            // diag дописывается к КАЖДОМУ ответу явно: прежний defer мутировал
+            // локальную копию после вычисления `return result`, поэтому diag
+            // никогда не попадал в тело ответа (баг, найденный тестом
+            // 2026-11-18 — workMs/waitMs были мёртвыми полями).
+            func finish(_ body: [String: Any]) -> [String: Any] {
+                var body = body
+                var diag = body["diag"] as? [String: Any] ?? [:]
+                diag["waitMs"] = (taskStartedAt.timeIntervalSince(receivedAt) * 1000).rounded()
+                diag["workMs"] = ((Date().timeIntervalSince(taskStartedAt)) * 1000).rounded()
+                body["diag"] = diag
+                return body
+            }
+            guard !action.isEmpty else {
+                return finish(["ok": false,
+                               "error": "action is required (scrollBy|toTop|toBottom|toAnchor|wheel)"])
+            }
+            switch action {
+            case "scrollBy":
+                guard let pixels = json?["pixels"] as? Double else {
+                    return finish(["ok": false, "error": "pixels required (Double)"])
+                }
+                return finish(ChatScrollBridge.shared.scrollBy(
+                    pixels: CGFloat(pixels),
+                    source: "api"
+                ))
+            case "toTop":
+                return finish(ChatScrollBridge.shared.scrollToTop(source: "api"))
+            case "toBottom":
+                return finish(ChatScrollBridge.shared.scrollToBottom(source: "api"))
+            case "toAnchor":
+                guard let anchor = json?["anchor"] as? String, !anchor.isEmpty else {
+                    return finish(["ok": false, "error": "anchor required (messageId)"])
+                }
+                return finish(ChatScrollBridge.shared.scroll(toAnchor: anchor))
+            case "wheel":
+                guard let pixels = json?["pixels"] as? NSNumber else {
+                    return finish(["ok": false, "error": "pixels required (Int)"])
+                }
+                let direction = json?["direction"] as? String ?? "down"
+                let times = (json?["times"] as? Int) ?? 20
+                let intervalMs = (json?["intervalMs"] as? Int) ?? 16
+                return finish(ChatScrollBridge.shared.postWheel(
+                    pixels: pixels.int32Value,
+                    times: times,
+                    intervalMilliseconds: intervalMs,
+                    direction: direction
+                ))
+            case "mouseMove", "mouseClick":
+                guard let x = json?["x"] as? NSNumber,
+                      let y = json?["y"] as? NSNumber else {
+                    return finish(["ok": false, "error": "x and y required (Numbers)"])
+                }
+                if action == "mouseMove" {
+                    return finish(ChatScrollBridge.shared.moveMouse(
+                        axX: x.doubleValue, axY: y.doubleValue))
+                }
+                return finish(ChatScrollBridge.shared.clickMouse(
+                    axX: x.doubleValue, axY: y.doubleValue))
+            case "debugHit":
+                return finish(ChatScrollBridge.shared.hitChain())
+            default:
+                return finish(["ok": false, "error": "unknown action \(action)"])
+            }
+        }
+        return jsonResponse(result)
+    }
+}

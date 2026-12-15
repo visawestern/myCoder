@@ -2,6 +2,10 @@ import Testing
 import Foundation
 import SwiftUI
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 // MARK: - Provider Tab Tests
 

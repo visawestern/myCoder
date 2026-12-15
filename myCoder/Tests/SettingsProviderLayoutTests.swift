@@ -7,7 +7,7 @@ import Foundation
 struct SettingsProviderLayoutTests {
 
     private static func settingsViewSource() throws -> String {
-        try RepoRoot.sourceText("myCoder/Sources/Views/Settings/ModelSettingsView.swift")
+        try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Settings/ModelSettingsView.swift")
     }
 
     @Test("Provider type picker is not segmented (10 cases overflow a 480pt sheet)")

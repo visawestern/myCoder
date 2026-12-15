@@ -1,6 +1,10 @@
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Порядок секций на вкладке MCP: сначала уже добавленные/установленные
 /// серверы, затем библиотека для добавления — как у LSP, плагинов и команд
@@ -15,7 +19,7 @@ struct MCPServersSettingsOrderTests {
 
     @Test("Секция Configured идёт ПЕРЕД библиотекой AgentResourceLibraryView")
     func configuredBeforeLibrary() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/Settings/MCPServersSettingsView.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Settings/MCPServersSettingsView.swift")
         // Тело body самого экрана (не InstalledMCPRow ниже по файлу).
         guard let bodyStart = source.range(of: "struct MCPServersSettingsView") else {
             Issue.record("не найден MCPServersSettingsView")

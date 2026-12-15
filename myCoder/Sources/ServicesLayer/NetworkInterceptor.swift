@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// A single captured network request from the browser.
 package struct CapturedRequest: Codable, Equatable {
     /// Request URL

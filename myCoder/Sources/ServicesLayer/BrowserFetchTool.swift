@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Ошибка планировщика `browser_fetch` (реализует Error для Result).
 package struct BrowserFetchError: Error, Equatable {
     package let message: String

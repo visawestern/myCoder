@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Транспортные ветви `LiveMCPTokenFetcher` через инъецированную `URLSession`
 /// (URLProtocol-фейк, без сети). Уникальный хост на сценарий — parallel suite'ы

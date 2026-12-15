@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Регрессии аудита CEO-режима (C5, R6–R11): дубли ID, одно сообщение на
 /// итерацию, устаревший ответ, ошибки/рестарт, повторный вход, выбор проекта

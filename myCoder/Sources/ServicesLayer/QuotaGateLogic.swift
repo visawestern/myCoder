@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Pure, deterministic budget math for per-minute request/token quotas
 /// (directive 2026-11-13: per-model, per-provider cross-chat and per-API-key
 /// limits + token quotas like Google's ~250k tokens/min; all default off).

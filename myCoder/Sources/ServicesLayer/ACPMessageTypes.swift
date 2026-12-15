@@ -1,11 +1,11 @@
 import Foundation
-import MyCoderCore
-import MyCoderStorage
 
 /// ACP message types extracted to a Foundation-only file so they are unit-testable
 /// without pulling in the full ACPClient (which uses URLSession async APIs not
 /// available on Linux). See plan Раздел 9 Блок 2.
 
+import MyCoderCore
+import MyCoderStorage
 /// A single part of a multimodal ACP message content (OpenAI-compatible).
 /// Plan Раздел 9 Блок 2 п.12 — ACP must send real image bytes, not a placeholder.
 package enum ACPContentPart: Equatable {

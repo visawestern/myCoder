@@ -1,0 +1,91 @@
+import Foundation
+import SwiftUI
+import AppKit
+
+/// Подключение к локальному серверу и его каталоги.
+extension AppState {
+    /// The server connection is opt-in: the app never connects to a local
+    /// agent on its own, because that agent's provider catalog would show up
+    /// as providers the user never added.
+    package static func serverConnectionEnabled(defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: "com.mycoder.serverConnectionEnabled")
+    }
+
+    package func connectToServer() async {
+        // The startup probe runs only for an explicitly enabled connection.
+        // Without it the app stays offline until the user connects from the
+        // Remote connection sheet — no foreign provider catalog appears.
+        guard Self.serverConnectionEnabled(defaults: defaults) else {
+            await MainActor.run {
+                self.serverConnected = false
+            }
+            return
+        }
+        // Complete the health check before deciding whether server-backed
+        // models may load. Previously the manager became connected while this
+        // AppState boolean stayed false, so ContentView skipped model loading
+        // on a healthy server during the first startup task.
+        await serverConnectionManager?.checkAvailability()
+        let managerConnected = serverConnectionManager?.isConnected == true
+        let newServerConnected = ServerConnectionReadinessLogic.appStateConnectionState(
+            isConnected: serverConnected,
+            healthHealthy: managerConnected
+        )
+        await MainActor.run {
+            serverConnected = newServerConnected
+        }
+
+        if serverConnected {
+            await syncAccessLevelFromServer()
+        }
+    }
+
+    package func loadSessionsFromServer() async {
+        // Sessions come from the local DB, then optionally from a server the
+        // user is already running on localhost. We NEVER spawn a `mimo` CLI or
+        // launch `mimo serve` ourselves — the app is fully decoupled from MiMo.
+        // 1. Load from the local database.
+        await loadProjectsFromDatabase()
+
+        // 2. Optionally sync with a server if the user has one running.
+        if serverConnectionManager?.isConnected == true {
+            let adapter = ServerToLocalMigrationAdapter(client: mimoClient)
+            if let workspace = selectedWorkspace {
+                let syncedSessions = await adapter.loadSessions(projectId: workspace.id)
+                await MainActor.run {
+                    if !syncedSessions.isEmpty {
+                        // Audit 2026-09-09: never wipe standalone chats on
+                        // server sync (same loss as the project-DB load).
+                        // Sourced from the database — the in-memory list may
+                        // be mid-reload when the sync lands.
+                        let storedStandalone = databaseBridge.loadStandaloneSessions()
+                        let standalone = storedStandalone.filter { stored in
+                            !syncedSessions.contains(where: { synced in synced.id == stored.id })
+                        }
+                        self.sessions = syncedSessions + standalone
+                    }
+                }
+            }
+        }
+        // Чаты загружены: вкладки чатов, удалённых до перезапуска или в
+        // другом окне, вычищаются сразу при входе, а не при клике по ним.
+        await MainActor.run {
+            self.pruneDeletedChatTabs()
+            self.pruneRecentlyClosedTabs()
+            self.refreshUnfinishedWizards()
+        }
+    }
+
+    package func loadModelsFromServer() async {
+        do {
+            let providers = try await mimoClient.providers()
+            await MainActor.run {
+                self.serverProviders = providers
+                ServerProviderCatalogStore.save(providers, defaults: self.defaults)
+                self.validateAndReconcileSelections()
+            }
+        } catch {
+            print("Failed to load models: \(error)")
+        }
+    }
+}

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Pure decision about which thinking-effort value may be injected into a
 /// web chat. Kept out of the driver so it can be tested without a browser.
 package enum WebChatEffortSelection {

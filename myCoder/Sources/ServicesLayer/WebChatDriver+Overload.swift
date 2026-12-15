@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 extension WebChatDriver {
     /// Dismiss a transient Kimi overload modal ("Слишком много людей" with a
     /// Понятно/Understood button) WITHOUT navigating or switching models —

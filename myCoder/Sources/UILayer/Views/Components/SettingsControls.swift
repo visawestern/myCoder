@@ -1,0 +1,223 @@
+import SwiftUI
+
+package struct MiMoTextFieldStyle: TextFieldStyle {
+    package func _body(configuration: TextField<Self._Label>) -> some View {
+        configuration
+            .interfaceFont(size: 13)
+            .foregroundColor(Color.mimo.textPrimary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(Color.mimo.input)
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(Color.mimo.inputBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+extension View {
+    package func zcodeTextFieldStyle() -> some View {
+        textFieldStyle(MiMoTextFieldStyle())
+    }
+}
+
+package struct SettingsMenuLabel<Content: View>: View {
+    package let title: String
+    @ViewBuilder package let menuContent: () -> Content
+    
+    package var body: some View {
+        Menu {
+            menuContent()
+        } label: {
+            HStack(spacing: 6) {
+                Text(title)
+                    .interfaceFont(size: 13, weight: .medium)
+                    .foregroundColor(Color.mimo.textPrimary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.mimo.controlBackground)
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(Color.mimo.border, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .menuStyle(.borderlessButton)
+    }
+}
+
+/// Theme picker as an in-window popover dropdown (owner report 2026-12-07):
+/// the system `Menu` lives in a separate tracking window and stayed floating
+/// over the chat after Settings closed. A popover belongs to the sheet
+/// hierarchy and disappears with it. «Auto» is always the first row.
+///
+/// - Input: current title, automatic flag, selected manual theme, the
+///   localized «Auto» label and selection callbacks.
+/// - Output: button + popover list (Auto, then every theme).
+/// - What: selecting a row applies it and closes the popover.
+/// - Dependencies: `AppTheme`, popover presentation.
+package struct AppThemePickerDropdown: View {
+    package let title: String
+    package let autoTitle: String
+    package let isAutomatic: Bool
+    package let selectedTheme: AppTheme
+    package let onSelectAuto: () -> Void
+    package let onSelectTheme: (AppTheme) -> Void
+
+    @State private var isOpen = false
+
+    package var body: some View {
+        Button(action: { isOpen.toggle() }) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .interfaceFont(size: 13, weight: .medium)
+                    .foregroundColor(Color.mimo.textPrimary)
+                Image(systemName: "chevron.up.chevron.down")
+                    .interfaceFont(size: 9)
+                    .foregroundColor(Color.mimo.textMuted)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.mimo.controlBackground)
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(Color.mimo.border, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(HandCursorButtonStyle())
+        .popover(isPresented: $isOpen) {
+            dropdownContent
+        }
+    }
+
+    private var dropdownContent: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            themeRow(title: autoTitle, isSelected: isAutomatic) {
+                onSelectAuto()
+                isOpen = false
+            }
+            Divider()
+            ForEach(AppTheme.allCases, id: \.self) { theme in
+                themeRow(title: theme.rawValue,
+                         isSelected: !isAutomatic && theme == selectedTheme) {
+                    onSelectTheme(theme)
+                    isOpen = false
+                }
+            }
+        }
+        .padding(8)
+        .frame(width: 200)
+    }
+
+    /// One picker row with a checkmark when selected.
+    ///
+    /// - Input: row title, selection flag and tap action.
+    /// - Output: full-width button row.
+    /// - What: mirrors the language picker row styling.
+    /// - Dependencies: none.
+    private func themeRow(title: String, isSelected: Bool,
+                          action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .interfaceFont(size: 13)
+                    .foregroundColor(Color.mimo.textPrimary)
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .interfaceFont(size: 11)
+                        .foregroundColor(Color.mimo.brand)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(isSelected ? Color.mimo.brand.opacity(0.1) : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(HandCursorButtonStyle())
+    }
+}
+
+/// Premium empty state for settings cards: soft icon badge, title, hint and
+/// an optional call-to-action, centered inside the card.
+package struct SettingsCardEmptyState: View {
+    package let icon: String
+    package let title: String
+    package let hint: String
+    package var actionTitle: String? = nil
+    package var action: (() -> Void)? = nil
+
+    package var body: some View {
+        VStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(Color.mimo.brand.opacity(0.12))
+                    .frame(width: 44, height: 44)
+                Image(systemName: icon)
+                    .interfaceFont(size: 17)
+                    .foregroundColor(Color.mimo.brand)
+            }
+
+            Text(title)
+                .interfaceFont(size: 13, weight: .semibold)
+                .foregroundColor(Color.mimo.textPrimary)
+
+            Text(hint)
+                .interfaceFont(size: 11)
+                .foregroundColor(Color.mimo.textMuted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let actionTitle, let action {
+                Button(action: action) {
+                    Text(actionTitle)
+                        .interfaceFont(size: 12, weight: .medium)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(Color.mimo.brand)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(HandCursorButtonStyle())
+                .padding(.top, 2)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension View {
+    /// Stretches a settings card to fill the row height so side-by-side cards
+    /// stay equal-height with no dead gaps.
+    package func settingsCardFrame() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+package struct SettingsSegmentButton: View {
+    package let title: String
+    package let isSelected: Bool
+    package let action: () -> Void
+    
+    package var body: some View {
+        Button(action: action) {
+            Text(title)
+                .interfaceFont(size: 12, weight: isSelected ? .semibold : .regular)
+                .foregroundColor(isSelected ? Color.mimo.textPrimary : Color.mimo.textSecondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(isSelected ? Color.mimo.controlBackground : Color.clear)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(isSelected ? Color.mimo.border : Color.clear, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(HandCursorButtonStyle())
+    }
+}

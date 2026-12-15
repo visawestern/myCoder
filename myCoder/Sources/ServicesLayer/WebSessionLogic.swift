@@ -1,11 +1,11 @@
 import Foundation
-import MyCoderCore
-import MyCoderStorage
 
 /// Pure, testable session/captcha/anti-ban logic for web providers
 /// (plan Раздел 12 Блок 3, testable parts). The actual browser I/O lives in
 /// BrowserAutomationBridge (Playwright MCP); this file holds decisions.
 
+import MyCoderCore
+import MyCoderStorage
 /// State of a web-chat session as inferred from DOM/URL signals.
 package enum WebSessionState: Equatable {
     case connected

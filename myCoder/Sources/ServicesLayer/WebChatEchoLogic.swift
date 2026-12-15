@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Audit 2026-09-08 (Kimi): while waiting for an answer, the polled DOM text
 /// can stabilize on OUR OWN just-sent message (it renders before generation
 /// starts) or on its first streaming token during a burst gap. Finalizing on

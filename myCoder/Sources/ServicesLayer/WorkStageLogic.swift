@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Coarse stage of the work in a chat, inferred from the most recent tool
 /// calls. The orchestrator uses it to judge whether a new directive can run
 /// alongside the current turn or must wait.

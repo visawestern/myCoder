@@ -1,6 +1,10 @@
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// TDD для визуального контракта карточки подтверждения: деструктивная
 /// команда обязана выглядеть КРАСНОЙ (красный треугольник с восклицательным

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 extension WebChatDriver {
     /// Wait until generation finishes: the stop button disappears and the
     /// response text is stable across `stabilityChecks` polls (plan Блок 2 п.24).

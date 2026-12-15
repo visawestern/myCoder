@@ -267,9 +267,13 @@ package enum TaskInstructionCatalog {
                                     fileManager: FileManager = .default) -> Bool {
         guard !projectRoot.isEmpty else { return false }
         let root = URL(fileURLWithPath: projectRoot, isDirectory: true)
+        // MyCoderPaths.swift живёт в Core с раунда 1 модулизации; старый путь
+        // Services проверяем для совместимости со старыми копиями репозитория.
         return fileManager.fileExists(atPath: root.appendingPathComponent("Package.swift").path)
-            && fileManager.fileExists(
-                atPath: root.appendingPathComponent("myCoder/Sources/Services/MyCoderPaths.swift").path)
+            && (fileManager.fileExists(
+                    atPath: root.appendingPathComponent("myCoder/Sources/Core/MyCoderPaths.swift").path)
+                || fileManager.fileExists(
+                    atPath: root.appendingPathComponent("myCoder/Sources/Services/MyCoderPaths.swift").path))
     }
 }
 
@@ -398,6 +402,12 @@ package enum HarnessDecisionLogic {
         package let modules: Set<TaskHarnessModule>
         package let implementation: Bool
         package let notes: [String]
+
+        package init(modules: Set<TaskHarnessModule>, implementation: Bool, notes: [String]) {
+            self.modules = modules
+            self.implementation = implementation
+            self.notes = notes
+        }
 
     }
 

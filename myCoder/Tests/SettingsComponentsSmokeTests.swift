@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Рендер-покрытие компонент настроек, которые появляются только при данных:
 /// провайдеры, локальные серверы, MCP, скиллы, LSP, команды, хранилище,

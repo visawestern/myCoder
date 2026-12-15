@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Gate for file-changing tools in a chat that has no project folder.
 ///
 /// Input: a tool name and the path the model wants to change.

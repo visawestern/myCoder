@@ -2,6 +2,10 @@ import Foundation
 import Network
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Покрытие `MyCoderAPIServer` (роутер + HTTP-транспорт): вся таблица
 /// маршрутов (`routeRequest` private, поэтому идём end-to-end через реальный

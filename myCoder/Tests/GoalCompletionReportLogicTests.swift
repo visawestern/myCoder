@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 @Suite("Goal completion report")
 struct GoalCompletionReportLogicTests {
@@ -154,7 +158,7 @@ struct GoalCompletionReportLogicTests {
 
     @Test("completion notes are applied through GoalStore.mutate on a fresh plan (F-GO-4)")
     func applyNotesUsesMutate() throws {
-        let source = try RepoRoot.sourceText("myCoder/Sources/Views/ChatPanelView+GoalCompletion.swift")
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+GoalCompletion.swift")
         #expect(source.contains("GoalStore.mutate"))
         #expect(source.contains("applyingNotes("))
     }

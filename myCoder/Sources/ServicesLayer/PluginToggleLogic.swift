@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 package enum PluginToggleLogic {
     package static func toggledDisabledIDs(_ disabledIDs: [String], pluginID: String) -> [String] {
         var result = disabledIDs

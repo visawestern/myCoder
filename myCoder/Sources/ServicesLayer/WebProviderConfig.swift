@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Web-chat vendor supported for browser/cookie-based free-model access
 /// (plan Раздел 12 Блок 1). Selectors/URLs live in `web_providers_catalog.json`
 /// so a site redesign is fixed by data, not code.

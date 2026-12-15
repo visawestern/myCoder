@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 package enum WebSendCompletionLogic {
     package static func recordsCompletion(for event: WebChatEvent) -> Bool {
         switch event {

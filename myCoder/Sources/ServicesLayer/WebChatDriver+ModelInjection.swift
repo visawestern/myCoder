@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 extension WebChatDriver {
     /// Inject the currently selected model and effort into the web UI before
     /// sending a message. Reads the vendor selectors from the catalog; if the

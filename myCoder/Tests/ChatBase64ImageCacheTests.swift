@@ -2,6 +2,10 @@ import AppKit
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// TDD for the scroll-stall fix: decoded message attachments (base64) are
 /// memoized so a row that re-materializes while scrolling does not decode the

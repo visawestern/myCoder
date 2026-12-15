@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Edge-ветви AgentResourceInstaller без сети/файлов: описания ошибок и
 /// токен-фетчер через MCPTokenFetching.

@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Ленивый старт движка: мосты запрашивают его через этот протокол, чтобы
 /// юнит-тесты могли подменить реальный EngineStatusCenter фейком.
 @MainActor

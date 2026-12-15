@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Pure, testable builder for ACP messages with real multimodal content
 /// (plan Раздел 9 Блок 2). Reuses MessagePartsBuilder.dataURL for encoding so
 /// there is a single source of truth for image encoding across paths.

@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Аудит 2026-12-11, F09: параллельные воркеры одновременно применяли патчи
 /// в один checkout. Слияния в один репозиторий должны идти строго по одному.

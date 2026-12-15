@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Одноместный флаг завершения хода: состояние под NSLock, @unchecked только из-за non-Sendable сырого состояния внутри.
 package final class WebChatCompletionSignal: @unchecked Sendable {
 

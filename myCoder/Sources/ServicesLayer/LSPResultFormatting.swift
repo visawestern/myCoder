@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Turns raw LSP JSON results into compact text the model can read.
 ///
 /// Every function is pure and accepts the `Any` produced by

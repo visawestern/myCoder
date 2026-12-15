@@ -1,0 +1,352 @@
+import SwiftUI
+
+package enum TaskHeaderVisibility {
+    /// Решает, показывать ли заголовок задачи.
+    ///
+    /// - Input: `selectedSession` — выбранный чат или nil.
+    /// - Output: true, если чат выбран.
+    /// - What: заголовок скрыт, когда чата нет.
+    /// - Dependencies: нет.
+    package static func shouldShow(selectedSession: ChatSession?) -> Bool {
+        selectedSession != nil
+    }
+}
+
+package struct TopBarView: View {
+    @EnvironmentObject package var appState: AppState
+    @State private var chatCopied = false
+
+    package var body: some View {
+        HStack(spacing: 12) {
+            // Sidebar toggle — always visible
+            Button(action: { withAnimation { appState.sidebarVisible.toggle() } }) {
+                Image(systemName: "sidebar.left")
+                    .interfaceFont(size: 14)
+                    .foregroundColor(appState.sidebarVisible ? Color.mimo.brand : Color.mimo.textSecondary)
+            }
+            .buttonStyle(HandCursorButtonStyle())
+            .help(L.t(AppLocalizationKey.workspacesTitle))
+
+            // Session title — only when session is selected
+            if let session = appState.selectedSession {
+                Text(session.title)
+                    .interfaceFont(size: 14, weight: .semibold)
+                    .foregroundColor(Color.mimo.textPrimary)
+                    .lineLimit(1)
+            }
+
+            // Workspace folder badge — only when workspace is selected
+            if let workspace = appState.selectedWorkspace {
+                HStack(spacing: 4) {
+                    Image(systemName: ProjectlessWorkspaceLogic.isProjectless(workspace)
+                          ? "bubble.left.and.bubble.right"
+                          : "folder.fill")
+                        .interfaceFont(size: 10)
+                    Text(ProjectlessWorkspaceLogic.isProjectless(workspace)
+                         ? L.t("No project")
+                         : workspace.name)
+                        .interfaceFont(size: 11, weight: .medium)
+                }
+                .foregroundColor(Color.mimo.textSecondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.mimo.surfaceHover)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+
+            // Branch badge — when project is selected
+            if ProjectHeaderContextLogic.shouldShowBranch(
+                selectedWorkspace: appState.selectedWorkspace != nil,
+                selectedLegacyProject: appState.selectedProject != nil
+            ) {
+                HStack(spacing: 4) {
+                    Image(systemName: "command")
+                        .interfaceFont(size: 10)
+                    Text(appState.gitBranch)
+                        .interfaceFont(size: 11, design: .monospaced)
+                }
+                .foregroundColor(Color.mimo.textSecondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.mimo.surfaceHover)
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+            }
+            // Подпись «myCoder» без открытого проекта больше не рисуется здесь:
+            // она всегда видна в нативном заголовке окна (NativeTitlebarTabs).
+
+            // Вкладки чатов живут выше этой строки в контенте окна
+            // (NativeTitlebarTabsContent) — сразу за «светофором».
+            // Task board for the selected project (spec-wizard projects keep
+            // their tasks after setup, so this must stay reachable).
+            if let workspace = appState.selectedWorkspace,
+               workspace.id != ChatSession.standaloneProjectKey {
+                ProjectTasksButton(workspace: workspace)
+            }
+
+            // Session goal badge with live checklist progress (roadmap G).
+            if HeaderGoalProgressLogic.shouldShow(
+                selectedSession: appState.selectedSession,
+                goal: appState.currentSessionGoal,
+                steps: appState.currentSteps
+            ),
+               let badge = HeaderGoalProgressLogic.badgeText(
+                goal: appState.currentSessionGoal,
+                steps: appState.currentSteps
+               ) {
+                HeaderGoalChecklistBadge(
+                    badge: badge,
+                    goal: appState.currentSessionGoal,
+                    steps: appState.currentSteps
+                )
+            }
+
+            if let notice = appState.shellActionNotice {
+                HStack(spacing: 4) {
+                    Image(systemName: appState.shellActionNoticeTone == .error
+                          ? "exclamationmark.triangle"
+                          : appState.shellActionNoticeTone == .warning
+                            ? "minus.circle"
+                            : "checkmark.circle")
+                        .interfaceFont(size: 10)
+                    Text(notice)
+                        .interfaceFont(size: 11)
+                        .lineLimit(1)
+                }
+                .foregroundColor(
+                    appState.shellActionNoticeTone == .error
+                        ? Color.mimo.error
+                        : appState.shellActionNoticeTone == .warning
+                            ? Color.mimo.warning
+                            : Color.mimo.success
+                )
+                .transition(.opacity)
+            }
+
+            Spacer()
+
+            // Copy / save the entire chat — eight variants in one dropdown.
+            // Only when a session is selected.
+            if appState.selectedSession != nil {
+                Menu {
+                    ForEach(ChatExportVariant.allCases.filter(\.isCopy)) { variant in
+                        Button(variant.menuTitle) { exportChat(variant) }
+                    }
+                    Divider()
+                    ForEach(ChatExportVariant.allCases.filter { !$0.isCopy }) { variant in
+                        Button(variant.menuTitle) { exportChat(variant) }
+                    }
+                } label: {
+                    Image(systemName: chatCopied ? "checkmark" : "doc.on.doc")
+                        .interfaceFont(size: 14)
+                        .foregroundColor(chatCopied ? Color.mimo.success : Color.mimo.textSecondary)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .buttonStyle(HandCursorButtonStyle())
+                .help(L.t("Copy or save the chat — 8 formats"))
+            }
+
+            // Browser hide/show: the panel is per chat and its AntiBrowser tab
+            // stays alive when hidden, so one click re-opens the SAME page
+            // (login + in-flight stream) instead of starting a new web turn.
+            if let browserAction = appState.webBrowserToggleAction {
+                TopBarButton(
+                    icon: "globe",
+                    label: L.t(AppLocalizationKey.locBrowser),
+                    isActive: browserAction == .hide,
+                    action: { appState.toggleWebBrowserPanel() }
+                )
+                .help(browserAction == .hide
+                      ? L.t(AppLocalizationKey.locBrowserHide)
+                      : L.t(AppLocalizationKey.locBrowserShow))
+            }
+
+            // Action buttons — always visible
+            TopBarButton(
+                icon: "flag",
+                label: L.t(AppLocalizationKey.locGoal),
+                isActive: appState.showGoal,
+                action: { appState.showGoal.toggle() }
+            )
+
+            TopBarButton(
+                icon: "terminal",
+                label: L.t(AppLocalizationKey.locTerminal),
+                isActive: appState.showTerminal,
+                action: { appState.showTerminal.toggle() }
+            )
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.mimo.surface)
+        .onReceive(NotificationCenter.default.publisher(for: .copyEntireChatCompleted)) { _ in
+            withAnimation { chatCopied = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                withAnimation { chatCopied = false }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .copyEntireChatUnavailable)) { _ in
+            withAnimation { chatCopied = false }
+        }
+    }
+
+    /// Ask the chat panel to copy or save this chat in the chosen variant.
+    /// Input: menu variant. Output: none (the panel handles pasteboard/file).
+    /// Dependencies: the `.exportChat` notification.
+    private func exportChat(_ variant: ChatExportVariant) {
+        NotificationCenter.default.post(
+            name: .exportChat,
+            object: nil,
+            userInfo: ["variant": variant.rawValue]
+        )
+    }
+}
+
+package struct TopBarButton: View {
+    package let icon: String
+    package let label: String
+    package let isActive: Bool
+    package let action: () -> Void
+
+    package var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .interfaceFont(size: 14)
+
+                Text(label)
+                    .interfaceFont(size: 12, weight: isActive ? .semibold : .regular)
+            }
+            .foregroundColor(isActive ? Color.mimo.brand : Color.mimo.textSecondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(isActive ? Color.mimo.brand.opacity(0.2) : Color.clear)
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(isActive ? Color.mimo.brand.opacity(0.5) : Color.mimo.border, lineWidth: 1)
+            )
+        }
+        .buttonStyle(HandCursorButtonStyle())
+    }
+}
+
+/// Goal badge with live `n/m` progress and an expandable step checklist
+/// (roadmap item G). Without steps it renders as the plain goal badge.
+package struct HeaderGoalChecklistBadge: View {
+    package let badge: String
+    package let goal: String?
+    package let steps: [TaskStep]
+    @State private var showSteps = false
+
+    package var body: some View {
+        Button(action: { if !steps.isEmpty { showSteps.toggle() } }) {
+            HStack(spacing: 6) {
+                Text(badge)
+                    .interfaceFont(size: 11, weight: .medium)
+                if let fraction = HeaderGoalProgressLogic.progressFraction(steps: steps) {
+                    ProgressView(value: fraction)
+                        .progressViewStyle(.linear)
+                        .frame(width: 44)
+                }
+            }
+            .foregroundColor(Color.mimo.textSecondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.mimo.brand.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+        }
+        .buttonStyle(HandCursorButtonStyle())
+        .help(goal ?? badge)
+        .popover(isPresented: $showSteps, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(steps) { step in
+                    HStack(spacing: 6) {
+                        Image(systemName: HeaderGoalProgressLogic.stepIconName(for: step.status))
+                            .interfaceFont(size: 10)
+                            .foregroundColor(step.status == .completed ? Color.mimo.success : Color.mimo.textSecondary)
+                        Text(step.title)
+                            .interfaceFont(size: 12)
+                            .foregroundColor(Color.mimo.textPrimary)
+                            .lineLimit(2)
+                    }
+                }
+            }
+            .padding(12)
+            .frame(minWidth: 220, maxWidth: 340)
+        }
+    }
+}
+
+package struct ChatPanelCompactHeader: View {
+    @EnvironmentObject package var appState: AppState
+
+    package var body: some View {
+        HStack(spacing: 12) {
+            Button(action: { withAnimation { appState.sidebarVisible.toggle() } }) {
+                Image(systemName: "sidebar.left")
+                    .interfaceFont(size: 14)
+                    .foregroundColor(appState.sidebarVisible ? Color.mimo.brand : Color.mimo.textSecondary)
+            }
+            .buttonStyle(HandCursorButtonStyle())
+            .help(L.t(AppLocalizationKey.workspacesTitle))
+
+            Spacer()
+
+            Button(action: { appState.showGoal.toggle() }) {
+                Image(systemName: "sidebar.right")
+                    .interfaceFont(size: 14)
+                    .foregroundColor(appState.showGoal ? Color.mimo.brand : Color.mimo.textSecondary)
+            }
+            .buttonStyle(HandCursorButtonStyle())
+            .help(L.t("Git tools & progress"))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color.mimo.backgroundAlt)
+        .overlay(
+            Rectangle()
+                .fill(Color.mimo.border)
+                .frame(height: 1),
+            alignment: .bottom
+        )
+    }
+}
+
+
+/// Opens the spec task board only for projects that actually have a wizard
+/// draft; empty projects must not be turned into wizard projects by a click.
+private struct ProjectTasksButton: View {
+    @EnvironmentObject package var appState: AppState
+    package let workspace: Workspace
+    @State private var hasDraft = false
+
+    package var body: some View {
+        Group {
+            if hasDraft {
+                Button {
+                    appState.openSpecWizard(for: workspace.path)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checklist")
+                            .interfaceFont(size: 10)
+                        Text(L.t("Project tasks"))
+                            .interfaceFont(size: 11, weight: .medium)
+                    }
+                    .foregroundColor(Color.mimo.textSecondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.mimo.surfaceHover)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(HandCursorButtonStyle())
+                .help(L.t("Project tasks"))
+            }
+        }
+        .task(id: workspace.path) {
+            hasDraft = DatabaseBridge.shared.loadSpecWizardDraft(
+                projectPath: ChatSession.normalizedPath(workspace.path)
+            ) != nil
+        }
+    }
+}

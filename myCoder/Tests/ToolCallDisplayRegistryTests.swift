@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Покрытие остатков четырёх модулей: представление вызовов инструментов,
 /// логику отображения сообщений, связи реестра проектов и отчёт о влиянии.

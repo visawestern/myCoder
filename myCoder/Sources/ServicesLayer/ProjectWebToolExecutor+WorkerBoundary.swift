@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Worker and commit-gate checks, kept out of the main executor file (module
 /// size budget). Both read injected state from the executor instance.
 extension ProjectWebToolExecutor {

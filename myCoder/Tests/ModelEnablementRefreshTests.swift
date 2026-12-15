@@ -165,7 +165,7 @@ struct ModelEnablementRefreshTests {
         #expect(!modelSettings.contains("DisabledModelStore.setDisabled"))
 
         let providers = try RepoRoot.sourceTextOfFamily(
-            in: "myCoder/Sources/Views/Settings",
+            in: "myCoder/Sources/UILayer/Views/Settings",
             prefixes: ["ProvidersSettingsView", "LocalProvidersSettingsView"]
         )
         // The local card reads the persisted config, not the captured value it
@@ -183,7 +183,7 @@ struct ModelEnablementRefreshTests {
 
         // Persistence layer stays pure: no notification, no UI knowledge.
         let store = try String(
-            contentsOf: RepoRoot.url.appendingPathComponent("myCoder/Sources/Services/DisabledModelStore.swift"),
+            contentsOf: RepoRoot.url.appendingPathComponent("myCoder/Sources/ServicesLayer/DisabledModelStore.swift"),
             encoding: .utf8
         )
         #expect(!store.contains("NotificationCenter"))

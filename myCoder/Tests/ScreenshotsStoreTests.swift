@@ -2,6 +2,10 @@ import AppKit
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Покрытие `ScreenshotsStore`: единый путь «скриншот своего окна → папка
 /// `~/myCoderScreenshots`» — captureAndSave (успех с настоящим окном-фикстурой

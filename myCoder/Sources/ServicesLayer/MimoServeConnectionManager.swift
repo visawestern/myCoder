@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Режим работы с MiMo Serve
 package enum MimoServeMode {
     case required      // Legacy: всё зависит от сервера

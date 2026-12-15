@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// When a message sent while a turn is running becomes an expected task
 /// instead of a plain queue entry. Only the orchestrator mode triages: in
 /// every other mode the existing message queue keeps its behaviour.

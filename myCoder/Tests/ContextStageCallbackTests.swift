@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// User directive 2026-11-03 (п.2): the composer line must name every source
 /// that is actually being read. Graph and skills used to be collected silently

@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 @testable import myCoder
+@testable import MyCoderUI
+@testable import MyCoderServices
+@testable import MyCoderCore
+@testable import MyCoderStorage
 
 /// Покрытие GitPublishFlowLogic (чистая логика публикации) и
 /// OutputAccumulator (накопитель вывода subprocess с one-time code).

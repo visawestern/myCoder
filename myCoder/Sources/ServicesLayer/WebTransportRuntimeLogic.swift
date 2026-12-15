@@ -1,7 +1,7 @@
 import Foundation
+
 import MyCoderCore
 import MyCoderStorage
-
 /// Единственный производственный транспорт myCoder — AntiBrowser
 /// (CDP 9222 + REST 5390). Поле `WebTransport` в конфиге осталось от прежней
 /// конфигурации со встроенным браузером; фактический движок всегда один,

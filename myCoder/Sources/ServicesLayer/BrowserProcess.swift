@@ -1,8 +1,8 @@
 import Foundation
-import MyCoderCore
-import MyCoderStorage
 import Darwin
 
+import MyCoderCore
+import MyCoderStorage
 /// Процесс-менеджер браузера AntiBrowser: запуск, ожидание готовности,
 /// watchdog-перезапуск и завершение. Один процесс на всё приложение.
 @MainActor
