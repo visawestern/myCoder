@@ -66,7 +66,9 @@ package enum LocalizationRuntime {
         if localized != key || language != .russian {
             return localized
         }
-        return russian[key] ?? routingRussian[key] ?? panelsRussian[key] ?? key
+        return russian[key] ?? routingRussian[key] ?? panelsRussian[key]
+            ?? streamRussian[key] ?? agentRussian[key] ?? logsRussian[key]
+            ?? qualityRussian[key] ?? uxRussian[key] ?? key
     }
 
     private static let russian: [String: String] = [
