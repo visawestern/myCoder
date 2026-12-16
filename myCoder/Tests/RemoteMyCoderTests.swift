@@ -97,7 +97,7 @@ struct RemoteMyCoderTests {
         let store = InMemoryRemoteTokenStore("unit-token")
         server.remoteTokenStore = store
         let key = RemoteCipher.makeSessionKey()
-        try server.startRemote(port: 9877, sessionKey: key)
+        try server.startRemote(port: 0, sessionKey: key)
         defer { server.stopRemote() }
 
         let wrong = try Self.seal(["token": "wrong", "action": "app.state", "params": [:]], key: key)

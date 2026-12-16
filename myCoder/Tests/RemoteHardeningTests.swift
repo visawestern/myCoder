@@ -63,10 +63,9 @@ struct RemoteHardeningTests {
     func negativeContentLengthReturns400() async throws {
         let server = MyCoderAPIServer()
         server.remoteTokenStore = InMemoryRemoteTokenStore("t")
-        let port: UInt16 = 9891
-        try server.startRemote(port: port, sessionKey: RemoteCipher.makeSessionKey())
+        try server.startRemote(port: 0, sessionKey: RemoteCipher.makeSessionKey())
         defer { server.stopRemote() }
-        try await Self.waitUntilListening(port: port)
+        let port = try await Self.listeningPort(server)
 
         let raw = "POST /api/remote/call HTTP/1.1\r\nHost: x\r\nContent-Length: -5\r\n\r\nabc"
         let answer = try await Self.rawExchange(port: port, send: Data(raw.utf8))
@@ -81,7 +80,7 @@ struct RemoteHardeningTests {
 
     @Test("C2: тот же запечатанный конверт дважды — второй отвергнут, действие выполнено один раз")
     func replayedEnvelopeIsRejected() async throws {
-        let (server, key, counter) = Self.makeCountingServer(port: 9892)
+        let (server, key, counter) = Self.makeCountingServer()
         defer { server.stopRemote() }
         let body = try Self.seal(["token": "t", "action": "app.state", "params": [:],
                                   "ts": Int(Date().timeIntervalSince1970),
@@ -96,7 +95,7 @@ struct RemoteHardeningTests {
 
     @Test("C2: без ts/nonce вызов отвергается и ничего не исполняет")
     func missingFreshnessFieldsAreRejected() async throws {
-        let (server, key, counter) = Self.makeCountingServer(port: 9893)
+        let (server, key, counter) = Self.makeCountingServer()
         defer { server.stopRemote() }
         let noTs = try Self.seal(["token": "t", "action": "app.state", "nonce": Self.freshNonce()], key: key)
         let noNonce = try Self.seal(["token": "t", "action": "app.state",
@@ -108,7 +107,7 @@ struct RemoteHardeningTests {
 
     @Test("C2: расхождение часов > 10 минут — ошибка называет clock skew и величину")
     func clockSkewIsRejected() async throws {
-        let (server, key, counter) = Self.makeCountingServer(port: 9894)
+        let (server, key, counter) = Self.makeCountingServer()
         defer { server.stopRemote() }
         let now = Date(timeIntervalSince1970: 2_000_000_000)
         server.remoteRuntime.clock = { now }
@@ -155,9 +154,9 @@ struct RemoteHardeningTests {
         server.remoteTokenStore = InMemoryRemoteTokenStore("t")
         defer { server.stopRemote() }
         let router = AppActionRouter.shared
-        let first = try router.startRemoteServer(server: server, port: 9895,
+        let first = try router.startRemoteServer(server: server, port: 0,
                                                  tokenStore: server.remoteTokenStore)
-        let second = try router.startRemoteServer(server: server, port: 9895,
+        let second = try router.startRemoteServer(server: server, port: 0,
                                                   tokenStore: server.remoteTokenStore)
         #expect(first["sessionKey"] as? String == second["sessionKey"] as? String)
         #expect(first["token"] as? String == second["token"] as? String)
@@ -174,8 +173,9 @@ struct RemoteHardeningTests {
 
     @Test("R2: занятый порт — листнер сбрасывается, следующий старт работает")
     func failedListenerCanBeRestarted() async throws {
-        let port: UInt16 = 9896
-        let blocker = try Self.occupyPort(port)
+        // Порт выдаёт ОС и держит свой сокет — номер уникален для процесса.
+        let blocker = try Self.occupyPort(0)
+        let port = try Self.localPort(of: blocker)
         let server = MyCoderAPIServer()
         server.remoteTokenStore = InMemoryRemoteTokenStore("t")
         defer { server.stopRemote() }
@@ -192,28 +192,26 @@ struct RemoteHardeningTests {
 
     @Test("R2: отменённый извне листнер (stop()) не блокирует новый старт")
     func cancelledListenerCanBeRestarted() async throws {
-        let port: UInt16 = 9897
         let server = MyCoderAPIServer()
         server.remoteTokenStore = InMemoryRemoteTokenStore("t")
         defer { server.stopRemote() }
-        try server.startRemote(port: port, sessionKey: RemoteCipher.makeSessionKey())
-        try await Self.waitUntilListening(port: port)
+        try server.startRemote(port: 0, sessionKey: RemoteCipher.makeSessionKey())
+        _ = try await Self.listeningPort(server)
         server.stop()
         try await Self.waitUntil { !server.remoteRuntime.isListening }
         let key = RemoteCipher.makeSessionKey()
-        let used = try server.startRemote(port: port, sessionKey: key)
+        let used = try server.startRemote(port: 0, sessionKey: key)
         #expect(used == key)
-        try await Self.waitUntilListening(port: port)
+        _ = try await Self.listeningPort(server)
     }
 
     // MARK: - R3: reconnect
 
     @Test("R3: connect → disconnect → connect, вызов снова проходит")
     func clientReconnectsAfterDisconnect() async throws {
-        let port: UInt16 = 9898
-        let (server, key, counter) = Self.makeCountingServer(port: port)
+        let (server, key, counter) = Self.makeCountingServer()
         defer { server.stopRemote() }
-        try await Self.waitUntilListening(port: port)
+        let port = try await Self.listeningPort(server)
         let client = RemoteMyCoderClient()
         let keyText = key.base64EncodedString()
         _ = try await client.connect(host: "127.0.0.1", port: port, token: "t", sessionKey: keyText)
@@ -226,10 +224,9 @@ struct RemoteHardeningTests {
 
     @Test("R3/C2: клиент показывает текст отказа сервера, а не только HTTP-код")
     func clientSurfacesServerError() async throws {
-        let port: UInt16 = 9899
-        let (server, key, _) = Self.makeCountingServer(port: port)
+        let (server, key, _) = Self.makeCountingServer()
         defer { server.stopRemote() }
-        try await Self.waitUntilListening(port: port)
+        let port = try await Self.listeningPort(server)
         server.remoteRuntime.clock = { Date().addingTimeInterval(3_600) }
         let client = RemoteMyCoderClient()
         _ = try await client.connect(host: "127.0.0.1", port: port, token: "t",
@@ -273,13 +270,12 @@ struct RemoteHardeningTests {
 
     @Test("R5: клиент, не дописавший заголовки, отключается по таймауту чтения")
     func stalledRequestIsClosed() async throws {
-        let port: UInt16 = 9900
         let server = MyCoderAPIServer()
         server.remoteTokenStore = InMemoryRemoteTokenStore("t")
         server.remoteRuntime.readTimeout = 0.5
-        try server.startRemote(port: port, sessionKey: RemoteCipher.makeSessionKey())
+        try server.startRemote(port: 0, sessionKey: RemoteCipher.makeSessionKey())
         defer { server.stopRemote() }
-        try await Self.waitUntilListening(port: port)
+        let port = try await Self.listeningPort(server)
         let started = Date()
         let answer = try await Self.rawExchange(port: port, send: Data("POST / HTTP/1.1\r\nContent-Le".utf8))
         #expect(Date().timeIntervalSince(started) < 5)
@@ -288,11 +284,10 @@ struct RemoteHardeningTests {
 
     @Test("R5: долгое действие после чтения запроса не обрезается таймаутом")
     func longActionIsNotCut() async throws {
-        let port: UInt16 = 9901
-        let (server, key, counter) = Self.makeCountingServer(port: port, delay: 1.5)
+        let (server, key, counter) = Self.makeCountingServer(delay: 1.5)
         server.remoteRuntime.readTimeout = 0.5
         defer { server.stopRemote() }
-        try await Self.waitUntilListening(port: port)
+        let port = try await Self.listeningPort(server)
         let client = RemoteMyCoderClient()
         _ = try await client.connect(host: "127.0.0.1", port: port, token: "t",
                                      sessionKey: key.base64EncodedString())
@@ -309,7 +304,7 @@ struct RemoteHardeningTests {
         func increment() { lock.lock(); count += 1; lock.unlock() }
     }
 
-    static func makeCountingServer(port: UInt16, delay: TimeInterval = 0)
+    static func makeCountingServer(delay: TimeInterval = 0)
         -> (MyCoderAPIServer, Data, Counter) {
         let server = MyCoderAPIServer()
         server.remoteTokenStore = InMemoryRemoteTokenStore("t")
@@ -320,7 +315,7 @@ struct RemoteHardeningTests {
             return ["ok": true, "action": action]
         }
         let key = RemoteCipher.makeSessionKey()
-        _ = try? server.startRemote(port: port, sessionKey: key)
+        _ = try? server.startRemote(port: 0, sessionKey: key)
         return (server, key, counter)
     }
 
@@ -341,6 +336,40 @@ struct RemoteHardeningTests {
             }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
+    }
+
+    /// Фактический порт удалённого листнера, уже принимающего соединения.
+    ///
+    /// - Input: сервер после `startRemote(port: 0, …)`.
+    /// - Output: порт, выданный ОС.
+    /// - What: ждёт, пока листнер сообщит порт (не дольше 5 с — иначе ошибка), затем реального accept на нём.
+    /// - Dependencies: `RemoteServerRuntime.boundPort`, `waitUntilListening`.
+    static func listeningPort(_ server: MyCoderAPIServer) async throws -> UInt16 {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if let port = server.remoteRuntime.boundPort, port > 0 {
+                try await waitUntilListening(port: port)
+                return port
+            }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        throw RemoteClientError.badResponse("remote listener did not report its port within 5 s")
+    }
+
+    /// Номер порта, который ОС выдала сокету при bind на 0.
+    ///
+    /// - Input: дескриптор привязанного сокета.
+    /// - Output: локальный порт.
+    /// - What: `getsockname`; сбой — ошибка.
+    /// - Dependencies: BSD sockets.
+    static func localPort(of fd: Int32) throws -> UInt16 {
+        var address = sockaddr_in()
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let result = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) }
+        }
+        guard result == 0 else { throw RemoteClientError.badResponse("getsockname failed") }
+        return UInt16(bigEndian: address.sin_port)
     }
 
     /// Ждёт, пока на порту реально принимаются TCP-соединения.

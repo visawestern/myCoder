@@ -23,20 +23,11 @@ import Testing
 @Suite("MyCoderAPIServer — HTTP-роутер end-to-end", .serialized)
 struct MyCoderAPIServerHTTPTests {
 
-    /// Тестовый порт — не конфликтует с реальным приложением на 8766.
-    /// Уникальный порт на тест: `allowLocalEndpointReuse` позволяет двум
-    /// listener'ам одновременно слушать один порт, и запрос уходит в случайный
-    /// instance (в полном прогоне давало пустые ответы).
-    private static let portLock = NSLock()
-    private static var nextPortValue: UInt16 = 18766
-    private static func nextPort() -> UInt16 {
-        portLock.lock(); defer { portLock.unlock() }
-        let p = nextPortValue
-        nextPortValue &+= 1
-        return p
-    }
-
-    private let port: UInt16 = MyCoderAPIServerHTTPTests.nextPort()
+    /// Фактический порт листнера: `start(port: 0)` даёт каждому экземпляру
+    /// свой свободный порт от ОС. Фиксированный номер делился между
+    /// процессами параллельного прогона (allowLocalEndpointReuse) и запрос
+    /// уходил в чужой instance.
+    private var port: UInt16 { server.boundPort() ?? 0 }
     /// Токен API (аудит C4): listener отклоняет запросы без него, поэтому
     /// helper вставляет `X-MyCoder-Token` в каждый запрос.
     private static let apiToken = "http-tests-\(UUID().uuidString)"
@@ -57,40 +48,20 @@ struct MyCoderAPIServerHTTPTests {
 
     // MARK: - helpers
 
-    /// Свободен ли порт API — СВЕЖИЙ probe (статик кешировался на процесс, и
-    /// реальный myCoder мог занять порт mid-run — проверено 2026-11-19 в
-    /// чанковом прогоне: тесты ушли в уже запущенное приложение).
-    private func portFreeNow(timeout: TimeInterval = 0.5) -> Bool {
-        let semaphore = DispatchSemaphore(value: 0)
-        var free = true
-        let connection = NWConnection(
-            to: .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!),
-            using: .tcp)
-        connection.stateUpdateHandler = { state in
-            switch state {
-            case .ready:
-                free = false // слушатель уже кто-то держит
-                connection.cancel()
-                semaphore.signal()
-            case .failed, .cancelled:
-                free = true
-                semaphore.signal()
-            default:
-                break
-            }
-        }
-        connection.start(queue: DispatchQueue(label: "probe"))
-        _ = semaphore.wait(timeout: .now() + timeout)
-        return free
-    }
-
-    /// Ждём, пока listener начнёт принимать соединения (bind — асинхронный).
+    /// Ждём, пока listener сообщит фактический порт (при `start(port: 0)` его
+    /// выдаёт ОС) и начнёт принимать соединения (bind — асинхронный).
     private func waitUntilReady() throws {
+        var bound: UInt16?
+        for _ in 0..<80 {
+            if let readyPort = server.boundPort() { bound = readyPort; break }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        guard let bound else { throw CancellationError() } // listener не поднялся
         for _ in 0..<40 {
             let semaphore = DispatchSemaphore(value: 0)
             var ok = false
             let connection = NWConnection(
-                to: .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!),
+                to: .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: bound)!),
                 using: .tcp)
             connection.stateUpdateHandler = { state in
                 switch state {
@@ -123,10 +94,10 @@ struct MyCoderAPIServerHTTPTests {
     ) async throws -> (statusLine: String, body: String) {
         // Полный прогон держит тысячи @MainActor-тестов; main actor иногда
         // голодает ~120с, и один реальный запрос возвращает пустоту. Повторяем
-        // тот же НАСТОЯЩИЙ HTTP-запрос в有限ном бюджете — проверка ответа
+        // тот же НАСТОЯЩИЙ HTTP-запрос в конечном бюджете — проверка ответа
         // (200 + валидный JSON) не ослабляется, это не заглушка.
         // Для closeWrite пустой ответ ожидаем (EOF без ответа) — retry не нужен.
-        let attempts = closeWrite ? 1 : 6
+        let attempts = closeWrite ? 1 : 3
         var last: (statusLine: String, body: String) = ("", "")
         for attempt in 0..<attempts {
             last = try await withCheckedThrowingContinuation { continuation in
@@ -195,9 +166,9 @@ struct MyCoderAPIServerHTTPTests {
             }
         }
         readMore()
-        // Под нагрузкой чанка сервер отвечает >5с (долгие POST/полный
-        // слушатель) — окно 30с вместо 5с.
-        _ = readDone.wait(timeout: .now() + 120)
+        // Под нагрузкой чанка сервер отвечает >5 с (долгие POST) — окно 30 с;
+        // с портом 0 запрос не уходит в чужой экземпляр, ждать минуты незачем.
+        _ = readDone.wait(timeout: .now() + 30)
         connection.cancel()
         guard !received.isEmpty else { return ("", "") }
         return parse(received)
@@ -234,12 +205,7 @@ struct MyCoderAPIServerHTTPTests {
     @Test("HTTP: GET маршруты — 200 + JSON (таблица роутов читается)")
     func httpGetRoutes() async throws {
         defer { server.stop() }
-        guard portFreeNow(timeout: 1) else {
-            // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
-            // (запросы ушли бы в живое приложение).
-            return
-        }
-        server.start(port: port)
+        server.start(port: 0)
         try waitUntilReady()
 
         for path in [
@@ -267,12 +233,7 @@ struct MyCoderAPIServerHTTPTests {
     @Test("HTTP: неизвестный путь и метод — 404 через default")
     func httpNotFound() async throws {
         defer { server.stop() }
-        guard portFreeNow(timeout: 1) else {
-            // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
-            // (запросы ушли бы в живое приложение).
-            return
-        }
-        server.start(port: port)
+        server.start(port: 0)
         try waitUntilReady()
 
         let unknown = try await httpRoundTrip("GET /api/no-such-route HTTP/1.1\r\nHost: x\r\n\r\n")
@@ -287,12 +248,7 @@ struct MyCoderAPIServerHTTPTests {
     @Test("HTTP: мусорная строка запроса — default-ветка без падения")
     func httpGarbageRequestLine() async throws {
         defer { server.stop() }
-        guard portFreeNow(timeout: 1) else {
-            // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
-            // (запросы ушли бы в живое приложение).
-            return
-        }
-        server.start(port: port)
+        server.start(port: 0)
         try waitUntilReady()
         // Строка без пробелов: parts.count == 1 → метод = вся строка,
         // путь = "/" — маршрут не находится → 404.
@@ -303,12 +259,7 @@ struct MyCoderAPIServerHTTPTests {
     @Test("HTTP: Content-Length разобран (регистр имени + тело в GET)")
     func httpContentLengthParsed() async throws {
         defer { server.stop() }
-        guard portFreeNow(timeout: 1) else {
-            // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
-            // (запросы ушли бы в живое приложение).
-            return
-        }
-        server.start(port: port)
+        server.start(port: 0)
         try waitUntilReady()
         // Имя заголовка в нижнем регистре + непустое тело у GET:
         // ветка разбора contentLength + извлечение body.
@@ -325,12 +276,7 @@ struct MyCoderAPIServerHTTPTests {
     @Test("HTTP: запрос частями (накопление буфера до полного заголовка+тела)")
     func httpAccumulatesChunks() async throws {
         defer { server.stop() }
-        guard portFreeNow(timeout: 1) else {
-            // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
-            // (запросы ушли бы в живое приложение).
-            return
-        }
-        server.start(port: port)
+        server.start(port: 0)
         try waitUntilReady()
         // Заголовок и тело приходят разными записями: сервер копит буфер,
         // пока не наберёт content-length.
@@ -343,12 +289,7 @@ struct MyCoderAPIServerHTTPTests {
     @Test("HTTP: тело >4MB — 413")
     func httpPayloadTooLarge() async throws {
         defer { server.stop() }
-        guard portFreeNow(timeout: 1) else {
-            // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
-            // (запросы ушли бы в живое приложение).
-            return
-        }
-        server.start(port: port)
+        server.start(port: 0)
         try waitUntilReady()
         let big = String(repeating: "x", count: 4 * 1024 * 1024 + 1024)
         let response = try await httpRoundTrip(
@@ -360,12 +301,7 @@ struct MyCoderAPIServerHTTPTests {
     @Test("HTTP: POST — только read-only маршруты (scroll/markdown-perf/inspect)")
     func httpSafePostRoutes() async throws {
         defer { server.stop() }
-        guard portFreeNow(timeout: 1) else {
-            // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
-            // (запросы ушли бы в живое приложение).
-            return
-        }
-        server.start(port: port)
+        server.start(port: 0)
         try waitUntilReady()
         for (path, body) in [
             ("/api/scroll", #"{"action":"toTop"}"#),        // нет окна → ошибка, но 200
@@ -381,12 +317,7 @@ struct MyCoderAPIServerHTTPTests {
     @Test("HTTP: неполный запрос с закрытием соединения — cancel без ответа")
     func httpIncompleteRequestClosed() async throws {
         defer { server.stop() }
-        guard portFreeNow(timeout: 1) else {
-            // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
-            // (запросы ушли бы в живое приложение).
-            return
-        }
-        server.start(port: port)
+        server.start(port: 0)
         try waitUntilReady()
         // Заголовок без разделителя и сразу полу-закрытие: isComplete →
         // cancel, клиент видит EOF без ответа.
@@ -397,12 +328,7 @@ struct MyCoderAPIServerHTTPTests {
     @Test("HTTP: POST — все маршруты таблицы диспатчатся (state-guard → ошибка)")
     func httpAllPostRoutes() async throws {
         defer { server.stop() }
-        guard portFreeNow(timeout: 1) else {
-            // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
-            // (запросы ушли бы в живое приложение).
-            return
-        }
-        server.start(port: port)
+        server.start(port: 0)
         try waitUntilReady()
         // Весь стол POST в routeRequest: каждый хендлер в нашем процессе
         // (app state == nil) отвечает guard'ом «app not ready»/«message
@@ -436,14 +362,9 @@ struct MyCoderAPIServerHTTPTests {
     @Test("HTTP: start повторно — guard listener != nil (no-op)")
     func httpStartIdempotent() async throws {
         defer { server.stop() }
-        guard portFreeNow(timeout: 1) else {
-            // Реальный myCoder занял порт между gate'ом и тестом — пропускаем
-            // (запросы ушли бы в живое приложение).
-            return
-        }
-        server.start(port: port)
+        server.start(port: 0)
         try waitUntilReady()
-        server.start(port: port) // второй вызов — ранний возврат по guard
+        server.start(port: 0) // второй вызов — ранний возврат по guard
         let response = try await httpRoundTrip("GET /api/actions HTTP/1.1\r\nHost: x\r\n\r\n")
         #expect(response.statusLine.contains("200"))
     }

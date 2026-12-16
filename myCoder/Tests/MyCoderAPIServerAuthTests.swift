@@ -24,15 +24,19 @@ struct MyCoderAPIServerAuthTests {
 
     private static let token = "test-token-\(UUID().uuidString)"
 
-    /// Отдельный диапазон портов: не пересекается с `MyCoderAPIServerHTTPTests`
-    /// (18766+) и реальным приложением (8766).
-    private static let portLock = NSLock()
-    private static var nextPortValue: UInt16 = 28766 &+ UInt16(ProcessInfo.processInfo.processIdentifier % 500)
-    private static func nextPort() -> UInt16 {
-        portLock.lock(); defer { portLock.unlock() }
-        let p = nextPortValue
-        nextPortValue &+= 1
-        return p
+    /// Фактический порт сервера, запущенного на порту 0.
+    ///
+    /// - Input: сервер после `start(port: 0)`.
+    /// - Output: порт, выданный ОС (уникален — не делится с другими процессами прогона).
+    /// - What: опрашивает `boundPort()` каждые 20 мс не дольше 5 с; иначе ошибка, а не вечное ожидание.
+    /// - Dependencies: `MyCoderAPIServer.boundPort`.
+    private static func waitBoundPort(_ server: MyCoderAPIServer) throws -> UInt16 {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if let port = server.boundPort() { return port }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        throw CancellationError()
     }
 
     // MARK: - C1: разбор Content-Length
@@ -181,9 +185,9 @@ struct MyCoderAPIServerAuthTests {
         let server = MyCoderAPIServer()
         server.lightRoutePriority = .userInitiated
         server.apiTokenProvider = { nil }
-        let port = Self.nextPort()
-        server.start(port: port)
+        server.start(port: 0)
         defer { server.stop() }
+        let port = try Self.waitBoundPort(server)
         try await waitUntilReady(port: port)
         let response = try await roundTrip(port: port,
             "GET /api/actions HTTP/1.1\r\nHost: x\r\nX-MyCoder-Token: \r\n\r\n")
@@ -196,8 +200,8 @@ struct MyCoderAPIServerAuthTests {
         let server = MyCoderAPIServer()
         server.lightRoutePriority = .userInitiated
         server.apiToken = Self.token
-        let port = Self.nextPort()
-        server.start(port: port)
+        server.start(port: 0)
+        let port = try Self.waitBoundPort(server)
         try waitUntilReadyBlocking(port: port)
         return (server, port)
     }

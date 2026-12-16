@@ -70,7 +70,7 @@ struct RemoteCoverageTests {
         let server = MyCoderAPIServer()
         server.remoteTokenStore = InMemoryRemoteTokenStore("t")
         let key = RemoteCipher.makeSessionKey()
-        try server.startRemote(port: 9878, sessionKey: key)
+        try server.startRemote(port: 0, sessionKey: key)
         defer { server.stopRemote() }
         let payload = try JSONSerialization.data(withJSONObject: [
             "token": "t", "action": "app.sidebar.toggle", "params": [:],
