@@ -393,6 +393,10 @@ package enum LocalizationRuntime {
         "Could not save the chat: %@": "Не удалось сохранить чат: %@",
         "Provider cut the reply at its output limit (%@ tokens): the unfinished tool call was not executed, the model was asked to write in parts": "Провайдер оборвал ответ на лимите вывода (%@ токенов): незаконченный вызов инструмента не исполнен, модель попросили писать по частям",
         "Request failed: %@ — retry %@ of %@ in %@ s": "Ошибка запроса: %@ — повтор %@ из %@ через %@ с",
+        "Request failed: %@ — attempt %@ in %@ s, retries until Stop":
+            "Ошибка запроса: %@ — попытка %@ через %@ с, повторяю до «Стоп»",
+        "provider says reset in %@ (not used, checking every 5 min)":
+            "провайдер заявляет сброс через %@ (не используем, проверка каждые 5 мин)",
         "Waiting for your approval: %@": "Жду вашего одобрения: %@",
         "Generation log": "Консоль чата",
         "No events": "Событий нет",

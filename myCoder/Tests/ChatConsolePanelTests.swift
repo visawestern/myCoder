@@ -105,7 +105,7 @@ struct ChatConsolePanelTests {
         actor Box { var attempts: [Int] = []; func add(_ n: Int) { attempts.append(n) } }
         let box = Box()
         var calls = 0
-        let value = try await RequestRetryPolicy.withRetries(attempts: 3, onRetry: { notice in
+        let value = try await RequestRetryPolicy.withRetries(attempts: 3, sleep: { _ in }, jitter: { 0 }, onRetry: { notice in
             await box.add(notice.nextAttempt)
         }) { () async throws -> Int in
             calls += 1

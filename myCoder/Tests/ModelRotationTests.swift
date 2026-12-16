@@ -2,32 +2,54 @@ import Foundation
 import Testing
 @testable import myCoder
 
-/// Ротация моделей (владелец 2026-12-13, п. 5): лимит — сразу следующая
-/// модель; время сброса — от провайдера, иначе проверка через 30 минут; все
-/// в лимите — ждём ближайший сброс; первая модель возвращается после сброса.
+/// Ротация моделей (владелец 2026-12-13, п. 5; директива 2026-12-16, пп. 1.2
+/// и 1.8 книги улучшений): лимит — сразу следующая модель; недоступная модель
+/// проверяется каждые 5 минут, что бы ни заявлял провайдер; все недоступны —
+/// ждём ближайшую проверку; ход сам не сдаётся, прекращает его только отмена.
 ///
 /// Входы: ошибки и поддельные запросы в памяти. Выходы: решения ротации.
-@Suite("Model rotation — limits, resets, switching, waiting")
+@Suite("Model rotation — limits, 5-minute checks, switching, never giving up")
 struct ModelRotationTests {
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let a = RotationTarget(providerID: "or", baseURL: "u", apiKey: nil, model: "a")
     private let b = RotationTarget(providerID: "or", baseURL: "u", apiKey: nil, model: "b")
+    private let c = RotationTarget(providerID: "or", baseURL: "u", apiKey: nil, model: "c")
 
-    /// Тестовая пауза: копит длительности вместо сна.
-    private final class Sleeps: @unchecked Sendable {
-        var values: [TimeInterval] = []
+    /// Тестовые часы: пауза двигает время вместо сна.
+    private final class Clock: @unchecked Sendable {
+        let start: Date
+        var sleeps: [TimeInterval] = []
+        init(start: Date) { self.start = start }
+        var now: Date { start.addingTimeInterval(sleeps.reduce(0, +)) }
     }
 
-    @Test("Limits, transient failures and broken models are told apart")
+    /// - Input: часы. - Output: раннер ротации на подменённом времени без джиттера.
+    /// - What: общий конструктор тестов. - Dependencies: `ModelRotationRunner`.
+    private func runner(_ targets: [RotationTarget], store: ModelCooldownStore, clock: Clock) -> ModelRotationRunner {
+        ModelRotationRunner(targets: targets, store: store,
+                            now: { clock.now }, sleep: { clock.sleeps.append($0) }, jitter: { 0 })
+    }
+
+    @Test("Limits, transient failures, broken models and oversized requests are told apart")
     func classify() {
         #expect(ModelRotationLogic.classify(DirectChatError.http(status: 429, body: ""), now: now) == .limit(resetAt: nil))
         #expect(ModelRotationLogic.classify(DirectChatError.http(status: 403, body: "Insufficient credits"), now: now)
                 == .limit(resetAt: nil))
+        #expect(ModelRotationLogic.classify(DirectChatError.http(status: 400, body: #"{"code":"free_tier_limit"}"#), now: now)
+                == .limit(resetAt: nil))
         #expect(ModelRotationLogic.classify(DirectChatError.quotaBlocked("quota"), now: now) == .limit(resetAt: nil))
         #expect(ModelRotationLogic.classify(DirectChatError.http(status: 503, body: ""), now: now) == .transient)
+        // Ошибка внутри SSE при HTTP 200 приходит как 503 с текстом провайдера.
+        #expect(ModelRotationLogic.classify(DirectChatError.http(status: 503, body: "service_unavailable"), now: now) == .transient)
         #expect(ModelRotationLogic.classify(DirectChatError.transport("x"), now: now) == .transient)
+        #expect(ModelRotationLogic.classify(DirectChatError.emptyResponse, now: now) == .transient)
         #expect(ModelRotationLogic.classify(DirectChatError.http(status: 404, body: "no such model"), now: now) == .broken)
+        #expect(ModelRotationLogic.classify(DirectChatError.http(status: 401, body: "bad key"), now: now) == .broken)
+        #expect(ModelRotationLogic.classify(DirectChatError.http(status: 400, body: "No eligible deployment"), now: now)
+                == .oversizedRequest)
+        #expect(ModelRotationLogic.classify(DirectChatError.http(status: 400, body: "context_length_exceeded"), now: now)
+                == .oversizedRequest)
     }
 
     @Test("Reset time comes from headers, OpenRouter, Google and plain text")
@@ -43,75 +65,136 @@ struct ModelRotationTests {
         #expect(ModelRotationLogic.retryAfterHeader(["Content-Type": "json"]) == nil)
     }
 
-    @Test("Without a reset time the model is checked again in 30 minutes")
-    func defaultRecheck() {
-        #expect(ModelRotationLogic.cooldownUntil(resetAt: nil, now: now) == now.addingTimeInterval(30 * 60))
-        #expect(ModelRotationLogic.cooldownUntil(resetAt: now.addingTimeInterval(60), now: now) == now.addingTimeInterval(60))
+    @Test("The provider's claimed reset is not trusted: the next check is always in 5 minutes")
+    func recheckEveryFiveMinutes() {
+        let fiveMinutes = now.addingTimeInterval(5 * 60)
+        #expect(ModelRotationLogic.cooldownUntil(resetAt: nil, now: now) == fiveMinutes)
+        #expect(ModelRotationLogic.cooldownUntil(resetAt: now.addingTimeInterval(40_000), now: now) == fiveMinutes)
+        #expect(ModelRotationLogic.cooldownUntil(resetAt: now.addingTimeInterval(60), now: now) == fiveMinutes)
     }
 
-    @Test("A limit switches to the next model at once and says so")
+    @Test("A limit switches to the next model at once; the claimed reset is kept only as a note")
     func switchOnLimit() async throws {
         let store = ModelCooldownStore()
-        let fixed = now
-        let runner = ModelRotationRunner(targets: [a, b], store: store, now: { fixed }, sleep: { _ in })
+        let clock = Clock(start: now)
         var events: [RotationEvent] = []
         var calls: [String] = []
-        let outcome = try await runner.run(onEvent: { events.append($0) }) { target in
+        let outcome = try await runner([a, b], store: store, clock: clock).run(onEvent: { events.append($0) }) { target in
             calls.append(target.model)
-            if target == a { throw DirectChatError.http(status: 429, body: "") }
+            if target == a { throw DirectChatError.http(status: 429, body: "[retry-after: 40000]") }
             return "ok"
         }
         #expect(outcome.value == "ok")
         #expect(outcome.target == b)
         #expect(calls == ["a", "b"])
-        #expect(events == [.switched(from: a, to: b, reason: .limit)])
-        #expect(store.cooldown(for: a.key, now: fixed) == fixed.addingTimeInterval(30 * 60))
-        // The next turn starts on b; after the reset it is back on a.
-        #expect(store.cooldown(for: a.key, now: fixed.addingTimeInterval(31 * 60)) == nil)
+        #expect(events == [.claimedReset(target: a, at: now.addingTimeInterval(40_000)),
+                           .switched(from: a, to: b, reason: .limit)])
+        #expect(store.cooldown(for: a.key, now: now) == now.addingTimeInterval(5 * 60))
+        #expect(store.claimedReset(for: a.key) == now.addingTimeInterval(40_000))
+        // Через 5 минут, а не через 11 часов, следующий запрос снова идёт на a.
+        let later = Clock(start: now.addingTimeInterval(5 * 60 + 1))
+        let back = try await runner([a, b], store: store, clock: later).run(onEvent: { _ in }) { $0.model }
+        #expect(back.target == a)
     }
 
-    @Test("A transient error is retried before switching")
+    @Test("A transient error is retried with a growing pause before switching")
     func transientRetries() async throws {
         let store = ModelCooldownStore()
-        let runner = ModelRotationRunner(targets: [a, b], store: store, now: { Date() }, sleep: { _ in })
+        let clock = Clock(start: now)
         var calls: [String] = []
-        let outcome = try await runner.run(onEvent: { _ in }) { target in
+        let outcome = try await runner([a, b], store: store, clock: clock).run(onEvent: { _ in }) { target in
             calls.append(target.model)
             if target == a { throw DirectChatError.http(status: 500, body: "") }
             return 1
         }
         #expect(outcome.target == b)
         #expect(calls == ["a", "a", "a", "b"])
+        #expect(clock.sleeps == [5, 10])
+        #expect(store.cooldown(for: a.key, now: clock.now) != nil, "a is checked again in 5 minutes")
     }
 
-    @Test("When every model is limited, the turn waits for the nearest reset")
-    func waitsForReset() async throws {
+    @Test("Every model limited: the turn waits for the 5-minute check and never gives up")
+    func neverGivesUp() async throws {
         let store = ModelCooldownStore()
-        let clock = Sleeps()
-        let start = now
-        let runner = ModelRotationRunner(
-            targets: [a, b], store: store,
-            now: { start.addingTimeInterval(clock.values.reduce(0, +)) },
-            sleep: { clock.values.append($0) }
-        )
+        let clock = Clock(start: now)
         var events: [RotationEvent] = []
         var calls = 0
-        let outcome = try await runner.run(onEvent: { events.append($0) }) { target in
+        let outcome = try await runner([a, b], store: store, clock: clock).run(onEvent: { events.append($0) }) { target in
             calls += 1
-            if calls <= 2 { throw DirectChatError.http(status: 429, body: "[retry-after: \(target == a ? 600 : 900)]") }
+            if calls <= 60 { throw DirectChatError.http(status: 429, body: "[retry-after: 40000]") }
             return target.model
         }
         #expect(outcome.value == "a")
-        #expect(clock.values == [600])
-        #expect(events.contains(.waiting(until: start.addingTimeInterval(600))))
+        #expect(calls == 61)
+        #expect(!clock.sleeps.isEmpty)
+        #expect(clock.sleeps.allSatisfy { $0 <= 5 * 60 }, "no pause is longer than 5 minutes")
+        #expect(events.contains(.waiting(until: now.addingTimeInterval(5 * 60))))
+    }
+
+    @Test("A refusing model (401/404) is checked again in 5 minutes, not dropped for the turn")
+    func brokenIsRechecked() async throws {
+        let store = ModelCooldownStore()
+        let clock = Clock(start: now)
+        var calls: [String] = []
+        var keyFixed = false
+        let outcome = try await runner([a, b, c], store: store, clock: clock).run(onEvent: { _ in }) { target in
+            calls.append(target.model)
+            switch target.model {
+            case "a", "b": throw DirectChatError.http(status: 429, body: "")
+            default:
+                guard keyFixed else { keyFixed = true; throw DirectChatError.http(status: 401, body: "bad key") }
+                return "c"
+            }
+        }
+        #expect(outcome.value == "c")
+        #expect(calls == ["a", "b", "c", "a", "b", "c"])
+        #expect(clock.sleeps == [5 * 60])
+    }
+
+    @Test("A too-big request is resent smaller on the same model; with nothing to cut it waits for the check")
+    func oversizedRequest() async throws {
+        let store = ModelCooldownStore()
+        let clock = Clock(start: now)
+        var reductions = 0
+        var events: [RotationEvent] = []
+        var calls: [String] = []
+        var rotation = runner([a, b], store: store, clock: clock)
+        rotation.reduceRequest = { _ in reductions += 1; return reductions == 1 }
+        let outcome = try await rotation.run(onEvent: { events.append($0) }) { target in
+            calls.append(target.model)
+            if target == a { throw DirectChatError.http(status: 400, body: "No eligible deployment") }
+            return target.model
+        }
+        #expect(calls == ["a", "a", "b"])
+        #expect(outcome.target == b)
+        #expect(events.contains(.requestReduced(target: a)))
+        #expect(ModelRotationLogic.reducedMaxTokens(ModelCallParameters(maxTokens: 200_000))?.maxTokens == 100_000)
+        #expect(ModelRotationLogic.reducedMaxTokens(ModelCallParameters(maxTokens: 300))?.maxTokens == 256)
+        #expect(ModelRotationLogic.reducedMaxTokens(ModelCallParameters(maxTokens: 256)) == nil)
+        #expect(ModelRotationLogic.reducedMaxTokens(ModelCallParameters()) == nil)
+    }
+
+    @Test("Stop while waiting: no request after cancellation")
+    func stopWhileWaiting() async {
+        let store = ModelCooldownStore()
+        var calls = 0
+        let rotation = ModelRotationRunner(targets: [a], store: store, now: { Date() },
+                                           sleep: { _ in throw CancellationError() }, jitter: { 0 })
+        await #expect(throws: CancellationError.self) {
+            _ = try await rotation.run(onEvent: { _ in }) { _ -> Int in
+                calls += 1
+                throw DirectChatError.http(status: 429, body: "")
+            }
+        }
+        #expect(calls == 1)
     }
 
     @Test("The orchestrator can switch away from a model at once")
     func orchestratorSwitch() async throws {
-        var runner = ModelRotationRunner(targets: [a, b], store: ModelCooldownStore(), sleep: { _ in })
-        runner.advisor = { _, _ in .switchModel }
+        var rotation = runner([a, b], store: ModelCooldownStore(), clock: Clock(start: now))
+        rotation.advisor = { _, _ in .switchModel }
         var calls: [String] = []
-        _ = try await runner.run(onEvent: { _ in }) { target in
+        _ = try await rotation.run(onEvent: { _ in }) { target in
             calls.append(target.model)
             if target == a { throw DirectChatError.http(status: 500, body: "") }
             return 0

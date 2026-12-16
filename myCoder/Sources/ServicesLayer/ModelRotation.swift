@@ -1,12 +1,13 @@
 import Foundation
 
-/// Model rotation (owner 2026-12-13, item 5): when the current model hits a
-/// limit, the turn continues on the next model of the rotation list at once;
-/// a model that keeps failing is retried a few times, then switched. The
-/// first model comes back when its limit resets. Providers usually say when a
-/// limit ends; when they do not, the model is checked again every 30 minutes.
-/// If every model is limited, the turn waits for the nearest reset instead of
-/// stopping, so night work goes on without the owner.
+/// Model rotation (owner 2026-12-13, item 5; directive 2026-12-16, book
+/// items 1.2 and 1.8): when the current model hits a limit, the turn continues
+/// on the next model of the rotation list at once; a model that keeps failing
+/// is retried a few times, then switched. A limited or refusing model is
+/// checked again every 5 minutes, whatever reset time the provider claims
+/// (opencode says «40 000 s» and resets in 5–7 hours, or earlier). If every
+/// model is unavailable, the turn waits for the nearest 5-minute check and
+/// goes on; only «Stop» or quitting the app ends it.
 
 import MyCoderCore
 import MyCoderStorage
@@ -16,8 +17,13 @@ package enum ModelFailureKind: Equatable {
     case limit(resetAt: Date?)
     /// Network, timeout, 5xx, empty answer: worth a few retries.
     case transient
-    /// The model itself refuses (unknown model, bad request): switch at once.
+    /// The model itself refuses (unknown model, bad key, bad request): switch
+    /// at once and check it again in 5 minutes (a key can be topped up, a
+    /// model can come back).
     case broken
+    /// The request itself is too big for the provider (max_tokens or context):
+    /// the same body will never pass, so the request is fixed and resent.
+    case oversizedRequest
 }
 
 /// One model the turn can run on.
@@ -40,20 +46,23 @@ package struct RotationTarget: Equatable, Sendable {
 
 /// Pure decisions of the rotation.
 package enum ModelRotationLogic {
-    /// Recheck interval when the provider did not say when the limit ends.
-    package static let defaultRecheck: TimeInterval = 30 * 60
+    /// How often a limited or refusing model is checked again (directive
+    /// 2026-12-16): the provider's own reset time is not trusted.
+    package static let recheckInterval: TimeInterval = 5 * 60
     /// Retries of a transient failure before switching to the next model.
     package static let transientRetries = 3
-    /// Longest single wait when every model is limited.
-    package static let maxWait: TimeInterval = 8 * 60 * 60
+    /// Smallest output limit a too-big request is cut down to.
+    package static let minMaxTokens = 256
     /// Marker the streamer appends to an HTTP error body from the headers.
     package static let retryAfterMarker = "[retry-after:"
 
     /// - Input: ошибка запроса, текущее время.
     /// - Output: лимит (с временем сброса, если известно), временный сбой или поломка.
-    /// - What: 429/402 и тексты про квоту/кредиты — лимит; 408/5xx/сеть/пустой
-    ///   ответ — временный сбой; прочие 4xx — модель не работает.
-    /// - Dependencies: `DirectChatError`, `resetDate`.
+    /// - What: 429/402 и тексты про квоту/кредиты — лимит; слишком большой
+    ///   запрос (max_tokens, контекст) — запрос надо исправить; 408/5xx/сеть/
+    ///   пустой ответ/ошибка внутри SSE — временный сбой; прочие 4xx — модель
+    ///   не работает (проверка через 5 минут).
+    /// - Dependencies: `DirectChatError`, `resetDate`, `isOversizedRequest`.
     package static func classify(_ error: Error, now: Date = Date()) -> ModelFailureKind {
         if let chat = error as? DirectChatError {
             switch chat {
@@ -63,6 +72,7 @@ package enum ModelRotationLogic {
                 if status == 429 || status == 402 || mentionsLimit(body) {
                     return .limit(resetAt: resetDate(from: body, now: now))
                 }
+                if status >= 400, isOversizedRequest(body) { return .oversizedRequest }
                 if status == 408 || status >= 500 { return .transient }
                 return .broken
             case .transport, .emptyResponse, .decode:
@@ -80,8 +90,32 @@ package enum ModelRotationLogic {
     package static func mentionsLimit(_ text: String) -> Bool {
         let lower = text.lowercased()
         return ["rate limit", "rate_limit", "ratelimit", "quota", "insufficient", "credits",
-                "too many requests", "limit exceeded", "usage limit", "resource_exhausted"]
+                "too many requests", "limit exceeded", "usage limit", "resource_exhausted",
+                "free_tier", "free tier"]
             .contains { lower.contains($0) }
+    }
+
+    /// - Input: текст ошибки. - Output: true — провайдер отверг слишком большой запрос.
+    /// - What: kitani «No eligible deployment» на большом max_tokens, OpenAI
+    ///   `context_length_exceeded`, «maximum context length», жалобы на
+    ///   max_tokens — такой запрос надо уменьшить, а не слать то же тело.
+    /// - Dependencies: нет.
+    package static func isOversizedRequest(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        return ["no eligible deployment", "max_tokens", "max_completion_tokens", "max_output_tokens",
+                "context_length_exceeded", "maximum context length", "context window"]
+            .contains { lower.contains($0) }
+    }
+
+    /// - Input: параметры запроса. - Output: те же параметры с вдвое меньшим
+    ///   `maxTokens` или nil, если уменьшать нечего.
+    /// - What: max_tokens не задан или уже на минимуме — исправить запрос
+    ///   этим способом нельзя. - Dependencies: `minMaxTokens`.
+    package static func reducedMaxTokens(_ parameters: ModelCallParameters) -> ModelCallParameters? {
+        guard let current = parameters.maxTokens, current > minMaxTokens else { return nil }
+        var reduced = parameters
+        reduced.maxTokens = max(minMaxTokens, current / 2)
+        return reduced
     }
 
     /// When the provider says the limit ends, from the error text.
@@ -184,11 +218,49 @@ package enum ModelRotationLogic {
         return value
     }
 
-    /// - Input: ошибка лимита, время. - Output: до какого времени модель отдыхает.
-    /// - What: время сброса провайдера или проверка через 30 минут.
-    /// - Dependencies: `defaultRecheck`.
-    package static func cooldownUntil(resetAt: Date?, now: Date) -> Date {
-        guard let resetAt else { return now.addingTimeInterval(defaultRecheck) }
-        return max(resetAt, now)
+    /// - Input: заявленное провайдером время сброса (только справка), время.
+    /// - Output: когда модель проверить снова.
+    /// - What: всегда через 5 минут (директива 2026-12-16): заявленному
+    ///   времени не верим — opencode пишет «40 000 с», а сброс через 5–7 ч.
+    /// - Dependencies: `recheckInterval`.
+    package static func cooldownUntil(resetAt _: Date?, now: Date) -> Date {
+        now.addingTimeInterval(recheckInterval)
+    }
+
+    /// - Input: секунды. - Output: «11 ч 6 мин» на языке системы.
+    /// - What: длительность для статуса и консоли, не больше двух единиц.
+    /// - Dependencies: `DateComponentsFormatter`.
+    package static func humanDuration(_ seconds: TimeInterval) -> String {
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .abbreviated
+        formatter.allowedUnits = [.hour, .minute, .second]
+        formatter.maximumUnitCount = 2
+        return formatter.string(from: max(0, seconds.rounded())) ?? "\(Int(seconds)) s"
+    }
+}
+
+/// Fixes of a too-big request for one turn (book item 1.2): when a provider
+/// rejects the size, the next request of that model goes with half the
+/// `max_tokens`, not with the same body again. Used inside one turn only.
+package final class RequestParameterFixes {
+    private var reduced: [String: ModelCallParameters] = [:]
+
+    package init() {}
+
+    /// - Input: модель. - Output: параметры запроса с учётом исправлений.
+    /// - What: уменьшенные в этом ходе параметры или сохранённые в меню модели.
+    /// - Dependencies: `ModelCallParametersStore`.
+    package func parameters(for model: String) -> ModelCallParameters {
+        reduced[model] ?? ModelCallParametersStore.parameters(for: model)
+    }
+
+    /// - Input: модель. - Output: true — следующий запрос будет меньше.
+    /// - What: вдвое уменьшает max_tokens; false — уменьшать нечего (запрос
+    ///   исправить этим способом нельзя). - Dependencies: `ModelRotationLogic.reducedMaxTokens`.
+    @discardableResult
+    package func reduce(model: String) -> Bool {
+        guard let next = ModelRotationLogic.reducedMaxTokens(parameters(for: model)) else { return false }
+        reduced[model] = next
+        return true
     }
 }

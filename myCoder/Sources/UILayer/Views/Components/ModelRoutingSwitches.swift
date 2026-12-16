@@ -124,7 +124,7 @@ package struct ModelRotationSection: View {
                 Spacer()
                 addMenu
             }
-            Text(L.t("On a limit or repeated errors the turn continues on the next model. The first one comes back when its limit resets; without a reset time it is checked every 30 minutes."))
+            Text(L.t("On a limit or repeated errors the turn continues on the next model. An unavailable model is checked every 5 minutes, whatever reset time the provider claims, and the first one comes back as soon as it works. The turn never gives up by itself: only Stop ends it."))
                 .interfaceFont(size: 9)
                 .foregroundColor(Color.mimo.textMuted)
                 .fixedSize(horizontal: false, vertical: true)

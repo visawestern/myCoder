@@ -1,8 +1,8 @@
 import Foundation
 
-/// Model rotation in the chat's direct tool loop (owner 2026-12-13, item 5).
-/// With an empty rotation list the old behaviour stays: the same model with
-/// `RequestRetryPolicy` retries.
+/// Model rotation in the chat's direct tool loop (owner 2026-12-13, item 5;
+/// directive 2026-12-16). With an empty rotation list the same model is
+/// retried with `RequestRetryPolicy` until «Stop».
 extension ChatPanelView {
 
     /// - Input: адрес, ключ и модель хода.
@@ -31,49 +31,54 @@ extension ChatPanelView {
     ///   (строка о смене модели добавляется в них), активная модель.
     /// - Output: ответ модели; `activeModel` — модель, которая ответила.
     /// - What: при лимите — сразу следующая модель и строка «модель X упёрлась
-    ///   в лимит, продолжаю на Y»; все в лимите — ждёт ближайший сброс.
-    /// - Dependencies: `ModelRotationRunner`, `streamDirectChat`, `RequestRetryPolicy`.
+    ///   в лимит, продолжаю на Y»; все недоступны — ждёт ближайшую 5-минутную
+    ///   проверку. Повторы бесконечны, прекращает их только «Стоп» (п. 1.2/1.8
+    ///   книги улучшений); слишком большой запрос уходит повторно с меньшим
+    ///   max_tokens.
+    /// - Dependencies: `ModelRotationRunner`, `streamDirectChat`, `RequestRetryPolicy`,
+    ///   `RequestParameterFixes`, `reportRetry`.
     package func streamDirectChatRotating(targets: [RotationTarget],
                                   messages: [DirectChatMessage],
                                   assistantID: String,
                                   sessionID: String?,
                                   timelineParts: inout [MessagePartContent],
                                   activeModel: inout String) async throws -> DirectChatResult {
+        let fixes = RequestParameterFixes()
         guard targets.count > 1 else {
-            // No rotation list: the old path, same model with retries.
+            // No rotation list: the same model, retried until «Stop».
             let parts = timelineParts
             let model = targets.first?.model ?? activeModel
             return try await RequestRetryPolicy.withRetries(onRetry: { notice in
-                // Повтор виден сразу и в трёх местах: статус рядом с
-                // «Генерация...», строка консоли и заметка ПРЯМО в сообщении
-                // чата (owner 2026-12-15: лимиты исчерпаны, а в чате пусто).
-                await ChatConsoleLog.record(sessionID, "⚠︎ " + notice.text)
-                if let sessionID {
-                    await MainActor.run {
-                        GenerationLogStore.shared.setStatus(sessionID: sessionID, "⚠︎ " + notice.text)
-                        self.messageStore.update(id: assistantID) { msg in
-                            msg.parts = AssistantTurnPartsLogic.upsertRetryNote(
-                                msg.parts, text: "⚠︎ " + notice.text)
-                        }
-                    }
-                }
+                await self.reportRetry("⚠︎ " + notice.text, sessionID: sessionID, assistantID: assistantID)
             }) {
-                try await streamDirectChat(
-                    baseURL: targets.first?.baseURL ?? "", apiKey: targets.first?.apiKey, model: model,
-                    messages: messages, parameters: ModelCallParametersStore.parameters(for: model),
-                    assistantID: assistantID, timelineParts: parts
-                )
+                do {
+                    return try await streamDirectChat(
+                        baseURL: targets.first?.baseURL ?? "", apiKey: targets.first?.apiKey, model: model,
+                        messages: messages, parameters: fixes.parameters(for: model),
+                        assistantID: assistantID, timelineParts: parts
+                    )
+                } catch {
+                    if ModelRotationLogic.classify(error) == .oversizedRequest, fixes.reduce(model: model) {
+                        await ChatConsoleLog.record(sessionID, Self.rotationNote(.requestReduced(
+                            target: targets.first ?? RotationTarget(providerID: "", baseURL: "", apiKey: nil, model: model))))
+                    }
+                    throw error
+                }
             }
         }
         var runner = ModelRotationRunner(targets: targets)
+        runner.reduceRequest = { target in fixes.reduce(model: target.model) }
         let orchestrated = await MainActor.run { appState.effectiveContextMode == .orchestrator }
         if orchestrated { runner.advisor = { target, error in await Self.orchestratorAdvice(model: target.model, error: error) } }
         var notes: [MessagePartContent] = []
+        var waitingNoteIndex: Int?
         let parts = timelineParts
         let outcome = try await runner.run(onEvent: { event in
-            notes.append(.orchestratorNote(Self.rotationNote(event)))
-            if case .switched(let from, _, let reason) = event {
-                let note = Self.rotationNote(event)
+            let note = Self.rotationNote(event)
+            Task { await self.reportRetry(note, sessionID: sessionID, assistantID: nil) }
+            switch event {
+            case .switched(let from, _, let reason):
+                notes.append(.orchestratorNote(note))
                 Task { @MainActor in
                     self.appState.recordRouteJournalEntry(TurnRouteJournalEntry(
                         id: UUID().uuidString, sessionID: sessionID, role: .execution,
@@ -83,11 +88,21 @@ extension ChatPanelView {
                         error: reason == .limit ? "limit: \(note)" : note
                     ))
                 }
+            case .waiting:
+                // Одна строка ожидания в чате, а не новая каждые 5 минут за ночь.
+                if let index = waitingNoteIndex {
+                    notes[index] = .orchestratorNote(note)
+                } else {
+                    waitingNoteIndex = notes.count
+                    notes.append(.orchestratorNote(note))
+                }
+            case .claimedReset, .requestReduced, .retrying:
+                break
             }
         }, operation: { target in
             try await streamDirectChat(
                 baseURL: target.baseURL, apiKey: target.apiKey, model: target.model,
-                messages: messages, parameters: ModelCallParametersStore.parameters(for: target.model),
+                messages: messages, parameters: fixes.parameters(for: target.model),
                 assistantID: assistantID, timelineParts: parts + notes
             )
         })
@@ -96,10 +111,31 @@ extension ChatPanelView {
         return outcome.value
     }
 
+    /// - Input: строка о повторе, id сессии, id ответа (nil — без заметки в сообщении).
+    /// - Output: нет.
+    /// - What: повтор виден сразу и в трёх местах: строка консоли, статус рядом
+    ///   с «Генерация...» и заметка ПРЯМО в сообщении чата (owner 2026-12-15:
+    ///   лимиты исчерпаны, а в чате пусто).
+    /// - Dependencies: `ChatConsoleLog`, `GenerationLogStore`, `AssistantTurnPartsLogic`.
+    package func reportRetry(_ text: String, sessionID: String?, assistantID: String?) async {
+        await ChatConsoleLog.record(sessionID, text)
+        guard let sessionID else { return }
+        await MainActor.run {
+            GenerationLogStore.shared.setStatus(sessionID: sessionID, text)
+            if let assistantID {
+                self.messageStore.update(id: assistantID) { msg in
+                    msg.parts = AssistantTurnPartsLogic.upsertRetryNote(msg.parts, text: text)
+                }
+            }
+        }
+    }
+
     /// - Input: событие ротации. - Output: строка для чата на языке интерфейса.
-    /// - What: «модель X упёрлась в лимит, продолжаю на Y» и ожидание сброса.
-    /// - Dependencies: `L.t`.
-    package static func rotationNote(_ event: RotationEvent) -> String {
+    /// - What: «модель X упёрлась в лимит, продолжаю на Y», ожидание проверки,
+    ///   заявленный провайдером сброс (не используется), уменьшенный запрос,
+    ///   повтор той же модели.
+    /// - Dependencies: `L.t`, `ModelRotationLogic.humanDuration`.
+    package static func rotationNote(_ event: RotationEvent, now: Date = Date()) -> String {
         switch event {
         case .switched(let from, let to, let reason):
             let key: String
@@ -111,8 +147,15 @@ extension ChatPanelView {
             return L.t(key, from.model, to.model)
         case .waiting(let until):
             let formatter = DateFormatter()
-            formatter.timeStyle = .short
-            return L.t("All models are at their limit, waiting until %@", formatter.string(from: until))
+            formatter.timeStyle = .medium
+            return L.t("All models are unavailable, next check at %@", formatter.string(from: until))
+        case .claimedReset(let target, let at):
+            return L.t("Model %@: provider says the limit resets in %@ (not used, checking every 5 min)",
+                       target.model, ModelRotationLogic.humanDuration(at.timeIntervalSince(now)))
+        case .requestReduced(let target):
+            return L.t("Model %@ rejected the request size, resending with a smaller max_tokens", target.model)
+        case .retrying(let target, let attempt, let delay, let error):
+            return L.t("Model %@: %@ — attempt %@ in %@ s", target.model, error, String(attempt), String(Int(delay.rounded())))
         }
     }
 

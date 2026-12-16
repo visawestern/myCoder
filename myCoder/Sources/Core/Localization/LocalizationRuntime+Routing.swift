@@ -100,13 +100,18 @@ extension LocalizationRuntime {
         "All roles": "Все роли",
         "This mode cannot run without this role": "Без этой роли режим не работает",
         "Model rotation": "Ротация моделей",
-        "On a limit or repeated errors the turn continues on the next model. The first one comes back when its limit resets; without a reset time it is checked every 30 minutes.":
-            "При лимите или повторных ошибках ход продолжается на следующей модели. Первая возвращается, когда её лимит сбросится; если время сброса не сообщено, проверка каждые 30 минут.",
+        "On a limit or repeated errors the turn continues on the next model. An unavailable model is checked every 5 minutes, whatever reset time the provider claims, and the first one comes back as soon as it works. The turn never gives up by itself: only Stop ends it.":
+            "При лимите или повторных ошибках ход продолжается на следующей модели. Недоступная модель проверяется каждые 5 минут, что бы ни заявлял провайдер о сбросе, и первая возвращается, как только заработает. Сам ход не сдаётся: прекращает его только «Стоп».",
         "Add model": "Добавить модель",
         "Move up": "Выше",
         "Model %@ hit its limit, continuing on %@": "Модель %@ упёрлась в лимит, продолжаю на %@",
         "Model %@ keeps failing, continuing on %@": "Модель %@ раз за разом выдаёт ошибку, продолжаю на %@",
         "Model %@ refused the request, continuing on %@": "Модель %@ отклонила запрос, продолжаю на %@",
-        "All models are at their limit, waiting until %@": "Все модели в лимите, жду до %@"
+        "All models are unavailable, next check at %@": "Все модели недоступны, следующая проверка в %@",
+        "Model %@: provider says the limit resets in %@ (not used, checking every 5 min)":
+            "Модель %@: провайдер заявляет сброс лимита через %@ (не используем, проверка каждые 5 мин)",
+        "Model %@ rejected the request size, resending with a smaller max_tokens":
+            "Модель %@ отвергла размер запроса, отправляю снова с меньшим max_tokens",
+        "Model %@: %@ — attempt %@ in %@ s": "Модель %@: %@ — попытка %@ через %@ с"
     ]
 }

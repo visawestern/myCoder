@@ -2,84 +2,101 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
-/// Политика повторных попыток для ТРАНЗИЕНТНЫХ сбоев провайдеров.
+/// Политика повторных попыток для сбоев провайдеров.
 ///
 /// Репорт 2026-10-30: «The provider returned an empty response…» — это
 /// кратковременный сбой, а не ошибка конфигурации; повторные попытки
 /// нужны. Политика общая для ВСЕХ провайдеров (direct OpenAI-совместимый,
-/// ACP, OpenCode Serve, Mimo Serve) и покрывает:
-/// - пустые ответы (emptyResponse) всех провайдеров;
-/// - HTTP-статусы, которые подразумевают повтор: 408, 429, 500, 502,
-///   503, 504.
+/// ACP, OpenCode Serve, Mimo Serve).
 ///
-/// Лимит: до 10 суммарных попыток; пауза растёт экспоненциально
-/// (0.5с → 1с → 2с …) и обрезается на 60 секундах. Ошибки вне этого
-/// класса (401/403/404, транспорт, parse) НЕ ретраятся — повтор их скроет.
+/// Директива владельца 2026-12-16 (книга улучшений, п. 1.2): лимиты и сбои у
+/// моделей временные — ошибка сейчас, а через 5 минут модель работает как ни в
+/// чём не бывало. Поэтому повторы бесконечны: их прекращает только «Стоп»
+/// (отмена задачи) или выход из программы. Пауза растёт 5 → 10 → 20 → 40 →
+/// 80 → 160 → 300 с и дальше держится на 300 с (потолок 5 минут), с
+/// джиттером ±10%, чтобы чаты не били в провайдера одновременно. Время
+/// сброса, которое заявляет провайдер, — только справка в статусе.
 package enum RequestRetryPolicy {
 
-    /// Суммарное число попыток (включая первую).
-    package static let defaultMaxAttempts = 10
-    /// Верхний предел паузы между попытками.
-    package static let maxDelaySeconds: TimeInterval = 60
-    /// HTTP-статусы, которые подразумевают повтор.
-    package static let retryableStatuses: Set<Int> = [408, 429, 500, 502, 503, 504]
+    /// Пауза перед первым повтором.
+    package static let baseDelaySeconds: TimeInterval = 5
+    /// Верхний предел паузы между попытками (5 минут).
+    package static let maxDelaySeconds: TimeInterval = 5 * 60
+    /// Доля джиттера: ±10%.
+    package static let jitterFraction = 0.1
 
-    /// Является ли ошибка транзиентной (стоит ли её повторять).
+    /// Пауза по умолчанию: настоящий сон, отмена пробрасывается.
+    package static let defaultSleep: @Sendable (TimeInterval) async throws -> Void = { seconds in
+        try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+    }
+    /// Источник джиттера по умолчанию: случайное число в −1…1.
+    package static let defaultJitter: @Sendable () -> Double = { Double.random(in: -1...1) }
+
+    /// - Input: ошибка. - Output: true — запрос стоит повторить.
+    /// - What: повторяется всё, кроме отмены: «Стоп» — единственное, что
+    ///   прекращает повторы (директива 2026-12-16). Неверный запрос перед
+    ///   повтором исправляет вызывающий (см. `ModelRotationLogic.isOversizedRequest`).
+    /// - Dependencies: нет.
     package static func isRetryable(_ error: Error) -> Bool {
-        if case DirectChatError.emptyResponse = error { return true }
-        if case DirectChatError.http(let status, _) = error, retryableStatuses.contains(status) { return true }
-        if case OpenCodeServeError.emptyResponse = error { return true }
-        if case OpenCodeServeError.http(let status, _) = error, retryableStatuses.contains(status) { return true }
-        if case ACPError.emptyResponse = error { return true }
-        if case ACPError.httpError(let status, _) = error, retryableStatuses.contains(status) { return true }
-        if case MimoServeError.emptyResponse = error { return true }
-        if case MimoServeError.httpError(let status, _) = error, retryableStatuses.contains(status) { return true }
-        return false
+        !(error is CancellationError)
     }
 
-    /// `attempt` — число УЖЕ выполненных попыток (0..). Повтор возможен,
-    /// пока суммарно не исчерпаны `maxAttempts`.
-    package static func shouldRetry(_ error: Error,
-                            attempt: Int,
-                            maxAttempts: Int = defaultMaxAttempts) -> Bool {
-        attempt + 1 < maxAttempts && isRetryable(error)
+    /// - Input: число уже выполненных попыток, ошибка, потолок (nil — без потолка).
+    /// - Output: true — повтор нужен.
+    /// - What: потолок задают только тесты; в работе его нет.
+    /// - Dependencies: `isRetryable`.
+    package static func shouldRetry(_ error: Error, attempt: Int, maxAttempts: Int? = nil) -> Bool {
+        guard isRetryable(error) else { return false }
+        guard let maxAttempts else { return true }
+        return attempt + 1 < maxAttempts
     }
 
-    /// Экспоненциальная пауза, ограниченная 60 секундами.
+    /// - Input: номер повтора (1 — первый). - Output: пауза в секундах.
+    /// - What: 5 · 2^(n−1), не больше 300 с. - Dependencies: нет.
     package static func delayBeforeRetry(attempt: Int) -> TimeInterval {
-        min(0.5 * pow(2.0, Double(max(0, attempt))), maxDelaySeconds)
+        let exponent = Double(min(max(0, attempt - 1), 16))
+        return min(baseDelaySeconds * pow(2.0, exponent), maxDelaySeconds)
     }
 
-    /// Выполняет `operation`, ретрая только транзиентные сбои.
-    /// `attempts` — суммарное число попыток (включая первую).
-    /// `onRetry` (owner 2026-12-15) вызывается перед каждой паузой: повторы
-    /// раньше шли молча до ~5 минут, а чат показывал только «Генерация...».
-    package static func withRetries<T>(attempts: Int = defaultMaxAttempts,
+    /// - Input: пауза, случайное число в −1…1.
+    /// - Output: пауза ±10%, но не больше потолка 300 с.
+    /// - What: разводит повторы разных чатов во времени. - Dependencies: нет.
+    package static func jittered(_ delay: TimeInterval, unit: Double) -> TimeInterval {
+        let clamped = min(max(unit, -1), 1)
+        return min(max(0, delay * (1 + jitterFraction * clamped)), maxDelaySeconds)
+    }
+
+    /// Выполняет `operation`, повторяя её после любой ошибки, кроме отмены.
+    ///
+    /// - Input: потолок попыток (nil — без потолка, так в работе), пауза и
+    ///   джиттер (подменяются в тестах), колбэк перед каждой паузой, операция.
+    /// - Output: первый успешный результат.
+    /// - What: бесконечные повторы с растущей паузой до 5 минут; `onRetry`
+    ///   (owner 2026-12-15) вызывается перед каждой паузой — повтор виден в
+    ///   статусе и консоли, а не идёт молча.
+    /// - Dependencies: `shouldRetry`, `delayBeforeRetry`, `jittered`, `RetryNotice`.
+    package static func withRetries<T>(attempts: Int? = nil,
+                               sleep: @Sendable (TimeInterval) async throws -> Void = defaultSleep,
+                               jitter: @Sendable () -> Double = defaultJitter,
                                onRetry: ((RetryNotice) async -> Void)? = nil,
                                operation: () async throws -> T) async throws -> T {
         var attempt = 0
-        while attempt < attempts {
-            // F-LLM-12: отмена вызывающего обязана прерывать цикл — пауза
-            // ниже бросает CancellationError, а здесь страхуемся на случай
-            // отмены между попытками.
-            if Task.isCancelled { throw CancellationError() }
+        while true {
+            // F-LLM-12: отмена вызывающего обязана прерывать цикл.
+            try Task.checkCancellation()
             do {
                 return try await operation()
             } catch {
-                guard shouldRetry(error, attempt: attempt, maxAttempts: attempts) else {
-                    throw error
-                }
+                guard shouldRetry(error, attempt: attempt, maxAttempts: attempts) else { throw error }
                 attempt += 1
-                let delay = delayBeforeRetry(attempt: attempt)
+                let delay = jittered(delayBeforeRetry(attempt: attempt), unit: jitter())
                 await onRetry?(RetryNotice(nextAttempt: attempt + 1, maxAttempts: attempts,
                                            delaySeconds: delay, error: error))
                 // try (не try?): отмена во время паузы пробрасывается наружу,
                 // а не глотается с последующим лишним запросом к провайдеру.
-                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                try await sleep(delay)
             }
         }
-        // Недостижимо: цикл выходит только через return или итоговый throw.
-        throw DirectChatError.transport("retries exhausted")
     }
 }
 
@@ -87,23 +104,48 @@ package enum RequestRetryPolicy {
 package struct RetryNotice {
     /// Номер следующей попытки (1-based, первая попытка — 1).
     package let nextAttempt: Int
-    package let maxAttempts: Int
+    /// Потолок попыток; nil — повторы без потолка (так в работе).
+    package let maxAttempts: Int?
     package let delaySeconds: TimeInterval
     package let error: Error
+    /// Когда, по словам провайдера, сбросится лимит (только справка).
+    package let claimedReset: Date?
+    /// Момент, от которого считается заявленный сброс.
+    package let now: Date
 
-    package init(nextAttempt: Int, maxAttempts: Int, delaySeconds: TimeInterval, error: Error) {
+    package init(nextAttempt: Int, maxAttempts: Int?, delaySeconds: TimeInterval, error: Error,
+                 now: Date = Date()) {
         self.nextAttempt = nextAttempt
         self.maxAttempts = maxAttempts
         self.delaySeconds = delaySeconds
         self.error = error
+        self.now = now
+        if case .limit(let resetAt) = ModelRotationLogic.classify(error, now: now) {
+            claimedReset = resetAt
+        } else {
+            claimedReset = nil
+        }
     }
 
-    /// - Input: none. - Output: строка «ошибка — повтор N из M через S с».
+    /// - Input: none.
+    /// - Output: «ошибка — попытка N, следующая через S с» и, если провайдер
+    ///   назвал время сброса, «провайдер: сброс через T (не используется)».
     /// - What: текст для статуса рядом с «Генерация...» и для консоли.
-    /// - Dependencies: `ChatConsoleLog.shortError`, `L.t`.
+    /// - Dependencies: `ChatConsoleLog.shortError`, `ModelRotationLogic.humanDuration`, `L.t`.
     package var text: String {
         let seconds = delaySeconds < 10 ? String(format: "%.1f", delaySeconds) : String(Int(delaySeconds))
-        return L.t("Request failed: %@ — retry %@ of %@ in %@ s",
-                   ChatConsoleLog.shortError(error), String(nextAttempt), String(maxAttempts), seconds)
+        let short = ChatConsoleLog.shortError(error)
+        var line: String
+        if let maxAttempts {
+            line = L.t("Request failed: %@ — retry %@ of %@ in %@ s",
+                       short, String(nextAttempt), String(maxAttempts), seconds)
+        } else {
+            line = L.t("Request failed: %@ — attempt %@ in %@ s, retries until Stop", short, String(nextAttempt), seconds)
+        }
+        if let claimedReset, claimedReset > now {
+            line += " · " + L.t("provider says reset in %@ (not used, checking every 5 min)",
+                                ModelRotationLogic.humanDuration(claimedReset.timeIntervalSince(now)))
+        }
+        return line
     }
 }
