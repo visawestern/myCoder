@@ -391,6 +391,14 @@ package enum LocalizationRuntime {
         "Nothing to export in this chat yet.": "В этом чате пока нечего экспортировать.",
         "Saved %@": "Сохранено: %@",
         "Could not save the chat: %@": "Не удалось сохранить чат: %@",
+        "Provider cut the reply at its output limit (%@ tokens): the unfinished tool call was not executed, the model was asked to write in parts": "Провайдер оборвал ответ на лимите вывода (%@ токенов): незаконченный вызов инструмента не исполнен, модель попросили писать по частям",
+        "Request failed: %@ — retry %@ of %@ in %@ s": "Ошибка запроса: %@ — повтор %@ из %@ через %@ с",
+        "Waiting for your approval: %@": "Жду вашего одобрения: %@",
+        "Generation log": "Консоль чата",
+        "No events": "Событий нет",
+        "Filter…": "Фильтр…",
+        "Running…": "Выполняется…",
+        "Idle": "Ожидание",
     ]
 
     package static func t(_ key: String) -> String {

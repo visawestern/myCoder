@@ -181,19 +181,16 @@ package struct TopBarView: View {
             )
             .help(L.t(AppLocalizationKey.locTerminal))
 
-            // Консоль чата (owner 2026-12-15): иконка со звёздочкой рядом с
-            // терминалом; раскрывает секцию консоли в правом сайдбаре,
-            // проекты при этом не закрываются.
+            // Консоль чата (owner 2026-12-15): отдельная панель у правого
+            // края; взаимоисключающая с сайдбаром «Проекты» (см. AppState).
             TopBarButton(
                 icon: "sparkle",
                 label: L.t("Generation log"),
-                isActive: false,
+                isActive: appState.consoleVisible,
                 showsLabel: false,
-                action: {
-                    appState.showGoal = true
-                    appState.revealConsoleRequests += 1
-                }
+                action: { withAnimation { appState.consoleVisible.toggle() } }
             )
+            .accessibilityIdentifier("chatConsoleToggle")
             .help(L.t("Generation log"))
         }
         .padding(.horizontal, 16)

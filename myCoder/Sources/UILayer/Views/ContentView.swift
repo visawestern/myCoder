@@ -75,6 +75,18 @@ package struct ContentView: View {
                 RightPanelView()
                     .frame(width: 300)
             }
+
+            // Консоль чата — своя колонка у самого правого края (owner
+            // 2026-12-15); с сайдбаром «Проекты» взаимоисключающая.
+            if appState.consoleVisible, appState.selectedSession != nil {
+                Rectangle()
+                    .fill(Color.black)
+                    .frame(width: 1)
+
+                ChatConsolePanel()
+                    .frame(width: 380)
+                    .transition(.move(edge: .trailing))
+            }
         }
         .background(Color.mimo.background)
         // Вкладки проектов — во всю строку заголовка окна сразу за «светофором»

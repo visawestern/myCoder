@@ -104,13 +104,13 @@ struct RightPanelSpoilerLogicTests {
 
     @Test("Каждая секция имеет непустой стабильный идентификатор")
     func identifiersAreStable() {
-        #expect(RightPanelSection.allCases.count == 7)
+        #expect(RightPanelSection.allCases.count == 6)
         for section in RightPanelSection.allCases {
             #expect(!section.rawValue.isEmpty)
             #expect(!section.rawValue.contains(","))
         }
         // Порядок панели сверху вниз: гит, хромкаст, субагенты, терминал,
         // план, цель, консоль (owner 2026-12-15).
-        #expect(RightPanelSection.allCases == [.git, .chromecast, .subagents, .terminal, .plan, .goal, .console])
+        #expect(RightPanelSection.allCases == [.git, .chromecast, .subagents, .terminal, .plan, .goal])
     }
 }

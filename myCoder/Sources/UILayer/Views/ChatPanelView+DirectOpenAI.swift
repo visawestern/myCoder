@@ -409,12 +409,6 @@ extension ChatPanelView {
                                for: .waitBackground, from: item.call.arguments)["id"] {
                             reportedBackgroundIDs.insert(waitedID)
                         }
-                        if StreamDiagnostics.isEnabled {
-                            StreamDiagnostics.log(
-                                "[TOOL] \(item.call.name) result_bytes=\(toolResult.utf8.count)",
-                                file: "/tmp/mycoder_agent.log"
-                            )
-                        }
                         resultsBlock += WebToolProtocolEmulator.formatToolResult(
                             name: item.call.name, result: toolResult
                         ) + "\n"
@@ -461,12 +455,7 @@ extension ChatPanelView {
                             )
                         }
                     }
-                    if StreamDiagnostics.isEnabled {
-                        StreamDiagnostics.log(
-                            "[TOOL] \(item.call.name) result_bytes=\(toolResult.utf8.count)",
-                            file: "/tmp/mycoder_agent.log"
-                        )
-                    }
+                    await Self.logToolResult(item.call, result: toolResult, sessionID: sendSessionID)
                     resultsBlock += WebToolProtocolEmulator.formatToolResult(
                         name: item.call.name, result: toolResult
                     ) + "\n"

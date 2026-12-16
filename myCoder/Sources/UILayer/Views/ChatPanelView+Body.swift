@@ -206,8 +206,7 @@ extension ChatPanelView {
                 // Звёздочка по запросу владельца открывает консоль
                 // генерации этого чата (лог каждого действия со временем).
                 Button {
-                    appState.showGoal = true
-                    appState.revealConsoleRequests += 1
+                    withAnimation { appState.consoleVisible = true }
                 } label: {
                     Image(systemName: "sparkle")
                         .interfaceFont(size: 12)
@@ -222,6 +221,8 @@ extension ChatPanelView {
                 Text(L.t(AppLocalizationKey.statusBarGenerating))
                     .interfaceFont(size: 12)
                     .foregroundColor(Color.mimo.brand)
+                // Ошибка запроса / повтор / ожидание одобрения — временно рядом.
+                GenerationStatusText(sessionID: messageStore.currentSessionID)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)

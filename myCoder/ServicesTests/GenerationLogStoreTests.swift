@@ -49,21 +49,6 @@ struct GenerationLogStoreTests {
             == ["SSE delta +12 chars"])
     }
 
-    @Test("Консоль: секция правого сайдбара, без модального окна (owner 2026-12-15)")
-    func consoleIsSidebarSection() throws {
-        let section = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/ConsoleSection.swift")
-        #expect(section.contains("GenerationLogLogic.filtered"))
-        #expect(section.contains("store.clear(sessionID:"))
-        let panel = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/RightPanelView.swift")
-        #expect(panel.contains("ConsoleSection(spoiler: binding)"))
-        // Раскрытие по кнопке живёт в самой секции (onChange revealConsoleRequests).
-        let sectionSource = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/ConsoleSection.swift")
-        #expect(sectionSource.contains("revealConsoleRequests"))
-        let body = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Body.swift")
-        #expect(!body.contains(".sheet(isPresented: $showGenerationLog)"))
-        #expect(body.contains("revealConsoleRequests += 1"))
-    }
-
     @Test("Хук: routed-ход пишет события консоли")
     func routedTurnHooksExist() throws {
         let turn = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Turn.swift")

@@ -47,8 +47,8 @@ package class AppState: ObservableObject {
     @Published package var showGoal = false { didSet { defaults.set(showGoal, forKey: "com.mycoder.showGoal") } }
     /// Monotonic counter; incremented to move keyboard focus into the message input.
     @Published package var inputFocusRequest = 0
-    /// Счётчик раскрытия секции консоли в правом сайдбаре (owner 2026-12-15).
-    @Published package var revealConsoleRequests = 0
+    /// Консоль чата у правого края; взаимоисключающая с «Проектами» (owner 2026-12-15).
+    @Published package var consoleVisible = false { didSet { if consoleVisible, sidebarVisible { sidebarVisible = false } } }
     /// Enable the in-input command palette dropdown (plan Раздел 6 Блок 3 п.30); saved across launches (M11).
     @Published package var inputDropdownEnabled = true { didSet { defaults.set(inputDropdownEnabled, forKey: "com.mycoder.inputDropdownEnabled") } }
     @Published package var showSearch = false
@@ -151,7 +151,7 @@ package class AppState: ObservableObject {
     @Published package var providerConnectivity: [String: Bool] = [:]
     @Published package var maxTokens = true
     @Published package var askBeforeChanges = true
-    @Published package var sidebarVisible = true
+    @Published package var sidebarVisible = true { didSet { if sidebarVisible, consoleVisible { consoleVisible = false } } }
     
     @Published package var serverConnected = false
     @Published package var serverHost = "127.0.0.1"

@@ -29,43 +29,22 @@ package struct RightPanelView: View {
         )
     }
     package var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 0) {
-                    // Консоль первой (owner 2026-12-15): клик по кнопке
-                    // консоли виден сразу, а не под фолдом всех секций.
-                    ConsoleSection(spoiler: binding)
-                        .id("right-panel-console")
-                    Divider()
-                    GitToolsSection(spoiler: binding)
-                    Divider()
-                    ChromecastSection(spoiler: binding)
-                    Divider()
-                    SubagentsSection(spoiler: binding)
-                    Divider()
-                    TerminalSection(spoiler: binding)
-                    Divider()
-                    ProgressSection(spoiler: binding)
-                    Divider()
-                    GoalsSection(spoiler: binding)
-                }
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 0) {
+                GitToolsSection(spoiler: binding)
+                Divider()
+                ChromecastSection(spoiler: binding)
+                Divider()
+                SubagentsSection(spoiler: binding)
+                Divider()
+                TerminalSection(spoiler: binding)
+                Divider()
+                ProgressSection(spoiler: binding)
+                Divider()
+                GoalsSection(spoiler: binding)
             }
-            .onChange(of: appState.revealConsoleRequests) { _, _ in scrollToConsole(proxy) }
-            .onAppear { if appState.revealConsoleRequests > 0 { scrollToConsole(proxy) } }
         }
         .background(Color.mimo.surface)
-    }
-
-    /// Прокрутить панель к секции консоли.
-    ///
-    /// - Input: `proxy` — прокси скролла панели.
-    /// - Output: none.
-    /// - What: scrollTo верхней границы секции консоли с анимацией.
-    /// - Dependencies: нет.
-    private func scrollToConsole(_ proxy: ScrollViewProxy) {
-        withAnimation(.easeOut(duration: 0.2)) {
-            proxy.scrollTo("right-panel-console", anchor: .top)
-        }
     }
 }
 package struct GitToolsSection: View {

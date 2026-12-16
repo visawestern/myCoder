@@ -23,9 +23,6 @@ package enum RightPanelSection: String, CaseIterable, Hashable {
     case plan
     /// Цели (ЦЕЛЬ) текущего чата.
     case goal
-    /// Консоль генерации текущего чата (owner 2026-12-15: сайдбар справа,
-    /// а не модальное окно поверх чата и проектов).
-    case console
 }
 
 /// Чистая логика свёрнутости секций правой панели.

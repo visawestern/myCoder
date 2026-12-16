@@ -91,6 +91,13 @@ package struct RetryNotice {
     package let delaySeconds: TimeInterval
     package let error: Error
 
+    package init(nextAttempt: Int, maxAttempts: Int, delaySeconds: TimeInterval, error: Error) {
+        self.nextAttempt = nextAttempt
+        self.maxAttempts = maxAttempts
+        self.delaySeconds = delaySeconds
+        self.error = error
+    }
+
     /// - Input: none. - Output: строка «ошибка — повтор N из M через S с».
     /// - What: текст для статуса рядом с «Генерация...» и для консоли.
     /// - Dependencies: `ChatConsoleLog.shortError`, `L.t`.
