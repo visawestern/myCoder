@@ -100,6 +100,16 @@ package final class MyCoderAPIServer {
         Self.appendLog("MyCoderAPIServer.stop() called")
     }
 
+    /// Фактический порт слушателя REST API.
+    ///
+    /// - Input: нет.
+    /// - Output: порт после `.ready` (при `start(port: 0)` — выданный ОС); nil, пока слушатель не поднят.
+    /// - What: читает `port` на `queue` — там же его пишет обработчик `.ready`, поэтому без гонки. Нельзя вызывать с самой `queue` (deadlock).
+    /// - Dependencies: `queue`.
+    package func boundPort() -> UInt16? {
+        queue.sync { port > 0 ? UInt16(port) : nil }
+    }
+
     /// Запускает локальный HTTP-листнер REST API на 127.0.0.1.
     ///
     /// - Input: `endpointPort` — порт по умолчанию (`fixedPort` = 8766); его переопределяет env `MYCODER_API_PORT`.
@@ -131,8 +141,11 @@ package final class MyCoderAPIServer {
             listener?.stateUpdateHandler = { [weak self] state in
                 switch state {
                 case .ready:
-                    self?.port = Int(listenPort)
-                    let msg = "myCoder API server ready on http://127.0.0.1:\(listenPort)"
+                    // Фактический порт: при `start(port: 0)` ОС выдаёт свой —
+                    // его берём у листнера, иначе сообщаем запрошенный.
+                    let bound = self?.listener?.port?.rawValue ?? listenPort
+                    self?.port = Int(bound)
+                    let msg = "myCoder API server ready on http://127.0.0.1:\(bound)"
                     os_log("%{public}@", log: apiLog, type: .info, msg)
                     Self.appendLog(msg)
                 case .failed(let error):

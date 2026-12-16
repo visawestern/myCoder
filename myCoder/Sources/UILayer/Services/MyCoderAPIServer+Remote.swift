@@ -393,6 +393,8 @@ package final class RemoteServerRuntime: @unchecked Sendable {
 
     package var sessionKey: Data? { locked { key } }
     package var isListening: Bool { locked { listener != nil } }
+    /// Фактический порт активного листнера (при `startRemote(port: 0)` — выданный ОС); nil до `.ready` и без листнера.
+    package var boundPort: UInt16? { locked { listener?.port?.rawValue } }
 
     /// Отдаёт ключ сессии, только если листнер сейчас работает.
     ///
