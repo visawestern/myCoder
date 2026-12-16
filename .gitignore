@@ -74,6 +74,5 @@ FETCH_HEAD
 # scripts/test-parallel.sh run output
 logs/test-parallel/
 
-# SQLite WAL/SHM transients of repowise
-.repowise/*.db-shm
-.repowise/*.db-wal
+# repowise: локальный индекс/состояние сессий инструмента — не в репозитории
+.repowise/
