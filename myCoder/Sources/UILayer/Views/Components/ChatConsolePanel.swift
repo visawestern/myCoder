@@ -66,7 +66,7 @@ package struct ChatConsolePanel: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text("▌chat://console")
+            Text(verbatim: "▌chat://console")
                 .interfaceFont(size: 12, weight: .bold, design: .monospaced)
                 .foregroundColor(Self.green)
             Text("[\(allEntries.count)]")
@@ -86,7 +86,7 @@ package struct ChatConsolePanel: View {
 
     private var filterBar: some View {
         HStack(spacing: 6) {
-            Text("grep>")
+            Text(verbatim: "grep>")
                 .interfaceFont(size: 11, design: .monospaced)
                 .foregroundColor(Self.dim)
             TextField("", text: $filterText)

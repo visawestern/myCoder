@@ -234,13 +234,19 @@ struct ContextAssemblyChatPartTests {
         #expect(bootstrap.contains("upsertContextAssemblyPart("))
         #expect(directSend.contains("beginAssistantMessage("))
 
+        // `mergedDisplayParts(` — обёртка (ToolLoop), внутри которой тот же
+        // `preservingContextAssemblyParts(` плюс сохранение retry-заметок.
+        let toolLoop = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+ToolLoop.swift")
+        #expect(toolLoop.contains("func mergedDisplayParts("))
+        #expect(toolLoop.contains("into: MessageResponseMergeLogic.preservingContextAssemblyParts("))
         for path in [
             "myCoder/Sources/UILayer/Views/ChatPanelView+DirectOpenAI.swift",
             "myCoder/Sources/UILayer/Views/ChatPanelView+ToolLoop.swift",
             "myCoder/Sources/UILayer/Views/ChatPanelView+WebChat.swift"
         ] {
             let source = try RepoRoot.sourceText(path)
-            #expect(source.contains("preservingContextAssemblyParts("), "\(path) must keep the context spoiler")
+            let keeps = source.contains("preservingContextAssemblyParts(") || source.contains("mergedDisplayParts(existing:")
+            #expect(keeps, "\(path) must keep the context spoiler")
         }
 
         let rowParts = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/Components/MessageRowView+Parts.swift")
