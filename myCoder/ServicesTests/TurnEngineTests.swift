@@ -121,6 +121,35 @@ struct TurnEngineTests {
         #expect(second.contains { $0.role == "tool" && $0.toolCallID == "call_1" && $0.content == "ok: done" })
     }
 
+    @Test("Битый закрытый блок вызова: один запрос с просьбой переписать")
+    func malformedClosedBlockAsksForFeedback() async throws {
+        let transport = FakeTransport([
+            [.text("```tool\nnot a call\n```"), .finish(reason: "stop")],
+            [.text("готово"), .finish(reason: "stop")],
+        ])
+        let engine = TurnEngine(transport: transport, executor: FakeExecutor(),
+                                approvals: FixedApproval(allow: true))
+        try await engine.run(
+            TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")], model: "m")) { _ in }
+        #expect(transport.requests.count == 2)
+        #expect(transport.requests[1].messages.last?.content.contains("Re-emit") == true)
+    }
+
+    @Test("Объявленное действие без вызова: один нудж, затем финал")
+    func danglingIntentIsNudgedOnce() async throws {
+        let announced = "Let me check the resource counters in the JS."
+        let transport = FakeTransport([
+            [.text(announced), .finish(reason: "stop")],
+            [.text(announced), .finish(reason: "stop")],
+        ])
+        let engine = TurnEngine(transport: transport, executor: FakeExecutor(),
+                                approvals: FixedApproval(allow: true))
+        try await engine.run(
+            TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")], model: "m")) { _ in }
+        #expect(transport.requests.count == 2)
+        #expect(transport.requests[1].messages.last?.content == DanglingIntentLogic.nudgeMessage)
+    }
+
     @Test("Дополнительные сообщения перед итерацией попадают в следующий запрос")
     func beforeIterationInjectsMessages() async throws {
         let transport = FakeTransport([

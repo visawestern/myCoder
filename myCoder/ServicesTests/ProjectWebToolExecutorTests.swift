@@ -19,6 +19,19 @@ struct ProjectWebToolExecutorTests {
         ProjectWebToolExecutor(projectRoot: root.path, accessLevel: .fullAccess)
     }
 
+    @Test("Plan-режим enforced самим исполнителем: запись мимо плана отклонена")
+    func planModeDeniedByExecutor() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var executor = makeExecutor(root: root)
+        executor.planWorkspaceRedirect = true
+        let result = await executor.execute(
+            WebToolCall(name: "write_file", arguments: ["path": "notes.txt", "content": "x"]))
+        #expect(!result.hasPrefix("ok"), "запись мимо плана не должна пройти: \(result)")
+        #expect(!FileManager.default.fileExists(
+            atPath: root.appendingPathComponent("notes.txt").path))
+    }
+
     @Test func writeThenReadFile() async throws {
         let root = try makeRoot()
         let exec = makeExecutor(root: root)

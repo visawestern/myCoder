@@ -96,6 +96,11 @@ package actor TurnEngine {
         var iterations = 0
         // Первый внешний источник хода (книга, п. 8.2).
         var externalSource: String?
+        // Один нудж на «объявленное, но не сделанное» и до двух попыток на
+        // битый блок вызова.
+        var nudgedDanglingIntent = false
+        var malformedFeedbackCount = 0
+        var previousWasMalformedFeedback = false
         while iterations < maxIterations {
             iterations += 1
             try Task.checkCancellation()
@@ -140,6 +145,29 @@ package actor TurnEngine {
                             completionTokens: nil, contentChars: text.count)
                         : StreamContinuationLogic.continuationPrompt
                     conversation.append(DirectChatMessage(role: "user", content: hint))
+                    continue
+                }
+                // Битый блок вызова: один раз просим переписать корректно
+                // (то же поведение, что было в UI-цикле DirectOpenAI).
+                if malformedFeedbackCount < 2,
+                   let feedback = WebToolProtocolEmulator.malformedToolBlockFeedback(from: text) {
+                    malformedFeedbackCount += 1
+                    previousWasMalformedFeedback = true
+                    conversation.append(DirectChatMessage(role: "assistant", content: text))
+                    conversation.append(DirectChatMessage(role: "user", content: feedback))
+                    continue
+                }
+                // «Сейчас создам файл» без блока вызова: один раз просим
+                // модель выполнить объявленное.
+                if !nudgedDanglingIntent,
+                   DirectTurnLoopLogic.shouldNudgeDanglingIntent(
+                    response: text, alreadyNudged: nudgedDanglingIntent,
+                    hadMalformedFeedback: previousWasMalformedFeedback,
+                    iteration: iterations - 1, maxIterations: maxIterations) {
+                    nudgedDanglingIntent = true
+                    conversation.append(DirectChatMessage(role: "assistant", content: text))
+                    conversation.append(DirectChatMessage(role: "user", content: DanglingIntentLogic.nudgeMessage))
+                    previousWasMalformedFeedback = false
                     continue
                 }
                 await onEvent(.finished(finishReason: finishReason))

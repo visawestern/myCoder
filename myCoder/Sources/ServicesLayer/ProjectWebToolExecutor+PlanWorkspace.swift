@@ -315,3 +315,19 @@ extension ProjectWebToolExecutor {
         return exists ? rel : nil
     }
 }
+
+extension ProjectWebToolExecutor {
+    /// - Input: канонический вызов инструмента.
+    /// - Output: причина отказа plan-режима или nil.
+    /// - What: plan-политика enforced самим исполнителем, а не только UI-гейтом
+    ///   (путь через TurnEngine не должен уметь писать мимо плана); плановые
+    ///   файлы политика пропускает, их уводит redirect.
+    /// - Dependencies: `PlanModeToolPolicy`.
+    package func planModeDenial(for call: WebToolCall) -> String? {
+        guard planWorkspaceRedirect,
+              case .deny(let reason) = PlanModeToolPolicy.decision(for: call, mode: .plan) else {
+            return nil
+        }
+        return reason
+    }
+}

@@ -226,7 +226,7 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
             name: tool.rawValue,
             arguments: WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
         )
-        if let denial = workerBoundaryDenial(tool: tool, call: call) {
+        if let denial = workerBoundaryDenial(tool: tool, call: call) ?? planModeDenial(for: call) {
             return denial
         }
         // Доказательство работы по пункту плана (п. 1.5).
