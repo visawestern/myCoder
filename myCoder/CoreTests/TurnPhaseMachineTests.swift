@@ -65,6 +65,35 @@ struct TurnPhaseMachineTests {
         #expect(idle.phase == .idle)
     }
 
+    @Test("Нативные вызовы без текста: requesting → инструмент разрешён")
+    func requestingToTool() {
+        #expect(TurnPhaseMachine.canMove(from: .requesting, to: .executingTool(tool: "read_file")))
+        #expect(TurnPhaseMachine.canMove(from: .requesting, to: .awaitingApproval(tool: "write_file")))
+        #expect(TurnPhaseMachine.canMove(from: .awaitingApproval(tool: "write_file"), to: .finished))
+    }
+
+    @Test("Активность всех фаз")
+    func activityAllPhases() {
+        let active: [TurnPhase] = [
+            .preparing, .requesting, .streaming(lastByteAt: nil),
+            .awaitingApproval(tool: "x"), .executingTool(tool: "x"),
+            .retrying(attempt: 1, at: Date()),
+        ]
+        for phase in active { #expect(phase.isActive, "\(phase) активна") }
+        for phase in [TurnPhase.idle, .finished, .failed(reason: "x"), .cancelled] {
+            #expect(!phase.isActive, "\(phase) неактивна")
+        }
+    }
+
+    @Test("Часы тишины не идут назад")
+    func noteByteIsMonotonic() {
+        let later = Date(timeIntervalSince1970: 2_000)
+        let earlier = Date(timeIntervalSince1970: 1_000)
+        var machine = TurnPhaseMachine(phase: .streaming(lastByteAt: later))
+        _ = machine.noteByte(at: earlier)
+        #expect(machine.phase == .streaming(lastByteAt: later))
+    }
+
     @Test("Активность фазы: индикатор рисуется из одного состояния")
     func activity() {
         #expect(TurnPhase.requesting.isActive)

@@ -58,6 +58,7 @@ extension ChatPanelView {
         }
         if let denial = item.denialReason { return .deny(reason: denial) }
         if let approval = item.approval {
+            _ = state.phase.move(to: .awaitingApproval(tool: call.name))
             enqueueLocalToolApprovals([approval], assistantID: assistantID)
             let approved = await awaitLocalToolApproval(approval, assistantID: assistantID)
             guard !Task.isCancelled else { return .deny(reason: "cancelled") }
@@ -123,10 +124,11 @@ extension ChatPanelView {
                                    projectRoot: String,
                                    isProjectless: Bool,
                                    state: DirectTurnEngineState) {
+        // Единственное место, где событие превращается в переход состояния.
+        DirectTurnPhaseLogic.apply(&state.phase, event: event)
         switch event {
         case .text(let text):
             state.finalText = text
-            state.phase.noteByte(at: Date())
             if let sessionID {
                 GenerationLogStore.shared.setStatus(sessionID: sessionID, nil)
             }
@@ -161,7 +163,6 @@ extension ChatPanelView {
             state.reasoningChunks.append(chunk)
             if state.reasoningStartedAt == nil { state.reasoningStartedAt = Date() }
         case .toolStarted(let tool, let arguments, let callID):
-            state.phase.move(to: .executingTool(tool: tool))
             // Проза прошлой итерации перед вызовом сохраняется в таймлайне
             // (иначе оставался только последний текст ответа).
             let prose = ToolProtocolStripping.visibleText(from: state.finalText)
@@ -231,7 +232,6 @@ extension ChatPanelView {
             outputLimitWarningMessage = OutputLimitWarningLogic.cardMessage(
                 limit: state.finalUsage?.completionTokens)
         case .finished(let reason):
-            state.phase.move(to: .finished)
             // Лимит шагов: начатые вызовы не исполнились — честно помечаем.
             if reason == "iteration limit" {
                 let notice = DirectTurnLoopLogic.limitNotice()

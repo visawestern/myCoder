@@ -47,13 +47,15 @@ package struct TurnPhaseMachine: Equatable, Sendable {
         case (.idle, .preparing), (.idle, .idle): return true
         case (.preparing, .requesting), (.preparing, .failed), (.preparing, .cancelled): return true
         case (.requesting, .streaming), (.requesting, .retrying),
+             (.requesting, .awaitingApproval), (.requesting, .executingTool),
              (.requesting, .failed), (.requesting, .cancelled),
              (.requesting, .finished): return true
         case (.streaming, .awaitingApproval), (.streaming, .executingTool),
              (.streaming, .retrying), (.streaming, .finished),
              (.streaming, .failed), (.streaming, .cancelled): return true
         case (.awaitingApproval, .executingTool), (.awaitingApproval, .retrying),
-             (.awaitingApproval, .cancelled), (.awaitingApproval, .failed): return true
+             (.awaitingApproval, .finished), (.awaitingApproval, .cancelled),
+             (.awaitingApproval, .failed): return true
         case (.executingTool, .streaming), (.executingTool, .finished),
              (.executingTool, .failed), (.executingTool, .cancelled),
              (.executingTool, .retrying), (.executingTool, .awaitingApproval): return true
@@ -83,8 +85,9 @@ package struct TurnPhaseMachine: Equatable, Sendable {
     /// - Dependencies: `move(to:)`.
     @discardableResult
     package mutating func noteByte(at date: Date) -> Bool {
-        if case .streaming = phase {
-            phase = .streaming(lastByteAt: date)
+        if case .streaming(let last) = phase {
+            // Часы тишины только идут вперёд, даже если события пришли не по порядку.
+            phase = .streaming(lastByteAt: last.map { max($0, date) } ?? date)
             return true
         }
         return move(to: .streaming(lastByteAt: date))
