@@ -10,6 +10,19 @@ package struct ExpectedTaskCard: View {
     /// Принудительная отправка отложенной директивы в основной поток
     /// в обход решения оркестратора (owner 14.12).
     package var onForceSend: (() -> Void)? = nil
+    /// Развёрнута ли карточка: полный комментарий вместо двух строк
+    /// (владелец 17.12: длинный текст директивы не прочитать).
+    @State private var isExpanded = false
+
+    package init(task: ExpectedTask,
+                 onOpenChild: ((String) -> Void)? = nil,
+                 onCancel: (() -> Void)? = nil,
+                 onForceSend: (() -> Void)? = nil) {
+        self.task = task
+        self.onOpenChild = onOpenChild
+        self.onCancel = onCancel
+        self.onForceSend = onForceSend
+    }
 
     private var tone: Color {
         switch ExpectedTaskPresentationLogic.tone(for: task.status) {
@@ -33,7 +46,8 @@ package struct ExpectedTaskCard: View {
                     Text(ExpectedTaskPresentationLogic.title(for: task))
                         .interfaceFont(size: 11, weight: .medium)
                         .foregroundColor(Color.mimo.textPrimary)
-                        .lineLimit(1)
+                        .lineLimit(isExpanded ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: isExpanded)
                     Text(L.t(ExpectedTaskPresentationLogic.labelKey(for: task.status)))
                         .interfaceFont(size: 9, weight: .medium)
                         .foregroundColor(tone)
@@ -41,20 +55,45 @@ package struct ExpectedTaskCard: View {
                         .padding(.vertical, 1)
                         .background(tone.opacity(0.12))
                         .cornerRadius(4)
+                    Button {
+                        isExpanded.toggle()
+                    } label: {
+                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                            .interfaceFont(size: 9, weight: .semibold)
+                            .foregroundColor(Color.mimo.textMuted)
+                    }
+                    .buttonStyle(HandCursorButtonStyle())
+                    .help(isExpanded ? L.t("Collapse") : L.t("Expand"))
+                    .accessibilityIdentifier("expectedTaskExpand")
                     Spacer(minLength: 0)
                 }
                 if let reason = ExpectedTaskPresentationLogic.reasonText(for: task) {
-                    Text(reason)
-                        .interfaceFont(size: 10)
-                        .foregroundColor(Color.mimo.textMuted)
-                        .lineLimit(2)
+                    if isExpanded {
+                        // Полный комментарий директивы: прокрутка вместо
+                        // раздувания карточки на весь экран.
+                        ScrollView {
+                            Text(reason)
+                                .interfaceFont(size: 10)
+                                .foregroundColor(Color.mimo.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 220)
+                    } else {
+                        Text(reason)
+                            .interfaceFont(size: 10)
+                            .foregroundColor(Color.mimo.textMuted)
+                            .lineLimit(2)
+                    }
                 }
                 if let files = ExpectedTaskPresentationLogic.filesText(for: task) {
                     Text(files)
                         .interfaceFont(size: 9)
                         .foregroundColor(Color.mimo.textMuted)
-                        .lineLimit(1)
+                        .lineLimit(isExpanded ? nil : 1)
                         .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: isExpanded)
                 }
             }
 
