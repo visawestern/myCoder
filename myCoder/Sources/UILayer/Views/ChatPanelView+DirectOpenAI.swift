@@ -112,6 +112,8 @@ extension ChatPanelView {
         // ротацию моделей, гейт решает по карточкам, исполнитель исполняет
         // вызовы; UI только применяет события.
         let engineState = DirectTurnEngineState()
+        _ = engineState.phase.move(to: .preparing)
+        _ = engineState.phase.move(to: .requesting)
         // Ротация, повторы и разбор стрима живут в Services; UI только
         // применяет события (книга, п. 2.2/3.1).
         let transport = RotatingChatTransport(
@@ -220,6 +222,8 @@ extension ChatPanelView {
                 self.playCompletionSoundIfIdle()
             }
         } catch {
+            engineState.phase.move(to: Task.isCancelled || error is CancellationError
+                ? .cancelled : .failed(reason: error.localizedDescription))
             // Индикатор здоровья провайдера совпадает с последним ответом.
             ProviderHealthStore.shared.record(
                 ProviderHealthLogic.classify(error: error),

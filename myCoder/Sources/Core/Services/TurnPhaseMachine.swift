@@ -1,0 +1,92 @@
+import Foundation
+
+/// Фаза хода (книга улучшений, п. 4.3): одно явное состояние вместо набора
+/// флагов `isStreaming`/`isLoading`/`isGenerating`, которые расходились.
+package enum TurnPhase: Equatable, Sendable {
+    case idle
+    case preparing
+    case requesting
+    case streaming(lastByteAt: Date?)
+    case awaitingApproval(tool: String)
+    case executingTool(tool: String)
+    case retrying(attempt: Int, at: Date)
+    case finished
+    case failed(reason: String)
+    case cancelled
+
+    /// - Input: нет.
+    /// - Output: показывать ли индикатор активности.
+    /// - What: активны только фазы реальной работы.
+    /// - Dependencies: нет.
+    package var isActive: Bool {
+        switch self {
+        case .preparing, .requesting, .streaming, .awaitingApproval, .executingTool, .retrying:
+            return true
+        case .idle, .finished, .failed, .cancelled:
+            return false
+        }
+    }
+}
+
+/// Машина состояний хода: переходы — единственный способ изменить фазу.
+/// Недопустимый переход не меняет состояние и возвращает false (тест ловит).
+package struct TurnPhaseMachine: Equatable, Sendable {
+    package private(set) var phase: TurnPhase = .idle
+
+    package init(phase: TurnPhase = .idle) {
+        self.phase = phase
+    }
+
+    /// - Input: откуда и куда переходим.
+    /// - Output: допустим ли переход.
+    /// - What: явная таблица переходов жизненного цикла хода; из терминальных
+    ///   фаз можно начать новый ход (preparing) или вернуться в idle.
+    /// - Dependencies: нет.
+    package static func canMove(from: TurnPhase, to: TurnPhase) -> Bool {
+        switch (from, to) {
+        case (.idle, .preparing), (.idle, .idle): return true
+        case (.preparing, .requesting), (.preparing, .failed), (.preparing, .cancelled): return true
+        case (.requesting, .streaming), (.requesting, .retrying),
+             (.requesting, .failed), (.requesting, .cancelled),
+             (.requesting, .finished): return true
+        case (.streaming, .awaitingApproval), (.streaming, .executingTool),
+             (.streaming, .retrying), (.streaming, .finished),
+             (.streaming, .failed), (.streaming, .cancelled): return true
+        case (.awaitingApproval, .executingTool), (.awaitingApproval, .retrying),
+             (.awaitingApproval, .cancelled), (.awaitingApproval, .failed): return true
+        case (.executingTool, .streaming), (.executingTool, .finished),
+             (.executingTool, .failed), (.executingTool, .cancelled),
+             (.executingTool, .retrying), (.executingTool, .awaitingApproval): return true
+        case (.retrying, .requesting), (.retrying, .cancelled), (.retrying, .failed): return true
+        case (.finished, .preparing), (.finished, .idle): return true
+        case (.failed, .preparing), (.failed, .idle): return true
+        case (.cancelled, .preparing), (.cancelled, .idle): return true
+        default: return false
+        }
+    }
+
+    /// - Input: желаемая фаза.
+    /// - Output: true, если переход случился.
+    /// - What: применяет переход только по таблице; иначе состояние прежнее.
+    /// - Dependencies: `canMove(from:to:)`.
+    @discardableResult
+    package mutating func move(to next: TurnPhase) -> Bool {
+        guard Self.canMove(from: phase, to: next) else { return false }
+        phase = next
+        return true
+    }
+
+    /// - Input: момент последнего байта (nil допустим).
+    /// - Output: true, если фаза обновилась.
+    /// - What: в streaming обновляет часы тишины, из других фаз переводит в
+    ///   streaming только по таблице.
+    /// - Dependencies: `move(to:)`.
+    @discardableResult
+    package mutating func noteByte(at date: Date) -> Bool {
+        if case .streaming = phase {
+            phase = .streaming(lastByteAt: date)
+            return true
+        }
+        return move(to: .streaming(lastByteAt: date))
+    }
+}

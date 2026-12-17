@@ -126,6 +126,7 @@ extension ChatPanelView {
         switch event {
         case .text(let text):
             state.finalText = text
+            state.phase.noteByte(at: Date())
             if let sessionID {
                 GenerationLogStore.shared.setStatus(sessionID: sessionID, nil)
             }
@@ -160,6 +161,7 @@ extension ChatPanelView {
             state.reasoningChunks.append(chunk)
             if state.reasoningStartedAt == nil { state.reasoningStartedAt = Date() }
         case .toolStarted(let tool, let arguments, let callID):
+            state.phase.move(to: .executingTool(tool: tool))
             // Проза прошлой итерации перед вызовом сохраняется в таймлайне
             // (иначе оставался только последний текст ответа).
             let prose = ToolProtocolStripping.visibleText(from: state.finalText)
@@ -229,6 +231,7 @@ extension ChatPanelView {
             outputLimitWarningMessage = OutputLimitWarningLogic.cardMessage(
                 limit: state.finalUsage?.completionTokens)
         case .finished(let reason):
+            state.phase.move(to: .finished)
             // Лимит шагов: начатые вызовы не исполнились — честно помечаем.
             if reason == "iteration limit" {
                 let notice = DirectTurnLoopLogic.limitNotice()

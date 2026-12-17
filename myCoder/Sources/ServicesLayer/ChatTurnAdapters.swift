@@ -27,6 +27,8 @@ package final class DirectTurnEngineState {
     package var lastCardLoggedKB = 0
     /// Последняя служебная строка (дедуп заметок в сообщении).
     package var lastNotice: String?
+    /// Явная фаза хода вместо набора флагов (книга, п. 4.3).
+    package var phase = TurnPhaseMachine()
 
     package init() {}
 
