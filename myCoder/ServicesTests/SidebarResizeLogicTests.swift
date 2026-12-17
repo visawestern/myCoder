@@ -36,6 +36,19 @@ struct SidebarResizeLogicTests {
         #expect(SidebarResizeLogic.defaultWidth == 260)
     }
 
+    /// Консоль у правого края: ручка слева от неё, тянем влево — шире.
+    @Test func trailingDragGrowsWhenDraggedLeft() {
+        #expect(SidebarResizeLogic.applyTrailingDrag(current: 380, translation: -100) == 480)
+        #expect(SidebarResizeLogic.applyTrailingDrag(current: 380, translation: 60) == 320)
+    }
+
+    @Test func trailingDragIsClampedToConsoleBounds() {
+        #expect(SidebarResizeLogic.applyTrailingDrag(current: 380, translation: 500) == SidebarResizeLogic.consoleMinWidth)
+        #expect(SidebarResizeLogic.applyTrailingDrag(current: 700, translation: -500) == SidebarResizeLogic.consoleMaxWidth)
+        #expect(SidebarResizeLogic.consoleMinWidth <= SidebarResizeLogic.consoleDefaultWidth)
+        #expect(SidebarResizeLogic.consoleDefaultWidth <= SidebarResizeLogic.consoleMaxWidth)
+    }
+
     @Test func customBoundsAreRespected() {
         #expect(SidebarResizeLogic.clamp(50, min: 100, max: 800) == 100)
         #expect(SidebarResizeLogic.clamp(1000, min: 100, max: 800) == 800)

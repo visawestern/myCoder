@@ -20,4 +20,20 @@ package enum SidebarResizeLogic {
 
     /// Reset to the default width.
     package static func reset() -> Double { defaultWidth }
+
+    /// Консоль чата — свой правый сайдбар с изменяемой шириной (owner 2026-12-17).
+    package static let consoleDefaultWidth: Double = 380
+    package static let consoleMinWidth: Double = 280
+    package static let consoleMaxWidth: Double = 760
+
+    /// - Input: ширина в начале перетаскивания, сдвиг мыши по X, границы.
+    /// - Output: новая ширина в пределах границ.
+    /// - What: для панели у правого края окна: ручка слева от панели, тянем
+    ///   влево (сдвиг < 0) — панель шире, вправо — уже.
+    /// - Dependencies: `clamp`.
+    package static func applyTrailingDrag(current width: Double, translation: Double,
+                                          min: Double = consoleMinWidth,
+                                          max: Double = consoleMaxWidth) -> Double {
+        clamp(width - translation, min: min, max: max)
+    }
 }

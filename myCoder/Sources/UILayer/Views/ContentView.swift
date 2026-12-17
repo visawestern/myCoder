@@ -13,6 +13,8 @@ package struct ContentView: View {
     private let sidebarMinWidth: Double = 200
     private let sidebarMaxWidth: Double = 420
     private let sidebarDefaultWidth: Double = 260
+    /// Ширина консоли чата — свой правый сайдбар, тянется мышью (owner 2026-12-17).
+    @AppStorage("chatConsoleWidth") private var consoleWidth: Double = SidebarResizeLogic.consoleDefaultWidth
 
     package var body: some View {
         HStack(spacing: 0) {
@@ -81,13 +83,18 @@ package struct ContentView: View {
 
             // Консоль чата — своя колонка у самого правого края (owner
             // 2026-12-15); с сайдбаром «Проекты» взаимоисключающая.
+            // Ширина меняется перетаскиванием ручки слева от консоли
+            // (двойной щелчок — ширина по умолчанию), запоминается между запусками.
             if appState.consoleVisible, appState.selectedSession != nil {
-                Rectangle()
-                    .fill(Color.black)
-                    .frame(width: 1)
+                SidebarResizeHandle(width: $consoleWidth,
+                                    minWidth: SidebarResizeLogic.consoleMinWidth,
+                                    maxWidth: SidebarResizeLogic.consoleMaxWidth,
+                                    defaultWidth: SidebarResizeLogic.consoleDefaultWidth,
+                                    trailingPanel: true)
+                    .accessibilityIdentifier("chatConsoleResizeHandle")
 
                 ChatConsolePanel()
-                    .frame(width: 380)
+                    .frame(width: consoleWidth)
                     .transition(.move(edge: .trailing))
             }
         }
@@ -166,6 +173,8 @@ package struct SidebarResizeHandle: View {
     package let minWidth: Double
     package let maxWidth: Double
     package let defaultWidth: Double
+    /// Панель справа от ручки (консоль): тянем влево — шире.
+    package var trailingPanel = false
 
     @State private var isHovering = false
     @State private var dragStartWidth: Double?
@@ -189,12 +198,13 @@ package struct SidebarResizeHandle: View {
                         if dragStartWidth == nil {
                             dragStartWidth = width
                         }
-                        width = SidebarResizeLogic.applyDrag(
-                            current: dragStartWidth ?? width,
-                            translation: value.translation.width,
-                            min: minWidth,
-                            max: maxWidth
-                        )
+                        let start = dragStartWidth ?? width
+                        let dx = value.translation.width
+                        width = trailingPanel
+                            ? SidebarResizeLogic.applyTrailingDrag(current: start, translation: dx,
+                                                                   min: minWidth, max: maxWidth)
+                            : SidebarResizeLogic.applyDrag(current: start, translation: dx,
+                                                           min: minWidth, max: maxWidth)
                     }
                     .onEnded { _ in
                         dragStartWidth = nil
