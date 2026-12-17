@@ -52,3 +52,22 @@ jobs:
           name: test-logs
           path: logs/test-parallel/
           if-no-files-found: ignore
+
+  diff-coverage:
+    # Покрытие изменённых строк (книга, п. 6.5): порог 95% на строки diff,
+    # отчёт по каждому PR.
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Show toolchain
+        run: swift --version
+
+      - name: Diff coverage (>= 95% on changed lines)
+        run: |
+          git fetch origin "${{ github.base_ref }}"
+          THRESHOLD=95 ./scripts/diff-coverage.sh "origin/${{ github.base_ref }}"
