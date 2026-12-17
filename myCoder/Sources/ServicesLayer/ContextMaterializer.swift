@@ -157,6 +157,16 @@ package enum ContextMaterializer {
             let requestedLast = reference.endLine ?? (first + 79)
             let last = min(lines.count, max(first, requestedLast))
             range = first...last
+            // Сверка с записанным символом: строки могли устареть после правки
+            // файла мимо приложения. Молча отдавать чужой срез нельзя (книга 1.6).
+            let symbol = reference.symbol?.replacingOccurrences(of: "()", with: "") ?? ""
+            if !symbol.isEmpty,
+               symbol.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }),
+               !lines[(first - 1)..<last].joined(separator: "\n").contains(symbol) {
+                throw LocalCompilerError.materializationFailed(
+                    path: path,
+                    reason: "symbol '\(symbol)' is no longer at the recorded lines")
+            }
             if let end = reference.endLine, end > lines.count {
                 notes.append("файл заканчивается на строке \(lines.count)")
             }

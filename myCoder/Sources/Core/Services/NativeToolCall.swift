@@ -43,6 +43,19 @@ package struct NativeToolCall: Equatable, Sendable {
         return result
     }
 
+    /// - Input: аргументы инструмента.
+    /// - Output: JSON-строка аргументов ({} при ошибке).
+    /// - What: один разбор на все транспорты вместо try? на месте вызова.
+    /// - Dependencies: `JSONSerialization`.
+    package static func jsonArguments(_ arguments: [String: String]) -> String {
+        do {
+            let data = try JSONSerialization.data(withJSONObject: arguments)
+            return String(data: data, encoding: .utf8) ?? "{}"
+        } catch {
+            return "{}"
+        }
+    }
+
     /// Готов ли вызов к исполнению: есть имя.
     package var isComplete: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

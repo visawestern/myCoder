@@ -46,6 +46,22 @@ extension TurnContextCompiler {
                              startLine: 1, endLine: nil, why: nil)
     }
 
+    /// - Input: кандидат, корень проекта и проверка размера.
+    /// - Output: причина устаревания записи индекса или nil.
+    /// - What: размер на диске не совпадает с записанным (файл правили мимо
+    ///   приложения) — точная ссылка на строки уже не доказательство (книга 1.6).
+    /// - Dependencies: `fileSize`.
+    package static func staleIndexReason(for candidate: ContextCandidate,
+                                         projectRoot: String,
+                                         fileSize: (String) -> Int?) -> String? {
+        guard candidate.estimatedBytes > 0 else { return nil }
+        let path = candidate.path.hasPrefix("/")
+            ? candidate.path
+            : URL(fileURLWithPath: projectRoot).appendingPathComponent(candidate.path).path
+        guard let size = fileSize(path), size != candidate.estimatedBytes else { return nil }
+        return "индекс устарел: на диске \(size) Б, в индексе \(candidate.estimatedBytes) Б"
+    }
+
     package static func citation(for reference: TaskReference, block: String) -> ContextCitation? {
         guard let header = block.split(separator: "\n").first else { return nil }
         // Header shape: `### path:start-end[ — symbol]`

@@ -26,7 +26,7 @@ package enum TurnArtifactsLogic {
     /// - Dependencies: `JSONSerialization`.
     package static func arguments(_ raw: String) -> [String: String] {
         if let data = raw.data(using: .utf8),
-           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+           let object = jsonObject(data) {
             var result: [String: String] = [:]
             for (key, value) in object {
                 result[key] = value as? String ?? String(describing: value)
@@ -64,6 +64,18 @@ package enum TurnArtifactsLogic {
             result.append(TurnArtifact(path: trimmed, tool: name))
         }
         return result
+    }
+
+    /// - Input: данные JSON.
+    /// - Output: словарь или nil.
+    /// - What: разбор с явной обработкой ошибки (книга 5.1).
+    /// - Dependencies: `JSONSerialization`.
+    private static func jsonObject(_ data: Data) -> [String: Any]? {
+        do {
+            return try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        } catch {
+            return nil
+        }
     }
 
     /// - Input: путь артефакта и корень проекта.

@@ -70,7 +70,9 @@ struct StageSelectionAuditTests {
         // Статус-бар: соединения — точка с тултипом, а не слово.
         let statusBar = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/StatusBarView.swift")
         #expect(!statusBar.contains("Text(appState.selectedProviderConnected"))
-        #expect(statusBar.contains(".help(appState.selectedProviderConnected"))
+        // Соединение/здоровье провайдера теперь рисует ProviderHealthDot
+        // (подсказка внутри), а не голая точка в статус-баре.
+        #expect(statusBar.contains("ProviderHealthDot("))
         #expect(statusBar.contains("selectedProviderLabel"), "имя провайдера вместо UUID; UUID/endpoint — в тултипе")
         #expect(!statusBar.contains("Text(ProviderConnectionStatusLogic.endpointLabel("))
 

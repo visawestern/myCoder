@@ -87,7 +87,7 @@ struct TruncatedResponseTests {
         let text = TruncatedResponseLogic.modelFeedback(completionTokens: 1024, contentChars: 3043)
         #expect(text.contains("1024"))
         #expect(text.contains("NOT executed"))
-        #expect(text.contains("edit_file"))
+        #expect(text.contains("append_file"))
         // ~3043 символа на 1024 токена → безопасная порция заметно меньше.
         #expect(text.contains("2000"))
     }

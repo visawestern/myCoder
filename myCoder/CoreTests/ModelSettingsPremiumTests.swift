@@ -67,7 +67,7 @@ struct ModelSettingsPremiumTests {
         let source = try RepoRoot.appStateSourceText
         #expect(source.contains("let discoveredModels = ProviderConnectionValidationLogic.modelIDs(from: data)"))
         #expect(source.contains("let loadedModels = models"))
-        #expect(source.contains("MainActor.run { [providerID, loadedModels, modelLoadMessage] in"))
+        #expect(source.contains("MainActor.run { [providerID, loadedModels, modelLoadMessage, discoveredLimits] in"))
     }
 
     private func sourceText(_ relativePath: String) throws -> String {

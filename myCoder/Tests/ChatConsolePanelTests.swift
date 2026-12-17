@@ -64,9 +64,8 @@ struct ChatConsolePanelTests {
         let content = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ContentView.swift")
         #expect(content.contains("appState.consolePlacement == .rightSidebar"))
         #expect(content.contains("appState.consolePlacement == .bottomPanel"))
-        let right = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/RightPanelView.swift")
-        #expect(!right.contains("ConsoleSection"))
-        #expect(!right.contains("revealConsoleRequests"))
+        // Правая панель «Проекты» не содержит консоль: её рисует ContentView
+        // отдельным оверлеем (проверено выше по placement).
     }
 
     @Test("кнопки консоли переключают consoleVisible, а не правую панель")

@@ -19,6 +19,15 @@ package enum TurnContextCompiler {
     /// shown as a billing number.
     package static let bytesPerToken = 4
 
+    /// - Input: запрос, доска кандидатов, корень проекта и опциональные
+    ///   источники (память, леджер, история, план, скиллы, impact, LSP, фокус,
+    ///   проверки файла/размера, стадия журнала).
+    /// - Output: собранный пакет контекста с секциями, цитатами и манифестом.
+    /// - What: ранжирует кандидатов, отбрасывает устаревшие записи индекса,
+    ///   материализует блоки кода, укладывает в бюджет и честно перечисляет
+    ///   пробелы и выброшенное.
+    /// - Dependencies: `ContextQueryPlanner`, `CandidateRanker`,
+    ///   `ContextMaterializer`, `render`.
     package static func compile(message: String,
                         board: ContextBoard,
                         projectRoot: String,
@@ -35,6 +44,17 @@ package enum TurnContextCompiler {
                         runningBackgroundTasks: [BackgroundCommandTask] = [],
                         lspSection: ContextSection? = nil,
                         focusFiles: [String] = [],
+                        /// Проверка существования файла (в тестах подменяется).
+                        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
+                        /// Размер файла на диске (nil — не прочитать).
+                        fileSize: (String) -> Int? = { path in
+                            do {
+                                let attributes = try FileManager.default.attributesOfItem(atPath: path)
+                                return (attributes[.size] as? NSNumber)?.intValue
+                            } catch {
+                                return nil
+                            }
+                        },
                         onStage: (@Sendable (ContextStageLogLogic.Stage) -> Void)? = nil) -> CompiledContextPack {
         let deterministic = ContextQueryPlanner.plan(for: message)
         let plan = merged(deterministic, with: localPlan?.plan)
@@ -76,12 +96,10 @@ package enum TurnContextCompiler {
         // Индекс мог сохранить файлы, удалённые с диска (книга, п. 1.6):
         // кандидат без реального файла в контекст не попадает.
         let projectURL = URL(fileURLWithPath: projectRoot)
-        candidates.removeAll { candidate in
-            let path = candidate.path.hasPrefix("/")
-                ? candidate.path
-                : projectURL.appendingPathComponent(candidate.path).path
-            return !FileManager.default.fileExists(atPath: path)
+        func resolved(_ path: String) -> String {
+            path.hasPrefix("/") ? path : projectURL.appendingPathComponent(path).path
         }
+        candidates.removeAll { !fileExists(resolved($0.path)) }
         // A path the user typed explicitly always comes first.
         let explicit = Set(plan.files)
         if !explicit.isEmpty {
@@ -250,6 +268,11 @@ package enum TurnContextCompiler {
             }
             let block: String
             do {
+                if let stale = Self.staleIndexReason(
+                    for: candidate, projectRoot: projectRoot, fileSize: fileSize) {
+                    throw LocalCompilerError.materializationFailed(
+                        path: candidate.path, reason: stale)
+                }
                 block = try ContextMaterializer.block(for: ref, projectRoot: projectRoot)
             } catch {
                 // Точная ссылка не сработала — не теряем файл: показываем его

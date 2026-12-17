@@ -180,7 +180,9 @@ struct MCPRuntimeLogicTests {
             WebToolCall(name: "mcp__fake__echo", arguments: ["text": "hello"]),
             userApproved: true
         )
-        #expect(result == "echoed: hello")
+        // Вывод MCP помечен недоверенным (книга 8.2).
+        #expect(result.contains("echoed: hello"))
+        #expect(result.contains("<untrusted"))
         #expect(fake.calls.first?.qualifiedName == "mcp__fake__echo")
         #expect(fake.calls.first?.arguments["text"] == "hello")
     }

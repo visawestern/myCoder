@@ -150,18 +150,20 @@ struct EditAutomaticallyScopeTests {
         }
     }
 
-    @Test("Ask before changes still gates todo mutations, not reads")
-    func askBeforeChangesTodoGate() {
+    @Test("Чеклист хода не спрашивает разрешение ни на одном уровне доступа")
+    func checklistNeverAsks() {
+        // Владелец 17.12: todo/task меняют только состояние сессии, карточка
+        // на них была лишним вопросом.
         #expect(WebToolAccessGate.permission(
             for: call("todo_write", ["todos": "[]"]),
             accessLevel: .askBeforeChanges,
             projectRoot: projectRoot
-        ) == .requireApproval)
+        ) == .allow)
         #expect(WebToolAccessGate.permission(
             for: call("task_create", ["content": "x"]),
             accessLevel: .askBeforeChanges,
             projectRoot: projectRoot
-        ) == .requireApproval)
+        ) == .allow)
         #expect(WebToolAccessGate.permission(
             for: call("todo_read", [:]),
             accessLevel: .askBeforeChanges,

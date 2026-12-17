@@ -12,6 +12,7 @@ struct WebToolSchemaValidatorEdgeTests {
         let expected: [WebEmulatedTool: [String]] = [
             .readFile: ["path"],
             .writeFile: ["path", "content"],
+            .appendFile: ["path", "content"],
             .editFile: ["path", "old", "new"],
             .grep: ["pattern"],
             .runCommand: ["command"],

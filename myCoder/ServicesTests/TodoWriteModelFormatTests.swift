@@ -60,6 +60,8 @@ struct TodoWriteModelFormatTests {
         [{"content":"Проследить цепочку рекомендаций главной","id":"inspect-frontend","status":"in_progress"},
          {"content":"Проверить backend-контракт","id":"inspect-backend","status":"pending"}]
         """
+        // Книга 1.5: completed принимается только после реальной работы по пункту.
+        _ = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
         let result = await exec.execute(WebToolCall(name: "todo_write", arguments: ["todos": todos]))
         #expect(result.hasPrefix("ok"), "got \(result)")
         let read = await exec.execute(WebToolCall(name: "todo_read", arguments: [:]))
@@ -92,6 +94,8 @@ struct TodoWriteModelFormatTests {
          {"id":"3","content":"c"},
          {"id":"4","content":"d","status":"weird"}]
         """
+        // Книга 1.5: completed принимается только после реальной работы по пункту.
+        _ = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
         let result = await exec.execute(WebToolCall(name: "todo_write", arguments: ["todos": todos]))
         #expect(result.hasPrefix("ok"), "got \(result)")
         let read = await exec.execute(WebToolCall(name: "todo_read", arguments: [:]))

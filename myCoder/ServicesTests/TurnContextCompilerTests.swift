@@ -169,7 +169,12 @@ struct TurnContextCompilerTests {
         let root = try makeProject()
         defer { try? FileManager.default.removeItem(at: root) }
         let board = try board(for: root, files: ["UserStore.swift"])
+        // Нечитаемый файл: путь СУЩЕСТВУЕТ на диске (каталог), но чтение падает.
+        // Удаление файла теперь означает «индекс устарел» и кандидат отбрасывается
+        // (книга, п. 1.6), а этот тест про честный gap при ошибке чтения.
         try FileManager.default.removeItem(at: root.appendingPathComponent("UserStore.swift"))
+        try FileManager.default.createDirectory(
+            at: root.appendingPathComponent("UserStore.swift"), withIntermediateDirectories: true)
 
         let pack = TurnContextCompiler.compile(
             message: "UserStore load",
@@ -188,7 +193,12 @@ struct TurnContextCompilerTests {
         let root = try makeProject()
         defer { try? FileManager.default.removeItem(at: root) }
         let board = try board(for: root, files: ["UserStore.swift"])
+        // Нечитаемый файл: путь СУЩЕСТВУЕТ на диске (каталог), но чтение падает.
+        // Удаление файла теперь означает «индекс устарел» и кандидат отбрасывается
+        // (книга, п. 1.6), а этот тест про честный gap при ошибке чтения.
         try FileManager.default.removeItem(at: root.appendingPathComponent("UserStore.swift"))
+        try FileManager.default.createDirectory(
+            at: root.appendingPathComponent("UserStore.swift"), withIntermediateDirectories: true)
 
         let pack = TurnContextCompiler.compile(
             message: "UserStore load",

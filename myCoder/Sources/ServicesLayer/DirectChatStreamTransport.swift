@@ -48,8 +48,7 @@ package struct DirectChatStreamTransport: ChatTransport {
                     // когда ответ не обрезан лимитом (обрезанный не исполняем).
                     if !StreamContinuationLogic.isCutByOutputLimit(finishReason: result.finishReason) {
                         for call in WebToolProtocolEmulator.parseToolCalls(from: result.content) {
-                            let args = (try? JSONSerialization.data(withJSONObject: call.arguments))
-                                .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                            let args = NativeToolCall.jsonArguments(call.arguments)
                             continuation.yield(.toolCall(NativeToolCall(
                                 id: UUID().uuidString, name: call.name, arguments: args)))
                         }

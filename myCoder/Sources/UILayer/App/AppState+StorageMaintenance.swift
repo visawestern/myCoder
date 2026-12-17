@@ -3,6 +3,19 @@ import AppKit
 import UniformTypeIdentifiers
 
 extension AppState {
+    /// - Input: что делаем и сама операция.
+    /// - Output: нет.
+    /// - What: best-effort обслуживание хранилища: ошибка идёт в лог, а не
+    ///   исчезает (книга 5.1).
+    /// - Dependencies: `AppLog`.
+    package func bestEffortStorage(_ what: String, _ operation: () throws -> Void) {
+        do {
+            try operation()
+        } catch {
+            AppLog.append("⚠️ storage maintenance \(what) failed: \(error)")
+        }
+    }
+
     /// - Parameter homeDirectory: DI-шов для тестов (изолированная БД). Прод
     ///   использует дефолтный реальный home — поведение не меняется.
     package func loadStorageStats(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> StorageStats {
@@ -91,7 +104,7 @@ extension AppState {
             count += deleted
             if deleted > 0 { _ = try? projectDB.vacuum() }
         }
-        if count > 0 { try? databaseBridge.db.vacuum() }
+        if count > 0 { bestEffortStorage("vacuum") { try databaseBridge.db.vacuum() } }
         if count > 0 { refreshProjectSessionUI() }
         return count
     }
@@ -110,7 +123,7 @@ extension AppState {
             count += deleted
             if deleted > 0 { _ = try? projectDB.vacuum() }
         }
-        if count > 0 { try? databaseBridge.db.vacuum() }
+        if count > 0 { bestEffortStorage("vacuum") { try databaseBridge.db.vacuum() } }
         if count > 0 { refreshProjectSessionUI() }
         return count
     }
@@ -203,7 +216,7 @@ extension AppState {
 
     /// Сбросить базу данных
     package func resetDatabase() {
-        try? databaseBridge.db.reset()
+        bestEffortStorage("reset") { try databaseBridge.db.reset() }
         Task { @MainActor in
             await loadProjectsFromDatabase()
             sessions = []
@@ -212,7 +225,7 @@ extension AppState {
     
     /// Сжать legacy and every project-scoped database (VACUUM).
     package func vacuumDatabase() {
-        try? databaseBridge.db.vacuum()
+        bestEffortStorage("vacuum") { try databaseBridge.db.vacuum() }
         for path in projectPathsForMaintenance {
             guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path) else { continue }
             _ = try? projectDB.vacuum()
@@ -270,7 +283,7 @@ extension AppState {
     
     /// Разархивировать сессию
     package func unarchiveSessionInDatabase(id: String) {
-        try? databaseBridge.db.unarchiveSession(id: id)
+        bestEffortStorage("unarchive") { try databaseBridge.db.unarchiveSession(id: id) }
         if let projectId = selectedWorkspace?.id {
             Task { @MainActor in
                 await loadSessionsFromDatabase(projectId: projectId)

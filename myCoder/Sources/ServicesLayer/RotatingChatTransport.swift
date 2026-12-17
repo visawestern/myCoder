@@ -149,8 +149,7 @@ package final class RotatingChatTransport: ChatTransport {
             for call in result.toolCalls { continuation.yield(.toolCall(call)) }
             if !StreamContinuationLogic.isCutByOutputLimit(finishReason: result.finishReason) {
                 for call in WebToolProtocolEmulator.parseToolCalls(from: result.content) {
-                    let args = (try? JSONSerialization.data(withJSONObject: call.arguments))
-                        .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                    let args = NativeToolCall.jsonArguments(call.arguments)
                     continuation.yield(.toolCall(NativeToolCall(
                         id: UUID().uuidString, name: call.name, arguments: args)))
                 }
@@ -176,8 +175,7 @@ package final class RotatingChatTransport: ChatTransport {
             // и не исполняется (ревью 860c9f4).
             for call in fallback.toolCalls { continuation.yield(.toolCall(call)) }
             for call in WebToolProtocolEmulator.parseToolCalls(from: fallback.content) {
-                let args = (try? JSONSerialization.data(withJSONObject: call.arguments))
-                    .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                let args = NativeToolCall.jsonArguments(call.arguments)
                 continuation.yield(.toolCall(NativeToolCall(
                     id: UUID().uuidString, name: call.name, arguments: args)))
             }

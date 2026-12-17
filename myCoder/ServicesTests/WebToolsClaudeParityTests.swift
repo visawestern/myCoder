@@ -231,6 +231,8 @@ struct WebToolsClaudeParityTests {
                 .trimmingCharacters(in: .whitespaces) }
             ?? ""
         #expect(!id.isEmpty)
+        // Книга 1.5: completed принимается только после реальной работы по пункту.
+        _ = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
         let updated = await exec.execute(
             WebToolCall(name: "TaskUpdate", arguments: ["id": id, "status": "done"]))
         #expect(updated.contains("completed"), "done must normalize to completed, got: \(updated)")
