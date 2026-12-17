@@ -1,6 +1,8 @@
 import Testing
 import Foundation
 @testable import MyCoderCore
+@testable import MyCoderStorage
+@testable import MyCoderServices
 
 @Suite("Результаты хода: файлы из чата (книга, п. 7.4)")
 struct TurnArtifactsLogicTests {
@@ -31,6 +33,29 @@ struct TurnArtifactsLogicTests {
             toolCall("write_file", "не json"),
         ]
         #expect(TurnArtifactsLogic.artifacts(from: parts).isEmpty)
+    }
+
+    @Test("Живой web-чат присылает аргументы как key=value — файл всё равно находится")
+    func parsesKeyValueArguments() {
+        #expect(TurnArtifactsLogic.arguments("path=aquarium.html content=<html>")
+                == ["path": "aquarium.html", "content": "<html>"])
+        let parts: [MessagePartContent] = [
+            .toolCall(name: "write_file", args: "path=index.html content=x", result: "ok", callID: "1")
+        ]
+        #expect(TurnArtifactsLogic.artifacts(from: parts).map(\.path) == ["index.html"])
+    }
+
+    @Test("Проваленные и незавершённые вызовы не считаются результатом хода")
+    func skipsFailedAndRunningCalls() {
+        let parts: [MessagePartContent] = [
+            .toolCall(name: "write_file", args: #"{"path":"failed.html"}"#,
+                      result: "error: cannot write", callID: "1"),
+            .toolCall(name: "write_file", args: #"{"path":"running.html"}"#,
+                      result: nil, callID: "2"),
+            .toolCall(name: "write_file", args: #"{"path":"done.html"}"#,
+                      result: "ok: wrote 10 chars", callID: "3"),
+        ]
+        #expect(TurnArtifactsLogic.artifacts(from: parts).map(\.path) == ["done.html"])
     }
 
     @Test("Путь разрешается от корня проекта, существование проверяется")

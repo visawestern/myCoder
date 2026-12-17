@@ -327,9 +327,13 @@ extension ChatPanelView {
                     // the post-tool answer does not graft onto it.
                     textAccumulator.closeBlock()
                     let partID = UUID().uuidString
+                    // Аргументы храним как JSON (как в истории): блок результатов
+                    // хода и другие потребители разбирают один формат.
+                    let argumentsJSON = (try? JSONSerialization.data(withJSONObject: call.arguments))
+                        .flatMap { String(data: $0, encoding: .utf8) } ?? ""
                     toolPartsBox.appendRunning(
                         name: call.name,
-                        args: call.arguments.map { "\($0.key)=\($0.value)" }.joined(separator: " "),
+                        args: argumentsJSON,
                         partID: partID
                     )
                     let toolParts = toolPartsBox.parts

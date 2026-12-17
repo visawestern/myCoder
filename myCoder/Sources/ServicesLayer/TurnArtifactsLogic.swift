@@ -1,5 +1,7 @@
 import Foundation
 
+import MyCoderCore
+
 /// Файл-результат хода: создан или изменён инструментом (книга, п. 7.4).
 package struct TurnArtifact: Equatable, Sendable {
     package let path: String
@@ -17,20 +19,44 @@ package enum TurnArtifactsLogic {
     /// Инструменты, чьи вызовы дают файл-результат.
     package static let fileTools: Set<String> = ["write_file", "append_file", "edit_file"]
 
+    /// - Input: строка аргументов вызова (JSON из истории или `k=v` из живого
+    ///   web-чата).
+    /// - Output: словарь аргументов (пустой, если разобрать нечего).
+    /// - What: сначала JSON, затем формат «ключ=значение» через пробелы.
+    /// - Dependencies: `JSONSerialization`.
+    package static func arguments(_ raw: String) -> [String: String] {
+        if let data = raw.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            var result: [String: String] = [:]
+            for (key, value) in object {
+                result[key] = value as? String ?? String(describing: value)
+            }
+            return result
+        }
+        var result: [String: String] = [:]
+        for pair in raw.split(separator: " ") {
+            let pieces = pair.split(separator: "=", maxSplits: 1)
+            guard pieces.count == 2 else { continue }
+            result[String(pieces[0])] = String(pieces[1])
+        }
+        return result
+    }
+
     /// - Input: части сообщения.
     /// - Output: уникальные файлы в порядке первого появления.
-    /// - What: берёт path из JSON аргументов вызова, пропускает пустые и
-    ///   виртуальные plan:// файлы (они живут в памяти чата, не на диске).
-    /// - Dependencies: `JSONSerialization`, `PlanWorkspacePath`.
+    /// - What: берёт path из аргументов УСПЕШНОГО вызова, пропускает пустые,
+    ///   виртуальные plan:// файлы и незавершённые/проваленные вызовы.
+    /// - Dependencies: `arguments(_:)`, `TurnToolEvidence.isFailed`,
+    ///   `PlanWorkspacePath`.
     package static func artifacts(from parts: [MessagePartContent]) -> [TurnArtifact] {
         var seen = Set<String>()
         var result: [TurnArtifact] = []
         for part in parts {
-            guard case .toolCall(let name, let args, _, _) = part,
+            guard case .toolCall(let name, let args, let toolResult, _) = part,
                   fileTools.contains(name),
-                  let data = args.data(using: .utf8),
-                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let path = object["path"] as? String else { continue }
+                  let toolResult,
+                  !TurnToolEvidence.isFailed(toolResult),
+                  let path = arguments(args)["path"] else { continue }
             let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty,
                   !PlanWorkspacePath.isVirtual(trimmed),
