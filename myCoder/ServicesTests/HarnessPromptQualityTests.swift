@@ -522,10 +522,10 @@ struct HarnessPromptQualityTests {
 
     @Test("Стиль ответов из Claude Fable 5.2 попадает в нативный системный промпт")
     func responseConductAppearsInNativeSystem() {
-        let native = TurnDelivery.systemInstruction(
+        let autonomous = TurnDelivery.systemInstruction(
             route: .mimoServe, userRules: "", projectRoot: "/project",
-            isProject: true, agentMode: .build)
-        let lower = native.lowercased()
+            isProject: true, agentMode: .build, interactionMode: .autonomous)
+        let lower = autonomous.lowercased()
         // Bottom-line-first, честность, автономность, отсутствие навязчивости.
         #expect(lower.contains("main point first"))
         #expect(lower.contains("never claim"))
@@ -533,6 +533,12 @@ struct HarnessPromptQualityTests {
         #expect(lower.contains("autonomously"))
         #expect(lower.contains("do not urge"))
         #expect(lower.contains("do not invent"))
+        // По умолчанию режим «спросить»: автономность не отправляется.
+        let asking = TurnDelivery.systemInstruction(
+            route: .mimoServe, userRules: "", projectRoot: "/project",
+            isProject: true, agentMode: .build).lowercased()
+        #expect(!asking.contains("work autonomously"))
+        #expect(asking.contains("ask the user"))
     }
 
     @Test("Блок поведения остаётся компактным")

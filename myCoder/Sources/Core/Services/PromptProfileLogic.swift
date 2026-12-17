@@ -69,9 +69,9 @@ package enum PromptInteractionMode: String, Codable, CaseIterable, Sendable {
     package var conductLine: String {
         switch self {
         case .askWhenUncertain:
-            return "State the main point first; never claim a result before its evidence; ask the user when a choice changes the work."
+            return "State the main point first; never claim a result before its tool result; ask the user when a choice changes the work; never bypass host safety gates."
         case .autonomous:
-            return "Work autonomously; state the main point first; never claim a result before its evidence; report remaining gaps."
+            return "Work autonomously; state the main point first; never claim a result before its tool result; report remaining gaps; never bypass host safety gates."
         }
     }
 }

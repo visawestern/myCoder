@@ -7,10 +7,18 @@ import AppKit
 package struct BrowserCastView: NSViewRepresentable {
     package let screencast: ScreencastController
     package let bridge: AntiBrowserAutomationBridge
+    /// Кадр передаётся ЗНАЧЕНИЕМ: пока входом был тот же объект контроллера,
+    /// SwiftUI считал representable неизменным и не звал `updateNSView` —
+    /// каст застывал на первом кадре (живой отчёт 17.12: «только статичная
+    /// картинка, не транслирует живую»).
+    package let frame: CGImage?
+    package let viewportSize: CGSize?
 
     package init(screencast: ScreencastController, bridge: AntiBrowserAutomationBridge) {
         self.screencast = screencast
         self.bridge = bridge
+        self.frame = screencast.frame
+        self.viewportSize = screencast.viewportSize
     }
 
     package func makeNSView(context: Context) -> CastNSView {
@@ -37,8 +45,8 @@ package struct BrowserCastView: NSViewRepresentable {
     }
 
     package func updateNSView(_ nsView: CastNSView, context: Context) {
-        nsView.frameImage = screencast.frame
-        nsView.viewportSize = screencast.viewportSize
+        nsView.frameImage = frame
+        nsView.viewportSize = viewportSize
         nsView.needsDisplay = true
     }
 }

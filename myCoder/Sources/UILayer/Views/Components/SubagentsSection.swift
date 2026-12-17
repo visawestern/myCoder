@@ -104,8 +104,12 @@ package struct SubagentsSection: View {
 
     /// Breadcrumb shown while the user reads a child chat.
     ///
-    /// - Parameter parent: the chat that spawned the visible sub-agent.
-    private func parentButton(_ parent: ChatSession) -> some View {        Button {
+    /// - Input: `parent` — the chat that spawned the visible sub-agent.
+    /// - Output: кнопка возврата к родителю.
+    /// - What: показывает заголовок родителя и переключает на него чат.
+    /// - Dependencies: `appState.selectSession`.
+    private func parentButton(_ parent: ChatSession) -> some View {
+        Button {
             appState.selectSession(parent)
         } label: {
             HStack(spacing: 5) {
@@ -184,9 +188,7 @@ package struct SubagentRow: View {
                     .buttonStyle(HandCursorButtonStyle())
                     .help(L.t(AppLocalizationKey.locCancel))
                 }
-                Text(session.durationLabel)
-                    .interfaceFont(size: 10)
-                    .foregroundColor(Color.mimo.textMuted)
+                SubagentDurationLabel(session: session)
             }
             .padding(.vertical, 4)
             .padding(.horizontal, 6)
@@ -204,3 +206,42 @@ package struct SubagentRow: View {
     }
 }
 
+
+/// Длительность субагента: у работающего тикает каждую секунду, у готового
+/// фиксируется по последнему событию (владелец 17.12: раньше строка
+/// обновлялась только при добавлении нового субагента).
+package struct SubagentDurationLabel: View {
+    package let session: ChatSession
+
+    /// - Input: нет.
+    /// - Output: true, пока субагент работает.
+    /// - What: по статусу сессии решает, тикать ли продолжительности.
+    /// - Dependencies: `SubagentRunner.statusRunning`.
+    private var isRunning: Bool { session.subagentStatus == SubagentRunner.statusRunning }
+
+    package var body: some View {
+        Group {
+            if isRunning {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    label(now: context.date)
+                }
+            } else {
+                label(now: session.updatedAt)
+            }
+        }
+        .interfaceFont(size: 10)
+        .foregroundColor(Color.mimo.textMuted)
+    }
+
+    /// - Input: текущий момент (тикает TimelineView).
+    /// - Output: текст длительности.
+    /// - What: отдаёт решение чистой логике `SubagentDurationLogic`.
+    /// - Dependencies: `SubagentDurationLogic.label`.
+    private func label(now: Date) -> some View {
+        Text(SubagentDurationLogic.label(
+            createdAt: session.createdAt,
+            updatedAt: session.updatedAt,
+            isRunning: isRunning,
+            now: now))
+    }
+}
