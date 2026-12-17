@@ -87,6 +87,22 @@ compliant-код).
   стоп: конкретный warning, корневая причина и варианты; молча оставлять
   «на потом» запрещено.
 
+## Ратчет долга линтера (книга улучшений, п. 9.3)
+
+Baseline (`scripts/lint-baseline.json`) запрещает рост долга, но не задаёт
+план его уменьшения. Ратчет задаёт:
+
+- `docs/lint-ratchet-state.json` — записанные итоги, недельная квота (−200
+  нарушений) и прогноз даты цели (`function-contract` < 1 000);
+- `python3 scripts/lint_ratchet.py` — отчёт, `--update` после уменьшения
+  долга, `--check` в CI: падает, если baseline вырос;
+- `python3 scripts/contract_skeleton.py <файл>` — каркас
+  `/// - Input/Output/What/Dependencies` для функций без полного контракта
+  (What и Dependencies дописываются руками).
+
+Тест `LintRatchetStateTests` проверяет, что текущий baseline не больше
+записанного в ратчет и что политика (квота, цель, прогноз) заполнена.
+
 ## Связь с harness
 
 Правила для модели (`HarnessPromptQuality.codeDiscipline`) требуют того же на

@@ -39,6 +39,9 @@ jobs:
       - name: Lint (no new violations)
         run: swift run --disable-sandbox mycoder-lint
 
+      - name: Lint ratchet (debt never grows)
+        run: python3 scripts/lint_ratchet.py --check
+
       - name: Tests (parallel shards)
         run: ./scripts/test-parallel.sh
 

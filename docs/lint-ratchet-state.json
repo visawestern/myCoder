@@ -1,0 +1,12 @@
+{
+  "recordedAt": "2026-12-17",
+  "totals": {
+    "architecture-models-no-swiftui": 2,
+    "file-max-lines": 1,
+    "function-contract": 3670,
+    "unchecked-sendable": 1
+  },
+  "weeklyQuota": 200,
+  "targetFunctionContract": 1000,
+  "projectedTargetDate": "2027-03-25"
+}
