@@ -522,6 +522,10 @@ extension ProjectWebToolExecutor {
         if let path = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: projectRoot) {
             return "\(call.name) requires approval to access \(path), which is outside the project folder \(projectRoot); not executed. Ask the user to allow that folder, or work inside \(projectRoot)."
         }
+        // П. 8.2: после внешнего чтения мутация ждёт пользователя на любом уровне.
+        if let source = untrustedSources.firstSource, WebToolAccessGate.isMutating(call) {
+            return "\(call.name) requires the user's approval: this turn read an external source (\(source)), so changes are not applied automatically; not executed. Tell the user what you intend to change and why."
+        }
         let base = "\(call.name) requires approval (AccessLevel: \(accessLevel.rawValue)); not executed"
         guard WebEmulatedTool(rawValue: call.name) == .runCommand else { return base }
         return base + ". Read-only commands (cat, grep, head, tail, sed print, git log/diff/status, ls, wc) run WITHOUT approval — re-issue one of those instead, or page files with read_file offset/limit."

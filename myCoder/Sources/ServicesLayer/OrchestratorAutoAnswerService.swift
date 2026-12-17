@@ -100,15 +100,16 @@ package enum OrchestratorAutoAnswerLogic {
     }
 
     /// - Input: `approval` — запрос одобрения инструмента.
-    /// - Output: true только когда одобрение помечено деструктивным анализом команды.
+    /// - Output: true, когда одобрение помечено деструктивным анализом команды
+    ///   или требует вердикта пользователя (ход читал внешний источник, п. 8.2).
     /// - What: только структурированный флаг `isDestructive` (ставится
     ///   `WebToolAccessGate.destructiveReason` по самой команде: git-политика
     ///   и анализатор shell-команд). Текст сообщения и списки слов здесь не
     ///   используются вообще — иначе обычная запись файла (overwrite в
     ///   Action, data в содержимом) ложно считалась критичной.
-    /// - Dependencies: `PendingToolApproval.isDestructive`.
+    /// - Dependencies: `PendingToolApproval.isDestructive`, `requiresUserVerdict`.
     package static func isCriticalApproval(_ approval: PendingToolApproval) -> Bool {
-        approval.isDestructive
+        approval.isDestructive || approval.requiresUserVerdict
     }
 
     /// - Input: parts of one message.

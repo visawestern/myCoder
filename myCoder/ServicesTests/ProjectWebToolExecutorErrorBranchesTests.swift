@@ -30,9 +30,12 @@ struct ProjectWebToolExecutorErrorBranchesTests {
     func readFileErrors() async throws {
         let (ex, _) = try makeExecutor()
         #expect(await ex.execute(call("read_file")) == "error: missing path")
-        #expect((await ex.execute(call("read_file", ["path": "/no/such/file.txt"]))).hasPrefix("error: cannot read"))
+        // Файл вне проекта — внешний источник (книга, п. 8.2): ошибка остаётся
+        // ошибкой (префикс `error`), исходный текст — внутри обёртки.
+        let outside = await ex.execute(call("read_file", ["path": "/no/such/file.txt"]))
+        #expect(outside.hasPrefix("error:") && outside.contains("error: cannot read"))
         let img = await ex.execute(call("read_file", ["path": "/no/such.png"]))
-        #expect(img.hasPrefix("error: cannot read"))
+        #expect(img.hasPrefix("error:") && img.contains("error: cannot read"))
     }
 
     @Test("write_file: нет path/content → error")

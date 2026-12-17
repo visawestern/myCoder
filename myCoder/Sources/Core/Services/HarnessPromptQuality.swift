@@ -108,6 +108,7 @@ package enum HarnessPromptQuality {
     - NEVER wipe, reset, re-seed or drop a database (drop/truncate/flush, `migrate --force`, `migrate:fresh`, `db:wipe`, `prisma migrate reset`, `supabase db reset`) without a local backup AND explicit user confirmation.
     - Destructive commands ALWAYS need the red confirmation card, even at Full access: `rm -rf`, `rsync --delete`, `git push --force`, `git reset --hard`, `git clean -fdx`, `terraform destroy`, `kubectl delete`, `docker system prune`, DROP/TRUNCATE/FLUSHALL, migration resets.
     - This extends the "Git safety" block above; its destructive commands are covered by both rules.
+    - \(UntrustedToolOutput.promptRule)
 
     \(remoteServerSafety)
     """
@@ -125,7 +126,8 @@ package enum HarnessPromptQuality {
 
     /// One-line safety guardrail for emulated web/OpenAI-compatible routes,
     /// where the full block would push the paste over vendor budgets.
-    package static let compactSafetyGuardrail = "Before ANY restore/rollback/undo, DB schema change, GitHub mutation or destructive command (`rm -rf`, `rsync --delete`, `git push --force`, `git reset --hard`, `migrate --force`/reset, DROP/TRUNCATE/FLUSHALL, `terraform destroy`) — ASK the user first in plain text; back up locally first (DB schema copy to tmp); delete files one at a time with a tmp backup unless the user explicitly allowed irreversible deletion; never wipe a database without a backup. On SSH hosts: back up changed files and ask before touching sshd/keys/firewall/network/tunnels/users/reboot; never cut your own connection (`sshd -t`, keep the session open, test a new one, allow the SSH port first); schedule an automatic rollback for risky network changes."
+    package static let compactSafetyGuardrail = "Before ANY restore/rollback/undo, DB schema change, GitHub mutation or destructive command (`rm -rf`, `rsync --delete`, `git push --force`, `git reset --hard`, `migrate --force`/reset, DROP/TRUNCATE/FLUSHALL, `terraform destroy`) — ASK the user first in plain text; back up locally first (DB schema copy to tmp); delete files one at a time with a tmp backup unless the user explicitly allowed irreversible deletion; never wipe a database without a backup. On SSH hosts: back up changed files and ask before touching sshd/keys/firewall/network/tunnels/users/reboot; never cut your own connection (`sshd -t`, keep the session open, test a new one, allow the SSH port first); schedule an automatic rollback for risky network changes. "
+        + UntrustedToolOutput.promptRule
 
     /// Interactive-question & planning rule (user directive 2026-11-14):
     /// - ask ALL questions interactively in the chat FIRST, offering answer
@@ -439,6 +441,7 @@ package enum HarnessPromptQuality {
         what you inspected, what you found, any gaps, and the exact next step.
         Do not invent findings; report gaps explicitly. Never claim a tool ran
         or a file was read before you see its result.
+        \(UntrustedToolOutput.promptRule)
         """
     }
 }

@@ -191,19 +191,23 @@ extension ChatPanelView {
                     WebToolCall(name: $0.name, arguments: $0.emulatedArguments())
                 }
                 calls += WebToolProtocolEmulator.parseToolCalls(from: response, modelID: activeModel, providerID: appState.selectedProviderID)
-                if calls.isEmpty,
-                   let repaired = await WebToolCallRepairLogic.tryRepair(responseText: response) {
-                    calls = repaired
+                // Ремонт вызова (п. 2.4): строки консоли, без ремонта при обрыве лимитом.
+                var repairTimedOut = false
+                if calls.isEmpty {
+                    let repair = await repairToolCalls(
+                        response: response, finishReason: result.finishReason, conversation: conversation,
+                        context: ToolCallRepairContext(sessionID: sendSessionID, model: activeModel, turnID: assistantID))
+                    (calls, repairTimedOut) = (repair.calls, repair.timedOut)
                 }
-                if calls.isEmpty, let formatted = await toolCallRoleRepair(
-                    response: response, conversation: conversation, sessionID: sendSessionID) { calls = [formatted] }
                 await Self.logParsedCalls(calls, sessionID: sendSessionID)
                 let afterMalformedFeedback = previousWasMalformedFeedback
                 previousWasMalformedFeedback = false
                 let isLastIteration = DirectTurnLoopLogic.isLastIteration(iteration, maxIterations: maxIterations)
                 if calls.isEmpty || isLastIteration {
                     if calls.isEmpty, !isLastIteration,
-                       let feedback = WebToolProtocolEmulator.malformedToolBlockFeedback(from: response) {
+                       let feedback = ToolCallRepairTrace.continuationHint(
+                        repairTimedOut: repairTimedOut,
+                        malformedFeedback: WebToolProtocolEmulator.malformedToolBlockFeedback(from: response)) {
                         // Битый блок — тоже «прописанный» вызов: он
                         // обязан попасть под спойлер с причиной, а не
                         // исчезнуть из чата.
@@ -281,7 +285,7 @@ extension ChatPanelView {
                     modelContext: response,
                     projectRoot: projectRoot,
                     accessLevel: appState.effectiveAccessLevel,
-                    agentMode: agentMode
+                    agentMode: agentMode, afterExternalRead: executor.untrustedSources.hasExternalRead
                 )
                 for item in prepared {
                     timelineParts.append(.toolCall(

@@ -5,16 +5,42 @@ import Foundation
 /// router mode, only when the role is on and has an OpenAI-compatible model.
 extension ChatPanelView {
 
-    /// - Input: ответ рабочей модели, переписка хода, id чата.
-    /// - Output: один вызов или nil (тогда ход идёт как раньше: подсказка
-    ///   модели о битом блоке или о необъявленном действии).
-    /// - What: вызов проходит те же проверки доступа и подтверждения, что и любой.
+    /// Оба шага ремонта вызова со строками консоли (книга, п. 2.4).
+    ///
+    /// - Input: ответ рабочей модели, его `finish_reason`, переписка хода и
+    ///   окружение ремонта (чат, модель, ход).
+    /// - Output: вызовы, которые дал ремонт (пусто — не дал), и был ли
+    ///   таймаут ремонта (тогда ход продолжается с подсказкой модели).
+    /// - What: сначала внутренняя модель, затем роль «Tool calls»; ответ,
+    ///   оборванный лимитом вывода, не ремонтируется.
+    /// - Dependencies: `WebToolCallRepairLogic.tracedRepair`, `toolCallRoleRepair`.
+    package func repairToolCalls(response: String,
+                                 finishReason: String?,
+                                 conversation: [DirectChatMessage],
+                                 context: ToolCallRepairContext) async -> (calls: [WebToolCall], timedOut: Bool) {
+        let internalOutcome = await WebToolCallRepairLogic.tracedRepair(
+            responseText: response, finishReason: finishReason, context: context)
+        if !internalOutcome.calls.isEmpty { return (internalOutcome.calls, false) }
+        let roleOutcome = await toolCallRoleRepair(
+            response: response, finishReason: finishReason,
+            conversation: conversation, context: context)
+        return (roleOutcome.calls, [internalOutcome, roleOutcome].contains(.timedOut))
+    }
+
+    /// - Input: ответ рабочей модели, его `finish_reason`, переписка хода,
+    ///   окружение ремонта.
+    /// - Output: итог ремонта ролью (`.repaired` с одним вызовом; иначе ход
+    ///   идёт как раньше: подсказка модели о битом блоке или о необъявленном
+    ///   действии).
+    /// - What: вызов проходит те же проверки доступа и подтверждения, что и
+    ///   любой; старт, итог и длительность — строками консоли.
     /// - Dependencies: `ToolCallRoleClient`, `RoleTransportResolver`,
-    ///   `AppState.recordRouteJournalEntry`.
+    ///   `ToolCallRepairTrace`, `AppState.recordRouteJournalEntry`.
     package func toolCallRoleRepair(response: String,
-                            conversation: [DirectChatMessage],
-                            sessionID: String?) async -> WebToolCall? {
-        guard ToolCallRoleClient.shouldAsk(response: response) else { return nil }
+                                    finishReason: String?,
+                                    conversation: [DirectChatMessage],
+                                    context: ToolCallRepairContext) async -> ToolCallRepairOutcome {
+        guard ToolCallRoleClient.shouldAsk(response: response) else { return .notNeeded }
         let resolved = await MainActor.run { () -> (ModelAssignment, RoleTransportKind)? in
             let config = appState.modelRoutingConfiguration
             guard config.mode == .perRole, config.isRoleEnabled(.toolCall),
@@ -22,22 +48,34 @@ extension ChatPanelView {
             return (assignment, RoleTransportResolver.kind(for: assignment, context: appState.roleTransportContext()))
         }
         guard let resolved,
-              case .openAICompatible(let baseURL, let apiKey, let model) = resolved.1 else { return nil }
+              case .openAICompatible(let baseURL, let apiKey, let model) = resolved.1 else { return .notNeeded }
         let assignment = resolved.0
         let request = conversation.last(where: { $0.role == "user" })?.content ?? ""
-        let startedAt = Date()
-        let call = await ToolCallRoleClient.send(
-            baseURL: baseURL, apiKey: apiKey, model: model,
-            prompt: ToolCallRoleClient.prompt(userRequest: request, modelResponse: response)
-        )
-        await MainActor.run {
-            appState.recordRouteJournalEntry(TurnRouteJournalEntry(
-                id: UUID().uuidString, sessionID: sessionID, role: .toolCall, assignment: assignment,
-                startedAt: startedAt, finishedAt: Date(), inputArtifacts: ["execution"],
-                result: call.map { "\($0.name) \($0.arguments)" }, usage: nil, rawResponses: nil,
-                error: call == nil ? "no tool call returned" : nil
-            ))
+        let sessionID = context.sessionID
+        return await ToolCallRepairTrace.run(
+            stage: .toolCallRole, wantsRepair: true, finishReason: finishReason,
+            timeout: ToolCallRoleClient.requestTimeout, context: context
+        ) {
+            let startedAt = Date()
+            let outcome: ToolCallRepairOutcome
+            do {
+                let call = try await ToolCallRoleClient.send(
+                    baseURL: baseURL, apiKey: apiKey, model: model,
+                    prompt: ToolCallRoleClient.prompt(userRequest: request, modelResponse: response)
+                )
+                outcome = call.map { ToolCallRepairOutcome.repaired([$0]) } ?? .noCalls
+            } catch {
+                outcome = ToolCallRepairTrace.outcome(for: error)
+            }
+            await MainActor.run {
+                appState.recordRouteJournalEntry(TurnRouteJournalEntry(
+                    id: UUID().uuidString, sessionID: sessionID, role: .toolCall, assignment: assignment,
+                    startedAt: startedAt, finishedAt: Date(), inputArtifacts: ["execution"],
+                    result: outcome.calls.first.map { "\($0.name) \($0.arguments)" }, usage: nil, rawResponses: nil,
+                    error: outcome.failureSummary
+                ))
+            }
+            return outcome
         }
-        return call
     }
 }

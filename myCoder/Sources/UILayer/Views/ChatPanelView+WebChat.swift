@@ -192,9 +192,10 @@ extension ChatPanelView {
         }
         executor.bridge = bridge
         executor.selectors = selectors
-        let driver = WebChatDriver(bridge: bridge, executor: executor, selectors: selectors,
+        var driver = WebChatDriver(bridge: bridge, executor: executor, selectors: selectors,
                                    config: effectiveConfig, projectRoot: workspacePath, accessLevel: appState.effectiveAccessLevel,
                                    approvalBox: approvalBox, preparedSystemPrompt: webTurnSystemPrompt)
+        driver.consoleSessionID = chatID
 
         // Whether this local chat ever started a remote session — must be
         // known BEFORE binding: a first turn must open a genuinely fresh
@@ -478,11 +479,12 @@ extension ChatPanelView {
                 // The retry shares the turn's approval mailbox: without it an
                 // approval card posted by the retry had no driver listening,
                 // and "Allow" did nothing (audit 2026-12-11, F35).
-                let retryDriver = WebChatDriver(bridge: bridge, executor: executor, selectors: selectors,
+                var retryDriver = WebChatDriver(bridge: bridge, executor: executor, selectors: selectors,
                                                 config: refreshedConfig, projectRoot: workspacePath,
                                                 accessLevel: appState.effectiveAccessLevel,
                                                 approvalBox: approvalBox,
                                                 preparedSystemPrompt: webTurnSystemPrompt)
+                retryDriver.consoleSessionID = chatID
                 await retryDriver.runTurn(
                     userMessage: text,
                     isFirstMessage: WebRetryContextLogic.isFirstMessageForRetry(originalIsFirst: isFirst),

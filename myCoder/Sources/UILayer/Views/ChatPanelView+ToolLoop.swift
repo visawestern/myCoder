@@ -203,7 +203,7 @@ extension ChatPanelView {
     /// read-only режимов, approval для требующих доступа.
     ///
     /// Вход: вызовы, модельный контекст, корень проекта, уровень доступа,
-    /// режим агента. Выход: `[PreparedLocalToolCall]`.
+    /// режим агента, «ход читал внешний источник» (п. 8.2). Выход: `[PreparedLocalToolCall]`.
     /// Зависимости: `WebToolProtocolEmulator`, `PlanModeToolPolicy`,
     /// `WebToolAccessGate`, `OutOfProjectAccessLogic`.
     package func prepareLocalToolCalls(
@@ -211,7 +211,7 @@ extension ChatPanelView {
         modelContext: String,
         projectRoot: String,
         accessLevel: AccessLevel,
-        agentMode: AgentMode
+        agentMode: AgentMode, afterExternalRead: Bool = false
     ) -> [PreparedLocalToolCall] {
         calls.map { call in
             let callID = UUID().uuidString
@@ -239,7 +239,7 @@ extension ChatPanelView {
                 denialReason = reason
             }
             let permission = WebToolAccessGate.permission(
-                for: call, accessLevel: accessLevel, projectRoot: projectRoot
+                for: call, accessLevel: accessLevel, projectRoot: projectRoot, afterExternalRead: afterExternalRead
             )
             if case .blocked(let reason) = permission, denialReason == nil {
                 // Hard host policy (git through the shell): return the reason
@@ -274,7 +274,7 @@ extension ChatPanelView {
                     callID: callID,
                     tool: call.name,
                     message: details.formattedMessage,
-                    isDestructive: details.isDestructive
+                    isDestructive: details.isDestructive, requiresUserVerdict: afterExternalRead
                 )
             }
             return PreparedLocalToolCall(

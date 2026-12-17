@@ -111,22 +111,38 @@ package enum ToolCallRoleClient {
         return WebToolCall(name: name, arguments: arguments)
     }
 
+    /// Тайм-аут одного запроса роли (строка консоли «repair timeout 60 s»).
+    package static let requestTimeout: TimeInterval = 60
+
+    /// Ответ роли с HTTP-кодом вне 2xx.
+    package struct HTTPStatusError: LocalizedError, Equatable {
+        package let status: Int
+
+        package init(status: Int) { self.status = status }
+
+        package var errorDescription: String? { "HTTP \(status)" }
+    }
+
     /// Sends one request to the tool-call model.
     ///
     /// - Input: адрес, ключ, модель, текст.
-    /// - Output: один вызов или nil (ошибка — тоже nil: ход идёт как раньше).
-    /// - What: короткий запрос без стрима, тайм-аут 60 секунд.
+    /// - Output: один вызов или nil (ответ без вызова, неверный адрес).
+    /// - What: короткий запрос без стрима, тайм-аут `requestTimeout`; ошибка
+    ///   сети, тайм-аут и HTTP вне 2xx бросаются — вызывающий пишет их в
+    ///   консоль (книга, п. 2.4), ход затем идёт как раньше.
     /// - Dependencies: `URLSession`, `requestBody`, `parseCall`.
-    package static func send(baseURL: String, apiKey: String?, model: String, prompt: String) async -> WebToolCall? {
+    package static func send(baseURL: String, apiKey: String?, model: String, prompt: String) async throws -> WebToolCall? {
         let address = baseURL.hasSuffix("/") ? "\(baseURL)chat/completions" : "\(baseURL)/chat/completions"
-        guard let url = URL(string: address), let body = try? requestBody(model: model, prompt: prompt) else { return nil }
-        var request = URLRequest(url: url, timeoutInterval: 60)
+        guard let url = URL(string: address) else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: requestTimeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let apiKey, !apiKey.isEmpty { request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
-        request.httpBody = body
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        request.httpBody = try requestBody(model: model, prompt: prompt)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw HTTPStatusError(status: http.statusCode)
+        }
         return parseCall(from: data)
     }
 }

@@ -60,6 +60,8 @@ package struct WebChatDriver {
     /// emergency model switch. Production keeps `.standard`; tests inject an
     /// isolated suite so parallel suites cannot overwrite each other's config.
     package var providerStoreDefaults: UserDefaults? = nil
+    /// Chat whose console gets the tool-call repair lines (book item 2.4); nil — AppLog only.
+    package var consoleSessionID: String? = nil
     /// Production default: five minutes for the user to answer.
     package static let defaultApprovalWaitSeconds = 300
     /// Wait between retries after a TRANSIENT Kimi overload notice.
@@ -93,6 +95,7 @@ package struct WebChatDriver {
         let limitStability = LimitStabilityBox()
         // Reference-type counter for session restarts (progressive summarization).
         let restartCount = RestartCountBox()
+        let repairTurnID = UUID().uuidString // "turns with repair" counter (book item 2.4)
         // One model-switch attempt per turn: after switching to Быстрый a
         // lingering paywall marker must fail honestly, not re-enter the
         // switch/restart cycle forever.
@@ -397,11 +400,15 @@ package struct WebChatDriver {
                     }
                 }
 
-                let repairedCalls = await WebToolCallRepairLogic.tryRepair(responseText: response)
+                let repair = await WebToolCallRepairLogic.tracedRepair(responseText: response, finishReason: nil, context: .webDriver(
+                    sessionID: consoleSessionID, model: config.selectedModel, turnID: repairTurnID))
+                let repairedCalls = repair.calls.isEmpty ? nil : repair.calls
                 let maxIterations = Self.effectiveMaxIterations(configured: config.maxToolIterations)
                 let hasCalls = repairedCalls != nil || !WebToolProtocolEmulator.isFinalResponse(response)
                 if iteration >= maxIterations || !hasCalls {
-                    if !hasCalls, let feedback = WebToolProtocolEmulator.malformedToolBlockFeedback(from: response) {
+                    if !hasCalls, let feedback = ToolCallRepairTrace.continuationHint(
+                        repairTimedOut: repair == .timedOut,
+                        malformedFeedback: WebToolProtocolEmulator.malformedToolBlockFeedback(from: response)) {
                         AppLog.append("⚠️ [WebChatDriver] malformed tool JSON, feeding error back")
                         malformedFeedbackSentThisTurn = true
                         let feedbackBlock = feedback + "\n"
@@ -482,8 +489,10 @@ package struct WebChatDriver {
                         emit(.toolResult(name: call.name, result: msg))
                         continue
                     }
+                    // П. 8.2: после внешнего чтения хода мутации — только с одобрения.
                     switch WebToolAccessGate.permission(
-                        for: call, accessLevel: accessLevel, projectRoot: projectRoot
+                        for: call, accessLevel: accessLevel, projectRoot: projectRoot,
+                        afterExternalRead: (executor as? ProjectWebToolExecutor)?.untrustedSources.hasExternalRead ?? false
                     ) {
                     case .blocked(let reason):
                         resultsBlock += WebToolProtocolEmulator.formatToolResult(

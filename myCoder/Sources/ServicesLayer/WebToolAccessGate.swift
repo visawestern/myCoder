@@ -20,10 +20,52 @@ package enum WebToolPermission: Equatable {
 /// running them; this gate decides *and* the executor enforces it.
 package enum WebToolAccessGate {
 
+    /// Решение гейта доступа для одного вызова.
+    ///
+    /// - Input: вызов модели, уровень доступа, корень проекта и признак
+    ///   «ход уже прочитал внешний источник» (книга, п. 8.2).
+    /// - Output: `.allow`, `.requireApproval` или жёсткий `.blocked`.
+    /// - What: обычное решение уровня доступа; после внешнего чтения любой
+    ///   мутирующий вызов (`isMutating`) требует одобрения даже в режиме
+    ///   «править автоматически» и при полном доступе.
+    /// - Dependencies: `basePermission`, `isMutating`.
     package static func permission(
         for call: WebToolCall,
         accessLevel: AccessLevel,
-        projectRoot: String = ""
+        projectRoot: String = "",
+        afterExternalRead: Bool = false
+    ) -> WebToolPermission {
+        let base = basePermission(for: call, accessLevel: accessLevel, projectRoot: projectRoot)
+        guard afterExternalRead, base == .allow, isMutating(call) else { return base }
+        return .requireApproval
+    }
+
+    /// Меняет ли вызов что-либо (файлы, машину, репозиторий, сайт, MCP).
+    ///
+    /// - Input: вызов модели.
+    /// - Output: true, если на самом строгом уровне «спрашивать перед
+    ///   изменениями» вызов не прошёл бы без вопроса.
+    /// - What: переиспользует существующую классификацию гейта вместо
+    ///   второго списка инструментов; граница проекта здесь не учитывается —
+    ///   чтение вне проекта не мутация. Чеклист хода (todo_write, task_*)
+    ///   живёт в памяти чата и ни файлов, ни машины не касается.
+    /// - Dependencies: `basePermission`.
+    package static func isMutating(_ call: WebToolCall) -> Bool {
+        let name = WebToolProtocolEmulator.canonicalized(call).name
+        let checklistTools: [WebEmulatedTool] = [.todoWrite, .taskCreate, .taskUpdate]
+        if checklistTools.contains(where: { $0.rawValue == name }) { return false }
+        return basePermission(for: call, accessLevel: .askBeforeChanges, projectRoot: "") != .allow
+    }
+
+    /// - Input: вызов модели, уровень доступа, корень проекта.
+    /// - Output: решение гейта без учёта внешних чтений хода.
+    /// - What: прежняя таблица уровней доступа (Раздел 12 п.18).
+    /// - Dependencies: `WebToolProtocolEmulator`, `GitToolPolicy`,
+    ///   `DestructiveCommandGuard`.
+    private static func basePermission(
+        for call: WebToolCall,
+        accessLevel: AccessLevel,
+        projectRoot: String
     ) -> WebToolPermission {
         // Resolve aliases FIRST: an alias like "Bash" must face the
         // run_command gate, never slip through as unknown (.none → allow).

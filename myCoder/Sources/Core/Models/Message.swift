@@ -104,6 +104,9 @@ package struct PendingToolApproval: Identifiable, Equatable {
     /// `rsync --delete`, `migrate --force`, `DROP TABLE`, …). The inline card
     /// turns RED even at Full access.
     package let isDestructive: Bool
+    /// True when only the user may answer: the turn already read an external
+    /// source (book item 8.2), so the orchestrator never auto-approves it.
+    package let requiresUserVerdict: Bool
 
     package init(
         id: String = UUID().uuidString,
@@ -112,7 +115,8 @@ package struct PendingToolApproval: Identifiable, Equatable {
         message: String,
         createdAt: Date = Date(),
         accessGrant: String? = nil,
-        isDestructive: Bool = false
+        isDestructive: Bool = false,
+        requiresUserVerdict: Bool = false
     ) {
         self.id = id
         self.callID = callID
@@ -121,6 +125,7 @@ package struct PendingToolApproval: Identifiable, Equatable {
         self.createdAt = createdAt
         self.accessGrant = accessGrant
         self.isDestructive = isDestructive
+        self.requiresUserVerdict = requiresUserVerdict
     }
 }
 

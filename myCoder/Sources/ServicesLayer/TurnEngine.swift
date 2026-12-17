@@ -13,6 +13,9 @@ package enum TurnEvent: Equatable, Sendable {
     case toolFinished(callID: String, result: String)
     /// Учёт токенов от провайдера.
     case usage(UsageCapture)
+    /// Ход впервые прочитал внешний источник (книга, п. 8.2): дальше
+    /// мутирующие вызовы — только с одобрения пользователя.
+    case externalSourceRead(source: String)
     /// Ход закончен. `nil` — модель не назвала причину.
     case finished(finishReason: String?)
 }
@@ -25,6 +28,25 @@ package protocol TurnApprovalGate {
     /// - What: единственная точка решения об одобрении.
     /// - Dependencies: нет.
     func approve(tool: String, arguments: [String: String]) async -> Bool
+
+    /// - Input: имя мутирующего инструмента, аргументы и первый внешний
+    ///   источник, прочитанный ходом (книга, п. 8.2).
+    /// - Output: true — пользователь явно разрешил вызов.
+    /// - What: одобрение после внешнего чтения; авто-одобрение политикой
+    ///   (роль, подагент) здесь не действует.
+    /// - Dependencies: нет.
+    func approveAfterExternalRead(tool: String, arguments: [String: String], source: String) async -> Bool
+}
+
+extension TurnApprovalGate {
+    /// - Input: инструмент, аргументы, внешний источник.
+    /// - Output: false.
+    /// - What: шлюз без пользователя (авто-одобрение) мутацию после
+    ///   внешнего чтения не пропускает — спросить некого (книга, п. 8.2).
+    /// - Dependencies: нет.
+    package func approveAfterExternalRead(tool: String, arguments: [String: String], source: String) async -> Bool {
+        false
+    }
 }
 
 /// Исполнение инструментов (книга, п. 3.1): настоящий
@@ -59,13 +81,16 @@ package actor TurnEngine {
     /// - Output: нет; события идут в `onEvent`, ошибка пробрасывается.
     /// - What: на каждой итерации стримит ответ транспорта; пока модель
     ///   просит инструменты, одобряет и исполняет их и продолжает диалог;
-    ///   без вызовов ход заканчивается.
+    ///   без вызовов ход заканчивается. После чтения внешнего источника
+    ///   мутирующий вызов одобряется только `approveAfterExternalRead`.
     /// - Dependencies: `ChatTransport`, `TurnToolExecuting`, `TurnApprovalGate`.
     package func run(_ request: TurnRequest,
                      maxIterations: Int = 8,
                      onEvent: @escaping @Sendable (TurnEvent) async -> Void) async throws {
         var conversation = request.messages
         var iterations = 0
+        // Первый внешний источник хода (книга, п. 8.2).
+        var externalSource: String?
         while iterations < maxIterations {
             iterations += 1
             try Task.checkCancellation()
@@ -124,11 +149,26 @@ package actor TurnEngine {
             for call in calls {
                 let arguments = call.emulatedArguments()
                 let callID = call.id.isEmpty ? UUID().uuidString : call.id
-                let approved = await approvals.approve(tool: call.name, arguments: arguments)
+                let toolCall = WebToolCall(name: call.name, arguments: arguments)
+                let gatedBy = WebToolAccessGate.isMutating(toolCall) ? externalSource : nil
+                let approved: Bool
+                if let gatedBy {
+                    approved = await approvals.approveAfterExternalRead(
+                        tool: call.name, arguments: arguments, source: gatedBy)
+                } else {
+                    approved = await approvals.approve(tool: call.name, arguments: arguments)
+                }
                 let result: String
                 if approved {
                     await onEvent(.toolStarted(tool: call.name, arguments: arguments, callID: callID))
-                    result = await executor.execute(WebToolCall(name: call.name, arguments: arguments))
+                    result = await executor.execute(toolCall)
+                    if externalSource == nil, UntrustedToolOutput.taintsTurn(toolCall),
+                       let source = UntrustedToolOutput.source(for: toolCall, projectRoot: "") {
+                        externalSource = source
+                        await onEvent(.externalSourceRead(source: source))
+                    }
+                } else if let gatedBy {
+                    result = "user approval required: \(call.name) was not executed — this turn read an external source (\(gatedBy)), so changes need the user's explicit approval. Report the intended change instead."
                 } else {
                     result = "user denied permission: \(call.name) was not executed."
                 }

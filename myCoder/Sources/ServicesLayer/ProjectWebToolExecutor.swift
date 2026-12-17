@@ -59,6 +59,8 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// карточке разрушительной команды — внутренняя модель его не
     /// перепроверяет. Ставится только в `execute(_:userApproved:destructiveCardApproved:)`.
     private(set) var destructiveCardApproved = false
+    /// Внешние источники этого хода (книга, п. 8.2); копии исполнителя делят одну запись.
+    package var untrustedSources = TurnUntrustedSources()
 
     /// Whether this call needs an explicit approval card.
     ///
@@ -69,7 +71,7 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// - Dependencies: `WebToolAccessGate`.
     private func needsApproval(for call: WebToolCall) -> Bool {
         if let accessDecision { return accessDecision(call, accessLevel, projectRoot) }
-        return WebToolAccessGate.permission(for: call, accessLevel: accessLevel, projectRoot: projectRoot) == .requireApproval
+        return WebToolAccessGate.permission(for: call, accessLevel: accessLevel, projectRoot: projectRoot, afterExternalRead: untrustedSources.hasExternalRead) == .requireApproval
     }
 
     package init(projectRoot: String,
@@ -210,10 +212,9 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
         return await run(call)
     }
 
-
-    /// The actual tool dispatch without the approval gate (the gate lives in
-    /// execute(_:) / the driver's approval-box flow, never here).
-    private func run(_ call: WebToolCall) async -> String {
+    /// Input: call. Output: raw tool result. What: the tool dispatch without the approval gate (gate: execute(_:) /
+    /// the driver's approval flow); `run` adds the untrusted-output wrapper. Dependencies: tool helpers.
+    func dispatchTool(_ call: WebToolCall) async -> String {
         if let mcpResult = runMCPCallIfApplicable(call) { return mcpResult }
         // Resolve model-specific spellings ("Bash", "git-commit", ...) to the
         // canonical tool AND normalize argument names ("file_path" → "path")
@@ -582,7 +583,6 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     // arbitrary shell beyond what the approved operation implies. Every
     // interpolated value now goes through `shellQuoted`, and numeric options
     // through `sanitizedNumber`.
-
 
     /// Injected by the chat panel for API-backed routes: launches the task as
     /// a real sub-agent chat (child session in the database, listed in the
