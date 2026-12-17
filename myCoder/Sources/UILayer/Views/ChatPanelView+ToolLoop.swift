@@ -22,7 +22,8 @@ extension ChatPanelView {
         parameters: ModelCallParameters,
         assistantID: String,
         timelineParts: [MessagePartContent],
-        nativeTools: [[String: Any]]? = nil
+        nativeTools: [[String: Any]]? = nil,
+        onStreamUpdate: (@MainActor (DirectChatStreamUpdate) -> Void)? = nil
     ) async throws -> DirectChatResult {
         let notifyQuotaWait = { (message: String) in
             if let sid = self.messageStore.sessionID(owningMessageID: assistantID)
@@ -77,6 +78,10 @@ extension ChatPanelView {
                     }
                 }
             ) { update in
+                // Тот же поток, что видит сообщение, отдаётся подписчику
+                // (движок хода строит из него события) — иначе финальная
+                // запись затирала бы уже показанный ответ.
+                onStreamUpdate?(update)
                 let reasoning = update.reasoning.isEmpty ? nil : update.reasoning
                 // Пошёл ответ: провайдер здоров, статус ошибки/повтора неактуален (п. 7.3).
                 ProviderHealthStore.shared.record(.ok, providerID: appState.selectedProviderID)

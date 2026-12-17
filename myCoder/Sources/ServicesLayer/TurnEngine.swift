@@ -65,6 +65,22 @@ package protocol TurnToolExecuting {
     /// - What: единая точка исполнения для движка.
     /// - Dependencies: `WebToolCall`.
     func execute(_ call: WebToolCall) async -> String
+
+    /// - Input: вызов инструмента.
+    /// - Output: true, если его можно исполнять одновременно с соседними.
+    /// - What: по умолчанию нет (безопасно); прямой исполнитель разрешает
+    ///   только независимые чтения.
+    /// - Dependencies: нет.
+    func canRunInParallel(_ call: WebToolCall) async -> Bool
+}
+
+extension TurnToolExecuting {
+    /// - Input: вызов.
+    /// - Output: false по умолчанию.
+    /// - What: консервативно исполняем последовательно, если исполнитель не
+    ///   доказал, что вызов независим.
+    /// - Dependencies: нет.
+    package func canRunInParallel(_ call: WebToolCall) async -> Bool { false }
 }
 
 /// Единственный движок хода (книга, п. 3.1): контекст → стрим → разбор →
@@ -193,7 +209,22 @@ package actor TurnEngine {
                         completionTokens: nil, contentChars: text.count)))
                 continue
             }
-            conversation.append(DirectChatMessage(role: "assistant", content: text, toolCalls: calls))
+            // Лимит шагов: вызовы уже не исполняются, их результат не вернётся
+            // модели. Показываем их как начатые (UI пометит лимитом).
+            if iterations >= maxIterations {
+                for call in calls {
+                    await onEvent(.toolStarted(
+                        tool: call.name,
+                        arguments: call.emulatedArguments(),
+                        callID: call.id.isEmpty ? UUID().uuidString : call.id))
+                }
+                await onEvent(.finished(finishReason: "iteration limit"))
+                return
+            }
+            // Сначала одобрения (последовательно: карточки), затем исполнение:
+            // независимые read-only вызовы одного ответа идут параллельно.
+            var decisions: [(call: NativeToolCall, callID: String,
+                             toolCall: WebToolCall, verdict: TurnApprovalVerdict)] = []
             for call in calls {
                 let arguments = call.emulatedArguments()
                 let callID = call.id.isEmpty ? UUID().uuidString : call.id
@@ -206,27 +237,93 @@ package actor TurnEngine {
                 } else {
                     verdict = await approvals.approve(tool: call.name, arguments: arguments)
                 }
-                let result: String
-                switch verdict {
-                case .allow:
-                    await onEvent(.toolStarted(tool: call.name, arguments: arguments, callID: callID))
-                    result = await executor.execute(toolCall)
-                    if externalSource == nil, UntrustedToolOutput.taintsTurn(toolCall),
-                       let source = UntrustedToolOutput.source(for: toolCall, projectRoot: "") {
-                        externalSource = source
-                        await onEvent(.externalSourceRead(source: source))
-                    }
-                case .deny(let reason):
-                    result = reason
+                decisions.append((call, callID, toolCall, verdict))
+            }
+            for item in decisions where item.verdict == .allow {
+                await onEvent(.toolStarted(
+                    tool: item.call.name, arguments: item.toolCall.arguments, callID: item.callID))
+            }
+            var parallelResults: [String: String] = [:]
+            await withTaskGroup(of: (String, String).self) { group in
+                for item in decisions where item.verdict == .allow {
+                    guard await executor.canRunInParallel(item.toolCall) else { continue }
+                    group.addTask { (item.callID, await self.executor.execute(item.toolCall)) }
                 }
-                conversation.append(DirectChatMessage(role: "tool", content: result, toolCallID: callID))
-                await onEvent(.toolFinished(tool: call.name, callID: callID, result: result))
+                for await (callID, result) in group {
+                    parallelResults[callID] = result
+                }
+            }
+            var finishedCalls: [(call: NativeToolCall, callID: String, result: String)] = []
+            for item in decisions {
+                let result: String
+                if let parallel = parallelResults[item.callID] {
+                    result = parallel
+                    externalSource = await recordExternalSource(
+                        item.toolCall, current: externalSource, onEvent: onEvent)
+                } else {
+                    switch item.verdict {
+                    case .allow:
+                        result = await executor.execute(item.toolCall)
+                        externalSource = await recordExternalSource(
+                        item.toolCall, current: externalSource, onEvent: onEvent)
+                    case .deny(let reason):
+                        result = reason
+                    }
+                }
+                finishedCalls.append((item.call, item.callID, result))
+                await onEvent(.toolFinished(tool: item.call.name, callID: item.callID, result: result))
+            }
+            // История для модели: нативный протокол или текстовый блок
+            // результатов (провайдеры без поддержки tools).
+            switch request.toolMessageStyle {
+            case .native:
+                conversation.append(DirectChatMessage(role: "assistant", content: text, toolCalls: calls))
+                for item in finishedCalls {
+                    conversation.append(DirectChatMessage(
+                        role: "tool", content: item.result, toolCallID: item.callID))
+                }
+            case .text:
+                conversation.append(DirectChatMessage(role: "assistant", content: text))
+                let block = finishedCalls.map {
+                    WebToolProtocolEmulator.formatToolResult(name: $0.call.name, result: $0.result)
+                }.joined(separator: "\n")
+                conversation.append(DirectChatMessage(role: "user", content: block))
             }
         }
         await onEvent(.finished(finishReason: "iteration limit"))
+    }
+
+    /// - Input: исполненный вызов, текущий внешний источник и колбэк событий.
+    /// - Output: новый внешний источник (прежний, если ничего не изменилось).
+    /// - What: первый источник, прочитанный ходом, запоминается и сообщается
+    ///   подписчику (книга, п. 8.2).
+    /// - Dependencies: `UntrustedToolOutput`.
+    private func recordExternalSource(
+        _ call: WebToolCall,
+        current: String?,
+        onEvent: @escaping @Sendable (TurnEvent) async -> Void
+    ) async -> String? {
+        guard current == nil, UntrustedToolOutput.taintsTurn(call),
+              let source = UntrustedToolOutput.source(for: call, projectRoot: "") else { return current }
+        await onEvent(.externalSourceRead(source: source))
+        return source
     }
 }
 
 /// Настоящий исполнитель инструментов уже умеет `execute(_:)` — движку этого
 /// достаточно (книга, п. 3.1).
-extension ProjectWebToolExecutor: TurnToolExecuting {}
+extension ProjectWebToolExecutor: TurnToolExecuting {
+    /// - Input: вызов инструмента.
+    /// - Output: true для независимых чтений.
+    /// - What: мутации, сеть/браузер, вопросы и субагенты не параллелятся.
+    /// - Dependencies: `WebToolAccessGate.isMutating`.
+    package func canRunInParallel(_ call: WebToolCall) async -> Bool {
+        guard !WebToolAccessGate.isMutating(call) else { return false }
+        let parallelSafe: Set<String> = [
+            "read_file", "list_dir", "grep", "glob", "code_search", "read_symbol",
+            "git_status", "git_diff", "git_log", "todo_read", "task_list",
+            "lsp", "skill", "wait_background", "list_background",
+        ]
+        return parallelSafe.contains(WebToolProtocolEmulator.canonicalized(call).name)
+    }
+}

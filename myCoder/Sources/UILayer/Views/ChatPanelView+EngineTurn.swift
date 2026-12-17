@@ -114,26 +114,27 @@ package struct ChatTurnToolExecutor: TurnToolExecuting {
 
 /// Гейт одобрений прямого хода: карточки в чате и plan-политика.
 package struct ChatTurnApprovalGate: TurnApprovalGate {
-    package let approveCall: (WebToolCall) async -> TurnApprovalVerdict
+    /// Вызов и признак «ход уже читал внешний источник» (книга, п. 8.2).
+    package let approveCall: (WebToolCall, Bool) async -> TurnApprovalVerdict
 
-    package init(approveCall: @escaping (WebToolCall) async -> TurnApprovalVerdict) {
+    package init(approveCall: @escaping (WebToolCall, Bool) async -> TurnApprovalVerdict) {
         self.approveCall = approveCall
     }
 
     /// - Input: имя инструмента и аргументы.
     /// - Output: вердикт с причиной для модели.
-    /// - What: собирает вызов и делегирует решению вью.
+    /// - What: собирает вызов и делегирует решению вью (обычный путь).
     /// - Dependencies: `approveCall`.
     package func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict {
-        await approveCall(WebToolCall(name: tool, arguments: arguments))
+        await approveCall(WebToolCall(name: tool, arguments: arguments), false)
     }
 
     /// - Input: имя мутирующего инструмента, аргументы, внешний источник.
     /// - Output: вердикт пользователя.
-    /// - What: после внешнего чтения решает только карточка пользователя.
+    /// - What: после внешнего чтения карточка обязательна (requiresUserVerdict).
     /// - Dependencies: `approveCall`.
     package func approveAfterExternalRead(tool: String, arguments: [String: String], source: String) async -> TurnApprovalVerdict {
-        await approveCall(WebToolCall(name: tool, arguments: arguments))
+        await approveCall(WebToolCall(name: tool, arguments: arguments), true)
     }
 }
 
@@ -153,14 +154,21 @@ extension ChatPanelView {
                                 projectRoot: String,
                                 agentMode: AgentMode,
                                 modelContext: String,
+                                afterExternalRead: Bool = false,
                                 state: DirectTurnEngineState) async -> TurnApprovalVerdict {
         let prepared = prepareLocalToolCalls(
             [call], modelContext: modelContext, projectRoot: projectRoot,
-            accessLevel: appState.effectiveAccessLevel, agentMode: agentMode)
+            accessLevel: appState.effectiveAccessLevel, agentMode: agentMode,
+            afterExternalRead: afterExternalRead)
         guard let item = prepared.first else {
             return .deny(reason: "error: the call was not prepared")
         }
         if case .pathEscapesProject = item.validationError {
+            // Карточка доступа регистрируется ДО ожидания вердикта: иначе
+            // awaitVerdict ждёт approval, которого никто не показал (F10).
+            if let approval = item.approval {
+                enqueueLocalToolApprovals([approval], assistantID: assistantID)
+            }
             switch await resolveOutOfProjectAccess(item, assistantID: assistantID) {
             case .allowed(let grantedRoots):
                 if let error = WebToolProtocolEmulator.validate(
@@ -256,11 +264,30 @@ extension ChatPanelView {
             state.reasoningChunks.append(chunk)
             if state.reasoningStartedAt == nil { state.reasoningStartedAt = Date() }
         case .toolStarted(let tool, let arguments, let callID):
+            // Проза прошлой итерации перед вызовом сохраняется в таймлайне
+            // (иначе оставался только последний текст ответа).
+            let prose = ToolProtocolStripping.visibleText(from: state.finalText)
+            if !prose.isEmpty, !state.timelineParts.contains(where: {
+                if case .text(let existing) = $0 { return existing == prose }
+                return false
+            }) {
+                state.timelineParts.append(.text(prose))
+            }
             state.startedCalls[callID] = tool
             let args = arguments.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
             state.timelineParts.append(.toolCall(name: tool, args: args, result: nil, callID: callID))
+            // Живая карточка вызова видна до результата, а не после.
+            publishTimeline(state.timelineParts, assistantID: assistantID)
         case .toolFinished(let tool, let callID, let result):
             state.finishedCalls.insert(callID)
+            // Отклонённый/невалидный вызов тоже обязан попасть под спойлер
+            // с причиной, а не исчезнуть.
+            if !state.timelineParts.contains(where: {
+                if case .toolCall(_, _, _, let id) = $0 { return id == callID }
+                return false
+            }) {
+                state.timelineParts.append(.toolCall(name: tool, args: "", result: nil, callID: callID))
+            }
             state.timelineParts = localToolParts(state.timelineParts, settingResult: result, callID: callID)
             publishTimeline(state.timelineParts, assistantID: assistantID)
             if TodoPanelSyncLogic.updatesChecklist(toolName: tool) {
@@ -278,7 +305,17 @@ extension ChatPanelView {
             }
         case .usage(let usage):
             state.finalUsage = usage
-        case .externalSourceRead, .finished:
+        case .finished(let reason):
+            // Лимит шагов: начатые вызовы не исполнились — честно помечаем.
+            if reason == "iteration limit" {
+                let notice = DirectTurnLoopLogic.limitNotice()
+                for callID in state.startedCalls.keys where !state.finishedCalls.contains(callID) {
+                    state.timelineParts = localToolParts(
+                        state.timelineParts, settingResult: notice, callID: callID)
+                }
+                publishTimeline(state.timelineParts, assistantID: assistantID)
+            }
+        case .externalSourceRead:
             break
         }
     }

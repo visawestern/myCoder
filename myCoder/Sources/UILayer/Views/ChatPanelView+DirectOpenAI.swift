@@ -124,7 +124,8 @@ extension ChatPanelView {
                 sessionID: sendSessionID,
                 timelineParts: &parts,
                 activeModel: &active,
-                nativeTools: request.tools)
+                nativeTools: request.tools,
+                onStreamUpdate: onUpdate)
             engineState.timelineParts = parts
             engineState.activeModel = active
             // Сырые события нужны кнопке «Сырой ответ» и журналу.
@@ -135,20 +136,25 @@ extension ChatPanelView {
             await self.engineExecute(
                 call, executor: executor, sessionID: sendSessionID, state: engineState)
         }
-        let approvalGate = ChatTurnApprovalGate { call in
+        let approvalGate = ChatTurnApprovalGate { call, afterExternalRead in
             await self.engineApproval(
                 for: call, executor: executor, assistantID: assistantID,
                 projectRoot: projectRoot, agentMode: agentMode,
-                modelContext: "", state: engineState)
+                modelContext: engineState.finalText,
+                afterExternalRead: afterExternalRead,
+                state: engineState)
         }
         let engine = TurnEngine(transport: transport, executor: toolExecutor, approvals: approvalGate)
+        let nativeTools = nativeTurnTools(agentMode: agentMode)
         do {
             try await engine.run(
                 TurnRequest(
                     messages: msgs,
                     model: model,
                     parameters: ModelCallParameters(),
-                    tools: nativeTurnTools(agentMode: agentMode)),
+                    tools: nativeTools,
+                    // Без нативных tools провайдер ждёт текстовый протокол.
+                    toolMessageStyle: nativeTools == nil ? .text : .native),
                 maxIterations: maxIterations,
                 beforeIteration: {
                     guard let bgSessionID = sendSessionID else { return [] }
@@ -237,6 +243,8 @@ extension ChatPanelView {
                             placeholder: L.t(AppLocalizationKey.locGenerationStopped)
                         )
                         msg.content = kept
+                        msg.parts = self.mergedDisplayParts(
+                            existing: msg.parts, into: engineState.timelineParts)
                         MessageResponseMergeLogic.upsertTextPart(&msg.parts, text: kept)
                     }
                 } else {

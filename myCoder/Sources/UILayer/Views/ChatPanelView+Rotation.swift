@@ -43,7 +43,8 @@ extension ChatPanelView {
                                   sessionID: String?,
                                   timelineParts: inout [MessagePartContent],
                                   activeModel: inout String,
-                                  nativeTools: [[String: Any]]? = nil) async throws -> DirectChatResult {
+                                  nativeTools: [[String: Any]]? = nil,
+                                  onStreamUpdate: (@MainActor (DirectChatStreamUpdate) -> Void)? = nil) async throws -> DirectChatResult {
         let fixes = RequestParameterFixes()
         guard targets.count > 1 else {
             // No rotation list: the same model, retried until «Stop».
@@ -57,7 +58,7 @@ extension ChatPanelView {
                         baseURL: targets.first?.baseURL ?? "", apiKey: targets.first?.apiKey, model: model,
                         messages: messages, parameters: fixes.parameters(for: model),
                         assistantID: assistantID, timelineParts: parts,
-                        nativeTools: nativeTools
+                        nativeTools: nativeTools, onStreamUpdate: onStreamUpdate
                     )
                 } catch {
                     if ModelRotationLogic.classify(error) == .oversizedRequest, fixes.reduce(model: model) {
@@ -107,7 +108,7 @@ extension ChatPanelView {
                 baseURL: target.baseURL, apiKey: target.apiKey, model: target.model,
                 messages: messages, parameters: fixes.parameters(for: target.model),
                 assistantID: assistantID, timelineParts: parts + notes,
-                nativeTools: nativeTools
+                nativeTools: nativeTools, onStreamUpdate: onStreamUpdate
             )
         })
         timelineParts.append(contentsOf: notes)

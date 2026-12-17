@@ -218,6 +218,22 @@ struct TurnEngineTests {
         }, "модель получает именно причину шлюза, а не общий отказ")
     }
 
+    @Test("Текстовый стиль возвращает результаты user-сообщением, а не role tool")
+    func toolMessageStyleText() async throws {
+        let transport = FakeTransport([
+            [.toolCall(call()), .finish(reason: "tool_calls")],
+            [.finish(reason: "stop")],
+        ])
+        let engine = TurnEngine(transport: transport, executor: FakeExecutor(),
+                                approvals: FixedApproval(allow: true))
+        try await engine.run(
+            TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")],
+                        model: "m", toolMessageStyle: .text)) { _ in }
+        let second = transport.requests[1].messages
+        #expect(second.contains { $0.role == "user" && $0.content.contains("```tool_result") })
+        #expect(!second.contains { $0.role == "tool" })
+    }
+
     @Test("Дополнительные сообщения перед итерацией попадают в следующий запрос")
     func beforeIterationInjectsMessages() async throws {
         let transport = FakeTransport([
@@ -291,7 +307,9 @@ struct TurnEngineTests {
         try await engine.run(TurnRequest(messages: [], model: "m"), maxIterations: 2) {
             await log.append($0)
         }
-        #expect(executor.calls.count == 2)
+        // На последней итерации вызовы НЕ исполняются (их результат уже не
+        // вернётся модели): исполнен только первый раунд.
+        #expect(executor.calls.count == 1)
         #expect(await log.events.last == .finished(finishReason: "iteration limit"))
     }
 }

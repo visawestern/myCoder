@@ -1,6 +1,14 @@
 import Foundation
 
 import MyCoderCore
+/// Как оформлять результаты вызовов в истории: нативный протокол
+/// (`assistant.tool_calls` + `role: tool`) или текстовый
+/// (```tool_result``` в user-сообщении).
+package enum TurnToolMessageStyle: Sendable {
+    case native
+    case text
+}
+
 /// Запрос одного шага хода для транспорта (книга, п. 3.1).
 ///
 /// Input: сообщения диалога, модель, параметры вызова и нативные схемы
@@ -11,15 +19,19 @@ package struct TurnRequest {
     package var model: String
     package var parameters: ModelCallParameters
     package var tools: [[String: Any]]?
+    /// Как вернуть результаты вызовов модели (нативный протокол или текст).
+    package var toolMessageStyle: TurnToolMessageStyle
 
     package init(messages: [DirectChatMessage],
                  model: String,
                  parameters: ModelCallParameters = ModelCallParameters(),
-                 tools: [[String: Any]]? = nil) {
+                 tools: [[String: Any]]? = nil,
+                 toolMessageStyle: TurnToolMessageStyle = .native) {
         self.messages = messages
         self.model = model
         self.parameters = parameters
         self.tools = tools
+        self.toolMessageStyle = toolMessageStyle
     }
 }
 
