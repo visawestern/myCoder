@@ -49,60 +49,6 @@ package final class DirectTurnEngineState {
     }
 }
 
-/// Транспорт прямого цикла для `TurnEngine`: оборачивает
-/// `streamDirectChatRotating` (ротация моделей, повторы, часы тишины,
-/// нативные tools) в события движка.
-@MainActor
-package final class ChatTurnTransport: ChatTransport {
-    private let send: @MainActor
-        (TurnRequest, @escaping @MainActor (DirectChatStreamUpdate) -> Void) async throws -> DirectChatResult
-
-    package init(send: @escaping @MainActor
-        (TurnRequest, @escaping @MainActor (DirectChatStreamUpdate) -> Void) async throws -> DirectChatResult) {
-        self.send = send
-    }
-
-    /// - Input: запрос шага от движка.
-    /// - Output: поток событий транспорта.
-    /// - What: стримит один раунд, отдавая накопленный текст, reasoning
-    ///   порциями, usage, затем вызовы (нативные и текстовые) и финал.
-    /// - Dependencies: `send`, `WebToolProtocolEmulator`,
-    ///   `StreamContinuationLogic`.
-    package nonisolated func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task { @MainActor in
-                do {
-                    var lastReasoning = 0
-                    let result = try await self.send(request) { update in
-                        continuation.yield(.text(update.content))
-                        if update.reasoning.count > lastReasoning {
-                            continuation.yield(.reasoning(
-                                String(update.reasoning.dropFirst(lastReasoning))))
-                            lastReasoning = update.reasoning.count
-                        }
-                        if let usage = update.usage { continuation.yield(.usage(usage)) }
-                    }
-                    for call in result.toolCalls { continuation.yield(.toolCall(call)) }
-                    if !StreamContinuationLogic.isCutByOutputLimit(finishReason: result.finishReason) {
-                        for call in WebToolProtocolEmulator.parseToolCalls(from: result.content) {
-                            let args = (try? JSONSerialization.data(withJSONObject: call.arguments))
-                                .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-                            continuation.yield(.toolCall(NativeToolCall(
-                                id: UUID().uuidString, name: call.name, arguments: args)))
-                        }
-                    }
-                    if let usage = result.usage { continuation.yield(.usage(usage)) }
-                    continuation.yield(.finish(reason: result.finishReason))
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
-    }
-}
-
 /// Исполнитель инструментов прямого хода поверх `ProjectWebToolExecutor`.
 package struct ChatTurnToolExecutor: TurnToolExecuting {
     package let executeCall: (WebToolCall) async -> String

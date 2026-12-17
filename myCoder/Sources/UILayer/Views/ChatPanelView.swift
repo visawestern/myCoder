@@ -87,8 +87,7 @@ package struct ChatPanelView: View {
     /// Ожидающее подтверждение повтора отправки (owner directive
     /// 2026-12-03: перед отправкой спрашиваем).
     @State package var retryConfirmation: RetryConfirmation?
-    /// Счётчик обрывов ответа лимитом вывода подряд и текст карточки (п. 1.1).
-    @State package var consecutiveTruncationCount = 0
+    /// Текст карточки «провайдер режет ответы» (п. 1.1).
     @State package var outputLimitWarningMessage: String?
     /// Сигнал «переподключить сейчас» для стрима и текст карточки тишины (п. 1.3).
     @State package var streamReconnectSignal = StreamReconnectSignal()

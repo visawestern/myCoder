@@ -87,6 +87,32 @@ struct RotatingChatTransportTests {
         #expect(events.contains { if case .rawEvents = $0 { return true }; return false })
     }
 
+    @Test("Reasoning отдаётся дельтой при накопительных обновлениях")
+    func reasoningIsDelta() async throws {
+        let host = host()
+        let body = Data("""
+        data: {"choices":[{"delta":{"reasoning_content":"дум"}}]}
+
+        data: {"choices":[{"delta":{"reasoning_content":"думаю"}}]}
+
+        data: {"choices":[{"delta":{},"finish_reason":"stop"}]}
+
+        data: [DONE]
+
+        """.utf8)
+        FakeProvider.register(host: host, responses: [(200, body)])
+        let transport = RotatingChatTransport(
+            targets: [RotationTarget(providerID: "p", baseURL: "http://\(host)/v1", apiKey: nil, model: "m")],
+            session: session())
+        let events = try await collect(transport.stream(TurnRequest(messages: [], model: "m")))
+        let reasoning = events.compactMap { event -> String? in
+            if case .reasoning(let chunk) = event { return chunk }
+            return nil
+        }
+        #expect(reasoning == ["дум", "думаю"],
+                "reasoning_content приходит дельтой, а транспорт отдаёт приращение накопительного текста")
+    }
+
     @Test("Лимит первой модели: переключение на вторую со служебной строкой")
     func rotationSwitchesOnLimit() async throws {
         let first = host()
