@@ -177,7 +177,7 @@ struct ChatConsoleHistoryTests {
             "01.01 00:00:01.000 → request"
         ], now: now, calendar: calendar)
         #expect(entries.map(\.text) == ["← reply", "строка без штампа", "→ request"])
-        #expect(entries.allSatisfy(\.fromPreviousRun))
+        #expect(entries.allSatisfy { $0.fromPreviousRun })
         let first = calendar.dateComponents([.year, .month, .day, .second], from: entries[0].date)
         #expect(first.year == 2026 && first.month == 12 && first.day == 31 && first.second == 58)
         #expect(entries[1].date == entries[0].date, "строка без штампа берёт время соседней")

@@ -67,7 +67,9 @@ package actor ChatConsoleFileSink {
             .appendingPathComponent("logs/chats", isDirectory: true)
     )
 
-    package let directory: URL
+    /// Папка логов чата. Неизменяемая и Sendable, поэтому доступна без
+    /// изоляции актора (тесты читают путь напрямую).
+    package nonisolated let directory: URL
     private let maxBytes: UInt64
     private let archiveCount: Int
     /// Сколько строк этот экземпляр (то есть текущий запуск приложения)
