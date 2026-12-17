@@ -285,6 +285,11 @@ package struct MessageRow: View {
                 .padding(.top, 2)
         }
 
+        // Результаты хода: созданные/изменённые файлы в один клик (книга, п. 7.4).
+        if message.role == .assistant, !message.parts.isEmpty {
+            TurnArtifactsBlock(parts: message.parts, projectRoot: projectRoot)
+        }
+
         if let added = message.tokensAdded, let removed = message.tokensRemoved, added + removed > 0 {
             FileChangeSummaryRow(path: message.agentName ?? "Changes", additions: added, deletions: removed)
         }
