@@ -17,10 +17,14 @@ extension DatabaseManager {
     package func getMessagePartsLite(messageId: String) throws -> [MessagePartRecordLite] {
         guard let db = db else { throw DatabaseError.notInitialized }
         let sql = """
-            SELECT id, message_id, type, content, tool_name, tool_args,
+            SELECT id, message_id, type,
+                   CASE WHEN type IN ('reasoning', 'compiled_context', 'image') THEN NULL ELSE content END AS content,
+                   tool_name,
+                   NULL AS tool_args,
                    tool_call_id, sequence_order,
                    (tool_result IS NOT NULL) AS has_tool_result,
-                   COALESCE(LENGTH(tool_result), 0) AS tool_result_length
+                   COALESCE(LENGTH(tool_result), 0) AS tool_result_length,
+                   COALESCE(LENGTH(content), 0) AS content_length
             FROM message_parts
             WHERE message_id = ?
             ORDER BY sequence_order ASC
@@ -38,7 +42,8 @@ extension DatabaseManager {
                 toolCallId: row[6] as? String,
                 sequenceOrder: (row[7] as? Int64).map(Int.init) ?? 0,
                 hasToolResult: (row[8] as? Int64) == 1,
-                toolResultLength: (row[9] as? Int64).map(Int.init) ?? 0
+                toolResultLength: (row[9] as? Int64).map(Int.init) ?? 0,
+                contentLength: (row[10] as? Int64).map(Int.init) ?? 0
             )
         }
     }
@@ -90,10 +95,14 @@ extension DatabaseManager {
             start += chunk.count
             let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
             let sql = """
-                SELECT id, message_id, type, content, tool_name, tool_args,
+                SELECT id, message_id, type,
+                       CASE WHEN type IN ('reasoning', 'compiled_context', 'image') THEN NULL ELSE content END AS content,
+                       tool_name,
+                       NULL AS tool_args,
                        tool_call_id, sequence_order,
                        (tool_result IS NOT NULL) AS has_tool_result,
-                       COALESCE(LENGTH(tool_result), 0) AS tool_result_length
+                       COALESCE(LENGTH(tool_result), 0) AS tool_result_length,
+                       COALESCE(LENGTH(content), 0) AS content_length
                 FROM message_parts
                 WHERE message_id IN (\(placeholders))
                 ORDER BY message_id, sequence_order ASC
@@ -110,7 +119,8 @@ extension DatabaseManager {
                     toolCallId: row[6] as? String,
                     sequenceOrder: (row[7] as? Int64).map(Int.init) ?? 0,
                     hasToolResult: (row[8] as? Int64) == 1,
-                    toolResultLength: (row[9] as? Int64).map(Int.init) ?? 0
+                    toolResultLength: (row[9] as? Int64).map(Int.init) ?? 0,
+                    contentLength: (row[10] as? Int64).map(Int.init) ?? 0
                 ))
             }
         }

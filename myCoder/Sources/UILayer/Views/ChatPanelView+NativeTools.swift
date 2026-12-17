@@ -5,6 +5,19 @@ import MyCoderCore
 /// отправлять провайдеру и как вернуть результаты в историю сообщений.
 extension ChatPanelView {
 
+    /// - Input: нет.
+    /// - Output: ключ вкладки AntiBrowser для инструментов хода.
+    /// - What: если каст (мини-окно браузера) уже показывает вкладку, инструменты
+    ///   работают в ТОЙ ЖЕ вкладке — иначе пользователь видит одну страницу,
+    ///   а модель ходит по другой (живой отчёт 17.12). Без каста — «tools».
+    /// - Dependencies: `WebBrowserCastStore`, `WebBrowserCastLogic.tabKey`.
+    package var browserToolTabKey: String {
+        if let config = appState.webBrowserCast.config {
+            return WebBrowserCastLogic.tabKey(for: config)
+        }
+        return "tools"
+    }
+
     /// - Input: режим агента.
     /// - Output: JSON Schema инструментов для `tools` или nil, если провайдер
     ///   не поддерживает toolcall.
@@ -14,7 +27,18 @@ extension ChatPanelView {
     ///   `PlanModeToolPolicy`.
     package func nativeTurnTools(agentMode: AgentMode) -> [[String: Any]]? {
         guard appState.supportsToolcallForSelection else { return nil }
-        let tools = WebEmulatedTool.allCases.filter { tool in
+        let names = turnToolNames(agentMode: agentMode)
+        return WebToolNativeSchema.tools(
+            for: WebEmulatedTool.allCases.filter { names.contains($0.rawValue) })
+    }
+
+    /// - Input: режим агента.
+    /// - Output: имена инструментов, разрешённых в этом ходу политикой режима.
+    /// - What: тот же фильтр, что у нативных tools и контракта каталога (в plan
+    ///   write/edit пробуются плановым путём).
+    /// - Dependencies: `PlanModeToolPolicy`.
+    package func turnToolNames(agentMode: AgentMode) -> Set<String> {
+        Set(WebEmulatedTool.allCases.filter { tool in
             let probeArgs: [String: String] =
                 ([.writeFile, .appendFile, .editFile].contains(tool) && agentMode == .plan)
                 ? ["path": "plan.md"] : [:]
@@ -22,8 +46,7 @@ extension ChatPanelView {
                 for: WebToolCall(name: tool.rawValue, arguments: probeArgs),
                 mode: agentMode
             ) == .execute
-        }
-        return WebToolNativeSchema.tools(for: tools)
+        }.map(\.rawValue))
     }
 
     /// Дописывает в историю реплику ассистента и результаты вызовов.

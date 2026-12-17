@@ -206,7 +206,9 @@ extension ChatPanelView {
                 // Звёздочка по запросу владельца открывает консоль
                 // генерации этого чата (лог каждого действия со временем).
                 Button {
-                    withAnimation { appState.consoleVisible = true }
+                    // Без анимации: раскладка не должна «плыть» при открытии
+                    // консоли (живой отчёт 17.12).
+                    appState.consoleVisible = true
                 } label: {
                     Image(systemName: "sparkle")
                         .interfaceFont(size: 12)

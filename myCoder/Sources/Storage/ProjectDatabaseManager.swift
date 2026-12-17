@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import SQLite
 #if canImport(SQLite3)
 import SQLite3
@@ -335,8 +336,7 @@ package final class ProjectDatabaseManager {
 
     // MARK: - Pool
 
-    package static let poolQueue = DispatchQueue(label: "com.mimo.projectdb.pool")
-    package static var pool: [String: ProjectDatabaseManager] = [:]
+    private static let pool = Mutex<[String: ProjectDatabaseManager]>([:])
 
     /// Returns the pooled manager for `path`, opening and caching a new one
     /// if none exists yet. Safe to call repeatedly with equivalent paths
@@ -365,7 +365,7 @@ package final class ProjectDatabaseManager {
     /// tests to isolate their scratch database).
     package static func manager(forProjectPath path: String, homeDirectory: URL) throws -> ProjectDatabaseManager {
         let normalized = ChatSession.normalizedPath(path)
-        return try poolQueue.sync {
+        return try pool.withLock { pool in
             if let existing = pool[normalized] {
                 existing.touch()
                 return existing
@@ -381,7 +381,7 @@ package final class ProjectDatabaseManager {
     /// (e.g. from a maintenance timer) so long-running sessions with many
     /// open projects don't keep hundreds of file handles alive forever.
     package static func evictIdle(olderThan interval: TimeInterval = 600, now: Date = Date()) {
-        poolQueue.sync {
+        pool.withLock { pool in
             for (path, manager) in pool where now.timeIntervalSince(manager.lastAccessedAt) > interval {
                 pool.removeValue(forKey: path)
             }
@@ -390,7 +390,7 @@ package final class ProjectDatabaseManager {
 
     /// Test/maintenance hook: drops every pooled connection unconditionally.
     package static func evictAll() {
-        poolQueue.sync { pool.removeAll() }
+        pool.withLock { $0.removeAll() }
     }
 
     /// Drop the pooled connection for one specific project path (used before
@@ -398,11 +398,11 @@ package final class ProjectDatabaseManager {
     /// inode an open handle may still reference).
     package static func evictProject(projectPath: String) {
         let normalized = ChatSession.normalizedPath(projectPath)
-        _ = poolQueue.sync { pool.removeValue(forKey: normalized) }
+        _ = pool.withLock { $0.removeValue(forKey: normalized) }
     }
 
     package static func isPooled(projectPath: String) -> Bool {
         let normalized = ChatSession.normalizedPath(projectPath)
-        return poolQueue.sync { pool[normalized] != nil }
+        return pool.withLock { $0[normalized] != nil }
     }
 }

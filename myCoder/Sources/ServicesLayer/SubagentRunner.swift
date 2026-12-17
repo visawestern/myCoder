@@ -45,8 +45,12 @@ package enum SubagentRunner {
         /// Isolated worktree this child works in. Nil = the project itself;
         /// when set, the executor refuses every path outside it.
         package var workingRoot: String? = nil
+        /// Одобрение вызова у РОДИТЕЛЯ (книга/владелец 17.12): карточка всплывает
+        /// в родительском чате с пометкой субагента. nil — вызовы исполняются
+        /// без карточки (read-only набор, прежнее поведение).
+        package var approvalRequest: ((WebToolCall) async -> Bool)?
 
-        package init(parentSessionID: String, projectKey: String, directory: String, projectRoot: String, transport: Transport, directives: [String] = [], allowedTools: Set<String> = SubagentRunner.readOnlyTools, workingRoot: String? = nil) {
+        package init(parentSessionID: String, projectKey: String, directory: String, projectRoot: String, transport: Transport, directives: [String] = [], allowedTools: Set<String> = SubagentRunner.readOnlyTools, workingRoot: String? = nil, approvalRequest: ((WebToolCall) async -> Bool)? = nil) {
             self.parentSessionID = parentSessionID
             self.projectKey = projectKey
             self.directory = directory
@@ -55,6 +59,7 @@ package enum SubagentRunner {
             self.directives = directives
             self.allowedTools = allowedTools
             self.workingRoot = workingRoot
+            self.approvalRequest = approvalRequest
         }
 
     }
@@ -103,9 +108,18 @@ package enum SubagentRunner {
     /// - Dependencies: `callModel`, `ProjectWebToolExecutor`, `DatabaseBridge`.
     package static func runChild(_ child: ChatSession, description: String, prompt: String, context: Context) async -> (text: String, failed: Bool) {
         let basePrompt = HarnessPromptQuality.subagentSystem(description: description)
-        let systemPrompt = context.directives.isEmpty
+        // Инструменты субагента обязаны быть описаны в его контексте: без
+        // контракта модель отвечала «инструментов нет» (живой отчёт 17.12).
+        let toolList = WebEmulatedTool.allCases.filter { context.allowedTools.contains($0.rawValue) }
+        let toolContract = toolList.isEmpty ? "" : """
+
+        ## Your tools
+        Call these tools with a ```tool JSON block; the host executes them and returns a tool_result:
+        \(ToolInstructionGuide.build(tools: toolList, agentMode: .build))
+        """
+        let systemPrompt = (context.directives.isEmpty
             ? basePrompt
-            : basePrompt + "\n\n" + context.directives.joined(separator: "\n")
+            : basePrompt + "\n\n" + context.directives.joined(separator: "\n")) + toolContract
 
         let boundaryRoot = context.workingRoot ?? context.projectRoot
         var executor = ProjectWebToolExecutor(
@@ -125,7 +139,8 @@ package enum SubagentRunner {
             executor: SubagentToolExecutor(
                 boundaryRoot: boundaryRoot,
                 allowedTools: context.allowedTools,
-                executor: executor),
+                executor: executor,
+                approvalRequest: context.approvalRequest),
             approvals: SubagentAutoApproval()
         )
         var failureText: String?
@@ -202,10 +217,13 @@ private struct SubagentToolExecutor: TurnToolExecuting {
     let boundaryRoot: String
     let allowedTools: Set<String>
     let executor: ProjectWebToolExecutor
+    /// Запрос одобрения у родителя для не-read-only вызовов (nil — без карточки).
+    let approvalRequest: ((WebToolCall) async -> Bool)?
 
     /// - Input: вызов инструмента.
     /// - Output: результат или отказ текстом.
-    /// - What: чужой инструмент и путь вне проекта отклоняются, остальное
+    /// - What: чужой инструмент и путь вне проекта отклоняются; мутирующий
+    ///   вызов сначала спрашивает пользователя через родительский чат, затем
     ///   исполняется предодобренным исполнителем.
     /// - Dependencies: `WebToolProtocolEmulator`, `WebToolAccessGate`,
     ///   `ProjectWebToolExecutor`.
@@ -216,6 +234,12 @@ private struct SubagentToolExecutor: TurnToolExecuting {
         }
         if let outside = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: boundaryRoot) {
             return "denied: \(outside) is outside the project. A sub-agent may only read inside the project; ask the parent agent."
+        }
+        if let approvalRequest, WebToolAccessGate.isMutating(call) {
+            let allowed = await approvalRequest(call)
+            guard allowed else {
+                return "denied by the user: \(call.name) was not executed. Ask the parent agent how to proceed."
+            }
         }
         return await executor.execute(call, userApproved: true)
     }

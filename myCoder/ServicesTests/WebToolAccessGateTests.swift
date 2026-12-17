@@ -7,15 +7,25 @@ import Testing
 @MainActor
 @Suite("WEB-CHAT-11: web tool access gate")
 struct WebToolAccessGateTests {
-    @Test("ask-before-changes requires approval for every file mutation")
+    @Test("ask-before-changes requires approval for file mutations, not for the checklist")
     func askBeforeChangesGatesFileMutations() {
-        let calls = [
+        let mutating = [
             WebToolCall(name: "write_file", arguments: ["path": "a.txt", "content": "x"]),
-            WebToolCall(name: "edit_file", arguments: ["path": "a.txt", "old": "x", "new": "y"]),
-            WebToolCall(name: "todo_write", arguments: ["todos": "[]"])
+            WebToolCall(name: "edit_file", arguments: ["path": "a.txt", "old": "x", "new": "y"])
         ]
-        for call in calls {
+        for call in mutating {
             #expect(WebToolAccessGate.permission(for: call, accessLevel: .askBeforeChanges) == .requireApproval)
+        }
+        // Чеклист и запуск субагента не меняют ни файлы, ни машину.
+        let checklist = [
+            WebToolCall(name: "todo_write", arguments: ["todos": "[]"]),
+            WebToolCall(name: "task_create", arguments: ["content": "x"]),
+            WebToolCall(name: "task_update", arguments: ["id": "1", "status": "completed"]),
+            WebToolCall(name: "task", arguments: ["description": "x", "prompt": "y"])
+        ]
+        for call in checklist {
+            #expect(WebToolAccessGate.permission(for: call, accessLevel: .askBeforeChanges) == .allow,
+                    "\(call.name) не должен спрашивать разрешение")
         }
     }
 

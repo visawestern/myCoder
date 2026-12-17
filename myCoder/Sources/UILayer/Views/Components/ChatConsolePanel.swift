@@ -86,6 +86,10 @@ package struct ChatConsolePanel: View {
             consoleButton("doc.text.magnifyingglass", help: L.t("Open log file"), action: openLogFile)
                 .disabled(sessionID.isEmpty)
                 .accessibilityIdentifier("chatConsoleOpenLogFile")
+            consoleButton(appState.consolePlacement.toggleIcon,
+                          help: L.t("Move the console: %@", appState.consolePlacement.toggled.label),
+                          action: { appState.consolePlacement = appState.consolePlacement.toggled })
+                .accessibilityIdentifier("chatConsolePlacement")
             consoleButton("doc.on.doc", help: L.t(AppLocalizationKey.locCopyAll), action: copyAll)
                 .disabled(allEntries.isEmpty)
             consoleButton("trash", help: L.t("Clear"), action: { store.clear(sessionID: sessionID) })

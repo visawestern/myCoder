@@ -169,36 +169,6 @@ extension ChatPanelView {
         }
     }
 
-    /// Строит launcher субагентов для текущей сессии/проекта.
-    ///
-    /// Вход: корень проекта, транспорт субагента, id чата.
-    /// Выход: closure `(description, prompt) async -> String`.
-    /// Зависимости: `SubagentRunner`, `appState`, `messageStore`.
-    package func subagentLauncher(
-        projectRoot: String,
-        transport: SubagentRunner.Transport,
-        sessionID: String?,
-        workingRoot: String? = nil
-    ) -> (String, String) async -> String {
-        let parentSessionID = sessionID
-            ?? messageStore.currentSessionID
-            ?? appState.selectedSession?.id
-            ?? ""
-        let projectKey = appState.selectedWorkspace?.id ?? ChatSession.standaloneProjectKey
-        let directory = appState.selectedWorkspace?.path ?? ChatSession.standaloneProjectKey
-        let context = SubagentRunner.Context(
-            parentSessionID: parentSessionID,
-            projectKey: projectKey,
-            directory: directory,
-            projectRoot: projectRoot,
-            transport: transport,
-            workingRoot: workingRoot
-        )
-        return { description, prompt in
-            await SubagentRunner.launch(description: description, prompt: prompt, context: context)
-        }
-    }
-
     /// Подготавливает локальные tool-вызовы: валидация, denial для
     /// read-only режимов, approval для требующих доступа.
     ///

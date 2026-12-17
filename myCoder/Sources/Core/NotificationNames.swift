@@ -26,4 +26,7 @@ extension Notification.Name {
     /// Кнопка «Повторить сейчас» рядом со статусом ожидания (книга, п. 1.2):
     /// прерывает паузу перед следующей попыткой, не дожидаясь её конца.
     package static let retryNow = Notification.Name("com.mycoder.retryNow")
+    /// Запрос догрузки тяжёлых частей сообщения (слоистая загрузка чата):
+    /// userInfo["messageId"].
+    package static let hydrateMessageParts = Notification.Name("com.mycoder.hydrateMessageParts")
 }

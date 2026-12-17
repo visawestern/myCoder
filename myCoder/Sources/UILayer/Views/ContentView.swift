@@ -33,16 +33,49 @@ package struct ContentView: View {
 
                 // Визард виден, только пока выбран его чат (или экран, над
                 // которым его открыли) — см. SpecWizardPresentationLogic.
-                if let wizardPath = appState.presentedSpecWizardPath,
-                   let workspace = appState.selectedWorkspace {
-                    SpecWizardView(projectPath: wizardPath, projectName: workspace.name)
-                        // Свой экран на каждый проект: SpecWizardView создаёт
-                        // сессию визарда в onAppear, и без id SwiftUI
-                        // переиспользовал экран прошлого проекта — ответы
-                        // уходили бы в чужой проект.
-                        .id(wizardPath)
-                } else {
-                    ChatPanelView()
+                Group {
+                    if let wizardPath = appState.presentedSpecWizardPath,
+                       let workspace = appState.selectedWorkspace {
+                        SpecWizardView(projectPath: wizardPath, projectName: workspace.name)
+                            // Свой экран на каждый проект: SpecWizardView создаёт
+                            // сессию визарда в onAppear, и без id SwiftUI
+                            // переиспользовал экран прошлого проекта — ответы
+                            // уходили бы в чужой проект.
+                            .id(wizardPath)
+                    } else {
+                        ChatPanelView()
+                    }
+                }
+                // Консоль справа — оверлей поверх чата, а не колонка: открытие
+                // не сжимает чат и не вызывает тяжёлую переверстку всей ленты
+                // (живой отчёт 17.12 «долго открывается и всё плывёт»).
+                .overlay(alignment: .trailing) {
+                    if appState.consoleVisible, appState.consolePlacement == .rightSidebar,
+                       appState.selectedSession != nil {
+                        HStack(spacing: 0) {
+                            // Ширина меняется перетаскиванием ручки слева от
+                            // консоли (двойной щелчок — по умолчанию).
+                            SidebarResizeHandle(width: $consoleWidth,
+                                                minWidth: SidebarResizeLogic.consoleMinWidth,
+                                                maxWidth: SidebarResizeLogic.consoleMaxWidth,
+                                                defaultWidth: SidebarResizeLogic.consoleDefaultWidth,
+                                                trailingPanel: true)
+                                .accessibilityIdentifier("chatConsoleResizeHandle")
+                            ChatConsolePanel()
+                                .frame(width: consoleWidth)
+                        }
+                    }
+                }
+
+                // Консоль внизу, вместе с терминалом (владелец 17.12):
+                // положение выбирается кнопкой в шапке консоли.
+                if appState.consoleVisible, appState.consolePlacement == .bottomPanel,
+                   appState.selectedSession != nil {
+                    Rectangle()
+                        .fill(Color.mimo.border)
+                        .frame(height: 1)
+                    ChatConsolePanel()
+                        .frame(height: 220)
                 }
                 
                 if appState.showTerminal {
@@ -79,23 +112,6 @@ package struct ContentView: View {
 
                 RightPanelView()
                     .frame(width: 300)
-            }
-
-            // Консоль чата — своя колонка у самого правого края (owner
-            // 2026-12-15); с сайдбаром «Проекты» взаимоисключающая.
-            // Ширина меняется перетаскиванием ручки слева от консоли
-            // (двойной щелчок — ширина по умолчанию), запоминается между запусками.
-            if appState.consoleVisible, appState.selectedSession != nil {
-                SidebarResizeHandle(width: $consoleWidth,
-                                    minWidth: SidebarResizeLogic.consoleMinWidth,
-                                    maxWidth: SidebarResizeLogic.consoleMaxWidth,
-                                    defaultWidth: SidebarResizeLogic.consoleDefaultWidth,
-                                    trailingPanel: true)
-                    .accessibilityIdentifier("chatConsoleResizeHandle")
-
-                ChatConsolePanel()
-                    .frame(width: consoleWidth)
-                    .transition(.move(edge: .trailing))
             }
         }
         .background(Color.mimo.background)

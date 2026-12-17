@@ -220,6 +220,51 @@ extension DatabaseManager {
         }
         return results
     }
+
+    /// Полные части сразу многих сообщений без текста результатов тулов —
+    /// для ленивой догрузки при раскрытии спойлера (книга: слоистая
+    /// загрузка чата). Пакетно, чтобы не делать запрос на сообщение.
+    ///
+    /// - Input: `messageIds` — id сообщений (пустой массив → пустой словарь).
+    /// - Output: «id сообщения → части в порядке sequence_order».
+    /// - What: тот же набор колонок, что у lite, но с полным content и
+    ///   tool_args; tool_result остаётся метаданными (его грузит
+    ///   `hydrateToolResults`).
+    /// - Dependencies: SQLite, `SQLiteSafeQuery`; пачки по 400 id.
+    package func getMessagePartsFull(messageIds: [String]) throws -> [String: [MessagePartRecord]] {
+        guard let db = db else { throw DatabaseError.notInitialized }
+        let unique = Array(Set(messageIds))
+        guard !unique.isEmpty else { return [:] }
+        var grouped: [String: [MessagePartRecord]] = [:]
+        var start = 0
+        while start < unique.count {
+            let chunk = Array(unique[start..<min(start + 400, unique.count)])
+            start += chunk.count
+            let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+            let sql = """
+                SELECT id, message_id, type, content, tool_name, tool_args,
+                       NULL AS tool_result, tool_call_id, sequence_order
+                FROM message_parts
+                WHERE message_id IN (\(placeholders))
+                ORDER BY message_id, sequence_order ASC
+            """
+            for row in try SQLiteSafeQuery.rows(db.prepare(sql, chunk)) {
+                guard let id = row[0] as? String, let messageId = row[1] as? String else { continue }
+                grouped[messageId, default: []].append(MessagePartRecord(
+                    id: id,
+                    messageId: messageId,
+                    type: (row[2] as? String) ?? "",
+                    content: row[3] as? String,
+                    toolName: row[4] as? String,
+                    toolArgs: row[5] as? String,
+                    toolResult: row[6] as? String,
+                    toolCallId: row[7] as? String,
+                    sequenceOrder: (row[8] as? Int64).map(Int.init) ?? 0
+                ))
+            }
+        }
+        return grouped
+    }
     
     // MARK: - Navigator index and window paging
 

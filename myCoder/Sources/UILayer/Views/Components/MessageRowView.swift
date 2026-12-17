@@ -190,7 +190,14 @@ package struct MessageRow: View {
                             reasoning: reasoningText,
                             duration: message.reasoningDuration,
                             isThinking: isThinkingInProgress,
-                            spoilerID: "\(message.id)#thinking"
+                            spoilerID: "\(message.id)#thinking",
+                            onExpand: {
+                                // Первая загрузка чата читает только текст:
+                                // внутренности спойлера приходят по запросу.
+                                NotificationCenter.default.post(
+                                    name: .hydrateMessageParts, object: nil,
+                                    userInfo: ["messageId": message.id])
+                            }
                         )
                     }
                     messageContent

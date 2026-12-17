@@ -107,7 +107,22 @@ package enum AgentResourceCatalog {
     /// `Bundle.module` crashes on executable targets.  Defaults to
     /// `Bundle.main` (correct for the production .app).  Test suites
     /// inject `Bundle.module` before exercising catalog loading.
-    package static var catalogBundle: Bundle = .module
+    ///
+    /// `storedCatalogBundle` is `nonisolated(unsafe)` только потому, что ВСЁ
+    /// обращение к нему идёт через `catalogBundle` под замком: тесты
+    /// подменяют bundle параллельно с чтением, без замка была гонка.
+    private static let catalogBundleLock = NSLock()
+    nonisolated(unsafe) private static var storedCatalogBundle: Bundle = .module
+
+    package static var catalogBundle: Bundle {
+        get {
+            catalogBundleLock.lock(); defer { catalogBundleLock.unlock() }
+            return storedCatalogBundle
+        }
+        set {
+            catalogBundleLock.lock(); storedCatalogBundle = newValue; catalogBundleLock.unlock()
+        }
+    }
 
     package static func loadBundled(bundle: Bundle = catalogBundle) throws -> AgentResourceCatalogDocument {
         guard let url = locateResource(named: "agent_resource_catalog", ext: "json", preferred: bundle) else {

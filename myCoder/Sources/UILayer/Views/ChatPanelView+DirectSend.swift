@@ -38,13 +38,10 @@ extension ChatPanelView {
         let sendSessionID = prepared.sendSessionID
         let appendedUserMessageID = prepared.appendedUserMessageID
         let earlySendInfo = prepared.earlySendInfo
-        // The point context replaces the old auto-search block: the compiler // ranks the index, cites real lines and reports what it could not get.
-        // It runs before the session is prepared, so a failure can degrade to
-        // the raw message instead of blocking the send.
+        // Point context replaces the old auto-search block: it ranks the index,
+        // cites real lines and degrades to the raw message on failure.
         let pointContextProjectRoot = capturedProjectRoot
-        // A chat without a project has no project context to collect; warning
-        // about it on every send in "Без проекта" was noise. The send is
-        // complete without project evidence.
+        // A chat without a project has no project context to collect (no warning).
         let hasProjectForContext = !pointContextProjectRoot.isEmpty
         // Do not scan the project or flash the loader when the feature is off.
         let directContext = await collectDirectSendContext(
@@ -437,6 +434,7 @@ extension ChatPanelView {
                     sessionId: sessionID,
                     messageId: assistantID,
                     isProjectless: prepared.capturedProjectRoot.isEmpty,
+                    tabKey: browserToolTabKey,
                     planWorkspaceRedirect: agentMode == .plan
                 )
                 loopExecutor.projectlessWritePrompt = { suggested in

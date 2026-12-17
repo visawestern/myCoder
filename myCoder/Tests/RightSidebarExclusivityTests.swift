@@ -31,6 +31,20 @@ struct RightSidebarExclusivityTests {
         #expect(state.showGoal)
     }
 
+    @Test("Открытие консоли не меняет левый сайдбар ни в одну сторону")
+    func consoleKeepsLeftSidebar() {
+        let state = makeState()
+        state.sidebarVisible = true
+        state.consoleVisible = true
+        #expect(state.sidebarVisible, "консоль больше не прячет левый сайдбар (владелец 17.12)")
+        state.consoleVisible = false
+        state.sidebarVisible = false
+        state.consoleVisible = true
+        #expect(!state.sidebarVisible, "консоль не открывает закрытый сайдбар")
+        state.sidebarVisible = true
+        #expect(state.consoleVisible, "открытие сайдбара не закрывает консоль")
+    }
+
     @Test("Закрытие одной панели не открывает другую")
     func closingDoesNotOpenTheOther() {
         let state = makeState()

@@ -210,11 +210,11 @@ struct DatabaseBridgeMessagePartsTests {
 
         if case .text(let text) = liteMessage.parts[1] { #expect(text == "answer text") }
         else { Issue.record("expected text part") }
-        if case .reasoning(let r) = liteMessage.parts[0] { #expect(r == "why") }
+        // Слоистая загрузка: тяжёлые части не читаются до догрузки.
+        if case .reasoning(let r) = liteMessage.parts[0] { #expect(r.isEmpty) }
         else { Issue.record("expected reasoning part") }
-        if case .image(let b64, let mime) = liteMessage.parts[2] {
-            #expect(b64 == "QUJD")
-            #expect(mime == "image/jpeg")
+        if case .image(let b64, _) = liteMessage.parts[2] {
+            #expect(b64.isEmpty)
         } else { Issue.record("expected image part") }
         if case .stepStart = liteMessage.parts[3] {} else {
             Issue.record("expected stepStart part")
@@ -226,13 +226,13 @@ struct DatabaseBridgeMessagePartsTests {
             #expect(chips == ["openrouter", "free"])
         } else { Issue.record("expected routeInfo part") }
         if case .compiledContext(let ctx) = liteMessage.parts[7] {
-            #expect(ctx == "context pack")
+            #expect(ctx.isEmpty)
         } else { Issue.record("expected compiledContext part") }
 
-        // toolCall в lite-виде: результат скрыт, метаданные заполнены.
+        // toolCall в lite-виде: аргументы и результат скрыты, метаданные заполнены.
         if case .toolCall(let name, let args, let result, let callID) = liteMessage.parts[4] {
             #expect(name == "read")
-            #expect(args == "{\"file\":\"a.txt\"}")
+            #expect(args == "{}")
             #expect(result == nil)
             #expect(callID == "c1")
         } else { Issue.record("expected toolCall part") }
@@ -240,6 +240,23 @@ struct DatabaseBridgeMessagePartsTests {
         #expect(meta?.hasStoredResult == true)
         #expect(meta?.length == "file body".count)
         #expect(meta?.callID == "c1")
+
+        // Догрузка тяжёлых частей: reasoning, картинка, аргументы и контекст
+        // возвращаются, а текст результата тула остаётся ленивым.
+        let hydratedParts = DatabaseBridge.shared.hydrateMessageParts(lite)
+        let hydratedMessage = try #require(hydratedParts.first)
+        if case .reasoning(let r) = hydratedMessage.parts[0] { #expect(r == "why") }
+        else { Issue.record("expected hydrated reasoning part") }
+        if case .image(let b64, let mime) = hydratedMessage.parts[2] {
+            #expect(b64 == "QUJD")
+            #expect(mime == "image/jpeg")
+        } else { Issue.record("expected hydrated image part") }
+        if case .compiledContext(let ctx) = hydratedMessage.parts[7] { #expect(ctx == "context pack") }
+        else { Issue.record("expected hydrated compiledContext part") }
+        if case .toolCall(_, let args, let result, _) = hydratedMessage.parts[4] {
+            #expect(args == "{\"file\":\"a.txt\"}")
+            #expect(result == nil, "результат тула остаётся ленивым")
+        } else { Issue.record("expected hydrated toolCall part") }
 
         // Полная загрузка: результат тула на месте.
         let full = DatabaseBridge.shared.loadMessagesFull(sessionId: sessionID)

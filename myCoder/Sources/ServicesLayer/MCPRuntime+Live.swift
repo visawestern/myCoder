@@ -371,7 +371,10 @@ package final class LiveMCPRuntime: MCPToolCalling, @unchecked Sendable {
     package static let shared = LiveMCPRuntime()
 
     /// Таймаут на один сервер при discovery и вызове (секунды).
-    package var discoveryTimeout: TimeInterval = 20
+    /// Таймаут обнаружения MCP-серверов. Node-серверы под нагрузкой (сборка
+    /// проекта) стартуют дольше 20 с — прежний порог давал ложные «нет ответа
+    /// на initialize», хотя сервер жив (живой отчёт 17.12).
+    package var discoveryTimeout: TimeInterval = 60
 
     private let lock = NSLock()
     private var sessions: [String: any MCPSession] = [:]

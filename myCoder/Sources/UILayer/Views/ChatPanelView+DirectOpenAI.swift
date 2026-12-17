@@ -84,6 +84,7 @@ extension ChatPanelView {
             sessionId: sendSessionID,
             messageId: assistantID,
             isProjectless: isProjectlessTurn,
+            tabKey: browserToolTabKey,
             planWorkspaceRedirect: agentMode == .plan
         )
         executor.projectlessWritePrompt = { suggested in
@@ -95,7 +96,9 @@ extension ChatPanelView {
         executor.subagentLauncher = subagentLauncher(
             projectRoot: projectRoot,
             transport: routedSubagentTransport(fallback: .openAICompatible(baseURL: URL(string: baseURL) ?? URL(fileURLWithPath: "/"), apiKey: apiKey ?? "", model: model)),
-            sessionID: sendSessionID
+            sessionID: sendSessionID,
+            assistantID: assistantID,
+            allowedTools: turnToolNames(agentMode: agentMode)
         )
         // Mechanical commit gate: read straight from the database so it is
         // safe off the main actor (the store itself is @MainActor).

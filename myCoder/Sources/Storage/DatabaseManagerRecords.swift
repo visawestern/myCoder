@@ -178,7 +178,11 @@ package struct MessagePartRecordLite {
     package let hasToolResult: Bool
     /// Длина хранимого текста результата (символы), 0 — когда результата нет.
     package let toolResultLength: Int
-    package init(id: String, messageId: String, type: String, content: String? = nil, toolName: String? = nil, toolArgs: String? = nil, toolCallId: String? = nil, sequenceOrder: Int, hasToolResult: Bool, toolResultLength: Int) {
+    /// Длина скрытого содержимого части (символы), 0 — когда его нет.
+    /// Тяжёлый content при первой загрузке не читается (книга: слоистая
+    /// загрузка чата) — по этому числу видно, что часть не пустая.
+    package let contentLength: Int
+    package init(id: String, messageId: String, type: String, content: String? = nil, toolName: String? = nil, toolArgs: String? = nil, toolCallId: String? = nil, sequenceOrder: Int, hasToolResult: Bool, toolResultLength: Int, contentLength: Int = 0) {
         self.id = id
         self.messageId = messageId
         self.type = type
@@ -189,5 +193,6 @@ package struct MessagePartRecordLite {
         self.sequenceOrder = sequenceOrder
         self.hasToolResult = hasToolResult
         self.toolResultLength = toolResultLength
+        self.contentLength = contentLength
     }
 }

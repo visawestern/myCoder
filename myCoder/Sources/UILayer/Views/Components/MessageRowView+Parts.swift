@@ -57,23 +57,37 @@ extension MessageRow {
     /// Зависимости: `showCompiledContext`, `AppLocalizationKey`.
     @ViewBuilder
     package func compiledContextButton(_ text: String) -> some View {
-        if !text.isEmpty {
-            Button {
-                showCompiledContext = true
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "doc.text.magnifyingglass")
-                    Text(L.t(AppLocalizationKey.locShowCompiledContext))
-                }
-                .interfaceFont(size: 11, weight: .medium)
-                .foregroundColor(Color.mimo.brand)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Color.mimo.brand.opacity(0.12))
-                .clipShape(Capsule())
+        Button {
+            // Пакет мог не читаться при первой загрузке — просим у хранилища.
+            requestPartsHydration()
+            showCompiledContext = true
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "doc.text.magnifyingglass")
+                Text(L.t(AppLocalizationKey.locShowCompiledContext))
             }
-            .buttonStyle(HandCursorButtonStyle())
+            .interfaceFont(size: 11, weight: .medium)
+            .foregroundColor(Color.mimo.brand)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.mimo.brand.opacity(0.12))
+            .clipShape(Capsule())
         }
+        .buttonStyle(HandCursorButtonStyle())
+        .help(text.isEmpty
+            ? L.t(AppLocalizationKey.locShowCompiledContext)
+            : String(text.prefix(300)))
+    }
+
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: просит ChatPanelView догрузить тяжёлые части сообщения из БД
+    ///   (слоистая загрузка чата: спойлеры и контекст открываются по запросу).
+    /// - Dependencies: `Notification.Name.hydrateMessageParts`.
+    package func requestPartsHydration() {
+        NotificationCenter.default.post(
+            name: .hydrateMessageParts, object: nil,
+            userInfo: ["messageId": message.id])
     }
 
     /// Честная кнопка «Контекст», когда пакет не собран: показывает причину

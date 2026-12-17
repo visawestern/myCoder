@@ -128,7 +128,7 @@ package struct WebToolApprovalDetails: Equatable {
         case .editFile:
             return "Replaces \((arguments["old"] ?? "").count) characters with \((arguments["new"] ?? "").count) characters in \(path)."
         case .runCommand:
-            return "Runs with your user permissions and can change files or system state outside the project."
+            return "The access level asks before commands: this is a permission check, not a danger verdict. The command runs with your user permissions and can change files or system state outside the project."
         case .gitCommit:
             return "Creates a git commit in \(projectRoot); commits become part of the project history."
         case .gitPush:

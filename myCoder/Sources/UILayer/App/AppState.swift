@@ -2,15 +2,12 @@ import SwiftUI
 import Foundation
 import AppKit
 
-/// Состояние приложения: выбранный проект, чаты, провайдеры
-/// и всё, за чем наблюдает интерфейс.
+/// Состояние приложения: проект, чаты, провайдеры и всё, за чем следит UI.
 ///
-/// Хранимые свойства живут здесь, поведение разнесено по
-/// соседним файлам-расширениям.
+/// Хранимые свойства здесь, поведение — в соседних файлах-расширениях.
 ///
-/// Класс целиком изолирован на главном акторе: всё состояние интерфейса
-/// читается и пишется только с главного потока, поэтому ни одно правило
-/// интерфейса не может увидеть наполовину обновлённое состояние.
+/// Класс изолирован на главном акторе: состояние UI читается и пишется только
+/// с главного потока, ни одно правило не видит наполовину обновлённое состояние.
 @MainActor
 package class AppState: ObservableObject {
     package let instanceID = UUID().uuidString.prefix(8)
@@ -21,9 +18,7 @@ package class AppState: ObservableObject {
         }
         MyCoderAPIServer.appendLog("💀 AppState.deinit: id=\(instanceID)")
     }
-    /// The UserDefaults instance used for persistence.  Public so tests can
-    /// inject a dedicated instance (e.g. `UserDefaults(suiteName:)`) instead
-    /// of racing on the shared `.standard` domain.
+    /// The UserDefaults instance used for persistence (tests inject their own).
     package var defaults: UserDefaults = .standard
 
     /// Шов открытия папки в Finder именно этого инстанса (не глобал):
@@ -47,7 +42,11 @@ package class AppState: ObservableObject {
     @Published package var showGoal = false { didSet { defaults.set(showGoal, forKey: "com.mycoder.showGoal"); if showGoal, consoleVisible { consoleVisible = false } } }
     /// Monotonic counter; incremented to move keyboard focus into the message input.
     @Published package var inputFocusRequest = 0
-    @Published package var consoleVisible = false { didSet { if consoleVisible, sidebarVisible { sidebarVisible = false }; if consoleVisible, showGoal { showGoal = false } } }
+    @Published package var consoleVisible = false { didSet { if consoleVisible, showGoal { showGoal = false } } }
+    /// Где показывать консоль: справа в сайдбаре или внизу с терминалом.
+    @Published package var consolePlacement: ConsolePlacement = .rightSidebar {
+        didSet { defaults.set(consolePlacement.rawValue, forKey: "com.mycoder.consolePlacement") }
+    }
     /// Кнопка «все инструменты на этот ход» (книга, п. 2.3): без сужения классификатором.
     @Published package var forceAllToolsForTurn = false
     /// Enable the in-input command palette dropdown (plan Раздел 6 Блок 3 п.30); saved across launches (M11).
@@ -71,9 +70,7 @@ package class AppState: ObservableObject {
     @Published package var isStreaming = false
     @Published package var isLoading = false
     /// Sessions with a live model turn (streaming or waiting for a plan
-    /// question). The sidebar shows an activity indicator on those rows, so a
-    /// turn that keeps running in the background stays visible while the user
-    /// reads another chat.
+    /// question); the sidebar shows an activity indicator on those rows.
     @Published package var streamingSessionIDs: Set<String> = []
     /// Session whose chat history load is currently in flight. The composer
     /// shows the loading line while this is non-nil (mirrors
@@ -151,7 +148,7 @@ package class AppState: ObservableObject {
     @Published package var providerConnectivity: [String: Bool] = [:]
     @Published package var maxTokens = true
     @Published package var askBeforeChanges = true
-    @Published package var sidebarVisible = true { didSet { if sidebarVisible, consoleVisible { consoleVisible = false } } }
+    @Published package var sidebarVisible = true
     
     @Published package var serverConnected = false
     @Published package var serverHost = "127.0.0.1"
@@ -467,6 +464,8 @@ package class AppState: ObservableObject {
             stored: defaults.string(forKey: ContextMode.storageKey),
             legacyPointContext: defaults.object(forKey: "com.mycoder.pointContextEnabled") as? Bool ?? true)
         showGoal = defaults.bool(forKey: "com.mycoder.showGoal")
+        consolePlacement = ConsolePlacement(
+            rawValue: defaults.string(forKey: "com.mycoder.consolePlacement") ?? "") ?? .rightSidebar
         inputDropdownEnabled = defaults.object(forKey: "com.mycoder.inputDropdownEnabled") as? Bool ?? true
         selectedVariant = {
             if let saved = defaults.string(forKey: "com.mycoder.selectedVariant"), !saved.isEmpty {

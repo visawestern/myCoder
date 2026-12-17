@@ -361,9 +361,10 @@ extension ChatPanelView {
     @MainActor
     package func exportChat(variant: ChatExportVariant) {
         let title = appState.selectedSession?.title ?? L.t("Chat")
-        // Экспорт должен содержать полные результаты тулов: история могла
-        // грузиться в lite-режиме, поэтому сначала дозагружаем.
-        let hydratedMessages = DatabaseBridge.shared.hydrateToolResults(messageStore.messages)
+        // Экспорт должен содержать полные результаты тулов и тяжёлые части
+        // (reasoning, контекст): история могла грузиться слоями.
+        let hydratedMessages = DatabaseBridge.shared.hydrateToolResults(
+            DatabaseBridge.shared.hydrateMessageParts(messageStore.messages))
         guard let content = ChatExportLogic.content(
             for: variant,
             messages: hydratedMessages,
@@ -384,6 +385,23 @@ extension ChatPanelView {
             return
         }
         saveExport(content: content, variant: variant, title: title)
+    }
+
+    /// - Input: id сообщения.
+    /// - Output: нет.
+    /// - What: догружает тяжёлые части (reasoning, аргументы тулов, контекст,
+    ///   картинки) из БД и заменяет их в сообщении; тексты результатов тулов
+    ///   остаются ленивыми.
+    /// - Dependencies: `DatabaseBridge.hydrateMessageParts`, `messageStore`.
+    @MainActor
+    package func hydrateMessageParts(messageID: String) {
+        guard let message = messageStore.messages.first(where: { $0.id == messageID }),
+              let hydrated = DatabaseBridge.shared.hydrateMessageParts([message]).first else {
+            return
+        }
+        messageStore.update(id: messageID) { stored in
+            stored.parts = hydrated.parts
+        }
     }
 
     /// Write one save variant through the system save panel.

@@ -24,19 +24,21 @@ struct ChatConsolePanelTests {
         #expect(state.sidebarVisible == true)
     }
 
-    @Test("открыл консоль — проекты закрылись")
+    @Test("открыл консоль — левый сайдбар остался, проекты закрылись")
     func openingConsoleHidesProjects() throws {
         let state = try makeState()
+        state.showGoal = true
         state.consoleVisible = true
-        #expect(state.sidebarVisible == false)
+        #expect(state.sidebarVisible, "консоль больше не прячет левый сайдбар (владелец 17.12)")
+        #expect(!state.showGoal)
     }
 
-    @Test("открыл проекты — консоль закрылась")
-    func openingProjectsHidesConsole() throws {
+    @Test("открыл проекты — консоль осталась: панели независимы")
+    func openingProjectsKeepsConsole() throws {
         let state = try makeState()
         state.consoleVisible = true
         state.sidebarVisible = true
-        #expect(state.consoleVisible == false)
+        #expect(state.consoleVisible)
     }
 
     @Test("закрытие одной панели другую не открывает")
@@ -44,7 +46,7 @@ struct ChatConsolePanelTests {
         let state = try makeState()
         state.consoleVisible = true
         state.consoleVisible = false
-        #expect(state.sidebarVisible == false)
+        #expect(state.sidebarVisible)
         state.sidebarVisible = false
         #expect(state.consoleVisible == false)
     }
@@ -54,15 +56,14 @@ struct ChatConsolePanelTests {
         let state = try makeState()
         state.consoleVisible = true
         state.consoleVisible = true
-        #expect(state.consoleVisible && !state.sidebarVisible)
+        #expect(state.consoleVisible && state.sidebarVisible)
     }
 
-    @Test("консоль — отдельная колонка у правого края, правая панель без консоли")
+    @Test("консоль рисуется справа или снизу по выбору, правая панель без консоли")
     func layoutWiring() throws {
         let content = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ContentView.swift")
-        let panelIndex = try #require(content.range(of: "RightPanelView()")?.lowerBound)
-        let consoleIndex = try #require(content.range(of: "ChatConsolePanel()")?.lowerBound)
-        #expect(consoleIndex > panelIndex, "консоль правее панели Git/План")
+        #expect(content.contains("appState.consolePlacement == .rightSidebar"))
+        #expect(content.contains("appState.consolePlacement == .bottomPanel"))
         let right = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/RightPanelView.swift")
         #expect(!right.contains("ConsoleSection"))
         #expect(!right.contains("revealConsoleRequests"))

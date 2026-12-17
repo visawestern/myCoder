@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import SQLite
 import MyCoderCore
 
@@ -11,12 +12,15 @@ import MyCoderCore
 /// Отбор делает `PromptArchiveSelector`: белый список 26 проверенных
 /// фрагментов (`PromptArchiveReview`), бюджет на ход — 4 фрагмента / 3,2 КБ,
 /// внутри — приоритет: выбор внутренней модели → модули решения → продолжение.
-package final class PromptArchiveService {
+package final class PromptArchiveService: Sendable {
     package static let shared = PromptArchiveService()
 
-    private let lock = NSLock()
-    private var importFinished = false
-    private var importError: String?
+    /// Состояние импорта под Mutex (книга, п. 4.2) вместо NSLock/@unchecked.
+    private struct ImportState {
+        var finished = false
+        var error: String?
+    }
+    private let importState = Mutex(ImportState())
 
     /// Id схемы менеджера БД, в котором живут таблицы архива (v7).
     package static let schemaVersion = 7
@@ -28,41 +32,41 @@ package final class PromptArchiveService {
     /// - What: импорт при старте (из фона); идемпотентен, повторные вызовы —
     ///   no-op. Ошибка импорта запоминается, а не роняет приложение.
     /// - Dependencies: `PromptArchiveBundle`, `PromptArchiveStore`,
-    ///   `DatabaseManager.shared`, `lock`.
+    ///   `DatabaseManager.shared`, `importState`.
     package func preloadIfNeeded() {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !importFinished else { return }
-        do {
-            let snapshot = try PromptArchiveBundle.load()
-            guard let connection = DatabaseManager.shared.db else {
-                importError = "database is not available"
-                return
+        importState.withLock { state in
+            guard !state.finished else { return }
+            do {
+                let snapshot = try PromptArchiveBundle.load()
+                guard let connection = DatabaseManager.shared.db else {
+                    state.error = "database is not available"
+                    return
+                }
+                let result = try PromptArchiveStore.importSnapshot(snapshot, into: connection)
+                state.finished = true
+                switch result {
+                case .imported(let count):
+                    AppLog.append("📚 Prompt archive imported: \(count) fragments (commit \(snapshot.manifest.commit.prefix(12)))")
+                case .upToDate:
+                    AppLog.append("📚 Prompt archive is up to date (\(snapshot.fragments.count) fragments)")
+                }
+            } catch {
+                state.error = String(describing: error)
+                AppLog.append("⚠️ Prompt archive import failed: \(error)")
             }
-            let result = try PromptArchiveStore.importSnapshot(snapshot, into: connection)
-            importFinished = true
-            switch result {
-            case .imported(let count):
-                AppLog.append("📚 Prompt archive imported: \(count) fragments (commit \(snapshot.manifest.commit.prefix(12)))")
-            case .upToDate:
-                AppLog.append("📚 Prompt archive is up to date (\(snapshot.fragments.count) fragments)")
-            }
-        } catch {
-            importError = String(describing: error)
-            AppLog.append("⚠️ Prompt archive import failed: \(error)")
         }
     }
 
     /// Готов ли архив к выбору (для API и диагностики).
     package var isReady: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return importFinished
+        importState.withLock { $0.finished }
     }
 
     package var statusDetail: String {
-        lock.lock(); defer { lock.unlock() }
-        if importFinished { return "ready" }
-        return importError.map { "unavailable: \($0)" } ?? "not imported yet"
+        importState.withLock { state in
+            if state.finished { return "ready" }
+            return state.error.map { "unavailable: \($0)" } ?? "not imported yet"
+        }
     }
 
     /// Выбор фрагментов для этого хода; nil — ход идёт без блока архива.
@@ -97,12 +101,9 @@ package final class PromptArchiveService {
     /// - Output: словарь `ready/detail/fragments/commit/license/allowedFragments`.
     /// - What: снимок статуса для API/диагностики; счётчики читаются из БД,
     ///   отсутствие БД не считается ошибкой.
-    /// - Dependencies: `lock`, `PromptArchiveStore`, `PromptArchiveReview`.
+    /// - Dependencies: `importState`, `PromptArchiveStore`, `PromptArchiveReview`.
     package func status() -> [String: Any] {
-        lock.lock()
-        let finished = importFinished
-        let error = importError
-        lock.unlock()
+        let (finished, error) = importState.withLock { ($0.finished, $0.error) }
         var result: [String: Any] = [
             "ready": finished,
             "detail": error ?? (finished ? "ready" : "not imported yet")

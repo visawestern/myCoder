@@ -167,8 +167,7 @@ extension DatabaseBridge {
     }
 
     /// Гидрация сообщений результатами тулов: сначала из RAM-хранилища
-    /// `ToolResultStore`, затем (для недостающих) одним пакетным запросом
-    /// из БД. Результаты сохраняются в store, чтобы повторные обращения
+    /// `ToolResultStore`, затем (для недостающих) одним пакетным запросом из БД. Результаты сохраняются в store, чтобы повторные обращения
     /// не лезли в базу.
     ///
     /// Вход: `messages` — lite-загруженные сообщения.
@@ -187,6 +186,41 @@ extension DatabaseBridge {
             ToolResultStore.shared.insert(fromDB)
         }
         return ToolResultHydrationLogic.apply(results: available, to: messages)
+    }
+
+    /// Догрузка тяжёлых частей сообщений (reasoning, аргументы тулов, собранный
+    /// контекст, картинки) для слоистой загрузки чата: первая загрузка читает
+    /// только текст, остальное приходит при раскрытии спойлера или открытии
+    /// деталей.
+    ///
+    /// - Input: сообщения из feed (части уже lite).
+    /// - Output: те же сообщения, у которых тяжёлые части заполнены из БД.
+    /// - What: собирает id сообщений с пустой тяжёлой частью и одним пакетным
+    ///   запросом достаёт полные части; тексты результатов тулов не трогает.
+    /// - Dependencies: `DatabaseManager.getMessagePartsFull`, `convertPartRecord`.
+    package func hydrateMessageParts(_ messages: [Message]) -> [Message] {
+        let ids = messages.filter { message in
+            message.parts.contains { part in
+                switch part {
+                case .reasoning(let text): return text.isEmpty
+                case .compiledContext(let text): return text.isEmpty
+                case .toolCall(_, let args, _, _): return args == "{}"
+                case .image(let base64, _): return base64.isEmpty
+                case .text(let text): return text.isEmpty
+                case .routeInfo(let chips): return chips.isEmpty
+                case .orchestratorNote(let note): return note.isEmpty
+                default: return false
+                }
+            }
+        }.map(\.id)
+        guard !ids.isEmpty else { return messages }
+        let full = (try? db.getMessagePartsFull(messageIds: ids)) ?? [:]
+        return messages.map { message in
+            guard let records = full[message.id], !records.isEmpty else { return message }
+            var copy = message
+            copy.parts = records.map { convertPartRecord($0) }
+            return copy
+        }
     }
 
     /// Total persisted messages of a session.
@@ -268,7 +302,9 @@ extension DatabaseBridge {
                 let base64 = parts.count > 1 ? String(parts[1]) : ""
                 return .image(base64: base64, mimeType: mimeType)
             }
-            return .text("")
+            // Тяжёлая картинка не читалась: часть остаётся картинкой-пустышкой,
+            // чтобы догрузка знала, что именно вернуть.
+            return .image(base64: "", mimeType: "image/png")
         case "route_info":
             if let content,
                let data = content.data(using: .utf8),
@@ -333,7 +369,9 @@ extension DatabaseBridge {
                 let base64 = parts.count > 1 ? String(parts[1]) : ""
                 return .image(base64: base64, mimeType: mimeType)
             }
-            return .text("")
+            // Тяжёлая картинка не читалась: часть остаётся картинкой-пустышкой,
+            // чтобы догрузка знала, что именно вернуть.
+            return .image(base64: "", mimeType: "image/png")
         case "route_info":
             if let content = lite.content,
                let data = content.data(using: .utf8),

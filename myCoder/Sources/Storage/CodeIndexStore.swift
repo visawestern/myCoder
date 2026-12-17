@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import SQLite
 import MyCoderCore
 
@@ -76,8 +77,7 @@ package struct CodeIndexStore {
         self.tablePrefix = tablePrefix
     }
 
-    private static let schemaLock = NSLock()
-    private static var ensuredSchemaKeys: Set<String> = []
+    private static let ensuredSchemaKeys = Mutex<Set<String>>([])
 
     private var filesTable: String { "\(tablePrefix)_code_files" }
     private var symbolsTable: String { "\(tablePrefix)_code_symbols" }
@@ -97,26 +97,17 @@ package struct CodeIndexStore {
     /// (после reopen соединения ключ другой).
     package func createSchema() throws {
         let schemaKey = "\(ObjectIdentifier(db))|\(tablePrefix)"
-        Self.schemaLock.lock()
-        if Self.ensuredSchemaKeys.contains(schemaKey) {
-            Self.schemaLock.unlock()
-            return
-        }
-        Self.schemaLock.unlock()
+        if Self.ensuredSchemaKeys.withLock({ $0.contains(schemaKey) }) { return }
         try createSchemaUnlocked()
-        Self.schemaLock.lock()
-        Self.ensuredSchemaKeys.insert(schemaKey)
-        Self.schemaLock.unlock()
+        Self.ensuredSchemaKeys.withLock { _ = $0.insert(schemaKey) }
     }
 
     /// - Input: нет.
     /// - Output: нет.
     /// - What: забывает кэш DDL после DROP namespace (таблицы надо создать заново).
-    /// - Dependencies: `schemaLock`
+    /// - Dependencies: `ensuredSchemaKeys`
     package static func resetSchemaCache() {
-        schemaLock.lock()
-        ensuredSchemaKeys.removeAll()
-        schemaLock.unlock()
+        ensuredSchemaKeys.withLock { $0.removeAll() }
     }
 
     /// - Input: нет (соединение и префикс хранилища).

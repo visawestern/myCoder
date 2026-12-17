@@ -68,6 +68,57 @@ package struct WebToolApprovalCardView: View {
         ApprovalCardPresentation(isDestructive: isDestructive)
     }
 
+    /// Разобранный текст карточки: инструмент крупно, пояснения строками,
+    /// параметры вызова таблицей (владелец 17.12: непонятно, что вызывается).
+    private var approvalDetails: some View {
+        let detail = ApprovalMessageLogic.parse(message)
+        return VStack(alignment: .leading, spacing: 8) {
+            if let tool = detail.tool {
+                Text(tool)
+                    .interfaceFont(size: 13, weight: .bold, design: .monospaced)
+                    .foregroundColor(isDestructive ? presentation.accentColor : Color.mimo.textPrimary)
+                    .textSelection(.enabled)
+            }
+            ForEach(Array(detail.rows.enumerated()), id: \.offset) { _, row in
+                HStack(alignment: .top, spacing: 6) {
+                    if !row.label.isEmpty {
+                        Text(row.label + ":")
+                            .interfaceFont(size: 11, weight: .semibold)
+                            .foregroundColor(Color.mimo.textMuted)
+                    }
+                    Text(row.value)
+                        .interfaceFont(size: 12)
+                        .foregroundColor(Color.mimo.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+            }
+            if !detail.parameters.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(detail.parameters.enumerated()), id: \.offset) { _, row in
+                        HStack(alignment: .top, spacing: 8) {
+                            if !row.label.isEmpty {
+                                Text(row.label)
+                                    .interfaceFont(size: 11, weight: .semibold, design: .monospaced)
+                                    .foregroundColor(Color.mimo.textMuted)
+                                    .frame(minWidth: 70, alignment: .leading)
+                            }
+                            Text(row.value)
+                                .interfaceFont(size: 11, design: .monospaced)
+                                .foregroundColor(Color.mimo.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.mimo.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+        }
+    }
+
     package var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -85,11 +136,7 @@ package struct WebToolApprovalCardView: View {
                     .foregroundColor(presentation.accentColor)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(message)
-                .interfaceFont(size: 12)
-                .foregroundColor(Color.mimo.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+            approvalDetails
             HStack(spacing: 10) {
                 Button {
                     resolve(approved: true)

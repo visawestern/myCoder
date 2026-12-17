@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import SQLite
 import MyCoderCore
 
@@ -202,25 +203,17 @@ package final class ProjectSnapshotManager {
 
     // MARK: - Schema
 
-    private static let schemaLock = NSLock()
-    private static var ensuredSchemaKeys: Set<String> = []
+    private static let ensuredSchemaKeys = Mutex<Set<String>>([])
 
     /// - Input: `db`, `table`.
     /// - Output: нет (throws при ошибке DDL).
     /// - What: создаёт таблицу снимков один раз на соединение.
-    /// - Dependencies: `createTable`, `schemaLock`
+    /// - Dependencies: `createTable`, `ensuredSchemaKeys`
     package static func ensureSchema(db: Connection, table: String) throws {
         let schemaKey = "\(ObjectIdentifier(db))|\(table)"
-        schemaLock.lock()
-        if ensuredSchemaKeys.contains(schemaKey) {
-            schemaLock.unlock()
-            return
-        }
-        schemaLock.unlock()
+        if ensuredSchemaKeys.withLock({ $0.contains(schemaKey) }) { return }
         try createTable(db: db, table: table)
-        schemaLock.lock()
-        ensuredSchemaKeys.insert(schemaKey)
-        schemaLock.unlock()
+        ensuredSchemaKeys.withLock { _ = $0.insert(schemaKey) }
     }
 
     /// - Input: `db`, `table`.
@@ -245,11 +238,9 @@ package final class ProjectSnapshotManager {
     /// - Input: нет.
     /// - Output: нет.
     /// - What: забывает кэш DDL после DROP namespace (таблицу надо создать заново).
-    /// - Dependencies: `schemaLock`
+    /// - Dependencies: `ensuredSchemaKeys`
     package static func resetSchemaCache() {
-        schemaLock.lock()
-        ensuredSchemaKeys.removeAll()
-        schemaLock.unlock()
+        ensuredSchemaKeys.withLock { $0.removeAll() }
     }
 
     private func intValue(_ value: Binding?) -> Int? {

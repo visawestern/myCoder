@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import SQLite
 import MyCoderCore
 
@@ -13,7 +14,7 @@ import MyCoderCore
 /// A big repo's records are still cached in memory per project and reloaded
 /// only when the stored revision changes.
 package final class ProjectFileIndexStore {
-    private struct Entry {
+    private struct Entry: Sendable {
         package let revision: String
         package let records: [FileIndexRecord]
     }
@@ -25,18 +26,16 @@ package final class ProjectFileIndexStore {
         package let language: String
     }
 
-    private static let lock = NSLock()
     /// Одна конкурентная точка доступа к Connection: load() зовётся с
     /// FSEvents-очереди и с main одновременно, SQLite.swift Connection не
     /// потокобезопасен.
     private static let dbLock = NSLock()
-    private static var cache: [String: Entry] = [:]
+    /// Кэш индекса под `Mutex` (книга, п. 4.2): без @unchecked-глобала.
+    private static let cache = Mutex<[String: Entry]>([:])
     /// Таблицы, уже созданные в этом соединении. DDL на каждый load/save —
     /// write-попытка на общей БД (BUSY-спин под нагрузкой, аудит 2026-12-14).
     /// Ключ включает identity соединения: после wipe-and-reopen кэш не врёт.
-    private static var ensuredSchemaKeys: Set<String> = []
-    /// Замок только кэша DDL: сброс (после DROP namespace) не ждёт `dbLock`.
-    private static let schemaLock = NSLock()
+    private static let ensuredSchemaKeys = Mutex<Set<String>>([])
 
     package static let kind = "file_index"
 
@@ -93,13 +92,9 @@ package final class ProjectFileIndexStore {
         guard ensureSchema(db: db, table: table, meta: meta) else { return [] }
         let revision = readRevision(db: db, meta: meta) ?? ""
 
-        lock.lock()
-        if let entry = cache[owner], entry.revision == revision {
-            let records = entry.records
-            lock.unlock()
-            return records
+        if let entry = cache.withLock({ $0[owner] }), entry.revision == revision {
+            return entry.records
         }
-        lock.unlock()
 
         guard let rows = try? SQLiteSafeQuery.rows(db.prepare(
             "SELECT path, hash, size, mtime, language, text FROM \(table) ORDER BY path"
@@ -132,9 +127,7 @@ package final class ProjectFileIndexStore {
             ))
         }
 
-        lock.lock()
-        cache[owner] = Entry(revision: revision, records: records)
-        lock.unlock()
+        cache.withLock { $0[owner] = Entry(revision: revision, records: records) }
         return records
     }
 
@@ -213,9 +206,7 @@ package final class ProjectFileIndexStore {
             return
         }
 
-        lock.lock()
-        cache[owner] = Entry(revision: revision, records: records)
-        lock.unlock()
+        cache.withLock { $0[owner] = Entry(revision: revision, records: records) }
     }
 
     /// Drop the in-memory cache when a project namespace is deleted.
@@ -224,9 +215,7 @@ package final class ProjectFileIndexStore {
     /// - What: сбрасывает кэш индекса проекта.
     /// - Dependencies: кэш `ProjectFileIndexStore`
     package static func invalidate(projectPath: String) {
-        lock.lock()
-        cache.removeValue(forKey: owner(projectPath: projectPath))
-        lock.unlock()
+        _ = cache.withLock { $0.removeValue(forKey: owner(projectPath: projectPath)) }
     }
 
     // MARK: - Schema
@@ -238,14 +227,9 @@ package final class ProjectFileIndexStore {
     /// - Dependencies: `Connection.execute`
     private static func ensureSchema(db: Connection, table: String, meta: String) -> Bool {
         let schemaKey = "\(ObjectIdentifier(db))|\(table)|\(meta)"
-        schemaLock.lock()
-        let ensured = ensuredSchemaKeys.contains(schemaKey)
-        schemaLock.unlock()
-        if ensured { return true }
+        if ensuredSchemaKeys.withLock({ $0.contains(schemaKey) }) { return true }
         guard (try? createTables(db: db, table: table, meta: meta)) != nil else { return false }
-        schemaLock.lock()
-        ensuredSchemaKeys.insert(schemaKey)
-        schemaLock.unlock()
+        ensuredSchemaKeys.withLock { _ = $0.insert(schemaKey) }
         return true
     }
 
@@ -276,11 +260,9 @@ package final class ProjectFileIndexStore {
     /// - Input: нет.
     /// - Output: нет.
     /// - What: забывает кэш DDL после DROP namespace (таблицы надо создать заново).
-    /// - Dependencies: `schemaLock`
+    /// - Dependencies: `ensuredSchemaKeys`
     package static func resetSchemaCache() {
-        schemaLock.lock()
-        ensuredSchemaKeys.removeAll()
-        schemaLock.unlock()
+        ensuredSchemaKeys.withLock { $0.removeAll() }
     }
 
     /// - Input: `db`, `meta`.

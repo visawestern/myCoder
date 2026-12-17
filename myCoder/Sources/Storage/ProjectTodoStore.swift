@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import SQLite
 import MyCoderCore
 
@@ -12,8 +13,7 @@ package enum ProjectTodoStore {
     private static let lock = NSLock()
     /// Отдельный замок кэша DDL: сброс кэша (после DROP namespace) не ждёт
     /// `lock`, который держат на время записи в базу.
-    private static let schemaLock = NSLock()
-    private static var ensuredSchemaKeys: Set<String> = []
+    private static let ensuredSchemaKeys = Mutex<Set<String>>([])
     /// - Input: `projectPath`, `sessionID`, `isProjectless`.
     /// - Output: owner-ключ namespace.
     /// - What: projectless-сессия изолируется по id, иначе проект.
@@ -151,7 +151,7 @@ package enum ProjectTodoStore {
     /// - What: удаляет таблицу чеклиста чата без проекта (`session:<id>`);
     ///   у проектного чата такой таблицы нет — тогда вызов ничего не делает.
     ///   Без этого таблицы удалённых чатов копились в базе.
-    /// - Dependencies: `DatabaseManager`, `schemaLock`
+    /// - Dependencies: `DatabaseManager`, `ensuredSchemaKeys`
     package static func dropSessionTable(sessionID: String,
                                  database: DatabaseManager = .shared) {
         guard !sessionID.isEmpty else { return }
@@ -161,25 +161,19 @@ package enum ProjectTodoStore {
         let table = tableName(projectPath: "", sessionID: sessionID, isProjectless: true)
         _ = try? db.run("DROP TABLE IF EXISTS \(table)")
         let schemaKey = "\(ObjectIdentifier(db))|\(table)"
-        schemaLock.lock()
-        ensuredSchemaKeys.remove(schemaKey)
-        schemaLock.unlock()
+        _ = ensuredSchemaKeys.withLock { $0.remove(schemaKey) }
     }
 
     /// - Input: `db`, `table`.
     /// - Output: нет (throws при ошибке DDL).
     /// - What: создаёт таблицу один раз на соединение.
-    /// - Dependencies: `createTable`, `schemaLock`
+    /// - Dependencies: `createTable`, `ensuredSchemaKeys`
     package static func ensureSchema(db: Connection, table: String) throws {
         let schemaKey = "\(ObjectIdentifier(db))|\(table)"
-        schemaLock.lock()
-        let ensured = ensuredSchemaKeys.contains(schemaKey)
-        schemaLock.unlock()
+        let ensured = ensuredSchemaKeys.withLock { $0.contains(schemaKey) }
         if ensured { return }
         try createTable(db: db, table: table)
-        schemaLock.lock()
-        ensuredSchemaKeys.insert(schemaKey)
-        schemaLock.unlock()
+        ensuredSchemaKeys.withLock { _ = $0.insert(schemaKey) }
     }
 
     /// - Input: `db`, `table`.
@@ -199,10 +193,8 @@ package enum ProjectTodoStore {
     /// - Output: нет.
     /// - What: забывает кэш DDL: после DROP namespace таблицу надо создать
     ///   заново, иначе запись падает «no such table» до перезапуска.
-    /// - Dependencies: `schemaLock`
+    /// - Dependencies: `ensuredSchemaKeys`
     package static func resetSchemaCache() {
-        schemaLock.lock()
-        ensuredSchemaKeys.removeAll()
-        schemaLock.unlock()
+        ensuredSchemaKeys.withLock { $0.removeAll() }
     }
 }

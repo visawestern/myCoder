@@ -6,6 +6,8 @@ package struct ThinkingSpoilerView: View {
     package let isThinking: Bool
     /// Стабильный ключ выбора пользователя (сообщение + сегмент).
     package let spoilerID: String
+    /// Догрузка тяжёлых частей сообщения (reasoning скрыт до раскрытия).
+    package var onExpand: (() -> Void)?
     @State private var isExpanded: Bool
 
     /// - Input: `reasoning` — текст рассуждения; `duration` — длительность
@@ -19,12 +21,14 @@ package struct ThinkingSpoilerView: View {
         reasoning: String,
         duration: TimeInterval?,
         isThinking: Bool,
-        spoilerID: String = "thinking-standalone"
+        spoilerID: String = "thinking-standalone",
+        onExpand: (() -> Void)? = nil
     ) {
         self.reasoning = ToolProtocolStripping.stripMiniMaxTokens(reasoning)
         self.duration = duration
         self.isThinking = isThinking
         self.spoilerID = spoilerID
+        self.onExpand = onExpand
         // Нетронутый спойлер при стриме раскрыт (рассуждение пишется
         // на глазах), в истории закрыт; выбор пользователя — из store.
         _isExpanded = State(initialValue: ChatSpoilerStore.shared.isExpanded(
@@ -33,8 +37,17 @@ package struct ThinkingSpoilerView: View {
         ))
     }
 
+    /// Раскрытый спойлер с ещё не догруженным текстом просит части сразу:
+    /// выбор пользователя живёт в store между запусками, и после перезапуска
+    /// спойлер открывается пустым без этого запроса.
+    private var needsHydrationOnAppear: Bool {
+        isExpanded && reasoning.isEmpty && onExpand != nil
+    }
+
     private var canExpand: Bool {
-        !reasoning.isEmpty
+        // Пустой reasoning при включённой догрузке всё равно раскрывается:
+        // нажатие просит части у хранилища (слоистая загрузка чата).
+        !reasoning.isEmpty || onExpand != nil
     }
 
     /// Первая строка рассуждения для закрытой шапки.
@@ -52,6 +65,7 @@ package struct ThinkingSpoilerView: View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: {
                 guard canExpand else { return }
+                if !isExpanded { onExpand?() }
                 let newValue = !isExpanded
                 ChatSpoilerStore.shared.setExpanded(newValue, spoilerID: spoilerID)
                 withAnimation(SpoilerExpandLogic.animation) { isExpanded = newValue }
@@ -116,6 +130,10 @@ package struct ThinkingSpoilerView: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .animation(SpoilerExpandLogic.animation, value: isExpanded)
+        .onAppear {
+            // Раскрытый ранее спойлер после перезапуска пуст: просим части.
+            if needsHydrationOnAppear { onExpand?() }
+        }
         .onChange(of: isThinking) { _, thinking in
             // Нетронутый следует за стримом; тронутый пользователем —
             // остаётся как он решил: сам не закрывается и не открывается.

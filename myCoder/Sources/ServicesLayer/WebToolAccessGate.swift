@@ -125,9 +125,10 @@ package enum WebToolAccessGate {
         case .writeFile, .appendFile, .editFile:
             return accessLevel == .askBeforeChanges ? .requireApproval : .allow
         // The whole todo/task checklist is host-managed and belongs to the
-        // session, so Edit automatically may rewrite all of it.
+        // session: it changes no file or machine state, so it never needs a
+        // card (owner 17.12: «на всякую хуйню спрашивает разрешения»).
         case .todoWrite, .taskCreate, .taskUpdate:
-            return accessLevel == .askBeforeChanges ? .requireApproval : .allow
+            return .allow
         // Free git mutations: commit, push and repository creation.
         case .gitCommit, .gitPush, .gitInit:
             return accessLevel == .askBeforeChanges ? .requireApproval : .allow
@@ -165,9 +166,11 @@ package enum WebToolAccessGate {
                 return .allow
             }
             return accessLevel == .fullAccess ? .allow : .requireApproval
-        // Sub-agent task tool
+        // Sub-agent task tool: запуск субагента не меняет файлы и машину сам,
+        // а его изменяющие вызовы спрашиваются отдельными карточками в
+        // родительском чате (владелец 17.12).
         case .task:
-            return accessLevel == .askBeforeChanges ? .requireApproval : .allow
+            return .allow
         }
     }
 
