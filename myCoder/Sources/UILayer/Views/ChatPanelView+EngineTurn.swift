@@ -171,6 +171,19 @@ extension ChatPanelView {
             }
         case .usage(let usage):
             state.finalUsage = usage
+        case .notice(let text):
+            // Служебная строка (повтор, смена модели, обрыв) — в консоли,
+            // статусе рядом с «Генерация…» и заметкой в сообщении.
+            if let sessionID {
+                GenerationLogStore.shared.log(sessionID: sessionID, text)
+                GenerationLogStore.shared.setStatus(sessionID: sessionID, text)
+            }
+            messageStore.update(id: assistantID) { msg in
+                msg.parts = AssistantTurnPartsLogic.upsertRetryNote(msg.parts, text: "ℹ️ \(text)")
+            }
+        case .outputLimitWarning:
+            outputLimitWarningMessage = OutputLimitWarningLogic.cardMessage(
+                limit: state.finalUsage?.completionTokens)
         case .finished(let reason):
             // Лимит шагов: начатые вызовы не исполнились — честно помечаем.
             if reason == "iteration limit" {

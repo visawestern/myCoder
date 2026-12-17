@@ -17,6 +17,11 @@ package enum TurnEvent: Equatable, Sendable {
     /// Ход впервые прочитал внешний источник (книга, п. 8.2): дальше
     /// мутирующие вызовы — только с одобрения пользователя.
     case externalSourceRead(source: String)
+    /// Служебная строка транспорта (повтор, смена модели, обрыв).
+    case notice(String)
+    /// Ответ много раз оборван лимитом вывода: пора показать карточку
+    /// «поднять лимит?» (книга, п. 1.1).
+    case outputLimitWarning
     /// Ход закончен. `nil` — модель не назвала причину.
     case finished(finishReason: String?)
 }
@@ -124,6 +129,8 @@ package actor TurnEngine {
         var nudgedDanglingIntent = false
         var malformedFeedbackCount = 0
         var previousWasMalformedFeedback = false
+        // Сколько раз подряд продолжали оборванный лимитом ответ.
+        var cutContinuations = 0
         while iterations < maxIterations {
             iterations += 1
             try Task.checkCancellation()
@@ -157,12 +164,21 @@ package actor TurnEngine {
                     await onEvent(.usage(usage))
                 case .finish(let reason):
                     finishReason = reason
+                case .notice(let text):
+                    await onEvent(.notice(text))
                 }
             }
             if calls.isEmpty {
                 // Обрыв лимитом без вызова: просим продолжить, ход не кончается
                 // (п. 1.1/1.3). Потолок итераций прекращает возможный цикл.
                 if StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
+                    cutContinuations += 1
+                    if cutContinuations > 3 {
+                        // Дальше не продолжаем молча: карточка «поднять лимит?».
+                        await onEvent(.outputLimitWarning)
+                        await onEvent(.finished(finishReason: finishReason))
+                        return
+                    }
                     conversation.append(DirectChatMessage(role: "assistant", content: text))
                     // Обрыв посреди блока вызова: подсказка писать файл частями
                     // через write_file + append_file, а не «продолжай» вслепую.

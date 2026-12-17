@@ -48,6 +48,8 @@ package enum TransportEvent: Equatable, Sendable {
     case usage(UsageCapture)
     /// Конец ответа: причина провайдера (`stop`, `length`, `tool_calls`…).
     case finish(reason: String?)
+    /// Служебная строка (повтор, смена модели, обрыв) для чата.
+    case notice(String)
 }
 
 /// Транспорт модели (книга, п. 3.1): тонкий адаптер над конкретным протоколом.

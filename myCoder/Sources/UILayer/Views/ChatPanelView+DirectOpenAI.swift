@@ -112,26 +112,19 @@ extension ChatPanelView {
         // ротацию моделей, гейт решает по карточкам, исполнитель исполняет
         // вызовы; UI только применяет события.
         let engineState = DirectTurnEngineState(activeModel: model)
-        let transport = ChatTurnTransport { request, onUpdate in
-            // inout нельзя брать у actor-isolated свойства: копируем локально
-            // и возвращаем результат обратно в состояние.
-            var parts = engineState.timelineParts
-            var active = engineState.activeModel
-            let result = try await self.streamDirectChatRotating(
-                targets: rotationTargets,
-                messages: request.messages,
-                assistantID: assistantID,
-                sessionID: sendSessionID,
-                timelineParts: &parts,
-                activeModel: &active,
-                nativeTools: request.tools,
-                onStreamUpdate: onUpdate)
-            engineState.timelineParts = parts
-            engineState.activeModel = active
-            // Сырые события нужны кнопке «Сырой ответ» и журналу.
-            engineState.allRawEvents.append(contentsOf: result.rawEvents)
-            return result
-        }
+        // Ротация, повторы и разбор стрима живут в Services; UI только
+        // применяет события (книга, п. 2.2/3.1).
+        let transport = RotatingChatTransport(
+            targets: rotationTargets,
+            retryNow: retryNowSignal,
+            silenceMinutes: appState.settings.streamSilenceMinutes,
+            reconnectSignal: streamReconnectSignal,
+            onSilence: { text in
+                guard let sid = self.messageStore.sessionID(owningMessageID: assistantID)
+                    ?? self.messageStore.currentSessionID else { return }
+                GenerationLogStore.shared.setStatus(sessionID: sid, text.map { "⏳ " + $0 })
+            },
+            onSilenceCard: { message in self.silenceReconnectMessage = message })
         let toolExecutor = ChatTurnToolExecutor { call in
             await self.engineExecute(
                 call, executor: executor, sessionID: sendSessionID, state: engineState)
