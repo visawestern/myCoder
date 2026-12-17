@@ -50,6 +50,10 @@ package enum TransportEvent: Equatable, Sendable {
     case finish(reason: String?)
     /// Служебная строка (повтор, смена модели, обрыв) для чата.
     case notice(String)
+    /// Строка только в консоль (диагностика стрима), без заметки в сообщении.
+    case console(String)
+    /// Сырые ответы провайдера (кнопка «Сырой ответ»).
+    case rawEvents([String])
 }
 
 /// Транспорт модели (книга, п. 3.1): тонкий адаптер над конкретным протоколом.

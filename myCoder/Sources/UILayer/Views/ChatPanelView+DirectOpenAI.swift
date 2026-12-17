@@ -124,7 +124,20 @@ extension ChatPanelView {
                     ?? self.messageStore.currentSessionID else { return }
                 GenerationLogStore.shared.setStatus(sessionID: sid, text.map { "⏳ " + $0 })
             },
-            onSilenceCard: { message in self.silenceReconnectMessage = message })
+            onSilenceCard: { message in self.silenceReconnectMessage = message },
+            advisor: appState.effectiveContextMode == .orchestrator
+                ? { target, error in await Self.orchestratorAdvice(model: target.model, error: error) }
+                : nil,
+            onSwitch: { from, to, reason in
+                let note = RotatingChatTransport.note(
+                    for: .switched(from: from, to: to, reason: reason))
+                self.appState.recordRouteJournalEntry(TurnRouteJournalEntry(
+                    id: UUID().uuidString, sessionID: sendSessionID, role: .execution,
+                    assignment: ModelAssignment(providerID: from.providerID, modelID: from.model),
+                    startedAt: Date(), finishedAt: Date(), inputArtifacts: [],
+                    result: nil, usage: nil, rawResponses: nil,
+                    error: reason == .limit ? "limit: \(note)" : note))
+            })
         let toolExecutor = ChatTurnToolExecutor { call in
             await self.engineExecute(
                 call, executor: executor, sessionID: sendSessionID, state: engineState)
@@ -207,6 +220,10 @@ extension ChatPanelView {
                 self.playCompletionSoundIfIdle()
             }
         } catch {
+            // Индикатор здоровья провайдера совпадает с последним ответом.
+            ProviderHealthStore.shared.record(
+                ProviderHealthLogic.classify(error: error),
+                providerID: appState.selectedProviderID)
             await MainActor.run {
                 self.appState.isLoading = false
                 self.appState.isStreaming = false

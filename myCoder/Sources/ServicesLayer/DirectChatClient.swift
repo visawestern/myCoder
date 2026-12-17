@@ -382,6 +382,16 @@ package struct URLSessionDirectChatTransport: DirectChatTransport {
         self.init(requestTimeout: timeout, resourceTimeout: timeout)
     }
 
+    /// - Input: готовая сессия (тесты с URLProtocol-фейком).
+    /// - Output: транспорт поверх неё.
+    /// - What: лимиты берутся из конфигурации сессии.
+    /// - Dependencies: `URLSession`.
+    package init(session: URLSession) {
+        self.session = session
+        self.requestTimeout = session.configuration.timeoutIntervalForRequest
+        self.resourceTimeout = session.configuration.timeoutIntervalForResource
+    }
+
     /// - Input: `requestTimeout` — idle-лимит между пакетами; `resourceTimeout` — общий лимит запроса.
     /// - Output: транспорт с двумя раздельными лимитами URLSession.
     /// - What: медленное рассуждение со стримом живёт по общему лимиту,

@@ -102,6 +102,14 @@ extension ChatPanelView {
         return result
     }
 
+    /// - Input: состояние хода.
+    /// - Output: накопленный reasoning или nil.
+    /// - What: склеивает порции reasoning для живого показа.
+    /// - Dependencies: `DirectTurnEngineState.reasoningChunks`.
+    private func reasoningText(_ state: DirectTurnEngineState) -> String? {
+        state.reasoningChunks.isEmpty ? nil : state.reasoningChunks.joined()
+    }
+
     /// - Input: событие движка, id сообщения/сессии, корень проекта, флаг
     ///   projectless и состояние хода.
     /// - Output: нет.
@@ -118,13 +126,35 @@ extension ChatPanelView {
         switch event {
         case .text(let text):
             state.finalText = text
+            if let sessionID {
+                GenerationLogStore.shared.setStatus(sessionID: sessionID, nil)
+            }
+            ProviderHealthStore.shared.record(.ok, providerID: appState.selectedProviderID)
+            // Живая карточка вызова, пока блок ещё печатается (п. 7.1).
+            let now = Date()
+            if state.cardStartedAt == nil { state.cardStartedAt = now }
+            let liveCard = StreamingToolCallCardLogic.card(
+                from: text, startedAt: state.cardStartedAt, now: now)
+            if liveCard == nil { state.cardStartedAt = nil }
             messageStore.update(id: assistantID) { msg in
                 if !text.isEmpty { msg.content = text }
-                let reasoning = state.reasoningChunks.isEmpty
-                    ? nil : state.reasoningChunks.joined()
-                msg.parts = mergedDisplayParts(existing: msg.parts, into: AssistantTurnPartsLogic.directStreamingParts(
-                    timeline: state.timelineParts, reasoning: reasoning, answer: text))
+                var parts = AssistantTurnPartsLogic.directStreamingParts(
+                    timeline: state.timelineParts,
+                    reasoning: reasoningText(state),
+                    answer: text)
+                if let liveCard { parts.append(.orchestratorNote(liveCard.headline)) }
+                msg.parts = mergedDisplayParts(existing: msg.parts, into: parts)
                 msg.isStreaming = true
+            }
+            if let liveCard {
+                let kilobytes = liveCard.bytes / 4096
+                if kilobytes > state.lastCardLoggedKB {
+                    state.lastCardLoggedKB = kilobytes
+                    if let sessionID {
+                        GenerationLogStore.shared.log(
+                            sessionID: sessionID, "streaming \(liveCard.toolName): \(liveCard.sizeText)")
+                    }
+                }
             }
         case .reasoning(let chunk):
             state.reasoningChunks.append(chunk)
@@ -173,14 +203,28 @@ extension ChatPanelView {
             state.finalUsage = usage
         case .notice(let text):
             // Служебная строка (повтор, смена модели, обрыв) — в консоли,
-            // статусе рядом с «Генерация…» и заметкой в сообщении.
+            // статусе рядом с «Генерация…» и ОДНОЙ заметкой в таймлайне:
+            // повторный текст заменяет прошлую, а не плодит части.
             if let sessionID {
                 GenerationLogStore.shared.log(sessionID: sessionID, text)
                 GenerationLogStore.shared.setStatus(sessionID: sessionID, text)
             }
-            messageStore.update(id: assistantID) { msg in
-                msg.parts = AssistantTurnPartsLogic.upsertRetryNote(msg.parts, text: "ℹ️ \(text)")
+            guard state.lastNotice != text else { break }
+            state.lastNotice = text
+            let note = "ℹ️ \(text)"
+            if let index = state.timelineParts.lastIndex(where: { part in
+                if case .orchestratorNote(let existing) = part { return existing.hasPrefix("ℹ️") }
+                return false
+            }) {
+                state.timelineParts[index] = .orchestratorNote(note)
+            } else {
+                state.timelineParts.append(.orchestratorNote(note))
             }
+        case .console(let line):
+            // Диагностика стрима: только консоль, без заметки в сообщении.
+            if let sessionID { GenerationLogStore.shared.log(sessionID: sessionID, line) }
+        case .rawEvents(let events):
+            state.allRawEvents.append(contentsOf: events)
         case .outputLimitWarning:
             outputLimitWarningMessage = OutputLimitWarningLogic.cardMessage(
                 limit: state.finalUsage?.completionTokens)

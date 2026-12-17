@@ -19,6 +19,10 @@ package enum TurnEvent: Equatable, Sendable {
     case externalSourceRead(source: String)
     /// Служебная строка транспорта (повтор, смена модели, обрыв).
     case notice(String)
+    /// Строка только в консоль (диагностика стрима).
+    case console(String)
+    /// Сырые ответы провайдера (кнопка «Сырой ответ»).
+    case rawEvents([String])
     /// Ответ много раз оборван лимитом вывода: пора показать карточку
     /// «поднять лимит?» (книга, п. 1.1).
     case outputLimitWarning
@@ -129,8 +133,9 @@ package actor TurnEngine {
         var nudgedDanglingIntent = false
         var malformedFeedbackCount = 0
         var previousWasMalformedFeedback = false
-        // Сколько раз подряд продолжали оборванный лимитом ответ.
-        var cutContinuations = 0
+        // Сколько раз подряд ответ обрывался лимитом: карточка после двух
+        // (OutputLimitWarningLogic), счётчик сбрасывается нормальным финишем.
+        var truncationCount = 0
         while iterations < maxIterations {
             iterations += 1
             try Task.checkCancellation()
@@ -166,15 +171,21 @@ package actor TurnEngine {
                     finishReason = reason
                 case .notice(let text):
                     await onEvent(.notice(text))
+                case .console(let line):
+                    await onEvent(.console(line))
+                case .rawEvents(let events):
+                    await onEvent(.rawEvents(events))
                 }
             }
             if calls.isEmpty {
                 // Обрыв лимитом без вызова: просим продолжить, ход не кончается
                 // (п. 1.1/1.3). Потолок итераций прекращает возможный цикл.
                 if StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
-                    cutContinuations += 1
-                    if cutContinuations > 3 {
+                    truncationCount = OutputLimitWarningLogic.nextCount(
+                        finishReason: finishReason, previous: truncationCount)
+                    if OutputLimitWarningLogic.shouldShowCard(count: truncationCount) {
                         // Дальше не продолжаем молча: карточка «поднять лимит?».
+                        truncationCount = 0
                         await onEvent(.outputLimitWarning)
                         await onEvent(.finished(finishReason: finishReason))
                         return
@@ -212,10 +223,19 @@ package actor TurnEngine {
                     conversation.append(DirectChatMessage(role: "user", content: DanglingIntentLogic.nudgeMessage))
                     continue
                 }
+                truncationCount = 0
                 await onEvent(.finished(finishReason: finishReason))
                 return
             }
             if StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
+                truncationCount = OutputLimitWarningLogic.nextCount(
+                    finishReason: finishReason, previous: truncationCount)
+                if OutputLimitWarningLogic.shouldShowCard(count: truncationCount) {
+                    truncationCount = 0
+                    await onEvent(.outputLimitWarning)
+                    await onEvent(.finished(finishReason: finishReason))
+                    return
+                }
                 // Обрезанный вызов не исполняется (п. 1.1): модели уходит
                 // просьба писать файл частями через write_file + append_file.
                 conversation.append(DirectChatMessage(role: "assistant", content: text))

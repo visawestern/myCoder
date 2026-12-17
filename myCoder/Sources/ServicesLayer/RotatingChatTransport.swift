@@ -17,7 +17,15 @@ package final class RotatingChatTransport: ChatTransport {
     private let reconnectSignal: StreamReconnectSignal?
     private let onSilence: (@MainActor (String?) -> Void)?
     private let onSilenceCard: (@MainActor (String) -> Void)?
+    /// Совет оркестратора «повторить эту модель / перейти на следующую».
+    private let advisor: ((RotationTarget, String) async -> RotationAdvice?)?
+    /// Структурное переключение модели (журнал маршрутов в UI).
+    private let onSwitch: ((RotationTarget, RotationTarget, RotationSwitchReason) -> Void)?
+    /// Транспорт одноразового completion для SSE-отката (в тестах подменяется).
+    private let fallbackTransport: DirectChatTransport
     /// Исправления слишком большого запроса внутри хода (max_tokens).
+    /// Экземпляр принадлежит одному ходу: движок вызывает `stream`
+    /// последовательно, поэтому гонки нет (strict concurrency модуля выключен).
     private let fixes = RequestParameterFixes()
 
     package init(targets: [RotationTarget],
@@ -26,7 +34,10 @@ package final class RotatingChatTransport: ChatTransport {
                  silenceMinutes: Int = 10,
                  reconnectSignal: StreamReconnectSignal? = nil,
                  onSilence: (@MainActor (String?) -> Void)? = nil,
-                 onSilenceCard: (@MainActor (String) -> Void)? = nil) {
+                 onSilenceCard: (@MainActor (String) -> Void)? = nil,
+                 advisor: ((RotationTarget, String) async -> RotationAdvice?)? = nil,
+                 onSwitch: ((RotationTarget, RotationTarget, RotationSwitchReason) -> Void)? = nil,
+                 fallbackTransport: DirectChatTransport = URLSessionDirectChatTransport()) {
         self.targets = targets
         self.session = session
         self.retryNow = retryNow
@@ -34,6 +45,9 @@ package final class RotatingChatTransport: ChatTransport {
         self.reconnectSignal = reconnectSignal
         self.onSilence = onSilence
         self.onSilenceCard = onSilenceCard
+        self.advisor = advisor
+        self.onSwitch = onSwitch
+        self.fallbackTransport = fallbackTransport
     }
 
     /// - Input: запрос шага.
@@ -84,8 +98,12 @@ package final class RotatingChatTransport: ChatTransport {
         var runner = ModelRotationRunner(targets: targets)
         runner.retryNow = retryNow
         runner.reduceRequest = { [fixes] target in fixes.reduce(model: target.model) }
+        runner.advisor = advisor
         let outcome = try await runner.run(onEvent: { event in
             continuation.yield(.notice(Self.note(for: event)))
+            if case .switched(let from, let to, let reason) = event {
+                self.onSwitch?(from, to, reason)
+            }
         }, operation: { target in
             try await self.attempt(target: target, request: request, continuation: continuation)
         })
@@ -113,10 +131,12 @@ package final class RotatingChatTransport: ChatTransport {
                 silenceMinutes: silenceMinutes,
                 tools: request.tools,
                 reconnectSignal: reconnectSignal,
+                onQuotaWait: { message in continuation.yield(.notice(message)) },
                 session: session,
                 onNotice: { notice in continuation.yield(.notice(notice)) },
                 onSilence: onSilence,
                 onSilenceCard: onSilenceCard,
+                onConsole: { line in continuation.yield(.console(line)) },
                 onUpdate: { update in
                     continuation.yield(.text(update.content))
                     if update.reasoning.count > lastReasoning {
@@ -136,19 +156,33 @@ package final class RotatingChatTransport: ChatTransport {
                 }
             }
             if let usage = result.usage { continuation.yield(.usage(usage)) }
+            continuation.yield(.rawEvents(result.rawEvents))
             return result
         } catch let error as DirectChatError {
             guard case .http(let status, _) = error,
                   [400, 405, 422, 501].contains(status) else { throw error }
             // Провайдер не умеет SSE: один обычный completion тем же телом.
+            continuation.yield(.console("SSE failed HTTP \(status) → completion fallback"))
             let fallback = try await DirectChatClient.send(
                 baseURL: target.baseURL,
                 apiKey: target.apiKey,
                 model: target.model,
                 messages: request.messages,
-                parameters: parameters)
+                parameters: parameters,
+                transport: fallbackTransport,
+                onQuotaWait: { message in continuation.yield(.notice(message)) })
             continuation.yield(.text(fallback.content))
+            // Откат обязан отдать и вызовы, иначе блок ```tool остаётся прозой
+            // и не исполняется (ревью 860c9f4).
+            for call in fallback.toolCalls { continuation.yield(.toolCall(call)) }
+            for call in WebToolProtocolEmulator.parseToolCalls(from: fallback.content) {
+                let args = (try? JSONSerialization.data(withJSONObject: call.arguments))
+                    .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                continuation.yield(.toolCall(NativeToolCall(
+                    id: UUID().uuidString, name: call.name, arguments: args)))
+            }
             if let usage = fallback.usage { continuation.yield(.usage(usage)) }
+            continuation.yield(.rawEvents(fallback.rawEvents))
             return fallback
         }
     }
