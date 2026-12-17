@@ -322,7 +322,7 @@ struct InputsGoalsModelsViewSmokeTests {
     @Test("SpecModelPicker: с группами и пустой")
     func specModelPicker() {
         let state = ViewSmokeHarness.makeState("spec-picker")
-        let defaults = UserDefaults(suiteName: "spec-picker-\(UUID().uuidString)")!
+        let defaults = TestDefaults("spec-picker")
         let groups = SpecWizardModelCatalog.groups(
             serverProviders: [],
             customProviders: [CustomProvider(id: "c1", name: "Custom", type: .openAI,

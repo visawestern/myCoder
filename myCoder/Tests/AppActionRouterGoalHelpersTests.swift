@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие `AppActionRouter+Goals`: goalContext (параметры chatID/projectPath,
 /// пустые строки, наследование от выбранной сессии/workspace), goalRow (все
@@ -18,7 +19,7 @@ import Testing
 struct AppActionRouterGoalHelpersTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "goals-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("goals"))
     }
 
     private func tempProjectRoot() throws -> URL {

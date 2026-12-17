@@ -5,6 +5,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// REST-поверхность CEO-режима и каталог действий.
 /// Serialized: tests swap the global `CEORouterRuntime.controller`.
@@ -36,7 +37,7 @@ struct AppActionRouterCEOTests {
         CEORouterRuntime.controller = controller
         defer { CEORouterRuntime.controller = original }
 
-        let state = AppState(defaults: UserDefaults(suiteName: "ceo-router-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("ceo-router"))
         let router = AppActionRouter.shared
         let submitted = try await router.perform(action: "ceo.submitTask",
             params: ["task": "do it", "projectPath": "/tmp/p"], appState: state)
@@ -82,7 +83,7 @@ struct AppActionRouterCEOTests {
         CEORouterRuntime.controller = controller
         defer { CEORouterRuntime.controller = original }
 
-        let state = AppState(defaults: UserDefaults(suiteName: "ceo-router-bg-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("ceo-router-bg"))
         let router = AppActionRouter.shared
         _ = try await router.perform(action: "ceo.submitTask",
             params: ["task": "do it", "projectPath": "/tmp/p"], appState: state)
@@ -112,7 +113,7 @@ struct AppActionRouterCEOTests {
 
     @MainActor
     @Test func approvalResolveRequiresID() {
-        let state = AppState(defaults: UserDefaults(suiteName: "ceo-approval-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("ceo-approval"))
         let result = AppActionRouter.shared.ceoResolveApproval(params: ["approved": true])
         #expect(result["ok"] as? Bool == false)
         _ = state

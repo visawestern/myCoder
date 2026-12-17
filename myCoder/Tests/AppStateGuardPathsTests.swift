@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Guard-ветви AppState-extension методов, не требующие сети/БД/NSApp.
 @MainActor
@@ -8,7 +9,7 @@ import Testing
 struct AppStateGuardPathsTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "guardpaths-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("guardpaths"))
     }
 
     @Test("sessionTranscriptMarkdown: неизвестный id → nil")

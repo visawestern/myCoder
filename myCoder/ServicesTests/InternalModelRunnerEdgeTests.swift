@@ -12,7 +12,7 @@ import MyCoderTestSupport
 struct InternalModelRunnerEdgeTests {
 
     private func store(_ refs: [InternalModelRef]) -> InternalModelStore {
-        let s = InternalModelStore(defaults: UserDefaults(suiteName: "runner-\(UUID().uuidString)")!)
+        let s = InternalModelStore(defaults: TestDefaults("runner"))
         s.replaceAll(refs)
         return s
     }

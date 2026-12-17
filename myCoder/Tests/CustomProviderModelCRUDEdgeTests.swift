@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 ///Непокрытые ветви in-memory CRUD моделей кастомного провайдера: rename/clone/
 /// add с пустыми/дубликатными именами и отсутствующим провайдером. Без сети.
@@ -9,7 +10,7 @@ import Testing
 struct CustomProviderModelCRUDEdgeTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "crud-models-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("crud-models"))
     }
 
     private func provider() -> CustomProvider {

@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Рендер нуль-размерного зонда прокрутки чата: `makeNSView`/`updateNSView`,
 /// попадание в иерархию (`viewDidMoveToSuperview`), попадание в окно
@@ -13,7 +14,7 @@ import Testing
 struct ChatScrollProbeRenderTests {
 
     private func makeState() -> AppState {
-        let state = AppState(defaults: UserDefaults(suiteName: "probe-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("probe"))
         state.selectedWorkspace = Workspace(id: "w1", name: "MyCoder", path: "/tmp/a")
         return state
     }

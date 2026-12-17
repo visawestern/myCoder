@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие снапшотов состояния `AppActionRouter` (`app.state`, `project.state`,
 /// `wizard.state`) и безопасных действий маршрутизатора, которые не ходят в
@@ -23,7 +24,7 @@ struct AppActionRouterStateTests {
     /// AppState в собственном домене UserDefaults, чтобы значение одного
     /// теста не протекало в другой.
     func makeState(_ label: String = #function) -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "action-state-\(label)-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("action-state-\(label)"))
     }
 
     /// Временной каталог проекта: путь существует, поэтому `wizardSession`

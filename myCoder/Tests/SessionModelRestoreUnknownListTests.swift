@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Открытие чата, пока список моделей провайдера ещё не загружен (сервер
 /// не подключён), не должно затирать модель чата: пустой список — это
@@ -9,8 +10,7 @@ import Foundation
 @Suite("Модель чата при незагруженном списке моделей", .serialized)
 struct SessionModelRestoreUnknownListTests {
     private func freshState() -> AppState {
-        let suite = "test.session-model-restore.\(UUID().uuidString)"
-        return AppState(defaults: UserDefaults(suiteName: suite)!)
+        AppState(defaults: TestDefaults("session-model-restore"))
     }
 
     @Test("pure: пустой список — модель чата сохраняется")

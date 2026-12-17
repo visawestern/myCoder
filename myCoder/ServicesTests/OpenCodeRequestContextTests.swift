@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Покрытие OpenCodeRequestContext: идентификаторы, заголовки, store-маппинг.
 @MainActor
@@ -10,7 +11,7 @@ import Testing
 struct OpenCodeRequestContextTests {
 
     private func makeDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "opencode-ctx-\(UUID().uuidString)")!
+        TestDefaults("opencode-ctx")
     }
 
     @Test("константы: userAgent/Authorization/размеры")

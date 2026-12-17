@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Error-ветви GitHubCLI/createRepository/createPullRequest с несуществующим
 /// gh-путом: реальный `gh` не запускается, но вся обработка результата покрыта.
@@ -38,7 +39,7 @@ struct GitHubCLIErrorFlowTests {
     @Test("AppState publish: catch error → isGitBusy сброшен, сообщение об ошибке")
     @MainActor
     func publishErrorFlow() async {
-        let state = AppState(defaults: UserDefaults(suiteName: "gh-flow-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("gh-flow"))
         state.selectedWorkspace = Workspace(id: "w", name: "P", path: "/tmp")
         await state.publishWorkspaceToGitHub(
             ghPath: missingGh, repoName: "repo", isPublic: false

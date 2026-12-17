@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие git-действий роутера на настоящем временном репозитории:
 /// обновление статуса, коммит, push в локальный bare-remote и переключение
@@ -14,7 +15,7 @@ import Testing
 struct AppActionRouterGitTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "action-git-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("action-git"))
     }
 
     private func expectAppError(

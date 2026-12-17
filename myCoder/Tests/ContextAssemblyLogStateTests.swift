@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие `ContextAssemblyLogState` (AppState-пломба журнала сборки
 /// контекста): guard'ы пустого sessionID (nil/пустая строка) для всех
@@ -11,7 +12,7 @@ import Testing
 struct ContextAssemblyLogStateTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "ctx-log-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("ctx-log"))
     }
 
     private func facts() -> ContextAssemblyLogLogic.Facts {

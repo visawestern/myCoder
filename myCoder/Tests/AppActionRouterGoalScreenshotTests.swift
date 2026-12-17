@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие оставшихся веток роутера, которые выполняются без сети и без
 /// записи в настоящий home: скриншот без видимого окна и управление
@@ -18,7 +19,7 @@ import Testing
 struct AppActionRouterGoalScreenshotTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "action-shot-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("action-shot"))
     }
 
     private func expectAppError(

@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import myCoder
 import MyCoderStorageTestSupport
+import MyCoderTestSupport
 
 /// Регрессии состояния полосы вкладок проектов (AppState + REST):
 /// закрытие при >12 открытых вкладках, выбор неоткрытой вкладки, вкладка
@@ -11,7 +12,7 @@ import MyCoderStorageTestSupport
 struct ProjectTabStateFixesTests {
 
     private func state(_ workspaces: [Workspace]) -> AppState {
-        let appState = AppState(defaults: UserDefaults(suiteName: "tabs-fix-\(UUID().uuidString)")!)
+        let appState = AppState(defaults: TestDefaults("tabs-fix"))
         appState.workspaces = workspaces
         return appState
     }

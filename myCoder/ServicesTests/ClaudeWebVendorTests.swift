@@ -3,6 +3,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Audit 2026-09-06: Claude Web vendor — the fourth first-class web provider
 /// (used primarily for textual specs and atomic UI decomposition). Verifies
@@ -62,12 +63,10 @@ struct ClaudeWebVendorTests {
 
     @Test func addAccountAcceptsClaudeVendorAfterExistingConfig() {
         // The clone path requires an existing config; simulate one.
-        let defaults = UserDefaults(suiteName: "claude-vendor-test")!
-        defaults.removePersistentDomain(forName: "claude-vendor-test")
+        let defaults = TestDefaults("claude-vendor")
         WebProviderStore.save([WebProviderConfig(vendor: .claude)], defaults: defaults)
         let loaded = WebProviderStore.load(defaults: defaults)
         #expect(loaded.first?.vendor == .claude)
-        defaults.removePersistentDomain(forName: "claude-vendor-test")
     }
 }
 

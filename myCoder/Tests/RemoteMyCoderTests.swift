@@ -5,6 +5,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Тесты защищённого удалённого канала без системного хранилища ключей и без TLS:
 /// ключ и токен переданы вне сети, по проводу идёт только GCM-конверт.
@@ -64,7 +65,7 @@ struct RemoteMyCoderTests {
         let original = RemoteActionRuntime.controller
         RemoteActionRuntime.controller = fake
         defer { RemoteActionRuntime.controller = original }
-        let state = AppState(defaults: UserDefaults(suiteName: "remote-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("remote"))
         let router = AppActionRouter.shared
         let key = RemoteCipher.makeSessionKey().base64EncodedString()
 

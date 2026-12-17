@@ -5,6 +5,7 @@ import Foundation
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// User directive 2026-11-08: when the user switches to a model whose
 /// context window is smaller than the chat's current context, the chat must
@@ -237,7 +238,7 @@ struct ModelSwitchCompactionLogicTests {
     @Test("Приложение собирает кандидатов из всех провайдеров")
     func appStateCollectsCandidatesFromEveryProvider() {
         let state = AppState()
-        state.defaults = UserDefaults(suiteName: "mycoder.model-switch-candidates.tests")!
+        state.defaults = TestDefaults("model-switch-candidates")
         state.customProviders = [
             CustomProvider(
                 id: "small-provider",

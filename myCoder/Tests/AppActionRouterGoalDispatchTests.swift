@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие dispatch-ветвей `AppActionRouter.perform` для `goal.*`:
 /// отдельный слой switch-а, который не задевают helper-тесты.
@@ -9,7 +10,7 @@ import Testing
 struct AppActionRouterGoalDispatchTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "goal-dispatch-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("goal-dispatch"))
     }
 
     private func cleanGoals() throws {

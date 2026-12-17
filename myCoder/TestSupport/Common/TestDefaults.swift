@@ -1,0 +1,169 @@
+import Foundation
+
+/// A `UserDefaults` suite owned by one test (book item 6.3).
+///
+/// Every instance gets a unique domain `com.mycoder.tests.<label>.<UUID>` and
+/// removes its persistent domain when it is released, so test runs no longer
+/// leave `~/Library/Preferences/com.mycoder.tests.*.plist` behind. Because it
+/// IS a `UserDefaults`, it goes straight into `AppState(defaults:)` and every
+/// store that takes defaults; the domain then lives exactly as long as the
+/// object that uses it.
+///
+/// Three layers of cleanup:
+/// 1. `withTestDefaults { … }` — removes the domain when the scope ends
+///    (deterministic; use it when the test reopens the suite by name);
+/// 2. `deinit` — removes the domain when the last owner releases it;
+/// 3. an exit sweep — removes the domains of instances that were still alive
+///    when the test process exits (an `AppState` kept alive by a task).
+package final class TestDefaults: UserDefaults {
+    /// Prefix of every domain the fixture creates; `scripts/clean-test-defaults.sh`
+    /// lists the same prefix.
+    package static let domainPrefix = "com.mycoder.tests."
+
+    /// The full domain (suite) name of this instance.
+    package let suiteName: String
+
+    /// Create a fresh, empty suite.
+    ///
+    /// - Input: `label` — short test name that makes the domain readable.
+    /// - Output: a new defaults object backed by a unique domain.
+    /// - What: builds the unique name and registers it for the exit sweep.
+    /// - Dependencies: `UserDefaults(suiteName:)`, `TestDefaultsRegistry`.
+    package init(_ label: String) {
+        let name = TestDefaults.domainPrefix + TestDefaults.domainSafe(label)
+            + "." + UUID().uuidString
+        suiteName = name
+        // `init?(suiteName:)` returns nil only for the app's own bundle id or
+        // NSGlobalDomain; a `com.mycoder.tests.` name is never one of those.
+        super.init(suiteName: name)!
+        TestDefaultsRegistry.register(name)
+    }
+
+    /// Label reduced to characters that are safe in a domain / plist name.
+    ///
+    /// - Input: `label` — free text, often `#function` (`name(arg:)`).
+    /// - Output: the label with every character outside `A–Z a–z 0–9 - _`
+    ///   replaced by `-`; `suite` for an empty label.
+    /// - What: keeps `~/Library/Preferences/<domain>.plist` a plain file name.
+    /// - Dependencies: none.
+    package static func domainSafe(_ label: String) -> String {
+        let safe = String(label.map { character -> Character in
+            character.isASCII && (character.isLetter || character.isNumber
+                || character == "-" || character == "_") ? character : "-"
+        })
+        return safe.isEmpty ? "suite" : safe
+    }
+
+    deinit {
+        TestDefaultsRegistry.release(suiteName)
+    }
+
+    /// Remove this suite's persistent domain now (idempotent).
+    ///
+    /// - Input: none.
+    /// - Output: none; the domain is gone and no longer swept at exit.
+    /// - What: used by `withTestDefaults` at the end of its scope; `deinit`
+    ///   does the same for instances released without a scope.
+    /// - Dependencies: `TestDefaultsRegistry.release`.
+    package func removeDomain() {
+        TestDefaultsRegistry.release(suiteName)
+    }
+
+    /// Whether a domain still holds any value in this process.
+    ///
+    /// - Input: `name` — full domain name.
+    /// - Output: `true` when the domain has at least one stored key.
+    /// - What: guard tests check that a released suite left nothing behind.
+    /// - Dependencies: `UserDefaults.persistentDomain(forName:)`.
+    package static func domainHasData(_ name: String) -> Bool {
+        !(UserDefaults.standard.persistentDomain(forName: name) ?? [:]).isEmpty
+    }
+
+    /// Domains created by the fixture and not removed yet.
+    package static var liveSuiteNames: Set<String> {
+        TestDefaultsRegistry.live.value
+    }
+}
+
+/// Scoped fixture: a fresh suite whose domain is removed when `body` returns
+/// or throws.
+///
+/// - Input: `label` — short test name; `body` — the test code.
+/// - Output: whatever `body` returns.
+/// - What: creates a `TestDefaults`, runs `body`, removes the domain in
+///   `defer`, so the cleanup does not depend on when the object is released.
+/// - Dependencies: `TestDefaults`.
+package func withTestDefaults<Value>(
+    _ label: String,
+    _ body: (TestDefaults) throws -> Value
+) rethrows -> Value {
+    let defaults = TestDefaults(label)
+    defer { defaults.removeDomain() }
+    return try body(defaults)
+}
+
+/// Async variant of `withTestDefaults(_:_:)`.
+///
+/// - Input: `label` — short test name; `body` — the async test code.
+/// - Output: whatever `body` returns.
+/// - What: same scoped cleanup for tests that await inside the scope.
+/// - Dependencies: `TestDefaults`.
+package func withTestDefaults<Value>(
+    _ label: String,
+    _ body: (TestDefaults) async throws -> Value
+) async rethrows -> Value {
+    let defaults = TestDefaults(label)
+    defer { defaults.removeDomain() }
+    return try await body(defaults)
+}
+
+/// Process-wide list of live test suites and the exit sweep over it.
+enum TestDefaultsRegistry {
+    /// Names of domains created and not yet removed.
+    static let live = SendableBox<Set<String>>([])
+
+    /// Installs the exit sweep once, on first use.
+    private static let exitSweepInstalled: Bool = {
+        let status = atexit { TestDefaultsRegistry.sweep() }
+        return status == 0
+    }()
+
+    /// Remember a new domain.
+    ///
+    /// - Input: `name` — full domain name.
+    /// - Output: none.
+    /// - What: adds the name to the live set and makes sure the exit sweep
+    ///   is installed.
+    /// - Dependencies: `atexit`.
+    static func register(_ name: String) {
+        precondition(exitSweepInstalled, "atexit refused the test-defaults sweep")
+        live.mutate { $0.insert(name) }
+    }
+
+    /// Remove a domain and forget it (idempotent).
+    ///
+    /// - Input: `name` — full domain name.
+    /// - Output: none.
+    /// - What: deletes the persistent domain the first time it is called
+    ///   for the name; later calls do nothing.
+    /// - Dependencies: `UserDefaults.standard`.
+    static func release(_ name: String) {
+        let wasLive = live.update { $0.remove(name) != nil }
+        if wasLive {
+            UserDefaults.standard.removePersistentDomain(forName: name)
+        }
+    }
+
+    /// Remove every domain still alive (process exit).
+    ///
+    /// - Input: none.
+    /// - Output: none.
+    /// - What: covers fixtures held past their test (an `AppState` retained
+    ///   by a background task), so none of them outlives the test process.
+    /// - Dependencies: `release(_:)`.
+    static func sweep() {
+        for name in live.value {
+            release(name)
+        }
+    }
+}

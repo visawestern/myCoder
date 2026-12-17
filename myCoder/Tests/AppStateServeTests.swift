@@ -2,6 +2,7 @@ import Foundation
 import Network
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие `AppState+Serve`: `loadCustomProviders` (пустые defaults,
 /// загрузка + дедупликация с чисткой ключей, enabled-провайдер →
@@ -90,7 +91,7 @@ struct AppStateServeTests {
     }
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "serve-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("serve"))
     }
 
     private func seedProviders(_ json: String, state: AppState) {

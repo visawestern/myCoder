@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие веток выбора модели для веб- и локальных провайдеров,
 /// применении выбора при отправке и журнала действий веб-браузера.
@@ -14,7 +15,7 @@ import Testing
 struct AppStateModelSelectionWebTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "selection-web-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("selection-web"))
     }
 
     private func webState() -> AppState {

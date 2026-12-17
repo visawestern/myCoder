@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 @MainActor
 @Suite("AppState Server Integration", .serialized)
@@ -202,7 +203,7 @@ struct AppStateServerConnectionTests {
     }
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "srv-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("srv"))
     }
 
     /// Направляет состояние на фейковый сервер (реальный MimoServeClient).
@@ -232,11 +233,11 @@ struct AppStateServerConnectionTests {
 
     @Test("serverConnectionEnabled: opt-in из изолированных defaults")
     func connectionEnabledFlag() {
-        let on = UserDefaults(suiteName: "srv-on-\(UUID().uuidString)")!
+        let on = TestDefaults("srv-on")
         on.set(true, forKey: "com.mycoder.serverConnectionEnabled")
         #expect(AppState.serverConnectionEnabled(defaults: on))
 
-        let off = UserDefaults(suiteName: "srv-off-\(UUID().uuidString)")!
+        let off = TestDefaults("srv-off")
         #expect(AppState.serverConnectionEnabled(defaults: off) == false)
     }
 

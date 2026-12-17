@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие веток `perform`, не затронутых базовым пакетом: создание,
 /// переименование, удаление и экспорт сессий, отправка/остановка сообщения,
@@ -17,7 +18,7 @@ struct AppActionRouterSessionActionsTests {
 
     private func makeState() -> AppState {
         AppState(
-            defaults: UserDefaults(suiteName: "action-session-\(UUID().uuidString)")!,
+            defaults: TestDefaults("action-session"),
             databaseBridge: DatabaseBridge(db: .createInMemory())
         )
     }

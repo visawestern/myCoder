@@ -337,7 +337,7 @@ struct AppStateSettingsIntegrationTests {
 
     @Test("AppState selectProvider resolves model from local provider list instead of blanking")
     func appStateSelectProviderLocalResolvesModel() {
-        let defaults = UserDefaults(suiteName: "test-local-select-\(UUID().uuidString)")!
+        let defaults = TestDefaults("test-local-select")
         let cfg = LocalProviderConfig(id: "oc-test", kind: .openCode, host: "127.0.0.1", port: 4096,
                                       models: ["big-pickle", "x-free"])
         LocalProviderLogic.save([cfg], defaults: defaults)
@@ -350,7 +350,7 @@ struct AppStateSettingsIntegrationTests {
 
     @Test("AppState refreshLocalModels persists fetched list and reconciles selection")
     func appStateRefreshLocalModels() async {
-        let defaults = UserDefaults(suiteName: "test-local-refresh-\(UUID().uuidString)")!
+        let defaults = TestDefaults("test-local-refresh")
         let cfg = LocalProviderConfig(id: "oc-test", kind: .openCode, host: "127.0.0.1", port: 4096,
                                       models: ["stale-only"])
         LocalProviderLogic.save([cfg], defaults: defaults)
@@ -366,7 +366,7 @@ struct AppStateSettingsIntegrationTests {
 
     @Test("AppState refreshLocalModels keeps selection when fetch fails")
     func appStateRefreshLocalModelsKeepsOnFailure() async {
-        let defaults = UserDefaults(suiteName: "test-local-refresh-fail-\(UUID().uuidString)")!
+        let defaults = TestDefaults("test-local-refresh-fail")
         let cfg = LocalProviderConfig(id: "oc-test", kind: .openCode, host: "127.0.0.1", port: 4096,
                                       models: ["big-pickle"])
         LocalProviderLogic.save([cfg], defaults: defaults)

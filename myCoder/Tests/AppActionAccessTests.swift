@@ -5,6 +5,7 @@ import Foundation
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Phase 4.1: уровни доступа действий. Remote-канал (запечатанные вызовы
 /// пульта) раньше диспатчил ЛЮБОЕ действие роутера; теперь DENY BY DEFAULT:
@@ -86,7 +87,7 @@ struct AppActionAccessTests {
     @MainActor
     @Test("роутер: remote-вызов мутирующего действия отклоняется до исполнения")
     func routerDeniesRemoteMutation() async throws {
-        let state = AppState(defaults: UserDefaults(suiteName: "action-access-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("action-access"))
         let router = AppActionRouter.shared
         // Чтение проходит.
         let snapshot = try await router.perform(
@@ -109,7 +110,7 @@ struct AppActionAccessTests {
     @MainActor
     @Test("роутер: remote ui.screenshot с чужим путём отклоняется, файл не тронут (F-R6-1)")
     func routerDeniesRemoteScreenshotPath() async throws {
-        let state = AppState(defaults: UserDefaults(suiteName: "action-access-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("action-access"))
         let router = AppActionRouter.shared
         let victim = FileManager.default.temporaryDirectory
             .appendingPathComponent("mycoder-victim-\(UUID().uuidString).txt")
@@ -136,7 +137,7 @@ struct AppActionAccessTests {
     @MainActor
     @Test("роутер: remote ui.invoke отклоняется целиком, вложенный диспатч недостижим (F-R6-2)")
     func routerDeniesRemoteInvoke() async throws {
-        let state = AppState(defaults: UserDefaults(suiteName: "action-access-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("action-access"))
         let router = AppActionRouter.shared
         do {
             _ = try await router.perform(

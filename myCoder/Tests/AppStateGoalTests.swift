@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import myCoder
 import MyCoderStorageTestSupport
+import MyCoderTestSupport
 
 /// Покрытие `AppState+Goal`: `projectUndoManager` (nil без workspace,
 /// создание с workspace), `currentSessionGoal`, `goalContext(for:)`
@@ -19,7 +20,7 @@ import MyCoderStorageTestSupport
 struct AppStateGoalTests {
 
     private func makeState() -> AppState {
-        let state = AppState(defaults: UserDefaults(suiteName: "goal-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("goal"))
         state.isLocalQueryPlannerEnabled = false
         state.isPointContextEnabled = false
         return state

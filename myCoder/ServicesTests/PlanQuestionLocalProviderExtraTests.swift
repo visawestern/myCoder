@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Покрытие остатков двух модулей: разбор tool-part и вопросов
 /// (`PlanQuestionLogic`) и жизненный цикл локального провайдера
@@ -17,7 +18,7 @@ import Testing
 struct PlanQuestionLocalProviderExtraTests {
 
     private func makeDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "local-extra-\(UUID().uuidString)")!
+        TestDefaults("local-extra")
     }
 
     // MARK: - parseOpenCodeToolPart

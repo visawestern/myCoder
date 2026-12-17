@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Behavioral coverage of the `AppState+Routing` helpers (M1 router state).
 /// Source-inspection wiring tests exist in `ModelRoutingWiringTests`; these
@@ -11,7 +12,7 @@ import Testing
 struct AppStateRoutingBehaviorTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "routing-behavior-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("routing-behavior"))
     }
 
     @Test("roleTransportContext: значения из состояния без учетных данных")

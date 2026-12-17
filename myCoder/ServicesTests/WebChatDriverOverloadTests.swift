@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Покрытие `WebChatDriver+Overload`: гашение модалки перегруза Kimi
 /// (`dismissOverloadModal`) и аварийное переключение на «Быстрый»
@@ -21,8 +22,7 @@ struct WebChatDriverOverloadTests {
     /// Изолированный домен: `switchToFastModel` пишет конфиг, а соседние
     /// suite'ы в полном прогоне перезаписывают `UserDefaults.standard`
     /// (2-секундный кэш `WebProviderStore` отдавал чужие данные).
-    private let storeDefaults = UserDefaults(
-        suiteName: "webchat-overload-\(UUID().uuidString)")!
+    private let storeDefaults = TestDefaults("webchat-overload")
 
     /// Фейковый мост: ответы JS определяются содержимым скрипта.
     private final class OverloadBridge: BrowserAutomationBridge {

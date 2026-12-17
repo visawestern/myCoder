@@ -3,6 +3,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 @MainActor
 @Suite("Dynamic web browser runtime")
@@ -153,8 +154,7 @@ struct WebBrowserRuntimeTests {
 
     @Test("Browser action journal is bounded and keeps routing metadata")
     func boundedJournal() {
-        let suiteName = "WebBrowserRuntimeTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let defaults = TestDefaults("web-browser-journal-bounded")
         let config = WebProviderConfig(vendor: .kimi, displayName: "Kimi")
         var latest: [WebBrowserActionRecord] = []
         for index in 0..<(WebBrowserActionJournal.maxRecords + 10) {
@@ -174,6 +174,5 @@ struct WebBrowserRuntimeTests {
         }
         #expect(latest.count == WebBrowserActionJournal.maxRecords)
         #expect(latest.last?.chatID == "chat-\(WebBrowserActionJournal.maxRecords + 9)")
-        defaults.removePersistentDomain(forName: suiteName)
     }
 }

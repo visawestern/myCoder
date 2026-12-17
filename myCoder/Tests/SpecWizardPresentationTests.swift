@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Визард привязан к своему чату: он виден, только пока выбран этот чат (или
 /// чат, поверх которого его явно открыли). Раньше визард держался глобальным
@@ -40,7 +41,7 @@ struct SpecWizardPresentationTests {
     // MARK: - поведение
 
     private func makeState() -> (AppState, UserDefaults) {
-        let defaults = UserDefaults(suiteName: "wizard-presentation-\(UUID().uuidString)")!
+        let defaults = TestDefaults("wizard-presentation")
         return (AppState(defaults: defaults), defaults)
     }
 

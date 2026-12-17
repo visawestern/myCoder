@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие обновления усилий веб-провайдера: чистые функции применения
 /// уровней и сводки, шов `refreshWebEffort(using:effortSelector:for:)` с
@@ -72,7 +73,7 @@ struct AppStateWebProvidersRefreshTests {
     // MARK: - фикстуры
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "web-refresh-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("web-refresh"))
     }
 
     private func webConfig(id: String = "w1",

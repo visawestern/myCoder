@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import MyCoderCore
+import MyCoderTestSupport
 
 @MainActor
 @Suite("Model call parameters (plan Раздел 13 п.14)")
@@ -14,7 +15,7 @@ struct ModelCallParametersTests {
     }
 
     @Test func persistPerModel() {
-        let d = UserDefaults(suiteName: "model-params-\(UUID().uuidString)")!
+        let d = TestDefaults("model-params")
         ModelCallParametersStore.set(ModelCallParameters(temperature: 0.5, maxTokens: 2048), for: "gpt-4o", defaults: d)
         let loaded = ModelCallParametersStore.parameters(for: "gpt-4o", defaults: d)
         #expect(loaded.temperature == 0.5)
@@ -24,7 +25,7 @@ struct ModelCallParametersTests {
     }
 
     @Test func settingEmptyRemovesEntry() {
-        let d = UserDefaults(suiteName: "model-params-\(UUID().uuidString)")!
+        let d = TestDefaults("model-params")
         ModelCallParametersStore.set(ModelCallParameters(temperature: 0.5), for: "m", defaults: d)
         #expect(!ModelCallParametersStore.loadAll(defaults: d).isEmpty)
         ModelCallParametersStore.set(ModelCallParameters(), for: "m", defaults: d)  // all nil
@@ -32,7 +33,7 @@ struct ModelCallParametersTests {
     }
 
     @Test func whitespaceSystemPromptDoesNotCreateEntry() {
-        let d = UserDefaults(suiteName: "model-params-\(UUID().uuidString)")!
+        let d = TestDefaults("model-params")
         ModelCallParametersStore.set(ModelCallParameters(systemPrompt: "  \n\t "), for: "m", defaults: d)
         #expect(ModelCallParametersStore.loadAll(defaults: d).isEmpty)
     }

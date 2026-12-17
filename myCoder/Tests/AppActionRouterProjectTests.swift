@@ -3,6 +3,7 @@ import Foundation
 import Testing
 @testable import myCoder
 import MyCoderStorageTestSupport
+import MyCoderTestSupport
 
 /// Покрытие веток `AppActionRouter`, не затронутых базовым пакетом:
 /// создание/открытие/выбор проекта, снапшот с открытым проектом (счётчик
@@ -17,7 +18,7 @@ import MyCoderStorageTestSupport
 struct AppActionRouterProjectTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "action-project-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("action-project"))
     }
 
     private func makeTempDir(_ label: String) throws -> URL {

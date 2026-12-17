@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 /// F44: ACP Protocol Client tests
 @MainActor
@@ -463,13 +464,13 @@ struct ACPClientTests {
 
     @Test("AppState isSelectedACPProvider is false without custom providers")
     func acpDetectionNoProviders() {
-        let state = AppState(defaults: UserDefaults(suiteName: "test.acp.1")!)
+        let state = AppState(defaults: TestDefaults("acp-1"))
         #expect(state.isSelectedACPProvider == false)
     }
 
     @Test("AppState isSelectedACPProvider is false for non-ACP provider")
     func acpDetectionNonACP() {
-        let state = AppState(defaults: UserDefaults(suiteName: "test.acp.2")!)
+        let state = AppState(defaults: TestDefaults("acp-2"))
         state.customProviders = [
             CustomProvider(id: "c1", name: "OpenAI", type: .openAI, baseURL: "https://api.openai.com", isEnabled: true)
         ]
@@ -479,7 +480,7 @@ struct ACPClientTests {
 
     @Test("AppState isSelectedACPProvider is true for ACP provider with acpEnabled")
     func acpDetectionACPEnabled() {
-        let state = AppState(defaults: UserDefaults(suiteName: "test.acp.3")!)
+        let state = AppState(defaults: TestDefaults("acp-3"))
         state.customProviders = [
             CustomProvider(id: "c1", name: "My ACP", type: .acp, baseURL: "http://localhost:8080", isEnabled: true, acpEnabled: true)
         ]
@@ -489,7 +490,7 @@ struct ACPClientTests {
 
     @Test("AppState isSelectedACPProvider is false for ACP provider with acpEnabled=false")
     func acpDetectionACPDisabled() {
-        let state = AppState(defaults: UserDefaults(suiteName: "test.acp.4")!)
+        let state = AppState(defaults: TestDefaults("acp-4"))
         state.customProviders = [
             CustomProvider(id: "c1", name: "My ACP", type: .acp, baseURL: "http://localhost:8080", isEnabled: true, acpEnabled: false)
         ]
@@ -499,7 +500,7 @@ struct ACPClientTests {
 
     @Test("AppState acpClient returns nil for non-ACP provider")
     func acpClientNilForNonACP() {
-        let state = AppState(defaults: UserDefaults(suiteName: "test.acp.5")!)
+        let state = AppState(defaults: TestDefaults("acp-5"))
         state.customProviders = [
             CustomProvider(id: "c1", name: "OpenAI", type: .openAI, baseURL: "https://api.openai.com", isEnabled: true)
         ]
@@ -509,7 +510,7 @@ struct ACPClientTests {
 
     @Test("AppState acpClient returns configured client for ACP provider")
     func acpClientConfigured() {
-        let state = AppState(defaults: UserDefaults(suiteName: "test.acp.6")!)
+        let state = AppState(defaults: TestDefaults("acp-6"))
         state.customProviders = [
             CustomProvider(id: "c1", name: "My ACP", type: .acp, baseURL: "http://localhost:8080", apiKey: "sk-test", isEnabled: true, acpEnabled: true)
         ]

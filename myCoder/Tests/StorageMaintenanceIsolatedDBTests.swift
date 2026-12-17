@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import myCoder
 import MyCoderStorageTestSupport
+import MyCoderTestSupport
 
 /// Ветви `AppState+StorageMaintenance` с реальными сессиями projectDB через
 /// DI-шов `homeDirectory` (изолированная БД в /tmp, не трогает ~/.mycoder).
@@ -11,7 +12,7 @@ import MyCoderStorageTestSupport
 struct StorageMaintenanceIsolatedDBTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "storage-iso-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("storage-iso"))
     }
 
     private func makeProject(_ label: String) throws -> URL {

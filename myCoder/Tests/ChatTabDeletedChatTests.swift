@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Вкладка удалённого чата не должна висеть в строке заголовка до клика.
 /// «Как сломать»: удаление из сайдбара/REST, архив, удаление пачкой или в
@@ -38,7 +39,7 @@ struct ChatTabDeletedChatTests {
     }
 
     private func makeState() -> (AppState, UserDefaults) {
-        let defaults = UserDefaults(suiteName: "chat-tab-deleted-\(UUID().uuidString)")!
+        let defaults = TestDefaults("chat-tab-deleted")
         return (AppState(defaults: defaults), defaults)
     }
 

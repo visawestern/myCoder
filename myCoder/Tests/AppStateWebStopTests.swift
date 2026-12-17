@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Ветви `AppState.stopWebGeneration` через DI-шов `webStopHook`:
 /// движок не готов → no-op, готов → вызов хука с правильным tabKey.
@@ -9,7 +10,7 @@ import Testing
 struct AppStateWebStopTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "web-stop-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("web-stop"))
     }
 
     @Test("stopWebGeneration: хук неготов → no-op")

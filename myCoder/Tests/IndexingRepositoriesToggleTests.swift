@@ -15,7 +15,7 @@ import MyCoderTestSupport
 struct IndexingRepositoriesToggleTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "indexing-toggle-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("indexing-toggle"))
     }
 
     private func tempProject() throws -> Workspace {

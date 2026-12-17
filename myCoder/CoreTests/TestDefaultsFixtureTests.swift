@@ -1,0 +1,135 @@
+import Foundation
+import Testing
+import MyCoderTestSupport
+
+/// Книга улучшений, п. 6.3: тесты оставляли в ~/Library/Preferences сотни
+/// доменов `com.mycoder.tests.*`. Страж фикстуры `TestDefaults`: домен,
+/// который создал тест, после теста пуст и не числится живым — при выходе
+/// из области `withTestDefaults`, при освобождении объекта и при явном
+/// `removeDomain()`. Без реального ожидания: всё проверяется синхронно.
+@Suite("Фикстура TestDefaults: тест не оставляет доменов UserDefaults")
+struct TestDefaultsFixtureTests {
+
+    /// Holder that keeps a suite alive the way `AppState(defaults:)` does.
+    private final class Holder {
+        let defaults: UserDefaults
+
+        init(defaults: UserDefaults) {
+            self.defaults = defaults
+        }
+    }
+
+    /// Simulated test body: creates suites in every supported way, writes to
+    /// them and returns their names after all owners are gone.
+    ///
+    /// - Input: none.
+    /// - Output: names of every domain the simulated test created.
+    /// - What: an owned suite (released with its holder), a scoped suite and
+    ///   a suite removed explicitly while still referenced.
+    /// - Dependencies: `TestDefaults`, `withTestDefaults`.
+    private func runSimulatedTest() -> [String] {
+        var names: [String] = []
+        autoreleasepool {
+            let owned = TestDefaults("guard-owned")
+            names.append(owned.suiteName)
+            let holder = Holder(defaults: owned)
+            holder.defaults.set("value", forKey: "com.mycoder.test.key")
+            names.append(withTestDefaults("guard-scoped") { defaults in
+                defaults.set(42, forKey: "com.mycoder.test.number")
+                return defaults.suiteName
+            })
+            let explicit = TestDefaults("guard-explicit")
+            explicit.set(true, forKey: "com.mycoder.test.flag")
+            explicit.removeDomain()
+            names.append(explicit.suiteName)
+        }
+        return names
+    }
+
+    @Test("Страж: домены, созданные тестом, после теста пусты и не живы")
+    func suitesAreGoneAfterTheTest() {
+        let names = runSimulatedTest()
+        #expect(names.count == 3)
+        for name in names {
+            #expect(name.hasPrefix(TestDefaults.domainPrefix))
+            #expect(!TestDefaults.domainHasData(name), "домен \(name) остался")
+            #expect(!TestDefaults.liveSuiteNames.contains(name), "домен \(name) не убран")
+        }
+    }
+
+    @Test("Пока тест идёт, домен существует и числится живым")
+    func suiteIsLiveDuringTheTest() {
+        withTestDefaults("guard-live") { defaults in
+            defaults.set("value", forKey: "com.mycoder.test.key")
+            #expect(defaults.string(forKey: "com.mycoder.test.key") == "value")
+            #expect(TestDefaults.domainHasData(defaults.suiteName))
+            #expect(TestDefaults.liveSuiteNames.contains(defaults.suiteName))
+        }
+    }
+
+    @Test("Ошибка внутри области всё равно убирает домен")
+    func throwingScopeStillRemovesDomain() {
+        struct Boom: Error {}
+        var created = ""
+        do {
+            try withTestDefaults("guard-throws") { defaults in
+                defaults.set(1, forKey: "com.mycoder.test.number")
+                created = defaults.suiteName
+                throw Boom()
+            }
+            Issue.record("область должна была выбросить ошибку")
+        } catch {
+            #expect(error is Boom)
+        }
+        #expect(!created.isEmpty)
+        #expect(!TestDefaults.domainHasData(created))
+        #expect(!TestDefaults.liveSuiteNames.contains(created))
+    }
+
+    @Test("Асинхронная область убирает домен после await")
+    func asyncScopeRemovesDomain() async {
+        let name = await withTestDefaults("guard-async") { defaults in
+            await Task.yield()
+            defaults.set("async", forKey: "com.mycoder.test.key")
+            return defaults.suiteName
+        }
+        #expect(!TestDefaults.domainHasData(name))
+        #expect(!TestDefaults.liveSuiteNames.contains(name))
+    }
+
+    @Test("Имена уникальны, с общим префиксом и без опасных символов")
+    func namesAreUniqueAndDomainSafe() {
+        let first = TestDefaults("same(label:)")
+        let second = TestDefaults("same(label:)")
+        #expect(first.suiteName != second.suiteName)
+        for name in [first.suiteName, second.suiteName] {
+            #expect(name.hasPrefix("com.mycoder.tests.same-label--."))
+            #expect(!name.contains("("))
+            #expect(!name.contains(":"))
+            #expect(!name.contains("/"))
+        }
+        #expect(TestDefaults.domainSafe("") == "suite")
+        #expect(TestDefaults.domainSafe("a b/ü") == "a-b--")
+    }
+
+    @Test("Новый домен пуст и не видит значений другого теста")
+    func freshSuiteIsEmptyAndIsolated() {
+        withTestDefaults("guard-isolation-a") { first in
+            first.set("a", forKey: "com.mycoder.test.key")
+            withTestDefaults("guard-isolation-a") { second in
+                #expect(second.string(forKey: "com.mycoder.test.key") == nil)
+                #expect(!TestDefaults.domainHasData(second.suiteName))
+            }
+        }
+    }
+
+    @Test("Повторное удаление безопасно")
+    func removeDomainIsIdempotent() {
+        let defaults = TestDefaults("guard-twice")
+        defaults.set(1, forKey: "com.mycoder.test.number")
+        defaults.removeDomain()
+        defaults.removeDomain()
+        #expect(!TestDefaults.domainHasData(defaults.suiteName))
+        #expect(!TestDefaults.liveSuiteNames.contains(defaults.suiteName))
+    }
+}

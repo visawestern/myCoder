@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие `AppState+Connectivity`: computeSelectedProviderConnected —
 /// remembered-состояние, серверные провайдеры (+ отключённые через
@@ -13,7 +14,7 @@ import Testing
 struct AppStateConnectivityTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "conn-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("conn"))
     }
 
     @Test("remembered: запомненное состояние решает")

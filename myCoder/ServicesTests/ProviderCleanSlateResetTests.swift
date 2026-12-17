@@ -3,15 +3,13 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 @MainActor
 @Suite("Provider clean slate")
 struct ProviderCleanSlateResetTests {
     private func makeDefaults() -> UserDefaults {
-        let suite = "mycoder-cleanslate-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        TestDefaults("cleanslate")
     }
 
     @Test("wipes provider rows, selections and credentials once")
@@ -53,10 +51,7 @@ struct ProviderCleanSlateResetTests {
 @Suite("Provider enablement store")
 struct ProviderEnablementStoreTests {
     private func makeDefaults() -> UserDefaults {
-        let suite = "mycoder-provider-enable-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        TestDefaults("provider-enable")
     }
 
     @Test("providers start enabled and can be switched off")

@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Второй batch чистых static-функций: парсеры, store, локализация, ACP.
 @Suite("Чистые static-функции — batch 2")
@@ -23,7 +24,7 @@ struct PureStaticFunctionsBatch2Tests {
 
     @Test("DisabledModelStore.clear: изолированные defaults")
     func disabledModelClear() {
-        let defaults = UserDefaults(suiteName: "disabled-\(UUID().uuidString)")!
+        let defaults = TestDefaults("disabled")
         DisabledModelStore.clear(providerID: "p1", defaults: defaults)
         #expect(!defaults.bool(forKey: "p1-disabled"))
     }

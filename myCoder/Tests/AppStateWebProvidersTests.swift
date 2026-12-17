@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие веб-провайдеров в состоянии приложения: выбранный конфиг,
 /// доступные и выбранные уровни усилия, обновление конфига и жизненный цикл
@@ -13,7 +14,7 @@ import Testing
 struct AppStateWebProvidersTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "web-providers-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("web-providers"))
     }
 
     private func webConfig(id: String = "w1",

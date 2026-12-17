@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Новый проект сразу получает чат со своей вкладкой — и пустой, и с
 /// визардом. У проекта с незаконченным визардом на вкладке чата пометка
@@ -11,7 +12,7 @@ import Foundation
 @MainActor
 struct NewProjectTabTests {
     private func makeState() -> (AppState, UserDefaults, String) {
-        let defaults = UserDefaults(suiteName: "new-project-tab-\(UUID().uuidString)")!
+        let defaults = TestDefaults("new-project-tab")
         return (AppState(defaults: defaults), defaults, makeProjectDir())
     }
 

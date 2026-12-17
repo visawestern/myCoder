@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Ветви `AppState.refreshWebModels` через DI-шов `WebEffortRefreshEnvironment`
 /// (fake bridge из WebModelDiscoveryBranchTests): input не найден, login wall.
@@ -27,7 +28,7 @@ struct AppStateRefreshWebModelsEdgeTests {
 
     @Test("refreshWebModels: движок не готов — error строка")
     func engineNotReady() async {
-        let state = AppState(defaults: UserDefaults(suiteName: "rwm-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("rwm"))
         let bridge = WebModelDiscoveryBranchTests.ConfigurableBridge()
         let env = makeEnvironment(bridge, engineReady: false)
         let result = await state.refreshWebModels(for: config(), environment: env)
@@ -36,7 +37,7 @@ struct AppStateRefreshWebModelsEdgeTests {
 
     @Test("refreshWebModels: input не найден — честное сообщение")
     func inputNotFound() async {
-        let state = AppState(defaults: UserDefaults(suiteName: "rwm-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("rwm"))
         let bridge = WebModelDiscoveryBranchTests.ConfigurableBridge()
         // exists() по умолчанию false → input не материализовался.
         let env = makeEnvironment(bridge)
@@ -47,7 +48,7 @@ struct AppStateRefreshWebModelsEdgeTests {
 
     @Test("refreshWebModels: login wall — сообщение про вход")
     func loginWallMessage() async {
-        let state = AppState(defaults: UserDefaults(suiteName: "rwm-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("rwm"))
         let bridge = WebModelDiscoveryBranchTests.ConfigurableBridge()
         bridge.existsSelectors = ["textarea, div[contenteditable='true']"]
         bridge.pageTextValue = "Войдите в систему"

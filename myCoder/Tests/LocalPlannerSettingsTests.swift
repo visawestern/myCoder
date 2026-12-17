@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// User directive 2026-11-03 (п.1): the internal model is the component that
 /// turns the user's words into a plan for context assembly. It must take part
@@ -10,11 +11,14 @@ import Testing
 @Suite("Внутренняя модель: участие по умолчанию")
 struct LocalPlannerSettingsTests {
 
+    /// Fresh isolated suite; its domain is removed when the test releases it.
+    ///
+    /// - Input: none.
+    /// - Output: an empty `TestDefaults` suite.
+    /// - What: keeps the planner switch out of the shared domains.
+    /// - Dependencies: `TestDefaults`.
     private func freshDefaults() -> UserDefaults {
-        let name = "LocalPlannerSettingsTests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
-        return defaults
+        TestDefaults("local-planner-settings")
     }
 
     @Test("Планировщик включён по умолчанию")

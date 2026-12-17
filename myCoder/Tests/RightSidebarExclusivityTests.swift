@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Правая сторона окна: «Проекты» и консоль чата («звёздочка») — две разные
 /// панели, одновременно их не бывает (требование владельца 2026-12-17).
@@ -9,7 +10,7 @@ import Testing
 struct RightSidebarExclusivityTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "right-sidebar-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("right-sidebar"))
     }
 
     @Test("Открытие консоли закрывает «Проекты»")

@@ -14,8 +14,7 @@ import MyCoderTestSupport
 struct AppActionRouterModeDraftTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(
-            suiteName: "mode-draft-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("mode-draft"))
     }
 
     @Test("app.contextMode.set принимает обычный режим без внутренней модели")

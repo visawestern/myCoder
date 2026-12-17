@@ -6,6 +6,7 @@ import AppKit
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Остальные ветви удалённой подсистемы: ошибки конверта, HTTP-помощники,
 /// inline-скриншот и проверки сервера — без сети и системное хранилище ключей.
@@ -86,7 +87,7 @@ struct RemoteCoverageTests {
 
     @MainActor
     @Test func remoteServerStartStopAndTokenActions() async throws {
-        let state = AppState(defaults: UserDefaults(suiteName: "remote-edge-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("remote-edge"))
         let router = AppActionRouter.shared
         let token = try await router.perform(action: "remote.token", params: [:], appState: state)
         #expect((token["token"] as? String)?.isEmpty == false)

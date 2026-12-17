@@ -5,6 +5,7 @@ import Foundation
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 @MainActor
 @Suite("App action router")
@@ -29,7 +30,7 @@ struct AppActionRouterTests {
 
     @Test("ui.invoke: внутренний клик по действию без AX-разрешения")
     func invokeActionInternally() async throws {
-        let state = AppState(defaults: UserDefaults(suiteName: "invoke-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("invoke"))
         let result = try await AppActionRouter.shared.perform(
             action: "ui.invoke",
             params: ["action": "app.settings.open", "params": ["tab": "Model"]],

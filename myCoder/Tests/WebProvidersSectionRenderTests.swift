@@ -5,6 +5,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Рендер веб-секции с НЕпустым списком провайдеров.
 ///
@@ -22,7 +23,7 @@ import Testing
 struct WebProvidersSectionRenderTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "web-section-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("web-section"))
     }
 
     /// Записывает конфигурации в стандартный дом и возвращает восстановитель.

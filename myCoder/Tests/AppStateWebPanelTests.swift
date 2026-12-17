@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие панели веб-браузера: показ/скрытие/переключение, отображение
 /// панели для чата из пула, ключи и маппинг удалённых чатов.
@@ -12,7 +13,7 @@ import Testing
 struct AppStateWebPanelTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "web-panel-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("web-panel"))
     }
 
     private func makeConfig(id: String = "w1") -> WebProviderConfig {

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие загрузки моделей кастомных и локальных провайдеров:
 /// `loadModelsFromCustomProvider` против изолированного локального сервера
@@ -14,7 +15,7 @@ import Testing
 struct AppStateCustomProviderModelsTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "models-load-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("models-load"))
     }
 
     private func provider(_ baseURL: String) -> CustomProvider {

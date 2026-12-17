@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Guard-ветви `AppState+Steps` без вызова `createNewProject`/БД.
 @MainActor
@@ -8,7 +9,7 @@ import Testing
 struct AppStateStepsGuardTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "steps-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("steps"))
     }
 
     @Test("bindSessionToProject: nil sessionID → nil")

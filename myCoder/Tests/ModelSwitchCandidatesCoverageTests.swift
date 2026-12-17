@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие `AppState.modelSwitchCompactionCandidates`: все три источника
 /// каталогов (server / custom / local) с отключёнными провайдерами и моделями.
@@ -9,7 +10,7 @@ import Testing
 struct ModelSwitchCandidatesCoverageTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "switch-candidates-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("switch-candidates"))
     }
 
     @Test("пустое состояние → пустой список кандидатов")

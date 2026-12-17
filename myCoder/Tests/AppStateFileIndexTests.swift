@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие `AppState+FileIndex`: вотчер индекса (nil-workspace — no-op,
 /// живой проект — baseline строится в очередь), ИНКРЕМЕНТАЛЬНАЯ
@@ -65,7 +66,7 @@ struct AppStateFileIndexTests {
 
     @Test("watcher: nil и пустой путь — no-op без падения")
     func watcherNoWorkspace() {
-        let state = AppState(defaults: UserDefaults(suiteName: "fidx-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("fidx"))
         state.updateProjectFileIndexWatcher(for: nil)
         // Повторный вызов не копит вочеров и не падает.
         state.updateProjectFileIndexWatcher(for: nil)
@@ -77,7 +78,7 @@ struct AppStateFileIndexTests {
     func watcherBuildsBaseline() async throws {
         let project = try tempProject()
         defer { try? FileManager.default.removeItem(at: project) }
-        let state = AppState(defaults: UserDefaults(suiteName: "fidx-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("fidx"))
         // Индексация включена явно: watcher запускается только при indexRepositories.
         state.settings.indexRepositories = true
         state.selectedWorkspace = workspace(project)
@@ -94,7 +95,7 @@ struct AppStateFileIndexTests {
     func watcherReindexesOnNewFile() async throws {
         let project = try tempProject()
         defer { try? FileManager.default.removeItem(at: project) }
-        let state = AppState(defaults: UserDefaults(suiteName: "fidx-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("fidx"))
         state.settings.indexRepositories = true
         state.selectedWorkspace = workspace(project)
         state.updateProjectFileIndexWatcher(for: state.selectedWorkspace)
@@ -126,7 +127,7 @@ struct AppStateFileIndexTests {
 
     @Test("searchProjectFiles: без workspace — пусто; с сидом — находки")
     func searchProjectFiles() async throws {
-        let state = AppState(defaults: UserDefaults(suiteName: "fidx-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("fidx"))
         state.settings.indexRepositories = true
         #expect(state.searchProjectFiles(query: "anything").isEmpty)
 
@@ -153,7 +154,7 @@ struct AppStateFileIndexTests {
 
     @Test("inputDropdownContext: команды есть всегда, fileNames — из индекса")
     func inputDropdownContext() async throws {
-        let state = AppState(defaults: UserDefaults(suiteName: "fidx-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("fidx"))
         state.settings.indexRepositories = true
         let withoutWorkspace = state.inputDropdownContext()
         #expect(!withoutWorkspace.commands.isEmpty)

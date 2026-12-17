@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Выбор чата без проекта переключает на «Без проекта» на любом пути
 /// (сайдбар, вкладка, REST `session.select`/`session.new`, уведомление).
@@ -11,7 +12,7 @@ import Foundation
 struct SessionSelectionWorkspaceTests {
     @Test("selectSession чата без проекта уводит из проекта")
     func standaloneChatLeavesProject() throws {
-        let defaults = UserDefaults(suiteName: "session-selection-\(UUID().uuidString)")!
+        let defaults = TestDefaults("session-selection")
         let state = AppState(defaults: defaults)
         let path = NSTemporaryDirectory() + "session-selection-\(UUID().uuidString)"
         try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)

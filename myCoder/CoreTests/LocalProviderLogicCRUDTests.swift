@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import MyCoderCore
+import MyCoderTestSupport
 
 /// CRUD `LocalProviderLogic` на изолированном домене UserDefaults — чистые
 /// функции, которые раньше покрывались только через живой UI/сеть.
@@ -8,7 +9,7 @@ import Foundation
 struct LocalProviderLogicCRUDTests {
 
     private func defaults() -> UserDefaults {
-        UserDefaults(suiteName: "local-providers-\(UUID().uuidString)")!
+        TestDefaults("local-providers")
     }
 
     private func config(id: String, enabled: Bool = true,

@@ -14,7 +14,7 @@ import MyCoderTestSupport
 struct AppActionRouterDispatchEdgeTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "ar-dispatch-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("ar-dispatch"))
     }
 
     @Test("project.finder.open: без path и workspace → missingParameter")

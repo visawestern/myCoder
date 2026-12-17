@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Behavioral coverage for small AppState glue helpers that were never
 /// exercised. Isolated UserDefaults domain; no network, no real database.
@@ -9,7 +10,7 @@ import Testing
 struct AppStateGlueCoverageTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "glue-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("glue"))
     }
 
     @Test("toggleSidebarPin: вставляет, удаляет и сохраняет")

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие `DatabaseBridge+Navigator`: оконная навигация по длинной истории
 /// чата — `loadNavigatorIndex` (нумерация user-сообщений всей сессии),
@@ -19,7 +20,7 @@ struct DatabaseBridgeNavigatorTests {
     /// Возвращает (sessionId, ids в порядке от старого к новому).
     @discardableResult
     private func seedSession(count: Int, title: String = "Nav chat") -> (id: String, ids: [String]) {
-        let state = AppState(defaults: UserDefaults(suiteName: "nav-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("nav"))
         let session = state.createStandaloneSession(title: title)
         var ids: [String] = []
         for i in 0..<count {

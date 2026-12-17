@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Clicking "+" on a project-less chat called
 /// `startNewTask(in: standaloneWorkspace)` → `selectWorkspace` wiped
@@ -14,7 +15,7 @@ struct StandaloneListWipeTests {
     @MainActor
     private func makeState() -> AppState {
         AppState(host: "127.0.0.1", port: 0,
-                 defaults: UserDefaults(suiteName: "wipe-\(UUID().uuidString)")!)
+                 defaults: TestDefaults("wipe"))
     }
 
     private func poll(

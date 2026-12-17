@@ -5,6 +5,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Прямые API-действия терминала и субагента: процесс запускается через
 /// шов раннера, субагент — через шов запуска; сеть и настоящий шелл в тестах
@@ -14,8 +15,7 @@ import Testing
 struct AppActionRouterTerminalSubagentTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(
-            suiteName: "term-sub-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("term-sub"))
     }
 
     @Test("terminal.run: команда и таймаут уходят в раннер, вывод возвращается")

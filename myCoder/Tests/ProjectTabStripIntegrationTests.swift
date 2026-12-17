@@ -5,13 +5,14 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 @MainActor
 @Suite("Project tab strip — REST and state")
 struct ProjectTabStripIntegrationTests {
 
     private func state() -> AppState {
-        let appState = AppState(defaults: UserDefaults(suiteName: "tabs-\(UUID().uuidString)")!)
+        let appState = AppState(defaults: TestDefaults("tabs"))
         appState.workspaces = [
             Workspace(id: "a", name: "Alpha", path: "/tmp/a"),
             Workspace(id: "b", name: "Beta", path: "/tmp/b")

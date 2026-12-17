@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Общий харнесс для рендер-тестов SwiftUI-вью.
 ///
@@ -17,7 +18,7 @@ enum ViewSmokeHarness {
 
     /// Свежий AppState в изолированном UserDefaults-домене.
     static func makeState(_ label: String = "view-smoke") -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "\(label)-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults(label))
     }
 
     /// Рендер вью в двух цветовых схемах и двух размерах, чтобы исполнить

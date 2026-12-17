@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Хранилище свёрнутости секций правой панели: состояние живёт в
 /// `UserDefaults` (переживает перезапуск) и разделено по чатам.
@@ -15,10 +16,7 @@ struct RightPanelSpoilerStoreTests {
 
     /// Изолированный `UserDefaults` на каждый тест.
     private func defaults() -> UserDefaults {
-        let suite = "RightPanelSpoilerStoreTests." + UUID().uuidString
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        TestDefaults("right-panel-spoiler")
     }
 
     @Test("Новый чат стартует с развёрнутыми секциями, кроме живого хромкаста")

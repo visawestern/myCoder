@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import myCoder
 import MyCoderStorageTestSupport
+import MyCoderTestSupport
 
 /// Покрытие обслуживания хранилища (`AppState+StorageMaintenance`): чтение
 /// статистики, каталожные обходы проектов, архивация/разархивация своей
@@ -17,7 +18,7 @@ import MyCoderStorageTestSupport
 struct AppStateStorageMaintenanceTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "storage-maint-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("storage-maint"))
     }
 
     private func makeTempProject(_ label: String) throws -> URL {
@@ -43,7 +44,7 @@ struct AppStateStorageMaintenanceTests {
             try "x".write(to: URL(fileURLWithPath: db.path + suffix), atomically: true, encoding: .utf8)
         }
         var resets = 0
-        let state = AppState(defaults: UserDefaults(suiteName: "reset-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("reset"))
         state.resetStorage(scope: .appCacheOnly, homeDirectory: home,
                            projectPaths: [], resetDatabase: { resets += 1 })
 
@@ -61,7 +62,7 @@ struct AppStateStorageMaintenanceTests {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
 
-        let defaults = UserDefaults(suiteName: "reset-tabs-\(UUID().uuidString)")!
+        let defaults = TestDefaults("reset-tabs")
         let state = AppState(defaults: defaults)
         state.openChatTabs = [ChatTab(id: "gone-1", title: "Старый чат", directory: "/tmp")]
         state.recentlyClosedChatTabs = [ChatTab(id: "gone-2", title: "Закрытый", directory: "/tmp")]

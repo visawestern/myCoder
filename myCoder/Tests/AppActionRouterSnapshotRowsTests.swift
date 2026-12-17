@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие row-функций AppActionRouter+Snapshots (чистые проекции).
 @MainActor
@@ -9,7 +10,7 @@ struct AppActionRouterSnapshotRowsTests {
 
     @Test("providerRows: включённый локальный провайдер попадает в снимок")
     func providerRowsIncludeEnabledLocalProvider() {
-        let state = AppState(defaults: UserDefaults(suiteName: "rows-providers-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("rows-providers"))
         let localProvider = LocalProviderConfig(id: "l1", kind: .ollama, port: 11434,
                                         isEnabled: true, models: ["qwen3"])
         let rows = AppActionRouter.shared.providerRows(appState: state,

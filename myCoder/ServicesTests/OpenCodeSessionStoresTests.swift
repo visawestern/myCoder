@@ -3,6 +3,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Хранилища сессий opencode serve: маппинг chatID→sessionID и
 /// персистентное хранилище идентификаторов.
@@ -23,7 +24,7 @@ struct OpenCodeSessionStoresTests {
 
     @Test("OpenCodeSessionIdentifierStore: стабильный id, rotate, лимит")
     func identifierStoreRoundTrip() {
-        let defaults = UserDefaults(suiteName: "oc-sess-tests-\(UUID().uuidString)")!
+        let defaults = TestDefaults("oc-sess-tests")
 
         let store = OpenCodeSessionIdentifierStore()
         let first = store.identifier(for: "chat-1", defaults: defaults)

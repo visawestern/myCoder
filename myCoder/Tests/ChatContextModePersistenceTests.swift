@@ -10,7 +10,7 @@ import MyCoderTestSupport
 struct ChatContextModePersistenceTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "ctxmode-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("ctxmode"))
     }
 
     @Test("каждый чат помнит свой режим контекста")

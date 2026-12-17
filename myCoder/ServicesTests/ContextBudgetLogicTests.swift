@@ -3,6 +3,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// C6 (жалоба владельца 2026-11-09): «размер контекста чата не изменяется с
 /// изменением модели или её параметров сразу после нового сообщения».
@@ -232,7 +233,7 @@ struct ContextBudgetLogicTests {
 
     @Test("ModelMetadataStore.set/clear шлют уведомление для немедленного пересчёта")
     func metadataChangePostsNotification() {
-        let defaults = UserDefaults(suiteName: "com.mycoder.tests.metadata.\(UUID().uuidString)")!
+        let defaults = TestDefaults("metadata")
         var received = 0
         let token = NotificationCenter.default.addObserver(
             forName: .modelMetadataChanged,

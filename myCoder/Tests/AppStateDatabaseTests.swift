@@ -5,6 +5,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Покрытие `AppState+Database` (DatabaseManager-интеграция AppState):
 /// createOrUpdateProject + loadProjectsFromDatabase (маппинг в workspaces),
@@ -22,7 +23,7 @@ import Testing
 struct AppStateDatabaseTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "db-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("db"))
     }
 
     private func tempProjectRoot() throws -> URL {

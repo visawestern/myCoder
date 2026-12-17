@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import myCoder
 import MyCoderStorageTestSupport
+import MyCoderTestSupport
 
 /// Покрытие `AppState+Projects`: addWorkspace (новый путь → id = каноничный
 /// путь + регистрация в БД; повторный вызов → тот же workspace без дубля;
@@ -22,7 +23,7 @@ struct AppStateProjectsTests {
     }
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "proj-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("proj"))
     }
 
     // MARK: - addWorkspace

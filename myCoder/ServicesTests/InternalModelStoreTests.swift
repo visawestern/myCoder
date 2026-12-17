@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Покрытие InternalModelStore/Resolver/Runner + LocalProviderKind/Config
 /// (basicAuthHeader) + CustomModelListLogic.mergedModels — включая крайние
@@ -12,7 +13,7 @@ import Testing
 struct InternalModelStoreTests {
 
     private func makeDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "internal-model-tests-\(UUID().uuidString)")!
+        TestDefaults("internal-model-tests")
     }
 
     private func ref(_ p: String = "p1", _ m: String = "m1") -> InternalModelRef {

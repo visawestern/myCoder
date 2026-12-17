@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Покрытие SpecWizardModelCatalog: построение групп, поиск опции,
 /// обрезка нероутируемой выборки.
@@ -36,7 +37,7 @@ struct SpecWizardModelCatalogTests {
     }
 
     private func makeDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "spec-wizard-catalog-\(UUID().uuidString)")!
+        TestDefaults("spec-wizard-catalog")
     }
 
     @Test("groups: custom+local, сортировка, фильтр disabled/acp")

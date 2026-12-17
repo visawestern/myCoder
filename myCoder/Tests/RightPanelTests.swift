@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 // MARK: - RTP-01: Right Panel Visibility Logic
 
@@ -8,22 +9,16 @@ import Foundation
 @Suite("RTP-01: Right panel visibility (showGoal)")
 struct RightPanelVisibilityTests {
 
-    private func isolatedDefaults(name: String) -> UserDefaults {
-        let defaults = UserDefaults(suiteName: name) ?? .standard
-        defaults.removePersistentDomain(forName: name)
-        return defaults
-    }
-
     @Test("showGoal defaults to false")
     func showGoalDefaultFalse() {
-        let defaults = isolatedDefaults(name: "com.mycoder.tests.right-panel-default")
+        let defaults = TestDefaults("right-panel-default")
         let state = AppState(host: "127.0.0.1", port: 0, defaults: defaults)
         #expect(state.showGoal == false)
     }
 
     @Test("showGoal toggles to true")
     func showGoalToggleOn() {
-        let defaults = isolatedDefaults(name: "com.mycoder.tests.right-panel-toggle-on")
+        let defaults = TestDefaults("right-panel-toggle-on")
         let state = AppState(host: "127.0.0.1", port: 0, defaults: defaults)
         state.showGoal = true
         #expect(state.showGoal == true)
@@ -31,7 +26,7 @@ struct RightPanelVisibilityTests {
 
     @Test("showGoal toggles back to false")
     func showGoalToggleOff() {
-        let defaults = isolatedDefaults(name: "com.mycoder.tests.right-panel-toggle-off")
+        let defaults = TestDefaults("right-panel-toggle-off")
         let state = AppState(host: "127.0.0.1", port: 0, defaults: defaults)
         state.showGoal = true
         state.showGoal = false

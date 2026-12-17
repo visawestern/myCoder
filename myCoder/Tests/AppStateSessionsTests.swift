@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие жизненного цикла сессий: создание проектной сессии, регистрация
 /// серверной сессии (с выбором и без), навигация по id, запрос фокуса
@@ -13,7 +14,7 @@ import Testing
 struct AppStateSessionsTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "sessions-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("sessions"))
     }
 
     // MARK: - создание

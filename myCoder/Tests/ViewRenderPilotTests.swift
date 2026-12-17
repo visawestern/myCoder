@@ -6,6 +6,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Пилот: проверяем, что рендер реальных вью через NSHostingView работает в
 /// тестовом процессе и исполняет body-цепочки (покрытие Views).
@@ -14,7 +15,7 @@ import Testing
 struct ViewRenderPilotTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "view-pilot-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("view-pilot"))
     }
 
     private func render<V: View>(_ view: V, state: AppState, size: CGSize = CGSize(width: 600, height: 400)) {

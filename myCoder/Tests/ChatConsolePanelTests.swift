@@ -13,7 +13,7 @@ import MyCoderTestSupport
 struct ChatConsolePanelTests {
 
     private func makeState() throws -> AppState {
-        let defaults = try #require(UserDefaults(suiteName: "console-\(UUID().uuidString)"))
+        let defaults = TestDefaults("console")
         return AppState(defaults: defaults)
     }
 

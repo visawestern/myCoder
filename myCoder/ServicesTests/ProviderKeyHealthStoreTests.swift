@@ -3,6 +3,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Книга улучшений, п. 1.2: ключ, получивший 401/403, отдыхает 5 минут и
 /// снова пробуется; остальные ключи пула продолжают работу.
@@ -10,10 +11,7 @@ import Foundation
 struct ProviderKeyHealthStoreTests {
 
     private func defaults() throws -> UserDefaults {
-        let suite = "key-health-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        TestDefaults("key-health")
     }
 
     @Test("Отклонённый ключ не используется 5 минут, потом снова пригоден")

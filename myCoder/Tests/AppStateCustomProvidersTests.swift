@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие управления своими провайдерами (`AppState+CustomProviders`):
 /// добавление/обновление/удаление/включение, переименование и клонирование
@@ -15,7 +16,7 @@ import Testing
 struct AppStateCustomProvidersTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "custom-providers-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("custom-providers"))
     }
 
     private func makeProvider(

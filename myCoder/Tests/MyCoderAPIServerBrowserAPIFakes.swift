@@ -2,6 +2,7 @@ import Foundation
 import Darwin
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Фейковый движок AntiBrowser для тестов HTTP-API `MyCoderAPIServer+Browser`:
 /// python-сервер, говорящий на REST-протоколе моста (`/tabs`, `/page/<ручка>`,
@@ -298,7 +299,7 @@ struct BrowserAPIHarness {
     /// `selectedSession` и ломало `actions: select` (проверено 2026-12-02).
     static func makeAppState() -> AppState {
         AppState(
-            defaults: UserDefaults(suiteName: "api-browser-\(UUID().uuidString)")!,
+            defaults: TestDefaults("api-browser"),
             databaseBridge: DatabaseBridge(db: .createInMemory())
         )
     }

@@ -3,6 +3,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 @MainActor
 @Suite("Internal models — server/local routing and catalog")
@@ -79,7 +80,7 @@ struct InternalModelResolverTests {
     }
 
     @Test func serverCatalogAndAddressPersistForBackgroundWork() {
-        let defaults = UserDefaults(suiteName: "test-server-catalog-\(UUID().uuidString)")!
+        let defaults = TestDefaults("test-server-catalog")
         let server = serverProvider(id: "google", name: "Google", models: ["gemini-flash-latest"])
         ServerProviderCatalogStore.save([server], defaults: defaults)
         ServerProviderCatalogStore.saveConnection(host: "127.0.0.1", port: 4096, defaults: defaults)
@@ -89,7 +90,7 @@ struct InternalModelResolverTests {
     }
 
     @Test func internalStoreTogglesModel() {
-        let defaults = UserDefaults(suiteName: "test-internal-store-\(UUID().uuidString)")!
+        let defaults = TestDefaults("test-internal-store")
         let store = InternalModelStore(defaults: defaults)
         let ref = InternalModelRef(providerID: "google", modelID: "gemini-flash-latest")
 

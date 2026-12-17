@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 @MainActor
 @Suite("AppState git integration", .serialized)
@@ -11,7 +12,7 @@ struct AppStateGitTests {
         enum RunnerError: Error, LocalizedError { case broken
             var errorDescription: String? { "runner broke" }
         }
-        let state = AppState(defaults: UserDefaults(suiteName: "git-runner-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("git-runner"))
         let repo = "/tmp/mock-repo-\(UUID().uuidString)"
         func armed() { state.gitRepositoryPath = repo }
 

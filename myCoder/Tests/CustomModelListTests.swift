@@ -1,16 +1,11 @@
 import Testing
 import Foundation
 @testable import myCoder
+import MyCoderTestSupport
 
 @MainActor
 @Suite("Custom model list — rename survives refresh", .serialized)
 struct CustomModelListTests {
-
-    private func isolatedDefaults(name: String) -> UserDefaults {
-        let defaults = UserDefaults(suiteName: name) ?? .standard
-        defaults.removePersistentDomain(forName: name)
-        return defaults
-    }
 
     private func makeProvider(models: [String]) -> CustomProvider {
         CustomProvider(
@@ -36,7 +31,7 @@ struct CustomModelListTests {
 
     @Test("Rename updates the list and survives a refresh merge")
     func renameSurvivesRefresh() {
-        let appState = AppState(host: "127.0.0.1", port: 0, defaults: isolatedDefaults(name: "com.mycoder.tests.model-rename"))
+        let appState = AppState(host: "127.0.0.1", port: 0, defaults: TestDefaults("model-rename"))
         let provider = makeProvider(models: ["gpt-4", "gpt-3.5"])
         appState.addCustomProvider(provider)
 
@@ -59,7 +54,7 @@ struct CustomModelListTests {
 
     @Test("Clone and custom add append manual entries")
     func cloneAndAdd() {
-        let appState = AppState(host: "127.0.0.1", port: 0, defaults: isolatedDefaults(name: "com.mycoder.tests.model-clone"))
+        let appState = AppState(host: "127.0.0.1", port: 0, defaults: TestDefaults("model-clone"))
         let provider = makeProvider(models: ["m1"])
         appState.addCustomProvider(provider)
 

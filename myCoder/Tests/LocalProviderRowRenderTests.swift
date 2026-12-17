@@ -5,6 +5,7 @@ import Testing
 @testable import MyCoderServices
 @testable import MyCoderCore
 @testable import MyCoderStorage
+import MyCoderTestSupport
 
 /// Рендер строки локального провайдера в богатом состоянии: включённый с
 /// моделями и ключом, выключенный, пустой список моделей, с именем
@@ -18,7 +19,7 @@ import Testing
 struct LocalProviderRowRenderTests {
 
     private func makeState() -> AppState {
-        let state = AppState(defaults: UserDefaults(suiteName: "local-row-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("local-row"))
         state.selectedProviderID = "l1"
         state.selectedModel = "qwen3"
         return state

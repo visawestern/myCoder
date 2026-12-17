@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// `checkoutGitBranch` работает с настоящим временным git-репозиторием:
 /// подменяется только путь: сама команда git выполняется реально.
@@ -40,7 +41,7 @@ struct AppStateGitCheckoutTests {
     func checkoutRealBranch() async throws {
         let repo = try makeRepo()
         defer { try? FileManager.default.removeItem(atPath: repo.path) }
-        let state = AppState(defaults: UserDefaults(suiteName: "checkout-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("checkout"))
         state.gitRepositoryPath = repo.path
 
         await state.checkoutGitBranch(repo.firstBranch)
@@ -58,7 +59,7 @@ struct AppStateGitCheckoutTests {
     func checkoutMissingBranch() async throws {
         let repo = try makeRepo()
         defer { try? FileManager.default.removeItem(atPath: repo.path) }
-        let state = AppState(defaults: UserDefaults(suiteName: "checkout-missing-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("checkout-missing"))
         state.gitRepositoryPath = repo.path
 
         await state.checkoutGitBranch("no-such-branch-\(UUID().uuidString)")

@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 /// Покрытие `AppConfigurationBackupStore`: экспорт bundle'а (settings из
 /// инъецированных defaults + реестр проектов из БД) и импорт с восстановлением
@@ -16,7 +17,7 @@ import Testing
 struct AppConfigurationBackupStoreTests {
 
     private func makeDefaults() -> UserDefaults {
-        UserDefaults(suiteName: "backup-store-\(UUID().uuidString)")!
+        TestDefaults("backup-store")
     }
 
     private func tempFile(_ name: String) throws -> URL {

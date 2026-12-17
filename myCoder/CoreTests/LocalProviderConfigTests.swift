@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import MyCoderCore
+import MyCoderTestSupport
 
 @MainActor
 @Suite("Local provider config + unified providers logic (plan Раздел 1)")
@@ -35,7 +36,7 @@ struct LocalProviderConfigTests {
     }
 
     @Test func persistenceRoundTrip() {
-        let defaults = UserDefaults(suiteName: "test-local-providers-\(UUID().uuidString)")!
+        let defaults = TestDefaults("test-local-providers")
         let providers = [LocalProviderConfig(kind: .ollama), LocalProviderConfig(kind: .strata)]
         LocalProviderLogic.save(providers, defaults: defaults)
         let loaded = LocalProviderLogic.load(defaults: defaults)
@@ -45,7 +46,7 @@ struct LocalProviderConfigTests {
     }
 
     @Test func loadDropsRemovedLegacyKindsWithoutWipingOthers() throws {
-        let defaults = UserDefaults(suiteName: "test-local-legacy-\(UUID().uuidString)")!
+        let defaults = TestDefaults("test-local-legacy")
         let legacy = """
         [
           {"id":"legacy","kind":"localAgent","host":"127.0.0.1","port":4096,"isEnabled":true,"models":["m"],"username":""},

@@ -312,7 +312,7 @@ struct TurnRouteGraphTests {
 
     @Test("журнал: append/entries/clear")
     func journalAppendEntriesClear() {
-        let store = ModelRouteJournalStore(defaults: UserDefaults(suiteName: "route-journal-tests-\(UUID().uuidString)")!)
+        let store = ModelRouteJournalStore(defaults: TestDefaults("route-journal-tests"))
         var entry = TurnRouteJournalEntry(
             id: "e1", sessionID: "s1", role: .execution,
             assignment: assignment(), startedAt: Date(), finishedAt: nil,
@@ -330,7 +330,7 @@ struct TurnRouteGraphTests {
 
     @Test("журнал: лимит 50 записей на сессию")
     func journalCapsAtFifty() {
-        let store = ModelRouteJournalStore(defaults: UserDefaults(suiteName: "route-journal-tests-\(UUID().uuidString)")!)
+        let store = ModelRouteJournalStore(defaults: TestDefaults("route-journal-tests"))
         for i in 0..<60 {
             store.append(TurnRouteJournalEntry(
                 id: "e\(i)", sessionID: "s1", role: .execution,
@@ -454,7 +454,7 @@ struct TurnRouteGraphTests {
 
     @Test("ModelRoutingStore — проект/чат/очистка/изоляция")
     func routingStoreScopes() {
-        let store = ModelRoutingStore(defaults: UserDefaults(suiteName: "routing-store-tests-\(UUID().uuidString)")!)
+        let store = ModelRoutingStore(defaults: TestDefaults("routing-store-tests"))
         let cfg = ModelRoutingConfiguration(mode: .perRole, assignments: [.execution: assignment()])
         #expect(store.configuration(projectRoot: "/proj", sessionID: nil) == nil)
         store.saveProject(cfg, projectRoot: "/proj")

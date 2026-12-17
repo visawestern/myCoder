@@ -10,7 +10,7 @@ import MyCoderTestSupport
 struct AppStateGitGuardTests {
 
     private func makeState() -> AppState {
-        AppState(defaults: UserDefaults(suiteName: "git-guard-\(UUID().uuidString)")!)
+        AppState(defaults: TestDefaults("git-guard"))
     }
 
     @Test("publishWorkspaceToGitHub без workspace — no-op без падения")

@@ -3,6 +3,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+import MyCoderTestSupport
 
 @MainActor
 @Suite("Web provider config + vendors (plan Раздел 12 Блок 1)")
@@ -48,7 +49,7 @@ struct WebProviderConfigTests {
     }
 
     @Test func storePersistsAndUpserts() {
-        let d = UserDefaults(suiteName: "web-providers-\(UUID().uuidString)")!
+        let d = TestDefaults("web-providers")
         let a = WebProviderConfig(vendor: .kimi, acknowledgedToS: true)
         WebProviderStore.save([a], defaults: d)
         #expect(WebProviderStore.load(defaults: d).count == 1)

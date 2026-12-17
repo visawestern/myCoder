@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import myCoder
+import MyCoderTestSupport
 
 /// Покрытие маршрутизации модели: роли и их описания, назначения и полнота,
 /// режимы, store (chat override vs project default), разрешитель цепочки и
@@ -15,7 +16,7 @@ import Testing
 struct ModelRoutingTests {
 
     private func makeStore() -> ModelRoutingStore {
-        ModelRoutingStore(defaults: UserDefaults(suiteName: "routing-\(UUID().uuidString)")!)
+        ModelRoutingStore(defaults: TestDefaults("routing"))
     }
 
     private func assignment(_ provider: String, _ model: String) -> ModelAssignment {
@@ -184,7 +185,7 @@ struct ModelRoutingTests {
 
     @Test("modelRoutingShortLabel: единая и маршруты")
     func shortLabel() {
-        let state = AppState(defaults: UserDefaults(suiteName: "routing-label-\(UUID().uuidString)")!)
+        let state = AppState(defaults: TestDefaults("routing-label"))
         state.modelRoutingConfiguration = config(.single)
         #expect(state.modelRoutingShortLabel().contains("Единая"))
 
