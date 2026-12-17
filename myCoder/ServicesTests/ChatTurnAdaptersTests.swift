@@ -24,6 +24,15 @@ struct ChatTurnAdaptersTests {
             WebToolCall(name: "edit_file", arguments: ["path": "a", "content": "x"])))
     }
 
+    @Test("Отпечаток не склеивает разные наборы аргументов (нет коллизии)")
+    func fingerprintHasNoCollision() {
+        // Склейка "k=v&…" давала одинаковый отпечаток этим двум вызовам, и
+        // одобренный вызов снимал бы гейт с другого.
+        let first = WebToolCall(name: "write_file", arguments: ["content": "c&path=p"])
+        let second = WebToolCall(name: "write_file", arguments: ["content": "c", "path": "p"])
+        #expect(DirectTurnEngineState.fingerprint(first) != DirectTurnEngineState.fingerprint(second))
+    }
+
     @Test("Транспорт превращает обновления в события text/reasoning и вызовы")
     func transportEmitsEvents() async throws {
         let update = DirectChatStreamUpdate(content: "Привет", reasoning: "думаю", usage: nil)
@@ -45,6 +54,49 @@ struct ChatTurnAdaptersTests {
             return false
         })
         #expect(events.last == .finish(reason: "tool_calls"))
+    }
+
+    @Test("Reasoning отдаётся дельтой при накопительных обновлениях")
+    func reasoningIsDelta() async throws {
+        let transport = ChatTurnTransport { _, onUpdate in
+            onUpdate(DirectChatStreamUpdate(content: "", reasoning: "дум", usage: nil))
+            onUpdate(DirectChatStreamUpdate(content: "", reasoning: "думаю", usage: nil))
+            return DirectChatResult(content: "", finishReason: "stop")
+        }
+        let stream = try await transport.stream(TurnRequest(messages: [], model: "m"))
+        var reasoning: [String] = []
+        for try await event in stream {
+            if case .reasoning(let chunk) = event { reasoning.append(chunk) }
+        }
+        #expect(reasoning == ["дум", "аю"], "вторая порция — только новая часть")
+    }
+
+    @Test("Ошибка send пробрасывается в поток")
+    func sendErrorPropagates() async throws {
+        struct SendError: Error, Equatable {}
+        let transport = ChatTurnTransport { _, _ in throw SendError() }
+        let stream = try await transport.stream(TurnRequest(messages: [], model: "m"))
+        do {
+            for try await _ in stream {}
+            Issue.record("ожидалась ошибка")
+        } catch let error as SendError {
+            #expect(error == SendError())
+        }
+    }
+
+    @Test("Usage финального результата тоже попадает в события")
+    func resultUsageIsEmitted() async throws {
+        let usage = UsageCapture(promptTokens: 5, completionTokens: 2,
+                                 modelID: "m", providerID: "p")
+        let transport = ChatTurnTransport { _, _ in
+            DirectChatResult(content: "ok", usage: usage, finishReason: "stop")
+        }
+        let stream = try await transport.stream(TurnRequest(messages: [], model: "m"))
+        var usages: [UsageCapture] = []
+        for try await event in stream {
+            if case .usage(let value) = event { usages.append(value) }
+        }
+        #expect(usages == [usage])
     }
 
     @Test("Обрыв по лимиту не отдаёт текстовые вызовы")

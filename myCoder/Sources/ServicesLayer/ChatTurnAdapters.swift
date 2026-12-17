@@ -1,7 +1,6 @@
 import Foundation
 
 import MyCoderCore
-import MyCoderStorage
 
 /// Состояние одного хода между движком, гейтом одобрений и исполнителем.
 /// Живёт в ссылке: замыкания движка escaping, а вью — структура.
@@ -34,9 +33,14 @@ package final class DirectTurnEngineState {
     /// - What: согласует решение гейта с исполнением (какой вызов одобрен).
     /// - Dependencies: нет.
     package static func fingerprint(_ call: WebToolCall) -> String {
-        let args = call.arguments.sorted { $0.key < $1.key }
-            .map { "\($0.key)=\($0.value)" }.joined(separator: "&")
-        return call.name + "|" + args
+        // Структурное кодирование вместо склейки строками: значения с "&"/"="
+        // не должны давать тот же отпечаток, что и другой набор аргументов
+        // (одобренный вызов иначе снял бы гейт с другого).
+        let pairs = call.arguments.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
+        guard let data = try? JSONSerialization.data(withJSONObject: [call.name, pairs]) else {
+            return call.name
+        }
+        return data.base64EncodedString()
     }
 }
 
