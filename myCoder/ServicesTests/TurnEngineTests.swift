@@ -68,7 +68,11 @@ struct TurnEngineTests {
 
     private struct FixedApproval: TurnApprovalGate {
         let allow: Bool
-        func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict { allow ? .allow : .deny(reason: "user denied permission: \(tool) was not executed.") }
+        /// Свой текст отказа: проверяем, что модель видит причину шлюза.
+        var denialReason: String? = nil
+        func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict {
+            allow ? .allow : .deny(reason: denialReason ?? "user denied permission: \(tool) was not executed.")
+        }
     }
 
     private actor EventLog {
@@ -188,6 +192,30 @@ struct TurnEngineTests {
             maxIterations: 5) { _ in }
         #expect(transport.requests.count == 2)
         #expect(transport.requests[1].messages.last?.content.contains("Re-emit") == true)
+    }
+
+    @Test("Причина отказа шлюза доходит до модели и в событие")
+    func denialReasonReachesModel() async throws {
+        let transport = FakeTransport([
+            [.toolCall(call()), .finish(reason: "tool_calls")],
+            [.finish(reason: "stop")],
+        ])
+        let reason = "PLAN-MODE-CUSTOM: switch to Coding mode"
+        let engine = TurnEngine(transport: transport, executor: FakeExecutor(),
+                                approvals: FixedApproval(allow: false, denialReason: reason))
+        let log = EventLog()
+        try await engine.run(
+            TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")], model: "m")) {
+            await log.append($0)
+        }
+        let events = await log.events
+        #expect(events.contains {
+            if case .toolFinished(_, _, let result) = $0 { return result == reason }
+            return false
+        })
+        #expect(transport.requests[1].messages.contains {
+            $0.role == "tool" && $0.content == reason
+        }, "модель получает именно причину шлюза, а не общий отказ")
     }
 
     @Test("Дополнительные сообщения перед итерацией попадают в следующий запрос")

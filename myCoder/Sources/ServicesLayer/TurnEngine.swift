@@ -26,12 +26,6 @@ package enum TurnEvent: Equatable, Sendable {
 package enum TurnApprovalVerdict: Equatable, Sendable {
     case allow
     case deny(reason: String)
-
-    /// - Input: нет.
-    /// - Output: true для `.allow`.
-    /// - What: короткая проверка для движка.
-    /// - Dependencies: нет.
-    package var isAllowed: Bool { self == .allow }
 }
 
 /// Одобрение вызовов инструментов (книга, п. 3.1): UI-реализация (карточка в
@@ -213,7 +207,8 @@ package actor TurnEngine {
                     verdict = await approvals.approve(tool: call.name, arguments: arguments)
                 }
                 let result: String
-                if verdict.isAllowed {
+                switch verdict {
+                case .allow:
                     await onEvent(.toolStarted(tool: call.name, arguments: arguments, callID: callID))
                     result = await executor.execute(toolCall)
                     if externalSource == nil, UntrustedToolOutput.taintsTurn(toolCall),
@@ -221,10 +216,8 @@ package actor TurnEngine {
                         externalSource = source
                         await onEvent(.externalSourceRead(source: source))
                     }
-                } else if case .deny(let reason) = verdict {
+                case .deny(let reason):
                     result = reason
-                } else {
-                    result = "user denied permission: \(call.name) was not executed."
                 }
                 conversation.append(DirectChatMessage(role: "tool", content: result, toolCallID: callID))
                 await onEvent(.toolFinished(tool: call.name, callID: callID, result: result))

@@ -132,7 +132,7 @@ package struct RoleToolLoop {
 /// работает без пользовательской карточки (книга, п. 3.1).
 private struct RoleAutoApproval: TurnApprovalGate {
     /// - Input: инструмент и аргументы.
-    /// - Output: всегда true.
+    /// - Output: всегда <code>.allow</code> (вердикт без причины).
     /// - What: роль работает без пользовательской карточки.
     /// - Dependencies: нет.
     func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict { .allow }

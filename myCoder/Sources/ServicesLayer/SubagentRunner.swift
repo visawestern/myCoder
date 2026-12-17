@@ -206,7 +206,7 @@ package enum SubagentRunner {
 /// запреты (чужой инструмент, путь вне проекта) проверяет исполнитель.
 private struct SubagentAutoApproval: TurnApprovalGate {
     /// - Input: инструмент и аргументы.
-    /// - Output: всегда true.
+    /// - Output: всегда <code>.allow</code> (вердикт без причины).
     /// - What: одобрение уже дано политикой подагента.
     /// - Dependencies: нет.
     func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict { .allow }
