@@ -6,7 +6,7 @@
 > внешние сервисы) в статический индекс не входит по определению. Итог —
 > `docs/verification/2026-11-11/FINAL_CLOSURE.md`.
 
-The authoritative live/test evidence is `docs/CONTEXT-HARNESS-VERIFICATION.md`.
+The authoritative live/test evidence is `docs/archive/CONTEXT-HARNESS-VERIFICATION.md`.
 
 - [x] First project turn participates in retrieval.
 - [x] Assigned internal model list is used rather than the unrelated local-provider list.
