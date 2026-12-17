@@ -7,7 +7,6 @@ import MyCoderCore
 @MainActor
 package final class DirectTurnEngineState {
     package var timelineParts: [MessagePartContent] = []
-    package var activeModel: String
     package var repeatCache = ToolCallRepeatCache()
     /// Отпечатки вызовов, уже одобренных пользователем в этом ходе.
     package var approvedCalls: Set<String> = []
@@ -29,9 +28,7 @@ package final class DirectTurnEngineState {
     /// Последняя служебная строка (дедуп заметок в сообщении).
     package var lastNotice: String?
 
-    package init(activeModel: String) {
-        self.activeModel = activeModel
-    }
+    package init() {}
 
     /// - Input: вызов инструмента.
     /// - Output: стабильный отпечаток имени и аргументов.

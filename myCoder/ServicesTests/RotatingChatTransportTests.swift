@@ -113,6 +113,68 @@ struct RotatingChatTransportTests {
                 "reasoning_content приходит дельтой, а транспорт отдаёт приращение накопительного текста")
     }
 
+    @Test("Обрыв по лимиту: текстовый блок вызова не отдаётся")
+    func cutByLimitYieldsNoTextCalls() async throws {
+        let host = host()
+        let body = Data("""
+        data: {"choices":[{"delta":{"content":"```tool\\n{\\"name\\": \\"write_file\\""},"finish_reason":"length"}]}
+
+        data: [DONE]
+
+        """.utf8)
+        FakeProvider.register(host: host, responses: [(200, body)])
+        let transport = RotatingChatTransport(
+            targets: [RotationTarget(providerID: "p", baseURL: "http://\(host)/v1", apiKey: nil, model: "m")],
+            session: session())
+        let events = try await collect(transport.stream(TurnRequest(messages: [], model: "m")))
+        #expect(events.contains(.finish(reason: "length")))
+        #expect(!events.contains { if case .toolCall = $0 { return true }; return false },
+                "обрезанный блок нельзя исполнять")
+    }
+
+    @Test("Нативные tool_calls результата доходят событием")
+    func nativeToolCallsArrive() async throws {
+        let host = host()
+        let body = Data("""
+        data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"read_file","arguments":"{\\"path\\":\\"a.swift\\"}"}}]}}]}
+
+        data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}
+
+        data: [DONE]
+
+        """.utf8)
+        FakeProvider.register(host: host, responses: [(200, body)])
+        let transport = RotatingChatTransport(
+            targets: [RotationTarget(providerID: "p", baseURL: "http://\(host)/v1", apiKey: nil, model: "m")],
+            session: session())
+        let events = try await collect(transport.stream(TurnRequest(messages: [], model: "m")))
+        #expect(events.contains {
+            if case .toolCall(let call) = $0 { return call.name == "read_file" }
+            return false
+        })
+    }
+
+    @Test("Usage провайдера доходит событием")
+    func usageArrives() async throws {
+        let host = host()
+        let body = Data("""
+        data: {"choices":[{"delta":{"content":"ok"}}]}
+
+        data: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7}}
+
+        data: {"choices":[{"delta":{},"finish_reason":"stop"}]}
+
+        data: [DONE]
+
+        """.utf8)
+        FakeProvider.register(host: host, responses: [(200, body)])
+        let transport = RotatingChatTransport(
+            targets: [RotationTarget(providerID: "p", baseURL: "http://\(host)/v1", apiKey: nil, model: "m")],
+            session: session())
+        let events = try await collect(transport.stream(TurnRequest(messages: [], model: "m")))
+        #expect(events.contains { if case .usage = $0 { return true }; return false })
+    }
+
     @Test("Лимит первой модели: переключение на вторую со служебной строкой")
     func rotationSwitchesOnLimit() async throws {
         let first = host()

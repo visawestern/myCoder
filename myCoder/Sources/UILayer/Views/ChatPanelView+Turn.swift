@@ -424,12 +424,6 @@ extension ChatPanelView {
         }
     }
 
-    /// Direct OpenAI-compatible turn with real token streaming. The answer is
-    /// written into its own chat's feed as it arrives, so switching chats no
-    /// longer hides the text until the whole response is ready. Providers that
-    /// reject `stream: true` fall back to the plain request.
-    // (streamDirectChat / startServeTimeout moved to ChatPanelView+ToolLoop.swift — audit B3)
-
     /// One assistant message can have several gated calls. They are all
     /// registered and rendered before the loop starts awaiting them, so the
     /// user sees the full queue instead of one modal at a time.

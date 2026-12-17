@@ -111,7 +111,7 @@ extension ChatPanelView {
         // Один ход через общий TurnEngine (книга, п. 3.1): транспорт оборачивает
         // ротацию моделей, гейт решает по карточкам, исполнитель исполняет
         // вызовы; UI только применяет события.
-        let engineState = DirectTurnEngineState(activeModel: model)
+        let engineState = DirectTurnEngineState()
         // Ротация, повторы и разбор стрима живут в Services; UI только
         // применяет события (книга, п. 2.2/3.1).
         let transport = RotatingChatTransport(
