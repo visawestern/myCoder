@@ -44,17 +44,17 @@ package class AppState: ObservableObject {
         }
     }
     @Published package var showTerminal = false
-    @Published package var showGoal = false { didSet { defaults.set(showGoal, forKey: "com.mycoder.showGoal") } }
+    @Published package var showGoal = false { didSet { defaults.set(showGoal, forKey: "com.mycoder.showGoal"); if showGoal, consoleVisible { consoleVisible = false } } }
     /// Monotonic counter; incremented to move keyboard focus into the message input.
     @Published package var inputFocusRequest = 0
-    /// Консоль чата у правого края; взаимоисключающая с «Проектами» (owner 2026-12-15).
-    @Published package var consoleVisible = false { didSet { if consoleVisible, sidebarVisible { sidebarVisible = false } } }
+    @Published package var consoleVisible = false { didSet { if consoleVisible, sidebarVisible { sidebarVisible = false }; if consoleVisible, showGoal { showGoal = false } } }
+    /// Кнопка «все инструменты на этот ход» (книга, п. 2.3): без сужения классификатором.
+    @Published package var forceAllToolsForTurn = false
     /// Enable the in-input command palette dropdown (plan Раздел 6 Блок 3 п.30); saved across launches (M11).
     @Published package var inputDropdownEnabled = true { didSet { defaults.set(inputDropdownEnabled, forKey: "com.mycoder.inputDropdownEnabled") } }
     @Published package var showSearch = false
     @Published package var showProjectCreation = false
     /// Distinguishes the two entries in the sidebar's New Project dropdown:
-    /// a plain project (chat immediately) or a spec-wizard project (chat is
     /// gated until the project specification is finished or force-finished).
     @Published package var projectCreationMode: ProjectCreationMode = .empty
     /// Project whose spec wizard is currently blocking the chat area.

@@ -3,6 +3,7 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+@testable import MyCoderServicesExecution
 
 @MainActor
 @Suite("Detailed tool mini guide")

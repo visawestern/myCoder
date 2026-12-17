@@ -376,16 +376,6 @@ extension ChatScrollBridge {
             name: "scroll.log",
             homeDirectory: FileManager.default.homeDirectoryForCurrentUser
         )
-        try? FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(Data(line.utf8))
-            handle.closeFile()
-        } else {
-            try? Data(line.utf8).write(to: url)
-        }
+        LogFile.append(line, to: url)
     }
 }

@@ -2,6 +2,7 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
+import MyCoderServicesLogging
 /// What each role of the router may touch (owner 2026-12-13): the planner and
 /// the researcher only read, the reviewer only reads, and the roles that
 /// write (execution, correction) run in the normal chat tool loop with the
@@ -83,48 +84,37 @@ package struct RoleToolLoop {
     ///   роли, исполнитель одного вызова инструмента.
     /// - Output: последний ответ роли (видимый текст) с суммой токенов и
     ///   всеми сырыми ответами.
-    /// - What: каждый круг — запрос с журналом результатов; чужие инструменты
-    ///   отклоняются текстом, не исполняясь; после лимита — последний запрос
-    ///   «ответь без инструментов».
-    /// - Dependencies: `WebToolProtocolEmulator`, `ToolProtocolStripping`.
-    package func run(baseInput: String, send: Send, execute: Execute) async throws -> ModelRoleResult {
+    /// - What: тот же цикл, что у чата, но через общий `TurnEngine`: транспорт
+    ///   роли нормализует текстовые вызовы в события, движок одобряет и
+    ///   исполняет их, чужие инструменты отклоняются текстом, после лимита
+    ///   идёт последний запрос «ответь без инструментов» (книга, п. 3.1).
+    /// - Dependencies: `TurnEngine`, `RolePromptTransport`, `RoleToolExecutor`.
+    package func run(baseInput: String,
+                     send: @escaping Send,
+                     execute: @escaping Execute) async throws -> ModelRoleResult {
         let contractText = contract()
         guard !contractText.isEmpty else { return try await send(baseInput) }
-        var transcript: [String] = []
-        var totals = ModelRoleUsage(inputTokens: 0, outputTokens: 0)
-        var raw: [String] = []
-        for iteration in 0...maxIterations {
-            try Task.checkCancellation()
-            let lastRound = iteration == maxIterations
-            var sections = [baseInput, contractText]
-            sections.append(contentsOf: transcript)
-            if lastRound {
-                sections.append("Tool budget is used up. Answer now from the evidence above, without tool blocks.")
-            }
-            let result = try await send(sections.joined(separator: "\n\n"))
-            totals = Self.adding(result.usage, to: totals)
-            raw.append(contentsOf: result.rawResponses ?? [])
-            let calls = WebToolProtocolEmulator.parseToolCalls(from: result.text)
-            if calls.isEmpty || lastRound || WebToolProtocolEmulator.isFinalResponse(result.text) {
-                let visible = ToolProtocolStripping.visibleText(from: result.text)
-                return ModelRoleResult(
-                    text: visible.isEmpty ? result.text : visible,
-                    reasoning: result.reasoning,
-                    usage: totals,
-                    rawResponses: raw.isEmpty ? nil : raw
-                )
-            }
-            var results = ""
-            for call in calls {
-                let name = WebToolProtocolEmulator.canonicalized(call).name
-                let output = allowedTools.contains(name)
-                    ? await execute(call)
-                    : "denied: \(call.name) is not available to the \(role.displayName) role. It only reads; the executor makes changes."
-                results += WebToolProtocolEmulator.formatToolResult(name: call.name, result: output) + "\n"
-            }
-            transcript.append("Your previous step:\n\(result.text)\n\nTool results:\n\(results)")
+        let transport = RolePromptTransport(
+            basePrompt: [baseInput, contractText].joined(separator: "\n\n"),
+            maxRounds: maxIterations,
+            send: send
+        )
+        let engine = TurnEngine(
+            transport: transport,
+            executor: RoleToolExecutor(allowedTools: allowedTools, role: role, execute: execute),
+            approvals: RoleAutoApproval()
+        )
+        do {
+            try await engine.run(
+                TurnRequest(messages: [DirectChatMessage(role: "user", content: baseInput)],
+                            model: role.rawValue),
+                maxIterations: maxIterations + 1
+            ) { _ in }
+        } catch let error as CancellationError {
+            throw error
         }
-        throw CancellationError()
+        guard let final = await transport.finalResult() else { throw CancellationError() }
+        return final
     }
 
     /// - Input: usage ответа и накопленная сумма. - Output: новая сумма.
@@ -135,6 +125,136 @@ package struct RoleToolLoop {
             inputTokens: (total.inputTokens ?? 0) + (usage?.inputTokens ?? 0),
             outputTokens: (total.outputTokens ?? 0) + (usage?.outputTokens ?? 0)
         )
+    }
+}
+
+/// Авто-одобрение роли: инструменты роли уже ограничены белым списком, и роль
+/// работает без пользовательской карточки (книга, п. 3.1).
+private struct RoleAutoApproval: TurnApprovalGate {
+    /// - Input: инструмент и аргументы.
+    /// - Output: всегда true.
+    /// - What: роль работает без пользовательской карточки.
+    /// - Dependencies: нет.
+    func approve(tool: String, arguments: [String: String]) async -> Bool { true }
+}
+
+/// Исполнение вызова роли: чужой инструмент отклоняется текстом, разрешённый
+/// уходит в переданное замыкание (книга, п. 3.1).
+private struct RoleToolExecutor: TurnToolExecuting {
+    let allowedTools: Set<String>
+    let role: ModelRole
+    let execute: RoleToolLoop.Execute
+
+    /// - Input: вызов инструмента.
+    /// - Output: результат или отказ текстом.
+    /// - What: чужой инструмент отклоняется, разрешённый исполняет замыкание.
+    /// - Dependencies: `WebToolProtocolEmulator`, `RoleToolLoop.Execute`.
+    func execute(_ call: WebToolCall) async -> String {
+        let name = WebToolProtocolEmulator.canonicalized(call).name
+        guard allowedTools.contains(name) else {
+            return "denied: \(call.name) is not available to the \(role.displayName) role. It only reads; the executor makes changes."
+        }
+        return await execute(call)
+    }
+}
+
+/// Транспорт роли для `TurnEngine`: один текстовый запрос `send` превращается
+/// в события, текстовые tool-блоки нормализуются в нативные вызовы, usage и
+/// сырые ответы копятся здесь же (книга, п. 3.1).
+private actor RolePromptTransport: ChatTransport {
+    let basePrompt: String
+    let maxRounds: Int
+    let send: RoleToolLoop.Send
+    private var rounds = 0
+    private var totals = ModelRoleUsage(inputTokens: 0, outputTokens: 0)
+    private var raw: [String] = []
+    private var last: ModelRoleResult?
+
+    init(basePrompt: String, maxRounds: Int, send: @escaping RoleToolLoop.Send) {
+        self.basePrompt = basePrompt
+        self.maxRounds = maxRounds
+        self.send = send
+    }
+
+    /// - Input: запрос шага (история сообщений).
+    /// - Output: поток событий транспорта.
+    /// - What: делает один текстовый запрос send, копит usage/сырые ответы,
+    ///   нормализует tool-блоки в нативные вызовы (кроме последнего раунда).
+    /// - Dependencies: `send`, `render`, `WebToolProtocolEmulator`.
+    func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
+        rounds += 1
+        let round = rounds
+        var prompt = render(request.messages)
+        if round > maxRounds {
+            prompt += "\n\nTool budget is used up. Answer now from the evidence above, without tool blocks."
+        }
+        let result = try await send(prompt)
+        totals = RoleToolLoop.adding(result.usage, to: totals)
+        raw.append(contentsOf: result.rawResponses ?? [])
+        last = result
+        var events: [TransportEvent] = [.text(result.text)]
+        if let reasoning = result.reasoning, !reasoning.isEmpty {
+            events.append(.reasoning(reasoning))
+        }
+        if round <= maxRounds, !WebToolProtocolEmulator.isFinalResponse(result.text) {
+            for call in WebToolProtocolEmulator.parseToolCalls(from: result.text) {
+                let args = (try? JSONSerialization.data(withJSONObject: call.arguments))
+                    .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                events.append(.toolCall(NativeToolCall(
+                    id: UUID().uuidString, name: call.name, arguments: args)))
+            }
+        }
+        events.append(.finish(reason: round <= maxRounds ? "tool_calls" : "stop"))
+        return AsyncThrowingStream { continuation in
+            for event in events { continuation.yield(event) }
+            continuation.finish()
+        }
+    }
+
+    /// - Input: нет.
+    /// - Output: последний ответ роли с суммой usage и сырыми ответами (nil —
+    ///   ни одного раунда не было).
+    /// - What: видимый текст, а если его нет — сырой ответ.
+    /// - Dependencies: `ToolProtocolStripping`.
+    func finalResult() -> ModelRoleResult? {
+        guard let last else { return nil }
+        let visible = ToolProtocolStripping.visibleText(from: last.text)
+        return ModelRoleResult(
+            text: visible.isEmpty ? last.text : visible,
+            reasoning: last.reasoning,
+            usage: totals,
+            rawResponses: raw.isEmpty ? nil : raw
+        )
+    }
+
+    /// Склеивает историю сообщений обратно в один текстовый запрос роли:
+    /// базовый промпт, затем пары «предыдущий шаг + результаты инструментов».
+    /// - Input: история сообщений движка.
+    /// - Output: один текстовый запрос роли.
+    /// - What: склеивает базовый промпт, затем пары «предыдущий шаг + результаты».
+    /// - Dependencies: `WebToolProtocolEmulator.formatToolResult`.
+    private func render(_ messages: [DirectChatMessage]) -> String {
+        var transcript: [String] = []
+        var names: [String: String] = [:]
+        for message in messages.dropFirst() {
+            switch message.role {
+            case "assistant":
+                for call in message.toolCalls ?? [] { names[call.id] = call.name }
+                transcript.append("Your previous step:\n\(message.content)\n\nTool results:")
+            case "tool":
+                let name = names[message.toolCallID ?? ""] ?? "tool"
+                let formatted = WebToolProtocolEmulator.formatToolResult(
+                    name: name, result: message.content)
+                if transcript.isEmpty {
+                    transcript.append("Tool results:\n" + formatted)
+                } else {
+                    transcript[transcript.count - 1] += "\n" + formatted
+                }
+            default:
+                transcript.append(message.content)
+            }
+        }
+        return ([basePrompt] + transcript).joined(separator: "\n\n")
     }
 }
 

@@ -420,6 +420,7 @@ package struct MessageInputToolbar: View {
             // Model call-parameters popover (plan Раздел 13 п.14).
             if showsParametersButton && !routesPerRole {
                 ModelParametersButton()
+                ForceAllToolsButton()
             }
             // Audit 2026-09-06 (user directive): NO effort/brain button for
             // web providers — effort is discovered together with each model

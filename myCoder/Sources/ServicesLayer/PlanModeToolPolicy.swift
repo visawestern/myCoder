@@ -59,7 +59,7 @@ package enum PlanModeToolPolicy {
         // чата; любой НЕ-плановый путь отклоняется с требованием остановиться
         // и попросить пользователя переключить модель в Coding mode — в
         // память он НЕ пишется. В compose — строгий запрет всего.
-        case .writeFile, .editFile:
+        case .writeFile, .appendFile, .editFile:
             if mode == .plan {
                 let args = WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
                 let path = args["path"] ?? ""
@@ -121,7 +121,7 @@ package enum PlanModeToolPolicy {
         switch tool {
         case .todoWrite, .taskCreate, .taskUpdate:
             return true
-        case .writeFile, .editFile:
+        case .writeFile, .appendFile, .editFile:
             // В plan-режиме без одобрения — только запись ФАЙЛОВ ПЛАНА в
             // память чата; не-плановые пути отклоняет decision() выше.
             let args = WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)

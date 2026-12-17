@@ -103,8 +103,12 @@ struct ProjectWebToolExecutorPureTests {
         #expect(!edited.contains("исходный текст"), "пустой status не должен затирать прежний: \(edited)")
 
         let moved = exec.taskUpdate(id: id, content: nil, status: "done")
-        #expect(moved.contains("[completed]"), "got: \(moved)")
-        #expect(moved.contains("новый текст"), "status-only update не теряет контент: \(moved)")
+        #expect(moved.contains("no evidence of work"), "без работы completed не принимается: \(moved)")
+        // Реальный вызов инструмента открывает доказательство работы.
+        _ = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
+        let accepted = exec.taskUpdate(id: id, content: nil, status: "done")
+        #expect(accepted.contains("[completed]"), "got: \(accepted)")
+        #expect(accepted.contains("новый текст"), "status-only update не теряет контент: \(accepted)")
 
         let badStatus = exec.taskUpdate(id: id, content: nil, status: "blocked")
         #expect(badStatus.contains("unknown status 'blocked'"), "got: \(badStatus)")

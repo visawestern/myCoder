@@ -38,16 +38,13 @@ extension ChatPanelView {
         let sendSessionID = prepared.sendSessionID
         let appendedUserMessageID = prepared.appendedUserMessageID
         let earlySendInfo = prepared.earlySendInfo
-        // The point context replaces the old auto-search block: the compiler
-        // ranks the index, cites real lines and reports what it could not get.
+        // The point context replaces the old auto-search block: the compiler // ranks the index, cites real lines and reports what it could not get.
         // It runs before the session is prepared, so a failure can degrade to
         // the raw message instead of blocking the send.
         let pointContextProjectRoot = capturedProjectRoot
-        // A chat without a project has no project context to collect. Running
-        // the collector with an empty root used to fire "Не удалось собрать
-        // точечный контекст / Состояние задачи не сохранено" on every send in
-        // "Без проекта". There is nothing to warn about: the send is complete
-        // without project evidence.
+        // A chat without a project has no project context to collect; warning
+        // about it on every send in "Без проекта" was noise. The send is
+        // complete without project evidence.
         let hasProjectForContext = !pointContextProjectRoot.isEmpty
         // Do not scan the project or flash the loader when the feature is off.
         let directContext = await collectDirectSendContext(
@@ -90,8 +87,7 @@ extension ChatPanelView {
         }
         let mcpDiscovery = await discoverMCPForRoute(route, sessionID: sendSessionID)
         let mcpUnavailable = mcpDiscovery.unavailable
-        // Harness выбирается под этот запрос: текст + план внутренней модели
-        // (он готов выше) + предыдущий запрос чата для «продолжай».
+        // Harness под этот запрос: текст + план модели + прошлый запрос для «продолжай».
         let instruction = ChatPanelView.turnInstruction(
             route: route,
             userRules: [webUserRules, turnParams.systemPrompt ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"),
@@ -102,10 +98,15 @@ extension ChatPanelView {
             localPlan: localPlan,
             priorTurns: priorTurnsForContext,
             isGoalTurn: appState.sessionGoal(forSession: sendSessionID) != nil,
+            contextLimitTokens: selectedContextLimit,
+            forceAllTools: appState.forceAllToolsForTurn,
+            interactionMode: appState.settings.interactionMode,
             mcpTools: mcpDiscovery.tools,
             mcpUnavailable: mcpUnavailable
         )
         let sysPrompt = instruction.text
+        // Делегирование просили, а task нет в контракте: предупредить до работы (п. 1.4).
+        warnIfDelegationUnavailable(message: text, tools: instruction.decision.tools, sessionID: sendSessionID)
         await MainActor.run {
             appState.finishContextAction(
                 key: ContextAssemblyLogLogic.systemKey,
@@ -200,7 +201,7 @@ extension ChatPanelView {
         if StreamDiagnostics.isEnabled {
             StreamDiagnostics.log(
                 "[CTX] status=\(preparation.status) pack=\(preparation.pack.map { "\($0.text.utf8.count)B" } ?? "nil") modelText_bytes=\(preparation.modelText.utf8.count)",
-                file: "/tmp/mycoder_agent.log"
+                channel: .agent
             )
         }
         let contextAssemblyReport: ContextAssemblyReport? = await MainActor.run {
@@ -415,7 +416,7 @@ extension ChatPanelView {
                 sessionID: sessionID,
                 parts: parts,
                 options: sendOptions,
-                parameters: ModelCallParametersStore.parameters(for: appState.effectiveSelectedModel())
+                parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel())
             )
             appState.scheduleGitRefresh(sessionID: sessionID)
 
@@ -492,7 +493,7 @@ extension ChatPanelView {
                             sessionID: sessionID,
                             parts: [["type": "text", "text": block]],
                             options: sendOptions,
-                            parameters: ModelCallParametersStore.parameters(for: appState.effectiveSelectedModel())
+                            parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel())
                         )
                         return SessionSendLogic.assistantResponse(from: msgs)?.textContent ?? ""
                     }

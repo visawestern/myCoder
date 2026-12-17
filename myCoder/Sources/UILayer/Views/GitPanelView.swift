@@ -167,7 +167,7 @@ package struct GitPanelView: View {
                     if let branches { appState.gitBranches = branches }
                 }
             } catch {
-                print("Failed to refresh git: \(error)")
+               AppLog.append("Failed to refresh git: \(error)")
             }
         }
     }

@@ -25,7 +25,10 @@ package enum ProviderAPIKeyPoolStore {
               let pool = map[providerID] else {
             return []
         }
-        return pool.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let cleaned = pool.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        // Запомнить ключи для маскирования в логах и консоли (книга, п. 8.1).
+        cleaned.forEach { SecretRedactor.register($0) }
+        return cleaned
     }
 
     /// Save one provider's pool: blank entries dropped, duplicates removed,
@@ -45,6 +48,7 @@ package enum ProviderAPIKeyPoolStore {
             .filter { !$0.isEmpty }
         var seen = Set<String>()
         let unique = cleaned.filter { seen.insert($0).inserted }
+        unique.forEach { SecretRedactor.register($0) }
         if unique.isEmpty {
             map.removeValue(forKey: providerID)
         } else {

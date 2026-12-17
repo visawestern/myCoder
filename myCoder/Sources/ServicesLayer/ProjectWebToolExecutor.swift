@@ -228,6 +228,8 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
         if let denial = workerBoundaryDenial(tool: tool, call: call) {
             return denial
         }
+        // Доказательство работы по пункту плана (п. 1.5).
+        recordPlanEvidence(tool: tool, call: call)
         switch tool {
         case .readFile:
             guard let path = call.arguments["path"] else { return "error: missing path" }
@@ -298,6 +300,8 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
                 })
                 return await fileWriteResult(path: url.path, displayPath: path, contentCount: content.count)
             } catch { return "error: \(error.localizedDescription)" }
+        case .appendFile:
+            return await executeAppendFile(call)
         case .editFile:
             guard let path = call.arguments["path"],
                   let oldStr = call.arguments["old"], let newStr = call.arguments["new"] else {

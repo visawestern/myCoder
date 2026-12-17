@@ -27,7 +27,7 @@ extension WebChatDriver {
         // Bound the wait to avoid infinite loops on a broken page.
         let maxPolls = 600  // pollIntervalMs * 600 = up to 2 min at 200ms
         var polls = 0
-        print("🔄 [WebChatDriver] awaitResponse started, baseline_text_len=\(baseline.text.count), maxPolls=\(maxPolls)")
+       StreamDiagnostics.log("🔄 [WebChatDriver] awaitResponse started, baseline_text_len=\(baseline.text.count), maxPolls=\(maxPolls)", channel: .agent)
         while polls < maxPolls {
             try Task.checkCancellation()
             if let interruption = try await checkInterruptions(emit: emit, limitStability: limitStability) {
@@ -62,7 +62,7 @@ extension WebChatDriver {
             let changed = text != baseline.text || fingerprint != baseline.fingerprint
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if polls % 50 == 0 {
-                print("🔄 [WebChatDriver] poll \(polls): generating=\(generating), text_len=\(text.count), changed=\(changed), normalized_len=\(normalized.count)")
+               StreamDiagnostics.log("🔄 [WebChatDriver] poll \(polls): generating=\(generating), text_len=\(text.count), changed=\(changed), normalized_len=\(normalized.count)", channel: .agent)
             }
             if !normalized.isEmpty && changed {
                 hasNonEmptyResponse = true

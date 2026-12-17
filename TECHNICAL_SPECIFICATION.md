@@ -8,8 +8,8 @@
 > `docs/activity-checklists/`. Статусы `PASS / PARTIAL / MISSING / FUTURE` ведутся в
 > `docs/FEATURE_SPREADSHEET.csv` и не дублируются здесь.
 
-- Дата: 2026-09-04
-- Платформа: macOS 13+ (SwiftUI / AppKit), Swift 5.9+
+- Дата: 2026-12-17
+- Платформа: macOS 26+ (SwiftUI / AppKit), Swift 6.x toolchain (манифест `swift-tools-version: 5.9`)
 - Лицензия: MIT
 - Версия сборки на момент фиксации: v2.119.0 (build 117)
 
@@ -33,12 +33,12 @@
 
 | Требование | Описание |
 |---|---|
-| Платформа | macOS 13+, нативный SwiftUI/AppKit |
+| Платформа | macOS 26+, нативный SwiftUI/AppKit |
 | Сборка | `swift build`, `swift test`, `./build-app.sh` (сборка .app) |
 | Хранилище | SQLite `.db` с WAL; глобальная БД `~/.mycoder/mycoder.db`; проектная `<project>/.mycoder/project.db`; резервный фолбэк `~/.mycoder/projects/<stable-hash>/project.db` |
 | Безопасность | Гейты AccessLevel; `run_command` ограничен; экранирование shell-аргументов; катастрофические команды блокирует `DestructiveCommandGuard`, рискованные — смысловая проверка внутренней моделью с отказом при недоступности модели. Ключи провайдеров хранятся в настройках программы (UserDefaults) — **Keychain и ключ доступа к локальному API удалены по решению владельца (10.11.2026)** |
 | Локализация | 10 языков (en, ru, es, fr, de, zh, ja, ko, pt, ar) |
-| Тесты | >2200 `@Test` в >350 суитах; все зелёные |
+| Тесты | 8 174 `@Test` в 1 096 сьютах (числа генерирует `scripts/gen_project_facts.py`; допускаются тайминговые флаки под полной параллельной нагрузкой) |
 | Приватность | Локальное хранилище по умолчанию; провайдерские данные — только при подключении |
 
 ---
@@ -48,13 +48,20 @@
 ```
 myCoder/
   Sources/
-    App/        состояние приложения, macOS-команды, модальные окна
-    Models/     доменные модели и контракты настроек (Message, MessagePart, Settings)
-    Services/   провайдеры, хранилище, Git, индексация, инструменты, гейты
-    Views/      SwiftUI-экраны и переиспользуемые компоненты
-    Resources/  ресурсы и встроенные каталоги (Info.plist, AppIcon)
-  Tests/        логика, хранилище, провайдеры, безопасность, интеграция
+    Core/               доменные модели, настройки, чистые правила и протоколы
+    Storage/            SQLite-хранилище, миграции, индексы и поиск
+    ServicesLayer/      провайдеры, инструменты, движок хода, гейты безопасности
+    ServicesExecution/  фоновые команды, защита shell-команд, concurrency-примитивы
+    ServicesLogging/    журналы генерации, консоль чата и аудит хранилища
+    UILayer/            SwiftUI-экраны, состояние приложения и API-мост
+    AppEntry/           точка входа и сборочные ресурсы
+  CoreTests/ ServicesTests/ StorageTests/ …  тесты по модулям
+  TestSupport/          общие тестовые помощники
 ```
+
+Структура модулей задаётся `Package.swift` (18 таргетов) и проверяется тестом
+`ProjectFactsTests` против `docs/project-facts.json`, поэтому карта здесь не
+устаревает вручную.
 
 Ключевые сервисы:
 - `WebToolProtocolEmulator` — эмуляция tool-протокола для веб-чата: парсинг

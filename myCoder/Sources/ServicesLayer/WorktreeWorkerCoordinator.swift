@@ -32,7 +32,7 @@ package final class WorktreeWorkerCoordinator {
     /// Tools a worktree worker may use; the executor still bounds every path
     /// to the worktree through `WorkerAccessPolicy`.
     package static let workerTools: Set<String> = SubagentRunner.readOnlyTools.union([
-        "write_file", "edit_file", "apply_patch", "str_replace", "multi_edit",
+        "write_file", "append_file", "edit_file", "apply_patch", "str_replace", "multi_edit",
         "run_command", "git_status", "git_diff", "git_log",
     ])
 

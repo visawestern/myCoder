@@ -98,17 +98,54 @@ extension ProjectWebToolExecutor {
 
     /// Persist validated todo items (bare array) through undo + history.
     /// Shared by todo_write and the granular task_* tools.
+    /// - Input: пункты (id/content/status) и имя операции для истории.
+    /// - Output: ok-строка (с объяснением отклонённых completed) или ошибка.
+    /// - What: completed принимается только при доказанной работе с момента
+    ///   in_progress; иначе статус возвращается в in_progress (книга, п. 1.5).
+    /// - Dependencies: `PlanCompletionEvidenceLogic`, `PlanEvidenceLedger`,
+    ///   `ProjectTodoStore`, `undoManager`.
     package func saveTodoItems(_ todos: [[String: Any]], operation: String) -> String {
         do {
             // Undo + история как у файловых правок (§4: чеклист живёт
             // таблицами БД, снимок — предыдущие элементы, не файл).
             let previous = loadTodoItems()
+            let sessionKey = sessionId ?? "project:\(projectRoot)"
+            let proposed = todos.map(Self.evidenceItem(from:))
+            let decision = PlanCompletionEvidenceLogic.decide(
+                previous: previous.map(Self.evidenceItem(from:)),
+                proposed: proposed,
+                evidencedIDs: Set(proposed.compactMap { item in
+                    PlanEvidenceLedger.shared.hasEvidence(sessionID: sessionKey, todoID: item.id)
+                        ? item.id : nil
+                }),
+                browserScreenshotIDs: Set(proposed.compactMap { item in
+                    PlanCompletionEvidenceLogic.requiresBrowserScreenshot(title: item.title)
+                        && PlanEvidenceLedger.shared.hasBrowserScreenshot(sessionID: sessionKey, todoID: item.id)
+                        ? item.id : nil
+                })
+            )
+            var finalTodos = todos
+            for (index, item) in decision.accepted.enumerated() where index < finalTodos.count {
+                finalTodos[index]["status"] = item.status
+            }
             try ProjectTodoStore.saveItems(
-                todos,
+                finalTodos,
                 projectPath: projectRoot,
                 sessionID: sessionId,
                 isProjectless: isProjectless
             )
+            // Окно доказательств: новый in_progress открывает его, pending закрывает.
+            let previousStatus = Dictionary(uniqueKeysWithValues: previous.compactMap { raw -> (String, String)? in
+                guard let id = raw["id"] as? String else { return nil }
+                return (id, raw["status"] as? String ?? "pending")
+            })
+            for item in decision.accepted {
+                if item.status == "in_progress", previousStatus[item.id] != "in_progress" {
+                    PlanEvidenceLedger.shared.markInProgress(sessionID: sessionKey, todoID: item.id)
+                } else if item.status == "pending" {
+                    PlanEvidenceLedger.shared.clearInProgress(sessionID: sessionKey, todoID: item.id)
+                }
+            }
             if let undoManager, let sessionId {
                 let previousJSON = previous.isEmpty
                     ? nil
@@ -124,114 +161,26 @@ extension ProjectWebToolExecutor {
                     payload: "{\"path\":\"todos:\(sessionId)\",\"operation\":\"\(operation)\"}"
                 )
             }
-            return "ok: saved \(todos.count) todo\(todos.count == 1 ? "" : "s")"
+            var message = "ok: saved \(finalTodos.count) todo\(finalTodos.count == 1 ? "" : "s")"
+            if !decision.rejections.isEmpty {
+                message += "\n" + PlanCompletionEvidenceLogic.rejectionMessage(decision.rejections)
+            }
+            return message
         } catch {
             return "error: \(error.localizedDescription)"
         }
     }
 
-    // MARK: - Granular task tools (Claude Code TaskCreate/List/Update parity)
-
-    /// Valid task statuses. Common model spellings are normalized.
-    package static func normalizedTaskStatus(_ raw: String?) -> String? {
-        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              !raw.isEmpty else {
-            return nil
-        }
-        switch raw {
-        case "pending", "todo", "open", "new":
-            return "pending"
-        case "in_progress", "in-progress", "inprogress", "active", "doing", "started":
-            return "in_progress"
-        case "completed", "complete", "done", "finished", "closed":
-            return "completed"
-        default:
-            return nil
-        }
-    }
-
-    package func taskCreate(content: String, status: String?) -> String {
-        let resolved: String
-        if let s = status, !s.isEmpty {
-            guard let normalized = Self.normalizedTaskStatus(s) else {
-                return "error: unknown status '\(s)' (use pending, in_progress, or completed)"
-            }
-            resolved = normalized
-        } else {
-            resolved = "pending"
-        }
-        var todos = loadTodoItems()
-        let id = UUID().uuidString.prefix(8).lowercased()
-        todos.append(["id": String(id), "content": content, "status": resolved])
-        let result = saveTodoItems(todos, operation: "task_create")
-        guard result.hasPrefix("ok") else { return result }
-        return "ok: created task \(id) [\(resolved)]: \(content)"
-    }
-
-    package func taskUpdate(id: String, content: String?, status: String?) -> String {
-        var todos = loadTodoItems()
-        guard let idx = todos.firstIndex(where: { ($0["id"] as? String) == id }) else {
-            // The id may address a task of the execution plan (the plan is
-            // aliased into the todo tools) — move that one instead.
-            if let planResult = updatePlanItem(id: id, status: status) {
-                return planResult
-            }
-            return "error: no task with id '\(id)' — use task_list or todo_read to see ids"
-        }
-        if let content, !content.isEmpty {
-            todos[idx]["content"] = content
-        }
-        if let s = status, !s.isEmpty {
-            guard let normalized = Self.normalizedTaskStatus(s) else {
-                return "error: unknown status '\(s)' (use pending, in_progress, or completed)"
-            }
-            todos[idx]["status"] = normalized
-        }
-        let result = saveTodoItems(todos, operation: "task_update")
-        guard result.hasPrefix("ok") else { return result }
-        let item = todos[idx]
-        return "ok: updated task \(id) [\((item["status"] as? String) ?? "pending")]: \((item["content"] as? String) ?? "")"
-    }
-
-    /// Move a task of the execution plan (status only — the plan's text is
-    /// owned by the planner). Returns nil when the id is not a plan task.
-    package func updatePlanItem(id: String, status: String?) -> String? {
-        guard let status, !status.isEmpty else { return nil }
-        guard let database = try? ProjectDatabaseManager.manager(forProjectPath: projectRoot) else {
-            return nil
-        }
-        let store = database.makeSpecStore()
-        let projectID = ProjectIdentityLogic.projectID(for: projectRoot)
-        guard let revision = try? store.latestRevision(projectID: projectID) else { return nil }
-        let nodes = (try? store.nodes(revisionID: revision.id)) ?? []
-        guard let node = nodes.first(where: { $0.externalKey == id }) else { return nil }
-        let planStatus = Self.planStatus(for: status)
-        // The plan runs one task at a time: only the next runnable task may
-        // be started (same rule the spec wizard enforces).
-        if planStatus == "running" {
-            let edges = (try? store.edges(revisionID: revision.id)) ?? []
-            let next = SpecNodeExecutionLogic.nextRunnableNode(nodes: nodes, edges: edges)
-            guard next?.id == node.id else {
-                let nextKey = next?.externalKey ?? "none"
-                return "error: task \(id) is not the next runnable task (next: \(nextKey)) — finish or skip the current task first"
-            }
-        }
-        guard (try? store.updateNodeStatus(nodeID: node.id, status: planStatus, updatedAt: Int64(Date().timeIntervalSince1970))) == true else {
-            return "error: could not update plan task \(id)"
-        }
-        return "ok: updated plan task \(id) [\(planStatus)]: \(node.title)"
-    }
-
-    /// Todo status vocabulary → plan status vocabulary.
-    package static func planStatus(for status: String) -> String {
-        switch status.lowercased() {
-        case "completed", "complete", "done":
-            return "done"
-        case "in_progress", "in-progress", "inprogress", "active":
-            return "running"
-        default:
-            return "pending"
-        }
+    /// - Input: один todo-словарь из модели (id/content/status).
+    /// - Output: пункт для проверки доказательств.
+    /// - What: недостающие поля получают безопасные значения по умолчанию.
+    /// - Dependencies: `PlanEvidenceItem`.
+    package static func evidenceItem(from raw: [String: Any]) -> PlanEvidenceItem {
+        PlanEvidenceItem(
+            id: raw["id"] as? String ?? "",
+            title: raw["content"] as? String ?? "",
+            status: raw["status"] as? String ?? "pending"
+        )
     }
 
     // MARK: - Installed skill lookup (Claude Code Skill parity)

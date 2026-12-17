@@ -325,7 +325,7 @@ extension WebToolProtocolEmulator {
 
     package static func requiresApproval(_ call: WebToolCall) -> Bool {
         switch WebEmulatedTool(rawValue: canonicalized(call).name) {
-        case .writeFile, .editFile, .todoWrite, .taskCreate, .taskUpdate,
+        case .writeFile, .appendFile, .editFile, .todoWrite, .taskCreate, .taskUpdate,
              .gitBranch, .gitCheckout, .gitCommit, .gitPush, .gitPull,
              .runCommand, .task:
             return true

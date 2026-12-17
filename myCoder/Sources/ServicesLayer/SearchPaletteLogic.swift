@@ -56,7 +56,7 @@ package enum SearchPaletteLogic {
             let results = try db.query(sql)
             return results.compactMap { $0.first as? String }
         } catch {
-            print("FTS5 search within session failed: \(error)")
+           AppLog.append("FTS5 search within session failed: \(error)")
             return []
         }
     }
@@ -88,7 +88,7 @@ package enum SearchPaletteLogic {
             let results = try db.query(sql)
             return results.compactMap { $0.first as? String }
         } catch {
-            print("FTS5 search failed: \(error)")
+           AppLog.append("FTS5 search failed: \(error)")
             return []
         }
     }

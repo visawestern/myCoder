@@ -42,20 +42,22 @@ extension ChatPanelView {
                                   assistantID: String,
                                   sessionID: String?,
                                   timelineParts: inout [MessagePartContent],
-                                  activeModel: inout String) async throws -> DirectChatResult {
+                                  activeModel: inout String,
+                                  nativeTools: [[String: Any]]? = nil) async throws -> DirectChatResult {
         let fixes = RequestParameterFixes()
         guard targets.count > 1 else {
             // No rotation list: the same model, retried until «Stop».
             let parts = timelineParts
             let model = targets.first?.model ?? activeModel
-            return try await RequestRetryPolicy.withRetries(onRetry: { notice in
+            return try await RequestRetryPolicy.withRetries(retryNow: retryNowSignal, onRetry: { notice in
                 await self.reportRetry("⚠︎ " + notice.text, sessionID: sessionID, assistantID: assistantID)
             }) {
                 do {
                     return try await streamDirectChat(
                         baseURL: targets.first?.baseURL ?? "", apiKey: targets.first?.apiKey, model: model,
                         messages: messages, parameters: fixes.parameters(for: model),
-                        assistantID: assistantID, timelineParts: parts
+                        assistantID: assistantID, timelineParts: parts,
+                        nativeTools: nativeTools
                     )
                 } catch {
                     if ModelRotationLogic.classify(error) == .oversizedRequest, fixes.reduce(model: model) {
@@ -67,6 +69,7 @@ extension ChatPanelView {
             }
         }
         var runner = ModelRotationRunner(targets: targets)
+        runner.retryNow = retryNowSignal
         runner.reduceRequest = { target in fixes.reduce(model: target.model) }
         let orchestrated = await MainActor.run { appState.effectiveContextMode == .orchestrator }
         if orchestrated { runner.advisor = { target, error in await Self.orchestratorAdvice(model: target.model, error: error) } }
@@ -103,7 +106,8 @@ extension ChatPanelView {
             try await streamDirectChat(
                 baseURL: target.baseURL, apiKey: target.apiKey, model: target.model,
                 messages: messages, parameters: fixes.parameters(for: target.model),
-                assistantID: assistantID, timelineParts: parts + notes
+                assistantID: assistantID, timelineParts: parts + notes,
+                nativeTools: nativeTools
             )
         })
         timelineParts.append(contentsOf: notes)

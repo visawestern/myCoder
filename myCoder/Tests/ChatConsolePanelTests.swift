@@ -126,19 +126,34 @@ struct ChatConsolePanelTests {
     }
 
     @Test("консоль пишет строки в файл чата")
-    func consoleFileSink() throws {
+    func consoleFileSink() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("console-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let sink = ChatConsoleFileSink(directory: dir)
-        sink.append(sessionID: "ABC-1", line: "→ request #1", date: Date())
-        sink.append(sessionID: "ABC-1", line: "← reply #1", date: Date())
-        sink.append(sessionID: "../evil", line: "x", date: Date())
-        sink.flush()
+        await sink.append(sessionID: "ABC-1", line: "→ request #1", date: Date())
+        await sink.append(sessionID: "ABC-1", line: "← reply #1", date: Date())
+        await sink.append(sessionID: "../evil", line: "x", date: Date())
+        await sink.flush()
         let text = try String(contentsOf: dir.appendingPathComponent("ABC-1.log"), encoding: .utf8)
         #expect(text.contains("→ request #1\n"))
         #expect(text.contains("← reply #1\n"))
         // Путь из id не выходит за папку логов.
         #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("evil.log").path))
+    }
+
+    @Test("файловая консоль использует общее ограничение LogFile")
+    func consoleFileSinkRotates() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("console-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let sink = ChatConsoleFileSink(directory: dir, maxBytes: 24, archiveCount: 4)
+        await sink.append(sessionID: "ABC-1", line: "old", date: Date())
+        await sink.append(sessionID: "ABC-1", line: "new", date: Date())
+        await sink.flush()
+
+        let url = dir.appendingPathComponent("ABC-1.log")
+        #expect(try String(contentsOf: url, encoding: .utf8).contains("new"))
+        #expect(try String(contentsOf: url.appendingPathExtension("1"), encoding: .utf8).contains("old"))
     }
 
     @Test("цвет строки по маркеру: запрос, ответ, предупреждение, ошибка, вызов")

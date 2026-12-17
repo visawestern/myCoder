@@ -41,7 +41,7 @@ extension ChatPanelView {
                     model: appState.selectedModel,
                     agent: acpAgent,
                     variant: acpVariant,
-                    parameters: ModelCallParametersStore.parameters(for: appState.effectiveSelectedModel()),
+                    parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel()),
                     stream: false
                 )
             }

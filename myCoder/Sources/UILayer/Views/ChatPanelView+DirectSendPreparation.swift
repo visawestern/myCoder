@@ -156,7 +156,7 @@ extension ChatPanelView {
         // C2: папка инструментов — чата хода, не видимого чата.
         let capturedToolRoot = await MainActor.run { appState.toolWorkingDirectory(forSession: turnSessionID) }
         let capturedModelID = appState.effectiveSelectedModel()
-        let capturedParameters = ModelCallParametersStore.parameters(for: capturedModelID)
+        let capturedParameters = ModelParameterResolver.parameters(for: capturedModelID)
         // The context-assembly log opens with the user's own request; every
         // later action is recorded against it (user directive 2026-11-07).
         // It belongs to the chat that started the turn (C1), so it opens only
@@ -232,7 +232,7 @@ extension ChatPanelView {
         }
         let earlySendModelID = sendOptions.modelID ?? appState.effectiveSelectedModel()
         let earlySendInfo = MessageSendInfo(
-            parameters: ModelCallParametersStore.parameters(for: earlySendModelID),
+            parameters: ModelParameterResolver.parameters(for: earlySendModelID),
             modelID: earlySendModelID,
             providerID: sendOptions.providerID,
             variant: sendOptions.variant,

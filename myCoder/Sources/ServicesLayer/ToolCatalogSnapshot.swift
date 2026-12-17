@@ -50,19 +50,25 @@ extension ToolInstructionGuide {
     /// Builds the detailed guide from the effective, mode-filtered tool set.
     /// Inputs are the selected profile/mode and actual resources; output is a
     /// fresh per-turn contract. Depends on WebEmulatedTool schemas and loaders.
+    /// - Input: инструменты, режим, ресурсы и размер модели.
+    /// - Output: текст контракта инструментов хода.
+    /// - What: большой модели — подробная схема каждого инструмента,
+    ///   маленькой — компактные строки без дублирования схем (книга, п. 1.7).
+    /// - Dependencies: `WebEmulatedTool`, `PlanModeToolPolicy`, `ToolCatalogSnapshot`.
     package static func build(tools: [WebEmulatedTool] = WebEmulatedTool.allCases,
                       agentMode: AgentMode = .build,
                       skillIDs: [String] = [],
                       mcpServerIDs: [String] = [],
                       mcpTools: [MCPToolDescriptor] = [],
-                      mcpUnavailable: [String] = []) -> String {
+                      mcpUnavailable: [String] = [],
+                      size: PromptSizeClass = .large) -> String {
         let allowed = tools.filter { tool in
             // Каталог — не runtime-вызов: write/edit в plan-режиме видны
             // модели (она может писать файлы плана по plan-пути), а решение
             // по КОНКРЕТНОМУ пути принимает decision() при исполнении.
             // Проба с plan-путём: пустой args раньше вырезал write_file из
             // plan-каталога целиком после смены политики (F-GO-3 сосед).
-            let probeArgs: [String: String] = (tool == .writeFile || tool == .editFile) && agentMode == .plan
+            let probeArgs: [String: String] = (tool == .writeFile || tool == .appendFile || tool == .editFile) && agentMode == .plan
                 ? ["path": "plan.md"] : [:]
             return PlanModeToolPolicy.decision(
                 for: WebToolCall(name: tool.rawValue, arguments: probeArgs),
@@ -77,6 +83,20 @@ extension ToolInstructionGuide {
         let onRequest = WebEmulatedTool.allCases
             .filter { !listed.contains($0.rawValue) }
             .map(\.rawValue).joined(separator: ", ")
+        if size == .small {
+            // Компактный контракт: схемы уже есть в преамбуле или у нативного
+            // рантайма, поэтому маленькой модели достаточно одной строки на
+            // инструмент (книга, п. 1.7).
+            var lines = [
+                snapshot.text,
+                "Tool mini guide (compact):",
+                "Only tools below are in this turn's contract. Call one with a JSON object in a tool fence and wait for tool_result.",
+            ]
+            lines.append(contentsOf: allowed.map { tool in
+                "- \(tool.rawValue): \(compactNote(for: tool))"
+            })
+            return lines.joined(separator: "\n")
+        }
         let protocolGuide = """
         \(snapshot.text)
         Tool mini guide:

@@ -413,7 +413,7 @@ package enum WebModelDiscovery {
                 return efforts.isEmpty ? .unsupported : .active
             }()
             let parameterProfile = await discoverParameterProfile(using: bridge)
-            let existingParameters = ModelCallParametersStore.parameters(for: model.name)
+            let existingParameters = ModelParameterResolver.parameters(for: model.name)
             if !existingParameters.isCustomized && parameterProfile.values.isCustomized {
                 ModelCallParametersStore.set(parameterProfile.values, for: model.name)
             }

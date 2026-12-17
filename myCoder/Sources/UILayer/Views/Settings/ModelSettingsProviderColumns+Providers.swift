@@ -67,6 +67,7 @@ extension ModelSettingsProviderColumns {
         let requestLimit = Int(customRequestLimitDraft.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         let tokenQuota = Int(customTokenQuotaDraft.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         let perKeyLimit = Int(customPerKeyLimitDraft.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        let defaultMaxTokens = Int(customDefaultMaxTokensDraft.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         let poolSplit = ProviderAPIKeyListLogic.split(list: apiKeysPoolRows)
         // Единый источник основного ключа — первая строка пула; отдельного
         // поля «API-ключ» нет (директива 2026-11-14).
@@ -78,12 +79,14 @@ extension ModelSettingsProviderColumns {
             || requestLimit != updated.requestLimitPerMinute
             || tokenQuota != updated.tokenQuotaPerMinute
             || perKeyLimit != updated.apiKeyLimitPerMinute
+            || defaultMaxTokens != updated.defaultMaxTokens
         guard fieldsChanged || poolChanged else { return }
         updated.baseURL = url
         updated.apiKey = poolSplit.primary
         updated.requestLimitPerMinute = max(0, requestLimit)
         updated.tokenQuotaPerMinute = max(0, tokenQuota)
         updated.apiKeyLimitPerMinute = max(0, perKeyLimit)
+        updated.defaultMaxTokens = max(0, defaultMaxTokens)
         appState.updateCustomProvider(updated)
         if poolChanged {
             ProviderAPIKeyPoolStore.save(providerID: providerID, pool: poolSplit.pool)

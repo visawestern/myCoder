@@ -241,25 +241,34 @@ package enum ChatExportLogic {
 
     /// The content for a variant, or nil when the chat has nothing to export.
     /// HTML is delegated to `ChatHTMLBook`.
+    ///
+    /// - Input: вариант экспорта, сообщения, заголовок и время.
+    /// - Output: готовый текст или nil, если экспортировать нечего.
+    /// - What: выбирает формат; секреты в ключах/выводе инструментов маскируются
+    ///   (`SecretRedactor`) перед отдачей пользователю.
+    /// - Dependencies: `plainText`, `json`, `markdown`, `ChatHTMLBook`,
+    ///   `SecretRedactor`.
     package static func content(for variant: ChatExportVariant, messages: [Message],
                         title: String, exportedAt: Date = Date()) -> String? {
         guard hasContent(messages) else { return nil }
+        let text: String
         switch variant {
         case .copyPlain, .saveText:
-            return plainText(messages: messages, includeCalls: false, includeResults: false)
+            text = plainText(messages: messages, includeCalls: false, includeResults: false)
         case .copyCalls:
-            return plainText(messages: messages, includeCalls: true, includeResults: false)
+            text = plainText(messages: messages, includeCalls: true, includeResults: false)
         case .copyResults:
-            return plainText(messages: messages, includeCalls: true, includeResults: true)
+            text = plainText(messages: messages, includeCalls: true, includeResults: true)
         case .copyFullJSON:
-            return json(messages: messages, title: title, exportedAt: exportedAt, full: true)
+            text = json(messages: messages, title: title, exportedAt: exportedAt, full: true)
         case .saveMarkdown:
-            return markdown(messages: messages, title: title, exportedAt: exportedAt)
+            text = markdown(messages: messages, title: title, exportedAt: exportedAt)
         case .saveJSON:
-            return json(messages: messages, title: title, exportedAt: exportedAt, full: false)
+            text = json(messages: messages, title: title, exportedAt: exportedAt, full: false)
         case .saveHTML:
-            return ChatHTMLBook.render(messages: messages, title: title, exportedAt: exportedAt)
+            text = ChatHTMLBook.render(messages: messages, title: title, exportedAt: exportedAt)
         }
+        return SecretRedactor.redact(text)
     }
 
     // MARK: - Full JSON

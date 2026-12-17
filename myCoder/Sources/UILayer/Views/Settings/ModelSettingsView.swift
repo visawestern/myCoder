@@ -75,6 +75,7 @@ package struct ModelSettingsProviderColumns: View {
     @State package var customRequestLimitDraft: String = ""
     @State package var customTokenQuotaDraft: String = ""
     @State package var customPerKeyLimitDraft: String = ""
+    @State package var customDefaultMaxTokensDraft: String = ""
     /// Строки полей резервных API-ключей (первая — основной ключ).
     @State package var apiKeysPoolRows: [String] = []
 

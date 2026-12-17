@@ -85,7 +85,7 @@ extension AppState {
                 self.validateAndReconcileSelections()
             }
         } catch {
-            print("Failed to load models: \(error)")
+           AppLog.append("Failed to load models: \(error)")
         }
     }
 }

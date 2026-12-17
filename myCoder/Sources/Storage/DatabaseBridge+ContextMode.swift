@@ -13,7 +13,7 @@ extension DatabaseBridge {
         do {
             try db.setSessionContextMode(sessionId: id, modeRaw: modeRaw)
         } catch {
-            print("❌ Failed to persist session context mode: \(error)")
+           AppLog.append("❌ Failed to persist session context mode: \(error)")
         }
     }
 }

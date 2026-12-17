@@ -460,7 +460,7 @@ package enum AnswerQualityGateRunner {
             operation: { try await complete(messages) },
             accept: { AnswerQualityGate.parseVerdict(from: $0) != nil }) else {
             return Outcome(
-                decision: .accept(reason: "ошибка локальной (внутренней) модели: \(InternalModelRunner.maxCompletionAttempts) попыток без пригодного ответа — гейт пропущен"),
+                decision: .accept(reason: "внутренняя модель не дала пригодного ответа за \(InternalModelRunner.maxCompletionAttempts) попыток подряд — гейт пропущен"),
                 verdict: nil,
                 localModelUnavailable: true)
         }

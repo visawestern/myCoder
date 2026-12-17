@@ -100,7 +100,7 @@ package class ClipboardProvider {
     #if DEBUG
     private func logEmptyConsume(from pb: NSPasteboard) {
         let types = pb.types?.map(\.rawValue).joined(separator: ", ") ?? "none"
-        print("[ClipboardProvider] empty consume; pasteboard types: \(types)")
+       AppLog.append("[ClipboardProvider] empty consume; pasteboard types: \(types)")
     }
     #endif
 

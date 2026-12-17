@@ -70,6 +70,28 @@ struct ProjectWebToolExecutorTests {
         #expect(entry?.messageId == "assistant-bridged")
     }
 
+    @Test func appendFileCreatesAndAppendsWithoutTouchingTheRest() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exec = makeExecutor(root: root)
+        let first = await exec.execute(WebToolCall(name: "append_file", arguments: ["path": "parts.txt", "content": "one"]))
+        #expect(first.hasPrefix("ok"))
+        let second = await exec.execute(WebToolCall(name: "append_file", arguments: ["path": "parts.txt", "content": "two"]))
+        #expect(second.hasPrefix("ok"))
+        let read = await exec.execute(WebToolCall(name: "read_file", arguments: ["path": "parts.txt"]))
+        #expect(read == "onetwo")
+    }
+
+    @Test func appendFileNormalizesContentAliases() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exec = makeExecutor(root: root)
+        let result = await exec.execute(WebToolCall(name: "append_file", arguments: ["file_path": "alias.txt", "text": "body"]))
+        #expect(result.hasPrefix("ok"))
+        let read = await exec.execute(WebToolCall(name: "read_file", arguments: ["path": "alias.txt"]))
+        #expect(read == "body")
+    }
+
     @Test func editFileReplaces() async throws {
         let root = try makeRoot()
         let exec = makeExecutor(root: root)

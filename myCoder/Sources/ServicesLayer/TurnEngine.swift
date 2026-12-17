@@ -1,0 +1,145 @@
+import Foundation
+
+import MyCoderCore
+/// Событие одного хода для подписчика (UI, API-сервер, CLI) — книга, п. 3.1.
+package enum TurnEvent: Equatable, Sendable {
+    /// Накопленный видимый текст итерации.
+    case text(String)
+    /// Порция reasoning.
+    case reasoning(String)
+    /// Вызов инструмента одобрен и пошёл на исполнение.
+    case toolStarted(tool: String, arguments: [String: String], callID: String)
+    /// Результат вызова (или отказ пользователя).
+    case toolFinished(callID: String, result: String)
+    /// Учёт токенов от провайдера.
+    case usage(UsageCapture)
+    /// Ход закончен. `nil` — модель не назвала причину.
+    case finished(finishReason: String?)
+}
+
+/// Одобрение вызовов инструментов (книга, п. 3.1): UI-реализация (карточка в
+/// чате) или авто-одобрение в тестах/API.
+package protocol TurnApprovalGate {
+    /// - Input: имя инструмента и нормализованные аргументы.
+    /// - Output: true — исполнять.
+    /// - What: единственная точка решения об одобрении.
+    /// - Dependencies: нет.
+    func approve(tool: String, arguments: [String: String]) async -> Bool
+}
+
+/// Исполнение инструментов (книга, п. 3.1): настоящий
+/// `ProjectWebToolExecutor` или фейк в тестах.
+package protocol TurnToolExecuting {
+    /// - Input: вызов инструмента.
+    /// - Output: текст результата (ошибка — тоже результат).
+    /// - What: единая точка исполнения для движка.
+    /// - Dependencies: `WebToolCall`.
+    func execute(_ call: WebToolCall) async -> String
+}
+
+/// Единственный движок хода (книга, п. 3.1): контекст → стрим → разбор →
+/// одобрения → исполнение → результат. Транспорт, исполнитель и одобрения
+/// подключаются протоколами, поэтому движок работает без SwiftUI.
+package actor TurnEngine {
+    private let transport: ChatTransport
+    private let executor: TurnToolExecuting
+    private let approvals: TurnApprovalGate
+
+    package init(transport: ChatTransport,
+                 executor: TurnToolExecuting,
+                 approvals: TurnApprovalGate) {
+        self.transport = transport
+        self.executor = executor
+        self.approvals = approvals
+    }
+
+    /// Провести один ход до финального ответа.
+    ///
+    /// - Input: запрос, потолок итераций и подписчик событий.
+    /// - Output: нет; события идут в `onEvent`, ошибка пробрасывается.
+    /// - What: на каждой итерации стримит ответ транспорта; пока модель
+    ///   просит инструменты, одобряет и исполняет их и продолжает диалог;
+    ///   без вызовов ход заканчивается.
+    /// - Dependencies: `ChatTransport`, `TurnToolExecuting`, `TurnApprovalGate`.
+    package func run(_ request: TurnRequest,
+                     maxIterations: Int = 8,
+                     onEvent: @escaping @Sendable (TurnEvent) async -> Void) async throws {
+        var conversation = request.messages
+        var iterations = 0
+        while iterations < maxIterations {
+            iterations += 1
+            try Task.checkCancellation()
+            let stream = try await transport.stream(TurnRequest(
+                messages: conversation,
+                model: request.model,
+                parameters: request.parameters,
+                tools: request.tools))
+            var text = ""
+            var calls: [NativeToolCall] = []
+            var finishReason: String?
+            for try await event in stream {
+                switch event {
+                case .text(let current):
+                    // Транспорт отдаёт накопленный текст итерации.
+                    text = current
+                    await onEvent(.text(text))
+                case .reasoning(let chunk):
+                    await onEvent(.reasoning(chunk))
+                case .toolCall(let call):
+                    calls.append(call)
+                case .usage(let usage):
+                    await onEvent(.usage(usage))
+                case .finish(let reason):
+                    finishReason = reason
+                }
+            }
+            if calls.isEmpty {
+                // Обрыв лимитом без вызова: просим продолжить, ход не кончается
+                // (п. 1.1/1.3). Потолок итераций прекращает возможный цикл.
+                if StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
+                    conversation.append(DirectChatMessage(role: "assistant", content: text))
+                    // Обрыв посреди блока вызова: подсказка писать файл частями
+                    // через write_file + append_file, а не «продолжай» вслепую.
+                    let hint = StreamContinuationLogic.looksLikeToolCallAttempt(text)
+                        ? TruncatedResponseLogic.modelFeedback(
+                            completionTokens: nil, contentChars: text.count)
+                        : StreamContinuationLogic.continuationPrompt
+                    conversation.append(DirectChatMessage(role: "user", content: hint))
+                    continue
+                }
+                await onEvent(.finished(finishReason: finishReason))
+                return
+            }
+            if StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
+                // Обрезанный вызов не исполняется (п. 1.1): модели уходит
+                // просьба писать файл частями через write_file + append_file.
+                conversation.append(DirectChatMessage(role: "assistant", content: text))
+                conversation.append(DirectChatMessage(
+                    role: "user",
+                    content: TruncatedResponseLogic.modelFeedback(
+                        completionTokens: nil, contentChars: text.count)))
+                continue
+            }
+            conversation.append(DirectChatMessage(role: "assistant", content: text, toolCalls: calls))
+            for call in calls {
+                let arguments = call.emulatedArguments()
+                let callID = call.id.isEmpty ? UUID().uuidString : call.id
+                let approved = await approvals.approve(tool: call.name, arguments: arguments)
+                let result: String
+                if approved {
+                    await onEvent(.toolStarted(tool: call.name, arguments: arguments, callID: callID))
+                    result = await executor.execute(WebToolCall(name: call.name, arguments: arguments))
+                } else {
+                    result = "user denied permission: \(call.name) was not executed."
+                }
+                conversation.append(DirectChatMessage(role: "tool", content: result, toolCallID: callID))
+                await onEvent(.toolFinished(callID: callID, result: result))
+            }
+        }
+        await onEvent(.finished(finishReason: "iteration limit"))
+    }
+}
+
+/// Настоящий исполнитель инструментов уже умеет `execute(_:)` — движку этого
+/// достаточно (книга, п. 3.1).
+extension ProjectWebToolExecutor: TurnToolExecuting {}

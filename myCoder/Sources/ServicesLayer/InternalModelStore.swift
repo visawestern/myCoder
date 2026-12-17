@@ -316,36 +316,58 @@ package enum InternalModelRunner {
                                    routeResolver: routeResolver).text
     }
 
-    /// Потолок повторов одного обращения к внутренней модели (директива
-    /// владельца 2026-12-11): ошибка/пустой ответ — не приговор, а повод
-    /// повторить; сдаёмся только после этого числа попыток.
+    /// Потолок ПОДРЯД идущих непригодных ответов внутренней модели (директива
+    /// владельца 2026-12-11): пустой или непарсящийся ответ — повод переспросить
+    /// с тем же запросом; сдаёмся только после этого числа. Ошибки провайдера
+    /// (сеть, 5xx, лимит) сюда не входят: они повторяются бесконечно по
+    /// политике п. 1.2 с паузой до 5 минут, пока не нажмут «Стоп».
     package static let maxCompletionAttempts = 10
 
     /// Повторяет `operation`, пока ответ не пройдёт `accept` (непустой и
-    /// пригодный вызывающему: парсится там, где нужен парсинг). Успех —
-    /// первый принятый ответ; после `maxAttempts` безуспешных — nil
-    /// (честный провал: вызывающий пишет об ошибке локальной модели
-    /// пользователю, а не выдумывает результат).
-    /// - Input: потолок попыток, операция обращения, предикат пригодности.
-    /// - Output: первый принятый текст или nil после всех попыток.
+    /// пригодный вызывающему: парсится там, где нужен парсинг).
+    ///
+    /// - Input: потолок непригодных ответов подряд, пауза (подменяется в
+    ///   тестах), операция обращения, предикат пригодности.
+    /// - Output: первый принятый текст; nil после потолка непригодных ответов
+    ///   или отмены. Ошибка провайдера не завершает цикл: пауза растёт
+    ///   5 → 10 → … → 300 с и держится на потолке.
     /// - What: общий цикл повторов для всех потребителей внутренней модели
     ///   (гейт качества, оценщик завершения, корректировка хода).
-    /// - Dependencies: none (операция инжектится вызывающим).
+    /// - Dependencies: `RequestRetryPolicy`.
     package static func retrying(maxAttempts: Int = maxCompletionAttempts,
+                         sleep: @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep,
                          operation: () async throws -> String,
                          accept: (String) -> Bool) async -> String? {
-        var attempt = 0
-        while attempt < maxAttempts {
+        var unusable = 0
+        var providerFailures = 0
+        while true {
             // Отмена вызывающего — стоп (F-LLM-12): без этого после Stop
             // цикл долбил бы модель ещё девять раз в отменённой задаче.
             if Task.isCancelled { return nil }
-            attempt += 1
-            if let text = try? await operation(),
-               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               accept(text) {
-                return text
+            do {
+                let text = try await operation()
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   accept(text) {
+                    return text
+                }
+                // Ответ пришёл, но непригоден: переспросить, после N подряд — честный nil.
+                unusable += 1
+                if unusable >= maxAttempts { return nil }
+            } catch {
+                if error is CancellationError { return nil }
+                // Нет настроенной внутренней модели: ждать нечего, повтор
+                // не поможет (ошибка конфигурации, а не провайдера).
+                if error is NoModelError { return nil }
+                providerFailures += 1
+                let delay = RequestRetryPolicy.jittered(
+                    RequestRetryPolicy.delayBeforeRetry(attempt: providerFailures),
+                    unit: Double.random(in: -1...1))
+                do {
+                    try await sleep(delay)
+                } catch {
+                    return nil
+                }
             }
         }
-        return nil
     }
 }

@@ -473,6 +473,8 @@ extension StorageSettingsView {
 
     package func refreshStats() {
         stats = appState.loadStorageStats()
+        migrationBackups = MigrationBackupRetentionLogic.backups(
+            in: MyCoderPaths.appDir(homeDirectory: FileManager.default.homeDirectoryForCurrentUser))
         loadProjectEntries()
         // Recompute the quota against the 2GB informational threshold (п.50).
         quota = ProjectStorageAdmin.quotaStatus(

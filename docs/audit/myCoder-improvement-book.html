@@ -126,7 +126,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i1-1" data-item="1.1" data-prio="P0">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.1"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.1" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.1</span><span class="pill P0">P0</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -134,7 +134,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Лимит вывода провайдера по умолчанию (1024 токена) режет каждый ответ</h3>
       </div>
     </header>
-    <div class="done-note">✔ Частично: finish_reason читается, обрезанный вызов не исполняется, модели уходит подсказка писать частями (74c055a).</div>
+    <div class="done-note">✔ Сделано (17.12): лимит вывода по умолчанию на провайдера и модель (<code>defaultMaxTokens</code>, <code>ModelCallParametersStore</code>), лимиты из <code>/models</code> (<code>max_output_tokens</code>, <code>top_provider.max_completion_tokens</code>) сохраняются в провайдере и применяются через <code>ModelParameterResolver</code>; при <code>finish_reason == length</code> без вызова инструмента ответ автоматически продолжается («Continue exactly where you stopped»), части склеиваются без дублей, максимум 3 продолжения на ответ, в чате строка о продолжении; после двух обрывов подряд (или исчерпания N продолжений) — карточка «Провайдер режет ответы…: поднять лимит?» с кнопкой, открывающей параметры модели; добавлен инструмент <code>append_file</code> во все политики/валидаторы/подсказки, подсказка про обрыв ссылается на него. Тесты: OutputLimitContinuationTests, ModelParameterResolverTests, ProjectWebToolExecutorTests, HarnessProfileTests — зелёные.</div>
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>myCoder не передаёт <code>max_tokens</code>, если пользователь не задал его в меню модели. kitani по умолчанию отдаёт 1024 токена (~3 000 символов) и обрывает ответ с <code>finish_reason: "length"</code>. Модель пишет весь aquarium.html одним <code>write_file</code>, ответ обрезается посередине JSON, хост исполнял обрубок: на диск легли 2 633 и 2 525 байт, модели ушло «ok: wrote N chars», и она начинала заново — по кругу.</p></div>
       <div class="blk"><h4>Доказательства</h4><ul class="ev"><li>Прямой запрос к api.kitani.ai: <code>completion_tokens: 1024</code>, <code>finish_reason: "length"</code>, 3 043 символа за 9 с.</li><li>Файлы проекта aqua_test_qwen4_35b_a3b: aquarium.html 2 788 Б, aquarium-test.html 3 050 Б — оба оборваны.</li><li><code>ModelCallParameters.swift:93</code> — <code>max_tokens</code> попадает в тело только при <code>params.maxTokens != nil</code>.</li><li><code>/v1/models</code> kitani отдаёт <code>context_length</code>, но не лимит вывода.</li></ul></div>
@@ -146,7 +146,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-2" data-item="1.2" data-prio="P0">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.2"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.2" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.2</span><span class="pill P0">P0</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -154,7 +154,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Повторы и лимиты: никогда не сдаваться, но действовать по ответу провайдера</h3>
       </div>
     </header>
-    <div class="done-note">✔ Частично: ошибки и повторы видны рядом с «Генерация...» и в консоли (fa9af76). Повторы бесконечны, пауза 5 → 300 с с джиттером ±10%, прекращает только «Стоп»; классификатор отличает лимит, временный сбой, отказ модели и слишком большой запрос; слишком большой запрос уходит повторно с вдвое меньшим <code>max_tokens</code> (073c7f8). Осталось: внутренняя модель и гейт качества (всё ещё 10 попыток), пул ключей при 401/403, сжатие контекста при переполнении, кнопка «Повторить сейчас», пометка прерванного хода после выхода из программы.</div>
+    <div class="done-note">✔ Сделано (17.12): повторы бесконечны (5 → 300 с, джиттер ±10 %, прекращает только «Стоп»); слишком большой запрос уходит с вдвое меньшим <code>max_tokens</code>, а при переполнении контекста история урезается с пометкой (<code>ContextOverflowTrimLogic</code>); внутренняя модель бесконечно повторяет ошибки провайдера и до 10 раз подряд переспрашивает непригодный ответ с видимой пометкой; ключ, отклонённый 401/403, отдыхает 5 минут и заменяется следующим из пула (<code>ProviderKeyHealthStore</code>); кнопка «Повторить сейчас» прерывает паузу (<code>RetryNowSignal</code>); прерванный ход помечается при загрузке истории (<code>InterruptedTurnRepairLogic</code>). Тесты: InternalModelRetryPolicyTests, ProviderKeyHealthStoreTests, RequestRetryPolicyTests, DirectChatStreamerTransportTests.</div>
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Лимиты у моделей временные: ошибка сейчас, а через 5 минут модель работает как ни в чём не бывало (директива владельца 16.12). А в коде повторы конечны: <code>RequestRetryPolicy</code> делает 10 попыток с паузой до 60 с, ротация после 12 ожиданий или когда кончились «живые» модели делает <code>break</code> — ход заканчивается ошибкой без команды пользователя. Ответ провайдера при этом почти не разбирается: квота, перегрузка, неверный запрос и плохой ключ обрабатываются похоже. Ошибка внутри SSE (<code>data: {"error":…}</code>) раньше вообще не читалась.</p></div>
       <div class="blk"><h4>Доказательства</h4><ul class="ev"><li><code>RequestRetryPolicy.swift</code>: <code>defaultMaxAttempts</code> 10, <code>maxDelaySeconds</code> 60, пауза 0.5·2^n.</li><li><code>ModelRotationRunner.swift</code>: <code>maxWaits = 12</code> → после 12 ожиданий цикл выходит; <code>guard !usable.isEmpty else { break }</code> — все модели помечены сломанными → ход завершён.</li><li><code>ModelRotation.swift</code>: прочие 4xx → <code>.broken</code> → модель выбывает из хода насовсем, повторной проверки нет.</li><li>Ответы kitani в сессии 15.12: <code>free_tier_limit</code> (квота), <code>service_unavailable</code> с <code>retryable: true</code> (перегрузка), «No eligible deployment» на <code>max_tokens</code> 200 000 (неверный запрос).</li><li>В UI до fa9af76 было только «Генерация...» без причины.</li><li><code>InternalModelStore.swift</code>: внутренняя модель повторяется <code>maxCompletionAttempts = 10</code> раз подряд без паузы; <code>AnswerQualityGate.swift</code> после этого пропускает гейт качества — то есть сдаётся сам.</li><li>Пути ACP и OpenCode Serve вызывают <code>RequestRetryPolicy.withRetries</code> с теми же 10 попытками; 401/403/404 и сетевые ошибки не повторяются вовсе.</li></ul></div>
@@ -166,7 +166,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-3" data-item="1.3" data-prio="P0">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.3"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.3" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.3</span><span class="pill P0">P0</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -174,6 +174,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Стрим, который замолчал, висит вечно — «Генерация...» без соединения</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): часы тишины по последнему байту SSE (keep-alive <code>: ping</code> считается жизнью), статус «нет данных mm:ss» после 60 с, карточка «соединение молчит» после N минут (настройка в General, по умолчанию 10) с кнопками «ждать» и «переподключить сейчас» — ход не завершается; сокет, закрытый без <code>[DONE]</code> и <code>finish_reason</code>, переподключается по политике п. 1.2 и дописывает ответ, в консоль пишется момент последнего байта и причина завершения. Тесты: StreamSilenceTests, DirectChatStreamerTransportTests.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>По директиве владельца у запроса к модели нет таймаута (<code>ChatNetworkTimeouts.noTimeout</code>). 15.12 в 18:57–19:01 у процесса myCoder не было ни одного соединения с kitani, 0% CPU, а чат показывал «Генерация...»; в БД ответ застыл на 1 690 символах. Без детектора тишины нельзя отличить «медленная модель думает» от «соединение умерло».</p></div>
@@ -186,7 +187,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-4" data-item="1.4" data-prio="P0">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.4"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.4" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.4</span><span class="pill P0">P0</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -194,6 +195,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Пользователь просил субагента и ревьюера, а инструмента <code>task</code> в ходе нет</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): просьба о субагенте или ревьюере («субагент/делегируй/ревьюер/independent agent…») добавляет <code>task</code> в контракт хода; проверка согласованности добавляет инструмент, который правила явно требуют, но которого нет в контракте (<code>HarnessDecisionLogic.missingTools</code>); при транспорте без субагентов пользователь до начала работы видит предупреждение. Тесты: TaskHarnessSelectionTests.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Запрос: «создай план, делегируй исполнение субагенту, провалидируй независимым ревьюером». Харнес собрал контракт хода без <code>task</code> (<code>Not in this turn's contract: … task …</code>). Модель не может выполнить запрос и имитирует: отмечает пункты плана «completed» и пишет сама.</p></div>
@@ -206,7 +208,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-5" data-item="1.5" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.5"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.5" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.5</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -214,6 +216,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Пункты плана закрываются без доказательств</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): хост принимает completed только при наличии релевантного вызова инструмента с момента in_progress — иначе статус возвращается в in_progress, а модель получает объяснение; для пункта «Browser verification» обязателен <code>browser_fetch</code> со скриншотом; реестр доказательств ограничен 500 вызовами на сессию и изолирован по сессиям. Тесты: PlanCompletionEvidenceLogicTests, PlanEvidenceLedgerTests, ProjectWebToolTodoTests.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Модель переводит пункты чеклиста в <code>completed</code> одним <code>todo_write</code>, ничего не сделав. Панель «План» показывает 2/9 выполненными, хотя исследования и плана не было.</p></div>
@@ -226,7 +229,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-6" data-item="1.6" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.6"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.6" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.6</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -234,6 +237,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Контекст ссылается на файлы, которых нет в проекте</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): индекс файлов сверяется с диском при чтении — записи об удалённых мимо приложения файлах не возвращаются и вычищаются из сохранённого индекса; компилятор контекста отбрасывает кандидатов, чьего файла нет на диске; impact-анализ чистит отсутствующие файлы, не строит по ним граф и ядро задачи. Тесты: PointContextIndexLogicTests, TurnContextPackDedupIntegrationTests.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Проект пуст (только .DS_Store), но харнес приложил «кандидатов ядра» aquarium.html:250-263, createFish, makeGrassCluster и orbitcontrols_esm.js — и сам же пометил «Local model pointed at a file that is not in the project». Вероятно, индекс кода не очищен после удаления файлов вне приложения или ключ индекса совпал с прошлым проектом по пути.</p></div>
@@ -246,7 +250,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-7" data-item="1.7" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.7"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.7" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.7</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -254,6 +258,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Системный промпт перегружен и противоречив</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): маленькая модель (окно контекста ≤ 32k) получает ядро инструментов, компактный контракт инструментов, один профиль задачи и не больше трёх строк-процедур; большая — полный набор. Режим «спросить при неопределённости» / «автономно» выбирается явно в General и взаимоисключающий (фильтр блоков промпта + одна строка режима), тест-матрица профилей и режимов не находит противоречащих пар. Промпт маленькой модели для того же запроса 12 204 Б против 37 221 Б (≈3x). Стабильные блоки (контракт инструментов, collaboration core) идут первыми, правила хода и режим — в конце. Тесты: PromptProfileLogicTests, PromptModeFilteringTests, TurnDeliveryPromptBudgetTests.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Ход для «сделай HTML-аквариум» получает десятки килобайт правил: TDD с линтером, исследование с 50 источниками, поиск референсов и выбор пользователем, спрос при неопределённости &gt; 10%, «работай автономно», user-story-таблицы для UI. Маленькая модель (3B активных параметров) не может выполнить всё и выбирает случайное подмножество.</p></div>
@@ -266,7 +271,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-8" data-item="1.8" data-prio="P0">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.8"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.8" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.8</span><span class="pill P0">P0</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -274,7 +279,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Цепочка замены моделей при лимитах — порядок задаёт пользователь, проверка каждые 5 минут</h3>
       </div>
     </header>
-    <div class="done-note">✔ Частично: заявленный провайдером сброс — только справка, недоступная модель (лимит, 401/404, повторные сбои) проверяется каждые 5 минут; нет выхода по числу ожиданий и по «все модели недоступны»; строка в консоли и статусе на каждое переключение, ожидание и повтор, строка ожидания в чате одна (073c7f8). Осталось: экран цепочки с перетаскиванием и статусом моделей, ротация для всех транспортов (сейчас только DirectOpenAI).</div>
+    <div class="done-note">✔ Сделано (17.12): недоступная модель проверяется каждые 5 минут независимо от заявленного провайдером сброса, без выхода по числу ожиданий или «все модели недоступны»; экран цепочки с перетаскиванием, живым статусом каждой модели («текущая», «в лимите — проверка через m:ss», заявленный сброс серой справкой) и честной пометкой моделей, для чьих транспортов ротация ещё не работает. Шаг «ротация для всех транспортов» остаётся за 2.2 и виден в UI.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Ротация уже есть (owner 2026-12-13): <code>ModelRotationSection</code> в меню моделей позволяет добавить модели, поднять выше и удалить. Но три решения в ней противоречат директиве 16.12. (1) Заявленному провайдером времени сброса доверяют: <code>cooldownUntil</code> берёт <code>max(resetAt, now)</code>, и модель, у которой opencode заявил 40 000 с, выпадает на 8–11 ч, хотя реально вернулась бы через 5–7 ч, а то и через 5 минут. (2) Без заявленного времени модель проверяется раз в 30 мин. (3) Цикл сдаётся: <code>maxWaits = 12</code> и <code>usable.isEmpty</code> завершают ход. Плюс ротация работает только для OpenAI-совместимых моделей и только в пути DirectOpenAI.</p></div>
@@ -293,7 +298,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i2-1" data-item="2.1" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="2.1"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="2.1" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">2.1</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -301,6 +306,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Нативный function calling вместо текстовой эмуляции, где провайдер его поддерживает</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): при поддержке toolcall провайдером ход отправляет <code>tools</code> (JSON Schema из каталога, <code>WebToolNativeSchema</code>) и разбирает <code>delta.tool_calls</code> со склейкой аргументов по index (включая два параллельных вызова); результаты возвращаются как <code>role: tool</code> с <code>tool_call_id</code>, текстовые вызовы идут прежним путём, ремонт блоков при наличии нативных вызовов не вызывается; 400 на tools откатывает на текстовую эмуляцию в том же ходе со строкой в консоли; поддержка провайдера проверяется фактом при добавлении (короткий <code>list_dir</code> с tools), ручной флаг остаётся переопределением. Тесты: NativeToolCallTests, DirectChatStreamerTransportTests, ProviderToolSupportProbeTests.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Для OpenAI-совместимых провайдеров инструменты эмулируются текстом (``<code>tool JSON в ответе). Отсюда: ремонт битых блоков внутренней моделью, «salvage» сырых переносов и кавычек, обрезанный JSON посреди файла. У kitani в настройке </code>supportsTools: true<code>, в /models — capability «tool use», но </code>tools` в тело запроса не передаются (только в ACP).</p></div>
@@ -333,7 +339,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i2-3" data-item="2.3" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="2.3"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="2.3" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">2.3</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -341,6 +347,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Контракт инструментов хода собирается неявно</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): контракт хода виден в консоли строкой «контракт: N инструментов, исключены: … (причина каждого)»; кнопка композера «все инструменты на этот ход» снимает сужение классификатором и профилем; явные слова запроса (git-мутации, браузер) жёстко включают инструменты поверх классификатора; при недоступном классификаторе ход получает общий полный набор по режиму. Тесты: TaskHarnessSelectionTests.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Набор инструментов хода решает классификатор намерения «внутренней моделью»; итоговый список и причины исключения видны только в тексте промпта. Пользователь не знает, почему модель «не может» сделать то, что он просит.</p></div>
@@ -387,6 +394,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Агентный цикл живёт внутри SwiftUI-вью</h3>
       </div>
     </header>
+    <div class="done-note">◐ Начато (17.12): TurnEngine actor в ServicesLayer с протоколами ChatTransport/TurnApprovalGate/TurnToolExecuting и событиями TurnEvent; DirectChatStreamTransport — адаптер прямого OpenAI-совместимого пути (нативные и текстовые вызовы в одно событие); контрактные тесты движка без SwiftUI (текст, инструмент, отказ, отмена, два параллельных хода, потолок итераций) и e2e с «плохим» провайдером (обрыв по лимиту → запись файла частями, ошибка внутри SSE, 429, нативный tool_calls). Два пути переведены на TurnEngine: RoleToolLoop (RolePromptTransport, RoleToolExecutor, авто-одобрение роли; 5 контрактных тестов) и SubagentRunner (SubagentPromptTransport, SubagentToolExecutor с теми же запретами; 5 тестов подагента) — 22 теста в 4 сьютах зелёные. Осталось: перевести остальные пути (DirectOpenAI, ACP, web, …) и удалить старые циклы.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p><code>ChatPanelView</code> — 37 файлов-расширений (~10 000 строк): в них сборка контекста, стрим, разбор вызовов, одобрения, исполнение инструментов, фоновые задачи, ротация моделей. 161 переход <code>MainActor.run</code> в UILayer. Вью — не место для долгоживущего движка: его нельзя запустить из API-сервера, CLI или теста без SwiftUI.</p></div>
@@ -493,6 +501,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Строгая конкурентность выключена: пакет в режиме Swift 5</h3>
       </div>
     </header>
+    <div class="done-note">◐ Начато (17.12): строгая проверка конкурентности включена для MyCoderServicesLogging и MyCoderServicesExecution (<code>-strict-concurrency=complete</code>), оба собираются без единого warning; убран глобальный <code>UserDefaults.standard</code> из CommandFileManager. Осталось: включить по остальным модулям (MyCoderServices, UI, Storage…) и убрать их предупреждения.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p><code>Package.swift</code> — <code>swift-tools-version: 5.9</code>, без <code>swiftLanguageMode(.v6)</code> и <code>StrictConcurrency</code>. Компилятор не проверяет Sendable и изоляцию акторов, хотя правила владельца требуют Swift 6 strict concurrency (§6.4).</p></div>
@@ -513,6 +522,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>42 <code>@unchecked Sendable</code> и 85 ручных NSLock</h3>
       </div>
     </header>
+    <div class="done-note">◐ Начато (17.12): ChatConsoleFileSink переведён с <code>@unchecked Sendable</code> + DispatchQueue на актор; RetryNowSignal и StreamReconnectSignal — с NSLock/<code>@unchecked</code> на <code>Mutex</code> (Sendable); StreamAttemptBox — с NSLock/<code>@unchecked</code> на <code>Mutex</code>. Осталось: остальные <code>@unchecked Sendable</code> и ручные NSLock по модулям.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Линтер видит только 1 нарушение (<code>DatabaseBridge</code>), потому что остальные помечены комментарием о синхронизации. Корректность каждой ручной блокировки не проверяется.</p></div>
@@ -559,6 +569,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>986 <code>try?</code> — ошибки исчезают молча</h3>
       </div>
     </header>
+    <div class="done-note">◐ Начато (17.12): ратчет-тест TryQuestionRatchetTests фиксирует число <code>try?</code> в production-исходниках (потолок 1025) и падает при росте: замена <code>try?</code> на do/catch с логом или пробросом обязана снижать потолок. Осталось: заменить оставшиеся <code>try?</code> в критичных путях и опустить потолок.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Ошибки диска, БД, JSON и сети в 986 местах превращаются в nil без следа. В этой сессии так терялись ошибки провайдера.</p></div>
@@ -571,7 +582,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i5-2" data-item="5.2" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="5.2"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="5.2" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">5.2</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -579,6 +590,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>api-server.log растёт без предела (175 МБ)</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): единый <code>LogFile</code> с ротацией 10 МБ × 5 файлов для всех логов; шумные <code>saveMessage</code> понижены до debug; уровень логов настраивается в General; кнопка «Открыть папку логов»; UI-тест рендера General с info/debug. Живая проверка: приложение запущено на новом LogFile и пишет <code>api-server.log</code>, в <code>~/.mycoder/logs</code> лежит <code>api-server.log.1</code> ровно 10 МБ (ротация сработала), вся папка 12 МБ ≤ 50 МБ.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p><code>~/.mycoder/logs/api-server.log</code> — 175 МБ, ротации нет; scroll.log и smartsend.log по 1+ МБ. Каждое сохранение сообщения пишет строку (десятки в секунду при стриме).</p></div>
@@ -591,7 +603,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i5-3" data-item="5.3" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="5.3"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="5.3" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">5.3</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -599,6 +611,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Диагностика пишет в /tmp и включается флаг-файлом</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): <code>StreamDiagnostics</code> пишет в <code>~/.mycoder/logs/diagnostics/&lt;канал&gt;.log</code> через общий LogFile (ротация 10 МБ × 5, маскирование секретов) и включается настройкой General «Stream diagnostics» (env <code>MYCODER_LOG_SSE</code> оставлен для отладки без UI), флаг-файл /tmp/mycoder_sse_enabled удалён; в исходниках больше нет путей /tmp. Тесты: StreamDiagnosticsTests, StreamDiagnosticsEdgeTests.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p><code>StreamDiagnostics</code> пишет в <code>/tmp/mycoder_sse.log</code> и <code>/tmp/mycoder_agent.log</code> при наличии <code>/tmp/mycoder_sse_enabled</code>; 11 путей <code>/tmp/</code> в коде. /tmp чистится при перезагрузке, файл перезаписывается при каждом запуске.</p></div>
@@ -611,7 +624,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i5-4" data-item="5.4" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="5.4"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="5.4" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">5.4</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -619,6 +632,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Бэкапы миграций БД лежат вечно (68 МБ)</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): политика хранения бэкапов миграций (<code>MigrationBackupRetentionLogic</code>) — самый новый бэкап хранится всегда, остальные старше 30 дней уходят в Корзину; чистка best-effort при открытии БД и не роняет запуск; экран «Хранилище» показывает бэкапы с размером и кнопкой «Move to Trash». Тесты: MigrationBackupRetentionLogicTests.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p><code>mycoder.db.pre-v7/v8/v9-backup</code> (9.4 + 29 + 30 МБ) остаются навсегда; <code>deleted-backups/</code> 3.5 МБ.</p></div>
@@ -631,7 +645,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i5-5" data-item="5.5" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="5.5"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="5.5" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">5.5</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -639,6 +653,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3><code>print(</code> вместо логгера (61 место)</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): 59 производственных <code>print(</code> заменены на AppLog.append/StreamDiagnostics по каналам, в трёх логгерах убран DEBUG-дубль при уже существующем файловом логе; в myCoder/Sources не осталось ни одного <code>print(</code>. Проверка: сборка MyCoderUI, прогоны WebChatDriver (92 теста) и диагностики (4 теста).</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>31 <code>print</code> в Storage, 19 в ServicesLayer, 11 в UILayer — уходят в stdout, которого у .app нет.</p></div>
@@ -685,6 +700,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>181 проверка «по исходникам» вместо поведения</h3>
       </div>
     </header>
+    <div class="done-note">◐ Начато (17.12): добавлен ратчет-тест (SourceTextRatchetTests) — число вызовов RepoRoot.sourceText только уменьшается, текущий потолок 184 при цели ≤ 20 архитектурных. Осталось: заменить оставшиеся source-проверки поведенческими (рендер вью по accessibilityIdentifier, вызовы функций) и опустить потолок до 20.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>77 тестовых файлов читают исходный код (<code>RepoRoot.sourceText</code>) и проверяют, что в нём есть строка. Такой тест зелёный, даже если поведение сломано (антипаттерн §6.1). Пример: прошлый агент проверял, что консоль — секция правой панели, а владелец просил отдельную панель.</p></div>
@@ -717,7 +733,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i6-4" data-item="6.4" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="6.4"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="6.4" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">6.4</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -725,6 +741,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Нет end-to-end теста агентного цикла с «плохим» провайдером</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): сквозные сценарии «плохого» провайдера через TurnEngine без UI (URLProtocol-фейк + настоящий исполнитель): обрыв по лимиту посреди write_file → продолжение и запись файла частями (write_file + append_file), файл на диске целиком; ошибка внутри SSE при HTTP 200; 429 квоты; нативные tool_calls с нарезанными аргументами. Оборванный вызов при finish_reason length не исполняется. Сценарий тишины без данных покрыт тестами часов тишины п. 1.3 (с подменой времени). Тесты: TurnEngineBadProviderTests.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Сегодняшние сбои (обрезка по length, ошибка внутри SSE, тишина без сокета, 429 квоты, большой max_tokens → 503) не воспроизводились ни одним тестом до этой сессии; часть до сих пор не покрыта на уровне всего хода.</p></div>
@@ -783,7 +800,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i7-1" data-item="7.1" data-prio="P0">
     <header>
-      <label class="chk"><input type="checkbox" data-id="7.1"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="7.1" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">7.1</span><span class="pill P0">P0</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -791,6 +808,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Во время записи файла пользователь не видит, что генерируется</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): живая карточка вызова в стриме («🔧 write_file · aquarium.html · 12.4 KB · 38 s») с превью хвоста, растущими размером и временем, строкой в консоли раз в 4 КБ и пометкой «cut by the output limit» при обрыве (п. 1.1); карточка исчезает, когда блок закрылся и появился обычный спойлер вызова. Карточка для нативных tool_calls придёт вместе с 2.1 (нативного пути сейчас нет). Тесты: StreamingToolCallCardLogicTests.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Пока модель печатает блок ```tool с содержимым файла, чат показывает только «Генерация...»: сырой блок скрыт до конца ответа. Пользователь не понимает, что идёт запись aquarium.html и сколько уже пришло (вопрос «не отображается генерация с помощью MCP?» — это не MCP, а скрытый текстовый вызов write_file).</p></div>
@@ -823,7 +841,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i7-3" data-item="7.3" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="7.3"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="7.3" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">7.3</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -831,6 +849,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Нет индикатора квоты/здоровья провайдера</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): состояние провайдера по последним ответам (ok / лимит с проверкой через M:SS / ключ не принят / недоступен) хранится в <code>ProviderHealthStore</code> и пишется стримом при успехе и ошибке; точка в статус-баре и рядом с моделью в меню моделей окрашена по состоянию, подсказка показывает текст провайдера, а заявленный им сброс — только справкой «(not used)». Тесты: ProviderHealthLogicTests, сборка MyCoderUI.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Провайдер упёрся в бесплатный лимит, а UI показывал зелёную точку у модели.</p></div>
@@ -889,7 +908,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i8-1" data-item="8.1" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="8.1"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="8.1" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">8.1</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -897,6 +916,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Маскирование секретов во всех выводах</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): единый <code>SecretRedactor</code> (известные ключи из настроек/пула + Bearer + присваивания api_key/token/secret + префиксы провайдеров) применён на входе файловых логов (<code>LogFile</code>), консоли чата (<code>ChatConsoleLog</code>), диагностики стрима, экспорта чата и вывода инструментов агента (<code>run_command</code>, <code>wait_background</code>); ключи пула регистрируются при загрузке/сохранении и при разрешении квоты. Тесты: SecretRedactorTests, LogFileRotationTests, ChatExport, ProjectWebToolExecutorTests.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>Ключи хранятся в UserDefaults по решению владельца — это не пересматривается. Но любые диагностические выводы (консоль, логи, экспорт чата, «Сырой ответ», диагностика SSE) должны маскировать значения, похожие на ключи (<code>sk-…</code>, <code>nvapi-…</code>, <code>sk_kitani_…</code>, <code>Bearer …</code>). В этой сессии при <code>defaults read | grep kitani</code> строки <code>api_key_*</code> попали в вывод инструмента агента — нужен фильтр и в агентных инструментах.</p></div>
@@ -955,7 +975,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i9-1" data-item="9.1" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="9.1"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="9.1" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">9.1</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -963,6 +983,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>README и ТЗ устарели</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): README и ТЗ приведены к коду (macOS 26+, Swift 6.x toolchain при манифесте 5.9, реальная структура модулей, актуальные числа); факты генерирует <code>scripts/gen_project_facts.py</code> в <code>docs/project-facts.json</code>, тест-страж ProjectFactsTests падает при расхождении модулей (точно) или счётчиков (±5%) и требует перегенерации.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>README и ТЗ (дата 04.09.2026) пишут «&gt;2200 @Test, все зелёные» (сейчас 7 897 и есть флаки), архитектура <code>Sources/App, Models, Services, Views</code> (сейчас Core/Storage/ServicesLayer/UILayer/AppEntry), Swift 5.9 vs бейдж Swift 6.3.</p></div>
@@ -975,7 +996,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i9-2" data-item="9.2" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="9.2"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="9.2" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">9.2</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -983,6 +1004,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Нет CI</h3>
       </div>
     </header>
+    <div class="done-note">✔ Сделано (17.12): GitHub Actions workflow <code>.github/workflows/ci.yml</code> на macOS-раннере — сборка с падением на любом warning/error, линт без новых нарушений, параллельные тесты шардами, артефакт логов тестов. Защита ветки main (merge только при зелёном CI) — настройка репозитория, её включает владелец в GitHub.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p><code>.github</code> содержит только images. Lint, сборка и тесты запускаются вручную; коммиты в main уходят без проверки.</p></div>
@@ -1047,7 +1069,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   <div class="kicker">Глава 11</div>
   <h2 class="ch">Сводный чек-лист</h2>
   <table class="cl"><thead><tr><th></th><th>№</th><th>Приор.</th><th>Объём</th><th>Пункт</th><th>Начато</th></tr></thead>
-  <tbody><tr data-item="1.1"><td><label class="chk sm"><input type="checkbox" data-id="1.1"><span></span></label></td><td><a href="#i1-1">1.1</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Лимит вывода провайдера по умолчанию (1024 токена) режет каждый ответ</td><td>частично</td></tr><tr data-item="1.2"><td><label class="chk sm"><input type="checkbox" data-id="1.2"><span></span></label></td><td><a href="#i1-2">1.2</a></td><td><span class="pill P0">P0</span></td><td>L</td><td>Повторы и лимиты: никогда не сдаваться, но действовать по ответу провайдера</td><td>частично</td></tr><tr data-item="1.3"><td><label class="chk sm"><input type="checkbox" data-id="1.3"><span></span></label></td><td><a href="#i1-3">1.3</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Стрим, который замолчал, висит вечно — «Генерация...» без соединения</td><td>—</td></tr><tr data-item="1.4"><td><label class="chk sm"><input type="checkbox" data-id="1.4"><span></span></label></td><td><a href="#i1-4">1.4</a></td><td><span class="pill P0">P0</span></td><td>L</td><td>Пользователь просил субагента и ревьюера, а инструмента <code>task</code> в ходе нет</td><td>—</td></tr><tr data-item="1.5"><td><label class="chk sm"><input type="checkbox" data-id="1.5"><span></span></label></td><td><a href="#i1-5">1.5</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Пункты плана закрываются без доказательств</td><td>—</td></tr><tr data-item="1.6"><td><label class="chk sm"><input type="checkbox" data-id="1.6"><span></span></label></td><td><a href="#i1-6">1.6</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Контекст ссылается на файлы, которых нет в проекте</td><td>—</td></tr><tr data-item="1.7"><td><label class="chk sm"><input type="checkbox" data-id="1.7"><span></span></label></td><td><a href="#i1-7">1.7</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>Системный промпт перегружен и противоречив</td><td>—</td></tr><tr data-item="1.8"><td><label class="chk sm"><input type="checkbox" data-id="1.8"><span></span></label></td><td><a href="#i1-8">1.8</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Цепочка замены моделей при лимитах — порядок задаёт пользователь, проверка каждые 5 минут</td><td>частично</td></tr><tr data-item="2.1"><td><label class="chk sm"><input type="checkbox" data-id="2.1"><span></span></label></td><td><a href="#i2-1">2.1</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>Нативный function calling вместо текстовой эмуляции, где провайдер его поддерживает</td><td>—</td></tr><tr data-item="2.2"><td><label class="chk sm"><input type="checkbox" data-id="2.2"><span></span></label></td><td><a href="#i2-2">2.2</a></td><td><span class="pill P1">P1</span></td><td>XL</td><td>Восемь путей хода — один баг чинится в восьми местах</td><td>—</td></tr><tr data-item="2.3"><td><label class="chk sm"><input type="checkbox" data-id="2.3"><span></span></label></td><td><a href="#i2-3">2.3</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Контракт инструментов хода собирается неявно</td><td>—</td></tr><tr data-item="2.4"><td><label class="chk sm"><input type="checkbox" data-id="2.4"><span></span></label></td><td><a href="#i2-4">2.4</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Ремонт вызовов внутренней моделью — скрытые задержки</td><td>—</td></tr><tr data-item="3.1"><td><label class="chk sm"><input type="checkbox" data-id="3.1"><span></span></label></td><td><a href="#i3-1">3.1</a></td><td><span class="pill P1">P1</span></td><td>XL</td><td>Агентный цикл живёт внутри SwiftUI-вью</td><td>—</td></tr><tr data-item="3.2"><td><label class="chk sm"><input type="checkbox" data-id="3.2"><span></span></label></td><td><a href="#i3-2">3.2</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>AppState — god-объект на 104 @Published</td><td>—</td></tr><tr data-item="3.3"><td><label class="chk sm"><input type="checkbox" data-id="3.3"><span></span></label></td><td><a href="#i3-3">3.3</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>Нетипизированные протоколы провайдеров (<code>[String: Any]</code> × 618)</td><td>—</td></tr><tr data-item="3.4"><td><label class="chk sm"><input type="checkbox" data-id="3.4"><span></span></label></td><td><a href="#i3-4">3.4</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>50 синглтонов <code>static let shared</code></td><td>—</td></tr><tr data-item="3.5"><td><label class="chk sm"><input type="checkbox" data-id="3.5"><span></span></label></td><td><a href="#i3-5">3.5</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>Правило «≤ 600 строк» соблюдается утрамбовкой</td><td>—</td></tr><tr data-item="4.1"><td><label class="chk sm"><input type="checkbox" data-id="4.1"><span></span></label></td><td><a href="#i4-1">4.1</a></td><td><span class="pill P1">P1</span></td><td>XL</td><td>Строгая конкурентность выключена: пакет в режиме Swift 5</td><td>—</td></tr><tr data-item="4.2"><td><label class="chk sm"><input type="checkbox" data-id="4.2"><span></span></label></td><td><a href="#i4-2">4.2</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>42 <code>@unchecked Sendable</code> и 85 ручных NSLock</td><td>—</td></tr><tr data-item="4.3"><td><label class="chk sm"><input type="checkbox" data-id="4.3"><span></span></label></td><td><a href="#i4-3">4.3</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Состояние генерации размазано по нескольким флагам</td><td>—</td></tr><tr data-item="5.1"><td><label class="chk sm"><input type="checkbox" data-id="5.1"><span></span></label></td><td><a href="#i5-1">5.1</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>986 <code>try?</code> — ошибки исчезают молча</td><td>—</td></tr><tr data-item="5.2"><td><label class="chk sm"><input type="checkbox" data-id="5.2"><span></span></label></td><td><a href="#i5-2">5.2</a></td><td><span class="pill P1">P1</span></td><td>S</td><td>api-server.log растёт без предела (175 МБ)</td><td>—</td></tr><tr data-item="5.3"><td><label class="chk sm"><input type="checkbox" data-id="5.3"><span></span></label></td><td><a href="#i5-3">5.3</a></td><td><span class="pill P2">P2</span></td><td>S</td><td>Диагностика пишет в /tmp и включается флаг-файлом</td><td>—</td></tr><tr data-item="5.4"><td><label class="chk sm"><input type="checkbox" data-id="5.4"><span></span></label></td><td><a href="#i5-4">5.4</a></td><td><span class="pill P2">P2</span></td><td>S</td><td>Бэкапы миграций БД лежат вечно (68 МБ)</td><td>—</td></tr><tr data-item="5.5"><td><label class="chk sm"><input type="checkbox" data-id="5.5"><span></span></label></td><td><a href="#i5-5">5.5</a></td><td><span class="pill P2">P2</span></td><td>S</td><td><code>print(</code> вместо логгера (61 место)</td><td>—</td></tr><tr data-item="6.1"><td><label class="chk sm"><input type="checkbox" data-id="6.1"><span></span></label></td><td><a href="#i6-1">6.1</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>Полный прогон тестов &gt; 30 минут и нагрузочные таймауты</td><td>—</td></tr><tr data-item="6.2"><td><label class="chk sm"><input type="checkbox" data-id="6.2"><span></span></label></td><td><a href="#i6-2">6.2</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>181 проверка «по исходникам» вместо поведения</td><td>—</td></tr><tr data-item="6.3"><td><label class="chk sm"><input type="checkbox" data-id="6.3"><span></span></label></td><td><a href="#i6-3">6.3</a></td><td><span class="pill P2">P2</span></td><td>S</td><td>Тесты засоряют систему: 355 доменов UserDefaults</td><td>—</td></tr><tr data-item="6.4"><td><label class="chk sm"><input type="checkbox" data-id="6.4"><span></span></label></td><td><a href="#i6-4">6.4</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Нет end-to-end теста агентного цикла с «плохим» провайдером</td><td>—</td></tr><tr data-item="6.5"><td><label class="chk sm"><input type="checkbox" data-id="6.5"><span></span></label></td><td><a href="#i6-5">6.5</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Покрытие изменённых строк не измеряется</td><td>—</td></tr><tr data-item="6.6"><td><label class="chk sm"><input type="checkbox" data-id="6.6"><span></span></label></td><td><a href="#i6-6">6.6</a></td><td><span class="pill P1">P1</span></td><td>S</td><td>Тесты API и удалённого доступа делили порты между процессами</td><td>частично</td></tr><tr data-item="7.1"><td><label class="chk sm"><input type="checkbox" data-id="7.1"><span></span></label></td><td><a href="#i7-1">7.1</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Во время записи файла пользователь не видит, что генерируется</td><td>—</td></tr><tr data-item="7.2"><td><label class="chk sm"><input type="checkbox" data-id="7.2"><span></span></label></td><td><a href="#i7-2">7.2</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Консоль чата — следующий шаг</td><td>частично</td></tr><tr data-item="7.3"><td><label class="chk sm"><input type="checkbox" data-id="7.3"><span></span></label></td><td><a href="#i7-3">7.3</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Нет индикатора квоты/здоровья провайдера</td><td>—</td></tr><tr data-item="7.4"><td><label class="chk sm"><input type="checkbox" data-id="7.4"><span></span></label></td><td><a href="#i7-4">7.4</a></td><td><span class="pill P3">P3</span></td><td>M</td><td>Созданные файлы не выдаются «для скачивания»</td><td>—</td></tr><tr data-item="7.5"><td><label class="chk sm"><input type="checkbox" data-id="7.5"><span></span></label></td><td><a href="#i7-5">7.5</a></td><td><span class="pill P3">P3</span></td><td>S</td><td>Экспорт чата хранит промежуточное состояние</td><td>—</td></tr><tr data-item="8.1"><td><label class="chk sm"><input type="checkbox" data-id="8.1"><span></span></label></td><td><a href="#i8-1">8.1</a></td><td><span class="pill P1">P1</span></td><td>S</td><td>Маскирование секретов во всех выводах</td><td>—</td></tr><tr data-item="8.2"><td><label class="chk sm"><input type="checkbox" data-id="8.2"><span></span></label></td><td><a href="#i8-2">8.2</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Вывод инструментов — недоверенный ввод для модели</td><td>—</td></tr><tr data-item="8.3"><td><label class="chk sm"><input type="checkbox" data-id="8.3"><span></span></label></td><td><a href="#i8-3">8.3</a></td><td><span class="pill P3">P3</span></td><td>S</td><td>Локальный API (порт 8766): проверить защиту от DNS-rebinding</td><td>—</td></tr><tr data-item="9.1"><td><label class="chk sm"><input type="checkbox" data-id="9.1"><span></span></label></td><td><a href="#i9-1">9.1</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>README и ТЗ устарели</td><td>—</td></tr><tr data-item="9.2"><td><label class="chk sm"><input type="checkbox" data-id="9.2"><span></span></label></td><td><a href="#i9-2">9.2</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Нет CI</td><td>—</td></tr><tr data-item="9.3"><td><label class="chk sm"><input type="checkbox" data-id="9.3"><span></span></label></td><td><a href="#i9-3">9.3</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>Долг линтера 3 704 нарушения — нужен ратчет со сроками</td><td>—</td></tr><tr data-item="9.4"><td><label class="chk sm"><input type="checkbox" data-id="9.4"><span></span></label></td><td><a href="#i9-4">9.4</a></td><td><span class="pill P3">P3</span></td><td>S</td><td>Разрастание docs/ и бинарники инструментов в git</td><td>—</td></tr></tbody></table>
+  <tbody><tr data-item="1.1"><td><label class="chk sm"><input type="checkbox" data-id="1.1" checked><span></span></label></td><td><a href="#i1-1">1.1</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Лимит вывода провайдера по умолчанию (1024 токена) режет каждый ответ</td><td>готово</td></tr><tr data-item="1.2"><td><label class="chk sm"><input type="checkbox" data-id="1.2" checked><span></span></label></td><td><a href="#i1-2">1.2</a></td><td><span class="pill P0">P0</span></td><td>L</td><td>Повторы и лимиты: никогда не сдаваться, но действовать по ответу провайдера</td><td>готово</td></tr><tr data-item="1.3"><td><label class="chk sm"><input type="checkbox" data-id="1.3" checked><span></span></label></td><td><a href="#i1-3">1.3</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Стрим, который замолчал, висит вечно — «Генерация...» без соединения</td><td>готово</td></tr><tr data-item="1.4"><td><label class="chk sm"><input type="checkbox" data-id="1.4" checked><span></span></label></td><td><a href="#i1-4">1.4</a></td><td><span class="pill P0">P0</span></td><td>L</td><td>Пользователь просил субагента и ревьюера, а инструмента <code>task</code> в ходе нет</td><td>готово</td></tr><tr data-item="1.5"><td><label class="chk sm"><input type="checkbox" data-id="1.5" checked><span></span></label></td><td><a href="#i1-5">1.5</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Пункты плана закрываются без доказательств</td><td>готово</td></tr><tr data-item="1.6"><td><label class="chk sm"><input type="checkbox" data-id="1.6" checked><span></span></label></td><td><a href="#i1-6">1.6</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Контекст ссылается на файлы, которых нет в проекте</td><td>готово</td></tr><tr data-item="1.7"><td><label class="chk sm"><input type="checkbox" data-id="1.7" checked><span></span></label></td><td><a href="#i1-7">1.7</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>Системный промпт перегружен и противоречив</td><td>готово</td></tr><tr data-item="1.8"><td><label class="chk sm"><input type="checkbox" data-id="1.8" checked><span></span></label></td><td><a href="#i1-8">1.8</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Цепочка замены моделей при лимитах — порядок задаёт пользователь, проверка каждые 5 минут</td><td>готово</td></tr><tr data-item="2.1"><td><label class="chk sm"><input type="checkbox" data-id="2.1" checked><span></span></label></td><td><a href="#i2-1">2.1</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>Нативный function calling вместо текстовой эмуляции, где провайдер его поддерживает</td><td>готово</td></tr><tr data-item="2.2"><td><label class="chk sm"><input type="checkbox" data-id="2.2"><span></span></label></td><td><a href="#i2-2">2.2</a></td><td><span class="pill P1">P1</span></td><td>XL</td><td>Восемь путей хода — один баг чинится в восьми местах</td><td>—</td></tr><tr data-item="2.3"><td><label class="chk sm"><input type="checkbox" data-id="2.3" checked><span></span></label></td><td><a href="#i2-3">2.3</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Контракт инструментов хода собирается неявно</td><td>готово</td></tr><tr data-item="2.4"><td><label class="chk sm"><input type="checkbox" data-id="2.4"><span></span></label></td><td><a href="#i2-4">2.4</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Ремонт вызовов внутренней моделью — скрытые задержки</td><td>—</td></tr><tr data-item="3.1"><td><label class="chk sm"><input type="checkbox" data-id="3.1"><span></span></label></td><td><a href="#i3-1">3.1</a></td><td><span class="pill P1">P1</span></td><td>XL</td><td>Агентный цикл живёт внутри SwiftUI-вью</td><td>начато</td></tr><tr data-item="3.2"><td><label class="chk sm"><input type="checkbox" data-id="3.2"><span></span></label></td><td><a href="#i3-2">3.2</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>AppState — god-объект на 104 @Published</td><td>—</td></tr><tr data-item="3.3"><td><label class="chk sm"><input type="checkbox" data-id="3.3"><span></span></label></td><td><a href="#i3-3">3.3</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>Нетипизированные протоколы провайдеров (<code>[String: Any]</code> × 618)</td><td>—</td></tr><tr data-item="3.4"><td><label class="chk sm"><input type="checkbox" data-id="3.4"><span></span></label></td><td><a href="#i3-4">3.4</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>50 синглтонов <code>static let shared</code></td><td>—</td></tr><tr data-item="3.5"><td><label class="chk sm"><input type="checkbox" data-id="3.5"><span></span></label></td><td><a href="#i3-5">3.5</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>Правило «≤ 600 строк» соблюдается утрамбовкой</td><td>—</td></tr><tr data-item="4.1"><td><label class="chk sm"><input type="checkbox" data-id="4.1"><span></span></label></td><td><a href="#i4-1">4.1</a></td><td><span class="pill P1">P1</span></td><td>XL</td><td>Строгая конкурентность выключена: пакет в режиме Swift 5</td><td>начато</td></tr><tr data-item="4.2"><td><label class="chk sm"><input type="checkbox" data-id="4.2"><span></span></label></td><td><a href="#i4-2">4.2</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>42 <code>@unchecked Sendable</code> и 85 ручных NSLock</td><td>начато</td></tr><tr data-item="4.3"><td><label class="chk sm"><input type="checkbox" data-id="4.3"><span></span></label></td><td><a href="#i4-3">4.3</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Состояние генерации размазано по нескольким флагам</td><td>—</td></tr><tr data-item="5.1"><td><label class="chk sm"><input type="checkbox" data-id="5.1"><span></span></label></td><td><a href="#i5-1">5.1</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>986 <code>try?</code> — ошибки исчезают молча</td><td>начато</td></tr><tr data-item="5.2"><td><label class="chk sm"><input type="checkbox" data-id="5.2" checked><span></span></label></td><td><a href="#i5-2">5.2</a></td><td><span class="pill P1">P1</span></td><td>S</td><td>api-server.log растёт без предела (175 МБ)</td><td>готово</td></tr><tr data-item="5.3"><td><label class="chk sm"><input type="checkbox" data-id="5.3" checked><span></span></label></td><td><a href="#i5-3">5.3</a></td><td><span class="pill P2">P2</span></td><td>S</td><td>Диагностика пишет в /tmp и включается флаг-файлом</td><td>готово</td></tr><tr data-item="5.4"><td><label class="chk sm"><input type="checkbox" data-id="5.4" checked><span></span></label></td><td><a href="#i5-4">5.4</a></td><td><span class="pill P2">P2</span></td><td>S</td><td>Бэкапы миграций БД лежат вечно (68 МБ)</td><td>готово</td></tr><tr data-item="5.5"><td><label class="chk sm"><input type="checkbox" data-id="5.5" checked><span></span></label></td><td><a href="#i5-5">5.5</a></td><td><span class="pill P2">P2</span></td><td>S</td><td><code>print(</code> вместо логгера (61 место)</td><td>готово</td></tr><tr data-item="6.1"><td><label class="chk sm"><input type="checkbox" data-id="6.1"><span></span></label></td><td><a href="#i6-1">6.1</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>Полный прогон тестов &gt; 30 минут и нагрузочные таймауты</td><td>—</td></tr><tr data-item="6.2"><td><label class="chk sm"><input type="checkbox" data-id="6.2"><span></span></label></td><td><a href="#i6-2">6.2</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>181 проверка «по исходникам» вместо поведения</td><td>начато</td></tr><tr data-item="6.3"><td><label class="chk sm"><input type="checkbox" data-id="6.3"><span></span></label></td><td><a href="#i6-3">6.3</a></td><td><span class="pill P2">P2</span></td><td>S</td><td>Тесты засоряют систему: 355 доменов UserDefaults</td><td>—</td></tr><tr data-item="6.4"><td><label class="chk sm"><input type="checkbox" data-id="6.4" checked><span></span></label></td><td><a href="#i6-4">6.4</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Нет end-to-end теста агентного цикла с «плохим» провайдером</td><td>готово</td></tr><tr data-item="6.5"><td><label class="chk sm"><input type="checkbox" data-id="6.5"><span></span></label></td><td><a href="#i6-5">6.5</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Покрытие изменённых строк не измеряется</td><td>—</td></tr><tr data-item="6.6"><td><label class="chk sm"><input type="checkbox" data-id="6.6"><span></span></label></td><td><a href="#i6-6">6.6</a></td><td><span class="pill P1">P1</span></td><td>S</td><td>Тесты API и удалённого доступа делили порты между процессами</td><td>частично</td></tr><tr data-item="7.1"><td><label class="chk sm"><input type="checkbox" data-id="7.1" checked><span></span></label></td><td><a href="#i7-1">7.1</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Во время записи файла пользователь не видит, что генерируется</td><td>готово</td></tr><tr data-item="7.2"><td><label class="chk sm"><input type="checkbox" data-id="7.2"><span></span></label></td><td><a href="#i7-2">7.2</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Консоль чата — следующий шаг</td><td>частично</td></tr><tr data-item="7.3"><td><label class="chk sm"><input type="checkbox" data-id="7.3" checked><span></span></label></td><td><a href="#i7-3">7.3</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Нет индикатора квоты/здоровья провайдера</td><td>готово</td></tr><tr data-item="7.4"><td><label class="chk sm"><input type="checkbox" data-id="7.4"><span></span></label></td><td><a href="#i7-4">7.4</a></td><td><span class="pill P3">P3</span></td><td>M</td><td>Созданные файлы не выдаются «для скачивания»</td><td>—</td></tr><tr data-item="7.5"><td><label class="chk sm"><input type="checkbox" data-id="7.5"><span></span></label></td><td><a href="#i7-5">7.5</a></td><td><span class="pill P3">P3</span></td><td>S</td><td>Экспорт чата хранит промежуточное состояние</td><td>—</td></tr><tr data-item="8.1"><td><label class="chk sm"><input type="checkbox" data-id="8.1" checked><span></span></label></td><td><a href="#i8-1">8.1</a></td><td><span class="pill P1">P1</span></td><td>S</td><td>Маскирование секретов во всех выводах</td><td>готово</td></tr><tr data-item="8.2"><td><label class="chk sm"><input type="checkbox" data-id="8.2"><span></span></label></td><td><a href="#i8-2">8.2</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Вывод инструментов — недоверенный ввод для модели</td><td>—</td></tr><tr data-item="8.3"><td><label class="chk sm"><input type="checkbox" data-id="8.3"><span></span></label></td><td><a href="#i8-3">8.3</a></td><td><span class="pill P3">P3</span></td><td>S</td><td>Локальный API (порт 8766): проверить защиту от DNS-rebinding</td><td>—</td></tr><tr data-item="9.1"><td><label class="chk sm"><input type="checkbox" data-id="9.1" checked><span></span></label></td><td><a href="#i9-1">9.1</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>README и ТЗ устарели</td><td>готово</td></tr><tr data-item="9.2"><td><label class="chk sm"><input type="checkbox" data-id="9.2" checked><span></span></label></td><td><a href="#i9-2">9.2</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Нет CI</td><td>готово</td></tr><tr data-item="9.3"><td><label class="chk sm"><input type="checkbox" data-id="9.3"><span></span></label></td><td><a href="#i9-3">9.3</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>Долг линтера 3 704 нарушения — нужен ратчет со сроками</td><td>—</td></tr><tr data-item="9.4"><td><label class="chk sm"><input type="checkbox" data-id="9.4"><span></span></label></td><td><a href="#i9-4">9.4</a></td><td><span class="pill P3">P3</span></td><td>S</td><td>Разрастание docs/ и бинарники инструментов в git</td><td>—</td></tr></tbody></table>
 </section>
 </main>
 <script>
@@ -1057,9 +1079,10 @@ let state={};try{state=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){stat
 const boxes=[...document.querySelectorAll('input[type=checkbox][data-id]')];
 const total=new Set(boxes.map(b=>b.dataset.id)).size;
 function paint(){
-  boxes.forEach(b=>b.checked=!!state[b.dataset.id]);
-  document.querySelectorAll('[data-item]').forEach(el=>el.classList.toggle('is-done',!!state[el.dataset.item]));
-  const n=Object.values(state).filter(Boolean).length;
+  boxes.forEach(b=>b.checked=(b.dataset.id in state)?!!state[b.dataset.id]:b.hasAttribute('checked'));
+  const doneIds=new Set(boxes.filter(b=>b.checked).map(b=>b.dataset.id));
+  document.querySelectorAll('[data-item]').forEach(el=>el.classList.toggle('is-done',doneIds.has(el.dataset.item)));
+  const n=doneIds.size;
   document.getElementById('pbar').style.width=(total?100*n/total:0)+'%';
   document.getElementById('ptext').textContent='Отмечено '+n+' из '+total;
 }

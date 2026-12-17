@@ -115,7 +115,7 @@ extension DatabaseManager {
                 try updateSessionTimestamp(id: id)
             }
         } catch {
-            print("❌ recalculateSessionUsage failed for \(id): \(error)")
+           AppLog.append("❌ recalculateSessionUsage failed for \(id): \(error)")
         }
     }
 

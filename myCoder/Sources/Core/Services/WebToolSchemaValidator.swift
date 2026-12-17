@@ -28,7 +28,7 @@ package enum WebToolSchemaValidator {
         switch tool {
         case .readFile:
             return ["path"]
-        case .writeFile:
+        case .writeFile, .appendFile:
             return ["path", "content"]
         case .editFile:
             return ["path", "old", "new"]

@@ -19,6 +19,9 @@ package struct TaskHarnessCues: Equatable, Sendable {
     /// артефактом («сделай такую же функцию»), иначе «сделай ревью» стало бы
     /// правкой кода.
     package let implementation: Bool
+    /// Просят делегировать работу субагенту или независимому ревьюеру
+    /// (книга, п. 1.4): тогда инструмент `task` обязателен в контракте хода.
+    package let delegation: Bool
 
     /// - Input: текст запроса.
     /// - Output: набор признаков.
@@ -75,6 +78,14 @@ package struct TaskHarnessCues: Equatable, Sendable {
         let namesArtifact = interface || has(Self.artifactNouns)
         implementation = has(Self.editVerbs)
             || (has(Self.genericImperatives) && namesArtifact)
+
+        // Явная просьба о субагенте/ревьюере: без инструмента task модель
+        // вынуждена имитировать делегирование (книга, п. 1.4).
+        delegation = has([
+            "субагент", "сабагент", "subagent", "sub-agent", "делегир", "delegat",
+            "ревьюер", "reviewer", "независимый агент", "independent agent",
+            "independent reviewer", "отдельный агент", "another agent"
+        ])
     }
 
     /// Императивы, которые сами по себе означают правку кода.

@@ -98,7 +98,7 @@ extension AppState {
                     self.sessionGitTotals = SessionContextLoader.gitTotals(vcsFiles: [], sessionSummary: summary)
                 }
             }
-            print("Failed to load session git context: \(error)")
+           AppLog.append("Failed to load session git context: \(error)")
         }
     }
 }

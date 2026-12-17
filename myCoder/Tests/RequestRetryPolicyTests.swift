@@ -24,10 +24,10 @@ struct RequestRetryPolicyTests {
 
     @Test("Jitter stays within ±10% and never goes past 300 s")
     func jitter() {
-        #expect(RequestRetryPolicy.jittered(100, unit: 1) == 110)
-        #expect(RequestRetryPolicy.jittered(100, unit: -1) == 90)
-        #expect(RequestRetryPolicy.jittered(300, unit: 1) == 300)
-        #expect(RequestRetryPolicy.jittered(300, unit: -1) == 270)
+        #expect(abs(RequestRetryPolicy.jittered(100, unit: 1) - 110) < 0.001)
+        #expect(abs(RequestRetryPolicy.jittered(100, unit: -1) - 90) < 0.001)
+        #expect(abs(RequestRetryPolicy.jittered(300, unit: 1) - 300) < 0.001)
+        #expect(abs(RequestRetryPolicy.jittered(300, unit: -1) - 270) < 0.001)
     }
 
     @Test("50 failures in a row: retries go on and no pause is longer than 300 s")

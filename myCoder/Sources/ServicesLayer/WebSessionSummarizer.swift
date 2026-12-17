@@ -111,7 +111,7 @@ package enum WebSessionSummarizer {
             let result = try await InternalModelRunner.complete(messages: messages)
             return result.isEmpty ? nil : result
         } catch {
-            print("⚠️ [WebSessionSummarizer] summarization failed: \(error)")
+           AppLog.append("⚠️ [WebSessionSummarizer] summarization failed: \(error)")
             return nil
         }
     }

@@ -251,9 +251,6 @@ private struct SmartSendLogger {
 
     package func log(_ message: String) {
         let formatted = "\(prefix) \(message)"
-        #if DEBUG
-        print(formatted)
-        #endif
         SmartSendLogFile.write(formatted)
     }
 }

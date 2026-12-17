@@ -405,11 +405,11 @@ extension ChatPanelView {
                 }
             }
         }
-        print("🔄 [ChatPanelView] Calling driver.runTurn with skipSend=\(skipDriverSend)")
+       StreamDiagnostics.log("🔄 [ChatPanelView] Calling driver.runTurn with skipSend=\(skipDriverSend)", channel: .agent)
         await driver.runTurn(userMessage: text, isFirstMessage: isFirst, emit: presentEvent,
                              skipSend: skipDriverSend,
                              preSendFingerprint: skipDriverSend ? preSendFingerprint : nil)
-        print("🔄 [ChatPanelView] driver.runTurn completed")
+       StreamDiagnostics.log("🔄 [ChatPanelView] driver.runTurn completed", channel: .agent)
         guard !WebChatCancellationLogic.shouldStopAfterDriver(isCancelled: Task.isCancelled) else {
             finishWebTurn()
             return

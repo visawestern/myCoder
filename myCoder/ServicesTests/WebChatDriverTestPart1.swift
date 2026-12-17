@@ -24,6 +24,28 @@ struct WebChatDriverTests {
         var stopButtonVisible = false
         var typed: [String] = []
         var clicks = 0
+        /// Логические отправки: части одного сообщения ("[PART n/N …]",
+        /// "[FINAL PART n/N …]") склеиваются обратно, заголовок протокола
+        /// отбрасывается. Тесты цикла проверяют логику водителя, а не
+        /// границы чанков.
+        var logicalTyped: [String] {
+            var result: [String] = []
+            for part in typed {
+                guard part.hasPrefix("[PART ") || part.hasPrefix("[FINAL PART") else {
+                    result.append(part)
+                    continue
+                }
+                let body = part.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+                    .dropFirst().joined(separator: "\n")
+                let startsGroup = part.hasPrefix("[PART 1/") || part.hasPrefix("[FINAL PART 1/")
+                if startsGroup || result.isEmpty {
+                    result.append(body)
+                } else {
+                    result[result.count - 1] += "\n" + body
+                }
+            }
+            return result
+        }
         var cookiesValue: [BrowserCookie] = []
         var navigations = 0
         var captchaAfterSubmit = false
@@ -156,7 +178,7 @@ struct WebChatDriverTests {
         #expect(events.contains(.final("The answer is 42.")))
         #expect(exec.executed.isEmpty)
         // A genuine final answer is never nudged.
-        #expect(bridge.typed.count == 1)
+        #expect(bridge.logicalTyped.count == 1)
     }
 
     @Test("announced action without a tool call is nudged once and then executed")
@@ -173,8 +195,8 @@ struct WebChatDriverTests {
         await driver.runTurn(userMessage: "проверь", isFirstMessage: false) { events.append($0) }
 
         // First send + nudge + tool-result continuation.
-        #expect(bridge.typed.count == 3)
-        #expect(bridge.typed[1].contains("announced an action"))
+        #expect(bridge.logicalTyped.count == 3)
+        #expect(bridge.logicalTyped[1].contains("announced an action"))
         #expect(exec.executed.map(\.name) == ["read_file"])
         #expect(events.contains(.toolResult(name: "read_file", result: "const a = 1")))
         #expect(events.contains(.final("Готово: счётчики в порядке.")))
@@ -190,7 +212,7 @@ struct WebChatDriverTests {
         var events: [WebChatEvent] = []
         await driver.runTurn(userMessage: "проверь", isFirstMessage: false) { events.append($0) }
 
-        #expect(bridge.typed.count == 2)   // first send + exactly one nudge
+        #expect(bridge.logicalTyped.count == 2)   // first send + exactly one nudge
         #expect(events.contains(.final(announced)))
         #expect(exec.executed.isEmpty)
     }
@@ -215,7 +237,7 @@ struct WebChatDriverTests {
         var events: [WebChatEvent] = []
         await driver.runTurn(userMessage: "проверь", isFirstMessage: false) { events.append($0) }
 
-        #expect(bridge.typed.count == 1)
+        #expect(bridge.logicalTyped.count == 1)
         #expect(events.contains(.final(announced)))
     }
 
@@ -232,9 +254,9 @@ struct WebChatDriverTests {
         var events: [WebChatEvent] = []
         await driver.runTurn(userMessage: "проверь", isFirstMessage: false) { events.append($0) }
 
-        #expect(bridge.typed.count == 2)   // first send + malformed feedback only
-        #expect(bridge.typed[1].contains("Re-emit the COMPLETE tool call block"))
-        #expect(!bridge.typed[1].contains("announced an action"))
+        #expect(bridge.logicalTyped.count == 2)   // first send + malformed feedback only
+        #expect(bridge.logicalTyped[1].contains("Re-emit the COMPLETE tool call block"))
+        #expect(!bridge.logicalTyped[1].contains("announced an action"))
         #expect(events.contains(.final(announced)))
         #expect(exec.executed.isEmpty)
     }
@@ -261,8 +283,8 @@ struct WebChatDriverTests {
         let bridge = FakeBridge(responses: ["done"])
         let driver = makeDriver(bridge: bridge, executor: RecordingExecutor())
         await driver.runTurn(userMessage: "second task", isFirstMessage: false) { _ in }
-        #expect(bridge.typed.first?.contains("```tool") == true)
-        #expect(bridge.typed.first?.contains("second task") == true)
+        #expect(bridge.logicalTyped.first?.contains("```tool") == true)
+        #expect(bridge.logicalTyped.first?.contains("second task") == true)
     }
 
     @Test func firstMessagePrependsPreamble() async {
@@ -271,8 +293,8 @@ struct WebChatDriverTests {
         let driver = makeDriver(bridge: bridge, executor: exec)
         await driver.runTurn(userMessage: "task", isFirstMessage: true) { _ in }
         // First typed text must contain the tool preamble + the user message.
-        #expect(bridge.typed.first?.contains("```tool") == true)
-        #expect(bridge.typed.first?.contains("task") == true)
+        #expect(bridge.logicalTyped.first?.contains("```tool") == true)
+        #expect(bridge.logicalTyped.first?.contains("task") == true)
     }
 
     @Test func captchaInterruptsWithScreenshot() async {
@@ -300,7 +322,7 @@ struct WebChatDriverTests {
 
         #expect(events.contains { if case .captchaDetected = $0 { return true }; return false })
         #expect(events.contains(.final("done")))
-        #expect(bridge.typed.count == 1)
+        #expect(bridge.logicalTyped.count == 1)
         #expect(bridge.clicks == 1)
     }
 
@@ -330,9 +352,9 @@ struct WebChatDriverTests {
 
         var events: [WebChatEvent] = []
         await driver.runTurn(userMessage: "hi", isFirstMessage: false) { events.append($0) }
-        #expect(bridge.typed.count == 1)
-        #expect(bridge.typed.first?.hasSuffix("hi") == true)
-        #expect(bridge.typed.first?.contains("```tool") == true)
+        #expect(bridge.logicalTyped.count == 1)
+        #expect(bridge.logicalTyped.first?.hasSuffix("hi") == true)
+        #expect(bridge.logicalTyped.first?.contains("```tool") == true)
         #expect(events.contains { event in
             if case .error(let message) = event {
                 return message.contains("button.send")
@@ -368,7 +390,7 @@ struct WebChatDriverTests {
             if case .modelInjectionFailed = event { return true }
             return false
         })
-        #expect(bridge.typed.isEmpty)
+        #expect(bridge.logicalTyped.isEmpty)
     }
 
     @Test func iterationLimitStopsRunawayLoop() async {
@@ -500,7 +522,7 @@ struct WebChatDriverTests {
             return false
         })
         #expect(events.contains(.final("The answer is 42.")))
-        #expect(bridge.typed.count == 2)
+        #expect(bridge.logicalTyped.count == 2)
         #expect(exec.executed.isEmpty)
     }
 
@@ -519,7 +541,7 @@ struct WebChatDriverTests {
             if case .error(let text) = event { return text.contains("twice in a row") }
             return false
         })
-        #expect(bridge.typed.count == 2)
+        #expect(bridge.logicalTyped.count == 2)
     }
 
     @Test("tool refusal — re-anchor один раз, затем final")
@@ -539,7 +561,7 @@ struct WebChatDriverTests {
             return false
         })
         #expect(events.contains(.final("Done — the tool result is in the message.")))
-        #expect(bridge.typed.count == 2)
+        #expect(bridge.logicalTyped.count == 2)
         #expect(exec.executed.isEmpty)
     }
 }

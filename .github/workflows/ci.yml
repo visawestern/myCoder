@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Книга улучшений, п. 9.2: «готово = доказано» не держится на памяти
+# исполнителя. Сборка без warnings, линт без новых нарушений и тесты
+# гоняются на каждый коммит в main и каждый PR.
+# Защита ветки main (merge только при зелёном CI) — настройка репозитория,
+# её делает владелец в GitHub: Settings → Branches → Require status checks.
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-lint-test:
+    # Приложение целит в macOS 26; на раннере должно быть такое же SDK.
+    # macos-latest берёт самый новый доступный образ GitHub Actions.
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: swift --version
+
+      - name: Build without warnings
+        run: |
+          set -o pipefail
+          swift build --disable-sandbox 2>&1 | tee build.log
+          if grep -E "warning:|error:" build.log; then
+            echo "::error::Сборка с предупреждениями или ошибками"
+            exit 1
+          fi
+
+      - name: Lint (no new violations)
+        run: swift run --disable-sandbox mycoder-lint
+
+      - name: Tests (parallel shards)
+        run: ./scripts/test-parallel.sh
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs
+          path: logs/test-parallel/
+          if-no-files-found: ignore

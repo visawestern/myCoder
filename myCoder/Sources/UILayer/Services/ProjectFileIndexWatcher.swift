@@ -105,7 +105,7 @@ package final class ProjectFileIndexWatcher {
         if StreamDiagnostics.isEnabled {
             StreamDiagnostics.log(
                 "[WATCH] +\(changed.count) pending=\(pendingPaths.count)",
-                file: "/tmp/mycoder_agent.log"
+                channel: .agent
             )
         }
         callbackQueue.asyncAfter(

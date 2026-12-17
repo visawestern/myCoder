@@ -232,7 +232,7 @@ extension WebChatDriver {
         // overrides and only when discovery identified matching live controls;
         // absence never blocks a normal send.
         if let model = config.discoveredModels.first(where: { $0.name == config.selectedModel }) {
-            await injectParameters(ModelCallParametersStore.parameters(for: config.selectedModel),
+            await injectParameters(ModelParameterResolver.parameters(for: config.selectedModel),
                                    profile: model.parameterProfile)
         }
         return injectionSucceeded

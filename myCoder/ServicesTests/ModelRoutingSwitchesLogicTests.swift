@@ -66,4 +66,17 @@ struct ModelRoutingSwitchesLogicTests {
         #expect(config.rotation == [a])
         #expect(ModelRoutingSwitchesLogic.removingFromRotation(config, at: 5).rotation == [a])
     }
+
+    @Test("Перетаскивание меняет порядок цепочки, неверные позиции ничего не ломают")
+    func movingInRotationByDrag() {
+        var config = ModelRoutingConfiguration()
+        let a = ModelAssignment(providerID: "p", modelID: "a")
+        let b = ModelAssignment(providerID: "p", modelID: "b")
+        let c = ModelAssignment(providerID: "p", modelID: "c")
+        config.rotation = [a, b, c]
+        #expect(ModelRoutingSwitchesLogic.movingInRotation(config, from: 2, to: 0).rotation == [c, a, b])
+        #expect(ModelRoutingSwitchesLogic.movingInRotation(config, from: 0, to: 2).rotation == [b, c, a])
+        #expect(ModelRoutingSwitchesLogic.movingInRotation(config, from: 1, to: 1).rotation == [a, b, c])
+        #expect(ModelRoutingSwitchesLogic.movingInRotation(config, from: 5, to: 0).rotation == [a, b, c])
+    }
 }

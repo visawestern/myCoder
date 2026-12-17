@@ -21,7 +21,8 @@ extension ChatPanelView {
         messages: [DirectChatMessage],
         parameters: ModelCallParameters,
         assistantID: String,
-        timelineParts: [MessagePartContent]
+        timelineParts: [MessagePartContent],
+        nativeTools: [[String: Any]]? = nil
     ) async throws -> DirectChatResult {
         let notifyQuotaWait = { (message: String) in
             if let sid = self.messageStore.sessionID(owningMessageID: assistantID)
@@ -36,19 +37,57 @@ extension ChatPanelView {
             }
         }
         do {
-            return try await DirectChatStreamer.stream(
+            // Живая карточка вызова инструмента (п. 7.1): время начала блока и
+            // последний залогированный размер в КБ.
+            var cardStartedAt: Date?
+            var lastCardLoggedKB = 0
+            let silenceMinutes = appState.settings.streamSilenceMinutes
+            let result = try await DirectChatStreamer.stream(
                 baseURL: baseURL,
                 apiKey: apiKey,
                 model: model,
                 messages: messages,
                 parameters: parameters,
-                onQuotaWait: notifyQuotaWait
+                silenceMinutes: silenceMinutes,
+                tools: nativeTools,
+                reconnectSignal: streamReconnectSignal,
+                onQuotaWait: notifyQuotaWait,
+                onNotice: { note in
+                    if let sid = self.messageStore.sessionID(owningMessageID: assistantID)
+                        ?? self.messageStore.currentSessionID {
+                        GenerationLogStore.shared.log(sessionID: sid, note)
+                    }
+                    self.messageStore.update(id: assistantID) { msg in
+                        msg.parts = AssistantTurnPartsLogic.upsertRetryNote(msg.parts, text: "ℹ️ \(note)")
+                    }
+                },
+                onSilence: { text in
+                    guard let sid = self.messageStore.sessionID(owningMessageID: assistantID)
+                        ?? self.messageStore.currentSessionID else { return }
+                    GenerationLogStore.shared.setStatus(
+                        sessionID: sid, text.map { "⏳ " + $0 })
+                },
+                onSilenceCard: { message in
+                    self.silenceReconnectMessage = message
+                },
+                onConsole: { line in
+                    if let sid = self.messageStore.sessionID(owningMessageID: assistantID)
+                        ?? self.messageStore.currentSessionID {
+                        GenerationLogStore.shared.log(sessionID: sid, line)
+                    }
+                }
             ) { update in
                 let reasoning = update.reasoning.isEmpty ? nil : update.reasoning
-                // Пошёл ответ — временный статус ошибки/повтора больше не актуален.
+                // Пошёл ответ: провайдер здоров, статус ошибки/повтора неактуален (п. 7.3).
+                ProviderHealthStore.shared.record(.ok, providerID: appState.selectedProviderID)
                 if let sid = self.messageStore.sessionID(owningMessageID: assistantID) {
                     GenerationLogStore.shared.setStatus(sessionID: sid, nil)
                 }
+                let now = Date()
+                if cardStartedAt == nil { cardStartedAt = now }
+                let liveCard = StreamingToolCallCardLogic.card(
+                    from: update.content, startedAt: cardStartedAt, now: now)
+                if liveCard == nil { cardStartedAt = nil }
                 self.messageStore.update(id: assistantID) { msg in
                     if !update.content.isEmpty {
                         msg.content = update.content
@@ -59,12 +98,56 @@ extension ChatPanelView {
                             msg.reasoningStartedAt = Date()
                         }
                     }
-                    msg.parts = mergedDisplayParts(existing: msg.parts, into: AssistantTurnPartsLogic.directStreamingParts(
+                    var parts = mergedDisplayParts(existing: msg.parts, into: AssistantTurnPartsLogic.directStreamingParts(
                         timeline: timelineParts, reasoning: reasoning, answer: update.content))
+                    if let liveCard {
+                        parts.append(.orchestratorNote(liveCard.headline))
+                    }
+                    msg.parts = parts
                     msg.isStreaming = true
                 }
+                if let liveCard {
+                    let kilobytes = liveCard.bytes / 4096
+                    if kilobytes > lastCardLoggedKB {
+                        lastCardLoggedKB = kilobytes
+                        if let sid = self.messageStore.sessionID(owningMessageID: assistantID) {
+                            GenerationLogStore.shared.log(
+                                sessionID: sid, "streaming \(liveCard.toolName): \(liveCard.sizeText)")
+                        }
+                    }
+                } else {
+                    lastCardLoggedKB = 0
+                }
             }
+            let nextCount = OutputLimitWarningLogic.nextCount(
+                finishReason: result.finishReason,
+                previous: consecutiveTruncationCount,
+                continuationsUsed: result.continuationsUsed)
+            if StreamContinuationLogic.isCutByOutputLimit(finishReason: result.finishReason) {
+                // Блок вызова оборван лимитом: карточка честно помечает обрыв
+                // (п. 7.1 ↔ п. 1.1), а не исчезает молча.
+                self.messageStore.update(id: assistantID) { msg in
+                    if let card = StreamingToolCallCardLogic.card(
+                        from: msg.content, startedAt: nil, now: Date(), truncatedByLimit: true) {
+                        msg.parts.append(.orchestratorNote(card.truncatedHeadline))
+                    }
+                }
+            }
+            await MainActor.run {
+                self.consecutiveTruncationCount = nextCount
+                if OutputLimitWarningLogic.shouldShowCard(count: nextCount) {
+                    self.outputLimitWarningMessage = OutputLimitWarningLogic.cardMessage(
+                        limit: result.usage?.completionTokens ?? parameters.maxTokens)
+                    self.consecutiveTruncationCount = 0
+                }
+            }
+            return result
         } catch let error as DirectChatError {
+            // Состояние провайдера в статус-баре совпадает с последним ответом
+            // (книга, п. 7.3): лимит/ключ/недоступность видны сразу.
+            ProviderHealthStore.shared.record(
+                ProviderHealthLogic.classify(error: error),
+                providerID: appState.selectedProviderID)
             // A provider that does not implement SSE answers 400/405/422/501.
             if case .http(let status, _) = error,
                [400, 405, 422, 501].contains(status) {

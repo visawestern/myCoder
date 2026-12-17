@@ -152,9 +152,11 @@ extension ChatPanelView {
                 await Self.logTurnRequest(
                     iteration: iteration, model: activeModel,
                     messages: conversation, sessionID: sendSessionID)
+                let nativeTools = nativeTurnTools(agentMode: agentMode)
                 let result = try await streamDirectChatRotating(
                     targets: rotationTargets, messages: conversation, assistantID: assistantID,
-                    sessionID: sendSessionID, timelineParts: &timelineParts, activeModel: &activeModel
+                    sessionID: sendSessionID, timelineParts: &timelineParts,
+                    activeModel: &activeModel, nativeTools: nativeTools
                 )
                 let response = result.content
                 finalUsage = result.usage
@@ -162,7 +164,7 @@ extension ChatPanelView {
                 if StreamDiagnostics.isEnabled {
                     StreamDiagnostics.log(
                         "[ITER] \(iteration) reasoning_bytes=\(result.reasoning?.utf8.count ?? 0) content_bytes=\(response.utf8.count)",
-                        file: "/tmp/mycoder_agent.log"
+                        channel: .agent
                     )
                 }
                 await Self.logTurnResponse(
@@ -182,7 +184,13 @@ extension ChatPanelView {
                     sessionID: sendSessionID) {
                     continue
                 }
-                var calls = WebToolProtocolEmulator.parseToolCalls(from: response, modelID: activeModel, providerID: appState.selectedProviderID)
+                // Нативные вызовы (книга, п. 2.1) идут первыми в том же пути
+                // исполнения, что и текстовые: цикл не знает, откуда вызов.
+                let nativeCallCount = result.toolCalls.count
+                var calls = result.toolCalls.map {
+                    WebToolCall(name: $0.name, arguments: $0.emulatedArguments())
+                }
+                calls += WebToolProtocolEmulator.parseToolCalls(from: response, modelID: activeModel, providerID: appState.selectedProviderID)
                 if calls.isEmpty,
                    let repaired = await WebToolCallRepairLogic.tryRepair(responseText: response) {
                     calls = repaired
@@ -305,15 +313,15 @@ extension ChatPanelView {
                     }
                 }
 
-                var resultsBlock = ""
+                var resultsBlockParts: [String] = []
                 for item in prepared {
                     guard !Task.isCancelled else { break }
                     // Plan mode: mutating tools are refused without a
                     // prompt — report the denial back to the model.
                     if let reason = item.denialReason {
-                        resultsBlock += WebToolProtocolEmulator.formatToolResult(
+                        resultsBlockParts.append(WebToolProtocolEmulator.formatToolResult(
                             name: item.call.name, result: reason
-                        ) + "\n"
+                        ) + "\n")
                         timelineParts.append(.toolCall(
                             name: item.call.name,
                             args: item.argsSummary,
@@ -337,16 +345,16 @@ extension ChatPanelView {
                                 accessLevel: appState.effectiveAccessLevel,
                                 grantedRoots: grantedRoots
                             ) {
-                                resultsBlock += WebToolProtocolEmulator.formatToolResult(
+                                resultsBlockParts.append(WebToolProtocolEmulator.formatToolResult(
                                     name: item.call.name,
                                     result: WebToolProtocolEmulator.validationResultText(for: error, callName: item.call.name)
-                                ) + "\n"
+                                ) + "\n")
                                 continue
                             }
                         case .denied(let message):
-                            resultsBlock += WebToolProtocolEmulator.formatToolResult(
+                            resultsBlockParts.append(WebToolProtocolEmulator.formatToolResult(
                                 name: item.call.name, result: message
-                            ) + "\n"
+                            ) + "\n")
                             timelineParts = localToolParts(
                                 timelineParts,
                                 settingResult: message,
@@ -355,10 +363,10 @@ extension ChatPanelView {
                             publishTimeline(timelineParts, assistantID: assistantID)
                             continue
                         case .notApplicable:
-                            resultsBlock += WebToolProtocolEmulator.formatToolResult(
+                            resultsBlockParts.append(WebToolProtocolEmulator.formatToolResult(
                                 name: item.call.name,
                                 result: WebToolProtocolEmulator.validationResultText(for: validationError, callName: item.call.name)
-                            ) + "\n"
+                            ) + "\n")
                             continue
                         }
                     }
@@ -370,9 +378,9 @@ extension ChatPanelView {
                         guard !Task.isCancelled else { break }
                         guard approved else {
                             let denial = "user denied permission: \(item.call.name) was not executed. Do not retry the same operation; ask the user how to proceed."
-                            resultsBlock += WebToolProtocolEmulator.formatToolResult(
+                            resultsBlockParts.append(WebToolProtocolEmulator.formatToolResult(
                                 name: item.call.name, result: denial
-                            ) + "\n"
+                            ) + "\n")
                             timelineParts = localToolParts(
                                 timelineParts,
                                 settingResult: denial,
@@ -392,9 +400,9 @@ extension ChatPanelView {
                             self.presentLocalQuestion(pending)
                         }
                     ) {
-                        resultsBlock += WebToolProtocolEmulator.formatToolResult(
+                        resultsBlockParts.append(WebToolProtocolEmulator.formatToolResult(
                             name: item.call.name, result: questionResult
-                        ) + "\n"
+                        ) + "\n")
                         timelineParts = localToolParts(
                             timelineParts,
                             settingResult: questionResult,
@@ -409,9 +417,9 @@ extension ChatPanelView {
                                for: .waitBackground, from: item.call.arguments)["id"] {
                             reportedBackgroundIDs.insert(waitedID)
                         }
-                        resultsBlock += WebToolProtocolEmulator.formatToolResult(
+                        resultsBlockParts.append(WebToolProtocolEmulator.formatToolResult(
                             name: item.call.name, result: toolResult
-                        ) + "\n"
+                        ) + "\n")
                         timelineParts = localToolParts(
                             timelineParts,
                             settingResult: toolResult,
@@ -456,9 +464,9 @@ extension ChatPanelView {
                         }
                     }
                     await Self.logToolResult(item.call, result: toolResult, sessionID: sendSessionID)
-                    resultsBlock += WebToolProtocolEmulator.formatToolResult(
+                    resultsBlockParts.append(WebToolProtocolEmulator.formatToolResult(
                         name: item.call.name, result: toolResult
-                    ) + "\n"
+                    ) + "\n")
                     timelineParts = localToolParts(
                         timelineParts,
                         settingResult: toolResult,
@@ -491,8 +499,11 @@ extension ChatPanelView {
                 if markedUnexecuted {
                     publishTimeline(timelineParts, assistantID: assistantID)
                 }
-                conversation.append(DirectChatMessage(role: "assistant", content: response))
-                conversation.append(DirectChatMessage(role: "user", content: resultsBlock))
+                appendToolIterationToConversation(
+                    response: response, result: result,
+                    nativeCallCount: nativeCallCount,
+                    resultsBlockParts: resultsBlockParts,
+                    conversation: &conversation)
                 // Если цикл закончится на этом шаге (лимит/отмена),
                 // видимым текстом останется чистая проза, а не сырой
                 // протокол вызова.

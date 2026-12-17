@@ -30,34 +30,72 @@ final class RequestRetryPolicyTests: XCTestCase {
         }
     }
 
-    func testNonRetryableErrorsAreNeverRetried() {
-        XCTAssertFalse(RequestRetryPolicy.isRetryable(DirectChatError.http(status: 401, body: "unauthorized")))
-        XCTAssertFalse(RequestRetryPolicy.isRetryable(DirectChatError.http(status: 404, body: "not found")))
-        XCTAssertFalse(RequestRetryPolicy.isRetryable(OpenCodeServeError.http(status: 403, body: "")))
-        XCTAssertFalse(RequestRetryPolicy.isRetryable(DirectChatError.transport("unreachable")))
-        XCTAssertFalse(RequestRetryPolicy.isRetryable(DirectChatError.decode))
+    func testEverythingExceptCancellationIsRetryable() {
+        // Директива владельца 2026-12-16: лимиты временные, повторы
+        // прекращает только «Стоп». 401/404/неверный запрос тоже повторяются
+        // (между повторами вызывающий исправляет ключ/тело).
+        XCTAssertTrue(RequestRetryPolicy.isRetryable(DirectChatError.http(status: 401, body: "unauthorized")))
+        XCTAssertTrue(RequestRetryPolicy.isRetryable(DirectChatError.http(status: 404, body: "not found")))
+        XCTAssertTrue(RequestRetryPolicy.isRetryable(OpenCodeServeError.http(status: 403, body: "")))
+        XCTAssertTrue(RequestRetryPolicy.isRetryable(DirectChatError.transport("unreachable")))
+        XCTAssertTrue(RequestRetryPolicy.isRetryable(DirectChatError.decode))
+        XCTAssertFalse(RequestRetryPolicy.isRetryable(CancellationError()))
     }
 
-    func testShouldRetryUpToTenAttempts() {
-        for attempt in 0..<9 {
+    func testShouldRetryIsUnlimitedUnlessTestsSetACap() {
+        for attempt in [0, 9, 10, 1000] {
             XCTAssertTrue(RequestRetryPolicy.shouldRetry(DirectChatError.emptyResponse, attempt: attempt),
-                         "attempt \(attempt) should be retryable within 10 total")
+                         "attempt \(attempt) should be retryable without a cap")
         }
-        XCTAssertFalse(RequestRetryPolicy.shouldRetry(DirectChatError.emptyResponse, attempt: 9))
+        XCTAssertTrue(RequestRetryPolicy.shouldRetry(DirectChatError.emptyResponse, attempt: 1, maxAttempts: 3))
+        XCTAssertFalse(RequestRetryPolicy.shouldRetry(DirectChatError.emptyResponse, attempt: 2, maxAttempts: 3))
+        XCTAssertFalse(RequestRetryPolicy.shouldRetry(CancellationError(), attempt: 0))
     }
 
-    func testDelayGrowsExponentiallyAndIsCappedAtOneMinute() {
-        XCTAssertEqual(RequestRetryPolicy.delayBeforeRetry(attempt: 0), 0.5, accuracy: 0.001)
-        XCTAssertEqual(RequestRetryPolicy.delayBeforeRetry(attempt: 1), 1.0, accuracy: 0.001)
-        XCTAssertEqual(RequestRetryPolicy.delayBeforeRetry(attempt: 2), 2.0, accuracy: 0.001)
-        XCTAssertEqual(RequestRetryPolicy.delayBeforeRetry(attempt: 3), 4.0, accuracy: 0.001)
-        XCTAssertEqual(RequestRetryPolicy.delayBeforeRetry(attempt: 7), 60.0, accuracy: 0.001)
-        XCTAssertEqual(RequestRetryPolicy.delayBeforeRetry(attempt: 10), 60.0, accuracy: 0.001)
+    func testDelayGrowsExponentiallyAndIsCappedAtFiveMinutes() {
+        XCTAssertEqual(RequestRetryPolicy.delayBeforeRetry(attempt: 1), 5.0, accuracy: 0.001)
+        XCTAssertEqual(RequestRetryPolicy.delayBeforeRetry(attempt: 2), 10.0, accuracy: 0.001)
+        XCTAssertEqual(RequestRetryPolicy.delayBeforeRetry(attempt: 3), 20.0, accuracy: 0.001)
+        XCTAssertEqual(RequestRetryPolicy.delayBeforeRetry(attempt: 4), 40.0, accuracy: 0.001)
+        XCTAssertEqual(RequestRetryPolicy.delayBeforeRetry(attempt: 6), 160.0, accuracy: 0.001)
+        XCTAssertEqual(RequestRetryPolicy.delayBeforeRetry(attempt: 7), 300.0, accuracy: 0.001)
+        XCTAssertEqual(RequestRetryPolicy.delayBeforeRetry(attempt: 10), 300.0, accuracy: 0.001)
+    }
+
+    func testJitterStaysWithinTenPercentAndCap() {
+        XCTAssertEqual(RequestRetryPolicy.jittered(100, unit: 0), 100, accuracy: 0.001)
+        XCTAssertEqual(RequestRetryPolicy.jittered(100, unit: 1), 110, accuracy: 0.001)
+        XCTAssertEqual(RequestRetryPolicy.jittered(100, unit: -1), 90, accuracy: 0.001)
+        XCTAssertEqual(RequestRetryPolicy.jittered(300, unit: 1), 300, accuracy: 0.001)
+    }
+
+    func testRetryNowInterruptsBackoffSleep() async throws {
+        let signal = RetryNowSignal()
+        signal.request()
+        let slept = SleptSeconds()
+        try await RequestRetryPolicy.sleep(300, retryNow: signal, sleep: { seconds in
+            await slept.add(seconds)
+        })
+        let noSleep = await slept.value
+        XCTAssertEqual(noSleep, 0, "уже запрошенный повтор не спит вовсе")
+        XCTAssertFalse(signal.consume(), "сигнал забран один раз")
+    }
+
+    func testRetryNowDuringSleepStopsAtNextStep() async throws {
+        let signal = RetryNowSignal()
+        let slept = SleptSeconds()
+        try await RequestRetryPolicy.sleep(30, retryNow: signal, sleep: { seconds in
+            await slept.add(seconds)
+            let total = await slept.value
+            if total >= 1 { signal.request() }
+        })
+        let total = await slept.value
+        XCTAssertEqual(total, 1, accuracy: 0.001, "сон прерван после первого шага 0.5 с")
     }
 
     func testWithRetriesSucceedsAfterARetry() async throws {
         var calls = 0
-        let result = try await RequestRetryPolicy.withRetries(attempts: 3) {
+        let result = try await RequestRetryPolicy.withRetries(attempts: 3, sleep: { _ in }) {
             calls += 1
             if calls == 1 { throw DirectChatError.emptyResponse }
             return "ok"
@@ -69,7 +107,7 @@ final class RequestRetryPolicyTests: XCTestCase {
     func testWithRetriesGivesUpAfterMaxAttempts() async {
         var calls = 0
         do {
-            _ = try await RequestRetryPolicy.withRetries(attempts: 3) {
+            _ = try await RequestRetryPolicy.withRetries(attempts: 3, sleep: { _ in }) {
                 calls += 1
                 throw DirectChatError.emptyResponse
             }
@@ -84,7 +122,7 @@ final class RequestRetryPolicyTests: XCTestCase {
 
     func testHttp429IsRetriedThenSucceeds() async throws {
         var calls = 0
-        let result = try await RequestRetryPolicy.withRetries(attempts: 3) {
+        let result = try await RequestRetryPolicy.withRetries(attempts: 3, sleep: { _ in }) {
             calls += 1
             if calls == 1 { throw DirectChatError.http(status: 429, body: "rate limited") }
             return "ok"
@@ -93,10 +131,10 @@ final class RequestRetryPolicyTests: XCTestCase {
         XCTAssertEqual(result, "ok")
     }
 
-    func testNonTransientErrorIsNotRetried() async {
+    func testErrorIsRetriedUntilAttemptsCap() async {
         var calls = 0
         do {
-            _ = try await RequestRetryPolicy.withRetries(attempts: 5) {
+            _ = try await RequestRetryPolicy.withRetries(attempts: 5, sleep: { _ in }) {
                 calls += 1
                 throw DirectChatError.http(status: 404, body: "not found")
             }
@@ -107,7 +145,7 @@ final class RequestRetryPolicyTests: XCTestCase {
             }
             XCTAssertEqual(status, 404)
         }
-        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(calls, 5)
     }
 
     func testCancellationDuringBackoffStopsRetries() async {
@@ -133,4 +171,9 @@ final class RequestRetryPolicyTests: XCTestCase {
         let calls = await counter.value
         XCTAssertEqual(calls, 1)
     }
+}
+
+private actor SleptSeconds {
+    private(set) var value: TimeInterval = 0
+    func add(_ seconds: TimeInterval) { value += seconds }
 }

@@ -1,6 +1,11 @@
 import SwiftUI
 import AppKit
 
+/// Уведомление открыть поповер параметров модели (карточка лимита, п. 1.1).
+extension Notification.Name {
+    package static let openModelParameters = Notification.Name("myCoder.openModelParameters")
+}
+
 /// Gear button opening a popover to edit per-model call parameters
 /// (plan Раздел 13 п.14) — the model menu previously opened nothing.
 package struct ModelParametersButton: View {
@@ -23,6 +28,10 @@ package struct ModelParametersButton: View {
         }
         .buttonStyle(HandCursorButtonStyle())
         .help(L.t(AppLocalizationKey.locModelParameters))
+        .onReceive(NotificationCenter.default.publisher(for: .openModelParameters)) { _ in
+            load()
+            isOpen = true
+        }
         .popover(isPresented: $isOpen) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("\(L.t(AppLocalizationKey.locParametersFor)) — \(ModelSelectionPresentationLogic.displayModel(selectedModel: appState.selectedModel, effectiveModel: appState.effectiveSelectedModel()) ?? L.t(AppLocalizationKey.locModelPlaceholder))")

@@ -91,6 +91,21 @@ package enum ModelRoutingSwitchesLogic {
         return copy
     }
 
+    /// - Input: конфигурация и позиции «откуда»/«куда» (перетаскивание).
+    /// - Output: список с перемещённой моделью; неверные позиции — без изменений.
+    /// - What: порядок цепочки задаёт пользователь; первая модель приоритетная.
+    /// - Dependencies: нет.
+    package static func movingInRotation(_ configuration: ModelRoutingConfiguration,
+                                         from: Int, to: Int) -> ModelRoutingConfiguration {
+        var copy = configuration
+        guard from != to,
+              copy.rotation.indices.contains(from),
+              copy.rotation.indices.contains(to) else { return copy }
+        let item = copy.rotation.remove(at: from)
+        copy.rotation.insert(item, at: to)
+        return copy
+    }
+
     /// - Input: две модели. - Output: true — тот же провайдер и модель.
     /// - What: параметры вызова не делают модель другой. - Dependencies: нет.
     package static func sameModel(_ lhs: ModelAssignment, _ rhs: ModelAssignment) -> Bool {

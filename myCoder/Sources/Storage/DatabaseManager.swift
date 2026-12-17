@@ -239,7 +239,7 @@ package class DatabaseManager {
             db = try Connection(dbPath)
             db?.busyTimeout = 30.0
         } catch {
-            print("❌ DatabaseManager open error: \(error)")
+           AppLog.append("❌ DatabaseManager open error: \(error)")
             return
         }
         let steps: [(String, () throws -> Void)] = [
@@ -253,7 +253,7 @@ package class DatabaseManager {
             do {
                 try step()
             } catch {
-                print("❌ DatabaseManager init error (\(name)): \(error)")
+               AppLog.append("❌ DatabaseManager init error (\(name)): \(error)")
             }
         }
     }

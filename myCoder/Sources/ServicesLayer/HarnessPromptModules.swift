@@ -25,13 +25,19 @@ extension HarnessPromptQuality {
 
     /// Условные блоки нативных маршрутов — полные тексты правил.
     ///
-    /// - Input: решение хода и режим агента.
+    /// - Input: решение хода, режим агента и размер модели.
     /// - Output: блоки в порядке следования в промпте.
     /// - What: правила кода (TDD, декомпозиция, качество, тесты) — только
     ///   когда ход разрешает правки; чек-лист — в Build и Plan; остальные
-    ///   модули — по наличию в решении.
+    ///   модули — по наличию в решении. Маленькой модели достаётся ядро и
+    ///   один профиль задачи (книга, п. 1.7), большой — полный набор.
     /// - Dependencies: тексты модулей `HarnessPromptQuality`.
-    package static func nativeBlocks(for decision: HarnessDecision, agentMode: AgentMode) -> [NamedBlock] {
+    package static func nativeBlocks(for decision: HarnessDecision,
+                                     agentMode: AgentMode,
+                                     size: PromptSizeClass = .large) -> [NamedBlock] {
+        if size == .small {
+            return smallBlocks(for: decision, native: true)
+        }
         var blocks: [NamedBlock] = []
         if decision.changesCode {
             blocks.append(NamedBlock(title: "Code work pipeline", text: codeDiscipline))
@@ -64,14 +70,19 @@ extension HarnessPromptQuality {
 
     /// Условные блоки эмулированных web/OpenAI-маршрутов.
     ///
-    /// - Input: решение хода.
+    /// - Input: решение хода и размер модели.
     /// - Output: блоки в порядке следования в промпте.
     /// - What: правила кода и качества — те же полные тексты, что в нативном
     ///   (качество важнее бюджетов вставки); остальное — компактные формы.
     ///   Порядок работы с чек-листом несёт `ToolInstructionGuide`, когда в
-    ///   контракте хода есть инструменты чек-листа.
+    ///   контракте хода есть инструменты чек-листа. Маленькой модели достаётся
+    ///   ядро и один профиль задачи (книга, п. 1.7).
     /// - Dependencies: тексты модулей `HarnessPromptQuality`.
-    package static func webBlocks(for decision: HarnessDecision) -> [NamedBlock] {
+    package static func webBlocks(for decision: HarnessDecision,
+                                  size: PromptSizeClass = .large) -> [NamedBlock] {
+        if size == .small {
+            return smallBlocks(for: decision, native: false)
+        }
         var blocks: [NamedBlock] = []
         if decision.changesCode {
             blocks.append(NamedBlock(title: "Code work pipeline", text: codeDiscipline))
@@ -96,6 +107,34 @@ extension HarnessPromptQuality {
         if decision.modules.contains(.myCoderStorage) {
             blocks.append(NamedBlock(title: "myCoder storage", text: compactMyCoderStorageGuardrail))
         }
+        return blocks + taskInstructionBlocks(for: decision)
+    }
+
+    /// Минимальный набор правил маленькой модели: ядро и один профиль задачи.
+    ///
+    /// - Input: решение хода и маршрут (нативный или web).
+    /// - Output: один-два блока правил плюс инструкции задачи.
+    /// - What: профиль выбирается по интенту (исследование, ревью/объяснение,
+    ///   правка кода), прочие модули опускаются (книга, п. 1.7).
+    /// - Dependencies: `PromptTaskProfile`, тексты модулей.
+    private static func smallBlocks(for decision: HarnessDecision, native: Bool) -> [NamedBlock] {
+        let profile = PromptTaskProfile.from(intent: decision.intent)
+        var blocks: [NamedBlock] = []
+        switch profile {
+        case .research:
+            blocks.append(NamedBlock(title: "Research phase",
+                                     text: native ? researchPhase : compactResearchPhase))
+        case .review, .explain:
+            blocks.append(NamedBlock(title: "Read-only analysis", text: readOnlyAnalysisWorkflow))
+        case .createArtifact, .editCode, .other:
+            if decision.changesCode {
+                blocks.append(NamedBlock(title: "Code work pipeline", text: codeDiscipline))
+                blocks.append(NamedBlock(title: "Tests — run only what changed", text: targetedTestingWorkflow))
+            } else if profile != .other {
+                blocks.append(NamedBlock(title: "Read-only analysis", text: readOnlyAnalysisWorkflow))
+            }
+        }
+        // Инструкции задачи (уже в бюджете 3 строк) обязательны: это ядро.
         return blocks + taskInstructionBlocks(for: decision)
     }
 

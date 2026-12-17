@@ -49,7 +49,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
                 chatSession(from: record, includeGoal: true)
             }
         } catch {
-            print("❌ Failed to load sessions from the program database: \(error)")
+           AppLog.append("❌ Failed to load sessions from the program database: \(error)")
             return []
         }
     }
@@ -90,7 +90,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
                 subagentStatus: "running" /* SubagentRunner.statusRunning */
             )
         } catch {
-            print("❌ Failed to create sub-agent session: \(error)")
+           AppLog.append("❌ Failed to create sub-agent session: \(error)")
         }
         return child
     }
@@ -198,7 +198,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
             _ = try? db.updateSessionTitle(sessionId: id, title: title)
             _ = try? db.updateSessionModel(sessionId: id, modelId: modelId, providerId: providerId)
         } catch {
-            print("❌ Failed to create session: \(error)")
+           AppLog.append("❌ Failed to create session: \(error)")
         }
     }
     
@@ -215,7 +215,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
                 stepsJSON: SessionStepsPersistenceLogic.encode(steps)
             )
         } catch {
-            print("❌ Failed to persist session steps: \(error)")
+           AppLog.append("❌ Failed to persist session steps: \(error)")
         }
     }
 
@@ -235,7 +235,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
         do {
             try db.setSessionGoal(sessionId: id, goal: goal)
         } catch {
-            print("❌ Failed to persist session goal: \(error)")
+           AppLog.append("❌ Failed to persist session goal: \(error)")
         }
     }
 
@@ -246,7 +246,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
         do {
             return try db.updateSessionModel(sessionId: id, modelId: modelID, providerId: providerID) > 0
         } catch {
-            print("❌ Failed to persist session model: \(error)")
+           AppLog.append("❌ Failed to persist session model: \(error)")
             return false
         }
     }
@@ -263,7 +263,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
                 db.sessionBranch <- branch
             )) > 0
         } catch {
-            print("❌ Failed to persist session directory/branch: \(error)")
+           AppLog.append("❌ Failed to persist session directory/branch: \(error)")
             return false
         }
     }
@@ -284,7 +284,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
             try db.setSessionRoute(sessionId: id, projectPath: normalized)
             return updated > 0
         } catch {
-            print("❌ Failed to bind session \(id) to project \(normalized): \(error)")
+           AppLog.append("❌ Failed to bind session \(id) to project \(normalized): \(error)")
             return false
         }
     }
@@ -296,7 +296,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
         do {
             return try db.updateSessionTitle(sessionId: id, title: title) > 0
         } catch {
-            print("❌ Failed to rename session: \(error)")
+           AppLog.append("❌ Failed to rename session: \(error)")
             return false
         }
     }
@@ -325,7 +325,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
         do {
             return try db.deleteSession(id: id)
         } catch {
-            print("❌ Failed to delete session: \(error)")
+           AppLog.append("❌ Failed to delete session: \(error)")
             return false
         }
     }
@@ -337,7 +337,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
             try db.archiveSession(id: id)
             return true
         } catch {
-            print("❌ Failed to archive session: \(error)")
+           AppLog.append("❌ Failed to archive session: \(error)")
             return false
         }
     }
@@ -362,7 +362,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
 
     /// Сохранить сообщение в базе данных программы.
     package func saveMessage(_ message: Message, sessionId: String) {
-        AppLog.append("💾 saveMessage: id=\(message.id), session=\(sessionId)")
+        AppLog.debug("💾 saveMessage: id=\(message.id), session=\(sessionId)")
         do {
             // Обновление сообщения, удаление старых частей и вставка новых —
             // один шаг: сбой посередине больше не оставляет сообщение без
@@ -389,7 +389,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
                     try saveMessagePart(part, messageId: message.id, sequenceOrder: index, insert: db.insertMessagePart)
                 }
             }
-            AppLog.append("💾 saveMessage: insertMessage + \(message.parts.count) parts succeeded")
+            AppLog.debug("💾 saveMessage: insertMessage + \(message.parts.count) parts succeeded")
         } catch {
             AppLog.append("❌ Failed to save message: \(error)")
         }
@@ -405,9 +405,9 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
             if !apiKey.isEmpty {
                 do {
                     try apiKeyStore.saveAPIKey(apiKey, for: provider.id)
-                    print("✅ Migrated API key for provider: \(provider.id)")
+                   AppLog.append("✅ Migrated API key for provider: \(provider.id)")
                 } catch {
-                    print("❌ Failed to migrate API key for \(provider.id): \(error)")
+                   AppLog.append("❌ Failed to migrate API key for \(provider.id): \(error)")
                 }
             }
             
@@ -422,7 +422,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
         do {
             return try apiKeyStore.getAPIKey(for: providerId)
         } catch {
-            print("⚠️ Failed to read API key for provider \(providerId): \(error)")
+           AppLog.append("⚠️ Failed to read API key for provider \(providerId): \(error)")
             return nil
         }
     }
@@ -437,7 +437,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
         do {
             try apiKeyStore.saveAPIKey(apiKey, for: providerId)
         } catch {
-            print("❌ Failed to save API key: \(error)")
+           AppLog.append("❌ Failed to save API key: \(error)")
         }
     }
     
@@ -446,7 +446,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
         do {
             try apiKeyStore.deleteAPIKey(for: providerId)
         } catch {
-            print("❌ Failed to delete API key: \(error)")
+           AppLog.append("❌ Failed to delete API key: \(error)")
         }
     }
     
@@ -457,7 +457,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
         do {
             return try db.searchMessages(query: query, limit: 50)
         } catch {
-            print("❌ Search failed: \(error)")
+           AppLog.append("❌ Search failed: \(error)")
             return []
         }
     }

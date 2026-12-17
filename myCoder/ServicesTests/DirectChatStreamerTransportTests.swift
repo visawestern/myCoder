@@ -23,6 +23,9 @@ struct DirectChatStreamerTransportTests {
     private final class FakeSSEProtocol: URLProtocol {
         private static let lock = NSLock()
         private static var scenarios: [String: Scenario] = [:]
+        private static var sequences: [String: [Scenario]] = [:]
+        private static var requestCounts: [String: Int] = [:]
+        private static var seenBodies: [String: [String]] = [:]
         static var seenAuthorization: [String: String] = [:]
 
         static func register(host: String, status: Int, body: Data) {
@@ -31,20 +34,70 @@ struct DirectChatStreamerTransportTests {
             lock.unlock()
         }
 
+        /// Ответ зависит от номера запроса: последний элемент повторяется,
+        /// если запросов больше, чем заготовленных ответов.
+        static func registerSequence(host: String, responses: [Scenario]) {
+            lock.lock()
+            sequences[host] = responses
+            requestCounts[host] = 0
+            lock.unlock()
+        }
+
+        static func requestCount(host: String) -> Int {
+            lock.lock(); defer { lock.unlock() }
+            return requestCounts[host] ?? 0
+        }
+
+        static func body(host: String, at index: Int) -> String? {
+            lock.lock(); defer { lock.unlock() }
+            guard let list = seenBodies[host], index < list.count else { return nil }
+            return list[index]
+        }
+
         override class func canInit(with request: URLRequest) -> Bool {
             request.url?.host?.hasSuffix(".mycoder.test") == true
         }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        /// URLSession отдаёт телу запроса поток (`httpBodyStream`), а не Data.
+        private static func bodyData(of request: URLRequest) -> Data {
+            if let body = request.httpBody { return body }
+            guard let stream = request.httpBodyStream else { return Data() }
+            stream.open()
+            defer { stream.close() }
+            var data = Data()
+            let size = 4096
+            let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: size)
+            defer { buffer.deallocate() }
+            while stream.hasBytesAvailable {
+                let read = stream.read(buffer, maxLength: size)
+                if read <= 0 { break }
+                data.append(buffer, count: read)
+            }
+            return data
+        }
         override func startLoading() {
             let host = request.url?.host ?? ""
             Self.lock.lock()
             let scenario = Self.scenarios[host]
+            var body = scenario?.body ?? Data()
+            var status = scenario?.status ?? 200
+            if var queue = Self.sequences[host], !queue.isEmpty {
+                let next = queue.count > 1 ? queue.removeFirst() : queue[0]
+                Self.sequences[host] = queue
+                body = next.body
+                status = next.status
+            }
+            Self.requestCounts[host, default: 0] += 1
+            if let bodyText = String(data: Self.bodyData(of: request), encoding: .utf8) {
+                Self.seenBodies[host, default: []].append(bodyText)
+            }
             Self.lock.unlock()
             let response = HTTPURLResponse(
-                url: request.url!, statusCode: scenario?.status ?? 200,
+                url: request.url!, statusCode: status,
                 httpVersion: "HTTP/1.1", headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: scenario?.body ?? Data())
+            client?.urlProtocol(self, didLoad: body)
             if let auth = request.value(forHTTPHeaderField: "Authorization") {
                 Self.lock.lock()
                 Self.seenAuthorization[host] = auth
@@ -145,6 +198,125 @@ struct DirectChatStreamerTransportTests {
         } catch let error as DirectChatError {
             #expect(error == .emptyResponse)
         }
+    }
+
+    @Test("stream: сокет закрылся без [DONE] — переподключение и дописывание ответа")
+    func streamReconnectsAfterTruncatedSocket() async throws {
+        let host = uniqueHost()
+        FakeSSEProtocol.registerSequence(host: host, responses: [
+            Scenario(status: 200, body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"Первая часть. \"}}]}\n\n".utf8)),
+            Scenario(status: 200, body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"Вторая часть.\"}}]}\n\ndata: [DONE]\n\n".utf8)),
+        ])
+        var notices: [String] = []
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "http://\(host)/v1",
+            apiKey: nil, model: "m", messages: [message("hi")],
+            retrySleep: { _ in },
+            quotaGate: nil, quotaProviders: [],
+            session: fakeSession(),
+            onNotice: { notices.append($0) },
+            onUpdate: { _ in })
+        #expect(result.content == "Первая часть. Вторая часть.")
+        #expect(FakeSSEProtocol.requestCount(host: host) == 2)
+        #expect(notices.contains { $0.contains("reconnecting") })
+        // Второй запрос несёт уже полученную часть и просьбу продолжить.
+        let second = FakeSSEProtocol.body(host: host, at: 1) ?? ""
+        #expect(second.contains("Первая часть."))
+        #expect(second.contains(StreamContinuationLogic.continuationPrompt))
+    }
+
+    @Test("stream: переполнение контекста — история урезается и запрос повторяется")
+    func streamTrimsContextOnOverflow() async throws {
+        let host = uniqueHost()
+        FakeSSEProtocol.registerSequence(host: host, responses: [
+            Scenario(status: 400, body: Data("{\"error\":{\"message\":\"context_length_exceeded\"}}".utf8)),
+            Scenario(status: 200, body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n".utf8)),
+        ])
+        var history = [DirectChatMessage(role: "system", content: "rules")]
+        for i in 0..<8 {
+            history.append(DirectChatMessage(role: i % 2 == 0 ? "user" : "assistant", content: "turn \(i)"))
+        }
+        var notices: [String] = []
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: history,
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            session: fakeSession(), onNotice: { notices.append($0) }, onUpdate: { _ in })
+        #expect(result.content == "ok")
+        #expect(FakeSSEProtocol.requestCount(host: host) == 2)
+        #expect(notices.contains { $0.contains("trimmed") })
+        let first = FakeSSEProtocol.body(host: host, at: 0) ?? ""
+        let second = FakeSSEProtocol.body(host: host, at: 1) ?? ""
+        #expect(second.count < first.count)
+        #expect(second.contains("rules"))
+        #expect(second.contains("turn 7"))
+    }
+
+    @Test("stream: ошибка из-за max_tokens — повтор с меньшим лимитом, а не то же тело")
+    func streamReducesMaxTokensOnRejection() async throws {
+        let host = uniqueHost()
+        FakeSSEProtocol.registerSequence(host: host, responses: [
+            Scenario(status: 400, body: Data("No eligible deployment for max_tokens".utf8)),
+            Scenario(status: 200, body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n".utf8)),
+        ])
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: [message("hi")],
+            parameters: ModelCallParameters(maxTokens: 4096),
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            session: fakeSession(), onUpdate: { _ in })
+        #expect(result.content == "ok")
+        #expect(FakeSSEProtocol.requestCount(host: host) == 2)
+        let first = FakeSSEProtocol.body(host: host, at: 0) ?? ""
+        let second = FakeSSEProtocol.body(host: host, at: 1) ?? ""
+        #expect(first.contains("4096"))
+        #expect(second.contains("2048"))
+    }
+
+    @Test("stream: нативные tool_calls склеиваются из кусков аргументов")
+    func streamNativeToolCalls() async throws {
+        let host = uniqueHost()
+        FakeSSEProtocol.register(host: host, status: 200, body: Data("""
+        data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"write_file","arguments":"{\\"path\\":\\"a."}}]}}]}
+
+        data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"txt\\",\\"content\\":\\"hi\\"}"}}]}}]}
+
+        data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}
+
+        data: [DONE]
+
+        """.utf8))
+
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "http://\(host)/v1", apiKey: nil, model: "m",
+            messages: [message("hi")],
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            session: fakeSession(), onUpdate: { _ in })
+        #expect(result.toolCalls.count == 1)
+        #expect(result.toolCalls.first?.name == "write_file")
+        #expect(result.toolCalls.first?.emulatedArguments() == ["path": "a.txt", "content": "hi"])
+        #expect(result.finishReason == "tool_calls")
+    }
+
+    @Test("stream: 400 на tools — откат на текстовую эмуляцию в том же ходе")
+    func streamFallsBackWhenToolsRejected() async throws {
+        let host = uniqueHost()
+        FakeSSEProtocol.registerSequence(host: host, responses: [
+            Scenario(status: 400, body: Data("tools not supported".utf8)),
+            Scenario(status: 200, body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n".utf8)),
+        ])
+        var notices: [String] = []
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "http://\(host)/v1", apiKey: nil, model: "m",
+            messages: [message("hi")],
+            tools: [["type": "function", "function": ["name": "read_file"]]],
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            session: fakeSession(), onNotice: { notices.append($0) }, onUpdate: { _ in })
+        #expect(result.content == "ok")
+        #expect(FakeSSEProtocol.requestCount(host: host) == 2)
+        #expect(notices.contains { $0.contains("falling back") })
+        let first = FakeSSEProtocol.body(host: host, at: 0) ?? ""
+        let second = FakeSSEProtocol.body(host: host, at: 1) ?? ""
+        #expect(first.contains("tools"))
+        #expect(!second.contains("tools"))
     }
 
     @Test("stream: битый baseURL — transport error до сети")

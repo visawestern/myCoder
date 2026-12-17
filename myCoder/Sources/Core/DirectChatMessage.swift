@@ -5,7 +5,7 @@ import Foundation
 /// response bug for non-serve providers). Body building is pure/testable; the
 /// HTTP send uses an injectable transport.
 package struct DirectChatMessage: Equatable {
-    package let role: String   // "user" | "assistant" | "system"
+    package let role: String   // "user" | "assistant" | "system" | "tool"
     package let content: String
 
     /// E01 (Раздел 9 п.10(c)): optional OpenAI-style multimodal parts
@@ -15,10 +15,22 @@ package struct DirectChatMessage: Equatable {
     /// being silently dropped. nil keeps the old plain-string contract.
     package let parts: [[String: Any]]?
 
-    package init(role: String, content: String, parts: [[String: Any]]? = nil) {
+    /// Нативные вызовы инструментов в реплике ассистента (книга, п. 2.1):
+    /// провайдер, поддерживающий function calling, ждёт их обратно в
+    /// истории перед сообщениями роли `tool`.
+    package let toolCalls: [NativeToolCall]?
+
+    /// id вызова для сообщения роли `tool` с результатом.
+    package let toolCallID: String?
+
+    package init(role: String, content: String, parts: [[String: Any]]? = nil,
+                 toolCalls: [NativeToolCall]? = nil,
+                 toolCallID: String? = nil) {
         self.role = role
         self.content = content
         self.parts = parts
+        self.toolCalls = toolCalls
+        self.toolCallID = toolCallID
     }
 
     /// Equality compares role + text; parts are attachment metadata and are

@@ -372,7 +372,7 @@ extension AppState {
         do {
             _ = try await mimoClient.updateGlobalConfig(patch)
         } catch {
-            print("Failed to update permission config: \(error)")
+           AppLog.append("Failed to update permission config: \(error)")
         }
     }
 
@@ -392,7 +392,7 @@ extension AppState {
                 isSyncingAccessLevel = false
             }
         } catch {
-            print("Failed to sync access level: \(error)")
+           AppLog.append("Failed to sync access level: \(error)")
         }
     }
 }

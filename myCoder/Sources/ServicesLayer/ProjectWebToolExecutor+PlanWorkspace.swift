@@ -218,6 +218,59 @@ extension ProjectWebToolExecutor {
         return await writeVirtualPlanRelative(rel, displayPath: path, content: content)
     }
 
+    /// - Input: plan:// path and text to append.
+    /// - Output: ok text stating memory-only storage, or error text.
+    /// - What: appends to the virtual file in this chat's memory workspace.
+    /// - Dependencies: `PlanWorkspaceStore`.
+    package func appendVirtualPlanFile(_ path: String, content: String) async -> String {
+        switch planRelativePath(path) {
+        case .failure(let message):
+            return message
+        case .ok(let rel):
+            guard !rel.isEmpty else {
+                return "error: \(path) is the virtual plan folder itself; name a file inside it"
+            }
+            var existing = ""
+            if await PlanWorkspaceStore.shared.exists(sessionID: planWorkspaceSessionID, relativePath: rel) {
+                do {
+                    existing = try await PlanWorkspaceStore.shared.read(
+                        sessionID: planWorkspaceSessionID, relativePath: rel)
+                } catch let error as PlanWorkspaceError {
+                    return "error: \(error.message)"
+                } catch {
+                    return "error: \(error.localizedDescription)"
+                }
+            }
+            return await writeVirtualPlanRelative(rel, displayPath: path, content: existing + content)
+        }
+    }
+
+    /// - Input: model path and text to append for a redirected plan-mode append.
+    /// - Output: ok text or blocked/invalid error.
+    /// - What: appends to the virtual copy, seeding from the real file when no virtual copy exists.
+    /// - Dependencies: `PlanWorkspaceStore`, executor `url(for:)`.
+    package func appendPlanRedirect(path: String, content: String) async -> String {
+        guard PlanFilePathLogic.isPlanFile(path) else {
+            return PlanModeToolPolicy.stopAndAskToSwitchReason
+        }
+        guard let rel = redirectRelativePath(for: path) else {
+            return "error: blocked in plan mode: \(path) is outside the project workspace and cannot be redirected to the plan memory workspace; use a project-relative path"
+        }
+        guard !rel.isEmpty else {
+            return "error: \(path) is the project folder itself; name a file inside it"
+        }
+        let exists = await PlanWorkspaceStore.shared.exists(
+            sessionID: planWorkspaceSessionID, relativePath: rel)
+        var existing = ""
+        if exists {
+            existing = (try? await PlanWorkspaceStore.shared.read(
+                sessionID: planWorkspaceSessionID, relativePath: rel)) ?? ""
+        } else if let real = try? String(contentsOf: url(for: path), encoding: .utf8) {
+            existing = real
+        }
+        return await writeVirtualPlanRelative(rel, displayPath: path, content: existing + content)
+    }
+
     /// - Input: model path, old and new text for a redirected plan-mode edit.
     /// - Output: ok text or a specific edit/blocked error.
     /// - What: edits the virtual copy; when no virtual copy exists yet, seeds it from the real file (copy-on-write) so the project file itself stays untouched.

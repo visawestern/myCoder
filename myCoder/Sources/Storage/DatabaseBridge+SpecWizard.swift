@@ -31,7 +31,7 @@ extension DatabaseBridge {
             try projectDB.setMetadataValue("", forKey: "spec_wizard_draft")
             return true
         } catch {
-            print("❌ Failed to clear spec wizard draft: \(error)")
+           AppLog.append("❌ Failed to clear spec wizard draft: \(error)")
             return false
         }
     }
@@ -53,7 +53,7 @@ extension DatabaseBridge {
             try projectDB.setMetadataValue(raw, forKey: "spec_wizard_draft")
             return true
         } catch {
-            print("❌ Failed to save spec wizard draft: \(error)")
+           AppLog.append("❌ Failed to save spec wizard draft: \(error)")
             return false
         }
     }

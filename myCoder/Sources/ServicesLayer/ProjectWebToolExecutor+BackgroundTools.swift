@@ -31,10 +31,10 @@ extension ProjectWebToolExecutor {
             workingDirectory: workingDirectory,
             approvedOnDestructiveCard: destructiveCardApproved
         ) {
-            return BackgroundCommandLogic.renderResult(
+            return SecretRedactor.redact(BackgroundCommandLogic.renderResult(
                 output: block.output,
                 exitCode: Int(block.exitCode)
-            )
+            ))
         }
         let id = await BackgroundCommandCenter.shared.start(
             command: command,
@@ -62,10 +62,10 @@ extension ProjectWebToolExecutor {
             guard let finished = await center.awaitCompletion(id: id, timeoutSeconds: timeoutSeconds) else {
                 return "background task \(id) is still running (waited \(Int(timeoutSeconds))s). Call wait_background again later or continue with other work."
             }
-            return BackgroundCommandLogic.renderResult(output: finished.output, exitCode: finished.exitCode ?? -1)
+            return SecretRedactor.redact(BackgroundCommandLogic.renderResult(output: finished.output, exitCode: finished.exitCode ?? -1))
         }
         let finished = await center.awaitCompletion(id: id)
-        return BackgroundCommandLogic.renderResult(output: finished.output, exitCode: finished.exitCode ?? -1)
+        return SecretRedactor.redact(BackgroundCommandLogic.renderResult(output: finished.output, exitCode: finished.exitCode ?? -1))
     }
 
     /// Синхронный путь run_command: старт в фоне + ожидание итога здесь же.
@@ -79,10 +79,10 @@ extension ProjectWebToolExecutor {
             workingDirectory: workingDirectory,
             approvedOnDestructiveCard: destructiveCardApproved
         ) {
-            return BackgroundCommandLogic.renderResult(
+            return SecretRedactor.redact(BackgroundCommandLogic.renderResult(
                 output: block.output,
                 exitCode: Int(block.exitCode)
-            )
+            ))
         }
         let id = await BackgroundCommandCenter.shared.start(
             command: command,
@@ -97,21 +97,21 @@ extension ProjectWebToolExecutor {
         else {
             let snapshot = await BackgroundCommandCenter.shared.task(id: id)
             let partial = (snapshot?.output ?? "") + "\n[detached to background id=\(id)]"
-            return BackgroundCommandLogic.renderResult(output: partial, exitCode: -15)
+            return SecretRedactor.redact(BackgroundCommandLogic.renderResult(output: partial, exitCode: -15))
         }
         // Ctrl+Z (owner 2026-12-12): отмена ожидания НЕ убивает процесс —
         // он уходит в фон и по завершении результат возвращается в основной
         // поток (инъекция фоновых результатов в цикле хода). Явная остановка
         // кнопкой гасит процессы сессии отдельно в stopGeneration.
         if Task.isCancelled {
-            return BackgroundCommandLogic.renderResult(
+            return SecretRedactor.redact(BackgroundCommandLogic.renderResult(
                 output: task.output + "\n[detached to background id=\(id)]",
-                exitCode: -15)
+                exitCode: -15))
         }
         // Итог уходит модели ответом этого вызова — фоновая инъекция его
         // повторять не должна.
         await BackgroundCommandCenter.shared.markDeliveredInline(id: id)
-        return BackgroundCommandLogic.renderResult(output: task.output, exitCode: task.exitCode ?? -1)
+        return SecretRedactor.redact(BackgroundCommandLogic.renderResult(output: task.output, exitCode: task.exitCode ?? -1))
     }
 
     /// id фоновой задачи из стартового текста (`id=<uuid>`); nil — не старт.

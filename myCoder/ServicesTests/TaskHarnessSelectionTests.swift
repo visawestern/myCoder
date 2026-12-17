@@ -492,4 +492,66 @@ struct TaskHarnessSelectionTests {
         #expect(TaskHarnessCues(message: "почини").implementation)
         #expect(!TaskHarnessCues(message: "сделай").implementation)
     }
+
+    @Test("Просьба о субагенте добавляет task в контракт хода")
+    func delegationPutsTaskInContract() {
+        let russian = TaskInstructionCatalog.harness(
+            message: "создай план, делегируй исполнение субагенту, провалидируй независимым ревьюером")
+        #expect(russian.tools.contains(.task))
+        let english = TaskInstructionCatalog.harness(
+            message: "delegate the implementation to a subagent and let an independent reviewer validate it")
+        #expect(english.tools.contains(.task))
+        // Без просьбы о делегировании task не навязывается обычному ходу.
+        #expect(!TaskInstructionCatalog.harness(message: "исправь расчёт суммы").tools.contains(.task))
+    }
+
+    @Test("Правило про субагента без task в контракте обнаруживается")
+    func subagentRuleWithoutTaskIsInconsistent() {
+        let missing = HarnessDecisionLogic.missingTools(
+            requiredBy: ["Assign every decomposed module to its OWN dedicated subagent"],
+            tools: [.readFile, .writeFile])
+        #expect(missing == [.task])
+        let fixed = HarnessDecisionLogic.addingMissingTools(
+            requiredBy: ["Assign every decomposed module to its OWN dedicated subagent"],
+            to: [.readFile, .writeFile])
+        #expect(fixed.contains(.task))
+        #expect(HarnessDecisionLogic.missingTools(requiredBy: ["Read the file"], tools: [.readFile]).isEmpty)
+    }
+
+    @Test("Явные слова запроса включают инструменты поверх классификатора")
+    func explicitWordsForceTools() {
+        #expect(TaskInstructionCatalog.harness(message: "закоммить изменения").tools.contains(.gitCommit))
+        #expect(TaskInstructionCatalog.harness(message: "открой браузер и проверь страницу").tools.contains(.browserFetch))
+    }
+
+    @Test("Строка контракта перечисляет исключённые инструменты с причиной")
+    func contractLineIsExplicit() {
+        let route = SendRoute.openAICompatible(baseURL: "http://localhost/v1", apiKey: nil, model: "m")
+        let instruction = TurnDelivery.build(
+            route: route, userRules: "", projectRoot: "/tmp/p", isProject: false,
+            agentMode: .build, message: "исправь расчёт суммы")
+        #expect(instruction.contractLine.contains("контракт:"))
+        #expect(instruction.contractLine.contains("исключены:"))
+        let all = TurnDelivery.build(
+            route: route, userRules: "", projectRoot: "/tmp/p", isProject: false,
+            agentMode: .build, forceAllTools: true, message: "исправь расчёт суммы")
+        #expect(all.decision.tools.count >= instruction.decision.tools.count)
+    }
+
+    @Test("Ни один контракт хода не ссылается на отсутствующий инструмент")
+    func contractsAreConsistent() {
+        let messages = [
+            "исправь расчёт суммы",
+            "создай план, делегируй исполнение субагенту",
+            "исследуй репозиторий и напиши отчёт",
+            "сделай ревью изменений независимым ревьюером",
+            "продолжай",
+        ]
+        for message in messages {
+            let decision = TaskInstructionCatalog.harness(message: message)
+            #expect(HarnessDecisionLogic.missingTools(
+                requiredBy: decision.instructions, tools: decision.tools).isEmpty,
+                "контракт для «\(message)» противоречив")
+        }
+    }
 }

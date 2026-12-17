@@ -21,6 +21,8 @@ extension WebToolProtocolEmulator {
             return WebEmulatedTool.readFile.rawValue
         case "write_file", "write", "create", "create_file":
             return WebEmulatedTool.writeFile.rawValue
+        case "append_file", "append", "append_to_file", "add_to_file":
+            return WebEmulatedTool.appendFile.rawValue
         case "edit_file", "edit", "replace", "apply_patch", "str_replace":
             return WebEmulatedTool.editFile.rawValue
         case "grep", "search", "find", "rg", "ripgrep":
@@ -198,7 +200,7 @@ extension WebToolProtocolEmulator {
             // No canonical keys to normalize (free-form or empty args) —
             // pass through untouched.
             return args
-        case .writeFile:
+        case .writeFile, .appendFile:
             table = ["path": ["path", "file_path", "filepath", "file", "filename", "target_file"],
                      "content": ["content", "text", "data", "body", "contents", "new_content"]]
         }

@@ -7,6 +7,13 @@ package struct AppSettings: Codable, Equatable {
         case dark, light
     }
     
+    /// Уровень файловых логов: Info — обычные события и ошибки,
+    /// Debug — дополнительно шумная потоковая диагностика (аудит 5.2).
+    package enum LogLevel: String, Codable, CaseIterable {
+        case info = "Info"
+        case debug = "Debug"
+    }
+
     package enum Zoom: String, Codable, CaseIterable {
         case smaller = "Smaller"
         case `default` = "Default"
@@ -36,6 +43,16 @@ package struct AppSettings: Codable, Equatable {
     package var darkCodeTheme: String
     package var indexNewFolders: Bool
     package var indexRepositories: Bool
+    package var logLevel: LogLevel
+    /// Режим вопросов пользователю: «спроси при неопределённости» или
+    /// «работай автономно» — взаимоисключающие наборы правил (книга, п. 1.7).
+    package var interactionMode: PromptInteractionMode
+    /// Диагностика SSE и агентского цикла в ~/.mycoder/logs/diagnostics
+    /// с ротацией (книга, п. 5.3). По умолчанию выключена.
+    package var diagnosticsEnabled: Bool
+    /// Через сколько минут тишины в SSE-потоке показать карточку
+    /// «соединение молчит» (п. 1.3). По умолчанию 10 минут.
+    package var streamSilenceMinutes: Int
     /// Orchestrator intake limits. Optional so settings saved by an older
     /// build still decode (a non-optional field would fail the whole decode
     /// and silently reset every user setting).
@@ -64,6 +81,10 @@ package struct AppSettings: Codable, Equatable {
         self.darkCodeTheme = "GitHub Dark"
         self.indexNewFolders = true
         self.indexRepositories = true
+        self.logLevel = .info
+        self.interactionMode = .askWhenUncertain
+        self.diagnosticsEnabled = false
+        self.streamSilenceMinutes = 10
         self.expectedTaskMaxParallel = nil
         self.expectedTaskMaxPerChat = nil
         self.expectedTaskVerifyRequired = nil
@@ -124,6 +145,10 @@ extension AppSettings {
         settings.darkCodeTheme = Self.field(container, .darkCodeTheme, settings.darkCodeTheme)
         settings.indexNewFolders = Self.field(container, .indexNewFolders, settings.indexNewFolders)
         settings.indexRepositories = Self.field(container, .indexRepositories, settings.indexRepositories)
+        settings.logLevel = Self.field(container, .logLevel, settings.logLevel)
+        settings.interactionMode = Self.field(container, .interactionMode, settings.interactionMode)
+        settings.diagnosticsEnabled = Self.field(container, .diagnosticsEnabled, settings.diagnosticsEnabled)
+        settings.streamSilenceMinutes = Self.field(container, .streamSilenceMinutes, settings.streamSilenceMinutes)
         settings.expectedTaskMaxParallel = Self.field(container, .expectedTaskMaxParallel, settings.expectedTaskMaxParallel)
         settings.expectedTaskMaxPerChat = Self.field(container, .expectedTaskMaxPerChat, settings.expectedTaskMaxPerChat)
         settings.expectedTaskVerifyRequired = Self.field(container, .expectedTaskVerifyRequired, settings.expectedTaskVerifyRequired)
@@ -167,6 +192,11 @@ package struct CustomProvider: Identifiable, Codable, Sendable {
     package var tokenQuotaPerMinute: Int
     /// Per-API-key request limit inside the key pool (0 = no limit per key).
     package var apiKeyLimitPerMinute: Int
+    /// Максимум токенов ответа по умолчанию для всех моделей провайдера
+    /// (0 = не задан). Книга улучшений, п. 1.1.
+    package var defaultMaxTokens: Int
+    /// Лимит вывода, объявленный в ответе `/models` для конкретной модели.
+    package var discoveredMaxOutputTokens: [String: Int]
 
     package init(
         id: String = UUID().uuidString,
@@ -183,7 +213,9 @@ package struct CustomProvider: Identifiable, Codable, Sendable {
         hiddenModels: [String] = [],
         requestLimitPerMinute: Int = 0,
         tokenQuotaPerMinute: Int = 0,
-        apiKeyLimitPerMinute: Int = 0
+        apiKeyLimitPerMinute: Int = 0,
+        defaultMaxTokens: Int = 0,
+        discoveredMaxOutputTokens: [String: Int] = [:]
     ) {
         self.id = id
         self.name = name
@@ -200,6 +232,8 @@ package struct CustomProvider: Identifiable, Codable, Sendable {
         self.requestLimitPerMinute = requestLimitPerMinute
         self.tokenQuotaPerMinute = tokenQuotaPerMinute
         self.apiKeyLimitPerMinute = apiKeyLimitPerMinute
+        self.defaultMaxTokens = defaultMaxTokens
+        self.discoveredMaxOutputTokens = discoveredMaxOutputTokens
     }
 
     package init(from decoder: Decoder) throws {
@@ -219,6 +253,8 @@ package struct CustomProvider: Identifiable, Codable, Sendable {
         requestLimitPerMinute = try container.decodeIfPresent(Int.self, forKey: .requestLimitPerMinute) ?? 0
         tokenQuotaPerMinute = try container.decodeIfPresent(Int.self, forKey: .tokenQuotaPerMinute) ?? 0
         apiKeyLimitPerMinute = try container.decodeIfPresent(Int.self, forKey: .apiKeyLimitPerMinute) ?? 0
+        defaultMaxTokens = try container.decodeIfPresent(Int.self, forKey: .defaultMaxTokens) ?? 0
+        discoveredMaxOutputTokens = try container.decodeIfPresent([String: Int].self, forKey: .discoveredMaxOutputTokens) ?? [:]
     }
 }
 

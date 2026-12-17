@@ -271,7 +271,7 @@ package enum ProjectRegistryStore {
             try replace(deduplicated, store: store)
             return true
         } catch {
-            print("❌ Legacy project registry import failed: \(error)")
+           AppLog.append("❌ Legacy project registry import failed: \(error)")
             return false
         }
     }
@@ -285,7 +285,7 @@ package enum ProjectRegistryStore {
         do {
             try fileManager.moveItem(at: url, to: archived)
         } catch {
-            print("❌ Could not archive legacy project registry: \(error)")
+           AppLog.append("❌ Could not archive legacy project registry: \(error)")
         }
     }
 

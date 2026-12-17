@@ -12,7 +12,7 @@ extension ChatPanelView {
     package nonisolated static func logTurnRequest(iteration: Int, model: String,
                                                    messages: [DirectChatMessage], sessionID: String?) async {
         let bytes = messages.reduce(0) { $0 + $1.content.utf8.count }
-        let maxTokens = ModelCallParametersStore.parameters(for: model).maxTokens.map(String.init) ?? "provider default"
+        let maxTokens = ModelParameterResolver.parameters(for: model).maxTokens.map(String.init) ?? "provider default"
         await ChatConsoleLog.record(sessionID,
             "→ request #\(iteration + 1) \(model) msgs=\(messages.count) ctx=\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)) max_tokens=\(maxTokens)")
     }
@@ -50,7 +50,7 @@ extension ChatPanelView {
     /// - Dependencies: `StreamDiagnostics`, `ChatConsoleLog`.
     package nonisolated static func logToolResult(_ call: WebToolCall, result: String, sessionID: String?) async {
         if StreamDiagnostics.isEnabled {
-            StreamDiagnostics.log("[TOOL] \(call.name) result_bytes=\(result.utf8.count)", file: "/tmp/mycoder_agent.log")
+            StreamDiagnostics.log("[TOOL] \(call.name) result_bytes=\(result.utf8.count)", channel: .agent)
         }
         let head = String(result.prefix(160))
         await ChatConsoleLog.record(sessionID, "✓ \(call.name) → \(result.utf8.count) B: \(head)")

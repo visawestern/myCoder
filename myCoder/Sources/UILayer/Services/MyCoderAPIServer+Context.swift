@@ -31,7 +31,7 @@ extension MyCoderAPIServer {
             let projectPath = requestedProject.isEmpty
                 ? (appState.selectedWorkspace?.path ?? "")
                 : requestedProject
-            let params = ModelCallParametersStore.parameters(for: appState.effectiveSelectedModel())
+            let params = ModelParameterResolver.parameters(for: appState.effectiveSelectedModel())
             let toolRoot = appState.toolWorkingDirectory
             let route = SendRouteResolver.route(
                 selectedProviderID: appState.selectedProviderID, selectedModel: appState.effectiveSelectedModel(),

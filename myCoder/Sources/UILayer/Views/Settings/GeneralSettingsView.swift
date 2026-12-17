@@ -125,6 +125,78 @@ package struct GeneralSettingsView: View {
                         .interfaceFont(size: 13)
                 }
             }
+
+            SettingsCard {
+                SettingsRow(
+                    title: L.t("Interaction mode"),
+                    description: L.t(appState.settings.interactionMode == .askWhenUncertain
+                        ? "Ask when a choice changes the work"
+                        : "Work autonomously; ask only when blocked")
+                ) {
+                    SettingsMenuLabel(title: L.t(appState.settings.interactionMode == .askWhenUncertain
+                        ? "Ask when uncertain" : "Autonomous")) {
+                        ForEach(PromptInteractionMode.allCases, id: \.self) { mode in
+                            Button(L.t(mode == .askWhenUncertain ? "Ask when uncertain" : "Autonomous")) {
+                                appState.updateSettings { $0.interactionMode = mode }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsCard {
+                SettingsRow(
+                    title: L.t("Log level"),
+                    description: L.t(appState.settings.logLevel == .debug
+                        ? "Debug — adds noisy streaming diagnostics"
+                        : "Info — normal events and errors")
+                ) {
+                    SettingsMenuLabel(title: L.t(appState.settings.logLevel.rawValue)) {
+                        ForEach(AppSettings.LogLevel.allCases, id: \.self) { level in
+                            Button(L.t(level.rawValue)) {
+                                appState.updateSettings { $0.logLevel = level }
+                            }
+                        }
+                    }
+                }
+                SettingsToggleRow(
+                    title: L.t("Stream diagnostics"),
+                    description: L.t("Writes raw SSE lines and agent iterations to ~/.mycoder/logs/diagnostics (rotated, secrets masked). Files can grow fast."),
+                    isOn: Binding(
+                        get: { appState.settings.diagnosticsEnabled },
+                        set: { value in appState.updateSettings { $0.diagnosticsEnabled = value } }
+                    )
+                )
+                SettingsRow(
+                    title: L.t("Open Logs Folder"),                    description: L.t("Log files are capped at 10 MB each; at most five files (50 MB) per log.")
+                ) {
+                    Button(L.t("Open Logs Folder")) {
+                        let logs = MyCoderPaths.logFile(
+                            name: "api-server.log",
+                            homeDirectory: FileManager.default.homeDirectoryForCurrentUser
+                        ).deletingLastPathComponent()
+                        appState.openFolderInFinder(logs.path)
+                    }
+                    .buttonStyle(HandCursorButtonStyle())
+                }
+            }
+
+            SettingsCard {
+                SettingsRow(
+                    title: L.t("Silent stream card after, minutes"),
+                    description: L.t("While the connection is silent the status shows how long there was no data; after this many minutes a card offers to reconnect. The turn is never ended by silence.")
+                ) {
+                    TextField("10", value: Binding(
+                        get: { appState.settings.streamSilenceMinutes },
+                        set: { value in
+                            appState.updateSettings { $0.streamSilenceMinutes = min(max(value, 1), 120) }
+                        }
+                    ), format: .number)
+                    .frame(width: 70)
+                    .zcodeTextFieldStyle()
+                    .interfaceFont(size: 13)
+                }
+            }
             
             SettingsCard {
                 SettingsToggleRow(

@@ -205,6 +205,15 @@ extension ModelSettingsProviderColumns {
                 commitCustomProviderDraft(custom.id)
             }
 
+            InlineEditableField(
+                title: L.t("Default max output tokens (0 = provider default)"),
+                value: custom.defaultMaxTokens > 0 ? String(custom.defaultMaxTokens) : "0",
+                placeholder: "0"
+            ) { value in
+                customDefaultMaxTokensDraft = value
+                commitCustomProviderDraft(custom.id)
+            }
+
             QuotaStatusView(providerID: custom.id)
         }
     }
@@ -287,6 +296,7 @@ extension ModelSettingsProviderColumns {
             customRequestLimitDraft = custom.requestLimitPerMinute > 0 ? String(custom.requestLimitPerMinute) : ""
             customTokenQuotaDraft = custom.tokenQuotaPerMinute > 0 ? String(custom.tokenQuotaPerMinute) : ""
             customPerKeyLimitDraft = custom.apiKeyLimitPerMinute > 0 ? String(custom.apiKeyLimitPerMinute) : ""
+            customDefaultMaxTokensDraft = custom.defaultMaxTokens > 0 ? String(custom.defaultMaxTokens) : ""
             apiKeysPoolRows = ProviderAPIKeyListLogic.fullList(
                 primary: custom.getSecureAPIKey() ?? "",
                 pool: ProviderAPIKeyPoolStore.load(providerID: custom.id)

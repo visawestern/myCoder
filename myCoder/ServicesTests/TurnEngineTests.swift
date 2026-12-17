@@ -1,0 +1,182 @@
+import Testing
+import Foundation
+@testable import MyCoderCore
+@testable import MyCoderStorage
+@testable import MyCoderServices
+
+/// Книга улучшений, п. 3.1: ход целиком проходит в тесте без SwiftUI —
+/// фейковый транспорт, фейковый исполнитель и авто-одобрение.
+@Suite("Движок хода без SwiftUI (книга, п. 3.1)")
+struct TurnEngineTests {
+
+    private final class FakeTransport: ChatTransport, @unchecked Sendable {
+        private let lock = NSLock()
+        private let script: [[TransportEvent]]
+        private var index = 0
+        private var storedRequests: [TurnRequest] = []
+
+        init(_ script: [[TransportEvent]]) { self.script = script }
+
+        var requests: [TurnRequest] {
+            lock.lock(); defer { lock.unlock() }
+            return storedRequests
+        }
+
+        /// Синхронный помощник: берёт следующий сценарий и запоминает запрос.
+        private func next(for request: TurnRequest) -> [TransportEvent] {
+            lock.lock(); defer { lock.unlock() }
+            storedRequests.append(request)
+            let events = script[min(index, script.count - 1)]
+            index += 1
+            return events
+        }
+
+        func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
+            let events = next(for: request)
+            return AsyncThrowingStream { continuation in
+                for event in events { continuation.yield(event) }
+                continuation.finish()
+            }
+        }
+    }
+
+    private final class FailingTransport: ChatTransport {
+        func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
+            throw CancellationError()
+        }
+    }
+
+    private final class FakeExecutor: TurnToolExecuting, @unchecked Sendable {
+        private let lock = NSLock()
+        private var storedCalls: [WebToolCall] = []
+        var result = "ok: done"
+
+        var calls: [WebToolCall] {
+            lock.lock(); defer { lock.unlock() }
+            return storedCalls
+        }
+
+        private func record(_ call: WebToolCall) {
+            lock.lock(); storedCalls.append(call); lock.unlock()
+        }
+
+        func execute(_ call: WebToolCall) async -> String {
+            record(call)
+            return result
+        }
+    }
+
+    private struct FixedApproval: TurnApprovalGate {
+        let allow: Bool
+        func approve(tool: String, arguments: [String: String]) async -> Bool { allow }
+    }
+
+    private actor EventLog {
+        private(set) var events: [TurnEvent] = []
+        func append(_ event: TurnEvent) { events.append(event) }
+    }
+
+    private func call(_ name: String = "read_file",
+                      _ arguments: String = "{\"path\":\"a.swift\"}") -> NativeToolCall {
+        NativeToolCall(id: "call_1", name: name, arguments: arguments)
+    }
+
+    @Test("Текст и финал без инструментов")
+    func plainTextTurn() async throws {
+        let transport = FakeTransport([[.text("При"), .text("Привет"), .finish(reason: "stop")]])
+        let executor = FakeExecutor()
+        let engine = TurnEngine(transport: transport, executor: executor, approvals: FixedApproval(allow: true))
+        let log = EventLog()
+        try await engine.run(TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")], model: "m")) {
+            await log.append($0)
+        }
+        let events = await log.events
+        #expect(events.contains(.text("Привет")))
+        #expect(events.contains(.finished(finishReason: "stop")))
+        #expect(executor.calls.isEmpty)
+        #expect(transport.requests.count == 1)
+    }
+
+    @Test("Одобренный инструмент исполняется, диалог продолжается")
+    func approvedToolRunsAndContinues() async throws {
+        let transport = FakeTransport([
+            [.toolCall(call()), .finish(reason: "tool_calls")],
+            [.text("готово"), .finish(reason: "stop")],
+        ])
+        let executor = FakeExecutor()
+        let engine = TurnEngine(transport: transport, executor: executor, approvals: FixedApproval(allow: true))
+        let log = EventLog()
+        try await engine.run(TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")], model: "m")) {
+            await log.append($0)
+        }
+        #expect(executor.calls.count == 1)
+        #expect(executor.calls.first?.name == "read_file")
+        let events = await log.events
+        #expect(events.contains { if case .toolStarted = $0 { return true } else { return false } })
+        #expect(events.contains(.toolFinished(callID: "call_1", result: "ok: done")))
+        #expect(events.last == .finished(finishReason: "stop"))
+        // Второй запрос несёт assistant tool_calls и результат роли tool.
+        let second = transport.requests[1].messages
+        #expect(second.contains { $0.role == "assistant" && $0.toolCalls?.first?.name == "read_file" })
+        #expect(second.contains { $0.role == "tool" && $0.toolCallID == "call_1" && $0.content == "ok: done" })
+    }
+
+    @Test("Отказ пользователя: инструмент не исполняется, модель получает отказ")
+    func deniedToolIsNotExecuted() async throws {
+        let transport = FakeTransport([
+            [.toolCall(call()), .finish(reason: "tool_calls")],
+            [.finish(reason: "stop")],
+        ])
+        let executor = FakeExecutor()
+        let engine = TurnEngine(transport: transport, executor: executor, approvals: FixedApproval(allow: false))
+        let log = EventLog()
+        try await engine.run(TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")], model: "m")) {
+            await log.append($0)
+        }
+        #expect(executor.calls.isEmpty)
+        let events = await log.events
+        #expect(events.contains { if case .toolFinished(_, let result) = $0 { return result.contains("denied") } else { return false } })
+        #expect(transport.requests[1].messages.contains { $0.role == "tool" })
+    }
+
+    @Test("Два хода параллельно не смешивают события")
+    func parallelTurnsDoNotMix() async throws {
+        let engineA = TurnEngine(transport: FakeTransport([[.text("A"), .finish(reason: "stop")]]),
+                                 executor: FakeExecutor(), approvals: FixedApproval(allow: true))
+        let engineB = TurnEngine(transport: FakeTransport([[.text("B"), .finish(reason: "stop")]]),
+                                 executor: FakeExecutor(), approvals: FixedApproval(allow: true))
+        let logA = EventLog()
+        let logB = EventLog()
+        async let a: Void = engineA.run(TurnRequest(messages: [], model: "a")) { await logA.append($0) }
+        async let b: Void = engineB.run(TurnRequest(messages: [], model: "b")) { await logB.append($0) }
+        _ = try await (a, b)
+        let eventsA = await logA.events
+        let eventsB = await logB.events
+        #expect(eventsA.contains(.text("A")))
+        #expect(eventsB.contains(.text("B")))
+        #expect(!eventsA.contains(.text("B")))
+    }
+
+    @Test("Отмена транспорта прекращает ход и не исполняет инструменты")
+    func cancellationStopsTurn() async {
+        let executor = FakeExecutor()
+        let engine = TurnEngine(transport: FailingTransport(), executor: executor, approvals: FixedApproval(allow: true))
+        await #expect(throws: CancellationError.self) {
+            try await engine.run(TurnRequest(messages: [], model: "m")) { _ in }
+        }
+        #expect(executor.calls.isEmpty)
+    }
+
+    @Test("Потолок итераций завершает ход и не крутится вечно")
+    func iterationLimit() async throws {
+        let transport = FakeTransport([[.toolCall(call()), .finish(reason: "tool_calls")]])
+        let executor = FakeExecutor()
+        let engine = TurnEngine(transport: transport, executor: executor, approvals: FixedApproval(allow: true))
+        let log = EventLog()
+        try await engine.run(TurnRequest(messages: [], model: "m"), maxIterations: 2) {
+            await log.append($0)
+        }
+        #expect(executor.calls.count == 2)
+        #expect(await log.events.last == .finished(finishReason: "iteration limit"))
+    }
+}

@@ -73,12 +73,42 @@ extension ChatPanelView {
                 if !newValue { retryConfirmation = nil }
             }
         )
+        let limitAlertBinding = Binding<Bool>(
+            get: { outputLimitWarningMessage != nil },
+            set: { newValue in
+                if !newValue { outputLimitWarningMessage = nil }
+            }
+        )
+        let silenceAlertBinding = Binding<Bool>(
+            get: { silenceReconnectMessage != nil },
+            set: { newValue in
+                if !newValue { silenceReconnectMessage = nil }
+            }
+        )
         return content
             .alert(L.t(AppLocalizationKey.locResendTitle), isPresented: resendAlertBinding) {
                 Button(L.t(AppLocalizationKey.locCancel), role: .cancel) { retryConfirmation = nil }
                 Button(L.t(AppLocalizationKey.locResendConfirm)) { confirmRetrySend() }
             } message: {
                 Text(retryConfirmation?.prompt ?? "")
+            }
+            .alert(L.t("Provider cuts replies"), isPresented: limitAlertBinding) {
+                Button(L.t("Later"), role: .cancel) { outputLimitWarningMessage = nil }
+                Button(L.t("Open model parameters")) {
+                    outputLimitWarningMessage = nil
+                    NotificationCenter.default.post(name: .openModelParameters, object: nil)
+                }
+            } message: {
+                Text(outputLimitWarningMessage ?? "")
+            }
+            .alert(L.t("Connection is silent"), isPresented: silenceAlertBinding) {
+                Button(L.t("Keep waiting"), role: .cancel) { silenceReconnectMessage = nil }
+                Button(L.t("Reconnect now")) {
+                    silenceReconnectMessage = nil
+                    streamReconnectSignal.request()
+                }
+            } message: {
+                Text(silenceReconnectMessage ?? "")
             }
             .sheet(item: $captchaSolverContext) { context in
                 WebCaptchaSolverView(context: context)
@@ -158,6 +188,9 @@ extension ChatPanelView {
     /// - Dependencies: `NotificationCenter`.
     package func chatNotificationObserversA<Content: View>(_ content: Content) -> some View {
         content
+            .onReceive(NotificationCenter.default.publisher(for: .retryNow)) { _ in
+                retryNowSignal.request()
+            }
             .onReceive(NotificationCenter.default.publisher(for: .editMessage)) { notification in
                 editMessageFromNotification(notification)
             }

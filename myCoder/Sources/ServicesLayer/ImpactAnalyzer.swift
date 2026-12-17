@@ -58,6 +58,10 @@ package struct ImpactReport: Equatable, Sendable {
 
     package var isEmpty: Bool { dependents.isEmpty && questions.isEmpty }
 
+    /// - Input: нет (отчёт уже собран).
+    /// - Output: секция контекста с обходом, кандидатами и вопросами.
+    /// - What: собирает текст отчёта, не выдавая отсутствие улик за их наличие.
+    /// - Dependencies: `ContextSection`, `ImpactFate`, `ImpactDependency`.
     package func section() -> ContextSection {
         var lines: [String] = []
         if !triggers.isEmpty {
@@ -307,7 +311,17 @@ package enum ImpactAnalyzer {
         // only files whose status is active may appear in an impact report.
         // Symbol endpoints outside `symbolsByID` are stale by construction;
         // file endpoints need the explicit active-path check.
-        let activeFiles = Set(try store.fileStates().values.filter { !$0.isStale }.map(\.path))
+        let activeStates = try store.fileStates().values.filter { !$0.isStale }
+        let root = URL(fileURLWithPath: projectPath)
+        func onDisk(_ path: String) -> Bool {
+            let full = path.hasPrefix("/") ? path : root.appendingPathComponent(path).path
+            return FileManager.default.fileExists(atPath: full)
+        }
+        // Файл могли удалить мимо приложения (книга, п. 1.6): запись без файла
+        // на диске не улика и вычищается из индекса.
+        let missing = activeStates.map(\.path).filter { !onDisk($0) }
+        if !missing.isEmpty { try? store.remove(paths: missing) }
+        let activeFiles = Set(activeStates.map(\.path).filter(onDisk))
         let edges = try store.allEdges().filter {
             Self.isActiveNode($0.from, symbolsByID: symbolsByID, activeFiles: activeFiles)
                 && Self.isActiveNode($0.to, symbolsByID: symbolsByID, activeFiles: activeFiles)
@@ -315,6 +329,7 @@ package enum ImpactAnalyzer {
         let graph = ImpactGraph(symbolsByID: symbolsByID, edges: edges)
         let searchQuery = ([query] + semanticTerms).joined(separator: " ")
         let seeds = try store.search(query: searchQuery, limit: 6)
+            .filter { activeFiles.contains($0.path) }
         return analyze(message: message, seeds: seeds, graph: graph, intent: intent, depth: depth, maxDependents: maxDependents)
     }
 

@@ -232,10 +232,16 @@ package struct ModelPickerDropdown: View {
                         .foregroundColor(meta.isSelected ? Color.mimo.brand : Color.mimo.textMuted.opacity(0.6))
                         .frame(width: 12)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(ModelGroupingLogic.splitModelID(modelID).name)
-                            .interfaceFont(size: 11, weight: meta.isSelected ? .semibold : .regular, design: .monospaced)
-                            .foregroundColor(meta.isSelected ? Color.mimo.brand : Color.mimo.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 5) {
+                            Text(ModelGroupingLogic.splitModelID(modelID).name)
+                                .interfaceFont(size: 11, weight: meta.isSelected ? .semibold : .regular, design: .monospaced)
+                                .foregroundColor(meta.isSelected ? Color.mimo.brand : Color.mimo.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            // Здоровье провайдера рядом с моделью (книга, п. 7.3).
+                            ProviderHealthDot(
+                                providerID: appState.selectedProviderID,
+                                fallbackConnected: nil, size: 6)
+                        }
                         if meta.isInternal || !meta.badges.isEmpty || meta.context != nil {
                             HStack(spacing: 4) {
                                 if meta.isInternal {

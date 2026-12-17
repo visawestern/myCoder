@@ -21,7 +21,7 @@ extension DatabaseBridge {
             )
             return sessionTree(from: records)
         } catch {
-            print("❌ Failed to load the session tree from the program database: \(error)")
+           AppLog.append("❌ Failed to load the session tree from the program database: \(error)")
             return ([], [:])
         }
     }

@@ -24,20 +24,30 @@ struct ProjectWebToolTodoTests {
         let root = try makeRoot()
         let exec = makeExecutor(root: root)
 
+        // completed без работы по пункту не принимается (книга, п. 1.5):
+        // статус возвращается в in_progress с объяснением.
         let todos = "{\"todos\": [{\"id\": \"1\", \"content\": \"Fix bug\", \"status\": \"pending\"}, {\"id\": \"2\", \"content\": \"Write tests\", \"status\": \"completed\"}]}"
         let writeResult = await exec.execute(WebToolCall(name: "todo_write", arguments: ["todos": todos]))
-
         #expect(writeResult.hasPrefix("ok"), "todo_write should succeed, got: \(writeResult)")
+        #expect(writeResult.contains("NOT completed without evidence"), "got: \(writeResult)")
 
         let readResult = await exec.execute(WebToolCall(name: "todo_read", arguments: [:]))
         #expect(readResult.contains("Fix bug"), "todo_read should contain first todo")
         #expect(readResult.contains("Write tests"), "todo_read should contain second todo")
         #expect(readResult.contains("pending"), "todo_read should show pending status")
-        #expect(readResult.contains("completed"), "todo_read should show completed status")
+        #expect(readResult.contains("in_progress"), "second todo was downgraded")
+
+        // После реального вызова инструмента тот же completed принимается.
+        _ = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
+        let accepted = await exec.execute(WebToolCall(name: "todo_write", arguments: ["todos": todos]))
+        #expect(accepted.hasPrefix("ok"), "got: \(accepted)")
+        #expect(!accepted.contains("NOT completed"), "got: \(accepted)")
+        let after = await exec.execute(WebToolCall(name: "todo_read", arguments: [:]))
+        #expect(after.contains("completed"))
     }
 
     @Test("taskCreate/taskUpdate: честные ошибки статуса/id и успешное обновление")
-    func taskCreateUpdateBranches() throws {
+    func taskCreateUpdateBranches() async throws {
         let root = try makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let exec = makeExecutor(root: root)
@@ -51,6 +61,8 @@ struct ProjectWebToolTodoTests {
             .contains("no task with id"))
         #expect(exec.taskUpdate(id: id, content: nil, status: "weird")
             .contains("unknown status"))
+        // Работа по пункту, иначе completed не принимается (п. 1.5).
+        _ = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
         let updated = exec.taskUpdate(id: id, content: "new content", status: "completed")
         #expect(updated.hasPrefix("ok: updated task"))
         #expect(updated.contains("[completed]"))

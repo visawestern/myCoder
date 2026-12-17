@@ -37,6 +37,7 @@ package struct WebToolCallParseIssue: Equatable {
 package enum WebEmulatedTool: String, CaseIterable, Sendable {
     case readFile = "read_file"
     case writeFile = "write_file"
+    case appendFile = "append_file"
     case editFile = "edit_file"
     case listDir = "list_dir"
     case grep = "grep"
@@ -90,6 +91,7 @@ package enum WebEmulatedTool: String, CaseIterable, Sendable {
         switch self {
         case .readFile: return #"{"path": "<relative path>", "limit": "<optional max lines>", "offset": "<optional 1-based first line>"}"#
         case .writeFile: return #"{"path": "<relative path>", "content": "<file content>"}"#
+        case .appendFile: return #"{"path": "<relative path>", "content": "<text to append>"}"#
         case .editFile: return #"{"path": "<relative path>", "old": "<text>", "new": "<text>"}"#
         case .listDir: return #"{"path": "<relative path>"}"#
         case .grep: return #"{"pattern": "<regex>", "path": "<relative path>"}"#
@@ -127,6 +129,7 @@ package enum WebEmulatedTool: String, CaseIterable, Sendable {
         switch self {
         case .readFile: return "Read a file's contents. Page large files with 'limit' (max lines) + 'offset' (1-based first line)."
         case .writeFile: return "Create or overwrite a file."
+        case .appendFile: return "Append text to the end of a file (creates it if missing)."
         case .editFile: return "Replace an exact substring in a file."
         case .listDir: return "List entries of a directory."
         case .grep: return "Search files for a regex pattern."
@@ -165,7 +168,7 @@ package enum WebEmulatedTool: String, CaseIterable, Sendable {
     /// initial context stays small (Pi-style minimal profile).
     package var isCore: Bool {
         switch self {
-        case .readFile, .writeFile, .editFile, .listDir, .runCommand:
+        case .readFile, .writeFile, .appendFile, .editFile, .listDir, .runCommand:
             return true
         default:
             return false

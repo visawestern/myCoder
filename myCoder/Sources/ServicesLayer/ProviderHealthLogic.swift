@@ -1,0 +1,113 @@
+import Foundation
+
+import MyCoderCore
+import MyCoderStorage
+/// Состояние провайдера по последним ответам (книга улучшений, п. 7.3).
+package enum ProviderHealthState: Equatable, Sendable {
+    case ok
+    /// Лимит/квота: следующая проверка через `until`, заявленный сброс — справка.
+    case limited(until: Date, claimedReset: Date?)
+    /// Ключ не принят (401/403).
+    case keyRejected
+    /// Временная недоступность (5xx, сеть, пустой ответ).
+    case unavailable(reason: String)
+}
+
+/// Уровень для цвета точки в UI.
+package enum ProviderHealthLevel: String, Sendable {
+    case ok
+    case warning
+    case error
+    case unknown
+}
+
+/// Решения вокруг здоровья провайдера: классификация ошибки, уровень и
+/// короткая подпись. Чистая логика без SwiftUI (книга, п. 7.3).
+package enum ProviderHealthLogic {
+    /// Через сколько проверяется лимитированный провайдер: заявленному
+    /// провайдером сбросу не доверяем (п. 1.2).
+    package static let recheckInterval: TimeInterval = 5 * 60
+
+    /// - Input: ошибка хода и «сейчас».
+    /// - Output: состояние провайдера.
+    /// - What: лимит/квота → limited на 5 минут, 401/403 → ключ, 404 →
+    ///   недоступен, 5xx/сеть → недоступен, отмена → ok.
+    /// - Dependencies: `ModelRotationLogic.classify`, `ChatConsoleLog.shortError`.
+    package static func classify(error: Error, now: Date = Date()) -> ProviderHealthState {
+        if error is CancellationError { return .ok }
+        if let chat = error as? DirectChatError {
+            switch chat {
+            case .http(let status, let body):
+                if status == 401 || status == 403 { return .keyRejected }
+                if status == 404 { return .unavailable(reason: "HTTP 404 (model)") }
+                if status == 429 || status == 402 || ModelRotationLogic.mentionsLimit(body) {
+                    return .limited(until: now.addingTimeInterval(recheckInterval),
+                                    claimedReset: ModelRotationLogic.resetDate(from: body, now: now))
+                }
+                return .unavailable(reason: "HTTP \(status)")
+            case .quotaBlocked(let text):
+                return .limited(until: now.addingTimeInterval(recheckInterval),
+                                claimedReset: ModelRotationLogic.resetDate(from: text, now: now))
+            case .transport(let message):
+                return .unavailable(reason: message)
+            case .decode, .emptyResponse:
+                return .unavailable(reason: ChatConsoleLog.shortError(chat))
+            }
+        }
+        switch ModelRotationLogic.classify(error, now: now) {
+        case .limit(let reset):
+            return .limited(until: now.addingTimeInterval(recheckInterval), claimedReset: reset)
+        case .transient:
+            return .unavailable(reason: ChatConsoleLog.shortError(error))
+        case .broken:
+            return .unavailable(reason: ChatConsoleLog.shortError(error))
+        case .oversizedRequest:
+            return .unavailable(reason: "request too big")
+        }
+    }
+
+    /// - Input: состояние (nil — ответов ещё не было).
+    /// - Output: уровень для цвета точки.
+    /// - What: лимит — жёлтый, отказ/недоступность — красный, нет данных — unknown.
+    /// - Dependencies: нет.
+    package static func level(for state: ProviderHealthState?) -> ProviderHealthLevel {
+        switch state {
+        case .none: return .unknown
+        case .ok: return .ok
+        case .limited: return .warning
+        case .keyRejected, .unavailable: return .error
+        }
+    }
+
+    /// - Input: состояние и «сейчас».
+    /// - Output: подпись для подсказки точки.
+    /// - What: лимит показывает обратный отсчёт и заявленный сброс справкой.
+    /// - Dependencies: `countdown`, `ModelRotationLogic.humanDuration`.
+    package static func label(for state: ProviderHealthState?, now: Date = Date()) -> String {
+        guard let state else { return L.t("no recent answer") }
+        switch state {
+        case .ok:
+            return L.t("working")
+        case .limited(let until, let claimed):
+            var text = L.t("limit, check in %@", countdown(until, now))
+            if let claimed, claimed > now {
+                text += " · " + L.t("provider: reset in %@ (not used)",
+                                    ModelRotationLogic.humanDuration(claimed.timeIntervalSince(now)))
+            }
+            return text
+        case .keyRejected:
+            return L.t("API key rejected")
+        case .unavailable(let reason):
+            return L.t("unavailable: %@", reason)
+        }
+    }
+
+    /// - Input: момент проверки и «сейчас».
+    /// - Output: «M:SS» до проверки.
+    /// - What: короткий обратный отсчёт для статуса.
+    /// - Dependencies: нет.
+    package static func countdown(_ until: Date, _ now: Date) -> String {
+        let total = max(0, Int(until.timeIntervalSince(now)))
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}

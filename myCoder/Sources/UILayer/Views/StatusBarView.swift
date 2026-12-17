@@ -32,11 +32,11 @@ package struct StatusBarView: View {
     
     package var body: some View {
         HStack(spacing: 12) {
-            // Connection state is a dot; the word lives in the tooltip.
-            Circle()
-                .fill(appState.selectedProviderConnected ? Color.mimo.success : Color.mimo.error)
-                .frame(width: 8, height: 8)
-                .help(appState.selectedProviderConnected ? L.t(AppLocalizationKey.locConnected) : L.t(AppLocalizationKey.locDisconnected))
+            // Состояние провайдера: точка, слово — в подсказке (книга, п. 7.3).
+            ProviderHealthDot(
+                providerID: appState.selectedProviderID,
+                fallbackConnected: appState.selectedProviderConnected
+            )
             
             Rectangle()
                 .fill(Color.mimo.border)

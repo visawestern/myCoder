@@ -67,7 +67,10 @@ package struct ContentView: View {
             // Правая панель — только внутри открытого чата: на стартовом
             // экране (чат не выбран) там чужие цель/план/терминал другого
             // чата (owner report 2026-12-07).
-            if appState.showGoal, appState.selectedSession != nil {
+            // Правая панель «Проекты»: только когда не открыта консоль —
+            // это две разные правые панели, одновременно их не бывает
+            // (owner: либо проекты, либо звёздочка).
+            if appState.showGoal, !appState.consoleVisible, appState.selectedSession != nil {
                 Rectangle()
                     .fill(Color.mimo.border)
                     .frame(width: 1)

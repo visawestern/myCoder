@@ -2,6 +2,7 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
+import MyCoderServicesLogging
 /// Cooldowns of limited models. Shared between turns: the next turn starts on
 /// a free model, and the first model comes back once its cooldown has passed.
 package final class ModelCooldownStore: @unchecked Sendable {
@@ -85,6 +86,8 @@ package struct ModelRotationRunner {
     package var store: ModelCooldownStore = .shared
     package var now: @Sendable () -> Date = { Date() }
     package var sleep: @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep
+    /// Кнопка «Повторить сейчас» прерывает ожидание следующей проверки (п. 1.2).
+    package var retryNow: RetryNowSignal?
     /// Jitter source in −1…1 (tests pass 0).
     package var jitter: @Sendable () -> Double = RequestRetryPolicy.defaultJitter
     /// Orchestrator mode: reads the error and says retry or switch.
@@ -133,7 +136,7 @@ package struct ModelRotationRunner {
                     ?? time.addingTimeInterval(ModelRotationLogic.recheckInterval)
                 let wait = min(max(earliest.timeIntervalSince(time), 1), ModelRotationLogic.recheckInterval)
                 onEvent(.waiting(until: time.addingTimeInterval(wait)))
-                try await sleep(wait)
+                try await RequestRetryPolicy.sleep(wait, retryNow: retryNow, sleep: sleep)
                 continue
             }
             if let previous = current, previous != target {
@@ -181,7 +184,7 @@ package struct ModelRotationRunner {
             if retry {
                 let delay = RequestRetryPolicy.jittered(RequestRetryPolicy.delayBeforeRetry(attempt: count), unit: jitter())
                 onEvent(.retrying(target: target, attempt: count + 1, delay: delay, error: ChatConsoleLog.shortError(error)))
-                try await sleep(delay)
+                try await RequestRetryPolicy.sleep(delay, retryNow: retryNow, sleep: sleep)
                 return .failing
             }
             rest(target, time: time, claimedReset: nil, failures: &failures)

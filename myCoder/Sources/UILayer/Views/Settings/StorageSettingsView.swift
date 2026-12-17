@@ -32,6 +32,8 @@ package struct StorageSettingsView: View {
     @State package var deletionNotice: ProjectDeletionOutcomeLogic.Notice?
     @State package var pendingAppConfigurationImportURL: URL?
     @State package var appConfigurationNotice: AppConfigurationTransferLogic.Notice?
+    /// Бэкапы миграций БД (книга, п. 5.4): видны и удаляются вручную.
+    @State package var migrationBackups: [MigrationBackup] = []
     
     package var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -90,6 +92,45 @@ package struct StorageSettingsView: View {
                     }
                 }
                 .padding(4)
+            }
+
+            // Бэкапы миграций БД (книга, п. 5.4): самый новый хранится всегда,
+            // старые уходят в Корзину через 30 дней; здесь их видно и можно
+            // убрать вручную.
+            if !migrationBackups.isEmpty {
+                SettingsCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L.t("Database migration backups"))
+                            .interfaceFont(size: 13, weight: .semibold)
+                            .foregroundColor(Color.mimo.textPrimary)
+                        Text(L.t("The newest backup is always kept; older ones are moved to the Trash 30 days after a successful update."))
+                            .interfaceFont(size: 11)
+                            .foregroundColor(Color.mimo.textSecondary)
+                        ForEach(migrationBackups, id: \.name) { backup in
+                            HStack(spacing: 8) {
+                                Image(systemName: "archivebox")
+                                    .interfaceFont(size: 10)
+                                    .foregroundColor(Color.mimo.textMuted)
+                                Text(backup.name)
+                                    .interfaceFont(size: 11, design: .monospaced)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer()
+                                Text(ByteCountFormatter.string(
+                                    fromByteCount: Int64(backup.bytes), countStyle: .file))
+                                    .interfaceFont(size: 10)
+                                    .foregroundColor(Color.mimo.textMuted)
+                                Button(L.t("Move to Trash")) {
+                                    try? FileManager.default.trashItem(at: backup.url, resultingItemURL: nil)
+                                    refreshStats()
+                                }
+                                .buttonStyle(HandCursorButtonStyle())
+                                .interfaceFont(size: 10)
+                            }
+                        }
+                    }
+                    .padding(4)
+                }
             }
             
             // Auto-archive card

@@ -53,7 +53,7 @@ extension AppState {
         }
         MyCoderAPIServer.appendLog("🧭 initializeDatabase: done, sessions=\(sessions.count)")
 
-        print("✅ Database initialized successfully")
+       AppLog.append("✅ Database initialized successfully")
     }
     
     /// Загрузить проекты из локальной БД
@@ -75,7 +75,7 @@ extension AppState {
         self.workspaces = workspacesList
         self.refreshProjectRegistry()
         
-        print("✅ Loaded \(projects.count) projects from database")
+       AppLog.append("✅ Loaded \(projects.count) projects from database")
     }
     
     /// Загрузить сессии проекта из БД
@@ -170,7 +170,7 @@ extension AppState {
             selectedPath: selectedWorkspace?.path,
             workspaces: workspaces.map { ProjectSessionRoutingLogic.WorkspacePath(id: $0.id, path: $0.path) }
         ) else {
-            print("❌ Cannot create session without a resolvable project: \(projectId)")
+           AppLog.append("❌ Cannot create session without a resolvable project: \(projectId)")
             return
         }
         db.createSession(

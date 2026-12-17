@@ -134,7 +134,7 @@ extension DatabaseBridge {
                 )
             }
         } catch {
-            print("❌ Failed to load messages: \(error)")
+           AppLog.append("❌ Failed to load messages: \(error)")
             return []
         }
     }
@@ -161,7 +161,7 @@ extension DatabaseBridge {
                 )
             }
         } catch {
-            print("❌ Failed to load messages: \(error)")
+           AppLog.append("❌ Failed to load messages: \(error)")
             return []
         }
     }

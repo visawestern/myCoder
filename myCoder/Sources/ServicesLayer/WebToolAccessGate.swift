@@ -43,7 +43,7 @@ package enum WebToolAccessGate {
         // Виртуальная plan-папка (plan://) живёт только в памяти чата и не
         // касается диска: одобрение не нужно ни на каком уровне доступа.
         if PlanWorkspacePath.isVirtual(args["path"] ?? ""),
-           [.readFile, .writeFile, .editFile, .listDir, .grep, .glob].contains(tool) {
+           [.readFile, .writeFile, .appendFile, .editFile, .listDir, .grep, .glob].contains(tool) {
             return .allow
         }
 
@@ -80,7 +80,7 @@ package enum WebToolAccessGate {
             return .allow
         // File-modifying tools — ask before mutating; higher edit levels allow
         // execution after the user has chosen the corresponding global policy.
-        case .writeFile, .editFile:
+        case .writeFile, .appendFile, .editFile:
             return accessLevel == .askBeforeChanges ? .requireApproval : .allow
         // The whole todo/task checklist is host-managed and belongs to the
         // session, so Edit automatically may rewrite all of it.
@@ -144,7 +144,7 @@ package enum WebToolAccessGate {
         arguments: [String: String]
     ) -> String? {
         switch tool {
-        case .readFile, .writeFile, .editFile, .listDir, .grep, .glob, .readSymbol, .lsp:
+        case .readFile, .writeFile, .appendFile, .editFile, .listDir, .grep, .glob, .readSymbol, .lsp:
             return arguments["path"]
         default:
             return nil

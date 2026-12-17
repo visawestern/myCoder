@@ -85,7 +85,7 @@ package struct ModelRoutingRolePicker: View {
                                 onSelect(ModelAssignment(
                                     providerID: group.providerID,
                                     modelID: modelID,
-                                    parameters: ModelCallParametersStore.parameters(for: modelID)
+                                    parameters: ModelParameterResolver.parameters(for: modelID)
                                 ))
                             }
                         }

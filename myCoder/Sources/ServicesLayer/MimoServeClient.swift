@@ -236,7 +236,7 @@ open class MimoServeClient {
         if StreamDiagnostics.isEnabled {
             StreamDiagnostics.log(
                 "[REQ] \(url(for: .sessionPrompt(sessionID))) body=\(String(data: data, encoding: .utf8) ?? "")",
-                file: "/tmp/mycoder_sse.log"
+                channel: .sse
             )
         }
         let url = url(for: .sessionPrompt(sessionID))

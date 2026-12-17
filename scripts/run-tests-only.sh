@@ -3,7 +3,8 @@
 # run-tests-only.sh — Автоматические тесты ОТДЕЛЬНО от сборки приложения.
 #
 # По умолчанию запускает автоматические цели: MyCoderCoreTests,
-# MyCoderStorageTests, MyCoderServicesTests, MyCoderLintTests и myCoderTests
+# MyCoderStorageTests, MyCoderServicesExecutionTests,
+# MyCoderServicesLoggingTests, MyCoderServicesTests, MyCoderLintTests и myCoderTests
 # (детерминированные, изолированные unit/integration-тесты). Системные и
 # живые тесты живут в `myCoderManualTests` и здесь не участвуют.
 #
@@ -26,5 +27,5 @@ cd "$PROJECT_ROOT"
 
 # Filter by target module: `<Target>.<Suite>` is matched by SwiftPM.
 # Extra args (--skip-build, --filter ...) are appended.
-AUTOMATIC_TARGETS='MyCoderCoreTests|MyCoderStorageTests|MyCoderServicesTests|MyCoderLintTests|myCoderTests'
+AUTOMATIC_TARGETS='MyCoderCoreTests|MyCoderStorageTests|MyCoderServicesExecutionTests|MyCoderServicesLoggingTests|MyCoderServicesTests|MyCoderLintTests|myCoderTests'
 swift test --jobs 8 --disable-sandbox --filter "^($AUTOMATIC_TARGETS)\\." "$@"

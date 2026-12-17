@@ -58,7 +58,7 @@ extension AppState {
         if StreamDiagnostics.isEnabled {
             StreamDiagnostics.log(
                 "[REINDEX] start paths=\(paths.joined(separator: ","))",
-                file: "/tmp/mycoder_agent.log"
+                channel: .agent
             )
         }
         // «Индексировать новые папки» (owner 2026-12-13): изменённый файл
@@ -77,13 +77,13 @@ extension AppState {
                 if StreamDiagnostics.isEnabled {
                     StreamDiagnostics.log(
                         "[REINDEX] saved stored=\(stored.count) updated=\(updated.count)",
-                        file: "/tmp/mycoder_agent.log"
+                        channel: .agent
                     )
                 }
             } else if StreamDiagnostics.isEnabled {
                 StreamDiagnostics.log(
                     "[REINDEX] no-change stored=\(stored.count)",
-                    file: "/tmp/mycoder_agent.log"
+                    channel: .agent
                 )
             }
         }

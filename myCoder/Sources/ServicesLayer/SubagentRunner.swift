@@ -107,10 +107,6 @@ package enum SubagentRunner {
             ? basePrompt
             : basePrompt + "\n\n" + context.directives.joined(separator: "\n")
 
-        var conversation: [Message] = [
-            Message(role: .system, content: systemPrompt),
-            Message(role: .user, content: prompt)
-        ]
         let boundaryRoot = context.workingRoot ?? context.projectRoot
         var executor = ProjectWebToolExecutor(
             projectRoot: boundaryRoot,
@@ -119,56 +115,39 @@ package enum SubagentRunner {
         executor.automaticDiagnostics = true
         // A worker in an isolated worktree may only touch that worktree.
         executor.workerWorktreeRoot = context.workingRoot
-        var finalText = ""
-        var failed = false
 
-        for _ in 0..<maxToolIterations {
-            let response: String
-            do {
-                response = try await callModel(conversation: conversation, context: context)
-            } catch {
-                finalText = "error: \(error.localizedDescription)"
-                failed = true
-                break
-            }
-            DatabaseBridge.shared.saveMessage(
-                Message(role: .assistant, content: response),
-                sessionId: child.id
-            )
-            NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
-            finalText = response
-            let calls = WebToolProtocolEmulator.parseToolCalls(from: response)
-            if calls.isEmpty || WebToolProtocolEmulator.isFinalResponse(response) {
-                break
-            }
-            var resultsBlock = ""
-            for call in calls {
-                let result: String
-                let canonicalName = WebToolProtocolEmulator.canonicalized(call).name
-                if !context.allowedTools.contains(canonicalName) {
-                    result = "denied: \(call.name) may not run inside a sub-agent. Ask the parent agent to perform changes; report what you found instead."
-                } else if let outside = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: boundaryRoot) {
-                    // The child runs pre-approved, so it must never reach a
-                    // path the parent could only touch after the user's
-                    // verdict (audit 2026-12-11, F07).
-                    result = "denied: \(outside) is outside the project. A sub-agent may only read inside the project; ask the parent agent."
-                } else {
-                    result = await executor.execute(call, userApproved: true)
-                }
-                resultsBlock += WebToolProtocolEmulator.formatToolResult(
-                    name: call.name, result: result
-                ) + "\n"
-            }
-            conversation.append(Message(role: .assistant, content: response))
-            conversation.append(Message(role: .user, content: resultsBlock))
+        // Тот же цикл, что у чата, через общий TurnEngine (книга, п. 3.1):
+        // транспорт подагента делает HTTP-раунд и персистит ответ, движок
+        // одобряет и исполняет вызовы, запреты остаются в исполнителе.
+        let transport = SubagentPromptTransport(context: context, childID: child.id)
+        let engine = TurnEngine(
+            transport: transport,
+            executor: SubagentToolExecutor(
+                boundaryRoot: boundaryRoot,
+                allowedTools: context.allowedTools,
+                executor: executor),
+            approvals: SubagentAutoApproval()
+        )
+        var failureText: String?
+        do {
+            try await engine.run(
+                TurnRequest(messages: [
+                    DirectChatMessage(role: "system", content: systemPrompt),
+                    DirectChatMessage(role: "user", content: prompt)
+                ], model: "subagent"),
+                maxIterations: maxToolIterations
+            ) { _ in }
+        } catch {
+            failureText = "error: \(error.localizedDescription)"
         }
 
         DatabaseBridge.shared.setSubagentStatus(
             sessionID: child.id,
-            status: failed ? SubagentRunner.statusFailed : SubagentRunner.statusDone
+            status: failureText == nil ? SubagentRunner.statusDone : SubagentRunner.statusFailed
         )
         NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
-        return (finalText, failed)
+        let lastResponse = await transport.lastResponse
+        return (failureText ?? lastResponse, failureText != nil)
     }
 
     /// - Input: `description`, `prompt`, `context` — как у `makeChild/runChild`.
@@ -189,7 +168,7 @@ package enum SubagentRunner {
         }
     }
 
-    private static func callModel(conversation: [Message], context: Context) async throws -> String {
+    fileprivate static func callModel(conversation: [Message], context: Context) async throws -> String {
         switch context.transport {
         case .openAICompatible(let baseURL, let apiKey, let model):
             let result = try await DirectChatClient.send(
@@ -204,6 +183,108 @@ package enum SubagentRunner {
             return result.content
         case .unsupported(let reason):
             return "error: \(reason)"
+        }
+    }
+}
+
+/// Авто-одобрение подагента: он работает без пользовательской карточки, а
+/// запреты (чужой инструмент, путь вне проекта) проверяет исполнитель.
+private struct SubagentAutoApproval: TurnApprovalGate {
+    /// - Input: инструмент и аргументы.
+    /// - Output: всегда true.
+    /// - What: одобрение уже дано политикой подагента.
+    /// - Dependencies: нет.
+    func approve(tool: String, arguments: [String: String]) async -> Bool { true }
+}
+
+/// Исполнение вызова подагента: те же запреты, что были в ручном цикле.
+private struct SubagentToolExecutor: TurnToolExecuting {
+    let boundaryRoot: String
+    let allowedTools: Set<String>
+    let executor: ProjectWebToolExecutor
+
+    /// - Input: вызов инструмента.
+    /// - Output: результат или отказ текстом.
+    /// - What: чужой инструмент и путь вне проекта отклоняются, остальное
+    ///   исполняется предодобренным исполнителем.
+    /// - Dependencies: `WebToolProtocolEmulator`, `WebToolAccessGate`,
+    ///   `ProjectWebToolExecutor`.
+    func execute(_ call: WebToolCall) async -> String {
+        let canonicalName = WebToolProtocolEmulator.canonicalized(call).name
+        if !allowedTools.contains(canonicalName) {
+            return "denied: \(call.name) may not run inside a sub-agent. Ask the parent agent to perform changes; report what you found instead."
+        }
+        if let outside = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: boundaryRoot) {
+            return "denied: \(outside) is outside the project. A sub-agent may only read inside the project; ask the parent agent."
+        }
+        return await executor.execute(call, userApproved: true)
+    }
+}
+
+/// Транспорт подагента для `TurnEngine`: один HTTP-раунд `callModel`,
+/// персист ответа в дочернюю сессию и нормализация текстовых вызовов.
+private actor SubagentPromptTransport: ChatTransport {
+    let context: SubagentRunner.Context
+    let childID: String
+    private(set) var lastResponse = ""
+
+    init(context: SubagentRunner.Context, childID: String) {
+        self.context = context
+        self.childID = childID
+    }
+
+    /// - Input: запрос шага (история сообщений движка).
+    /// - Output: поток событий транспорта.
+    /// - What: делает раунд `callModel`, сохраняет ответ модели в дочернюю
+    ///   сессию, уведомляет UI и отдаёт текст + разобранные вызовы.
+    /// - Dependencies: `SubagentRunner.callModel`, `DatabaseBridge`,
+    ///   `WebToolProtocolEmulator`.
+    func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
+        var names: [String: String] = [:]
+        for message in request.messages {
+            for call in message.toolCalls ?? [] { names[call.id] = call.name }
+        }
+        let conversation = request.messages.map { message -> Message in
+            let role = Self.messageRole(message.role)
+            let content = message.role == "tool"
+                ? WebToolProtocolEmulator.formatToolResult(
+                    name: names[message.toolCallID ?? ""] ?? "tool",
+                    result: message.content)
+                : message.content
+            return Message(role: role, content: content)
+        }
+        let response = try await SubagentRunner.callModel(conversation: conversation, context: context)
+        lastResponse = response
+        DatabaseBridge.shared.saveMessage(
+            Message(role: .assistant, content: response),
+            sessionId: childID
+        )
+        NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
+        var events: [TransportEvent] = [.text(response)]
+        if !WebToolProtocolEmulator.isFinalResponse(response) {
+            for call in WebToolProtocolEmulator.parseToolCalls(from: response) {
+                let args = (try? JSONSerialization.data(withJSONObject: call.arguments))
+                    .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                events.append(.toolCall(NativeToolCall(
+                    id: UUID().uuidString, name: call.name, arguments: args)))
+            }
+        }
+        events.append(.finish(reason: "stop"))
+        return AsyncThrowingStream { continuation in
+            for event in events { continuation.yield(event) }
+            continuation.finish()
+        }
+    }
+
+    /// - Input: роль строкой из `DirectChatMessage`.
+    /// - Output: роль `Message`.
+    /// - What: tool-сообщения подагент видит как user (результат инструмента).
+    /// - Dependencies: `MessageRole`.
+    private static func messageRole(_ role: String) -> MessageRole {
+        switch role {
+        case "assistant": return .assistant
+        case "system": return .system
+        default: return .user
         }
     }
 }

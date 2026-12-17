@@ -112,6 +112,8 @@ package struct ModelRotationSection: View {
 
     @State private var available: [String: [String]] = [:]
     @State private var names: [String: String] = [:]
+    /// Модель цепочки → поддерживает ли её транспорт ротацию.
+    @State private var rotationSupported: [String: Bool] = [:]
 
     private var rotation: [ModelAssignment] { appState.modelRoutingConfiguration.rotation }
 
@@ -128,8 +130,12 @@ package struct ModelRotationSection: View {
                 .interfaceFont(size: 9)
                 .foregroundColor(Color.mimo.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(Array(rotation.enumerated()), id: \.offset) { index, assignment in
-                row(index: index, assignment: assignment)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(rotation.enumerated()), id: \.offset) { index, assignment in
+                        row(index: index, assignment: assignment, now: context.date)
+                    }
+                }
             }
         }
         .onAppear(perform: load)
@@ -157,31 +163,80 @@ package struct ModelRotationSection: View {
         .fixedSize()
     }
 
-    /// - Input: позиция и модель. - Output: строка очереди с кнопками.
-    /// - What: «выше» меняет порядок, «×» убирает модель.
-    /// - Dependencies: `ModelRoutingSwitchesLogic`, `ModelRoutingPanelLogic.assignmentLabel`.
-    private func row(index: Int, assignment: ModelAssignment) -> some View {
-        HStack(spacing: 6) {
-            Text("\(index + 1).")
-                .interfaceFont(size: 10)
-                .foregroundColor(Color.mimo.textMuted)
-            Text(ModelRoutingPanelLogic.assignmentLabel(assignment, names: names))
-                .interfaceFont(size: 10)
-                .foregroundColor(Color.mimo.textPrimary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 4)
-            Button {
-                apply(ModelRoutingSwitchesLogic.movingUpInRotation(appState.modelRoutingConfiguration, at: index))
-            } label: { Image(systemName: "arrow.up") }
-                .buttonStyle(HandCursorButtonStyle())
-                .disabled(index == 0)
-                .help(L.t("Move up"))
-            Button {
-                apply(ModelRoutingSwitchesLogic.removingFromRotation(appState.modelRoutingConfiguration, at: index))
-            } label: { Image(systemName: "xmark") }
-                .buttonStyle(HandCursorButtonStyle())
-                .help(L.t("Remove"))
+    /// - Input: позиция, модель и текущее время.
+    /// - Output: строка очереди: номер, имя, статус и кнопки.
+    /// - What: строку можно перетащить на другую позицию (порядок задаёт
+    ///   пользователь), «выше» и «×» остаются для клавиатуры/точности; статус
+    ///   живой: «текущая», «в лимите — проверка через m:ss», «работает», а для
+    ///   транспорта без ротации — честная пометка.
+    /// - Dependencies: `ModelRoutingSwitchesLogic`, `ModelCooldownStore`,
+    ///   `ModelRotationLogic`, `ModelRoutingPanelLogic.assignmentLabel`.
+    private func row(index: Int, assignment: ModelAssignment, now: Date) -> some View {
+        let key = "\(assignment.providerID)::\(assignment.modelID)"
+        let cooldown = ModelCooldownStore.shared.cooldown(for: key, now: now)
+        let claimed = ModelCooldownStore.shared.claimedReset(for: key)
+        let isCurrent = assignment.providerID == appState.selectedProviderID
+            && assignment.modelID == appState.selectedModel
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Image(systemName: "line.3.horizontal")
+                    .interfaceFont(size: 9)
+                    .foregroundColor(Color.mimo.textMuted)
+                    .help(L.t("Drag to reorder"))
+                Text("\(index + 1).")
+                    .interfaceFont(size: 10)
+                    .foregroundColor(Color.mimo.textMuted)
+                Text(ModelRoutingPanelLogic.assignmentLabel(assignment, names: names))
+                    .interfaceFont(size: 10)
+                    .foregroundColor(Color.mimo.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if isCurrent {
+                    Text(L.t("current"))
+                        .interfaceFont(size: 9)
+                        .foregroundColor(Color.mimo.success)
+                }
+                Spacer(minLength: 4)
+                Button {
+                    apply(ModelRoutingSwitchesLogic.movingUpInRotation(appState.modelRoutingConfiguration, at: index))
+                } label: { Image(systemName: "arrow.up") }
+                    .buttonStyle(HandCursorButtonStyle())
+                    .disabled(index == 0)
+                    .help(L.t("Move up"))
+                Button {
+                    apply(ModelRoutingSwitchesLogic.removingFromRotation(appState.modelRoutingConfiguration, at: index))
+                } label: { Image(systemName: "xmark") }
+                    .buttonStyle(HandCursorButtonStyle())
+                    .help(L.t("Remove"))
+            }
+            HStack(spacing: 8) {
+                if rotationSupported[key] == false {
+                    Text(L.t("Rotation does not work for this transport yet"))
+                        .foregroundColor(Color.mimo.warning)
+                } else if let cooldown {
+                    Text(L.t("In limit — checking in %@",
+                              ModelRotationLogic.humanDuration(cooldown.timeIntervalSince(now))))
+                        .foregroundColor(Color.mimo.warning)
+                    if let claimed, claimed > now {
+                        Text(L.t("provider: reset in %@ (not used)",
+                                  ModelRotationLogic.humanDuration(claimed.timeIntervalSince(now))))
+                            .foregroundColor(Color.mimo.textMuted)
+                    }
+                } else {
+                    Text(L.t("Working"))
+                        .foregroundColor(Color.mimo.success)
+                }
+            }
+            .interfaceFont(size: 9)
+            .padding(.leading, 18)
+        }
+        .contentShape(Rectangle())
+        .draggable(String(index))
+        .dropDestination(for: String.self) { items, _ in
+            guard let raw = items.first, let from = Int(raw), from != index else { return false }
+            apply(ModelRoutingSwitchesLogic.movingInRotation(
+                appState.modelRoutingConfiguration, from: from, to: index))
+            return true
         }
     }
 
@@ -198,6 +253,24 @@ package struct ModelRotationSection: View {
         for option in appState.providerOptions where !option.name.isEmpty { collected[option.id] = option.name }
         for custom in appState.customProviders where !custom.name.isEmpty { collected[custom.id] = custom.name }
         names = collected
+        refreshRotationSupport()
+    }
+
+    /// - Input: текущая конфигурация и контекст транспортов. - Output: нет.
+    /// - What: заполняет карту «модель цепочки → транспорт умеет ротацию»,
+    ///   чтобы строка честно помечала модели без ротации (п. 1.8).
+    /// - Dependencies: `RoleTransportResolver`.
+    private func refreshRotationSupport() {
+        let context = appState.roleTransportContext()
+        var support: [String: Bool] = [:]
+        for assignment in appState.modelRoutingConfiguration.rotation {
+            if case .openAICompatible = RoleTransportResolver.kind(for: assignment, context: context) {
+                support["\(assignment.providerID)::\(assignment.modelID)"] = true
+            } else {
+                support["\(assignment.providerID)::\(assignment.modelID)"] = false
+            }
+        }
+        rotationSupported = support
     }
 
     /// - Input: новая конфигурация. - Output: нет.
@@ -205,5 +278,6 @@ package struct ModelRotationSection: View {
     private func apply(_ next: ModelRoutingConfiguration) {
         appState.modelRoutingConfiguration = next
         save()
+        refreshRotationSupport()
     }
 }

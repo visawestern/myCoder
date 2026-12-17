@@ -159,7 +159,7 @@ package final class MyCoderAPIServer {
             }
             listener?.start(queue: queue)
         } catch {
-            print("Failed to start API server: \(error)")
+           AppLog.append("Failed to start API server: \(error)")
         }
     }
     

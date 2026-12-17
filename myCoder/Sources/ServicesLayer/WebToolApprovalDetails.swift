@@ -84,6 +84,7 @@ package struct WebToolApprovalDetails: Equatable {
         guard let tool else { return "Run the \(toolName) tool (unrecognized by this build)." }
         switch tool {
         case .writeFile: return "Create or overwrite a file."
+        case .appendFile: return "Append text to the end of an existing file."
         case .editFile: return "Replace an exact substring in an existing file."
         case .runCommand: return "Run a shell command on this machine."
         case .gitBranch: return "List or create git branches."
@@ -122,6 +123,8 @@ package struct WebToolApprovalDetails: Equatable {
         switch tool {
         case .writeFile:
             return "Creates or replaces \(path) with \(arguments["content"]?.count ?? 0) characters of content."
+        case .appendFile:
+            return "Appends \(arguments["content"]?.count ?? 0) characters to \(path)."
         case .editFile:
             return "Replaces \((arguments["old"] ?? "").count) characters with \((arguments["new"] ?? "").count) characters in \(path)."
         case .runCommand:

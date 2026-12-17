@@ -21,6 +21,7 @@ package enum ProjectlessWriteLogic {
     package static func requiresProject(toolName: String) -> Bool {
         let canonical = WebToolProtocolEmulator.canonicalToolName(toolName) ?? toolName
         return canonical == WebEmulatedTool.writeFile.rawValue
+            || canonical == WebEmulatedTool.appendFile.rawValue
             || canonical == WebEmulatedTool.editFile.rawValue
     }
 

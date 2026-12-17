@@ -7,6 +7,12 @@ extension DatabaseManager {
     
     package func runMigrationsIfNeeded() throws {
         guard let db = db else { return }
+        // Старые бэкапы миграций не лежат вечно (книга, п. 5.4): самый новый
+        // хранится всегда, остальные старше 30 дней уходят в Корзину.
+        if !isInMemory, !dbPath.isEmpty, dbPath != ":memory:" {
+            MigrationBackupRetentionLogic.prune(
+                in: URL(fileURLWithPath: dbPath).deletingLastPathComponent())
+        }
         
         // Create schema version table
         try db.execute("""
@@ -40,7 +46,7 @@ extension DatabaseManager {
             try runMigration(version)
             try db.run("INSERT OR IGNORE INTO schema_version (version, migrated_at) VALUES (?, ?)",
                       version, Int64(Date().timeIntervalSince1970))
-            print("✅ Database migrated to schema version \(version)")
+           AppLog.append("✅ Database migrated to schema version \(version)")
         }
     }
 

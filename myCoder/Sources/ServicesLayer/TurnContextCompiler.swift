@@ -73,6 +73,15 @@ package enum TurnContextCompiler {
                                                lastModified: entry.lastModified, estimatedBytes: entry.size,
                                                matchedSymbols: []))
         }
+        // Индекс мог сохранить файлы, удалённые с диска (книга, п. 1.6):
+        // кандидат без реального файла в контекст не попадает.
+        let projectURL = URL(fileURLWithPath: projectRoot)
+        candidates.removeAll { candidate in
+            let path = candidate.path.hasPrefix("/")
+                ? candidate.path
+                : projectURL.appendingPathComponent(candidate.path).path
+            return !FileManager.default.fileExists(atPath: path)
+        }
         // A path the user typed explicitly always comes first.
         let explicit = Set(plan.files)
         if !explicit.isEmpty {

@@ -55,8 +55,17 @@ struct SettingsViewsRenderTests {
         }
     }
 
-    // MARK: - Model settings
+    @Test("GeneralSettingsView: уровни логов info/debug")
+    func generalSettingsLogLevels() {
+        let state = ViewSmokeHarness.makeState()
+        for level in AppSettings.LogLevel.allCases {
+            state.updateSettings { $0.logLevel = level }
+            #expect(state.settings.logLevel == level)
+            ViewSmokeHarness.render(GeneralSettingsView(), state: state)
+        }
+    }
 
+    // MARK: - Model settings
     @Test("ModelSettingsView: пусто и с провайдерами всех типов")
     func modelSettingsView() {
         for width in [520.0, 900.0] {

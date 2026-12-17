@@ -251,7 +251,7 @@ package final class RequestParameterFixes {
     /// - What: уменьшенные в этом ходе параметры или сохранённые в меню модели.
     /// - Dependencies: `ModelCallParametersStore`.
     package func parameters(for model: String) -> ModelCallParameters {
-        reduced[model] ?? ModelCallParametersStore.parameters(for: model)
+        reduced[model] ?? ModelParameterResolver.parameters(for: model)
     }
 
     /// - Input: модель. - Output: true — следующий запрос будет меньше.

@@ -104,6 +104,23 @@ struct TurnContextPackDedupIntegrationTests {
         #expect(pack.text.contains("— зависимость") == false)
     }
 
+    @Test("Файл, удалённый с диска, не попадает в контекст (книга, п. 1.6)")
+    func missingFileIsNotInContext() throws {
+        let root = try makeProject()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let board = try board(for: root, files: ["UserStore.swift"])
+        try FileManager.default.removeItem(at: root.appendingPathComponent("UserStore.swift"))
+
+        let pack = TurnContextCompiler.compile(
+            message: "где хранится кэш",
+            board: board,
+            projectRoot: root.path
+        )
+
+        #expect(!pack.manifest.included.contains("UserStore.swift"))
+        #expect(!pack.text.contains("final class UserStore"))
+    }
+
     @Test("Идентичные повторы памяти попадают в пакет один раз")
     func duplicateMemoriesOnce() throws {
         let root = try makeProject()

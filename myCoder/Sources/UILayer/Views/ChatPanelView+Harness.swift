@@ -25,6 +25,9 @@ extension ChatPanelView {
         localPlan: LocalQueryPlanResult?,
         priorTurns: [ChatHistoryBuilder.Turn],
         isGoalTurn: Bool = false,
+        contextLimitTokens: Int = 0,
+        forceAllTools: Bool = false,
+        interactionMode: PromptInteractionMode = .askWhenUncertain,
         mcpTools: [MCPToolDescriptor] = [],
         mcpUnavailable: [String] = []
     ) -> TurnDelivery.Instruction {
@@ -34,6 +37,9 @@ extension ChatPanelView {
             projectRoot: toolRoot,
             isProject: isProject,
             agentMode: agentMode,
+            contextLimitTokens: contextLimitTokens,
+            forceAllTools: forceAllTools,
+            interactionMode: interactionMode,
             message: message,
             localPlan: localPlan,
             previousRequest: HarnessDecisionLogic.previousRequest(
@@ -42,5 +48,24 @@ extension ChatPanelView {
             mcpTools: mcpTools,
             mcpUnavailable: mcpUnavailable
         )
+    }
+
+    /// - Input: текст запроса, инструменты контракта хода, id сессии (может
+    ///   быть неизвестен до создания сессии).
+    /// - Output: нет.
+    /// - What: если просили субагента/ревьюера, а `task` нет в контракте,
+    ///   пишет честное предупреждение в чат ДО начала работы, а не выполняет
+    ///   запрос молча одним агентом (книга, п. 1.4).
+    /// - Dependencies: `TaskHarnessCues`, `TurnNoticeBuilder`, `messageStore`.
+    @MainActor
+    package func warnIfDelegationUnavailable(message: String,
+                                             tools: [WebEmulatedTool],
+                                             sessionID: String?) {
+        guard TaskHarnessCues(message: message).delegation,
+              !tools.contains(.task),
+              let sessionID else { return }
+        messageStore.append(TurnNoticeBuilder.warningNotice(
+            L.t("Delegation is unavailable on this provider: the work runs in this agent without subagents.")),
+            to: sessionID)
     }
 }

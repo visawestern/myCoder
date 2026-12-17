@@ -6,14 +6,14 @@ import Foundation
 @Suite("Harness profiles C2 (eval harness-tax)")
 struct HarnessProfileTests {
 
-    @Test func coreToolsAreFive() {
+    @Test func coreToolsAreSix() {
         let core = Set(WebEmulatedTool.allCases.filter { $0.isCore }.map(\.rawValue))
-        #expect(core == ["read_file", "write_file", "edit_file", "list_dir", "run_command"])
+        #expect(core == ["read_file", "write_file", "append_file", "edit_file", "list_dir", "run_command"])
     }
 
     @Test func profileToolSets() {
-        #expect(HarnessProfile.minimal.tools.count == 5)
-        #expect(HarnessProfile.standard.tools.count == 13)
+        #expect(HarnessProfile.minimal.tools.count == 6)
+        #expect(HarnessProfile.standard.tools.count == 14)
         #expect(HarnessProfile.full.tools.count == WebEmulatedTool.allCases.count)
         #expect(HarnessProfile.unknown.tools.count == WebEmulatedTool.allCases.count)
         let standard = Set(HarnessProfile.standard.tools.map(\.rawValue))

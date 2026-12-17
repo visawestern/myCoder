@@ -1,0 +1,27 @@
+{
+  "generatedAt": "2026-12-17",
+  "modules": [
+    "MyCoderCore",
+    "MyCoderCoreTests",
+    "MyCoderLint",
+    "MyCoderLintTests",
+    "MyCoderServices",
+    "MyCoderServicesExecution",
+    "MyCoderServicesExecutionTests",
+    "MyCoderServicesLogging",
+    "MyCoderServicesLoggingTests",
+    "MyCoderServicesTests",
+    "MyCoderStorage",
+    "MyCoderStorageTestSupport",
+    "MyCoderStorageTests",
+    "MyCoderTestSupport",
+    "MyCoderUI",
+    "myCoder",
+    "myCoderManualTests",
+    "myCoderTests"
+  ],
+  "sourceFiles": 963,
+  "sourceLines": 158279,
+  "testAttributes": 8174,
+  "testSuites": 1096
+}

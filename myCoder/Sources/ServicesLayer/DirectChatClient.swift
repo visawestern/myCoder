@@ -21,14 +21,22 @@ package struct DirectChatResult: Equatable {
     /// the provider did not say. `length` means the output limit cut the
     /// answer (live 2026-12-15: kitani defaults to 1024 tokens).
     package let finishReason: String?
+    /// Нативные вызовы инструментов (книга, п. 2.1), уже склеенные по index.
+    package let toolCalls: [NativeToolCall]
+    /// Сколько автоматических продолжений было запрошено для этого ответа
+    /// (книга, п. 1.1). 0 — ответ не обрывался лимитом вывода.
+    package let continuationsUsed: Int
 
     package init(content: String, reasoning: String? = nil, usage: UsageCapture? = nil,
-         rawEvents: [String] = [], finishReason: String? = nil) {
+         rawEvents: [String] = [], finishReason: String? = nil,
+         toolCalls: [NativeToolCall] = [], continuationsUsed: Int = 0) {
         self.content = content
         self.reasoning = reasoning
         self.usage = usage
         self.rawEvents = rawEvents
         self.finishReason = finishReason
+        self.toolCalls = toolCalls
+        self.continuationsUsed = continuationsUsed
     }
 }
 
@@ -46,12 +54,35 @@ package enum DirectChatClient {
     package static func requestBody(model: String,
                            messages: [DirectChatMessage],
                            parameters: ModelCallParameters = ModelCallParameters(),
-                           stream: Bool = false) -> [String: Any] {
+                           stream: Bool = false,
+                           tools: [[String: Any]]? = nil) -> [String: Any] {
         var body: [String: Any] = [
             "model": model,
-            "messages": messages.map { ["role": $0.role, "content": $0.serializedContent()] },
+            "messages": messages.map { message -> [String: Any] in
+                var entry: [String: Any] = [
+                    "role": message.role,
+                    "content": message.serializedContent(),
+                ]
+                if let calls = message.toolCalls, !calls.isEmpty {
+                    entry["tool_calls"] = calls.map { call in
+                        [
+                            "id": call.id,
+                            "type": "function",
+                            "function": ["name": call.name, "arguments": call.arguments],
+                        ]
+                    }
+                }
+                if let toolCallID = message.toolCallID {
+                    entry["tool_call_id"] = toolCallID
+                }
+                return entry
+            },
             "stream": stream
         ]
+        if let tools, !tools.isEmpty {
+            body["tools"] = tools
+            body["tool_choice"] = "auto"
+        }
         for (k, v) in ModelCallParametersStore.requestFragment(parameters) {
             // OpenAI uses "system" as a message, not a body key — skip here.
             if k == "system" { continue }

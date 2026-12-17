@@ -86,7 +86,7 @@ package struct WebChatDriver {
     /// model produces a final answer or hits the iteration limit. Emits events
     /// (streaming/toolCall/toolResult/captcha/final) via `emit`.
     package func runTurn(userMessage: String, isFirstMessage: Bool, emit: (WebChatEvent) -> Void, skipSend: Bool = false, preSendFingerprint: String? = nil) async {
-        print("🔄 [WebChatDriver] runTurn started, skipSend=\(skipSend)")
+       StreamDiagnostics.log("🔄 [WebChatDriver] runTurn started, skipSend=\(skipSend)", channel: .agent)
         // Stability box for vendor-limit detection (audit 2026-09-09): a
         // single poll can catch a transient flash — the limit error throws
         // only after consecutive confirmations.
@@ -135,7 +135,7 @@ package struct WebChatDriver {
                     try await waitForCaptchaResolution(emit: emit)
                 } else {
                     emit(interruption)
-                    print("🔄 [WebChatDriver] runTurn interrupted")
+                   StreamDiagnostics.log("🔄 [WebChatDriver] runTurn interrupted", channel: .agent)
                     return
                 }
             }
@@ -158,7 +158,7 @@ package struct WebChatDriver {
                     // Never type/send when the browser did not confirm the
                     // selected model or required effort. The caller may refresh
                     // the live catalog and retry this same local turn safely.
-                    print("🔄 [WebChatDriver] runTurn: injection failed")
+                   StreamDiagnostics.log("🔄 [WebChatDriver] runTurn: injection failed", channel: .agent)
                     return
                 }
             }
@@ -172,7 +172,7 @@ package struct WebChatDriver {
             // Just get the baseline response and wait for the answer.
             var responseBaseline: ResponseBaseline
             if skipSend {
-                print("🔄 [WebChatDriver] skipSend=true, getting baseline response")
+               StreamDiagnostics.log("🔄 [WebChatDriver] skipSend=true, getting baseline response", channel: .agent)
                 let baselineText: String
                 let baselineFingerprint: String
                 if let preSendFingerprint {
@@ -186,10 +186,10 @@ package struct WebChatDriver {
                     baselineText = (try? await readLatestResponse()) ?? ""
                     baselineFingerprint = (try? await bridge.responseFingerprintLast(selector: selectors.responseContainer)) ?? baselineText
                 }
-                print("🔄 [WebChatDriver] baseline: text_len=\(baselineText.count), fingerprint_len=\(baselineFingerprint.count)")
+               StreamDiagnostics.log("🔄 [WebChatDriver] baseline: text_len=\(baselineText.count), fingerprint_len=\(baselineFingerprint.count)", channel: .agent)
                 responseBaseline = ResponseBaseline(text: baselineText, fingerprint: baselineFingerprint)
             } else {
-                print("🔄 [WebChatDriver] skipSend=false, calling sendPossiblyChunked")
+               StreamDiagnostics.log("🔄 [WebChatDriver] skipSend=false, calling sendPossiblyChunked", channel: .agent)
                 responseBaseline = try await sendPossiblyChunked(message, emit: emit)
             }
             // Reference text for the own-echo guard in awaitResponse: what we

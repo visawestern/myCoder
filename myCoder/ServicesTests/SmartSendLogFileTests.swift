@@ -17,8 +17,8 @@ struct SmartSendLogFileTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("smartsend.log")
 
-        SmartSendLogFile.append("0123456789\n", to: url, maxBytes: 10)
-        SmartSendLogFile.append("next\n", to: url, maxBytes: 10)
+        SmartSendLogFile.append("0123456789\n", to: url, maxBytes: 12)
+        SmartSendLogFile.append("next\n", to: url, maxBytes: 12)
 
         #expect(try String(contentsOf: url, encoding: .utf8) == "next\n")
         let previous = url.appendingPathExtension("1")

@@ -57,8 +57,8 @@ package enum TruncatedResponseLogic {
         The call was NOT executed and no file was written or changed. \
         Each reply must stay well under that limit: write a large file in parts. \
         First write_file with only the beginning (at most about \(chunk) characters), \
-        then append each next part (at most about \(chunk) characters) with edit_file, \
-        using the current last line of the file as "old" and that line plus the new part as "new". \
+        then append each next part (at most about \(chunk) characters) with append_file \
+        {\"path\":\"<the same file>\",\"content\":\"<next part>\"}. \
         Do not repeat parts that are already written. Continue now with the first part.
         """
     }

@@ -22,7 +22,7 @@ package enum WorkStageLogic {
     ]
 
     package static let mutatingTools: Set<String> = [
-        "write_file", "edit_file", "apply_patch", "str_replace", "multi_edit",
+        "write_file", "append_file", "edit_file", "apply_patch", "str_replace", "multi_edit",
         "notebook_edit", "task_create", "task_update",
     ]
 

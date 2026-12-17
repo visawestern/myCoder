@@ -36,7 +36,7 @@ extension AppState {
         }
         saveCustomProviders()
         if provider.isEnabled {
-            loadModelsFromCustomProvider(provider)
+            loadModelsFromCustomProvider(provider, probeToolSupport: true)
         }
     }
 
@@ -207,7 +207,8 @@ extension AppState {
         providerModelLoadMessages[providerID]
     }
 
-    package func loadModelsFromCustomProvider(_ provider: CustomProvider) {
+    package func loadModelsFromCustomProvider(_ provider: CustomProvider,
+                                              probeToolSupport: Bool = false) {
         // Custom providers are stored locally and merged into the picker only.
         // MiMo Serve reads provider credentials from mimocode.json on disk; this
         // app does not push custom provider config to the server API.
@@ -252,6 +253,7 @@ extension AppState {
                 // Keep refresh and Test Connection on one canonical parser so
                 // blank IDs, fallback names, and duplicate rows behave alike.
                 let discoveredModels = ProviderConnectionValidationLogic.modelIDs(from: data)
+                let discoveredLimits = ModelOutputLimitLogic.outputLimits(fromModelsResponse: data)
                 let models: [String] = discoveredModels
                 guard !models.isEmpty else {
                     await MainActor.run {
@@ -263,17 +265,35 @@ extension AppState {
                 let loadedModels = models
                 let modelCount = loadedModels.count
                 let modelLoadMessage = "Loaded \(modelCount) model\(modelCount == 1 ? "" : "s")."
-                await MainActor.run { [providerID, loadedModels, modelLoadMessage] in
+                await MainActor.run { [providerID, loadedModels, modelLoadMessage, discoveredLimits] in
                     if let index = customProviders.firstIndex(where: { $0.id == providerID }) {
                         customProviders[index].models = CustomModelListLogic.mergedModels(
                             provider: customProviders[index],
                             discovered: loadedModels
                         )
+                        customProviders[index].discoveredMaxOutputTokens.merge(discoveredLimits) { _, new in new }
                         saveCustomProviders()
                     }
                     providerModelLoadMessages[providerID] = modelLoadMessage
                     if selectedProviderID == providerID || selectedProviderID.isEmpty {
                         validateAndReconcileSelections()
+                    }
+                }
+                // Поддержка нативных инструментов проверяется фактом, а не
+                // галочкой: короткий запрос с list_dir при добавлении провайдера
+                // (книга, п. 2.1). Неоднозначный ответ флаг не меняет.
+                if probeToolSupport,
+                   let support = await ProviderToolSupportProbe.probe(
+                    baseURL: provider.baseURL, apiKey: apiKey, model: loadedModels[0]) {
+                    await MainActor.run { [providerID, support] in
+                        guard let index = customProviders.firstIndex(where: { $0.id == providerID }) else { return }
+                        customProviders[index].supportsTools = support
+                        saveCustomProviders()
+                        let verdict = support
+                            ? "Native tools: supported."
+                            : "Native tools: rejected by the provider, text emulation is used."
+                        providerModelLoadMessages[providerID] =
+                            (providerModelLoadMessages[providerID] ?? "") + " " + verdict
                     }
                 }
             } catch {

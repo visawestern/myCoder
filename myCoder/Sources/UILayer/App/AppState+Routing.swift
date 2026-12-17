@@ -35,7 +35,7 @@ extension AppState {
         return ModelAssignment(
             providerID: selectedProviderID,
             modelID: model,
-            parameters: ModelCallParametersStore.parameters(for: model)
+            parameters: ModelParameterResolver.parameters(for: model)
         )
     }
 

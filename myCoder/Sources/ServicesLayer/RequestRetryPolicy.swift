@@ -2,6 +2,7 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
+import MyCoderServicesLogging
 /// Политика повторных попыток для сбоев провайдеров.
 ///
 /// Репорт 2026-10-30: «The provider returned an empty response…» — это
@@ -66,6 +67,28 @@ package enum RequestRetryPolicy {
         return min(max(0, delay * (1 + jitterFraction * clamped)), maxDelaySeconds)
     }
 
+    /// Пауза, которую можно прервать кнопкой «Повторить сейчас» (п. 1.2).
+    ///
+    /// - Input: пауза, сигнал (nil — обычный сон) и функция сна (в тестах no-op).
+    /// - Output: ничего; возвращается досрочно, если сигнал сработал.
+    /// - What: спит шагами по 0.5 с, проверяя сигнал; отмена пробрасывается.
+    /// - Dependencies: `defaultSleep`.
+    package static func sleep(_ delay: TimeInterval,
+                              retryNow: RetryNowSignal?,
+                              sleep: @Sendable (TimeInterval) async throws -> Void = defaultSleep) async throws {
+        guard let retryNow else {
+            try await sleep(delay)
+            return
+        }
+        var remaining = max(0, delay)
+        while remaining > 0 {
+            if retryNow.consume() { return }
+            let step = min(0.5, remaining)
+            try await sleep(step)
+            remaining -= step
+        }
+    }
+
     /// Выполняет `operation`, повторяя её после любой ошибки, кроме отмены.
     ///
     /// - Input: потолок попыток (nil — без потолка, так в работе), пауза и
@@ -76,6 +99,7 @@ package enum RequestRetryPolicy {
     ///   статусе и консоли, а не идёт молча.
     /// - Dependencies: `shouldRetry`, `delayBeforeRetry`, `jittered`, `RetryNotice`.
     package static func withRetries<T>(attempts: Int? = nil,
+                               retryNow: RetryNowSignal? = nil,
                                sleep: @Sendable (TimeInterval) async throws -> Void = defaultSleep,
                                jitter: @Sendable () -> Double = defaultJitter,
                                onRetry: ((RetryNotice) async -> Void)? = nil,
@@ -94,7 +118,7 @@ package enum RequestRetryPolicy {
                                            delaySeconds: delay, error: error))
                 // try (не try?): отмена во время паузы пробрасывается наружу,
                 // а не глотается с последующим лишним запросом к провайдеру.
-                try await sleep(delay)
+                try await RequestRetryPolicy.sleep(delay, retryNow: retryNow, sleep: sleep)
             }
         }
     }

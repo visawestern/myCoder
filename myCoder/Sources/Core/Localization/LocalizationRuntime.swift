@@ -405,6 +405,12 @@ package enum LocalizationRuntime {
         "Filter…": "Фильтр…",
         "Running…": "Выполняется…",
         "Idle": "Ожидание",
+        "Log level": "Уровень логов",
+        "Info — normal events and errors": "Info — обычные события и ошибки",
+        "Debug — adds noisy streaming diagnostics": "Debug — добавляет шумную диагностику стрима",
+        "Open Logs Folder": "Открыть папку логов",
+        "Log files are capped at 10 MB each; at most five files (50 MB) per log.":
+            "Каждый лог ограничен 10 МБ; на один лог — не больше пяти файлов (50 МБ).",
     ]
 
     package static func t(_ key: String) -> String {

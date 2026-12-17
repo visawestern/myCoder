@@ -23,7 +23,7 @@ extension DatabaseBridge {
                 )
             }
         } catch {
-            print("❌ Failed to load projects: \(error)")
+           AppLog.append("❌ Failed to load projects: \(error)")
             return []
         }
     }
@@ -58,7 +58,7 @@ extension DatabaseBridge {
                 )
             }
         } catch {
-            print("❌ Failed to upsert project: \(error)")
+           AppLog.append("❌ Failed to upsert project: \(error)")
         }
     }
 
@@ -71,7 +71,7 @@ extension DatabaseBridge {
         do {
             try db.updateProjectLastOpened(id: id)
         } catch {
-            print("❌ Failed to mark project as opened: \(error)")
+           AppLog.append("❌ Failed to mark project as opened: \(error)")
         }
     }
 
@@ -84,7 +84,7 @@ extension DatabaseBridge {
         do {
             try db.toggleProjectPin(id: id)
         } catch {
-            print("❌ Failed to toggle pin: \(error)")
+           AppLog.append("❌ Failed to toggle pin: \(error)")
         }
     }
 }

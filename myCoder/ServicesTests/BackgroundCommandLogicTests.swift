@@ -3,6 +3,7 @@ import Foundation
 @testable import MyCoderCore
 @testable import MyCoderStorage
 @testable import MyCoderServices
+@testable import MyCoderServicesExecution
 import MyCoderTestSupport
 
 /// Фоновый терминал (директива 2026-11-09): команда, запущенная моделью,

@@ -40,6 +40,32 @@ let package = Package(
                 .process("Resources")
             ]
         ),
+        // Нижний модуль Services: консоль генерации, файловые логи чатов
+        // и аудит хранилища. Не зависит от остального Services.
+        .target(
+            name: "MyCoderServicesLogging",
+            dependencies: [
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderStorage")
+            ],
+            path: "myCoder/Sources/ServicesLogging",
+            // Книга улучшений, п. 4.1: строгая проверка конкурентности
+            // включается по модулям, начиная с самого маленького.
+            swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]
+        ),
+        // Фоновые задачи, concurrency-примитивы, защита shell-команд и
+        // базовые примитивы инструментов. Не зависит от остального Services.
+        .target(
+            name: "MyCoderServicesExecution",
+            dependencies: [
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderStorage")
+            ],
+            path: "myCoder/Sources/ServicesExecution",
+            // Книга улучшений, п. 4.1: строгая проверка конкурентности
+            // включается по модулям.
+            swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]
+        ),
         // Модуль 3 (раунд модулизации, план Клода): сеть, инструменты,
         // оркестратор, браузерный движок. Папка ServicesLayer — чтобы не
         // пересекаться с остатком папки Services в приложении.
@@ -47,7 +73,9 @@ let package = Package(
             name: "MyCoderServices",
             dependencies: [
                 .byName(name: "MyCoderCore"),
-                .byName(name: "MyCoderStorage")
+                .byName(name: "MyCoderStorage"),
+                .byName(name: "MyCoderServicesExecution"),
+                .byName(name: "MyCoderServicesLogging")
             ],
             path: "myCoder/Sources/ServicesLayer"
         ),
@@ -59,7 +87,9 @@ let package = Package(
             dependencies: [
                 .byName(name: "MyCoderCore"),
                 .byName(name: "MyCoderStorage"),
-                .byName(name: "MyCoderServices")
+                .byName(name: "MyCoderServices"),
+                .byName(name: "MyCoderServicesExecution"),
+                .byName(name: "MyCoderServicesLogging")
             ],
             path: "myCoder/Sources/UILayer"
         ),
@@ -69,6 +99,8 @@ let package = Package(
                 .byName(name: "MyCoderCore"),
                 .byName(name: "MyCoderStorage"),
                 .byName(name: "MyCoderServices"),
+                .byName(name: "MyCoderServicesExecution"),
+                .byName(name: "MyCoderServicesLogging"),
                 .byName(name: "MyCoderUI")
             ],
             path: "myCoder/Sources/AppEntry"
@@ -115,12 +147,34 @@ let package = Package(
             path: "myCoder/StorageTests"
         ),
         .testTarget(
+            name: "MyCoderServicesLoggingTests",
+            dependencies: [
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderStorage"),
+                .byName(name: "MyCoderServicesLogging"),
+                .byName(name: "MyCoderTestSupport")
+            ],
+            path: "myCoder/ServicesLoggingTests"
+        ),
+        .testTarget(
+            name: "MyCoderServicesExecutionTests",
+            dependencies: [
+                .byName(name: "MyCoderCore"),
+                .byName(name: "MyCoderStorage"),
+                .byName(name: "MyCoderServicesExecution"),
+                .byName(name: "MyCoderTestSupport")
+            ],
+            path: "myCoder/ServicesExecutionTests"
+        ),
+        .testTarget(
             name: "MyCoderServicesTests",
             dependencies: [
                 .product(name: "SQLite", package: "SQLite.swift"),
                 .byName(name: "MyCoderCore"),
                 .byName(name: "MyCoderStorage"),
                 .byName(name: "MyCoderServices"),
+                .byName(name: "MyCoderServicesExecution"),
+                .byName(name: "MyCoderServicesLogging"),
                 .byName(name: "MyCoderTestSupport"),
                 .byName(name: "MyCoderStorageTestSupport")
             ],
@@ -139,6 +193,8 @@ let package = Package(
                 .byName(name: "MyCoderCore"),
                 .byName(name: "MyCoderStorage"),
                 .byName(name: "MyCoderServices"),
+                .byName(name: "MyCoderServicesExecution"),
+                .byName(name: "MyCoderServicesLogging"),
                 .byName(name: "MyCoderUI"),
                 .byName(name: "MyCoderTestSupport"),
                 .byName(name: "MyCoderStorageTestSupport")
