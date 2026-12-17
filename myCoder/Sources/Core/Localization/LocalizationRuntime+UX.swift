@@ -4,5 +4,16 @@ import Foundation
 /// Отдельный файл на область — параллельные ветки не конфликтуют в общем словаре.
 /// Подключён в `LocalizationRuntime.t` после словаря панелей.
 extension LocalizationRuntime {
-    package static let uxRussian: [String: String] = [:]
+    package static let uxRussian: [String: String] = [
+        // Консоль чата: история прошлых запусков, чипы, файл лога (книга, п. 7.2).
+        "before restart": "до перезапуска",
+        "this run": "этот запуск",
+        "Requests": "Запросы",
+        "Responses": "Ответы",
+        "Warnings": "Предупреждения",
+        "Errors": "Ошибки",
+        "Other": "Прочее",
+        "Open log file": "Открыть файл лога",
+        "Console history could not be read: %@": "Не удалось прочитать историю консоли: %@"
+    ]
 }

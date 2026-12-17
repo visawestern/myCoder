@@ -1,7 +1,10 @@
 import SwiftUI
+import AppKit
+import MyCoderCore
+import MyCoderServicesLogging
 
 /// Вид строки консоли по её маркеру — от него зависит цвет.
-package enum ChatConsoleLineKind: Equatable {
+package enum ChatConsoleLineKind: Hashable {
     case request, reply, warning, error, tool, normal
 
     /// - Input: текст строки консоли.
@@ -25,14 +28,18 @@ package enum ChatConsoleLineKind: Equatable {
 
 /// Консоль чата — отдельная панель у правого края окна (owner 2026-12-15):
 /// «хакерский» терминал — чёрный фон, зелёный моноширинный текст, мигающий
-/// курсор. Показывает строки `GenerationLogStore` открытого чата, фильтр
-/// `grep>`, копирование, очистку и живой статус ошибки/повтора.
+/// курсор. Показывает строки `GenerationLogStore` открытого чата (и хвост
+/// файла прошлых запусков с меткой «до перезапуска», п. 7.2), фильтр
+/// `grep>`, чипы по виду строки, копирование, очистку, открытие файла лога
+/// и живой статус ошибки/повтора.
 /// Палитра фиксированная (не следует теме) — это и есть стиль консоли.
 package struct ChatConsolePanel: View {
     @EnvironmentObject package var appState: AppState
     @ObservedObject private var store = GenerationLogStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var filterText = ""
+    /// Выбранные чипы-фильтры; пусто — показываются все виды строк.
+    @State private var kindFilter: Set<ChatConsoleLineKind> = []
     @State private var cursorOn = true
 
     package init() {}
@@ -47,13 +54,15 @@ package struct ChatConsolePanel: View {
     private var sessionID: String { appState.selectedSession?.id ?? "" }
     private var allEntries: [GenerationLogEntry] { store.entries(sessionID: sessionID) }
     private var visibleEntries: [GenerationLogEntry] {
-        GenerationLogLogic.filtered(allEntries, query: filterText)
+        ChatConsoleViewLogic.filtered(allEntries, query: filterText, kinds: kindFilter)
     }
+    private var visibleRows: [ChatConsoleRow] { ChatConsoleViewLogic.rows(visibleEntries) }
 
     package var body: some View {
         VStack(spacing: 0) {
             header
             filterBar
+            kindChips
             Rectangle().fill(Self.dim.opacity(0.5)).frame(height: 1)
             lines
             Rectangle().fill(Self.dim.opacity(0.5)).frame(height: 1)
@@ -62,6 +71,7 @@ package struct ChatConsolePanel: View {
         .background(Self.background)
         .accessibilityIdentifier("chatConsolePanel")
         .onChange(of: appState.selectedSession?.id) { _, _ in filterText = "" }
+        .task(id: sessionID) { [sessionID] in await ChatConsoleHistory.loadPreviousRun(sessionID: sessionID) }
     }
 
     private var header: some View {
@@ -73,6 +83,9 @@ package struct ChatConsolePanel: View {
                 .interfaceFont(size: 11, design: .monospaced)
                 .foregroundColor(Self.dim)
             Spacer(minLength: 0)
+            consoleButton("doc.text.magnifyingglass", help: L.t("Open log file"), action: openLogFile)
+                .disabled(sessionID.isEmpty)
+                .accessibilityIdentifier("chatConsoleOpenLogFile")
             consoleButton("doc.on.doc", help: L.t(AppLocalizationKey.locCopyAll), action: copyAll)
                 .disabled(allEntries.isEmpty)
             consoleButton("trash", help: L.t("Clear"), action: { store.clear(sessionID: sessionID) })
@@ -99,6 +112,41 @@ package struct ChatConsolePanel: View {
         .padding(.bottom, 6)
     }
 
+    private var kindChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(ChatConsoleViewLogic.filterKinds, id: \.self) { kind in
+                    chip(kind)
+                }
+            }
+            .padding(.horizontal, 10)
+        }
+        .padding(.bottom, 6)
+    }
+
+    /// - Input: вид строки. - Output: чип-переключатель фильтра.
+    /// - What: выбранный чип залит цветом вида; нажатие добавляет/убирает вид.
+    /// - Dependencies: `ChatConsoleViewLogic.chipTitle`, `HandCursorButtonStyle`.
+    private func chip(_ kind: ChatConsoleLineKind) -> some View {
+        let selected = kindFilter.contains(kind)
+        let title = ChatConsoleViewLogic.chipTitle(kind)
+        return Button {
+            kindFilter.formSymmetricDifference([kind])
+        } label: {
+            Text(title)
+                .interfaceFont(size: 10, design: .monospaced)
+                .foregroundColor(selected ? Self.background : color(for: kind))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 3).fill(selected ? color(for: kind) : Color.clear))
+                .overlay(RoundedRectangle(cornerRadius: 3).stroke(Self.dim, lineWidth: 1))
+        }
+        .buttonStyle(HandCursorButtonStyle())
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     @ViewBuilder
     private var lines: some View {
         if visibleEntries.isEmpty {
@@ -114,8 +162,8 @@ package struct ChatConsolePanel: View {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: true) {
                     LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(visibleEntries) { entry in
-                            line(entry).id(entry.id)
+                        ForEach(visibleRows) { row in
+                            rowView(row).id(row.id)
                         }
                     }
                     .padding(10)
@@ -126,17 +174,38 @@ package struct ChatConsolePanel: View {
         }
     }
 
+    /// - Input: строка списка. - Output: разделитель или строка лога.
+    /// - What: разделитель «до перезапуска»/«этот запуск» — тусклый текст.
+    /// - Dependencies: `ChatConsoleRow`, `line`.
+    @ViewBuilder
+    private func rowView(_ row: ChatConsoleRow) -> some View {
+        switch row {
+        case .marker(let marker):
+            Text(marker.text)
+                .interfaceFont(size: 10, design: .monospaced)
+                .foregroundColor(Self.dim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 2)
+        case .line(let entry):
+            line(entry)
+        }
+    }
+
     /// - Input: запись лога. - Output: строка «время текст» нужного цвета.
-    /// - What: моноширинная строка с выделением текста. - Dependencies: `ChatConsoleLineKind`.
+    /// - What: моноширинная строка с выделением текста; строка прошлого
+    ///   запуска приглушена и показывает штамп с датой.
+    /// - Dependencies: `ChatConsoleLineKind`.
     private func line(_ entry: GenerationLogEntry) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Text(GenerationLogLogic.stamp(entry.date).suffix(12))
+        let stamp = GenerationLogLogic.stamp(entry.date)
+        return HStack(alignment: .top, spacing: 6) {
+            Text(entry.fromPreviousRun ? Substring(stamp) : stamp.suffix(12))
                 .interfaceFont(size: 10, design: .monospaced)
                 .foregroundColor(Self.dim)
                 .lineLimit(1)
             Text(entry.displayText)
                 .interfaceFont(size: 11, design: .monospaced)
                 .foregroundColor(color(for: ChatConsoleLineKind.of(entry.text)))
+                .opacity(entry.fromPreviousRun ? 0.6 : 1)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -187,7 +256,7 @@ package struct ChatConsolePanel: View {
     /// - Input: прокси списка. - Output: none.
     /// - What: держит хвост лога в виду, пока идут новые строки. - Dependencies: нет.
     private func scrollToLatest(_ proxy: ScrollViewProxy) {
-        guard let last = visibleEntries.last else { return }
+        guard let last = visibleRows.last else { return }
         proxy.scrollTo(last.id, anchor: .bottom)
     }
 
@@ -200,6 +269,19 @@ package struct ChatConsolePanel: View {
             .joined(separator: "\n")
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// - Input: none. - Output: none.
+    /// - What: открывает файл лога чата в приложении по умолчанию; файла ещё
+    ///   нет или открыть не удалось — системный сигнал.
+    /// - Dependencies: `ChatConsoleFileSink.logURL`, AppKit `NSWorkspace`, `NSSound`.
+    private func openLogFile() {
+        if let url = ChatConsoleFileSink.shared.logURL(sessionID: sessionID),
+           FileManager.default.fileExists(atPath: url.path),
+           NSWorkspace.shared.open(url) {
+            return
+        }
+        NSSound.beep()
     }
 
     /// - Input: none. - Output: none (до отмены задачи).

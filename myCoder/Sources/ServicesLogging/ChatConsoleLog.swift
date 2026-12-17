@@ -70,6 +70,10 @@ package actor ChatConsoleFileSink {
     package let directory: URL
     private let maxBytes: UInt64
     private let archiveCount: Int
+    /// Сколько строк этот экземпляр (то есть текущий запуск приложения)
+    /// дописал в файл каждого чата: хвост файла минус они — строки прошлых
+    /// запусков (книга, п. 7.2). Ключ — имя файла лога.
+    private var linesWrittenThisRun: [String: Int] = [:]
 
     package init(
         directory: URL,
@@ -81,16 +85,51 @@ package actor ChatConsoleFileSink {
         self.archiveCount = archiveCount
     }
 
+    /// - Input: id сессии.
+    /// - Output: файл лога чата `<папка>/<id>.log` или nil, если в id нет
+    ///   допустимых символов.
+    /// - What: id очищается до букв, цифр и «-», чтобы путь не вышел из папки.
+    /// - Dependencies: `directory`.
+    package nonisolated func logURL(sessionID: String) -> URL? {
+        let safeID = sessionID.filter { $0.isLetter || $0.isNumber || $0 == "-" }
+        guard !safeID.isEmpty else { return nil }
+        return directory.appendingPathComponent("\(safeID).log")
+    }
+
     /// - Input: id сессии, строка, момент события.
     /// - Output: none (ошибки диска не роняют чат — консоль вспомогательная).
-    /// - What: создаёт папку при необходимости и дописывает `штамп строка\n`.
-    /// - Dependencies: `GenerationLogLogic.stamp`, FileManager, `LogFile`.
+    /// - What: создаёт папку при необходимости, дописывает `штамп строка\n`
+    ///   и считает записанные строки текущего запуска.
+    /// - Dependencies: `GenerationLogLogic.stamp`, `logURL`, `LogFile`.
     package func append(sessionID: String, line: String, date: Date) {
-        let safeID = sessionID.filter { $0.isLetter || $0.isNumber || $0 == "-" }
-        guard !safeID.isEmpty else { return }
-        let url = directory.appendingPathComponent("\(safeID).log")
+        guard let url = logURL(sessionID: sessionID) else { return }
         let formatted = "\(GenerationLogLogic.stamp(date)) \(line)\n"
-        LogFile.append(formatted, to: url, maxBytes: maxBytes, archiveCount: archiveCount)
+        do {
+            try LogFile.appendThrowing(formatted, to: url, maxBytes: maxBytes, archiveCount: archiveCount)
+            let written = formatted.utf8.reduce(into: 0) { count, byte in if byte == 0x0A { count += 1 } }
+            linesWrittenThisRun[url.lastPathComponent, default: 0] += written
+        } catch {
+            // Консоль вспомогательная: ошибка диска не роняет чат, а строка,
+            // которой нет в файле, не считается строкой текущего запуска.
+        }
+    }
+
+    /// - Input: id сессии, сколько строк прошлых запусков нужно, размер
+    ///   порции чтения.
+    /// - Output: до `maxLines` последних строк, записанных ДО этого запуска,
+    ///   и число прочитанных байт.
+    /// - What: читает с конца текущий файл и, только если строк не хватило,
+    ///   его предшественника `.1` после ротации; строки текущего запуска
+    ///   (их счётчик ведёт `append`) отбрасываются. Выполняется на акторе —
+    ///   не на главном потоке и не посреди дописывания строки.
+    /// - Dependencies: `logURL`, `LogTail`.
+    package func previousRunLines(sessionID: String, maxLines: Int,
+                                  chunkSize: Int = LogTail.defaultChunkSize) throws -> LogTail.Result {
+        guard maxLines > 0, let url = logURL(sessionID: sessionID) else { return LogTail.Result(lines: [], bytesRead: 0) }
+        let skip = linesWrittenThisRun[url.lastPathComponent] ?? 0
+        let tail = try LogTail.read(files: [url, url.appendingPathExtension("1")],
+                                    maxLines: maxLines + skip, chunkSize: chunkSize)
+        return LogTail.Result(lines: Array(tail.lines.dropLast(skip)), bytesRead: tail.bytesRead)
     }
 
     /// - Input: none. - Output: none.

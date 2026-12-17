@@ -79,22 +79,33 @@ package enum ChatExportLogic {
         package let role: String
         package let text: String
         package let tools: [ToolActivity]
+        /// Ход ещё генерируется (книга, п. 7.5): в JSON — `state: streaming`.
+        package let isStreaming: Bool
+        /// Недописанный ```tool блок идущего хода, вынесенный из `text`.
+        package let partialToolCall: String?
 
-        package init(role: String, text: String, tools: [ToolActivity]) {
+        package init(role: String, text: String, tools: [ToolActivity],
+                     isStreaming: Bool = false, partialToolCall: String? = nil) {
             self.role = role
             self.text = text
             self.tools = tools
+            self.isStreaming = isStreaming
+            self.partialToolCall = partialToolCall
         }
     }
 
-    /// Input: raw messages. Output: display messages with text + tool calls,
-    /// empty entries dropped. Dependencies: MessageDisplayLogic +
-    /// MessageContentSanitizerLogic.
+    /// - Input: raw messages.
+    /// - Output: display messages with text + tool calls, empty entries dropped.
+    /// - What: a turn still being generated keeps its unfinished ```tool block
+    ///   out of the text (`partialToolCall`, book 7.5).
+    /// - Dependencies: MessageDisplayLogic, MessageContentSanitizerLogic,
+    ///   ChatExportStreamingLogic.
     package static func entries(from messages: [Message]) -> [MessageExport] {
         MessageDisplayLogic.messagesForDisplay(messages).compactMap { message in
+            let split = ChatExportStreamingLogic.split(message)
             var textChunks: [String] = []
             var tools: [ToolActivity] = []
-            for part in MessageDisplayLogic.chatDisplayParts(message.parts) {
+            for part in MessageDisplayLogic.chatDisplayParts(split.parts) {
                 switch part {
                 case .text(let value):
                     if let sanitized = MessageContentSanitizerLogic.sanitizedTextPart(value),
@@ -109,17 +120,19 @@ package enum ChatExportLogic {
             }
             var text = textChunks.joined(separator: "\n\n")
             if text.isEmpty,
-               let sanitized = MessageContentSanitizerLogic.sanitizedTextPart(message.content) {
+               let sanitized = MessageContentSanitizerLogic.sanitizedTextPart(split.content) {
                 text = sanitized
             }
-            guard !text.isEmpty || !tools.isEmpty else { return nil }
+            guard !text.isEmpty || !tools.isEmpty || split.partialToolCall != nil else { return nil }
             let role: String
             switch message.role {
             case .user: role = "User"
             case .assistant: role = "Assistant"
             case .system: role = "System"
             }
-            return MessageExport(role: role, text: text, tools: tools)
+            return MessageExport(role: role, text: text, tools: tools,
+                                 isStreaming: ChatExportStreamingLogic.isInProgress(message),
+                                 partialToolCall: split.partialToolCall)
         }
     }
 
@@ -198,7 +211,14 @@ package enum ChatExportLogic {
                 "title": title,
                 "exportedAt": iso(exportedAt),
                 "messages": entries(from: messages).map { entry -> [String: Any] in
-                    var dict: [String: Any] = ["role": entry.role, "text": entry.text]
+                    var dict: [String: Any] = [
+                        "role": entry.role,
+                        "text": entry.text,
+                        "state": entry.isStreaming
+                            ? ChatExportStreamingLogic.streamingState
+                            : ChatExportStreamingLogic.finishedState
+                    ]
+                    if let partial = entry.partialToolCall { dict["partialToolCall"] = partial }
                     if !entry.tools.isEmpty {
                         dict["toolCalls"] = entry.tools.map { tool -> [String: Any] in
                             var call: [String: Any] = [
@@ -273,17 +293,25 @@ package enum ChatExportLogic {
 
     // MARK: - Full JSON
 
+    /// - Input: сообщение чата.
+    /// - Output: словарь со всеми полями сообщения для полного JSON.
+    /// - What: явное `state` (streaming/finished); у идущего хода незакрытый
+    ///   ```tool блок вынесен из `content` и частей в `partialToolCall` (п. 7.5).
+    /// - Dependencies: `ChatExportStreamingLogic`, `fullPart`, `roleName`, `iso`.
     private static func fullMessage(_ message: Message) -> [String: Any] {
+        let split = ChatExportStreamingLogic.split(message)
         var dict: [String: Any] = [
             "id": message.id,
             "role": roleName(message.role),
-            "content": message.content,
+            "content": split.content,
             "timestamp": iso(message.timestamp),
             "isFinished": message.isFinished,
+            "state": ChatExportStreamingLogic.state(of: message),
             "reasoning": message.reasoning,
             "reasoningSegments": message.reasoningSegments,
-            "parts": message.parts.map(fullPart)
+            "parts": split.parts.map(fullPart)
         ]
+        if let partial = split.partialToolCall { dict["partialToolCall"] = partial }
         if let agentName = message.agentName { dict["agentName"] = agentName }
         if let command = message.command { dict["command"] = command }
         if let summary = message.contextSummary { dict["contextSummary"] = summary }

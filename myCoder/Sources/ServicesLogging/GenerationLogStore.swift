@@ -3,7 +3,7 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 /// Одна строка консоли генерации: момент и текст события.
-package struct GenerationLogEntry: Identifiable, Equatable {
+package struct GenerationLogEntry: Identifiable, Equatable, Sendable {
     package let id = UUID()
     package var date: Date
     package var text: String
@@ -12,6 +12,23 @@ package struct GenerationLogEntry: Identifiable, Equatable {
     package var streamKey: String?
     /// Сколько событий слито в эту строку.
     package var repeats = 1
+    /// Строка прочитана из файла чата и записана до перезапуска приложения
+    /// (книга, п. 7.2) — консоль показывает её с меткой «до перезапуска».
+    package var fromPreviousRun = false
+
+    /// - Input: момент, текст, ключ потоковой строки, счётчик слияний и
+    ///   признак строки прошлого запуска.
+    /// - Output: запись консоли с новым `id`.
+    /// - What: открытый в пакете инициализатор (нужен UI и тестам других модулей).
+    /// - Dependencies: нет.
+    package init(date: Date, text: String, streamKey: String? = nil,
+                 repeats: Int = 1, fromPreviousRun: Bool = false) {
+        self.date = date
+        self.text = text
+        self.streamKey = streamKey
+        self.repeats = repeats
+        self.fromPreviousRun = fromPreviousRun
+    }
 
     /// Текст строки консоли: последнее событие и счётчик, если их несколько.
     package var displayText: String {
@@ -69,6 +86,9 @@ package final class GenerationLogStore: ObservableObject {
     /// Временный статус рядом с «Генерация...» (owner 2026-12-15): ошибка
     /// запроса и ближайший повтор. Снимается, как только пошёл ответ.
     @Published package private(set) var statusBySession: [String: String] = [:]
+    /// Сессии, для которых хвост файла прошлых запусков уже запрошен:
+    /// история грузится один раз за запуск (и не возвращается после «Сброса»).
+    private var historyRequested: Set<String> = []
 
     package init(capacity: Int = 5000) {
         self.capacity = max(1, capacity)
@@ -136,6 +156,30 @@ package final class GenerationLogStore: ObservableObject {
     /// - Dependencies: нет.
     package func entries(sessionID: String) -> [GenerationLogEntry] {
         entriesBySession[sessionID] ?? []
+    }
+
+    /// - Input: id сессии.
+    /// - Output: true — историю этой сессии нужно загрузить сейчас; false —
+    ///   уже загружена или грузится (или id пустой).
+    /// - What: отмечает сессию, чтобы повторное открытие чата не читало файл
+    ///   и не дублировало строки.
+    /// - Dependencies: нет.
+    package func beginHistoryLoad(sessionID: String) -> Bool {
+        guard !sessionID.isEmpty else { return false }
+        return historyRequested.insert(sessionID).inserted
+    }
+
+    /// - Input: id сессии и строки прошлых запусков в хронологическом порядке.
+    /// - Output: none.
+    /// - What: ставит историю ПЕРЕД строками текущего запуска; при переполнении
+    ///   потолка первыми вытесняются самые старые (исторические) строки.
+    /// - Dependencies: `capacity`.
+    package func insertHistory(sessionID: String, _ history: [GenerationLogEntry]) {
+        guard !sessionID.isEmpty, !history.isEmpty else { return }
+        var combined = history + (entriesBySession[sessionID] ?? [])
+        let overflow = combined.count - capacity
+        if overflow > 0 { combined.removeFirst(overflow) }
+        entriesBySession[sessionID] = combined
     }
 
     /// Сбросить лог одной сессии (кнопка «Сброс» в консоли).
