@@ -13,9 +13,9 @@ struct BrowserProcessAdoptTests {
 
     @Test("живой AntiBrowser на порту: adopt, а не portOccupied")
     func adoptLiveEngine() async throws {
-        let port = BrowserProcessAdoptLogic.freePort()
-        let server = try FakeVersionServer(port: port, body: #"{"name":"AntiBrowser","version":"156"}"#)
+        let server = try FakeVersionServer(body: #"{"name":"AntiBrowser","version":"156"}"#)
         defer { server.stop() }
+        let port = server.port
 
         let result = await BrowserProcessAdoptLogic.decide(
             port: port,
@@ -28,9 +28,9 @@ struct BrowserProcessAdoptTests {
 
     @Test("ответ не AntiBrowser: порт занят чужим — отказ как раньше")
     func foreignServerRefused() async throws {
-        let port = BrowserProcessAdoptLogic.freePort()
-        let server = try FakeVersionServer(port: port, body: #"{"hello":"world"}"#)
+        let server = try FakeVersionServer(body: #"{"hello":"world"}"#)
         defer { server.stop() }
+        let port = server.port
 
         let result = await BrowserProcessAdoptLogic.decide(
             port: port,
@@ -74,33 +74,53 @@ struct BrowserProcessAdoptTests {
     }
 }
 
-/// Минимальный HTTP-сервер `/version` на свободном порту (только тесты).
+/// Минимальный HTTP-сервер `/version` на порту, выданном ОС (только тесты).
+///
+/// Сокет биндится на порт 0 и держит выданный номер с первого мгновения:
+/// раньше номер брался у закрытого пробного сокета и биндился повторно —
+/// в этом окне порт мог занять параллельный процесс прогона (аудит 6.6).
 private final class FakeVersionServer: @unchecked Sendable {
     let port: Int
     private let body: String
     private var listener: Int32 = -1
 
-    init(port: Int, body: String) throws {
-        self.port = port
+    /// Поднимает сервер на свободном порту.
+    ///
+    /// - Input: `body` — тело ответа на любой запрос.
+    /// - Output: сервер; фактический порт — `port`.
+    /// - What: socket → bind(127.0.0.1:0) → listen → getsockname; любой сбой — ошибка, без запасного фиксированного порта.
+    /// - Dependencies: POSIX sockets, поток `serveLoop`.
+    init(body: String) throws {
         self.body = body
-        listener = Darwin.socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
-        guard listener >= 0 else { throw NSError(domain: "adopt-test", code: 1) }
-        var reuse: Int32 = 1
-        setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
+        guard fd >= 0 else { throw NSError(domain: "adopt-test", code: 1) }
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = in_port_t(UInt16(port)).bigEndian
+        addr.sin_port = 0
         addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
         let bound = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(listener, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
-        guard bound == 0, Darwin.listen(listener, 16) == 0 else {
-            Darwin.close(listener)
+        guard bound == 0, Darwin.listen(fd, 16) == 0 else {
+            Darwin.close(fd)
             throw NSError(domain: "adopt-test", code: 2)
         }
+        var boundAddr = sockaddr_in()
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let named = withUnsafeMutablePointer(to: &boundAddr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.getsockname(fd, $0, &length)
+            }
+        }
+        guard named == 0 else {
+            Darwin.close(fd)
+            throw NSError(domain: "adopt-test", code: 3)
+        }
+        port = Int(UInt16(bigEndian: boundAddr.sin_port))
+        listener = fd
         Thread.detachNewThread { [weak self] in self?.serveLoop() }
     }
 

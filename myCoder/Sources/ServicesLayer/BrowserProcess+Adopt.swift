@@ -1,5 +1,4 @@
 import Foundation
-import Darwin
 
 import MyCoderCore
 import MyCoderStorage
@@ -15,38 +14,6 @@ package enum BrowserProcessAdoptLogic {
         case refusePortOccupied
         /// Порт свободен — запускать свой движок.
         case launch
-    }
-
-    /// Свободный TCP-порт для тестов adopt-логики (bind 0 → система выбирает).
-    ///
-    /// - Input: нет входов.
-    /// - Output: свободный номер порта.
-    /// - What: открывает сокет на 0 и читает назначенный порт.
-    /// - Dependencies: POSIX sockets.
-    package static func freePort() -> Int {
-        let fd = Darwin.socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
-        guard fd >= 0 else { return 55390 }
-        defer { Darwin.close(fd) }
-        var addr = sockaddr_in()
-        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = 0
-        addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
-        let bound = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-            }
-        }
-        guard bound == 0 else { return 55390 }
-        var boundAddr = sockaddr_in()
-        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-        let got = withUnsafeMutablePointer(to: &boundAddr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.getsockname(fd, $0, &len)
-            }
-        }
-        guard got == 0 else { return 55390 }
-        return Int(UInt16(bigEndian: boundAddr.sin_port))
     }
 
     /// - Input: порт, PID из lock-файла, жив ли свой процесс, тело /version.

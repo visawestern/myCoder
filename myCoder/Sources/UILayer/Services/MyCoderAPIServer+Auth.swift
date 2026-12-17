@@ -114,6 +114,20 @@ package enum MyCoderAPIToken {
     }
 }
 
+/// Итог проверки адресата запроса к локальному REST API (аудит 8.3,
+/// DNS-rebinding): браузерная страница чужого сайта не должна доходить до
+/// маршрутов, даже если каким-то образом знает токен.
+package enum APIRequestOriginCheck: Equatable, Sendable {
+    /// `Host` — loopback-адрес сервера, `Origin` нет или он равен самому серверу.
+    case allowed
+    /// `Host` отсутствует, пуст или повторён — 400 (RFC 9112 §3.2).
+    case malformedHost
+    /// `Host` — чужое имя или чужой порт (признак DNS-rebinding) — 403.
+    case foreignHost
+    /// `Origin` браузера не равен самому серверу или повторён — 403.
+    case foreignOrigin
+}
+
 extension MyCoderAPIServer {
     /// Значение заголовка (регистр имени не важен; первое совпадение).
     package static func apiHeaderValue(_ name: String, in header: String) -> String? {
@@ -148,6 +162,108 @@ extension MyCoderAPIServer {
             ok = RemoteMyCoderSession.isValidToken(candidate, expected: expected) || ok
         }
         return ok
+    }
+
+    /// Все значения заголовка (регистр имени не важен), в порядке появления.
+    ///
+    /// - Input: `name` — имя заголовка; `header` — текст заголовков вместе со строкой запроса.
+    /// - Output: значения без обрамляющих пробелов; пусто, если заголовка нет.
+    /// - What: в отличие от `apiHeaderValue` видит повторы — два `Host` или два `Origin` в одном запросе считаются подделкой.
+    /// - Dependencies: нет.
+    package static func apiHeaderValues(_ name: String, in header: String) -> [String] {
+        let wanted = name.lowercased()
+        var values: [String] = []
+        for line in header.components(separatedBy: "\r\n").dropFirst() {
+            let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2,
+                  parts[0].trimmingCharacters(in: .whitespaces).lowercased() == wanted else { continue }
+            values.append(parts[1].trimmingCharacters(in: .whitespaces))
+        }
+        return values
+    }
+
+    /// Проверяет, что запрос адресован именно локальному серверу, а не пришёл
+    /// со страницы браузера (аудит 8.3, защита от DNS-rebinding).
+    ///
+    /// - Input: `header` — текст заголовков со строкой запроса; `serverPort` — фактический порт слушателя.
+    /// - Output: `.allowed` или причина отказа.
+    /// - What: ровно один `Host`, и он loopback (`127.0.0.1`, `localhost`, `[::1]`) с портом сервера или без порта; иначе отказ. После DNS-rebinding браузер шлёт `Host` с именем чужого сайта — такой запрос не доходит до роутера даже с верным токеном. `Origin` есть только у запросов браузера: допускается лишь origin самого сервера (`http://<loopback>:<порт>`), любой другой (включая `null`) и повтор заголовка — отказ.
+    /// - Dependencies: `apiHeaderValues`, `isLoopbackAuthority`.
+    package static func checkRequestOrigin(header: String, serverPort: Int) -> APIRequestOriginCheck {
+        let hosts = apiHeaderValues("Host", in: header)
+        guard hosts.count == 1, let host = hosts.first, !host.isEmpty else { return .malformedHost }
+        guard isLoopbackAuthority(host, serverPort: serverPort, portlessIsServer: true) else {
+            return .foreignHost
+        }
+        let origins = apiHeaderValues("Origin", in: header)
+        guard let origin = origins.first else { return .allowed }
+        guard origins.count == 1 else { return .foreignOrigin }
+        let scheme = "http://"
+        let lowered = origin.lowercased()
+        guard lowered.hasPrefix(scheme) else { return .foreignOrigin }
+        let authority = String(lowered.dropFirst(scheme.count))
+        // Порт по умолчанию браузер в Origin не пишет: без порта это :80.
+        return isLoopbackAuthority(authority, serverPort: serverPort, portlessIsServer: serverPort == 80)
+            ? .allowed
+            : .foreignOrigin
+    }
+
+    /// Разбирает `host[:port]` и сверяет его с loopback-адресом сервера.
+    ///
+    /// - Input: `authority` — значение `Host` или часть Origin после схемы; `serverPort` — фактический порт; `portlessIsServer` — считать ли запись без порта адресом сервера.
+    /// - Output: true, только если хост — `127.0.0.1`, `localhost` или `[::1]` (без учёта регистра), а порт — десятичные цифры, равные `serverPort` (или порта нет и `portlessIsServer`).
+    /// - What: строгий разбор без нормализации: путь, userinfo, пробелы, лишние двоеточия, точка в конце имени — отказ.
+    /// - Dependencies: нет.
+    package static func isLoopbackAuthority(_ authority: String, serverPort: Int, portlessIsServer: Bool) -> Bool {
+        let lowered = authority.lowercased()
+        let host: Substring
+        let portText: Substring?
+        if lowered.hasPrefix("[") {
+            guard let close = lowered.firstIndex(of: "]") else { return false }
+            host = lowered[...close]
+            let rest = lowered[lowered.index(after: close)...]
+            if rest.isEmpty {
+                portText = nil
+            } else {
+                guard rest.hasPrefix(":") else { return false }
+                portText = rest.dropFirst()
+            }
+        } else {
+            let parts = lowered.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count <= 2, let first = parts.first else { return false }
+            host = first
+            portText = parts.count == 2 ? parts[1] : nil
+        }
+        guard ["127.0.0.1", "localhost", "[::1]"].contains(String(host)) else { return false }
+        guard let portText else { return portlessIsServer }
+        guard !portText.isEmpty, portText.count <= 5,
+              portText.allSatisfy({ $0.isASCII && $0.isNumber }),
+              let port = Int(portText) else { return false }
+        return serverPort > 0 && port == serverPort
+    }
+
+    /// Формирует ответ на запрос, отклонённый проверкой Host/Origin.
+    ///
+    /// - Input: `check` — итог `checkRequestOrigin` (не `.allowed`).
+    /// - Output: HTTP-ответ: 400 при отсутствующем/повторном `Host`, 403 при чужом `Host` или `Origin`; JSON `{"ok":false,"error":…}`.
+    /// - What: Content-Length считается по UTF-8 длине тела.
+    /// - Dependencies: нет.
+    package func originRejectedResponse(_ check: APIRequestOriginCheck) -> String {
+        let status: String
+        let error: String
+        switch check {
+        case .allowed, .malformedHost:
+            status = "400 Bad Request"
+            error = "missing or duplicate Host header"
+        case .foreignHost:
+            status = "403 Forbidden"
+            error = "forbidden Host: the API answers only 127.0.0.1, localhost or [::1]"
+        case .foreignOrigin:
+            status = "403 Forbidden"
+            error = "forbidden Origin: browser requests from other sites are rejected"
+        }
+        let body = #"{"ok":false,"error":"\#(error)"}"#
+        return "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body
     }
 
     /// Формирует ответ 401 для запроса без верного токена.

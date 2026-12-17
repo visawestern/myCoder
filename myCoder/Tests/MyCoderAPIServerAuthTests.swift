@@ -59,14 +59,14 @@ struct MyCoderAPIServerAuthTests {
         server.routeObserver = { _, path in routed.mutate { $0.append(path) } }
 
         let bad = try await roundTrip(port: port,
-            "POST /api/action HTTP/1.1\r\nHost: x\r\nX-MyCoder-Token: \(Self.token)\r\nContent-Length: -5\r\n\r\n" +
+            "POST /api/action HTTP/1.1\r\nHost: 127.0.0.1\r\nX-MyCoder-Token: \(Self.token)\r\nContent-Length: -5\r\n\r\n" +
             #"{"action":"session.new"}"#)
         #expect(bad.statusLine.contains("400"), "status=\(bad.statusLine)")
         #expect(bad.body.contains("Content-Length"))
 
         // Сервер не упал и продолжает обслуживать.
         let ok = try await roundTrip(port: port,
-            "GET /api/actions HTTP/1.1\r\nHost: x\r\nX-MyCoder-Token: \(Self.token)\r\n\r\n")
+            "GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1\r\nX-MyCoder-Token: \(Self.token)\r\n\r\n")
         #expect(ok.statusLine.contains("200"), "status=\(ok.statusLine)")
         let seen = routed.value
         #expect(seen == ["/api/actions"], "запрос с -5 не должен дойти до роутера: \(seen)")
@@ -77,7 +77,7 @@ struct MyCoderAPIServerAuthTests {
     @Test("Токен: X-MyCoder-Token и Bearer принимаются, прочее — нет")
     func headerAuthorizationLogic() {
         let t = "abc123"
-        func h(_ extra: String) -> String { "GET / HTTP/1.1\r\nHost: x\r\n\(extra)\r\n" }
+        func h(_ extra: String) -> String { "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\(extra)\r\n" }
         #expect(MyCoderAPIServer.isAuthorized(header: h("X-MyCoder-Token: abc123\r\n"), expected: t))
         #expect(MyCoderAPIServer.isAuthorized(header: h("x-mycoder-token:abc123\r\n"), expected: t))
         #expect(MyCoderAPIServer.isAuthorized(header: h("Authorization: Bearer abc123\r\n"), expected: t))
@@ -145,12 +145,12 @@ struct MyCoderAPIServerAuthTests {
 
         let body = #"{"action":"ceo.approval.resolve","params":{"approve":true}}"#
         let requests = [
-            "POST /api/action HTTP/1.1\r\nHost: x\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body,
-            "POST /api/action HTTP/1.1\r\nHost: x\r\nX-MyCoder-Token: wrong\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body,
-            "POST /api/action HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer wrong\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body,
-            "GET /api/state HTTP/1.1\r\nHost: x\r\n\r\n",
+            "POST /api/action HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body,
+            "POST /api/action HTTP/1.1\r\nHost: 127.0.0.1\r\nX-MyCoder-Token: wrong\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body,
+            "POST /api/action HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer wrong\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body,
+            "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
             // Тело с отрицательной длиной без токена — тоже 401, без краша.
-            "POST /api/action HTTP/1.1\r\nHost: x\r\nContent-Length: -5\r\n\r\n" + body
+            "POST /api/action HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: -5\r\n\r\n" + body
         ]
         for request in requests {
             let response = try await roundTrip(port: port, request)
@@ -171,10 +171,10 @@ struct MyCoderAPIServerAuthTests {
         server.routeObserver = { _, path in routed.mutate { $0.append(path) } }
 
         let viaHeader = try await roundTrip(port: port,
-            "GET /api/actions HTTP/1.1\r\nHost: x\r\nX-MyCoder-Token: \(Self.token)\r\n\r\n")
+            "GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1\r\nX-MyCoder-Token: \(Self.token)\r\n\r\n")
         #expect(viaHeader.statusLine.contains("200"), "status=\(viaHeader.statusLine)")
         let viaBearer = try await roundTrip(port: port,
-            "GET /api/actions HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer \(Self.token)\r\n\r\n")
+            "GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer \(Self.token)\r\n\r\n")
         #expect(viaBearer.statusLine.contains("200"), "status=\(viaBearer.statusLine)")
         let seen = routed.value
         #expect(seen == ["/api/actions", "/api/actions"])
@@ -190,7 +190,7 @@ struct MyCoderAPIServerAuthTests {
         let port = try Self.waitBoundPort(server)
         try await waitUntilReady(port: port)
         let response = try await roundTrip(port: port,
-            "GET /api/actions HTTP/1.1\r\nHost: x\r\nX-MyCoder-Token: \r\n\r\n")
+            "GET /api/actions HTTP/1.1\r\nHost: 127.0.0.1\r\nX-MyCoder-Token: \r\n\r\n")
         #expect(response.statusLine.contains("401"), "status=\(response.statusLine)")
     }
 

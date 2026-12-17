@@ -178,8 +178,8 @@ package final class MyCoderAPIServer {
     ///
     /// - Input: `connection` — соединение; `accumulated` — уже полученные байты (рекурсивный дочитывающий вызов).
     /// - Output: нет (отправляет HTTP-ответ и закрывает соединение).
-    /// - What: читает до 64 КБ за раз; буфер больше 4 МБ даёт 413. Ждёт конец заголовков `\r\n\r\n`, затем проверяет токен по заголовкам до чтения тела (иначе 401), валидирует `Content-Length` (отрицательный — 400), дочитывает тело, разбирает метод/путь/query и выполняет `routeRequest` в отдельной `Task` с приоритетом по `isHeavyRoute`. Обрыв соединения без данных — `cancel()`.
-    /// - Dependencies: `isAuthorized`, `apiToken`, `contentLength(in:)`, `isHeavyRoute`, `routeRequest`, `routeObserver`, `lightRoutePriority`, `sendResponse`.
+    /// - What: читает до 64 КБ за раз; буфер больше 4 МБ даёт 413. Ждёт конец заголовков `\r\n\r\n`, затем проверяет адресата (`checkRequestOrigin`: loopback-`Host` с портом сервера, без чужого `Origin`; иначе 400/403 — защита от DNS-rebinding), затем токен по заголовкам до чтения тела (иначе 401), валидирует `Content-Length` (отрицательный — 400), дочитывает тело, разбирает метод/путь/query и выполняет `routeRequest` в отдельной `Task` с приоритетом по `isHeavyRoute`. Обрыв соединения без данных — `cancel()`.
+    /// - Dependencies: `checkRequestOrigin`, `originRejectedResponse`, `port`, `isAuthorized`, `apiToken`, `contentLength(in:)`, `isHeavyRoute`, `routeRequest`, `routeObserver`, `lightRoutePriority`, `sendResponse`.
     private func receiveHTTPRequest(_ connection: NWConnection, accumulated: Data = Data()) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
             guard let self else {
@@ -210,6 +210,15 @@ package final class MyCoderAPIServer {
             }
 
             let header = String(decoding: buffer.prefix(upTo: headerRange.lowerBound), as: UTF8.self)
+            // Аудит 8.3 (DNS-rebinding): чужой Host или Origin браузера
+            // отклоняются до токена и до роутера. `port` пишется и читается
+            // на `queue` — гонки нет; до `.ready` порт берётся у листнера.
+            let serverPort = self.port > 0 ? self.port : Int(self.listener?.port?.rawValue ?? 0)
+            let originCheck = Self.checkRequestOrigin(header: header, serverPort: serverPort)
+            guard originCheck == .allowed else {
+                self.sendResponse(self.originRejectedResponse(originCheck), on: connection)
+                return
+            }
             // Аудит C4: токен проверяется по заголовкам, до чтения тела —
             // неавторизованный запрос не исполняется и не буферизуется.
             guard Self.isAuthorized(header: header, expected: self.apiToken) else {
