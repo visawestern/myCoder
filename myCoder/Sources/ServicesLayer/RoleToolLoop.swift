@@ -135,7 +135,7 @@ private struct RoleAutoApproval: TurnApprovalGate {
     /// - Output: всегда true.
     /// - What: роль работает без пользовательской карточки.
     /// - Dependencies: нет.
-    func approve(tool: String, arguments: [String: String]) async -> Bool { true }
+    func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict { .allow }
 }
 
 /// Исполнение вызова роли: чужой инструмент отклоняется текстом, разрешённый

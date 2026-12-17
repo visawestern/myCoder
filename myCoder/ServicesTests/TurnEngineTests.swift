@@ -68,7 +68,7 @@ struct TurnEngineTests {
 
     private struct FixedApproval: TurnApprovalGate {
         let allow: Bool
-        func approve(tool: String, arguments: [String: String]) async -> Bool { allow }
+        func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict { allow ? .allow : .deny(reason: "user denied permission: \(tool) was not executed.") }
     }
 
     private actor EventLog {

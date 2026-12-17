@@ -21,32 +21,45 @@ package enum TurnEvent: Equatable, Sendable {
     case finished(finishReason: String?)
 }
 
+/// Решение по вызову инструмента: разрешить или отказать с причиной,
+/// которую увидит модель (книга, п. 3.1).
+package enum TurnApprovalVerdict: Equatable, Sendable {
+    case allow
+    case deny(reason: String)
+
+    /// - Input: нет.
+    /// - Output: true для `.allow`.
+    /// - What: короткая проверка для движка.
+    /// - Dependencies: нет.
+    package var isAllowed: Bool { self == .allow }
+}
+
 /// Одобрение вызовов инструментов (книга, п. 3.1): UI-реализация (карточка в
 /// чате) или авто-одобрение в тестах/API.
 package protocol TurnApprovalGate {
     /// - Input: имя инструмента и нормализованные аргументы.
-    /// - Output: true — исполнять.
+    /// - Output: разрешение или отказ с причиной для модели.
     /// - What: единственная точка решения об одобрении.
     /// - Dependencies: нет.
-    func approve(tool: String, arguments: [String: String]) async -> Bool
+    func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict
 
     /// - Input: имя мутирующего инструмента, аргументы и первый внешний
     ///   источник, прочитанный ходом (книга, п. 8.2).
-    /// - Output: true — пользователь явно разрешил вызов.
+    /// - Output: разрешение или отказ с причиной.
     /// - What: одобрение после внешнего чтения; авто-одобрение политикой
     ///   (роль, подагент) здесь не действует.
     /// - Dependencies: нет.
-    func approveAfterExternalRead(tool: String, arguments: [String: String], source: String) async -> Bool
+    func approveAfterExternalRead(tool: String, arguments: [String: String], source: String) async -> TurnApprovalVerdict
 }
 
 extension TurnApprovalGate {
     /// - Input: инструмент, аргументы, внешний источник.
-    /// - Output: false.
+    /// - Output: отказ.
     /// - What: шлюз без пользователя (авто-одобрение) мутацию после
     ///   внешнего чтения не пропускает — спросить некого (книга, п. 8.2).
     /// - Dependencies: нет.
-    package func approveAfterExternalRead(tool: String, arguments: [String: String], source: String) async -> Bool {
-        false
+    package func approveAfterExternalRead(tool: String, arguments: [String: String], source: String) async -> TurnApprovalVerdict {
+        .deny(reason: "user approval required: \(tool) was not executed — this turn read an external source (\(source)), so changes need the user's explicit approval. Report the intended change instead.")
     }
 }
 
@@ -192,15 +205,15 @@ package actor TurnEngine {
                 let callID = call.id.isEmpty ? UUID().uuidString : call.id
                 let toolCall = WebToolCall(name: call.name, arguments: arguments)
                 let gatedBy = WebToolAccessGate.isMutating(toolCall) ? externalSource : nil
-                let approved: Bool
+                let verdict: TurnApprovalVerdict
                 if let gatedBy {
-                    approved = await approvals.approveAfterExternalRead(
+                    verdict = await approvals.approveAfterExternalRead(
                         tool: call.name, arguments: arguments, source: gatedBy)
                 } else {
-                    approved = await approvals.approve(tool: call.name, arguments: arguments)
+                    verdict = await approvals.approve(tool: call.name, arguments: arguments)
                 }
                 let result: String
-                if approved {
+                if verdict.isAllowed {
                     await onEvent(.toolStarted(tool: call.name, arguments: arguments, callID: callID))
                     result = await executor.execute(toolCall)
                     if externalSource == nil, UntrustedToolOutput.taintsTurn(toolCall),
@@ -208,8 +221,8 @@ package actor TurnEngine {
                         externalSource = source
                         await onEvent(.externalSourceRead(source: source))
                     }
-                } else if let gatedBy {
-                    result = "user approval required: \(call.name) was not executed — this turn read an external source (\(gatedBy)), so changes need the user's explicit approval. Report the intended change instead."
+                } else if case .deny(let reason) = verdict {
+                    result = reason
                 } else {
                     result = "user denied permission: \(call.name) was not executed."
                 }

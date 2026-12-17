@@ -50,7 +50,7 @@ struct TurnEngineBadProviderTests {
     }
 
     private struct AllowAll: TurnApprovalGate {
-        func approve(tool: String, arguments: [String: String]) async -> Bool { true }
+        func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict { .allow }
     }
 
     private final class EventCollector: @unchecked Sendable {

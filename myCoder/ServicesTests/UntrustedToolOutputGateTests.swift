@@ -164,13 +164,13 @@ struct UntrustedToolOutputGateTests {
 
     /// Авто-одобрение политикой (как у ролей и подагентов).
     private struct AutoApproval: TurnApprovalGate {
-        func approve(tool: String, arguments: [String: String]) async -> Bool { true }
+        func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict { .allow }
     }
 
     /// Пользователь, который разрешил вызов после внешнего чтения.
     private struct UserApproves: TurnApprovalGate {
-        func approve(tool: String, arguments: [String: String]) async -> Bool { true }
-        func approveAfterExternalRead(tool: String, arguments: [String: String], source: String) async -> Bool { true }
+        func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict { .allow }
+        func approveAfterExternalRead(tool: String, arguments: [String: String], source: String) async -> TurnApprovalVerdict { .allow }
     }
 
     private actor Events {

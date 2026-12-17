@@ -209,7 +209,7 @@ private struct SubagentAutoApproval: TurnApprovalGate {
     /// - Output: всегда true.
     /// - What: одобрение уже дано политикой подагента.
     /// - Dependencies: нет.
-    func approve(tool: String, arguments: [String: String]) async -> Bool { true }
+    func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict { .allow }
 }
 
 /// Исполнение вызова подагента: те же запреты, что были в ручном цикле.
