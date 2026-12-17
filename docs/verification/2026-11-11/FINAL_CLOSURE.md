@@ -142,7 +142,7 @@
   главный актор и переписывания теста полный прогон проходит целиком.
 - Пункты A1, A4, C2 не «исправлены», а отменены владельцем; это зафиксировано,
   чтобы не выдавать отмену за выполнение.
-- Исторические чеклисты (`CHAT_PLAN_2026-10-27.md`,
+- Исторические чеклисты (`docs/archive/CHAT_PLAN_2026-10-27.md`,
   `activity-checklists/12-quality-recheck.md`,
   `activity-checklists/31-turn-context-harness.md`,
   `verification/2026-11-04/API_FULL_CHECKLIST.md`,
