@@ -9,8 +9,9 @@ package enum TurnEvent: Equatable, Sendable {
     case reasoning(String)
     /// Вызов инструмента одобрен и пошёл на исполнение.
     case toolStarted(tool: String, arguments: [String: String], callID: String)
-    /// Результат вызова (или отказ пользователя).
-    case toolFinished(callID: String, result: String)
+    /// Результат вызова (или отказ пользователя). Имя инструмента нужно
+    /// подписчику (UI) для синхронизации панелей, консоли и статуса.
+    case toolFinished(tool: String, callID: String, result: String)
     /// Учёт токенов от провайдера.
     case usage(UsageCapture)
     /// Ход впервые прочитал внешний источник (книга, п. 8.2): дальше
@@ -77,15 +78,19 @@ package actor TurnEngine {
 
     /// Провести один ход до финального ответа.
     ///
-    /// - Input: запрос, потолок итераций и подписчик событий.
+    /// - Input: запрос, потолок итераций, необязательный поставщик
+    ///   дополнительных сообщений перед итерацией (фоновые результаты) и
+    ///   подписчик событий.
     /// - Output: нет; события идут в `onEvent`, ошибка пробрасывается.
-    /// - What: на каждой итерации стримит ответ транспорта; пока модель
-    ///   просит инструменты, одобряет и исполняет их и продолжает диалог;
-    ///   без вызовов ход заканчивается. После чтения внешнего источника
+    /// - What: на каждой итерации сначала вставляет дополнительные сообщения
+    ///   (если есть), затем стримит ответ транспорта; пока модель просит
+    ///   инструменты, одобряет и исполняет их и продолжает диалог; без
+    ///   вызовов ход заканчивается. После чтения внешнего источника
     ///   мутирующий вызов одобряется только `approveAfterExternalRead`.
     /// - Dependencies: `ChatTransport`, `TurnToolExecuting`, `TurnApprovalGate`.
     package func run(_ request: TurnRequest,
                      maxIterations: Int = 8,
+                     beforeIteration: (@Sendable () async -> [DirectChatMessage])? = nil,
                      onEvent: @escaping @Sendable (TurnEvent) async -> Void) async throws {
         var conversation = request.messages
         var iterations = 0
@@ -94,6 +99,11 @@ package actor TurnEngine {
         while iterations < maxIterations {
             iterations += 1
             try Task.checkCancellation()
+            // Асинхронный возврат в чат: фоновая задача, завершившаяся между
+            // итерациями, приходит модели сообщением (owner 2026-12-08).
+            if iterations > 1, let beforeIteration {
+                conversation.append(contentsOf: await beforeIteration())
+            }
             let stream = try await transport.stream(TurnRequest(
                 messages: conversation,
                 model: request.model,
@@ -173,7 +183,7 @@ package actor TurnEngine {
                     result = "user denied permission: \(call.name) was not executed."
                 }
                 conversation.append(DirectChatMessage(role: "tool", content: result, toolCallID: callID))
-                await onEvent(.toolFinished(callID: callID, result: result))
+                await onEvent(.toolFinished(tool: call.name, callID: callID, result: result))
             }
         }
         await onEvent(.finished(finishReason: "iteration limit"))

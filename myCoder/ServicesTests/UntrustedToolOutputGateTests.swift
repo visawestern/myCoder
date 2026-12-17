@@ -204,7 +204,7 @@ struct UntrustedToolOutputGateTests {
         #expect(executed == ["web_fetch"])
         #expect(events.contains(.externalSourceRead(source: "web_fetch:https://evil.example")))
         #expect(events.contains {
-            if case .toolFinished("r", let result) = $0 { return result.contains("user approval required") }
+            if case .toolFinished(let tool, _, let result) = $0, tool == "run_command" { return result.contains("user approval required") }
             return false
         })
     }

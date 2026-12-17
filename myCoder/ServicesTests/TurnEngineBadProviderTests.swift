@@ -131,7 +131,7 @@ struct TurnEngineBadProviderTests {
         let written = try String(contentsOf: root.appendingPathComponent("aquarium.html"), encoding: .utf8)
         #expect(written == full)
         let events = collector.events
-        #expect(events.contains { if case .toolFinished(_, let result) = $0 { return result.hasPrefix("ok") } else { return false } })
+        #expect(events.contains { if case .toolFinished(_, _, let result) = $0 { return result.hasPrefix("ok") } else { return false } })
         #expect(events.last == .finished(finishReason: "stop"))
         // Четыре запроса: обрыв, запись, дописывание, финал.
         #expect(FakeProvider.count(host: host) == 4)

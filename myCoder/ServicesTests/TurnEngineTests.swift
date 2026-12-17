@@ -113,12 +113,30 @@ struct TurnEngineTests {
         #expect(executor.calls.first?.name == "read_file")
         let events = await log.events
         #expect(events.contains { if case .toolStarted = $0 { return true } else { return false } })
-        #expect(events.contains(.toolFinished(callID: "call_1", result: "ok: done")))
+        #expect(events.contains(.toolFinished(tool: "read_file", callID: "call_1", result: "ok: done")))
         #expect(events.last == .finished(finishReason: "stop"))
         // Второй запрос несёт assistant tool_calls и результат роли tool.
         let second = transport.requests[1].messages
         #expect(second.contains { $0.role == "assistant" && $0.toolCalls?.first?.name == "read_file" })
         #expect(second.contains { $0.role == "tool" && $0.toolCallID == "call_1" && $0.content == "ok: done" })
+    }
+
+    @Test("Дополнительные сообщения перед итерацией попадают в следующий запрос")
+    func beforeIterationInjectsMessages() async throws {
+        let transport = FakeTransport([
+            [.toolCall(call()), .finish(reason: "tool_calls")],
+            [.text("готово"), .finish(reason: "stop")],
+        ])
+        let engine = TurnEngine(transport: transport, executor: FakeExecutor(),
+                                approvals: FixedApproval(allow: true))
+        try await engine.run(
+            TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")], model: "m"),
+            beforeIteration: {
+                [DirectChatMessage(role: "user", content: "[background result id=1] done")]
+            }
+        ) { _ in }
+        let second = transport.requests[1].messages
+        #expect(second.contains { $0.content.contains("[background result") })
     }
 
     @Test("Отказ пользователя: инструмент не исполняется, модель получает отказ")
@@ -135,7 +153,7 @@ struct TurnEngineTests {
         }
         #expect(executor.calls.isEmpty)
         let events = await log.events
-        #expect(events.contains { if case .toolFinished(_, let result) = $0 { return result.contains("denied") } else { return false } })
+        #expect(events.contains { if case .toolFinished(_, _, let result) = $0 { return result.contains("denied") } else { return false } })
         #expect(transport.requests[1].messages.contains { $0.role == "tool" })
     }
 
