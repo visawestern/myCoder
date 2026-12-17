@@ -27,9 +27,21 @@ struct ProjectWebToolExecutorTests {
         executor.planWorkspaceRedirect = true
         let result = await executor.execute(
             WebToolCall(name: "write_file", arguments: ["path": "notes.txt", "content": "x"]))
-        #expect(!result.hasPrefix("ok"), "запись мимо плана не должна пройти: \(result)")
+        #expect(result == PlanModeToolPolicy.stopAndAskToSwitchReason,
+                "конкретная причина «переключись в Coding mode», а не любой текст: \(result)")
         #expect(!FileManager.default.fileExists(
             atPath: root.appendingPathComponent("notes.txt").path))
+    }
+
+    @Test("MCP-вызов в plan-режиме тоже отклоняется политикой плана")
+    func planModeDeniesMCP() async throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var executor = makeExecutor(root: root)
+        executor.planWorkspaceRedirect = true
+        let result = await executor.execute(
+            WebToolCall(name: "mcp__codegraph__explore", arguments: ["query": "x"]))
+        #expect(result.contains(PlanModeToolPolicy.deniedReason), "получено: \(result)")
     }
 
     @Test func writeThenReadFile() async throws {

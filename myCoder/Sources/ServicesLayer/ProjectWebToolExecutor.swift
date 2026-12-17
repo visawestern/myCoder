@@ -204,6 +204,7 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
             return refusal
         }
         if userApproved { return await run(call) }
+        if let denial = planModeDenial(for: call) { return denial }
         // Do not re-enter execute(_:) here: it would run the project gate a
         // second time and ask the user twice.
         if needsApproval(for: call) {
@@ -215,6 +216,7 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     /// Input: call. Output: raw tool result. What: the tool dispatch without the approval gate (gate: execute(_:) /
     /// the driver's approval flow); `run` adds the untrusted-output wrapper. Dependencies: tool helpers.
     func dispatchTool(_ call: WebToolCall) async -> String {
+        if let denial = planModeDenial(for: call) { return denial }
         if let mcpResult = runMCPCallIfApplicable(call) { return mcpResult }
         // Resolve model-specific spellings ("Bash", "git-commit", ...) to the
         // canonical tool AND normalize argument names ("file_path" → "path")
@@ -226,10 +228,7 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
             name: tool.rawValue,
             arguments: WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
         )
-        if let denial = workerBoundaryDenial(tool: tool, call: call) ?? planModeDenial(for: call) {
-            return denial
-        }
-        // Доказательство работы по пункту плана (п. 1.5).
+        if let denial = workerBoundaryDenial(tool: tool, call: call) { return denial }
         recordPlanEvidence(tool: tool, call: call)
         switch tool {
         case .readFile:

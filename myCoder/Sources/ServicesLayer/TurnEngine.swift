@@ -109,6 +109,9 @@ package actor TurnEngine {
             if iterations > 1, let beforeIteration {
                 conversation.append(contentsOf: await beforeIteration())
             }
+            // Флаг «прошлый ответ был битым» живёт ровно один раунд.
+            let hadMalformedFeedbackLastRound = previousWasMalformedFeedback
+            previousWasMalformedFeedback = false
             let stream = try await transport.stream(TurnRequest(
                 messages: conversation,
                 model: request.model,
@@ -149,7 +152,8 @@ package actor TurnEngine {
                 }
                 // Битый блок вызова: один раз просим переписать корректно
                 // (то же поведение, что было в UI-цикле DirectOpenAI).
-                if malformedFeedbackCount < 2,
+                if iterations < maxIterations,
+                   malformedFeedbackCount < 2,
                    let feedback = WebToolProtocolEmulator.malformedToolBlockFeedback(from: text) {
                     malformedFeedbackCount += 1
                     previousWasMalformedFeedback = true
@@ -162,12 +166,11 @@ package actor TurnEngine {
                 if !nudgedDanglingIntent,
                    DirectTurnLoopLogic.shouldNudgeDanglingIntent(
                     response: text, alreadyNudged: nudgedDanglingIntent,
-                    hadMalformedFeedback: previousWasMalformedFeedback,
+                    hadMalformedFeedback: hadMalformedFeedbackLastRound,
                     iteration: iterations - 1, maxIterations: maxIterations) {
                     nudgedDanglingIntent = true
                     conversation.append(DirectChatMessage(role: "assistant", content: text))
                     conversation.append(DirectChatMessage(role: "user", content: DanglingIntentLogic.nudgeMessage))
-                    previousWasMalformedFeedback = false
                     continue
                 }
                 await onEvent(.finished(finishReason: finishReason))

@@ -150,6 +150,46 @@ struct TurnEngineTests {
         #expect(transport.requests[1].messages.last?.content == DanglingIntentLogic.nudgeMessage)
     }
 
+    @Test("После двух повторов битого блока ход заканчивается, а не крутится")
+    func malformedBlockStopsAfterTwoFeedbacks() async throws {
+        let broken = "```tool\nnot a call\n```"
+        let transport = FakeTransport([[.text(broken), .finish(reason: "stop")]])
+        let engine = TurnEngine(transport: transport, executor: FakeExecutor(),
+                                approvals: FixedApproval(allow: true))
+        try await engine.run(
+            TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")], model: "m"),
+            maxIterations: 5) { _ in }
+        // Первый ответ + два запроса с feedback, дальше ход закрывается.
+        #expect(transport.requests.count == 3)
+    }
+
+    @Test("На последней итерации битый блок не просит ещё один запрос")
+    func noMalformedFeedbackOnLastIteration() async throws {
+        let broken = "```tool\nnot a call\n```"
+        let transport = FakeTransport([[.text(broken), .finish(reason: "stop")]])
+        let engine = TurnEngine(transport: transport, executor: FakeExecutor(),
+                                approvals: FixedApproval(allow: true))
+        try await engine.run(
+            TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")], model: "m"),
+            maxIterations: 1) { _ in }
+        #expect(transport.requests.count == 1)
+    }
+
+    @Test("После malformed-feedback объявленное действие не нуджится")
+    func noDanglingNudgeAfterMalformedFeedback() async throws {
+        let transport = FakeTransport([
+            [.text("```tool\nnot a call\n```"), .finish(reason: "stop")],
+            [.text("Let me check the resource counters in the JS."), .finish(reason: "stop")],
+        ])
+        let engine = TurnEngine(transport: transport, executor: FakeExecutor(),
+                                approvals: FixedApproval(allow: true))
+        try await engine.run(
+            TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")], model: "m"),
+            maxIterations: 5) { _ in }
+        #expect(transport.requests.count == 2)
+        #expect(transport.requests[1].messages.last?.content.contains("Re-emit") == true)
+    }
+
     @Test("Дополнительные сообщения перед итерацией попадают в следующий запрос")
     func beforeIterationInjectsMessages() async throws {
         let transport = FakeTransport([
