@@ -84,4 +84,21 @@ struct DatabaseBridgeSessionActionsTests {
         try DatabaseManager.shared.unarchiveSession(id: "does-not-exist-\(UUID().uuidString)")
         #expect(try programRows(projectPath).isEmpty)
     }
+
+    @Test("Повторный createSession обновляет заголовок и модель зеркальной сессии")
+    func duplicateCreateRefreshesMetadata() throws {
+        let projectPath = try makeTempProjectDir()
+        defer { try? FileManager.default.removeItem(atPath: projectPath) }
+        let sessionID = "s-dup-\(UUID().uuidString)"
+        let bridge = DatabaseBridge()
+        bridge.createSession(id: sessionID, projectId: projectPath,
+                             title: "First", directory: projectPath)
+        bridge.createSession(id: sessionID, projectId: projectPath,
+                             title: "Second", directory: projectPath,
+                             modelId: "model-2", providerId: "provider-2")
+        let row = try #require(try programRows(projectPath).first { $0.id == sessionID })
+        #expect(row.title == "Second")
+        #expect(row.modelId == "model-2")
+        #expect(row.providerId == "provider-2")
+    }
 }

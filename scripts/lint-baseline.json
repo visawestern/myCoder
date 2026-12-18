@@ -451,7 +451,7 @@
       "myCoder\/Sources\/Storage\/CodeIndexService.swift" : 11,
       "myCoder\/Sources\/Storage\/CodeIndexStore.swift" : 26,
       "myCoder\/Sources\/Storage\/CustomProviderSecureAPIKey.swift" : 1,
-      "myCoder\/Sources\/Storage\/DatabaseBridge.swift" : 29,
+      "myCoder\/Sources\/Storage\/DatabaseBridge.swift" : 24,
       "myCoder\/Sources\/Storage\/DatabaseBridge+MessageParts.swift" : 13,
       "myCoder\/Sources\/Storage\/DatabaseBridge+Navigator.swift" : 5,
       "myCoder\/Sources\/Storage\/DatabaseManager.swift" : 1,

@@ -96,6 +96,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     }
 
     /// Lifecycle status update for a sub-agent chat.
+    /// - Input: id сессии и новый статус (nil — снять).
+    /// - Output: нет.
+    /// - What: пишет статус в БД; ошибка идёт в лог, а не исчезает.
+    /// - Dependencies: `DatabaseManager.setSubagentStatus`, `AppLog`.
     package func setSubagentStatus(sessionID: String, status: String?) {
         do {
             try db.setSubagentStatus(sessionId: sessionID, status: status)
@@ -106,6 +110,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
 
     // MARK: - Expected tasks (orchestrator intake)
 
+    /// - Input: задача оркестратора.
+    /// - Output: нет.
+    /// - What: сохраняет задачу; ошибка идёт в лог.
+    /// - Dependencies: `DatabaseManager.insertExpectedTask`, `AppLog`.
     package func insertExpectedTask(_ task: ExpectedTask) {
         do {
             try db.insertExpectedTask(task)
@@ -114,6 +122,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// - Input: задача оркестратора.
+    /// - Output: нет.
+    /// - What: обновляет задачу; ошибка идёт в лог.
+    /// - Dependencies: `DatabaseManager.updateExpectedTask`, `AppLog`.
     package func updateExpectedTask(_ task: ExpectedTask) {
         do {
             try db.updateExpectedTask(task)
@@ -122,6 +134,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// - Input: id задачи.
+    /// - Output: нет.
+    /// - What: удаляет задачу; ошибка идёт в лог.
+    /// - Dependencies: `DatabaseManager.deleteExpectedTask`, `AppLog`.
     package func deleteExpectedTask(id: UUID) {
         do {
             try db.deleteExpectedTask(id: id)
@@ -138,6 +154,12 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
         (try? db.allExpectedTasks()) ?? []
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: помечает незавершённые задачи прерванными при старте; ошибка
+    ///   идёт в лог.
+    /// - Dependencies: `DatabaseManager.markInFlightExpectedTasksInterrupted`,
+    ///   `AppLog`.
     package func markInFlightExpectedTasksInterrupted() {
         do {
             try db.markInFlightExpectedTasksInterrupted()
@@ -215,11 +237,16 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
             // passed. `createSession` is called again when a remote session is
             // mirrored locally, so duplicate must stay a no-op instead of an
             // error.
+            // Два независимых обновления: сбой одного не отменяет второй.
             do {
                 try db.updateSessionTitle(sessionId: id, title: title)
+            } catch {
+                AppLog.append("❌ Failed to refresh mirrored session title: \(error)")
+            }
+            do {
                 try db.updateSessionModel(sessionId: id, modelId: modelId, providerId: providerId)
             } catch {
-                AppLog.append("❌ Failed to refresh mirrored session metadata: \(error)")
+                AppLog.append("❌ Failed to refresh mirrored session model: \(error)")
             }
         } catch {
            AppLog.append("❌ Failed to create session: \(error)")
