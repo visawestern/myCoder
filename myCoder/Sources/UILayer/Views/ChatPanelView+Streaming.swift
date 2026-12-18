@@ -185,15 +185,17 @@ extension ChatPanelView {
                 streamingText += delta
                 messageStore.update(id: currentAssistantMessageID ?? "") { msg in
                     msg.content = streamingText
+                    for line in msg.toolProgress.update(text: streamingText) { genLog(line, nil) }
                 }
             }
-            
+
         case "message.part.updated":
             guard let part = props["part"] as? [String: Any],
                   let partType = part["type"] as? String else { break }
 
             messageStore.update(id: currentAssistantMessageID ?? "") { msg in
                 if let parsed = PlanQuestionLogic.parseOpenCodeToolPart(part) {
+                    msg.toolProgress = StreamingToolProgress()
                     PlanQuestionLogic.upsertToolCall(
                         &msg.parts,
                         name: parsed.toolName,
@@ -216,6 +218,7 @@ extension ChatPanelView {
                         genLog("part text \(text.count) chars", "part-text")
                         streamingText = text
                         msg.content = text
+                        for line in msg.toolProgress.update(text: text) { genLog(line, nil) }
                         MessageResponseMergeLogic.upsertTextPart(&msg.parts, text: text)
                     }
                 case "reasoning":
@@ -227,6 +230,8 @@ extension ChatPanelView {
                     let toolName = part["toolName"] as? String ?? part["name"] as? String ?? "tool"
                     let input = part["input"] as? String ?? part["args"] as? String ?? part["arguments"] as? String ?? "{}"
                     let result = part["result"] as? String
+                    let progressCalls = result == nil ? [NativeToolCall(name: toolName, arguments: input)] : []
+                    for line in msg.toolProgress.update(text: "", calls: progressCalls) { genLog(line, nil) }
                     genLog("tool \(toolName) "
                         + (result.map { "result \($0.count) chars" } ?? "pending")
                         + " callID=\(part["callID"] as? String ?? part["id"] as? String ?? "-")", nil)

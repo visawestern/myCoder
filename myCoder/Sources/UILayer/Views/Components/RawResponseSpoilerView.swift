@@ -15,6 +15,7 @@ package struct RawResponseSpoilerView: View {
     }
 
     package init(rawEvents: [String]) {
+        let rawEvents = rawEvents.map { SecretRedactor.redact($0) }
         self.rawEvents = rawEvents
         let key = "raw-\(rawEvents.first?.prefix(64).hashValue ?? 0)"
         _isExpanded = State(initialValue: ChatSpoilerStore.shared.isExpanded(

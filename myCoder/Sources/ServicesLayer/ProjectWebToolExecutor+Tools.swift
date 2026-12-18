@@ -72,6 +72,7 @@ extension ProjectWebToolExecutor {
     /// - What: Replace the todo list with the provided JSON array and persist it.
     /// - Dependencies: `JSONSerialization.jsonObject`, `JSON`
     package func todoWrite(todosJson: String) -> String {
+        let baseline = Set(loadTodoItems().compactMap { $0["id"] as? String })
         guard let data = todosJson.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) else {
             return "error: invalid JSON — expected a JSON array of todo objects, например:\n"
@@ -105,7 +106,16 @@ extension ProjectWebToolExecutor {
             entry["status"] = Self.normalizedTaskStatus(item["status"] as? String) ?? "pending"
             normalized.append(entry)
         }
-        return saveTodoItems(normalized, operation: "todo_write")
+        guard Set(normalized.compactMap { $0["id"] as? String }).count == normalized.count else {
+            return "error: duplicate todo id"
+        }
+        return PlanEvidenceLedger.shared.withChecklistWrite {
+            // Полная замена касается снимка на момент вызова. Не теряем
+            // пункты, добавленные конкурирующим писателем во время разбора.
+            let seen = baseline.union(normalized.compactMap { $0["id"] as? String })
+            let additions = loadTodoItems().filter { !seen.contains($0["id"] as? String ?? "") }
+            return saveTodoItems(normalized + additions, operation: "todo_write")
+        }
     }
 
     /// Persist validated todo items (bare array) through undo + history.
@@ -121,21 +131,9 @@ extension ProjectWebToolExecutor {
             // Undo + история как у файловых правок (§4: чеклист живёт
             // таблицами БД, снимок — предыдущие элементы, не файл).
             let previous = loadTodoItems()
-            let sessionKey = sessionId ?? "project:\(projectRoot)"
-            let proposed = todos.map(Self.evidenceItem(from:))
-            let decision = PlanCompletionEvidenceLogic.decide(
+            let decision = completionDecision(
                 previous: previous.map(Self.evidenceItem(from:)),
-                proposed: proposed,
-                evidencedIDs: Set(proposed.compactMap { item in
-                    PlanEvidenceLedger.shared.hasEvidence(sessionID: sessionKey, todoID: item.id)
-                        ? item.id : nil
-                }),
-                browserScreenshotIDs: Set(proposed.compactMap { item in
-                    PlanCompletionEvidenceLogic.requiresBrowserScreenshot(title: item.title)
-                        && PlanEvidenceLedger.shared.hasBrowserScreenshot(sessionID: sessionKey, todoID: item.id)
-                        ? item.id : nil
-                })
-            )
+                proposed: todos.map(Self.evidenceItem(from:)))
             var finalTodos = todos
             for (index, item) in decision.accepted.enumerated() where index < finalTodos.count {
                 finalTodos[index]["status"] = item.status
@@ -146,18 +144,7 @@ extension ProjectWebToolExecutor {
                 sessionID: sessionId,
                 isProjectless: isProjectless
             )
-            // Окно доказательств: новый in_progress открывает его, pending закрывает.
-            let previousStatus = Dictionary(uniqueKeysWithValues: previous.compactMap { raw -> (String, String)? in
-                guard let id = raw["id"] as? String else { return nil }
-                return (id, raw["status"] as? String ?? "pending")
-            })
-            for item in decision.accepted {
-                if item.status == "in_progress", previousStatus[item.id] != "in_progress" {
-                    PlanEvidenceLedger.shared.markInProgress(sessionID: sessionKey, todoID: item.id)
-                } else if item.status == "pending" {
-                    PlanEvidenceLedger.shared.clearInProgress(sessionID: sessionKey, todoID: item.id)
-                }
-            }
+            PlanEvidenceLedger.shared.synchronize(sessionID: evidenceKey, items: decision.accepted)
             if let undoManager, let sessionId {
                 let previousJSON = previous.isEmpty
                     ? nil
@@ -282,7 +269,7 @@ extension ProjectWebToolExecutor {
     /// - Output: String
     /// - What: Advanced browser fetch through the AntiBrowser REST engine: navigate, optionally click a selector, then read (page text | selector text | JS expression) and optionally return a screenshot. Pure parts (planning/rendering) live in BrowserFetchTool.swift and are tested by BrowserFetchToolTests.
     /// - Dependencies: `BrowserFetchPlanner.parse`, `NotificationCenter.default`, `BrowserFetchRendering.render`
-    package func fetchBrowserPage(arguments: [String: String]) async -> String {
+    package func fetchBrowserPage(arguments: [String: String], didCaptureImage: () -> Void = {}) async -> String {
         switch BrowserFetchPlanner.parse(arguments) {
         case .failure(let err):
             return err.message
@@ -314,6 +301,7 @@ extension ProjectWebToolExecutor {
                 var png: Data? = nil
                 if plan.screenshot {
                     png = try? await bridge.screenshot(selector: nil)
+                    if png?.isEmpty == false { didCaptureImage() }
                 }
                 return BrowserFetchRendering.render(
                     text: mainText,

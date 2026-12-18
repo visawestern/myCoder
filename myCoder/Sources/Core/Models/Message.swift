@@ -138,6 +138,8 @@ package struct Message: Identifiable, Sendable {
     package var agentName: String?
     package var toolCalls: [ToolCall]?
     package private(set) var isStreaming: Bool
+    /// Временный предпросмотр не входит в историю, экспорт или контекст модели.
+    package var toolProgress = StreamingToolProgress()
     package var action: MessageAction?
     package var files: [FileInfo]?
     package var command: String?
@@ -209,6 +211,9 @@ package struct Message: Identifiable, Sendable {
     /// - Dependencies: нет.
     package mutating func setStreaming(_ value: Bool) {
         isStreaming = value
+        if !value, !toolProgress.cards.isEmpty {
+            toolProgress = StreamingToolProgress(displaying: toolProgress.cards.filter(\.truncatedByLimit))
+        }
     }
 
     package init(id: String = UUID().uuidString, serverID: String? = nil, role: MessageRole, content: String, agentName: String? = nil, toolCalls: [ToolCall]? = nil, isStreaming: Bool = false, action: MessageAction? = nil, files: [FileInfo]? = nil, command: String? = nil, tokensAdded: Int? = nil, tokensRemoved: Int? = nil, parts: [MessagePartContent] = [], reasoning: String = "", reasoningSegments: [String] = [], isFinished: Bool = false, reasoningStartedAt: Date? = nil, reasoningEndedAt: Date? = nil, attachedImages: [ClipboardImage]? = nil, usage: UsageCapture? = nil, pendingApprovalID: String? = nil, pendingApprovalTool: String? = nil, pendingApprovalMessage: String? = nil, pendingApprovalIsDestructive: Bool = false, pendingApprovals: [PendingToolApproval] = [], sendInfo: MessageSendInfo? = nil, rawResponses: [String]? = nil, contextSummary: String? = nil, toolResultMeta: [String: ToolResultMeta] = [:], timestamp: Date = Date()) {

@@ -1,111 +1,110 @@
 import Foundation
 import Synchronization
-
 import MyCoderCore
-import MyCoderStorage
-/// Реестр доказательств работы по пунктам плана (книга, п. 1.5).
-///
-/// Хост записывает каждый релевантный вызов инструмента и момент перевода
-/// пункта в in_progress; чеклист принимает completed только при наличии
-/// вызова после этого момента. Ключ — id сессии, записи ограничены по числу.
+
+/// Доказательство принадлежит одному открытию пункта. Держим только
+/// название, идентификатор и тип успешного вызова, без аргументов и вывода.
 package final class PlanEvidenceLedger: Sendable {
     package static let shared = PlanEvidenceLedger()
-    /// Сколько последних вызовов хранится на сессию.
     package static let maxCallsPerSession = 500
-    /// Инструменты, которые не являются работой по пункту плана.
-    package static let nonEvidenceTools: Set<String> = [
-        "todo_write", "todo_read", "task_create", "task_list", "task_update",
-        "ask_user", "skill",
-    ]
+
+    struct Window: Equatable, Sendable {
+        let itemID: String
+        let title: String
+        let generation = UUID()
+    }
 
     private struct Call: Sendable {
-        let tool: String
-        let at: Date
-        let hasScreenshot: Bool
+        let generation: UUID
+        let screenshot: Bool
     }
 
-    /// Всё изменяемое состояние под одним `Mutex` (книга, п. 4.2).
-    private struct State: Sendable {
-        var calls: [String: [Call]] = [:]
-        var inProgressAt: [String: [String: Date]] = [:]
-        var sessionStart: [String: Date] = [:]
+    private struct Session: Sendable {
+        var active: [String: Window] = [:]
+        var calls: [Call] = []
     }
 
-    private let state = Mutex(State())
+    private let sessions = Mutex<[String: Session]>([:])
+    /// Сериализуем чтение, проверку и сохранение, в том числе для task_create/update.
+    /// Вызовы внешних инструментов выполняются вне этой блокировки.
+    private let writes = Mutex<Void>(())
 
-    package init() {}
+    /// - Input: синхронная операция со списком задач.
+    /// - Output: итог вызова.
+    /// - What: не даёт двум правкам записать результаты одного устаревшего чтения.
+    /// - Dependencies: Mutex.
+    func withChecklistWrite(_ update: () -> String) -> String {
+        writes.withLock { _ in update() }
+    }
 
-    /// - Input: id сессии, инструмент, был ли скриншот, время.
+    /// - Input: ключ чата и действительно сохранённые пункты.
     /// - Output: нет.
-    /// - What: копит последние вызовы и заводит начало сессии.
-    /// - Dependencies: `Mutex`.
-    package func record(sessionID: String, tool: String, hasScreenshot: Bool = false, now: Date = Date()) {
+    /// - What: сохраняет окно при повторе того же in_progress. Смена названия,
+    ///   удаление и любой выход из in_progress аннулируют прежние доказательства.
+    /// - Dependencies: Window, PlanEvidenceItem.
+    func synchronize(sessionID: String, items: [PlanEvidenceItem]) {
         guard !sessionID.isEmpty else { return }
-        state.withLock { state in
-            if state.sessionStart[sessionID] == nil { state.sessionStart[sessionID] = now }
-            var list = state.calls[sessionID] ?? []
-            list.append(Call(tool: tool, at: now, hasScreenshot: hasScreenshot))
-            if list.count > Self.maxCallsPerSession {
-                list.removeFirst(list.count - Self.maxCallsPerSession)
+        sessions.withLock { sessions in
+            var session = sessions[sessionID] ?? Session()
+            var active: [String: Window] = [:]
+            for item in items where item.status == "in_progress" {
+                if let current = session.active[item.id], current.title == item.title {
+                    active[item.id] = current
+                } else {
+                    active[item.id] = Window(itemID: item.id, title: item.title)
+                }
             }
-            state.calls[sessionID] = list
+            let live = Set(active.values.map(\.generation))
+            session.active = active
+            session.calls.removeAll { !live.contains($0.generation) }
+            sessions[sessionID] = active.isEmpty ? nil : session
         }
     }
 
-    /// - Input: id сессии, id пункта, время.
+    /// - Input: ключ чата.
+    /// - Output: активные пункты перед началом действия.
+    /// - What: работа, начатая до открытия задачи, не может её закрыть.
+    /// - Dependencies: Mutex.
+    func windows(sessionID: String) -> [Window] {
+        sessions.withLock { $0[sessionID].map { Array($0.active.values) } ?? [] }
+    }
+
+    /// - Input: сессия, окно выбранного пункта, инструмент и факт снимка.
     /// - Output: нет.
-    /// - What: окно доказательств начинается заново.
-    /// - Dependencies: `Mutex`.
-    package func markInProgress(sessionID: String, todoID: String, now: Date = Date()) {
-        guard !sessionID.isEmpty, !todoID.isEmpty else { return }
-        state.withLock { $0.inProgressAt[sessionID, default: [:]][todoID] = now }
-    }
-
-    /// - Input: id сессии, id пункта, время.
-    /// - Output: нет.
-    /// - What: сбрасывает окно, когда пункт вернулся в pending.
-    /// - Dependencies: `Mutex`.
-    package func clearInProgress(sessionID: String, todoID: String) {
-        state.withLock { $0.inProgressAt[sessionID]?[todoID] = nil }
-    }
-
-    /// - Input: id сессии, id пункта.
-    /// - Output: был ли релевантный вызов после начала окна пункта.
-    /// - What: окно — с in_progress, иначе с начала сессии.
-    /// - Dependencies: `Mutex`.
-    package func hasEvidence(sessionID: String, todoID: String) -> Bool {
-        state.withLock { state in
-            let since = state.inProgressAt[sessionID]?[todoID] ?? state.sessionStart[sessionID] ?? .distantPast
-            return (state.calls[sessionID] ?? []).contains { $0.at >= since }
-        }
-    }
-
-    /// - Input: id сессии, id пункта.
-    /// - Output: был ли `browser_fetch` со скриншотом после начала окна.
-    /// - What: для пункта «Browser verification».
-    /// - Dependencies: `Mutex`.
-    package func hasBrowserScreenshot(sessionID: String, todoID: String) -> Bool {
-        state.withLock { state in
-            let since = state.inProgressAt[sessionID]?[todoID] ?? state.sessionStart[sessionID] ?? .distantPast
-            return (state.calls[sessionID] ?? []).contains {
-                $0.tool == "browser_fetch" && $0.hasScreenshot && $0.at >= since
+    /// - What: подтверждает только ещё действующее окно и ограничивает историю.
+    /// - Dependencies: Mutex.
+    func record(sessionID: String, window: Window, tool: String, hasScreenshot: Bool = false) {
+        sessions.withLock { sessions in
+            guard sessions[sessionID]?.active[window.itemID] == window else { return }
+            let call = Call(generation: window.generation, screenshot: tool == "browser_fetch" && hasScreenshot)
+            sessions[sessionID]?.calls.append(call)
+            if let count = sessions[sessionID]?.calls.count, count > Self.maxCallsPerSession {
+                sessions[sessionID]?.calls.removeFirst(count - Self.maxCallsPerSession)
             }
         }
     }
 
-    /// - Input: id сессии (nil — все).
+    /// - Input: ключ чата, идентификатор и название пункта, нужен ли снимок.
+    /// - Output: есть ли подтверждение для текущего открытия.
+    /// - What: ни история чата, ни старый пункт с тем же id доказательством не служат.
+    /// - Dependencies: Mutex.
+    func hasEvidence(sessionID: String, todoID: String, title: String, screenshot: Bool = false) -> Bool {
+        sessions.withLock { sessions in
+            guard let session = sessions[sessionID], let window = session.active[todoID],
+                  window.title == title else { return false }
+            return session.calls.contains {
+                $0.generation == window.generation && (!screenshot || $0.screenshot)
+            }
+        }
+    }
+
+    /// - Input: ключ чата или nil для всех чатов.
     /// - Output: нет.
-    /// - What: забыть записи (тесты или новый чат).
-    /// - Dependencies: `Mutex`.
+    /// - What: очищает активные пункты и историю.
+    /// - Dependencies: Mutex.
     package func reset(sessionID: String? = nil) {
-        state.withLock { state in
-            if let sessionID {
-                state.calls[sessionID] = nil
-                state.inProgressAt[sessionID] = nil
-                state.sessionStart[sessionID] = nil
-            } else {
-                state = State()
-            }
+        sessions.withLock { sessions in
+            if let sessionID { sessions[sessionID] = nil } else { sessions.removeAll() }
         }
     }
 }

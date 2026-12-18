@@ -16,11 +16,11 @@ extension ChatPanelView {
         package let files: [FileInfo]
         package let images: [ClipboardImage]
         package let preparation: SendContextPreparation
-        package let sysPrompt: String
+        package let instruction: TurnDelivery.Instruction
         package let agentMode: AgentMode
         package let isProjectlessTurn: Bool
 
-        package init(assistantID: String, sendSessionID: String? = nil, request: String, modelText: String, files: [FileInfo], images: [ClipboardImage], preparation: SendContextPreparation, sysPrompt: String, agentMode: AgentMode, isProjectlessTurn: Bool) {
+        package init(assistantID: String, sendSessionID: String? = nil, request: String, modelText: String, files: [FileInfo], images: [ClipboardImage], preparation: SendContextPreparation, instruction: TurnDelivery.Instruction, agentMode: AgentMode, isProjectlessTurn: Bool) {
             self.assistantID = assistantID
             self.sendSessionID = sendSessionID
             self.request = request
@@ -28,7 +28,7 @@ extension ChatPanelView {
             self.files = files
             self.images = images
             self.preparation = preparation
-            self.sysPrompt = sysPrompt
+            self.instruction = instruction
             self.agentMode = agentMode
             self.isProjectlessTurn = isProjectlessTurn
         }
@@ -254,7 +254,7 @@ extension ChatPanelView {
             baseURL: target.baseURL, apiKey: target.apiKey, model: target.model,
             assistantID: state.assistantID, sendSessionID: input.sendSessionID,
             modelText: text, files: input.files, images: input.images,
-            preparation: input.preparation, sysPrompt: input.sysPrompt,
+            preparation: input.preparation, instruction: input.instruction,
             agentMode: input.agentMode, isProjectlessTurn: input.isProjectlessTurn
         )
         let answer = await MainActor.run { messageStore.message(id: state.assistantID)?.content ?? "" }

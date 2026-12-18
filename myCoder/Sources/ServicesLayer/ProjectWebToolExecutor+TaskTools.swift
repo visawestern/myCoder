@@ -48,6 +48,16 @@ extension ProjectWebToolExecutor {
         } else {
             resolved = "pending"
         }
+        return PlanEvidenceLedger.shared.withChecklistWrite {
+            createTaskItem(content: content, resolved: resolved)
+        }
+    }
+
+    /// - Input: название и нормализованный статус.
+    /// - Output: фактический статус после проверки.
+    /// - What: выполняет добавление одной атомарной операцией со списком.
+    /// - Dependencies: saveTodoItems, loadTodoItems.
+    private func createTaskItem(content: String, resolved: String) -> String {
         var todos = loadTodoItems()
         let id = UUID().uuidString.prefix(8).lowercased()
         todos.append(["id": String(id), "content": content, "status": resolved])
@@ -55,7 +65,8 @@ extension ProjectWebToolExecutor {
         guard result.hasPrefix("ok") else { return result }
         let savedStatus = loadTodoItems()
             .first { ($0["id"] as? String) == String(id) }?["status"] as? String ?? resolved
-        return "ok: created task \(id) [\(savedStatus)]: \(content)"
+        let summary = "ok: created task \(id) [\(savedStatus)]: \(content)"
+        return resolved == "completed" && savedStatus != resolved ? summary + "\n" + result : summary
     }
 
     /// - Input: id задачи, новый текст и/или статус.
@@ -64,6 +75,16 @@ extension ProjectWebToolExecutor {
     ///   без доказательств работы возвращается в in_progress (п. 1.5).
     /// - Dependencies: `loadTodoItems`, `saveTodoItems`, `updatePlanItem`.
     package func taskUpdate(id: String, content: String?, status: String?) -> String {
+        PlanEvidenceLedger.shared.withChecklistWrite {
+            updateTaskItem(id: id, content: content, status: status)
+        }
+    }
+
+    /// - Input: идентификатор, новое название и статус.
+    /// - Output: фактический статус или отказ.
+    /// - What: находит и обновляет задачу внутри блокировки всей операции.
+    /// - Dependencies: saveTodoItems, updatePlanItem.
+    private func updateTaskItem(id: String, content: String?, status: String?) -> String {
         var todos = loadTodoItems()
         guard let idx = todos.firstIndex(where: { ($0["id"] as? String) == id }) else {
             // The id may address a task of the execution plan (the plan is
@@ -88,8 +109,7 @@ extension ProjectWebToolExecutor {
         let savedStatus = (saved["status"] as? String) ?? "pending"
         let savedContent = (saved["content"] as? String) ?? ""
         var message = "ok: updated task \(id) [\(savedStatus)]: \(savedContent)"
-        if let requested = status.map(Self.normalizedTaskStatus),
-           requested == "completed", savedStatus != "completed" {
+        if result.contains("NOT completed") {
             // Честно: completed отклонён хостом (п. 1.5), а не сохранён.
             message = "error: task \(id) stays [\(savedStatus)]: no evidence of work since in_progress. "
                 + "Do the work (read/write/search/run), then mark it completed.\n" + message
@@ -114,6 +134,17 @@ extension ProjectWebToolExecutor {
         let nodes = (try? store.nodes(revisionID: revision.id)) ?? []
         guard let node = nodes.first(where: { $0.externalKey == id }) else { return nil }
         let planStatus = Self.planStatus(for: status)
+        let ledger = PlanEvidenceLedger.shared
+        let item = PlanEvidenceItem(id: id, title: node.title, status: "in_progress")
+        if planStatus == "done", node.status != "done" {
+            let needsImage = PlanCompletionEvidenceLogic.requiresBrowserScreenshot(title: node.title)
+            guard node.status == "running",
+                  ledger.hasEvidence(sessionID: planEvidenceKey, todoID: id, title: node.title,
+                                     screenshot: needsImage) else {
+                if node.status == "running" { ledger.synchronize(sessionID: planEvidenceKey, items: [item]) }
+                return "error: task \(id) NOT completed: no evidence of work. Start it and perform the matching action."
+            }
+        }
         // The plan runs one task at a time: only the next runnable task may
         // be started (same rule the spec wizard enforces).
         if planStatus == "running" {
@@ -127,6 +158,7 @@ extension ProjectWebToolExecutor {
         guard (try? store.updateNodeStatus(nodeID: node.id, status: planStatus, updatedAt: Int64(Date().timeIntervalSince1970))) == true else {
             return "error: could not update plan task \(id)"
         }
+        ledger.synchronize(sessionID: planEvidenceKey, items: planStatus == "running" ? [item] : [])
         return "ok: updated plan task \(id) [\(planStatus)]: \(node.title)"
     }
 

@@ -50,22 +50,30 @@ extension ChatPanelView {
         )
     }
 
-    /// - Input: текст запроса, инструменты контракта хода, id сессии (может
-    ///   быть неизвестен до создания сессии).
-    /// - Output: нет.
-    /// - What: если просили субагента/ревьюера, а `task` нет в контракте,
-    ///   пишет честное предупреждение в чат ДО начала работы, а не выполняет
-    ///   запрос молча одним агентом (книга, п. 1.4).
-    /// - Dependencies: `TaskHarnessCues`, `TurnNoticeBuilder`, `messageStore`.
+    /// - Input: нет.
+    /// - Output: запрос полного набора для одного хода.
+    /// - What: сбрасывает флаг до следующей отправки.
+    /// - Dependencies: AppState.
     @MainActor
-    package func warnIfDelegationUnavailable(message: String,
-                                             tools: [WebEmulatedTool],
-                                             sessionID: String?) {
-        guard TaskHarnessCues(message: message).delegation,
-              !tools.contains(.task),
-              let sessionID else { return }
-        messageStore.append(TurnNoticeBuilder.warningNotice(
-            L.t("Delegation is unavailable on this provider: the work runs in this agent without subagents.")),
-            to: sessionID)
+    package func takeAllToolsRequest() -> Bool {
+        guard appState.forceAllToolsForTurn else { return false }
+        appState.forceAllToolsForTurn = false
+        return true
+    }
+
+    /// - Input: окончательный контракт и чат исходящего сообщения.
+    /// - Output: строки журнала и при необходимости карточка в чате.
+    /// - What: публикует доступные инструменты и предупреждает о невозможности
+    ///   выполнить явный запрос делегирования до первого запроса к провайдеру.
+    /// - Dependencies: ChatConsoleLog, TurnNoticeBuilder, messageStore.
+    @MainActor
+    package func announceContract(_ contract: TurnToolContract, sessionID: String?) async {
+        guard let id = sessionID ?? messageStore.currentSessionID ?? appState.selectedSession?.id else { return }
+        if contract.delegationUnavailable {
+            messageStore.append(TurnNoticeBuilder.warningNotice(
+                L.t("Delegation is unavailable on this provider: the work runs in this agent without subagents.")),
+                to: id)
+        }
+        for line in contract.consoleLines { await ChatConsoleLog.record(id, line) }
     }
 }

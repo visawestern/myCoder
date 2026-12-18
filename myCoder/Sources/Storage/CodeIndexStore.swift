@@ -230,6 +230,13 @@ package struct CodeIndexStore {
         guard !paths.isEmpty else { return }
         try db.transaction {
             for path in paths {
+                let file = CodeNode.file(path)
+                try db.run("""
+                    DELETE FROM \(edgesTable)
+                    WHERE from_id = ? OR to_id = ?
+                       OR from_id IN (SELECT id FROM \(symbolsTable) WHERE path = ?)
+                       OR to_id IN (SELECT id FROM \(symbolsTable) WHERE path = ?)
+                    """, [file, file, path, path])
                 try db.run("DELETE FROM \(symbolsTable) WHERE path = ?", [path])
                 try db.run("DELETE FROM \(filesTable) WHERE path = ?", [path])
             }

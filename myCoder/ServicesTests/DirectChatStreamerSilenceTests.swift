@@ -414,4 +414,49 @@ struct DirectChatStreamerSilenceTests {
         #expect(outcome.value == "cancelled")
         #expect(ScriptedSSEProtocol.requestCount(host: host) == 1)
     }
+    @Test("6.4: TurnEngine переживает паузу посреди write_file и пишет один раз")
+    func stallAfterToolChunk() async throws {
+        struct Gate: TurnApprovalGate {
+            func approve(tool: String, arguments: [String: String]) async -> TurnApprovalVerdict { .allow }
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("aquarium.html")
+        let time = SendableBox(Date(timeIntervalSince1970: 1_000_000))
+        let host = uniqueHost()
+        let events = SendableBox<[TurnEvent]>([])
+        let early = SendableBox(false)
+        let prefix = "```tool\n" + #"{"name":"write_file","args":{"path":"aquarium.html","content":"start"#
+        let suffix = " finish\"}}\n```"
+        let parts = try [prefix, suffix].map { part -> String in
+            let payload = try JSONSerialization.data(withJSONObject: ["choices": [["delta": ["content": part]]]])
+            return "data: " + String(decoding: payload, as: UTF8.self) + "\n\n"
+        }
+        ScriptedSSEProtocol.register(host: host, responses: [
+            [.send(parts[0]), .waitUntil { events.value.contains(.text(prefix)) },
+             advance(time, by: 11 * 60),
+             .waitUntil { events.value.contains { if case .notice = $0 { return true }; return false } },
+             .run { early.set(FileManager.default.fileExists(atPath: file.path)) },
+             .send(parts[1]), .send("data: [DONE]\n\n")],
+            [.send(chunk("OK")), .send("data: [DONE]\n\n")]
+        ])
+        let engine = TurnEngine(
+            transport: DirectChatStreamTransport(
+                baseURL: "http://\(host)/v1", apiKey: nil, session: session(),
+                silenceClock: virtualClock(time, ticks: SendableBox(0))),
+            executor: ProjectWebToolExecutor(projectRoot: root.path, accessLevel: .fullAccess),
+            approvals: Gate())
+        try await engine.run(TurnRequest(messages: [], model: "m"), maxIterations: 3) { event in
+            events.mutate { $0.append(event) }
+        }
+        let recorded = events.value
+        #expect(!early.value)
+        #expect(recorded.contains { if case .console = $0 { return true }; return false })
+        #expect(recorded.contains { if case .notice = $0 { return true }; return false })
+        #expect(recorded.filter { if case .toolStarted = $0 { return true }; return false }.count == 1)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "start finish")
+        #expect(ScriptedSSEProtocol.requestCount(host: host) == 2)
+    }
+
 }

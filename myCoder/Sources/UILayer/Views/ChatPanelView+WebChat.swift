@@ -320,6 +320,9 @@ extension ChatPanelView {
                     self.messageStore.update(id: assistantID) { m in
                         m.content = merged
                         m.setStreaming(true)
+                        for line in m.toolProgress.update(text: merged) {
+                            GenerationLogStore.shared.log(sessionID: chatID, line)
+                        }
                         if !toolParts.isEmpty {
                             m.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
                                 from: m.parts,
@@ -342,6 +345,7 @@ extension ChatPanelView {
                     )
                     let toolParts = toolPartsBox.parts
                     self.messageStore.update(id: assistantID) { m in
+                        m.toolProgress = StreamingToolProgress()
                         m.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
                             from: m.parts,
                             into: toolParts

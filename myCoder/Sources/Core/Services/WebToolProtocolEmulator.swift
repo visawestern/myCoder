@@ -276,7 +276,9 @@ package enum WebToolProtocolEmulator {
             lines.append(userSystemPrompt)
             lines.append("")
         }
-        if onRequest.isEmpty {
+        if !listed.contains(.listDir) {
+            lines.append("The host runs the listed tools locally. Never claim a tool ran before you see its result.")
+        } else if onRequest.isEmpty {
             // Full-profile identity: compact but keeps every live-proven
             // refusal guard (role, bridge, not-sandboxed, verify-with-
             // list_dir, never-claim-ran). The old long form pushed the
@@ -304,20 +306,25 @@ package enum WebToolProtocolEmulator {
         // tools") instead of emitting. A concrete minimal example plus an
         // explicit no-narration rule makes them emit the block (live: Claude
         // emitted list_dir verbatim after the same demand).
-        lines.append("Concrete example (list cwd):")
-        lines.append("```tool")
-        lines.append(#"{"name": "list_dir", "args": {"path": "."}}"#)
-        lines.append("```")
+        if listed.contains(.listDir) {
+            lines.append("Concrete example (list cwd):")
+            lines.append("```tool")
+            lines.append(#"{"name": "list_dir", "args": {"path": "."}}"#)
+            lines.append("```")
+        }
         lines.append("Rules: every listed tool IS available — never say it is missing, never refuse as sandboxed, never narrate tool use, never invent results. Emit a tool block when needed, then wait for its result.")
         lines.append("Paths outside the project are not yours to judge — emit the absolute path and let the host decide (it asks the user or returns a validation error). Never refuse because a path is outside the working directory.")
         let listedNames2 = Set(listed.map(\.rawValue))
         let inspectors = ["read_file", "list_dir", "grep", "glob"].filter { listedNames2.contains($0) }
         var policy = "Policy: inspect first (\(inspectors.joined(separator: "/")))"
         if listedNames2.contains("write_file") || listedNames2.contains("edit_file") {
-            policy += "; write via write_file/edit_file"
+            policy += "; write via " + ["write_file", "edit_file"].filter(listedNames2.contains).joined(separator: "/")
         }
         if listedNames2.contains("run_command") {
-            policy += "; run_command never runs git (background=true is async; wait_background waits)"
+            policy += "; run_command never runs git"
+            if listed.contains(.waitBackground) {
+                policy += " (background=true is async; wait_background waits)"
+            }
         }
         if listedNames2.contains("git_status") {
             policy += "; git_* for VCS"
@@ -325,7 +332,8 @@ package enum WebToolProtocolEmulator {
         if listedNames2.contains("todo_read") {
             policy += "; todo_* for the checklist (todo_read also shows the plan)"
         }
-        policy += ". Page large files with read_file offset/limit. When done, reply without a tool block."
+        if listed.contains(.readFile) { policy += ". Page large files with read_file offset/limit" }
+        policy += ". When done, reply without a tool block."
         lines.append(policy)
         lines.append("Tools:")
         for tool in listed {

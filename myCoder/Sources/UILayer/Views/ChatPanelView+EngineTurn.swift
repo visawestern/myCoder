@@ -138,31 +138,18 @@ extension ChatPanelView {
                 GenerationLogStore.shared.setStatus(sessionID: sessionID, nil)
             }
             ProviderHealthStore.shared.record(.ok, providerID: appState.selectedProviderID)
-            // Живая карточка вызова, пока блок ещё печатается (п. 7.1).
-            let now = Date()
-            if state.cardStartedAt == nil { state.cardStartedAt = now }
-            let liveCard = StreamingToolCallCardLogic.card(
-                from: text, startedAt: state.cardStartedAt, now: now)
-            if liveCard == nil { state.cardStartedAt = nil }
             messageStore.update(id: assistantID) { msg in
                 if !text.isEmpty { msg.content = text }
-                var parts = AssistantTurnPartsLogic.directStreamingParts(
+                let parts = AssistantTurnPartsLogic.directStreamingParts(
                     timeline: state.timelineParts,
                     reasoning: reasoningText(state),
                     answer: text)
-                if let liveCard { parts.append(.orchestratorNote(liveCard.headline)) }
                 msg.parts = mergedDisplayParts(existing: msg.parts, into: parts)
                 msg.setStreaming(true)
             }
-            if let liveCard {
-                let kilobytes = liveCard.bytes / 4096
-                if kilobytes > state.lastCardLoggedKB {
-                    state.lastCardLoggedKB = kilobytes
-                    if let sessionID {
-                        GenerationLogStore.shared.log(
-                            sessionID: sessionID, "streaming \(liveCard.toolName): \(liveCard.sizeText)")
-                    }
-                }
+        case .toolProgress(let cards):
+            messageStore.update(id: assistantID) { msg in
+                msg.toolProgress = StreamingToolProgress(displaying: cards)
             }
         case .reasoning(let chunk):
             state.reasoningChunks.append(chunk)

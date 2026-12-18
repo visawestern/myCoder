@@ -38,6 +38,7 @@ package enum TurnContextCompiler {
                         maxFiles: Int = defaultMaxFiles,
                         localPlan: LocalQueryPlanResult? = nil,
                         systemPrompt: String? = nil,
+                        hasTaskInstructions: Bool = false,
                         skillsDirectory: URL? = nil,
                         records: [FileIndexRecord]? = nil,
                         impact: ImpactReport? = nil,
@@ -63,10 +64,20 @@ package enum TurnContextCompiler {
         // и файлов (owner 2026-12-08).
         let boundedQuery = PointContextQueryLogic.bounded(message: message, plan: plan)
         let query = boundedQuery.searchText
+        // Индекс мог сохранить файлы, удалённые с диска (книга, п. 1.6):
+        // кандидат без реального файла в контекст не попадает.
+        let projectURL = URL(fileURLWithPath: projectRoot)
+        /// - Input: `path`.
+        /// - Output: абсолютный путь относительно `projectURL`, если он относительный.
+        /// - What: оставляет абсолютные пути как есть.
+        /// - Dependencies: `projectURL`.
+        func resolved(_ path: String) -> String {
+            path.hasPrefix("/") ? path : projectURL.appendingPathComponent(path).path
+        }
         var candidates = CandidateRanker.rank(
             board: board,
             query: query,
-            limit: max(1, maxFiles),
+            limit: board.entries.count,
             budgetBytes: Int.max
         )
         // Explicit/validated file selections must survive lexical ranking.
@@ -80,30 +91,32 @@ package enum TurnContextCompiler {
         // Один файл — один кандидат. Доска может прийти с повторами путей
         // (несколько источников), и без этого файл занимал два слота.
         var seenCandidatePaths = Set<String>()
-        candidates = candidates.filter { seenCandidatePaths.insert($0.path).inserted }
-        candidates = Array(candidates.prefix(max(1, maxFiles)))
+        var liveCandidates: [ContextCandidate] = []
+        for candidate in candidates where seenCandidatePaths.insert(candidate.path).inserted {
+            guard fileExists(resolved(candidate.path)) else { continue }
+            liveCandidates.append(candidate)
+            if liveCandidates.count >= max(1, maxFiles) { break }
+        }
+        candidates = liveCandidates
         // Файлы, с которыми чат работал последними, — после точных
         // кандидатов и сверх их лимита: на «продолжай» лексика пуста, а
         // удалённой модели не нужно заново искать то, что она только что
         // правила (оркестрация, 2026-12-15). Пути уже в форме доски.
         for path in focusFiles.prefix(ContextFocusFiles.maxFiles)
         where !candidates.contains(where: { $0.path == path }) {
-            guard let entry = board.entries.first(where: { $0.path == path }) else { continue }
+            guard let entry = board.entries.first(where: { $0.path == path }),
+                  fileExists(resolved(path)) else { continue }
             candidates.append(ContextCandidate(path: path, language: entry.language, score: 0,
                                                lastModified: entry.lastModified, estimatedBytes: entry.size,
                                                matchedSymbols: []))
         }
-        // Индекс мог сохранить файлы, удалённые с диска (книга, п. 1.6):
-        // кандидат без реального файла в контекст не попадает.
-        let projectURL = URL(fileURLWithPath: projectRoot)
-        /// - Input: `path`.
-        /// - Output: абсолютный путь относительно `projectURL`, если он относительный.
-        /// - What: оставляет абсолютные пути как есть.
-        /// - Dependencies: `projectURL`.
-        func resolved(_ path: String) -> String {
-            path.hasPrefix("/") ? path : projectURL.appendingPathComponent(path).path
+        // При удалении одного из концов связи старые подписи и вопросы
+        // тоже нельзя подставлять. Следующий запрос построит свежий отчёт.
+        let impact = impact.flatMap { report -> ImpactReport? in
+            let paths = report.affected.map(\.path) + report.dependents.map(\.path)
+                + report.fates.map { $0.dependency.path } + report.refs.map(\.path)
+            return paths.allSatisfy { fileExists(resolved($0)) } ? report : nil
         }
-        candidates.removeAll { !fileExists(resolved($0.path)) }
         // A path the user typed explicitly always comes first.
         let explicit = Set(plan.files)
         if !explicit.isEmpty {
@@ -226,7 +239,9 @@ package enum TurnContextCompiler {
         // в пакет второй раз не кладутся: раньше секция добавлялась и тут же
         // выбрасывалась дедупликацией, а шаг «Чтение файлов» горел
         // предупреждением «дубликат system prompt» (owner 2026-12-12).
-        if !instructions.isEmpty,
+        // TurnDelivery уже проверил инструкции по инструментам и бюджету.
+        // Повторная вставка сырых строк планировщика обошла бы обе проверки.
+        if !hasTaskInstructions, !instructions.isEmpty,
            !ContextDeduplication.isCoveredBySystemPrompt(instructionsText, systemPrompt: systemPrompt) {
             sections.append(ContextSection(title: "Инструкции задачи", body: instructionsText))
         }

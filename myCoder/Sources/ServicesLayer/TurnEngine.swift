@@ -5,6 +5,8 @@ import MyCoderCore
 package enum TurnEvent: Equatable, Sendable {
     /// Накопленный видимый текст итерации.
     case text(String)
+    /// Временное представление аргументов. Событие не запускает инструмент.
+    case toolProgress([StreamingToolCard])
     /// Порция reasoning.
     case reasoning(String)
     /// Вызов инструмента одобрен и пошёл на исполнение.
@@ -136,6 +138,7 @@ package actor TurnEngine {
         // Сколько раз подряд ответ обрывался лимитом: карточка после двух
         // (OutputLimitWarningLogic), счётчик сбрасывается нормальным финишем.
         var truncationCount = 0
+        var hasLiveCards = false
         while iterations < maxIterations {
             iterations += 1
             try Task.checkCancellation()
@@ -155,12 +158,19 @@ package actor TurnEngine {
             var text = ""
             var calls: [NativeToolCall] = []
             var finishReason: String?
+            if hasLiveCards {
+                await onEvent(.toolProgress([]))
+                hasLiveCards = false
+            }
             for try await event in stream {
                 switch event {
                 case .text(let current):
                     // Транспорт отдаёт накопленный текст итерации.
                     text = current
                     await onEvent(.text(text))
+                case .toolProgress(let cards):
+                    hasLiveCards = !cards.isEmpty
+                    await onEvent(.toolProgress(cards))
                 case .reasoning(let chunk):
                     await onEvent(.reasoning(chunk))
                 case .toolCall(let call):
@@ -178,6 +188,10 @@ package actor TurnEngine {
                 case .rawEvents(let events):
                     await onEvent(.rawEvents(events))
                 }
+            }
+            if hasLiveCards && !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
+                await onEvent(.toolProgress([]))
+                hasLiveCards = false
             }
             // У старого прокси [DONE] приходит даже посреди объекта. Отклоняем
             // всю группу до одобрения, чтобы переиздание не повторило часть действий.

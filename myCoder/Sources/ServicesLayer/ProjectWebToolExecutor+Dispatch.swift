@@ -20,7 +20,21 @@ extension ProjectWebToolExecutor {
             arguments: WebToolProtocolEmulator.normalizedArguments(for: tool, from: call.arguments)
         )
         if let denial = workerBoundaryDenial(tool: tool, call: call) { return denial }
-        recordPlanEvidence(tool: tool, call: call)
+        let ledger = PlanEvidenceLedger.shared
+        let windows = ledger.windows(sessionID: evidenceKey) + ledger.windows(sessionID: planEvidenceKey)
+        var capturedImage = false
+        let result = await performTool(tool, call: call) { capturedImage = true }
+        await recordPlanEvidence(windows: windows, tool: tool, call: call,
+                                 result: result, screenshot: capturedImage)
+        return result
+    }
+
+    /// - Input: нормализованный вызов и подтверждение от браузерного моста.
+    /// - Output: фактический результат инструмента.
+    /// - What: разделяет выполнение и учёт только успешных действий.
+    /// - Dependencies: обработчики ProjectWebToolExecutor.
+    private func performTool(_ tool: WebEmulatedTool, call: WebToolCall,
+                             didCaptureImage: () -> Void) async -> String {
         switch tool {
         case .readFile:
             guard let path = call.arguments["path"] else { return "error: missing path" }
@@ -333,7 +347,7 @@ extension ProjectWebToolExecutor {
             let limit = call.arguments["limit"].flatMap { Int($0.filter(\.isNumber)) }
             return await fetchWebPage(urlString: url, limit: limit)
         case .browserFetch:
-            return await fetchBrowserPage(arguments: call.arguments)
+            return await fetchBrowserPage(arguments: call.arguments, didCaptureImage: didCaptureImage)
         case .webSearch:
             let query = (call.arguments["query"] ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)

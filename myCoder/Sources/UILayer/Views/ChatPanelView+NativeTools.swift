@@ -18,37 +18,6 @@ extension ChatPanelView {
         return "tools"
     }
 
-    /// - Input: режим агента.
-    /// - Output: JSON Schema инструментов для `tools` или nil, если провайдер
-    ///   не поддерживает toolcall.
-    /// - What: набор инструментов хода фильтруется политикой режима (в plan
-    ///   write/edit пробуются плановым путём, как в каталоге контракта).
-    /// - Dependencies: `ProviderCapabilityGates`, `WebToolNativeSchema`,
-    ///   `PlanModeToolPolicy`.
-    package func nativeTurnTools(agentMode: AgentMode) -> [[String: Any]]? {
-        guard appState.supportsToolcallForSelection else { return nil }
-        let names = turnToolNames(agentMode: agentMode)
-        return WebToolNativeSchema.tools(
-            for: WebEmulatedTool.allCases.filter { names.contains($0.rawValue) })
-    }
-
-    /// - Input: режим агента.
-    /// - Output: имена инструментов, разрешённых в этом ходу политикой режима.
-    /// - What: тот же фильтр, что у нативных tools и контракта каталога (в plan
-    ///   write/edit пробуются плановым путём).
-    /// - Dependencies: `PlanModeToolPolicy`.
-    package func turnToolNames(agentMode: AgentMode) -> Set<String> {
-        Set(WebEmulatedTool.allCases.filter { tool in
-            let probeArgs: [String: String] =
-                ([.writeFile, .appendFile, .editFile].contains(tool) && agentMode == .plan)
-                ? ["path": "plan.md"] : [:]
-            return PlanModeToolPolicy.decision(
-                for: WebToolCall(name: tool.rawValue, arguments: probeArgs),
-                mode: agentMode
-            ) == .execute
-        }.map(\.rawValue))
-    }
-
     /// Дописывает в историю реплику ассистента и результаты вызовов.
     ///
     /// - Input: текст ответа, результат стрима, число нативных вызовов,

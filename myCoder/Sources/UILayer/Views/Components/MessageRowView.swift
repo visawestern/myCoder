@@ -201,6 +201,9 @@ package struct MessageRow: View {
                         )
                     }
                     messageContent
+                    ForEach(Array(message.toolProgress.cards.enumerated()), id: \.offset) { _, card in
+                        StreamingToolCardView(card: card)
+                    }
 
                     if showsActionBar {
                         HStack(spacing: 0) {

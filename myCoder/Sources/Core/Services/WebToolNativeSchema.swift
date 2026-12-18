@@ -17,7 +17,7 @@ package enum WebToolNativeSchema {
         tools.map { tool in
             [
                 "type": "function",
-                "function": schema(for: tool),
+                "function": schema(for: tool, available: tools),
             ]
         }
     }
@@ -26,7 +26,7 @@ package enum WebToolNativeSchema {
     /// - Output: JSON Schema функции (name/description/parameters).
     /// - What: свойства строковые, обязательные из валидатора протокола.
     /// - Dependencies: `propertyNames(from:)`, `WebToolSchemaValidator`.
-    package static func schema(for tool: WebEmulatedTool) -> [String: Any] {
+    package static func schema(for tool: WebEmulatedTool, available: [WebEmulatedTool] = WebEmulatedTool.allCases) -> [String: Any] {
         let required = WebToolSchemaValidator.requiredArguments(for: tool)
         var names = propertyNames(from: tool.argumentSchema)
         for name in required where !names.contains(name) { names.append(name) }
@@ -36,7 +36,7 @@ package enum WebToolNativeSchema {
         }
         return [
             "name": tool.rawValue,
-            "description": tool.description,
+            "description": tool.description(for: available),
             "parameters": [
                 "type": "object",
                 "properties": properties,
@@ -61,5 +61,18 @@ package enum WebToolNativeSchema {
             if !names.contains(name) { names.append(name) }
         }
         return names
+    }
+}
+
+extension WebEmulatedTool {
+    /// - Input: набор инструментов хода.
+    /// - Output: описание схемы без ссылок на недоступные инструменты.
+    /// - What: исключает рекомендацию ожидать фоновые команды при узком профиле.
+    /// - Dependencies: WebEmulatedTool.description.
+    package func description(for available: [WebEmulatedTool]) -> String {
+        if self == .runCommand && !available.contains(.waitBackground) {
+            return "Run a shell command (requires approval)."
+        }
+        return description
     }
 }

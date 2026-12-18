@@ -19,6 +19,20 @@ import MyCoderStorage
 /// планировочную структуру. В compose эти тулы остаются запрещёнными.
 package enum PlanModeToolPolicy {
 
+    /// - Input: инструмент и режим хода.
+    /// - Output: допускается ли публикация схемы хотя бы для разрешённой формы вызова.
+    /// - What: проверяет запись в памяти плана и чтение командой без побочных эффектов.
+    /// - Dependencies: decision(for:mode:).
+    package static func advertises(_ tool: WebEmulatedTool, mode: AgentMode) -> Bool {
+        let probe: [String: String]
+        switch tool {
+        case .writeFile, .appendFile, .editFile: probe = ["path": "plan.md"]
+        case .runCommand: probe = ["command": "pwd"]
+        default: probe = [:]
+        }
+        return decision(for: WebToolCall(name: tool.rawValue, arguments: probe), mode: mode) == .execute
+    }
+
     package enum Decision: Equatable {
         case execute
         case deny(reason: String)

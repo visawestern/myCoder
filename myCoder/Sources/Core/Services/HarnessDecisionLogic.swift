@@ -182,19 +182,36 @@ package enum HarnessDecisionLogic {
         return ordered(tools)
     }
 
-    /// Требует ли текст правил инструмент, которого нет в контракте.
-    ///
-    /// - Input: собранные правила хода и инструменты.
-    /// - Output: инструменты, которые правила явно подразумевают, но которых
-    ///   нет в списке (сейчас: `task` для слов о субагенте/ревьюере).
-    /// - What: страховка от противоречия «правило есть, инструмента нет».
-    /// - Dependencies: нет.
+    /// - Input: инструкции, имена инструментов доступного набора.
+    /// - Output: все отсутствующие инструменты в порядке каталога.
+    /// - What: различает имена и общие слова вроде task или skill. Перечень
+    ///   исключений описывает границу, а не требование вызвать инструмент.
+    /// - Dependencies: WebEmulatedTool, NSRegularExpression.
     package static func missingTools(requiredBy rules: [String], tools: [WebEmulatedTool]) -> [WebEmulatedTool] {
-        let text = rules.joined(separator: "\n").lowercased()
-        let mentionsSubagent = ["субагент", "subagent", "sub-agent", "делегир", "delegat",
-                                "ревьюер", "reviewer"].contains { text.contains($0) }
-        return mentionsSubagent && !tools.contains(.task) ? [.task] : []
+        guard Set(tools).count < WebEmulatedTool.allCases.count else { return [] }
+        let text = rules.joined(separator: "\n").split(separator: "\n")
+            .filter { !$0.hasPrefix("Not in this turn's contract:") }
+            .joined(separator: "\n").lowercased()
+        var referenced = Set<WebEmulatedTool>()
+        if ["субагент", "сабагент", "subagent", "sub-agent", "делегир", "delegate",
+            "ревьюер", "reviewer", "independent agent", "независимый агент"].contains(where: { text.contains($0) }) {
+            referenced.insert(.task)
+        }
+        let tokens = text.split { !$0.isLetter && !$0.isNumber && $0 != "_" }
+        for token in tokens where token.contains("_") {
+            if let tool = WebEmulatedTool(rawValue: String(token)) { referenced.insert(tool) }
+        }
+        for match in namedTool.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            if let range = Range(match.range(at: 1), in: text),
+               let tool = WebEmulatedTool(rawValue: String(text[range])) {
+                referenced.insert(tool)
+            }
+        }
+        return ordered(referenced.subtracting(tools))
     }
+
+    private static let namedTool = try! NSRegularExpression(
+        pattern: #"(?:[`"<]|\b(?:use|call|invoke|via|with|используй|вызови|через)\s+)(task|grep|glob|skill|lsp)\b"#)
 
     /// Добавить недостающие инструменты, сохранив канонический порядок.
     ///

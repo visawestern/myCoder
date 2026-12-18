@@ -239,7 +239,21 @@ struct TurnEngineBadProviderTests {
             transport: DirectChatStreamTransport(baseURL: "http://\(host)/v1", apiKey: nil, session: fakeSession()),
             executor: ProjectWebToolExecutor(projectRoot: root.path, accessLevel: .fullAccess),
             approvals: AllowAll())
-        try await engine.run(TurnRequest(messages: [], model: "m")) { _ in }
+        let collector = EventCollector()
+        try await engine.run(TurnRequest(messages: [], model: "m")) { collector.add($0) }
+        let events = collector.events
+        let start = try #require(events.firstIndex { event in
+            if case .toolStarted = event { return true }
+            return false
+        })
+        let progress = events[..<start].compactMap { event -> [StreamingToolCard]? in
+            if case .toolProgress(let cards) = event { return cards }
+            return nil
+        }
+        #expect(progress.first?.first?.target == "native.txt")
+        #expect(progress.first?.first?.bytes == 0)
+        #expect(progress.contains { $0.first?.preview == "native body" && $0.first?.bytes == 11 })
+        #expect(progress.last?.isEmpty == true)
         let written = try String(contentsOf: root.appendingPathComponent("native.txt"), encoding: .utf8)
         #expect(written == "native body")
     }

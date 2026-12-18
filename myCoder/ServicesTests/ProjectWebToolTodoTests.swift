@@ -37,8 +37,13 @@ struct ProjectWebToolTodoTests {
         #expect(readResult.contains("pending"), "todo_read should show pending status")
         #expect(readResult.contains("in_progress"), "second todo was downgraded")
 
-        // После реального вызова инструмента тот же completed принимается.
+        // Вывод списка файлов не доказывает написание тестов.
         _ = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
+        let unrelated = await exec.execute(WebToolCall(name: "todo_write", arguments: ["todos": todos]))
+        #expect(unrelated.contains("NOT completed without evidence"))
+        _ = await exec.execute(WebToolCall(name: "write_file", arguments: [
+            "path": "Tests.swift", "content": "import Testing"
+        ]))
         let accepted = await exec.execute(WebToolCall(name: "todo_write", arguments: ["todos": todos]))
         #expect(accepted.hasPrefix("ok"), "got: \(accepted)")
         #expect(!accepted.contains("NOT completed"), "got: \(accepted)")
@@ -61,12 +66,15 @@ struct ProjectWebToolTodoTests {
             .contains("no task with id"))
         #expect(exec.taskUpdate(id: id, content: nil, status: "weird")
             .contains("unknown status"))
-        // Работа по пункту, иначе completed не принимается (п. 1.5).
-        _ = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
-        let updated = exec.taskUpdate(id: id, content: "new content", status: "completed")
+        _ = await exec.execute(WebToolCall(name: "write_file", arguments: [
+            "path": "Tests.swift", "content": "import Testing"
+        ]))
+        let updated = exec.taskUpdate(id: id, content: nil, status: "completed")
         #expect(updated.hasPrefix("ok: updated task"))
         #expect(updated.contains("[completed]"))
-        #expect(updated.contains("new content"))
+        #expect(updated.contains("write tests"))
+        let renamed = exec.taskUpdate(id: id, content: "Fix auth", status: "completed")
+        #expect(renamed.contains("no evidence of work"))
     }
 
     @Test("todo_read returns empty message when no todos exist")

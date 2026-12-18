@@ -228,25 +228,27 @@ package enum TaskInstructionCatalog {
         let turnInstructions = usesPlannerInstructions
             ? plannerInstructions
             : instructions(for: intent, message: text)
-        // Согласованность контракта (п. 1.4): правила, ссылающиеся на
-        // субагента, без инструмента task не отправляются.
-        let finalTools = HarnessDecisionLogic.addingMissingTools(
-            requiredBy: turnInstructions, to: tools)
-        // Явные слова запроса («закоммить», «браузер») — жёсткое правило
-        // включения поверх классификатора (книга, п. 2.3).
-        let forcedTools = HarnessDecisionLogic.forcedTools(cues: cues, current: finalTools)
+        // Планировщик не может расширить разрешения хода инструкцией
+        // вроде «вызови git_push». Добавляем только требуемого исполнителя.
+        var selected = HarnessDecisionLogic.forcedTools(cues: cues, current: tools)
+        if HarnessDecisionLogic.missingTools(requiredBy: turnInstructions, tools: selected).contains(.task) {
+            selected = WebEmulatedTool.allCases.filter { selected.contains($0) || $0 == .task }
+        }
+        let supported = turnInstructions.filter {
+            HarnessDecisionLogic.missingTools(requiredBy: [$0], tools: selected).isEmpty
+        }
         return HarnessDecision(
             intent: intent,
-            profile: HarnessDecisionLogic.profile(for: forcedTools),
+            profile: HarnessDecisionLogic.profile(for: selected),
             modules: modules,
-            instructions: turnInstructions,
+            instructions: supported,
             usesPlannerInstructions: usesPlannerInstructions,
             source: source,
             reason: HarnessDecisionLogic.reason(
                 intent: intent, source: source, continuation: continuation,
                 implementation: implementation, notes: notes),
             isGeneral: false,
-            tools: forcedTools)
+            tools: selected)
     }
 
     /// Общий (не суженный) harness: полный набор правил и инструментов.

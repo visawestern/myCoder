@@ -223,6 +223,7 @@ package struct DirectChatStreamAccumulator: Sendable {
     /// - Dependencies: нет.
     private func snapshot(changed: Bool) -> DirectChatStreamUpdate? {
         guard changed else { return nil }
-        return DirectChatStreamUpdate(content: content, reasoning: visibleReasoning, usage: usage)
+        return DirectChatStreamUpdate(content: content, reasoning: visibleReasoning, usage: usage,
+                                      nativeCalls: nativeToolCalls.calls)
     }
 }

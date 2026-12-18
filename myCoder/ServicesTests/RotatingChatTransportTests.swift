@@ -253,3 +253,56 @@ struct RotatingChatTransportTests {
         })
     }
 }
+
+extension RotatingChatTransportTests {
+    @Test("Обрезанный нативный вызов показывает путь, байты и обрыв, но не успешную запись")
+    func nativeCutProgress() async throws {
+        let host = host()
+        let function = ["name": "write_file", "arguments": #"{"path":"cut.txt","content":"абв"#]
+        let call: [String: Any] = ["index": 0, "id": "call1", "function": function]
+        let data = try JSONSerialization.data(withJSONObject: ["choices": [["delta": ["tool_calls": [call]]]]])
+        let end = #"data: {"choices":[{"delta":{},"finish_reason":"length"}]}"#
+        let body = Data(("data: " + String(decoding: data, as: UTF8.self) + "\n\n" + end + "\n\ndata: [DONE]\n\n").utf8)
+        FakeProvider.register(host: host, responses: [(200, body)])
+        let transport = RotatingChatTransport(
+            targets: [RotationTarget(providerID: "p", baseURL: "http://\(host)/v1", apiKey: nil, model: "m")],
+            session: session())
+        let events = try await collect(transport.stream(TurnRequest(messages: [], model: "m")))
+        let progress = events.compactMap { event -> StreamingToolCard? in
+            if case .toolProgress(let cards) = event { return cards.first }
+            return nil
+        }
+        #expect(progress.first?.target == "cut.txt")
+        #expect(progress.first?.bytes == 6)
+        #expect(progress.last?.truncatedByLimit == true)
+        #expect(events.last == .finish(reason: "length"))
+    }
+
+    @Test("Текстовый write_file показывает карточку, одно событие 4 КиБ и смену на вызов")
+    func textProgressAndConsole() async throws {
+        let host = host()
+        let start = "```tool\n" + #"{"name":"write_file","args":{"path":"a.md","content":""#
+        let content = String(repeating: "x", count: 4096)
+        let pieces = [start + content, "done\"}}\n```"]
+        var stream = ""
+        for piece in pieces {
+            let payload = try JSONSerialization.data(withJSONObject: ["choices": [["delta": ["content": piece]]]])
+            stream += "data: " + String(decoding: payload, as: UTF8.self) + "\n\n"
+        }
+        stream += "data: [DONE]\n\n"
+        FakeProvider.register(host: host, responses: [(200, Data(stream.utf8))])
+        let transport = RotatingChatTransport(
+            targets: [RotationTarget(providerID: "p", baseURL: "http://\(host)/v1", apiKey: nil, model: "m")],
+            session: session())
+        let events = try await collect(transport.stream(TurnRequest(messages: [], model: "m")))
+        let cards = events.compactMap { event -> [StreamingToolCard]? in
+            if case .toolProgress(let cards) = event { return cards }
+            return nil
+        }
+        #expect(cards.first?.first?.target == "a.md")
+        #expect(cards.first?.first?.bytes == 4096)
+        #expect(cards.last?.isEmpty == true)
+        #expect(events.filter { $0 == .console("streaming write_file: 4.0 KB") }.count == 1)
+        #expect(events.contains { if case .toolCall(let call) = $0 { return call.name == "write_file" }; return false })
+    }
+}

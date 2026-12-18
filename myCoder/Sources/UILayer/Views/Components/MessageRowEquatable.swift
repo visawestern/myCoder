@@ -33,6 +33,7 @@ package enum MessageRenderEquality {
     /// - Dependencies: `sameParts`, `sameImages`, `sameApprovals`.
     package static func sameRender(_ lhs: Message, _ rhs: Message) -> Bool {
         guard lhs.isStreaming == rhs.isStreaming,
+              lhs.toolProgress.cards == rhs.toolProgress.cards,
               lhs.isFinished == rhs.isFinished,
               lhs.tokensAdded == rhs.tokensAdded,
               lhs.tokensRemoved == rhs.tokensRemoved,

@@ -56,7 +56,7 @@ package enum StreamingToolCallCardLogic {
     /// - Output: карточка незакрытого блока или nil.
     /// - What: разбирает последний незакрытый ```tool блок: имя инструмента,
     ///   цель, накопленный размер, прошедшее время и превью хвоста.
-    /// - Dependencies: `lastOpenFence`, `toolName`, `targetValue`, `contentSoFar`.
+    /// - Dependencies: `lastOpenFence`, `toolName`, `card(name:arguments:startedAt:now:truncatedByLimit:)`.
     package static func card(from partial: String,
                              startedAt: Date?,
                              now: Date,
@@ -68,15 +68,34 @@ package enum StreamingToolCallCardLogic {
             .first.map(String.init) ?? ""
         let name = toolName(in: firstLine, block: block)
         guard !name.isEmpty else { return nil }
-        let target = targetValue(in: block)
-        let content = contentSoFar(in: block)
-        let preview = previewText(content)
+        return card(name: name, arguments: block, startedAt: startedAt,
+                    now: now, truncatedByLimit: truncatedByLimit)
+    }
+
+    /// - Input: имя инструмента и ещё не обязательно закрытый JSON.
+    /// - Output: карточка с размером данных в байтах UTF-8.
+    /// - What: сопоставляет имена полей с теми же ключами, что и исполнитель.
+    /// - Dependencies: WebToolProtocolEmulator, StreamingJSONFields, SecretRedactor.
+    package static func card(name: String, arguments: String, startedAt: Date?, now: Date,
+                             truncatedByLimit: Bool) -> StreamingToolCard? {
+        guard let canonical = WebToolProtocolEmulator.canonicalToolName(name),
+              let tool = WebEmulatedTool(rawValue: canonical) else { return nil }
+        let fields = WebToolProtocolEmulator.normalizedArguments(
+            for: tool, from: StreamingJSONFields.strings(in: arguments))
+        let target = ["path", "command", "query", "pattern", "url", "branch", "message"]
+            .compactMap { fields[$0] }.first
+        let content: String
+        switch tool {
+        case .writeFile, .appendFile: content = fields["content"] ?? ""
+        case .editFile: content = fields["new"] ?? ""
+        default: content = arguments
+        }
         return StreamingToolCard(
-            toolName: name,
-            target: target,
-            bytes: block.utf8.count,
+            toolName: canonical,
+            target: target.map { SecretRedactor.redact($0) },
+            bytes: content.utf8.count,
             elapsed: startedAt.map { now.timeIntervalSince($0) } ?? 0,
-            preview: preview,
+            preview: previewText(SecretRedactor.redact(content)),
             truncatedByLimit: truncatedByLimit
         )
     }
@@ -88,7 +107,8 @@ package enum StreamingToolCallCardLogic {
     package static func lastOpenFence(in text: String) -> String.Index? {
         var searchStart = text.startIndex
         var lastOpen: String.Index?
-        while let range = text.range(of: "```tool", range: searchStart..<text.endIndex) {
+        while let range = text.range(of: #"```tool(?=\s|$)"#, options: .regularExpression,
+                                     range: searchStart..<text.endIndex) {
             lastOpen = range.lowerBound
             searchStart = range.upperBound
         }
@@ -108,49 +128,20 @@ package enum StreamingToolCallCardLogic {
     /// - What: понимает JSON (`"name": "write_file"`) и сокращённую запись.
     /// - Dependencies: `WebEmulatedTool.allCases`, `match`.
     private static func toolName(in firstLine: String, block: String) -> String {
-        let known = WebEmulatedTool.allCases.map(\.rawValue)
-        if let jsonName = match(#""name"\s*:\s*"([A-Za-z0-9_\-]+)""#, in: block), known.contains(jsonName) {
+        if let jsonName = match(#""name"\s*:\s*"([A-Za-z0-9_\-]+)""#, in: block) {
             return jsonName
         }
         let trimmed = firstLine.trimmingCharacters(in: .whitespaces)
         if let first = trimmed.split(separator: " ").first {
             let candidate = String(first).trimmingCharacters(in: CharacterSet(charactersIn: "{\"',"))
-            if known.contains(candidate) { return candidate }
+            return candidate
         }
-        return known.first { trimmed.hasPrefix($0) } ?? ""
+        return ""
     }
 
-    /// - Input: текст блока вызова.
-    /// - Output: значение первого найденного ключа-цели или nil.
-    /// - What: для карточки важен путь/команда/запрос, а не весь JSON.
-    /// - Dependencies: `match`, `unescape`.
-    private static func targetValue(in block: String) -> String? {
-        for key in ["path", "command", "query", "pattern", "url", "branch", "message"] {
-            if let value = match(#""\#(key)"\s*:\s*"((?:[^"\\]|\\.)+)""#, in: block) {
-                return unescape(value)
-            }
-        }
-        return nil
-    }
-
-    /// - Input: текст блока вызова.
-    /// - Output: накопленное содержимое файла (поле content) или весь блок.
-    /// - What: показывает, что именно печатается, даже если JSON ещё не закрыт.
-    /// - Dependencies: `unescape`.
-    private static func contentSoFar(in block: String) -> String {
-        if let range = block.range(of: #""content"\s*:\s*""#) {
-            var text = String(block[range.upperBound...])
-            if let close = text.range(of: #""\s*[,}]"#) {
-                text = String(text[..<close.lowerBound])
-            }
-            return unescape(text)
-        }
-        return block
-    }
-
-    /// - Input: накопленный текст содержимого.
-    /// - Output: последние непустые строки, не длиннее 240 символов.
-    /// - What: свёрнутое превью того, что модель пишет прямо сейчас.
+    /// - Input: содержимое без секретов.
+    /// - Output: последние три непустые строки, до 240 символов.
+    /// - What: ограничивает объём данных, остающийся в карточке.
     /// - Dependencies: нет.
     private static func previewText(_ content: String) -> String {
         let lines = content.split(separator: "\n", omittingEmptySubsequences: false)
@@ -162,21 +153,10 @@ package enum StreamingToolCallCardLogic {
         return "…" + String(tail.suffix(limit))
     }
 
-    /// - Input: экранированный фрагмент JSON-строки.
-    /// - Output: текст с реальными переводами строк и кавычками.
-    /// - What: минимальный набор escape-последовательностей для превью.
-    /// - Dependencies: нет.
-    private static func unescape(_ text: String) -> String {
-        text.replacingOccurrences(of: "\\n", with: "\n")
-            .replacingOccurrences(of: "\\t", with: "\t")
-            .replacingOccurrences(of: "\\\"", with: "\"")
-            .replacingOccurrences(of: "\\\\", with: "\\")
-    }
-
-    /// - Input: регулярное выражение и текст.
-    /// - Output: первая захваченная группа или nil.
-    /// - What: общий помощник разбора JSON-подобных полей частичного блока.
-    /// - Dependencies: `NSRegularExpression`.
+    /// - Input: шаблон и текст.
+    /// - Output: первая захваченная группа.
+    /// - What: читает имя вызова в ещё не закрытом объекте.
+    /// - Dependencies: NSRegularExpression.
     private static func match(_ pattern: String, in text: String) -> String? {
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),

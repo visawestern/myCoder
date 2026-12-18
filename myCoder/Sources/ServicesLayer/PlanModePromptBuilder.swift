@@ -51,10 +51,17 @@ package enum PlanModePromptBuilder {
     /// - Output: String
     /// - What: Adds the mode contract. Plan/Compose reminders are appended after the transport-specific catalog, so the latest read-only rules take priority.
     /// - Dependencies: `AgentMode`
-    package static func resolve(agentMode: AgentMode, baseSystemPrompt: String) -> String {
+    package static func resolve(agentMode: AgentMode, baseSystemPrompt: String,
+                                tools: [WebEmulatedTool] = WebEmulatedTool.allCases) -> String {
         let reminder: String?
         switch agentMode {
-        case .plan: reminder = systemReminder()
+        case .plan:
+            let full = systemReminder()
+            if HarnessDecisionLogic.missingTools(requiredBy: [full], tools: tools).isEmpty {
+                reminder = full
+            } else {
+                reminder = "You are in Plan mode. Discuss the plan in chat. Use only listed tools. Plan files stay in chat memory. Do not edit project files or execute plan files. Ask the user to switch to Coding mode before implementation."
+            }
         case .compose: reminder = composeReminder()
         case .build: reminder = nil
         }

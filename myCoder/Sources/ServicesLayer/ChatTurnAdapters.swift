@@ -22,9 +22,6 @@ package final class DirectTurnEngineState {
     package var reasoningStartedAt: Date?
     /// id фоновых задач, чей результат уже попал в чат.
     package var reportedBackgroundIDs: Set<String> = []
-    /// Живая карточка вызова: когда появилась и последний залогированный размер.
-    package var cardStartedAt: Date?
-    package var lastCardLoggedKB = 0
     /// Последняя служебная строка (дедуп заметок в сообщении).
     package var lastNotice: String?
     /// Явная фаза хода вместо набора флагов (книга, п. 4.3).

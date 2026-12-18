@@ -144,3 +144,23 @@ struct MessageRowStateRenderTests {
             MessageRow(message: streaming, projectRoot: "/tmp"))
     }
 }
+extension MessageRowStateRenderTests {
+    @Test("Потоковый вызов меняет строку при пустом тексте и исчезает после отмены")
+    func transientToolProgress() {
+        var streaming = assistant { $0.setStreaming(true) }
+        let before = streaming
+        let call = NativeToolCall(name: "write_file", arguments: #"{"path":"a.md","content":"Hi"#)
+        _ = streaming.toolProgress.update(text: "", calls: [call])
+        #expect(!MessageRenderEquality.sameRender(before, streaming))
+        #expect(streaming.parts.isEmpty)
+        #expect(streaming.content.isEmpty)
+        ViewSmokeHarness.renderStandalone(MessageRow(message: streaming))
+        var truncated = streaming
+        _ = truncated.toolProgress.update(text: "", calls: [call], cut: true)
+        truncated.setStreaming(false)
+        #expect(truncated.toolProgress.cards.first?.truncatedByLimit == true)
+        ViewSmokeHarness.renderStandalone(MessageRow(message: truncated))
+        streaming.setStreaming(false)
+        #expect(streaming.toolProgress.cards.isEmpty)
+    }
+}

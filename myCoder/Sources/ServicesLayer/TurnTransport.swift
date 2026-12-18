@@ -40,6 +40,8 @@ package struct TurnRequest {
 package enum TransportEvent: Equatable, Sendable {
     /// Накопленный видимый текст итерации.
     case text(String)
+    /// Временное представление аргументов. Событие не запускает инструмент.
+    case toolProgress([StreamingToolCard])
     /// Порция reasoning.
     case reasoning(String)
     /// Нативный вызов инструмента (после склейки аргументов).

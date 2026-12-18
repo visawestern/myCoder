@@ -66,7 +66,7 @@ package enum PlanCompletionEvidenceLogic {
                                proposed: [PlanEvidenceItem],
                                evidencedIDs: Set<String>,
                                browserScreenshotIDs: Set<String> = []) -> PlanCompletionDecision {
-        let previousStatus = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0.status) })
+        let prior = Dictionary(grouping: previous, by: \.id)
         var accepted: [PlanEvidenceItem] = []
         var rejections: [PlanCompletionRejection] = []
         for item in proposed {
@@ -74,7 +74,8 @@ package enum PlanCompletionEvidenceLogic {
                 accepted.append(item)
                 continue
             }
-            if previousStatus[item.id] == "completed" {
+            let before = prior[item.id]?.count == 1 ? prior[item.id]?.first : nil
+            if before == item {
                 accepted.append(item)
                 continue
             }
@@ -85,11 +86,11 @@ package enum PlanCompletionEvidenceLogic {
                     reason: "browser verification needs a browser_fetch with a screenshot"))
                 continue
             }
-            if !evidencedIDs.contains(item.id) {
+            if before?.status != "in_progress" || before?.title != item.title || !evidencedIDs.contains(item.id) {
                 accepted.append(PlanEvidenceItem(id: item.id, title: item.title, status: "in_progress"))
                 rejections.append(PlanCompletionRejection(
                     id: item.id, title: item.title,
-                    reason: "no tool work since it became in_progress"))
+                    reason: "no tool work confirmed for this item since it became in_progress"))
                 continue
             }
             accepted.append(item)
@@ -105,6 +106,6 @@ package enum PlanCompletionEvidenceLogic {
         guard !rejections.isEmpty else { return "" }
         let lines = rejections.map { "• \"\($0.title)\": \($0.reason)" }.joined(separator: "\n")
         return "NOT completed without evidence (status kept in_progress):\n" + lines
-            + "\nDo the actual work (read/write/search/run), then mark it completed again."
+            + "\nKeep the target path or command in the title, perform matching work successfully while in_progress, then complete the same item. If ambiguous, keep only one matching item active."
     }
 }

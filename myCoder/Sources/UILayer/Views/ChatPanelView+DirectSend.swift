@@ -86,7 +86,6 @@ extension ChatPanelView {
         }
         let mcpDiscovery = await discoverMCPForRoute(route, sessionID: sendSessionID)
         let mcpUnavailable = mcpDiscovery.unavailable
-        // Harness под этот запрос: текст + план модели + прошлый запрос для «продолжай».
         let instruction = ChatPanelView.turnInstruction(
             route: route,
             userRules: [webUserRules, turnParams.systemPrompt ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"),
@@ -98,14 +97,13 @@ extension ChatPanelView {
             priorTurns: priorTurnsForContext,
             isGoalTurn: appState.sessionGoal(forSession: sendSessionID) != nil,
             contextLimitTokens: selectedContextLimit,
-            forceAllTools: appState.forceAllToolsForTurn,
+            forceAllTools: takeAllToolsRequest(),
             interactionMode: appState.settings.interactionMode,
             mcpTools: mcpDiscovery.tools,
             mcpUnavailable: mcpUnavailable
         )
         let sysPrompt = instruction.text
-        // Делегирование просили, а task нет в контракте: предупредить до работы (п. 1.4).
-        warnIfDelegationUnavailable(message: text, tools: instruction.decision.tools, sessionID: sendSessionID)
+        await announceContract(instruction.contract, sessionID: sendSessionID ?? turnSessionID)
         await MainActor.run {
             appState.finishContextAction(
                 key: ContextAssemblyLogLogic.systemKey,
@@ -162,6 +160,7 @@ extension ChatPanelView {
             priorTurns: priorTurnsForContext,
             isPlanMode: agentMode == .plan,
             systemPrompt: sysPrompt,
+            hasTaskInstructions: true,
             skillsDirectory: skillsDirectory,
             impact: impactReport,
             runningBackgroundTasks: await BackgroundCommandCenter.shared.snapshot(sessionID: sendSessionID).filter { !$0.isCompleted },
@@ -283,7 +282,7 @@ extension ChatPanelView {
                 assistantID: assistantID, sendSessionID: sendSessionID,
                 request: TurnDelivery.withSystem(sysPrompt, modelText: preparation.modelText),
                 modelText: preparation.modelText, files: files, images: images,
-                preparation: preparation, sysPrompt: sysPrompt, agentMode: agentMode,
+                preparation: preparation, instruction: instruction, agentMode: agentMode,
                 isProjectlessTurn: prepared.capturedProjectRoot.isEmpty
             ))
             return
@@ -338,7 +337,7 @@ extension ChatPanelView {
                     files: files,
                     images: images,
                     preparation: preparation,
-                    sysPrompt: sysPrompt,
+                    instruction: instruction,
                     agentMode: agentMode,
                     isProjectlessTurn: prepared.capturedProjectRoot.isEmpty
                 )

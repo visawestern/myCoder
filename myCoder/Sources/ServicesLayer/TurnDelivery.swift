@@ -17,19 +17,16 @@ package enum TurnDelivery {
         package let decision: HarnessDecision
         /// Блоки в порядке следования: имя, текст и размер.
         package let blocks: [HarnessPromptQuality.NamedBlock]
-        /// Строка контракта для консоли: сколько инструментов и почему
-        /// исключены остальные (книга, п. 2.3).
-        package let contractLine: String
+        package let contract: TurnToolContract
+        package var contractLine: String { contract.consoleLines.joined(separator: " · ") }
 
         package init(text: String, decision: HarnessDecision,
-                     blocks: [HarnessPromptQuality.NamedBlock],
-                     contractLine: String = "") {
+                     blocks: [HarnessPromptQuality.NamedBlock], contract: TurnToolContract) {
             self.text = text
             self.decision = decision
             self.blocks = blocks
-            self.contractLine = contractLine
+            self.contract = contract
         }
-
     }
 
     /// Как поступить с архивом фрагментов для этого хода (для тестов).
@@ -90,74 +87,22 @@ package enum TurnDelivery {
         // Бюджет промпта по размеру модели (книга, п. 1.7): маленькой модели —
         // ядро и один профиль, большой — полный набор строк-процедур.
         let sizeClass = PromptSizeClass.from(contextLimitTokens: contextLimitTokens)
-        let boundedInstructions = PromptRuleBudgetLogic.bounded(baseDecision.instructions, size: sizeClass)
-        let decision = boundedInstructions == baseDecision.instructions
-            ? baseDecision
-            : HarnessDecision(
-                intent: baseDecision.intent, profile: baseDecision.profile,
-                modules: baseDecision.modules, instructions: boundedInstructions,
-                usesPlannerInstructions: baseDecision.usesPlannerInstructions,
-                source: baseDecision.source, reason: baseDecision.reason,
-                isGeneral: baseDecision.isGeneral, tools: baseDecision.tools)
-        var tools = decision.tools
-        /// Почему инструмент не попал в контракт хода (книга, п. 2.3).
-        var exclusionReasons: [String: String] = [:]
-        // Goal-ход — автономное исполнение плана: шаг может классифицироваться
-        // как «исследование», но план целиком включает правки. Без записи
-        // модель физически не учили писать код (owner 2026-12-08).
-        // Профильная верхняя граница применяется ПОСЛЕ апгрейда и не нарушается.
-        if isGoalTurn, !tools.contains(.writeFile) {
-            tools = HarnessDecisionLogic.codeTools(
-                modules: decision.modules,
-                allowGitMutation: false,
-                allowSubagents: false
-            )
+        let plannerUnavailable: Bool
+        if case .fallback = localPlan?.status { plannerUnavailable = true } else { plannerUnavailable = false }
+        let contract = TurnToolContract(
+            decision: baseDecision, message: message, route: route, agentMode: agentMode,
+            profile: profile, size: sizeClass, goal: isGoalTurn, all: forceAllTools,
+            plannerUnavailable: plannerUnavailable, mcpTools: mcpTools)
+        let tools = contract.tools
+        let supported = baseDecision.instructions.filter {
+            HarnessDecisionLogic.missingTools(requiredBy: [$0], tools: tools).isEmpty
         }
-        if let profile {
-            let bound = Set(profile.tools)
-            for tool in tools where !bound.contains(tool) {
-                exclusionReasons[tool.rawValue] = "вне профиля \(profile.rawValue)"
-            }
-            tools = tools.filter { bound.contains($0) }
-        }
-        if sizeClass == .small {
-            // Маленькой модели — ядро инструментов и только нужные задаче:
-            // меньше выбора, точнее следование правилам (книга, п. 1.7).
-            var allowed = Set(HarnessProfile.minimal.tools)
-            if decision.modules.contains(.research) || decision.modules.contains(.web)
-                || decision.modules.contains(.media) {
-                allowed.formUnion([.webSearch, .webFetch, .browserFetch])
-            }
-            if decision.tools.contains(.task) { allowed.insert(.task) }
-            if decision.tools.contains(.askUser) { allowed.insert(.askUser) }
-            for tool in tools where !allowed.contains(tool) {
-                exclusionReasons[tool.rawValue] = "бюджет маленькой модели"
-            }
-            let bounded = tools.filter { allowed.contains($0) }
-            if !bounded.isEmpty { tools = bounded }
-        }
-        if forceAllTools {
-            // Кнопка «все инструменты на этот ход» (книга, п. 2.3): сужение
-            // классификатором и профилем снимается, политика режима остаётся.
-            tools = WebEmulatedTool.allCases
-        }
-        let advertised = tools.filter {
-            PlanModeToolPolicy.decision(
-                for: WebToolCall(name: $0.rawValue, arguments: [:]), mode: agentMode
-            ) == .execute
-        }
-        for tool in tools where !advertised.contains(tool) {
-            if exclusionReasons[tool.rawValue] == nil {
-                exclusionReasons[tool.rawValue] = "запрещено в режиме \(agentMode.rawValue)"
-            }
-        }
-        // Строка контракта для консоли (книга, п. 2.3): что включено и почему
-        // исключено остальное.
-        let excludedTools = WebEmulatedTool.allCases.filter { !advertised.contains($0) }
-        let contractLine = "контракт: \(advertised.count) инструментов, исключены: "
-            + (excludedTools.isEmpty ? "—" : excludedTools.map {
-                "\($0.rawValue) (\(exclusionReasons[$0.rawValue] ?? "не выбрано классификатором запроса"))"
-            }.joined(separator: ", "))
+        let decision = HarnessDecision(
+            intent: baseDecision.intent, profile: baseDecision.profile, modules: baseDecision.modules,
+            instructions: PromptRuleBudgetLogic.bounded(supported, size: sizeClass),
+            usesPlannerInstructions: baseDecision.usesPlannerInstructions,
+            source: baseDecision.source, reason: baseDecision.reason,
+            isGeneral: baseDecision.isGeneral, tools: tools)
         let rules = [
             userRules,
             isProject && (decision.changesCode || tools.contains(.writeFile)) ? projectWorkflow : ""
@@ -174,12 +119,12 @@ package enum TurnDelivery {
             // uncertainty contract and the safety guardrail must reach web
             // routes too — compact form.
             parts = [NamedBlock(title: "Tool preamble", text: WebToolProtocolEmulator.systemPreamble(
-                tools: advertised, userSystemPrompt: rules, projectRoot: projectRoot,
+                tools: tools, userSystemPrompt: rules, projectRoot: projectRoot,
                 isGitRepo: (try? GitRepository.repositoryRoot(for: projectRoot)) != nil))]
             parts.append(NamedBlock(title: "Tool guide", text: ToolInstructionGuide.build(
                 tools: tools, agentMode: agentMode,
                 skillIDs: skillIDs, mcpServerIDs: mcpServerIDs,
-                mcpTools: mcpTools, mcpUnavailable: mcpUnavailable,
+                mcpTools: contract.mcp, mcpUnavailable: mcpUnavailable,
                 size: sizeClass)))
             parts.append(NamedBlock(title: "Response conduct", text: interactionMode.conductLine))
             parts.append(NamedBlock(title: "Uncertainty contract", text: HarnessPromptQuality.compactUncertaintyLine))
@@ -194,7 +139,7 @@ package enum TurnDelivery {
             }
             if sizeClass != .small {
                 parts.append(HarnessPromptQuality.activeHarnessBlock(
-                    decision, tools: advertised, native: false))
+                    decision, tools: tools, native: false))
             }
             parts.append(contentsOf: HarnessPromptQuality.webBlocks(for: decision, size: sizeClass))
         default:
@@ -208,7 +153,7 @@ package enum TurnDelivery {
             ]
             if sizeClass != .small {
                 parts.append(HarnessPromptQuality.activeHarnessBlock(
-                    decision, tools: advertised, native: true))
+                    decision, tools: tools, native: true))
             }
             parts.append(contentsOf: HarnessPromptQuality.nativeBlocks(
                 for: decision, agentMode: agentMode, size: sizeClass))
@@ -252,10 +197,12 @@ package enum TurnDelivery {
         // без противоречащих пар «спроси»/«автономно».
         parts = HarnessPromptQuality.applyingInteractionMode(interactionMode, to: parts)
         parts.append(NamedBlock(title: "Interaction mode", text: interactionMode.questionsRule))
+        parts = contract.consistentBlocks(parts)
         let base = parts.map(\.text).joined(separator: "\n\n")
-        let text = PlanModePromptBuilder.resolve(agentMode: agentMode, baseSystemPrompt: base)
+        let text = PlanModePromptBuilder.resolve(
+            agentMode: agentMode, baseSystemPrompt: base, tools: tools)
         return Instruction(text: text, decision: decision, blocks: parts,
-                           contractLine: contractLine)
+                           contract: contract)
     }
 
     /// Текст системной инструкции хода — тот же результат, что `build`.

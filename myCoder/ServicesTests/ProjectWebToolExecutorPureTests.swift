@@ -105,7 +105,9 @@ struct ProjectWebToolExecutorPureTests {
         let moved = exec.taskUpdate(id: id, content: nil, status: "done")
         #expect(moved.contains("no evidence of work"), "без работы completed не принимается: \(moved)")
         // Реальный вызов инструмента открывает доказательство работы.
-        _ = await exec.execute(WebToolCall(name: "list_dir", arguments: ["path": "."]))
+        _ = await exec.execute(WebToolCall(name: "write_file", arguments: [
+            "path": "текст.txt", "content": "новый текст"
+        ]))
         let accepted = exec.taskUpdate(id: id, content: nil, status: "done")
         #expect(accepted.contains("[completed]"), "got: \(accepted)")
         #expect(accepted.contains("новый текст"), "status-only update не теряет контент: \(accepted)")

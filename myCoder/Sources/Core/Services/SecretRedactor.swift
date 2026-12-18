@@ -10,7 +10,7 @@ import Synchronization
 /// маскируются даже без регистрации.
 package enum SecretRedactor {
     /// Зарегистрированные ключи под `Mutex` (книга, п. 4.2).
-    private static let known = Mutex<Set<String>>([])
+    private static let known = Mutex<[String: String]>([:])
     /// Минимальная длина значения, которое считается ключом.
     package static let minimumSecretLength = 8
 
@@ -20,7 +20,29 @@ package enum SecretRedactor {
     /// - Dependencies: `Mutex`.
     package static func register(_ secret: String?) {
         guard let secret, isSecretLike(secret) else { return }
-        known.withLock { _ = $0.insert(secret) }
+        if known.withLock({ $0[secret] != nil }) { return }
+        let variants = representations(of: secret)
+        known.withLock { $0.merge(variants) { current, _ in current } }
+    }
+
+    /// - Input: значение из хранилища ключей.
+    /// - Output: исходная и экранированные формы с безопасной заменой.
+    /// - What: обрабатывает JSON логов и вложенные аргументы инструментов
+    ///   с обоими режимами экранирования косой черты.
+    /// - Dependencies: JSONSerialization, mask.
+    private static func representations(of secret: String) -> [String: String] {
+        let replacement = mask(secret)
+        var forms = [secret: replacement]
+        for options: JSONSerialization.WritingOptions in [[], .withoutEscapingSlashes] {
+            do {
+                let data = try JSONSerialization.data(withJSONObject: secret, options: options.union(.fragmentsAllowed))
+                let encoded = String(decoding: data.dropFirst().dropLast(), as: UTF8.self)
+                forms[encoded] = replacement
+            } catch {
+                continue
+            }
+        }
+        return forms
     }
 
     /// - Input: строка.
@@ -41,14 +63,14 @@ package enum SecretRedactor {
     package static func redact(_ text: String, extraSecrets: [String] = []) -> String {
         guard !text.isEmpty else { return text }
         var result = text
-        let registered = known.withLock { Array($0) }
-        let secrets = (registered + extraSecrets)
-            .filter(isSecretLike)
-            .sorted { $0.count > $1.count }
-        for secret in secrets {
-            result = result.replacingOccurrences(of: secret, with: mask(secret))
+        var forms = known.withLock { $0 }
+        for secret in extraSecrets where isSecretLike(secret) {
+            forms.merge(representations(of: secret)) { current, _ in current }
         }
-        result = replacing(#"(?i)(Bearer\s+)([A-Za-z0-9_\-\.=]{8,})"#,
+        for (secret, replacement) in forms.sorted(by: { $0.key.utf8.count > $1.key.utf8.count }) {
+            result = result.replacingOccurrences(of: secret, with: replacement, options: .literal)
+        }
+        result = replacing(#"(?i)(Bearer\s+)([A-Za-z0-9_\-\.=+/]{8,})"#,
                            in: result, template: "$1…[masked]")
         result = replacing(#"(?i)((?:api[_-]?key|token|secret|password)\"?\s*[:=]\s*\"?)([A-Za-z0-9_\-\.]{12,})"#,
                            in: result, template: "$1…[masked]")
@@ -64,7 +86,8 @@ package enum SecretRedactor {
     /// - What: шесть символов хватает, чтобы отличить ключи, но не узнать их.
     /// - Dependencies: нет.
     package static func mask(_ secret: String) -> String {
-        String(secret.prefix(6)) + "…[masked]"
+        let prefix = secret.prefix(6).prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+        return String(prefix) + "…[masked]"
     }
 
     /// - Input: шаблон, текст и шаблон замены.

@@ -103,6 +103,7 @@ extension DirectChatStreamer {
         onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
     ) async throws {
         var lastEmit = Date.distantPast
+        var sawTool = false
         for try await line in bytes.lines {
             if Task.isCancelled { throw CancellationError() }
             if StreamDiagnostics.isEnabled {
@@ -113,13 +114,16 @@ extension DirectChatStreamer {
                 StreamDiagnostics.log("[UPDATE] content+=\(update.content.count) reasoning+=\(update.reasoning.count) usage=\(update.usage.map { "\($0.totalTokens)" } ?? "nil")")
             }
             let now = Date()
-            if now.timeIntervalSince(lastEmit) >= input.updateInterval {
+            let firstTool = !sawTool && (!update.nativeCalls.isEmpty || update.content.contains("```tool"))
+            if firstTool || now.timeIntervalSince(lastEmit) >= input.updateInterval {
+                if firstTool { sawTool = true }
                 lastEmit = now
                 let combined = DirectChatStreamUpdate(
                     content: input.baseContent + update.content,
                     reasoning: input.baseReasoning.isEmpty
                         ? update.reasoning : input.baseReasoning + update.reasoning,
-                    usage: update.usage ?? input.baseUsage
+                    usage: update.usage ?? input.baseUsage,
+                    nativeCalls: update.nativeCalls
                 )
                 await MainActor.run { onUpdate(combined) }
             }

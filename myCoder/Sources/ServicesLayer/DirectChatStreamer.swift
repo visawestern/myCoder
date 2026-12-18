@@ -68,7 +68,14 @@ package struct DirectChatStreamUpdate: Equatable {
     package let reasoning: String
     package let usage: UsageCapture?
 
-    package init(content: String, reasoning: String, usage: UsageCapture? = nil) {
+    /// Накопленные, ещё не исполнимые аргументы в порядке индексов SSE.
+    package let nativeCalls: [NativeToolCall]
+    package let cutByOutputLimit: Bool
+
+    package init(content: String, reasoning: String, usage: UsageCapture? = nil,
+                 nativeCalls: [NativeToolCall] = [], cutByOutputLimit: Bool = false) {
+        self.nativeCalls = nativeCalls
+        self.cutByOutputLimit = cutByOutputLimit
         self.content = content
         self.reasoning = reasoning
         self.usage = usage
@@ -403,6 +410,9 @@ package enum DirectChatStreamer {
                 await MainActor.run { onOutputLimitWarning?() }
             }
             let byteCount = combinedContent.utf8.count
+            let final = DirectChatStreamUpdate(
+                content: combinedContent, reasoning: combinedReasoning, usage: combinedUsage,
+                nativeCalls: combinedToolCalls, cutByOutputLimit: cut)
             if byteCount > previousBytes, combinedToolCalls.isEmpty,
                StreamContinuationLogic.shouldContinue(
                 finishReason: part.finishReason,
@@ -410,6 +420,9 @@ package enum DirectChatStreamer {
                 continuationCount: continuationCount,
                 maxContinuations: maxContinuations
             ) {
+                // Показываем обрыв и при автоматическом продолжении. Следующая
+                // часть снимает отметку без промежуточного исполнения вызова.
+                await MainActor.run { onUpdate(final) }
                 continuationCount += 1
                 lastFragment = part.content
                 let line = "finish=\(part.finishReason ?? "length") continuation=\(continuationCount) bytes=\(byteCount)"
@@ -431,11 +444,6 @@ package enum DirectChatStreamer {
                 let line = "finish=\(part.finishReason ?? "DONE") continuations=\(continuationCount) bytes=\(byteCount)\(stop)"
                 await MainActor.run { onConsole?(line) }
             }
-            let final = DirectChatStreamUpdate(
-                content: combinedContent,
-                reasoning: combinedReasoning,
-                usage: combinedUsage
-            )
             if let gate = quotaGate, let usage = final.usage {
                 await gate.recordUsage(
                     providerID: providerID,

@@ -81,6 +81,9 @@ extension AppState {
             )
             if updated != stored {
                 ProjectFileIndexStore.save(projectPath: path, records: updated)
+                let live = Set(updated.map(\.path))
+                let deleted = stored.map(\.path).filter { !live.contains($0) }
+                PointContextIndexLogic.removeFromGraph(deleted, projectPath: path)
                 if autoGraph { CodeGraphAutoUpdater.shared.schedule(projectPath: path) }
                 if StreamDiagnostics.isEnabled {
                     StreamDiagnostics.log(

@@ -19,7 +19,7 @@ extension ChatPanelView {
         files: [FileInfo],
         images: [ClipboardImage],
         preparation: SendContextPreparation,
-        sysPrompt: String,
+        instruction: TurnDelivery.Instruction,
         agentMode: AgentMode,
         isProjectlessTurn: Bool
     ) async {
@@ -60,7 +60,7 @@ extension ChatPanelView {
         // wire carry the same instruction — see `sysPrompt` above.
         let projectRoot = await MainActor.run { appState.toolWorkingDirectory(forSession: sendSessionID) }
         let msgs = ChatHistoryBuilder.messages(
-            systemPrompt: sysPrompt, priorTurns: prior, userText: modelText,
+            systemPrompt: instruction.text, priorTurns: prior, userText: modelText,
             parts: directParts.isEmpty ? nil : directParts
         )
         // Round 8 P4: show a visible waiting state (the old flow left an
@@ -98,7 +98,7 @@ extension ChatPanelView {
             transport: routedSubagentTransport(fallback: .openAICompatible(baseURL: URL(string: baseURL) ?? URL(fileURLWithPath: "/"), apiKey: apiKey ?? "", model: model)),
             sessionID: sendSessionID,
             assistantID: assistantID,
-            allowedTools: turnToolNames(agentMode: agentMode)
+            allowedTools: Set(instruction.contract.names)
         )
         // Mechanical commit gate: read straight from the database so it is
         // safe off the main actor (the store itself is @MainActor).
@@ -158,7 +158,7 @@ extension ChatPanelView {
                 state: engineState)
         }
         let engine = TurnEngine(transport: transport, executor: toolExecutor, approvals: approvalGate)
-        let nativeTools = nativeTurnTools(agentMode: agentMode)
+        let nativeTools = instruction.contract.nativeTools(supported: appState.supportsToolcallForSelection)
         do {
             try await engine.run(
                 TurnRequest(

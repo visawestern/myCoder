@@ -129,6 +129,7 @@ package final class RotatingChatTransport: ChatTransport {
         let parameters = fixes.parameters(for: target.model)
         do {
             var lastReasoning = 0
+            var progress = StreamingToolProgress()
             let result = try await DirectChatStreamer.stream(
                 baseURL: target.baseURL,
                 apiKey: target.apiKey,
@@ -148,6 +149,7 @@ package final class RotatingChatTransport: ChatTransport {
                 onOutputLimitWarning: { continuation.yield(.outputLimitWarning) },
                 onUpdate: { update in
                     continuation.yield(.text(update.content))
+                    progress.publish(update, to: continuation)
                     if update.reasoning.count > lastReasoning {
                         continuation.yield(.reasoning(
                             String(update.reasoning.dropFirst(lastReasoning))))

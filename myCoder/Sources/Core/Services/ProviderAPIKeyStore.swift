@@ -11,7 +11,7 @@ import Foundation
 package final class ProviderAPIKeyStore: Sendable {
     package static let shared = ProviderAPIKeyStore()
     
-    private let defaults = UserDefaults.standard
+    private var defaults: UserDefaults { .standard }
     
     private init() {}
     
@@ -20,6 +20,7 @@ package final class ProviderAPIKeyStore: Sendable {
     /// - What: пишет ключ в defaults по `api_key_<id>`.
     /// - Dependencies: `defaults`.
     package func saveAPIKey(_ key: String, for providerId: String) throws {
+        SecretRedactor.register(key)
         defaults.set(key, forKey: "api_key_\(providerId)")
     }
     
@@ -31,6 +32,7 @@ package final class ProviderAPIKeyStore: Sendable {
         guard let key = defaults.string(forKey: "api_key_\(providerId)") else {
             throw ProviderAPIKeyError.notFound
         }
+        SecretRedactor.register(key)
         return key
     }
     
@@ -68,6 +70,7 @@ package final class ProviderAPIKeyStore: Sendable {
     /// - What: пишет секрет в defaults по `secret_<id>`.
     /// - Dependencies: `defaults`.
     package func saveSecret(_ secret: String, identifier: String) throws {
+        SecretRedactor.register(secret)
         defaults.set(secret, forKey: "secret_\(identifier)")
     }
     
@@ -79,6 +82,7 @@ package final class ProviderAPIKeyStore: Sendable {
         guard let secret = defaults.string(forKey: "secret_\(identifier)") else {
             throw ProviderAPIKeyError.notFound
         }
+        SecretRedactor.register(secret)
         return secret
     }
     

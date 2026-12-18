@@ -132,28 +132,27 @@ struct MutexConversionStressTests {
     }
 
     @Test("PlanEvidenceLedger: параллельные записи не теряются")
-    func evidenceLedgerKeepsConcurrentRecords() async {
+    func evidenceLedgerKeepsConcurrentRecords() async throws {
         let ledger = PlanEvidenceLedger()
-        let start = Date(timeIntervalSince1970: 1_000)
-        ledger.markInProgress(sessionID: "s", todoID: "t", now: start)
+        let item = PlanEvidenceItem(id: "t", title: "browser", status: "in_progress")
+        ledger.synchronize(sessionID: "s", items: [item])
+        let window = try #require(ledger.windows(sessionID: "s").first)
         let count = PlanEvidenceLedger.maxCallsPerSession - 1
         await withTaskGroup(of: Void.self) { group in
-            for index in 0..<count {
+            for _ in 0..<count {
                 group.addTask {
-                    ledger.record(sessionID: "s", tool: "edit",
-                                  now: start.addingTimeInterval(Double(index + 1)))
+                    ledger.record(sessionID: "s", window: window, tool: "edit")
                 }
             }
             group.addTask {
-                ledger.record(sessionID: "s", tool: "browser_fetch", hasScreenshot: true,
-                              now: start.addingTimeInterval(1))
+                ledger.record(sessionID: "s", window: window, tool: "browser_fetch", hasScreenshot: true)
             }
         }
-        #expect(ledger.hasEvidence(sessionID: "s", todoID: "t"))
-        #expect(ledger.hasBrowserScreenshot(sessionID: "s", todoID: "t"),
+        #expect(ledger.hasEvidence(sessionID: "s", todoID: "t", title: "browser"))
+        #expect(ledger.hasEvidence(sessionID: "s", todoID: "t", title: "browser", screenshot: true),
                 "единственная запись со скриншотом не потеряна среди параллельных")
         ledger.reset(sessionID: "s")
-        #expect(!ledger.hasBrowserScreenshot(sessionID: "s", todoID: "t"))
+        #expect(!ledger.hasEvidence(sessionID: "s", todoID: "t", title: "browser", screenshot: true))
     }
 
     @Test("ProjectDeletionProgress: снимок согласован, завершение не затирается")

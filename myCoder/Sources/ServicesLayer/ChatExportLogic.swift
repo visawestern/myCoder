@@ -113,7 +113,9 @@ package enum ChatExportLogic {
                         textChunks.append(sanitized)
                     }
                 case .toolCall(let name, let args, let result, _):
-                    tools.append(ToolActivity(name: name, arguments: args, result: result))
+                    tools.append(ToolActivity(name: SecretRedactor.redact(name),
+                                              arguments: SecretRedactor.redact(args),
+                                              result: result.map { SecretRedactor.redact($0) }))
                 default:
                     break
                 }
@@ -130,9 +132,9 @@ package enum ChatExportLogic {
             case .assistant: role = "Assistant"
             case .system: role = "System"
             }
-            return MessageExport(role: role, text: text, tools: tools,
+            return MessageExport(role: role, text: SecretRedactor.redact(text), tools: tools,
                                  isStreaming: ChatExportStreamingLogic.isInProgress(message),
-                                 partialToolCall: split.partialToolCall)
+                                 partialToolCall: split.partialToolCall.map { SecretRedactor.redact($0) })
         }
     }
 
@@ -153,7 +155,7 @@ package enum ChatExportLogic {
     package static func plainText(messages: [Message],
                           includeCalls: Bool,
                           includeResults: Bool) -> String {
-        guard includeCalls else { return ChatCopyLogic.transcript(from: messages) }
+        guard includeCalls else { return SecretRedactor.redact(ChatCopyLogic.transcript(from: messages)) }
         return entries(from: messages).compactMap { entry -> String? in
             var blocks: [String] = []
             if !entry.text.isEmpty {
@@ -178,7 +180,7 @@ package enum ChatExportLogic {
     /// - Dependencies: `Message`, `Tool`
     package static func markdown(messages: [Message], title: String,
                          exportedAt: Date = Date()) -> String {
-        var lines = ["# \(title)", ""]
+        var lines = ["# \(SecretRedactor.redact(title))", ""]
         lines.append("_Exported from myCoder on \(iso(exportedAt))_")
         lines.append("")
         for entry in entries(from: messages) {
@@ -252,10 +254,21 @@ package enum ChatExportLogic {
             ]
         }
         let options: JSONSerialization.WritingOptions = [.prettyPrinted, .sortedKeys]
-        guard let data = try? JSONSerialization.data(withJSONObject: root, options: options) else {
+        guard let data = try? JSONSerialization.data(withJSONObject: sanitizedJSON(root), options: options) else {
             return "{}"
         }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// - Input: дерево значений экспорта до сериализации.
+    /// - Output: дерево того же формата с очищенными строками.
+    /// - What: скрывает ключи до экранирования. Имена полей фиксированы схемой.
+    /// - Dependencies: SecretRedactor.
+    private static func sanitizedJSON(_ value: Any) -> Any {
+        if let string = value as? String { return SecretRedactor.redact(string) }
+        if let array = value as? [Any] { return array.map(sanitizedJSON) }
+        if let object = value as? [String: Any] { return object.mapValues(sanitizedJSON) }
+        return value
     }
 
     /// Safe default file name for a save variant.
@@ -268,7 +281,7 @@ package enum ChatExportLogic {
     package static func fileName(title: String, variant: ChatExportVariant) -> String {
         let extensionName = variant.fileExtension ?? "txt"
         let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|\n\r\t")
-        let cleaned = title
+        let cleaned = SecretRedactor.redact(title)
             .components(separatedBy: forbidden)
             .joined(separator: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -306,9 +319,9 @@ package enum ChatExportLogic {
         case .saveJSON:
             text = json(messages: messages, title: title, exportedAt: exportedAt, full: false)
         case .saveHTML:
-            text = ChatHTMLBook.render(messages: messages, title: title, exportedAt: exportedAt)
+            text = ChatHTMLBook.render(messages: messages, title: SecretRedactor.redact(title), exportedAt: exportedAt)
         }
-        return SecretRedactor.redact(text)
+        return text
     }
 
     // MARK: - Full JSON

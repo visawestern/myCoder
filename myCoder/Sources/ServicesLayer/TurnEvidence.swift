@@ -170,6 +170,8 @@ package enum TurnEvidence {
                       query: String,
                       records: [FileIndexRecord],
                       focusTerms: [String] = []) throws -> ContextSection {
+        let records = PointContextIndexLogic.reconciled(records, projectPath: projectPath)
+        guard !records.isEmpty else { return ContextSection(title: ContextSection.codeGraphTitle, body: "") }
         var hits = try CodeIndexService.search(
             projectPath: projectPath,
             query: query,

@@ -68,3 +68,54 @@ struct StreamingToolCallCardLogicTests {
         #expect(medium.headline.contains("12.4 KB"))
     }
 }
+
+extension StreamingToolCallCardLogicTests {
+    @Test("Путь, байты UTF-8 и хвост берутся из данных файла, не из JSON")
+    func byteCountAndEscapedTail() throws {
+        let head = "```tool\n" + #"{"name":"write_file","args":{"path":"моя папка/a\"b","content":""#
+        let partial = head + #"строка\n1\n2\n\"x\",\uD83D\uDE00\u041"#
+        let card = try #require(StreamingToolCallCardLogic.card(from: partial, startedAt: started, now: started))
+        #expect(card.target == "моя папка/a\"b")
+        #expect(card.preview == "1\n2\n\"x\",😀")
+        #expect(card.bytes == "строка\n1\n2\n\"x\",😀".utf8.count)
+        let end = try #require(StreamingToolCallCardLogic.card(
+            from: partial + #"0"}}"#, startedAt: started, now: started))
+        #expect(end.preview.hasSuffix("😀А"))
+        #expect(end.bytes == card.bytes + 2)
+    }
+
+    @Test("Потоковые аргументы двух вызовов учитываются независимо, без повторных строк")
+    func parallelProgress() throws {
+        var progress = StreamingToolProgress()
+        let head = #"{"path":"new.txt","content":""#
+        var calls = [
+            NativeToolCall(id: "a", name: "append_file", arguments: head + "А"),
+            NativeToolCall(id: "b", name: "edit_file", arguments: #"{"file_path":"other.txt","new_string":"😀"#)
+        ]
+        let first = progress.update(text: "", calls: calls, now: started)
+        #expect(first.isEmpty)
+        #expect(progress.cards.map(\.target) == ["new.txt", "other.txt"])
+        #expect(progress.cards.map(\.bytes) == [2, 4])
+        calls[0].arguments += String(repeating: "X", count: 8191)
+        let logs = progress.update(text: "", calls: calls, now: started.addingTimeInterval(9))
+        #expect(logs.count == 2)
+        #expect(logs.first?.contains("4.0 KB") == true)
+        #expect(logs.last?.contains("8.0 KB") == true)
+        #expect(progress.cards.first?.elapsed == 9)
+        #expect(progress.cards.first?.preview.count == 241)
+        #expect(progress.update(text: "", calls: calls, now: started.addingTimeInterval(10)).isEmpty)
+        let cut = progress.update(text: "", calls: calls, cut: true, now: started.addingTimeInterval(11))
+        #expect(progress.cards.allSatisfy(\.truncatedByLimit))
+        #expect(cut.count == 2)
+        #expect(progress.update(text: "", calls: [], now: started.addingTimeInterval(12)).isEmpty)
+        #expect(progress.cards.isEmpty)
+    }
+
+    @Test("Внутри файла встречается текст ```tool, tool_result не открывает карточку")
+    func nestedExample() throws {
+        let partial = "```tool\n" + #"{"name":"write_file","args":{"path":"x.md","content":"ex:\n```tool\nhello"#
+        let card = try #require(StreamingToolCallCardLogic.card(from: partial, startedAt: started, now: started))
+        #expect(card.preview == "ex:\n```tool\nhello")
+        #expect(StreamingToolCallCardLogic.lastOpenFence(in: "```tool_result\n{}") == nil)
+    }
+}

@@ -15,7 +15,7 @@ package enum DirectTurnPhaseLogic {
                               event: TurnEvent,
                               now: Date = Date()) {
         switch event {
-        case .text, .reasoning:
+        case .text, .reasoning, .toolProgress:
             machine.noteByte(at: now)
         case .toolStarted(let tool, _, _):
             _ = machine.move(to: .awaitingApproval(tool: tool))

@@ -1,0 +1,159 @@
+import Foundation
+import MyCoderCore
+
+/// Один снимок возможностей на весь ход, включая повторные запросы и роль исполнителя.
+package struct TurnToolContract: Sendable {
+    package let tools: [WebEmulatedTool]
+    package let mcp: [MCPToolDescriptor]
+    package let exclusions: [WebEmulatedTool: String]
+    package let delegationUnavailable: Bool
+
+    package var names: [String] { tools.map(\.rawValue) + mcp.map(\.qualifiedName) }
+
+    /// - Input: решение классификатора, запрос, профиль, бюджет, режим и доступные MCP.
+    /// - Output: упорядоченные инструменты и причины каждого исключения.
+    /// - What: явный запрос сильнее автоматического сужения. Запрет режима или
+    ///   отсутствие моста делегирования не снимаются даже кнопкой всех инструментов.
+    /// - Dependencies: HarnessDecisionLogic, PlanModeToolPolicy, TaskHarnessCues.
+    package init(decision: HarnessDecision, message: String, route: SendRoute, agentMode: AgentMode,
+                 profile: HarnessProfile?, size: PromptSizeClass, goal: Bool, all: Bool,
+                 plannerUnavailable: Bool, mcpTools: [MCPToolDescriptor]) {
+        let cues = TaskHarnessCues(message: message)
+        var selected = Set(decision.tools)
+        if goal {
+            selected.formUnion(HarnessDecisionLogic.codeTools(
+                modules: decision.modules, allowGitMutation: false, allowSubagents: false))
+        }
+        // При полном кодовом workflow есть обязательное правило про отдельного исполнителя.
+        if decision.changesCode && size != .small { selected.insert(.task) }
+        var reasons: [WebEmulatedTool: String] = [:]
+        if all || plannerUnavailable {
+            selected = Set(WebEmulatedTool.allCases)
+        } else {
+            if let profile {
+                let bound = Set(profile.tools)
+                for tool in selected.subtracting(bound) {
+                    reasons[tool] = "вне профиля \(profile.rawValue)"
+                }
+                selected.formIntersection(bound)
+            }
+            if size == .small {
+                var budget = Set(HarnessProfile.minimal.tools + [.askUser, .task])
+                if !decision.modules.isDisjoint(with: [.research, .web, .media]) {
+                    budget.formUnion([.webSearch, .webFetch, .browserFetch])
+                }
+                for tool in selected.subtracting(budget) { reasons[tool] = "бюджет модели" }
+                selected.formIntersection(budget)
+            }
+            selected = Set(HarnessDecisionLogic.forcedTools(cues: cues, current: Array(selected)))
+            if cues.delegation { selected.insert(.task) }
+        }
+        switch route {
+        case .acp, .openCodeServe, .none:
+            selected.remove(.task)
+            reasons[.task] = "нет моста делегирования"
+        case .mimoServe, .openAICompatible, .web:
+            break
+        }
+        for tool in WebEmulatedTool.allCases {
+            if !PlanModeToolPolicy.advertises(tool, mode: agentMode) {
+                selected.remove(tool)
+                reasons[tool] = "режим \(agentMode.rawValue)"
+            } else if selected.contains(tool) {
+                reasons.removeValue(forKey: tool)
+            } else if reasons[tool] == nil {
+                reasons[tool] = "классификатор"
+            }
+        }
+        tools = WebEmulatedTool.allCases.filter(selected.contains)
+        exclusions = reasons
+        delegationUnavailable = cues.delegation && !selected.contains(.task)
+        var seen = Set<String>()
+        mcp = mcpTools.sorted { $0.qualifiedName < $1.qualifiedName }.filter {
+            !PlanModeToolPolicy.isReadOnlyMode(agentMode) && size != .small
+                && Self.parameters(for: $0) != nil && seen.insert($0.qualifiedName).inserted
+        }
+    }
+
+    /// - Input: дескриптор подключённого MCP-сервера.
+    /// - Output: схема объекта параметров либо nil для непригодного JSON.
+    /// - What: проверяет целостность схемы до публикации имени в любом из каналов.
+    /// - Dependencies: JSONSerialization.
+    private static func parameters(for descriptor: MCPToolDescriptor) -> [String: Any]? {
+        do {
+            return try JSONSerialization.jsonObject(with: Data(descriptor.inputSchemaJSON.utf8)) as? [String: Any]
+        } catch {
+            return nil
+        }
+    }
+
+    /// - Input: поддерживает ли выбранный транспорт function calling.
+    /// - Output: JSON-схемы ровно тех имён, что видит модель в инструкции.
+    /// - What: не пересчитывает разрешения по текущему состоянию экрана.
+    /// - Dependencies: WebToolNativeSchema, MCPToolDescriptor.
+    package func nativeTools(supported: Bool) -> [[String: Any]]? {
+        guard supported, !names.isEmpty else { return nil }
+        let extra: [[String: Any]] = mcp.compactMap { item in
+            guard let params = Self.parameters(for: item) else { return nil }
+            let function: [String: Any] = ["name": item.qualifiedName, "description": item.description,
+                                          "parameters": params]
+            return ["type": "function", "function": function]
+        }
+        return WebToolNativeSchema.tools(for: tools) + extra
+    }
+
+    /// - Input: нет.
+    /// - Output: заголовок, включённые имена и исключения, сгруппированные по причине.
+    /// - What: дробит длинные перечни до попадания в ограничитель консоли (400 знаков).
+    /// - Dependencies: WebEmulatedTool.allCases.
+    package var consoleLines: [String] {
+        var lines = ["контракт: \(names.count) инструментов, исключены: \(exclusions.count)"]
+        func append(_ label: String, _ names: [String]) {
+            var line = label
+            for name in names {
+                if line.count + name.count + 2 > 400 {
+                    lines.append(line)
+                    line = label
+                }
+                line += (line == label ? " " : ", ") + name
+            }
+            if line != label { lines.append(line) }
+        }
+        append("включены:", names)
+        for reason in Set(exclusions.values).sorted() {
+            append("исключены (\(reason)):", WebEmulatedTool.allCases.filter { exclusions[$0] == reason }.map(\.rawValue))
+        }
+        return lines
+    }
+}
+
+extension TurnToolContract {
+    /// - Input: блоки после применения бюджета, режима взаимодействия и архива.
+    /// - Output: рабочие правила для возможностей этого хода.
+    /// - What: не добавляет новую возможность по упоминанию в подсказке.
+    ///   Ограничения владельца и правила безопасности сохраняются отдельно.
+    /// - Dependencies: HarnessDecisionLogic.missingTools, HarnessPromptQuality.NamedBlock.
+    package func consistentBlocks(_ blocks: [HarnessPromptQuality.NamedBlock]) -> [HarnessPromptQuality.NamedBlock] {
+        blocks.compactMap { block in
+            switch block.title {
+            case "Rules", "Safety", "Tool preamble", "Tool guide", "Native tool contract", "Catalog":
+                return block
+            default: break
+            }
+            let lines = block.text.components(separatedBy: "\n").compactMap { line -> String? in
+                guard !HarnessDecisionLogic.missingTools(requiredBy: [line], tools: tools).isEmpty else { return line }
+                switch block.title {
+                case "Git policy", "Collaboration core":
+                    // Сохраняем запреты даже в ходе, где мутации git не рекламируются.
+                    return "Git: never run git through the shell. Use only listed tools. Branch changes, checkout, pull, reset, restore, clean and rebase require the user's direct permission in this dialogue. Never restore a damaged file with checkout. Repair it manually."
+                case "Engineering delivery gate":
+                    return "Check each requirement against reproducible evidence. Report any independent validation still needed."
+                default:
+                    return nil
+                }
+            }
+            let text = lines.joined(separator: "\n")
+            return text.isEmpty ? nil : .init(title: block.title, text: text)
+        }
+    }
+}

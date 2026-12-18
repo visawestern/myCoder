@@ -62,19 +62,7 @@ extension ToolInstructionGuide {
                       mcpTools: [MCPToolDescriptor] = [],
                       mcpUnavailable: [String] = [],
                       size: PromptSizeClass = .large) -> String {
-        let allowed = tools.filter { tool in
-            // Каталог — не runtime-вызов: write/edit в plan-режиме видны
-            // модели (она может писать файлы плана по plan-пути), а решение
-            // по КОНКРЕТНОМУ пути принимает decision() при исполнении.
-            // Проба с plan-путём: пустой args раньше вырезал write_file из
-            // plan-каталога целиком после смены политики (F-GO-3 сосед).
-            let probeArgs: [String: String] = (tool == .writeFile || tool == .appendFile || tool == .editFile) && agentMode == .plan
-                ? ["path": "plan.md"] : [:]
-            return PlanModeToolPolicy.decision(
-                for: WebToolCall(name: tool.rawValue, arguments: probeArgs),
-                mode: agentMode
-            ) == .execute
-        }
+        let allowed = tools.filter { PlanModeToolPolicy.advertises($0, mode: agentMode) }
         let snapshot = ToolCatalogSnapshot(
             tools: allowed, agentMode: agentMode,
             skillIDs: skillIDs, mcpServerIDs: mcpServerIDs
@@ -97,7 +85,7 @@ extension ToolInstructionGuide {
             })
             return lines.joined(separator: "\n")
         }
-        let protocolGuide = """
+        var protocolGuide = """
         \(snapshot.text)
         Tool mini guide:
         Only tools listed below are in this turn's emulated contract. Mode and host permissions still apply at execution time.
@@ -109,6 +97,17 @@ extension ToolInstructionGuide {
         Schemas below describe parameter names and meanings; angle-bracket values are placeholders. Omit optional parameters rather than sending placeholder text. Paths are relative to the configured working directory unless an absolute path is supplied; host validation still applies.
         Host permissions: at askBeforeChanges, file writes, checklist mutations, Git mutations and sub-agent requests require approval. At editAutomatically, every file edit and the whole todo/task checklist run without approval inside the project folder; a path outside the project folder asks the user first. Read-only tools and recognized read-only shell commands are allowed by the current gate. Other run_command calls require approval below fullAccess. Permission does not guarantee that a provider, browser session, skill, repository or external service is configured.
         """
+        if !listed.contains("task") {
+            protocolGuide = protocolGuide.replacingOccurrences(of: " and sub-agent requests", with: "")
+        }
+        if !listed.contains("run_command") {
+            protocolGuide = protocolGuide.replacingOccurrences(of: " Other run_command calls require approval below fullAccess.", with: "")
+        }
+        if !listed.contains("read_file") {
+            protocolGuide = protocolGuide.components(separatedBy: "\n").filter {
+                !$0.contains("read_file") && !$0.hasPrefix("```")
+            }.joined(separator: "\n")
+        }
         var parts = [protocolGuide]
         // Правила кода (TDD, ≤600 строк, качество) больше не едут с каждым
         // контрактом инструментов: `TurnDelivery` подключает их модулем по
@@ -116,7 +115,10 @@ extension ToolInstructionGuide {
         // работы с чек-листом остаётся здесь: это документация инструментов
         // чек-листа и нужна, только когда они в контракте.
         if allowed.contains(.todoWrite) {
-            parts.append(HarnessPromptQuality.todoWorkflow)
+            let workflow = HarnessPromptQuality.todoWorkflow.components(separatedBy: "\n").filter {
+                HarnessDecisionLogic.missingTools(requiredBy: [$0], tools: allowed).isEmpty
+            }
+            parts.append(workflow.joined(separator: "\n"))
         }
         if !onRequest.isEmpty {
             // Честно: схем для них в этом ходе нет и «догрузки по запросу»
@@ -124,7 +126,10 @@ extension ToolInstructionGuide {
             parts.append("Not in this turn's contract: \(onRequest)")
         }
         parts.append(contentsOf: allowed.map { tool in
-            "### \(tool.rawValue)\n\(tool.description)\nArguments: \(tool.argumentSchema)\n\(notes(for: tool))"
+            let note = notes(for: tool).components(separatedBy: ". ").filter {
+                HarnessDecisionLogic.missingTools(requiredBy: [$0], tools: allowed).isEmpty
+            }.joined(separator: ". ")
+            return "### \(tool.rawValue)\n\(tool.description(for: allowed))\nArguments: \(tool.argumentSchema)\n\(note)"
         })
         // MCP-тулы реального рантайма: квалифицированные имена и живые
         // схемы из tools/list. Раздел появляется только когда серверы

@@ -7,11 +7,14 @@ package struct DirectChatStreamTransport: ChatTransport {
     package let baseURL: String
     package let apiKey: String?
     package let session: URLSession?
+    private let silenceClock: StreamSilenceClock
 
-    package init(baseURL: String, apiKey: String?, session: URLSession? = nil) {
+    package init(baseURL: String, apiKey: String?, session: URLSession? = nil,
+                 silenceClock: StreamSilenceClock = .live) {
         self.baseURL = baseURL
         self.apiKey = apiKey
         self.session = session
+        self.silenceClock = silenceClock
     }
 
     /// - Input: запрос шага (сообщения, модель, параметры, tools).
@@ -25,19 +28,24 @@ package struct DirectChatStreamTransport: ChatTransport {
             let task = Task {
                 do {
                     var lastReasoningLength = 0
+                    var progress = StreamingToolProgress()
                     let result = try await DirectChatStreamer.stream(
                         baseURL: baseURL,
                         apiKey: apiKey,
                         model: request.model,
                         messages: request.messages,
                         parameters: request.parameters,
+                        silenceClock: silenceClock,
                         tools: request.tools,
                         session: session,
                         onNotice: { continuation.yield(.notice($0)) },
+                        onSilence: { if let status = $0 { continuation.yield(.console(status)) } },
+                        onSilenceCard: { continuation.yield(.notice($0)) },
                         onConsole: { continuation.yield(.console($0)) },
                         onOutputLimitWarning: { continuation.yield(.outputLimitWarning) },
                         onUpdate: { update in
                             continuation.yield(.text(update.content))
+                            progress.publish(update, to: continuation)
                             if update.reasoning.count > lastReasoningLength {
                                 let delta = String(update.reasoning.dropFirst(lastReasoningLength))
                                 lastReasoningLength = update.reasoning.count
@@ -65,5 +73,19 @@ package struct DirectChatStreamTransport: ChatTransport {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+}
+
+extension StreamingToolProgress {
+    /// - Input: срез ответа и приёмник событий транспорта.
+    /// - Output: карточки и строки прогресса без сырых аргументов.
+    /// - What: общий путь прямого транспорта и транспорта ротации.
+    /// - Dependencies: StreamingToolProgress.update, TransportEvent.
+    mutating func publish(_ update: DirectChatStreamUpdate,
+                          to sink: AsyncThrowingStream<TransportEvent, Error>.Continuation) {
+        let wasActive = !cards.isEmpty
+        let lines = self.update(text: update.content, calls: update.nativeCalls, cut: update.cutByOutputLimit)
+        if wasActive || !cards.isEmpty { sink.yield(.toolProgress(cards)) }
+        for line in lines { sink.yield(.console(line)) }
     }
 }

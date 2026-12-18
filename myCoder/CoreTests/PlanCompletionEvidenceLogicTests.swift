@@ -48,12 +48,12 @@ struct PlanCompletionEvidenceLogicTests {
         #expect(PlanCompletionEvidenceLogic.requiresBrowserScreenshot(title: "Проверка в браузере"))
         #expect(!PlanCompletionEvidenceLogic.requiresBrowserScreenshot(title: "Write tests"))
         let without = PlanCompletionEvidenceLogic.decide(
-            previous: [], proposed: [item("b", "Browser verification", "completed")],
+            previous: [item("b", "Browser verification", "in_progress")], proposed: [item("b", "Browser verification", "completed")],
             evidencedIDs: ["b"], browserScreenshotIDs: [])
         #expect(without.accepted.first?.status == "in_progress")
         #expect(without.rejections.first?.reason.contains("screenshot") == true)
         let with = PlanCompletionEvidenceLogic.decide(
-            previous: [], proposed: [item("b", "Browser verification", "completed")],
+            previous: [item("b", "Browser verification", "in_progress")], proposed: [item("b", "Browser verification", "completed")],
             evidencedIDs: ["b"], browserScreenshotIDs: ["b"])
         #expect(with.accepted.first?.status == "completed")
     }
