@@ -33,3 +33,22 @@ package struct GenerationStatusText: View {
         }
     }
 }
+
+/// Подпись «Генерация…» из единого состояния хода (книга, п. 4.3): фаза
+/// (`requesting…`, `streaming…`, `running grep…`, `waiting for approval…`)
+/// вместо набора флагов; у терминальных фаз — прежняя строка.
+package struct GenerationPhaseText: View {
+    @ObservedObject private var center = TurnPhaseCenter.shared
+    package let sessionID: String?
+
+    package init(sessionID: String?) {
+        self.sessionID = sessionID
+    }
+
+    package var body: some View {
+        Text(center.label(for: sessionID) ?? L.t(AppLocalizationKey.statusBarGenerating))
+            .interfaceFont(size: 12)
+            .foregroundColor(Color.mimo.brand)
+            .accessibilityIdentifier("chatGenerationPhase")
+    }
+}

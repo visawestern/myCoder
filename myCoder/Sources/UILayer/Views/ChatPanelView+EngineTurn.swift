@@ -126,6 +126,8 @@ extension ChatPanelView {
                                    state: DirectTurnEngineState) {
         // Единственное место, где событие превращается в переход состояния.
         DirectTurnPhaseLogic.apply(&state.phase, event: event)
+        // Индикатор/консоль/статус читают одно состояние.
+        TurnPhaseCenter.shared.set(state.phase.phase, sessionID: sessionID)
         switch event {
         case .text(let text):
             state.finalText = text

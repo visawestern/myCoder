@@ -114,6 +114,7 @@ extension ChatPanelView {
         let engineState = DirectTurnEngineState()
         _ = engineState.phase.move(to: .preparing)
         _ = engineState.phase.move(to: .requesting)
+        TurnPhaseCenter.shared.set(engineState.phase.phase, sessionID: sendSessionID)
         // Ротация, повторы и разбор стрима живут в Services; UI только
         // применяет события (книга, п. 2.2/3.1).
         let transport = RotatingChatTransport(
@@ -224,6 +225,7 @@ extension ChatPanelView {
         } catch {
             engineState.phase.move(to: Task.isCancelled || error is CancellationError
                 ? .cancelled : .failed(reason: error.localizedDescription))
+            TurnPhaseCenter.shared.set(engineState.phase.phase, sessionID: sendSessionID)
             // Индикатор здоровья провайдера совпадает с последним ответом.
             ProviderHealthStore.shared.record(
                 ProviderHealthLogic.classify(error: error),

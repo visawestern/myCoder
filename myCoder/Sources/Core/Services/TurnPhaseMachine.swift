@@ -15,6 +15,22 @@ package enum TurnPhase: Equatable, Sendable {
     case cancelled
 
     /// - Input: нет.
+    /// - Output: короткая подпись для индикатора (nil у терминальных фаз).
+    /// - What: индикатор, консоль и статус читают одно состояние.
+    /// - Dependencies: `L.t`.
+    package var label: String? {
+        switch self {
+        case .preparing: return L.t("preparing…")
+        case .requesting: return L.t("requesting…")
+        case .streaming: return L.t("streaming…")
+        case .awaitingApproval(let tool): return L.t("waiting for approval: %@", tool)
+        case .executingTool(let tool): return L.t("running %@…", tool)
+        case .retrying(let attempt, _): return L.t("retrying (attempt %@)…", String(attempt))
+        case .idle, .finished, .failed, .cancelled: return nil
+        }
+    }
+
+    /// - Input: нет.
     /// - Output: показывать ли индикатор активности.
     /// - What: активны только фазы реальной работы.
     /// - Dependencies: нет.

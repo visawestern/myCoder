@@ -104,4 +104,16 @@ struct TurnPhaseMachineTests {
         #expect(!TurnPhase.cancelled.isActive)
         #expect(!TurnPhase.idle.isActive)
     }
+
+    @Test("Подпись индикатора: активные фазы названы, терминальные пусты")
+    func labels() {
+        #expect(TurnPhase.requesting.label != nil)
+        #expect(TurnPhase.executingTool(tool: "grep").label?.contains("grep") == true)
+        #expect(TurnPhase.awaitingApproval(tool: "write_file").label?.contains("write_file") == true)
+        #expect(TurnPhase.retrying(attempt: 2, at: Date()).label?.contains("2") == true)
+        #expect(TurnPhase.finished.label == nil)
+        #expect(TurnPhase.failed(reason: "x").label == nil)
+        #expect(TurnPhase.cancelled.label == nil)
+        #expect(TurnPhase.idle.label == nil)
+    }
 }

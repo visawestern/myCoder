@@ -220,9 +220,8 @@ extension ChatPanelView {
                 ProgressView()
                     .controlSize(.small)
                     .scaleEffect(0.7)
-                Text(L.t(AppLocalizationKey.statusBarGenerating))
-                    .interfaceFont(size: 12)
-                    .foregroundColor(Color.mimo.brand)
+                // Подпись из единого состояния хода (книга, п. 4.3).
+                GenerationPhaseText(sessionID: messageStore.currentSessionID)
                 // Ошибка запроса / повтор / ожидание одобрения — временно рядом.
                 GenerationStatusText(sessionID: messageStore.currentSessionID)
                 Spacer(minLength: 0)
