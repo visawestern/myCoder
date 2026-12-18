@@ -155,7 +155,9 @@ package final class ACPClient {
         /// и на конце потока.
         func flushEvent() {
             if let jsonData = currentEvent.data(using: .utf8),
-               let chunk = try? decoder.decode(ACPChatStreamChunk.self, from: jsonData) {
+               let chunk = AppLog.attempt("Decode ACP stream frame: \(currentEvent.prefix(300))", {
+                   try decoder.decode(ACPChatStreamChunk.self, from: jsonData)
+               }) {
                 if let choice = chunk.choices?.first {
                     if let delta = choice.delta {
                         if let content = delta.content {

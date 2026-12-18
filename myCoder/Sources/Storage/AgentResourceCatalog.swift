@@ -149,7 +149,7 @@ package enum AgentResourceCatalog {
         // Contents/Resources (SPM packages resources into <Target>_<Product>.bundle).
         for base in candidates {
             if let resURL = base.resourceURL,
-               let entries = try? FileManager.default.contentsOfDirectory(at: resURL, includingPropertiesForKeys: nil) {
+               let entries = try? FileManager.default.contentsOfDirectory(at: resURL, includingPropertiesForKeys: nil) { // best-effort: probing every loaded bundle; most have no nested bundles
                 for entry in entries where entry.pathExtension == "bundle" {
                     if let nested = Bundle(url: entry) { candidates.append(nested) }
                 }
@@ -201,8 +201,12 @@ package enum AgentResourceLibraryLogic {
             MyCoderPaths.mcpConfigURL(homeDirectory: homeDirectory)
         ]
         for url in candidates {
-            guard let data = try? Data(contentsOf: url),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            // Нет файла конфигурации — обычное дело; ошибка чтения или разбора существующего видна в логе.
+            guard FileManager.default.fileExists(atPath: url.path),
+                  let data = AppLog.attempt("Read MCP config \(url.path)", { try Data(contentsOf: url) }),
+                  let json = AppLog.attempt("Parse MCP config \(url.path)", {
+                      try JSONSerialization.jsonObject(with: data)
+                  }) as? [String: Any] else {
                 continue
             }
             let servers = (json["mcpServers"] as? [String: Any]) ?? json

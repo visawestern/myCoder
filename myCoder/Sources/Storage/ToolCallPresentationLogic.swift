@@ -351,9 +351,9 @@ package enum ToolCallPresentationLogic {
 
     package static func formattedResult(_ result: String) -> String {
         guard let data = result.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data),
+              let object = try? JSONSerialization.jsonObject(with: data), // best-effort: plain-text results are normal, shown as is
               JSONSerialization.isValidJSONObject(object),
-              let formatted = try? JSONSerialization.data(
+              let formatted = try? JSONSerialization.data( // best-effort: pretty-print only; the raw result is shown on failure
                 withJSONObject: object,
                 options: [.prettyPrinted, .sortedKeys]
               ),

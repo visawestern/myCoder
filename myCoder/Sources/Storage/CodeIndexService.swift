@@ -175,12 +175,12 @@ package enum CodeIndexService {
               !path.hasPrefix("/"),
               !path.split(separator: "/").contains("..") else { return nil }
         let url = URL(fileURLWithPath: projectPath).appendingPathComponent(path)
-        guard let data = try? Data(contentsOf: url),
+        guard let data = try? Data(contentsOf: url), // best-effort: file may be gone; caller falls back to the snapshot
               data.count <= ProjectFileIndexLogic.defaultMaxFileSize,
               !data.contains(0) else { return nil }
         let prefix = data.prefix(ProjectFileIndexLogic.defaultSearchableTextMaxBytes)
         guard let text = String(data: prefix, encoding: .utf8) else { return nil }
-        let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
+        let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))? // best-effort: mtime is only a hint next to the content hash
             .contentModificationDate?.timeIntervalSince1970 ?? 0
         return (text, ProjectFileScanner.hash(of: data), data.count, mtime)
     }
@@ -213,9 +213,10 @@ package enum CodeIndexService {
         // хэшей файлового индекса с графом запускает инкрементальный
         // проход, разбирающий только изменённые файлы.
         let fileRecords = records ?? PointContextIndexLogic.records(projectPath: projectPath)
-        if (try? store.counts().symbols == 0) == true
-            || (try? store.counts().staleFiles > 0) == true
-            || ((try? store.fileStates()).map {
+        let counts = AppLog.attempt("Read code index counts") { try store.counts() }
+        if counts?.symbols == 0
+            || (counts?.staleFiles ?? 0) > 0
+            || (AppLog.attempt("Read code index file states", { try store.fileStates() }).map {
                 CodeIndexFreshness.needsReindex(states: $0, records: fileRecords)
             } ?? false) {
             _ = try index(store: store, projectPath: projectPath, records: fileRecords)
@@ -344,13 +345,17 @@ package enum CodeIndexService {
             throw CodeIndexError.staleFile(symbol.path)
         }
         let url = URL(fileURLWithPath: projectPath).appendingPathComponent(symbol.path)
-        guard let data = try? Data(contentsOf: url) else {
-            try? store.markStale(paths: [symbol.path])
+        guard let data = try? Data(contentsOf: url) else { // best-effort: an unreadable file is reported to the caller as staleFile
+            AppLog.attempt("Mark \(symbol.path) stale in the code index") {
+                try store.markStale(paths: [symbol.path])
+            }
             throw CodeIndexError.staleFile(symbol.path)
         }
         let hash = ProjectFileScanner.hash(of: data)
         guard hash == state.hash else {
-            try? store.markStale(paths: [symbol.path])
+            AppLog.attempt("Mark \(symbol.path) stale in the code index") {
+                try store.markStale(paths: [symbol.path])
+            }
             throw CodeIndexError.staleFile(symbol.path)
         }
         guard let text = String(data: data, encoding: .utf8) else {
@@ -358,7 +363,9 @@ package enum CodeIndexService {
         }
         let lines = text.components(separatedBy: "\n")
         guard symbol.startLine >= 1, symbol.startLine <= lines.count else {
-            try? store.markStale(paths: [symbol.path])
+            AppLog.attempt("Mark \(symbol.path) stale in the code index") {
+                try store.markStale(paths: [symbol.path])
+            }
             throw CodeIndexError.staleFile(symbol.path)
         }
         let end = min(max(symbol.endLine, symbol.startLine), lines.count)

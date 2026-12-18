@@ -68,14 +68,20 @@ package enum ProjectTodoStore {
         let table = tableName(projectPath: projectPath,
                               sessionID: sessionID,
                               isProjectless: isProjectless)
-        guard (try? ensureSchema(db: db, table: table)) != nil else { return [] }
-        guard let rows = try? SQLiteSafeQuery.rows(db.prepare(
-            "SELECT item_json FROM \(table) ORDER BY position"
-        )) else { return [] }
+        guard AppLog.attempt("Prepare checklist table \(table)", {
+            try ensureSchema(db: db, table: table)
+        }) != nil else { return [] }
+        guard let rows = AppLog.attempt("Load checklist \(table)", {
+            try SQLiteSafeQuery.rows(db.prepare(
+                "SELECT item_json FROM \(table) ORDER BY position"
+            ))
+        }) else { return [] }
         return rows.compactMap { row in
             guard let json = row[0] as? String,
                   let data = json.data(using: .utf8),
-                  let object = try? JSONSerialization.jsonObject(with: data) else {
+                  let object = AppLog.attempt("Decode checklist item in \(table)", {
+                      try JSONSerialization.jsonObject(with: data)
+                  }) else {
                 return nil
             }
             return object as? [String: Any]
@@ -143,7 +149,7 @@ package enum ProjectTodoStore {
         let table = tableName(projectPath: projectPath,
                               sessionID: sessionID,
                               isProjectless: isProjectless)
-        _ = try? db.run("DELETE FROM \(table)")
+        AppLog.attempt("Clear checklist \(table)") { try db.run("DELETE FROM \(table)") }
     }
 
     /// - Input: id удалённого чата, `database`.
@@ -159,7 +165,7 @@ package enum ProjectTodoStore {
         defer { lock.unlock() }
         guard let db = database.db else { return }
         let table = tableName(projectPath: "", sessionID: sessionID, isProjectless: true)
-        _ = try? db.run("DROP TABLE IF EXISTS \(table)")
+        AppLog.attempt("Drop checklist table \(table)") { try db.run("DROP TABLE IF EXISTS \(table)") }
         let schemaKey = "\(ObjectIdentifier(db))|\(table)"
         _ = ensuredSchemaKeys.withLock { $0.remove(schemaKey) }
     }

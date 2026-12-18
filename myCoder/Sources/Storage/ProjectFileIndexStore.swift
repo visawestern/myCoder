@@ -96,9 +96,11 @@ package final class ProjectFileIndexStore {
             return entry.records
         }
 
-        guard let rows = try? SQLiteSafeQuery.rows(db.prepare(
-            "SELECT path, hash, size, mtime, language, text FROM \(table) ORDER BY path"
-        )) else { return [] }
+        guard let rows = AppLog.attempt("Load file index \(table)", {
+            try SQLiteSafeQuery.rows(db.prepare(
+                "SELECT path, hash, size, mtime, language, text FROM \(table) ORDER BY path"
+            ))
+        }) else { return [] }
 
         var records: [FileIndexRecord] = []
         records.reserveCapacity(rows.count)
@@ -228,7 +230,9 @@ package final class ProjectFileIndexStore {
     private static func ensureSchema(db: Connection, table: String, meta: String) -> Bool {
         let schemaKey = "\(ObjectIdentifier(db))|\(table)|\(meta)"
         if ensuredSchemaKeys.withLock({ $0.contains(schemaKey) }) { return true }
-        guard (try? createTables(db: db, table: table, meta: meta)) != nil else { return false }
+        guard AppLog.attempt("Create file index tables \(table)", {
+            try createTables(db: db, table: table, meta: meta)
+        }) != nil else { return false }
         ensuredSchemaKeys.withLock { _ = $0.insert(schemaKey) }
         return true
     }
@@ -270,9 +274,11 @@ package final class ProjectFileIndexStore {
     /// - What: читает служебную метку ревизии.
     /// - Dependencies: `SQLiteSafeQuery`
     private static func readRevision(db: Connection, meta: String) -> String? {
-        guard let rows = try? SQLiteSafeQuery.rows(db.prepare(
-            "SELECT value FROM \(meta) WHERE key = 'revision' LIMIT 1"
-        )) else { return nil }
+        guard let rows = AppLog.attempt("Read file index revision", {
+            try SQLiteSafeQuery.rows(db.prepare(
+                "SELECT value FROM \(meta) WHERE key = 'revision' LIMIT 1"
+            ))
+        }) else { return nil }
         return rows.first?[0] as? String
     }
 
@@ -281,9 +287,11 @@ package final class ProjectFileIndexStore {
     /// - What: читает колонки метаданных для диффа записи.
     /// - Dependencies: `SQLiteSafeQuery`
     private static func existingMetadata(db: Connection, table: String) -> [String: StoredMetadata] {
-        guard let rows = try? SQLiteSafeQuery.rows(db.prepare(
-            "SELECT path, hash, size, mtime, language FROM \(table)"
-        )) else { return [:] }
+        guard let rows = AppLog.attempt("Read file index metadata \(table)", {
+            try SQLiteSafeQuery.rows(db.prepare(
+                "SELECT path, hash, size, mtime, language FROM \(table)"
+            ))
+        }) else { return [:] }
         var result: [String: StoredMetadata] = [:]
         result.reserveCapacity(rows.count)
         for row in rows {

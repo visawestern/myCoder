@@ -66,7 +66,9 @@ extension ProjectDatabaseManager {
     package static func undoMessageId(fromMetadata raw: String?) -> String? {
         guard let raw,
               let data = raw.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let object = AppLog.attempt("Parse undo entry metadata", {
+                  try JSONSerialization.jsonObject(with: data)
+              }) as? [String: Any],
               let id = object["messageId"] as? String,
               !id.isEmpty else { return nil }
         return id

@@ -11,7 +11,9 @@ package enum StorageCompression {
     /// - What: сжимает через NSData zlib.
     /// - Dependencies: `NSData.compressed`
     package static func compress(_ data: Data) -> Data? {
-        try? (data as NSData).compressed(using: .zlib) as Data
+        AppLog.attempt("zlib compress \(data.count) bytes") {
+            try (data as NSData).compressed(using: .zlib) as Data
+        }
     }
 
     /// - Input: `data` — сжатые данные.
@@ -19,7 +21,7 @@ package enum StorageCompression {
     /// - What: разжимает zlib-данные обратно.
     /// - Dependencies: `NSData.decompressed`
     package static func decompress(_ data: Data) -> Data? {
-        try? (data as NSData).decompressed(using: .zlib) as Data
+        try? (data as NSData).decompressed(using: .zlib) as Data // best-effort: callers probe blobs that may be uncompressed; snapshots throw invalidMetadata on nil
     }
 
     /// - Input: `data` и порог `minimumBytes`.

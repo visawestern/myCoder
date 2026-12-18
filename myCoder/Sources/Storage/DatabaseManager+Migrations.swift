@@ -289,7 +289,12 @@ extension DatabaseManager {
     package func wipeAndReopen() throws {
         disconnectForReset()
         for suffix in ["", "-journal", "-wal", "-shm"] {
-            try? FileManager.default.removeItem(atPath: dbPath + suffix)
+            let path = dbPath + suffix
+            // Сайдкаров может не быть — это не ошибка; ошибка удаления существующего файла видна в логе.
+            guard FileManager.default.fileExists(atPath: path) else { continue }
+            AppLog.attempt("Delete database file \(path)") {
+                try FileManager.default.removeItem(atPath: path)
+            }
         }
         initialize()
         guard db != nil else { throw DatabaseError.notInitialized }

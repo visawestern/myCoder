@@ -209,7 +209,7 @@ extension DatabaseManager {
 /// - What: falls back to [] on failure
 /// - Dependencies: JSONEncoder
     private static func encodeJSON<T: Encodable>(_ value: T) -> String {
-        guard let data = try? JSONEncoder().encode(value),
+        guard let data = AppLog.attempt("Encode expected task field", { try JSONEncoder().encode(value) }),
               let text = String(data: data, encoding: .utf8) else { return "[]" }
         return text
     }
@@ -220,6 +220,8 @@ extension DatabaseManager {
 /// - Dependencies: JSONDecoder
     private static func decodeJSON<T: Decodable>(_ type: T.Type, from raw: String) -> T? {
         guard let data = raw.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(type, from: data)
+        return AppLog.attempt("Decode expected task field \(T.self)") {
+            try JSONDecoder().decode(type, from: data)
+        }
     }
 }

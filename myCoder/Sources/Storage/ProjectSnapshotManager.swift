@@ -124,11 +124,12 @@ package final class ProjectSnapshotManager {
     /// - What: только чтение строки снимка, файл не трогает.
     /// - Dependencies: `StorageCompression`
     package func restoreData(snapshotId: String) throws -> Data? {
-        guard let rows = try? SQLiteSafeQuery.rows(database.db.prepare("""
+        // Ошибка БД уходит вызывающему как есть, а не маскируется под «снимка нет».
+        let rows = try SQLiteSafeQuery.rows(database.db.prepare("""
             SELECT existed, encoding, payload
             FROM \(table) WHERE id = ? LIMIT 1
-            """, [snapshotId])),
-            let row = rows.first,
+            """, [snapshotId]))
+        guard let row = rows.first,
             let existed = intValue(row[0]),
             let encoding = row[1] as? String else {
             throw SnapshotError.snapshotNotFound
@@ -152,11 +153,12 @@ package final class ProjectSnapshotManager {
     /// - What: восстанавливает файл из BLOB или удаляет созданный.
     /// - Dependencies: `DatabaseManager` (namespace)
     package func restoreFromSnapshot(snapshotId: String) throws {
-        guard let rows = try? SQLiteSafeQuery.rows(database.db.prepare("""
+        // Ошибка БД уходит вызывающему как есть, а не маскируется под «снимка нет».
+        let rows = try SQLiteSafeQuery.rows(database.db.prepare("""
             SELECT file_path, existed, encoding, payload
             FROM \(table) WHERE id = ? LIMIT 1
-            """, [snapshotId])),
-            let row = rows.first,
+            """, [snapshotId]))
+        guard let row = rows.first,
             let filePath = row[0] as? String,
             let existed = intValue(row[1]),
             let encoding = row[2] as? String else {
@@ -189,13 +191,17 @@ package final class ProjectSnapshotManager {
     }
 
     package func deleteSnapshot(snapshotId: String) {
-        _ = try? database.db.run("DELETE FROM \(table) WHERE id = ?", [snapshotId])
+        AppLog.attempt("Delete snapshot \(snapshotId)") {
+            try database.db.run("DELETE FROM \(table) WHERE id = ?", [snapshotId])
+        }
     }
 
     package func snapshotsSizeBytes() -> UInt64 {
-        guard let rows = try? SQLiteSafeQuery.rows(database.db.prepare(
-            "SELECT COALESCE(SUM(length(payload)), 0) FROM \(table)"
-        )), let total = intValue(rows.first?[0]), total > 0 else {
+        guard let rows = AppLog.attempt("Measure snapshot storage", {
+            try SQLiteSafeQuery.rows(database.db.prepare(
+                "SELECT COALESCE(SUM(length(payload)), 0) FROM \(table)"
+            ))
+        }), let total = intValue(rows.first?[0]), total > 0 else {
             return 0
         }
         return UInt64(total)

@@ -1,4 +1,5 @@
 import Foundation
+import MyCoderCore
 
 /// Один бэкап БД перед миграцией (`mycoder.db.pre-vN-backup`).
 package struct MigrationBackup: Equatable, Sendable {
@@ -35,10 +36,14 @@ package enum MigrationBackupRetentionLogic {
     /// - What: читает размер и дату изменения; читаемые файлы не теряются.
     /// - Dependencies: `isMigrationBackup`.
     package static func backups(in directory: URL, fileManager: FileManager = .default) -> [MigrationBackup] {
-        guard let names = try? fileManager.contentsOfDirectory(atPath: directory.path) else { return [] }
+        guard let names = AppLog.attempt("List migration backups in \(directory.path)", {
+            try fileManager.contentsOfDirectory(atPath: directory.path)
+        }) else { return [] }
         let result: [MigrationBackup] = names.filter(isMigrationBackup).compactMap { name in
             let url = directory.appendingPathComponent(name)
-            guard let attrs = try? fileManager.attributesOfItem(atPath: url.path) else { return nil }
+            guard let attrs = AppLog.attempt("Read migration backup \(name)", {
+                try fileManager.attributesOfItem(atPath: url.path)
+            }) else { return nil }
             return MigrationBackup(
                 url: url,
                 name: name,
@@ -83,7 +88,9 @@ package enum MigrationBackupRetentionLogic {
                               trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) -> [MigrationBackup] {
         let (_, expired) = plan(backups: backups(in: directory, fileManager: fileManager), now: now)
         for backup in expired {
-            try? trash(backup.url)
+            AppLog.attempt("Move expired migration backup \(backup.name) to Trash") {
+                try trash(backup.url)
+            }
         }
         return expired
     }

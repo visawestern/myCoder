@@ -203,7 +203,9 @@ package class DatabaseManager {
             self.isInMemory = false
             let homeDir = FileManager.default.homeDirectoryForCurrentUser
             let appDir = MyCoderPaths.appDir(homeDirectory: homeDir)
-            try? FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
+            AppLog.attempt("Create app directory \(appDir.path)") {
+                try FileManager.default.createDirectory(at: appDir, withIntermediateDirectories: true)
+            }
             self.dbPath = appDir.appendingPathComponent(MyCoderPaths.globalDatabaseFilename).path
         }
         initialize()

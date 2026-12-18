@@ -43,8 +43,9 @@ package final class ProjectDatabaseManager {
     /// setup in `openConnection`. Exposed for diagnostics and the E21 test.
     /// (Stepped via `failableNext` — `.next()` force-unwraps the step error.)
     package var journalMode: String? {
-        guard let statement = try? db.prepare("PRAGMA journal_mode"),
-              let row = try? statement.failableNext(),
+        guard let row = AppLog.attempt("Read journal mode", {
+            try db.prepare("PRAGMA journal_mode").failableNext()
+        }) ?? nil,
               let mode = row[0] as? String else { return nil }
         return mode
     }
@@ -218,15 +219,19 @@ package final class ProjectDatabaseManager {
         let normalized = ChatSession.normalizedPath(projectPath)
         let globalURL = currentDatabaseURL(homeDirectory: homeDirectory)
         guard FileManager.default.fileExists(atPath: globalURL.path),
-              let connection = try? Connection(globalURL.path, readonly: true) else {
+              let connection = AppLog.attempt("Open program database read-only", {
+                  try Connection(globalURL.path, readonly: true)
+              }) else {
             return false
         }
         let prefix = resolveNamespacePrefix(projectPath: normalized)
         let probe = "\(prefix)_project_metadata"
-        guard let rows = try? connection.prepare(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
-            probe
-        ) else { return false }
+        guard let rows = AppLog.attempt("Probe project namespace \(prefix)", {
+            try connection.prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+                probe
+            )
+        }) else { return false }
         return rows.makeIterator().next() != nil
     }
 

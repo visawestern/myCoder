@@ -30,9 +30,13 @@ package enum ProjectAutoBackupLogic {
         projectPath: String,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) throws -> URL? {
-        guard ProjectDatabaseManager.hasExistingDatabase(projectPath: projectPath, homeDirectory: homeDirectory),
-              let manager = try? ProjectDatabaseManager.manager(forProjectPath: projectPath, homeDirectory: homeDirectory),
-              ((try? ProjectNamespaceTransfer.estimatedSizeBytes(manager)) ?? 0) > 0 else {
+        guard ProjectDatabaseManager.hasExistingDatabase(projectPath: projectPath, homeDirectory: homeDirectory) else {
+            return nil
+        }
+        // Ошибка открытия или оценки размера уходит вызывающему: раньше она
+        // выглядела как «у проекта нет данных», и копия молча не делалась.
+        let manager = try ProjectDatabaseManager.manager(forProjectPath: projectPath, homeDirectory: homeDirectory)
+        guard try ProjectNamespaceTransfer.estimatedSizeBytes(manager) > 0 else {
             return nil
         }
         let dir = backupDirectory(projectPath: projectPath, homeDirectory: homeDirectory)
@@ -54,9 +58,7 @@ package enum ProjectAutoBackupLogic {
         return files
             .filter { $0.pathExtension == "db" }
             .sorted {
-                let a = (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-                let b = (try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-                return a > b
+                creationDate(of: $0) > creationDate(of: $1)
             }
     }
 
@@ -72,8 +74,7 @@ package enum ProjectAutoBackupLogic {
         // Age-based pruning (newest last for efficient dropping).
         let cutoff = Date().addingTimeInterval(-Double(olderThanDays) * 86400)
         backups = backups.filter {
-            let date = (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-            return date > cutoff
+            creationDate(of: $0) > cutoff
         }
         // Count-based pruning: keep newest `keepCount` (list is newest-first).
         if backups.count > keepCount {
@@ -83,7 +84,9 @@ package enum ProjectAutoBackupLogic {
         let survivors = Set(backups)
         for file in try listBackups(projectPath: projectPath, homeDirectory: homeDirectory)
         where !survivors.contains(file) {
-            try? FileManager.default.removeItem(at: file)
+            AppLog.attempt("Prune backup \(file.lastPathComponent)") {
+                try FileManager.default.removeItem(at: file)
+            }
         }
     }
 
@@ -120,9 +123,11 @@ package enum ProjectAutoBackupLogic {
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let dest = deletedDir.appendingPathComponent("\(folder)-\(stamp).db")
         try FileManager.default.copyItem(at: newest, to: dest)
-        try? pruneDeletedBackups(homeDirectory: homeDirectory,
-                                 keepCount: deletedKeepCount,
-                                 olderThanDays: deletedOlderThanDays)
+        AppLog.attempt("Prune deleted-project backups") {
+            try pruneDeletedBackups(homeDirectory: homeDirectory,
+                                    keepCount: deletedKeepCount,
+                                    olderThanDays: deletedOlderThanDays)
+        }
         return dest
     }
 
@@ -139,9 +144,7 @@ package enum ProjectAutoBackupLogic {
         return files
             .filter { $0.pathExtension == "db" }
             .sorted {
-                let a = (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-                let b = (try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-                return a > b
+                creationDate(of: $0) > creationDate(of: $1)
             }
     }
 
@@ -154,16 +157,27 @@ package enum ProjectAutoBackupLogic {
         var backups = try listDeletedBackups(homeDirectory: homeDirectory)
         let cutoff = Date().addingTimeInterval(-Double(olderThanDays) * 86400)
         backups = backups.filter {
-            let date = (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-            return date > cutoff
+            creationDate(of: $0) > cutoff
         }
         if backups.count > keepCount {
             backups.removeLast(backups.count - keepCount)
         }
         let survivors = Set(backups)
         for file in try listDeletedBackups(homeDirectory: homeDirectory) where !survivors.contains(file) {
-            try? FileManager.default.removeItem(at: file)
+            AppLog.attempt("Prune deleted-project backup \(file.lastPathComponent)") {
+                try FileManager.default.removeItem(at: file)
+            }
         }
+    }
+
+    /// Дата создания файла копии для сортировки и срока хранения.
+    ///
+    /// - Input: `url` — файл копии из только что прочитанного каталога.
+    /// - Output: дата создания или `.distantPast`.
+    /// - What: читает `creationDateKey`; нечитаемая дата считается самой старой.
+    /// - Dependencies: `URL.resourceValues`.
+    private static func creationDate(of url: URL) -> Date {
+        (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast // best-effort: unreadable date sorts as oldest
     }
 
     /// Test helper: write a placeholder file into the deleted-backups area.

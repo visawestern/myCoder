@@ -36,7 +36,9 @@ extension DatabaseBridge {
     package func upsertProject(id: String, name: String, path: String, gitRemote: String? = nil, gitBranch: String? = nil) {
         do {
             // Проверяем существование
-            let existing = try? db.getAllProjects().first(where: { $0.id == id })
+            let existing = AppLog.attempt("Look up project \(id)") {
+                try db.getAllProjects().first(where: { $0.id == id })
+            } ?? nil
 
             if let existing {
                 // Update mutable fields on existing records (name, branch, remote)

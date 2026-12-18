@@ -189,7 +189,12 @@ package enum PromptArchiveBundle {
         for (index, line) in text.components(separatedBy: "\n").enumerated() {
             guard !line.isEmpty else { continue }
             let number = index + 1
-            guard let fragment = try? decoder.decode(PromptFragment.self, from: Data(line.utf8)) else {
+            let fragment: PromptFragment
+            do {
+                fragment = try decoder.decode(PromptFragment.self, from: Data(line.utf8))
+            } catch {
+                // Номер строки уходит вызывающему, исходная причина — в лог.
+                AppLog.reportFailure("Decode prompt archive line \(number)", error: error)
                 throw PromptArchiveBundleError.corruptLine(number)
             }
             guard !fragment.id.isEmpty else {

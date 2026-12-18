@@ -35,16 +35,18 @@ extension DatabaseManager {
             if let lastVacuum = self.getLastVacuumDate() {
                 let daysSinceVacuum = Date().timeIntervalSince(lastVacuum) / 86400
                 if daysSinceVacuum > 7 {
-                    try? self.vacuum()
+                    AppLog.attempt("Weekly database vacuum") { try self.vacuum() }
                     self.setLastVacuumDate(Date())
                 }
             } else {
-                try? self.vacuum()
+                AppLog.attempt("First database vacuum") { try self.vacuum() }
                 self.setLastVacuumDate(Date())
             }
             
             // Auto-archive sessions older than 7 days
-            try? self.archiveSessionsOlderThan(days: 7)
+            AppLog.attempt("Auto-archive chats older than 7 days") {
+                try self.archiveSessionsOlderThan(days: 7)
+            }
         }
     }
     
@@ -232,7 +234,9 @@ extension DatabaseManager {
     package func databaseFileSize() -> UInt64 {
         guard !isInMemory else { return 0 }
         let path = dbPath
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path) else { return 0 }
+        guard let attrs = AppLog.attempt("Read database file size", {
+            try FileManager.default.attributesOfItem(atPath: path)
+        }) else { return 0 }
         return (attrs[.size] as? UInt64) ?? 0
     }
 }

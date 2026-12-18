@@ -44,9 +44,12 @@ package enum ProviderToolSupportProbe {
             parameters: ModelCallParameters(maxTokens: 64),
             stream: false,
             tools: WebToolNativeSchema.tools(for: [.listDir]))
-        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        guard let (data, response) = try? await session.data(for: request),
-              let http = response as? HTTPURLResponse else { return nil }
+        request.httpBody = AppLog.attempt("Encode tool-support probe body for \(model)") {
+            try JSONSerialization.data(withJSONObject: body)
+        }
+        guard let (data, response) = await AppLog.attemptAsync("Tool-support probe request to \(url)", {
+            [request] in try await session.data(for: request)
+        }), let http = response as? HTTPURLResponse else { return nil }
         return classify(status: http.statusCode, body: String(data: data, encoding: .utf8) ?? "")
     }
 }

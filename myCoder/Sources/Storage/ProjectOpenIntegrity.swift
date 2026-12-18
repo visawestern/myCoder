@@ -66,16 +66,22 @@ package enum ProjectOpenIntegrity {
 
     /// On-disk size of `url`, or nil when unreadable.
     private static func fileSize(_ url: URL) -> UInt64? {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        guard let attrs = AppLog.attempt("Read size of \(url.lastPathComponent)", {
+            try FileManager.default.attributesOfItem(atPath: url.path)
+        }) else { return nil }
         return attrs[.size] as? UInt64
     }
 
     /// `true` iff the first 16 bytes of `url` equal the SQLite magic header
     /// (`"SQLite format 3\0"`). The cheapest correct corruption signal.
     private static func hasSQLiteMagic(at url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
-        defer { try? handle.close() }
-        guard let header = try? handle.read(upToCount: 16) else { return false }
+        guard let handle = AppLog.attempt("Open \(url.lastPathComponent) for header check", {
+            try FileHandle(forReadingFrom: url)
+        }) else { return false }
+        defer { try? handle.close() } // best-effort: closing a read-only handle; the header is already read
+        guard let header = AppLog.attempt("Read header of \(url.lastPathComponent)", {
+            try handle.read(upToCount: 16)
+        }) ?? nil else { return false }
         let magic: [UInt8] = [
             0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66,
             0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0x00

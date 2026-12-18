@@ -31,7 +31,9 @@ extension DatabaseBridge {
     /// - Parameter sessionId: chat session id.
     /// - Returns: numbered entries in display order (empty on DB failure).
     package func loadNavigatorIndex(sessionId: String) -> [UserMessageIndexEntry] {
-        let records = (try? db.getUserMessageIndex(sessionId: sessionId)) ?? []
+        let records = AppLog.attempt("Load navigator index of \(sessionId)") {
+            try db.getUserMessageIndex(sessionId: sessionId)
+        } ?? []
         return UserMessageIndexLogic.entries(from: records)
     }
 
@@ -42,7 +44,9 @@ extension DatabaseBridge {
     ///   - index: 0-based global position.
     /// - Returns: user-message count before that position.
     package func userMessageCountBefore(sessionId: String, index: Int) -> Int {
-        (try? db.countUserMessagesBefore(sessionId: sessionId, index: index)) ?? 0
+        AppLog.attempt("Count user messages before \(index) in \(sessionId)") {
+            try db.countUserMessagesBefore(sessionId: sessionId, index: index)
+        } ?? 0
     }
 
     /// Load a window centred on one message. Used when the navigator asks for
@@ -62,11 +66,12 @@ extension DatabaseBridge {
         before: Int,
         after: Int
     ) -> MessageWindow? {
-        guard let position = try? db.messagePosition(
-            sessionId: sessionId,
-            messageID: messageID
-        ) else { return nil }
-        let total = (try? db.countMessages(sessionId: sessionId)) ?? 0
+        guard let position = AppLog.attempt("Find position of message \(messageID)", {
+            try db.messagePosition(sessionId: sessionId, messageID: messageID)
+        }) ?? nil else { return nil }
+        let total = AppLog.attempt("Count messages of \(sessionId)") {
+            try db.countMessages(sessionId: sessionId)
+        } ?? 0
         guard total > 0 else { return nil }
         let start = max(0, position - max(0, before))
         let end = min(total, position + max(0, after) + 1)

@@ -57,8 +57,9 @@ extension DatabaseBridge {
             try insert(partId, messageId, "image", "\(mimeType)|\(base64)", nil, nil, nil, nil, sequenceOrder)
 
         case .routeInfo(let chips):
-            let data = (try? JSONSerialization.data(withJSONObject: chips, options: []))
-                ?? Data("[]".utf8)
+            let data = AppLog.attempt("Encode route chips of \(messageId)") {
+                try JSONSerialization.data(withJSONObject: chips, options: [])
+            } ?? Data("[]".utf8)
             try insert(partId, messageId, "route_info",
                        String(data: data, encoding: .utf8) ?? "[]",
                        nil, nil, nil, nil, sequenceOrder)
@@ -72,7 +73,9 @@ extension DatabaseBridge {
                        nil, nil, nil, nil, sequenceOrder)
 
         case .contextAssembly(let report):
-            let data = (try? JSONEncoder().encode(report)) ?? Data("{}".utf8)
+            let data = AppLog.attempt("Encode context assembly report of \(messageId)") {
+                try JSONEncoder().encode(report)
+            } ?? Data("{}".utf8)
             try insert(partId, messageId, "context_assembly",
                        String(data: data, encoding: .utf8) ?? "{}",
                        nil, nil, nil, nil, sequenceOrder)
@@ -103,7 +106,9 @@ extension DatabaseBridge {
         do {
             let records = try db.getMessagesBySession(sessionId: sessionId, limit: limit, offset: offset)
             // Одним пакетом на всё окно, а не запросом на каждое сообщение.
-            let partsByMessage = (try? db.getMessagePartsLite(messageIds: records.map(\.id))) ?? [:]
+            let partsByMessage = AppLog.attempt("Load message parts of \(sessionId)") {
+                try db.getMessagePartsLite(messageIds: records.map(\.id))
+            } ?? [:]
             return records.map { record in
                 let liteParts = partsByMessage[record.id] ?? []
                 let metadata = MessageMetadataCodec.decode(record.metadata)
@@ -146,7 +151,9 @@ extension DatabaseBridge {
         do {
             let records = try db.getMessagesBySession(sessionId: sessionId, limit: limit, offset: offset)
             return records.map { record in
-                let parts = (try? db.getMessageParts(messageId: record.id)) ?? []
+                let parts = AppLog.attempt("Load parts of message \(record.id)") {
+                    try db.getMessageParts(messageId: record.id)
+                } ?? []
                 let metadata = MessageMetadataCodec.decode(record.metadata)
                 return Message(
                     id: record.id,
@@ -181,7 +188,9 @@ extension DatabaseBridge {
         let split = ToolResultHydrationLogic.splitKeys(keys, memory: ToolResultStore.shared.results)
         var available = split.fromMemory
         if !split.missing.isEmpty {
-            let fromDB = (try? db.getToolResults(callIDs: split.missing)) ?? [:]
+            let fromDB = AppLog.attempt("Load tool results for hydration") {
+                try db.getToolResults(callIDs: split.missing)
+            } ?? [:]
             available.merge(fromDB) { _, new in new }
             ToolResultStore.shared.insert(fromDB)
         }
@@ -197,7 +206,8 @@ extension DatabaseBridge {
     /// - Output: те же сообщения, у которых тяжёлые части заполнены из БД.
     /// - What: собирает id сообщений с пустой тяжёлой частью и одним пакетным
     ///   запросом достаёт полные части; тексты результатов тулов не трогает.
-    /// - Dependencies: `DatabaseManager.getMessagePartsFull`, `convertPartRecord`.
+    /// - Dependencies: `DatabaseManager.getMessagePartsFull`, `convertPartRecord`,
+    ///   `AppLog.attempt`.
     package func hydrateMessageParts(_ messages: [Message]) -> [Message] {
         let ids = messages.filter { message in
             message.parts.contains { part in
@@ -214,7 +224,9 @@ extension DatabaseBridge {
             }
         }.map(\.id)
         guard !ids.isEmpty else { return messages }
-        let full = (try? db.getMessagePartsFull(messageIds: ids)) ?? [:]
+        let full = AppLog.attempt("Hydrate heavy message parts of \(ids.count) messages") {
+            try db.getMessagePartsFull(messageIds: ids)
+        } ?? [:]
         return messages.map { message in
             guard let records = full[message.id], !records.isEmpty else { return message }
             var copy = message
@@ -225,13 +237,15 @@ extension DatabaseBridge {
 
     /// Total persisted messages of a session.
     package func messageCount(sessionId: String) -> Int {
-        (try? db.countMessages(sessionId: sessionId)) ?? 0
+        AppLog.attempt("Count messages of \(sessionId)") { try db.countMessages(sessionId: sessionId) } ?? 0
     }
 
     /// User messages with visible text in the whole session — the unit the
     /// chat navigator numbers, independent of the loaded history page.
     package func userMessageCount(sessionId: String) -> Int {
-        (try? db.countUserMessages(sessionId: sessionId)) ?? 0
+        AppLog.attempt("Count user messages of \(sessionId)") {
+            try db.countUserMessages(sessionId: sessionId)
+        } ?? 0
     }
 
     /// Newest `take` messages in ASC display order (`nil` = all). The initial
@@ -308,7 +322,8 @@ extension DatabaseBridge {
         case "route_info":
             if let content,
                let data = content.data(using: .utf8),
-               let chips = try? JSONSerialization.jsonObject(with: data) as? [String] {
+               let chips = AppLog.attempt("Decode route chips",
+                                          { try JSONSerialization.jsonObject(with: data) }) as? [String] {
                 return .routeInfo(chips: chips)
             }
             return .routeInfo(chips: [])
@@ -319,7 +334,9 @@ extension DatabaseBridge {
         case "context_assembly":
             if let content,
                let data = content.data(using: .utf8),
-               let report = try? JSONDecoder().decode(ContextAssemblyReport.self, from: data) {
+               let report = AppLog.attempt("Decode context assembly report", {
+                   try JSONDecoder().decode(ContextAssemblyReport.self, from: data)
+               }) {
                 return .contextAssembly(report)
             }
             return .text("")
@@ -375,7 +392,8 @@ extension DatabaseBridge {
         case "route_info":
             if let content = lite.content,
                let data = content.data(using: .utf8),
-               let chips = try? JSONSerialization.jsonObject(with: data) as? [String] {
+               let chips = AppLog.attempt("Decode route chips",
+                                          { try JSONSerialization.jsonObject(with: data) }) as? [String] {
                 return .routeInfo(chips: chips)
             }
             return .routeInfo(chips: [])
@@ -386,7 +404,9 @@ extension DatabaseBridge {
         case "context_assembly":
             if let content = lite.content,
                let data = content.data(using: .utf8),
-               let report = try? JSONDecoder().decode(ContextAssemblyReport.self, from: data) {
+               let report = AppLog.attempt("Decode context assembly report", {
+                   try JSONDecoder().decode(ContextAssemblyReport.self, from: data)
+               }) {
                 return .contextAssembly(report)
             }
             return .text("")

@@ -93,8 +93,11 @@ package class SSEClient {
     }
     
     private func processDataPayload(_ jsonStr: String) {
-        guard let data = jsonStr.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard !jsonStr.isEmpty, // пустой data-кадр — не ошибка разбора
+              let data = jsonStr.data(using: .utf8),
+              let json = AppLog.attempt("Parse server event: \(jsonStr.prefix(300))", {
+                  try JSONSerialization.jsonObject(with: data)
+              }) as? [String: Any],
               let payload = json["payload"] as? [String: Any],
               let type = payload["type"] as? String else {
             return

@@ -21,9 +21,11 @@ extension DatabaseBridge {
     ///   `FileManager`.
     package func resolveProjectDatabase(for candidatePath: String) -> ProjectDatabaseManager? {
         guard !candidatePath.isEmpty else { return nil }
-        return try? ProjectDatabaseManager.manager(
-            forProjectPath: candidatePath,
-            homeDirectory: projectHomeDirectory ?? FileManager.default.homeDirectoryForCurrentUser
-        )
+        return AppLog.attempt("Open project database for \(candidatePath)") {
+            try ProjectDatabaseManager.manager(
+                forProjectPath: candidatePath,
+                homeDirectory: projectHomeDirectory ?? FileManager.default.homeDirectoryForCurrentUser
+            )
+        }
     }
 }

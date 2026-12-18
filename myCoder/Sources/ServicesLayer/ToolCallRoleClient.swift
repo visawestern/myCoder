@@ -26,7 +26,9 @@ package enum ToolCallRoleClient {
     /// - What: берёт ключи вида `"имя":` из `argumentSchema`.
     /// - Dependencies: `NSRegularExpression`.
     package static func keys(in schema: String) -> [String] {
-        guard let regex = try? NSRegularExpression(pattern: #""([A-Za-z_][A-Za-z0-9_]*)"\s*:"#) else { return [] }
+        guard let regex = AppLog.attempt("Compile argument-key regex", {
+            try NSRegularExpression(pattern: #""([A-Za-z_][A-Za-z0-9_]*)"\s*:"#)
+        }) else { return [] }
         let range = NSRange(schema.startIndex..., in: schema)
         var seen: Set<String> = []
         return regex.matches(in: schema, range: range).compactMap { match in
@@ -90,9 +92,12 @@ package enum ToolCallRoleClient {
     /// - Input: ответ сервера. - Output: один вызов или nil.
     /// - What: первый `tool_calls[0].function`; аргументы приводятся к строкам;
     ///   неизвестный инструмент отбрасывается.
-    /// - Dependencies: `WebEmulatedTool`, `JSONSerialization`.
+    /// - Dependencies: `WebEmulatedTool`, `JSONSerialization`, `AppLog.attempt`.
     package static func parseCall(from data: Data) -> WebToolCall? {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let root = AppLog.attempt(
+            "Parse role response (\(data.count) bytes): \(String(decoding: data.prefix(300), as: UTF8.self))",
+            { try JSONSerialization.jsonObject(with: data) }
+        ) as? [String: Any],
               let choices = root["choices"] as? [[String: Any]],
               let message = choices.first?["message"] as? [String: Any],
               let calls = message["tool_calls"] as? [[String: Any]],
@@ -100,13 +105,17 @@ package enum ToolCallRoleClient {
               let name = function["name"] as? String,
               WebEmulatedTool(rawValue: name) != nil else { return nil }
         guard let raw = function["arguments"] as? String,
-              let object = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+              let object = AppLog.attempt("Parse \(name) tool-call arguments: \(raw.prefix(300))", {
+                  try JSONSerialization.jsonObject(with: Data(raw.utf8))
+              }) as? [String: Any],
               object["__mycoder_truncated"] == nil else { return nil }
         var arguments: [String: String] = [:]
         for (key, value) in object {
             if let text = value as? String { arguments[key] = text }
             else if let number = value as? NSNumber { arguments[key] = number.stringValue }
-            else if let nested = try? JSONSerialization.data(withJSONObject: value),
+            else if let nested = AppLog.attempt("Encode \(name) argument \(key)", {
+                try JSONSerialization.data(withJSONObject: value)
+            }),
                     let text = String(data: nested, encoding: .utf8) { arguments[key] = text }
         }
         return WebToolCall(name: name, arguments: arguments)

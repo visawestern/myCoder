@@ -29,7 +29,9 @@ package enum SessionStepsPersistenceLogic {
         let payload = Payload(steps: steps.map {
             StoredStep(title: $0.title, status: $0.status.rawValue)
         })
-        guard let data = try? JSONEncoder().encode(payload) else { return nil }
+        guard let data = AppLog.attempt("Encode plan steps", { try JSONEncoder().encode(payload) }) else {
+            return nil
+        }
         return String(data: data, encoding: .utf8)
     }
 
@@ -42,7 +44,9 @@ package enum SessionStepsPersistenceLogic {
         guard let raw,
               !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let data = raw.data(using: .utf8),
-              let payload = try? JSONDecoder().decode(Payload.self, from: data) else {
+              let payload = AppLog.attempt("Decode stored plan steps", {
+                  try JSONDecoder().decode(Payload.self, from: data)
+              }) else {
             return []
         }
         return payload.steps.compactMap { stored in

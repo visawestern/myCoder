@@ -466,7 +466,9 @@ package final class ProjectSpecStore {
 
     private static func decodeStringArray(_ json: String?) -> [String] {
         guard let json, let data = json.data(using: .utf8),
-              let values = try? JSONDecoder().decode([String].self, from: data) else {
+              let values = AppLog.attempt("Decode spec string list", {
+                  try JSONDecoder().decode([String].self, from: data)
+              }) else {
             return []
         }
         return values

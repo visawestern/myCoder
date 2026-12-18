@@ -13,9 +13,14 @@ extension DatabaseBridge {
     /// - Dependencies: DatabaseBridge.resolveProjectDatabase, ProjectDatabaseManager, JSONDecoder.
     package func loadSpecWizardDraft(projectPath: String) -> SpecWizardDraft? {
         guard let projectDB = resolveProjectDatabase(for: projectPath),
-              let raw = try? projectDB.metadataValue(forKey: "spec_wizard_draft"),
+              let raw = AppLog.attempt("Read spec wizard draft", {
+                  try projectDB.metadataValue(forKey: "spec_wizard_draft")
+              }) ?? nil,
+              !raw.isEmpty, // очищенный черновик хранится пустой строкой — это не ошибка
               let data = raw.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(SpecWizardDraft.self, from: data)
+        return AppLog.attempt("Decode spec wizard draft") {
+            try JSONDecoder().decode(SpecWizardDraft.self, from: data)
+        }
     }
 
     /// Очищает черновик мастера спецификации проекта.
@@ -47,7 +52,7 @@ extension DatabaseBridge {
         guard let projectDB = resolveProjectDatabase(for: projectPath) else { return false }
         var stored = draft
         stored.updatedAt = Date().timeIntervalSince1970
-        guard let data = try? JSONEncoder().encode(stored),
+        guard let data = AppLog.attempt("Encode spec wizard draft", { try JSONEncoder().encode(stored) }),
               let raw = String(data: data, encoding: .utf8) else { return false }
         do {
             try projectDB.setMetadataValue(raw, forKey: "spec_wizard_draft")

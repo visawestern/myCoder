@@ -194,9 +194,9 @@ package enum CodeIndexExtractor {
                               symbols: [CodeSymbol]) -> [CodeRawCall] {
         guard !symbols.isEmpty else { return [] }
         let masked = SymbolNameExtractor.maskedText(text, language: language)
-        guard let regex = try? NSRegularExpression(
-            pattern: #"([A-Za-z_][A-Za-z0-9_]*)[ \t]*\("#
-        ) else { return [] }
+        guard let regex = AppLog.attempt("Compile call-site regex", {
+            try NSRegularExpression(pattern: #"([A-Za-z_][A-Za-z0-9_]*)[ \t]*\("#)
+        }) else { return [] }
         let ns = masked as NSString
         let lines = SourceLineMap(text: masked)
         let declarations = Set(symbols.map { "\($0.name)|\($0.startLine)" })
@@ -278,7 +278,9 @@ package enum CodeIndexExtractor {
         var result: [CodeRawImport] = []
         var seen = Set<String>()
         for pattern in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) else {
+            guard let regex = AppLog.attempt("Compile import regex \(pattern)", {
+                try NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines])
+            }) else {
                 continue
             }
             for match in regex.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)) {

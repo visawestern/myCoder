@@ -77,8 +77,15 @@ package enum ProjectNamespaceTransfer {
         // становится назначением (раньше он оставался самым свежим бэкапом
         // и restoreLatestBackup выбирал именно его).
         let tempURL = destinationURL.appendingPathExtension("tmp-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: tempURL) }
-        try? FileManager.default.removeItem(at: tempURL)
+        // Временный файл с новым UUID заранее не существует; после переноса его
+        // уже нет, а оставшийся после ошибки удаляется — сбой удаления виден в логе.
+        defer {
+            if FileManager.default.fileExists(atPath: tempURL.path) {
+                AppLog.attempt("Delete temporary backup \(tempURL.lastPathComponent)") {
+                    try FileManager.default.removeItem(at: tempURL)
+                }
+            }
+        }
         do {
             let dest = try Connection(tempURL.path)
             // Исходная единая база — как присоединённая `source` (внутри dest
@@ -109,7 +116,9 @@ package enum ProjectNamespaceTransfer {
             try dest.execute("DETACH DATABASE source")
             // dest закроется на выходе из do-блока (checkpoint WAL), потом rename.
         }
-        try? FileManager.default.removeItem(at: destinationURL)
+        if FileManager.default.fileExists(atPath: destinationURL.path) {
+            try FileManager.default.removeItem(at: destinationURL)
+        }
         try FileManager.default.moveItem(at: tempURL, to: destinationURL)
     }
 
@@ -145,7 +154,9 @@ package enum ProjectNamespaceTransfer {
     package static func replace(from sourceURL: URL, into manager: ProjectDatabaseManager) throws {
         let escapedPath = sourceURL.path.replacingOccurrences(of: "'", with: "''")
         try manager.db.execute("ATTACH DATABASE '\(escapedPath)' AS source")
-        defer { try? manager.db.execute("DETACH DATABASE source") }
+        defer {
+            AppLog.attempt("Detach backup database") { try manager.db.execute("DETACH DATABASE source") }
+        }
 
         let sourceObjects = try namespaceObjects(
             manager.db,
@@ -249,13 +260,16 @@ package enum ProjectNamespaceTransfer {
     package static func estimatedSizeBytes(_ manager: ProjectDatabaseManager) throws -> Int64 {
         let prefix = manager.tablePrefix
         // 1. Попытка точного dbstat.
-        if let exact = try? dbstatSize(manager.db, prefix: prefix) {
+        if let exact = try? dbstatSize(manager.db, prefix: prefix) { // best-effort: dbstat may be absent in this SQLite build; row-count estimate follows
             return exact
         }
         // 2. Эвристика по числу строк.
         var total: Int64 = 0
         for object in try namespaceObjects(manager.db, prefix: prefix) where object.type == "table" {
-            let count = (try? manager.db.scalar("SELECT count(*) FROM \(quotedIdentifier(object.name))")) as? Int64 ?? 0
+            let value = AppLog.attempt("Count rows of \(object.name)") {
+                try manager.db.scalar("SELECT count(*) FROM \(quotedIdentifier(object.name))")
+            } ?? nil
+            let count = value as? Int64 ?? 0
             total += count * 256
         }
         return total

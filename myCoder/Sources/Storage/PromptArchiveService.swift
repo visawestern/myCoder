@@ -109,11 +109,11 @@ package final class PromptArchiveService: Sendable {
             "detail": error ?? (finished ? "ready" : "not imported yet")
         ]
         if let connection = DatabaseManager.shared.db,
-           let count = try? PromptArchiveStore.fragmentCount(connection) {
+           let count = try? PromptArchiveStore.fragmentCount(connection) { // best-effort: status poll; import errors are reported via importError
             result["fragments"] = count
         }
         if let connection = DatabaseManager.shared.db,
-           let meta = try? PromptArchiveStore.meta(connection) {
+           let meta = try? PromptArchiveStore.meta(connection) { // best-effort: status poll; no meta before the first import
             result["commit"] = String(meta.commitSHA.prefix(12))
             result["license"] = meta.license
         }

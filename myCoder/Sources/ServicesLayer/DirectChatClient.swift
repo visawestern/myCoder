@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import MyCoderCore
 import MyCoderStorage
 #if canImport(FoundationNetworking)
@@ -103,7 +104,11 @@ package enum DirectChatClient {
     /// `contextBytes` (harness-tax C1) is the outgoing initial-context size
     /// the caller already sent; it rides along on the capture for aggregation.
     package static func parseResponse(_ data: Data, contextBytes: Int = 0) -> DirectChatResult? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        // Не-JSON тело (HTML-страница ошибки шлюза и т. п.) раньше исчезало молча.
+        guard let json = AppLog.attempt(
+            "Parse provider response (\(data.count) bytes): \(String(decoding: data.prefix(300), as: UTF8.self))",
+            { try JSONSerialization.jsonObject(with: data) }
+        ) as? [String: Any] else { return nil }
 
         var content: String?
         var reasoning: String?
@@ -193,7 +198,7 @@ package enum DirectChatClient {
     /// Read the top-level `usage` block. Tolerant of missing/partial fields and
     /// string-encoded numbers some gateways emit.
     private static func responseContainsBlankAssistantContent(_ data: Data) -> Bool {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false } // best-effort: probe after parseResponse, which already logged a parse error
         if let choices = json["choices"] as? [[String: Any]],
            let message = choices.first?["message"] as? [String: Any],
            let content = message["content"] as? String {
@@ -427,12 +432,16 @@ package struct URLSessionDirectChatTransport: DirectChatTransport {
     /// Holds the running request so the cancellation handler can close it.
     /// `task` пишется из тела запроса и читается из onCancel с другого
     /// потока — доступ только под замком (Phase 4.3 аудит гонок).
-    private final class RequestBox: @unchecked Sendable {
-        private let lock = NSLock()
-        private var storedTask: URLSessionDataTask?
-        package var task: URLSessionDataTask? {
-            get { lock.lock(); defer { lock.unlock() }; return storedTask }
-            set { lock.lock(); defer { lock.unlock() }; storedTask = newValue }
+    /// Ссылка на задачу под `Mutex` (книга, п. 4.2).
+    private final class RequestBox: Sendable {
+        private let storedTask = Mutex<URLSessionDataTask?>(nil)
+        /// - Input: новая задача (set).
+        /// - Output: текущая задача (get).
+        /// - What: чтение и запись ссылки под замком.
+        /// - Dependencies: `Mutex`.
+        var task: URLSessionDataTask? {
+            get { storedTask.withLock { $0 } }
+            set { storedTask.withLock { $0 = newValue } }
         }
     }
 

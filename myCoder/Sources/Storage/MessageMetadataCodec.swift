@@ -32,12 +32,16 @@ package enum MessageMetadataCodec {
             contextSummary: (summary?.isEmpty ?? true) ? nil : summary
         )
         guard envelope.sendInfo != nil || envelope.contextSummary != nil else { return nil }
-        guard let data = try? JSONEncoder().encode(envelope) else { return nil }
+        guard let data = AppLog.attempt("Encode message metadata", { try JSONEncoder().encode(envelope) }) else {
+            return nil
+        }
         return String(data: data, encoding: .utf8)
     }
 
     package static func encodeLegacySendInfoOnly(_ info: MessageSendInfo) -> String? {
-        guard let data = try? JSONEncoder().encode(info) else { return nil }
+        guard let data = AppLog.attempt("Encode legacy send info", { try JSONEncoder().encode(info) }) else {
+            return nil
+        }
         return String(data: data, encoding: .utf8)
     }
 
@@ -47,12 +51,14 @@ package enum MessageMetadataCodec {
         }
         // New envelope first. The check on `Envelope` is unambiguous: a bare
         // MessageSendInfo has no `sendInfo` key.
-        if let envelope = try? JSONDecoder().decode(Envelope.self, from: data),
+        if let envelope = try? JSONDecoder().decode(Envelope.self, from: data), // best-effort: probe; on failure the legacy decode below logs
            envelope.sendInfo != nil || envelope.contextSummary != nil {
             return Decoded(sendInfo: envelope.sendInfo, contextSummary: envelope.contextSummary)
         }
         // Legacy row: the whole JSON is MessageSendInfo.
-        let info = try? JSONDecoder().decode(MessageSendInfo.self, from: data)
+        let info = AppLog.attempt("Decode message metadata") {
+            try JSONDecoder().decode(MessageSendInfo.self, from: data)
+        }
         return Decoded(sendInfo: info, contextSummary: nil)
     }
 }

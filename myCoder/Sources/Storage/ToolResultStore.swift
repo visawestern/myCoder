@@ -112,7 +112,9 @@ package enum ToolResultLoader {
         let split = ToolResultHydrationLogic.splitKeys(keys, memory: ToolResultStore.shared.results)
         var available = split.fromMemory
         if !split.missing.isEmpty {
-            let fromDB = (try? DatabaseManager.shared.getToolResults(callIDs: split.missing)) ?? [:]
+            let fromDB = AppLog.attempt("Load tool results for the inspector") {
+                try DatabaseManager.shared.getToolResults(callIDs: split.missing)
+            } ?? [:]
             available.merge(fromDB) { _, new in new }
             ToolResultStore.shared.insert(fromDB)
         }

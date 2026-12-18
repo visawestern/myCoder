@@ -48,7 +48,7 @@ extension ProjectDatabaseManager {
 
     package func databaseFileSizeBytes() -> UInt64 {
         func size(_ url: URL) -> UInt64 {
-            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return 0 }
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return 0 } // best-effort: -wal/-shm exist only in WAL use; missing = 0 bytes
             return (attrs[.size] as? UInt64) ?? 0
         }
         // WAL (E21): the main .db file stays at its page size while new writes

@@ -33,7 +33,9 @@ extension DatabaseBridge {
 /// - Dependencies: DatabaseManager.getAllSessionsAcrossProjects, sessionTree
     package func loadStandaloneSessionTree()
         -> (roots: [ChatSession], childrenByParentID: [String: [ChatSession]]) {
-        let records = (try? db.getAllSessionsAcrossProjects()) ?? []
+        let records = AppLog.attempt("Load standalone chat tree") {
+            try db.getAllSessionsAcrossProjects()
+        } ?? []
         let standalone = records.filter {
             $0.projectId == ChatSession.standaloneProjectKey && !$0.isArchived
         }
@@ -76,11 +78,23 @@ extension DatabaseBridge {
             directory: directoryOverride ?? record.directory,
             branch: record.branch,
             gitSummary: nil,
-            sessionGoal: includeGoal ? ((try? db.getSessionGoal(sessionId: record.id)) ?? nil) : nil,
+            sessionGoal: includeGoal ? goal(of: record.id) : nil,
             modelID: record.modelId,
             providerID: record.providerId,
             parentSessionID: record.parentSessionId,
             subagentStatus: record.subagentStatus, contextModeRaw: record.contextMode
         )
+    }
+
+    /// Цель чата из базы; ошибка чтения уходит в лог, а не превращается молча в «нет цели».
+    ///
+    /// - Input: `sessionID` — номер чата.
+    /// - Output: цель или nil (нет цели либо ошибка чтения).
+    /// - What: читает цель через `AppLog.attempt`.
+    /// - Dependencies: `DatabaseManager.getSessionGoal`, `AppLog.attempt`.
+    private func goal(of sessionID: String) -> String? {
+        AppLog.attempt("Read goal of chat \(sessionID)") {
+            try db.getSessionGoal(sessionId: sessionID)
+        } ?? nil
     }
 }

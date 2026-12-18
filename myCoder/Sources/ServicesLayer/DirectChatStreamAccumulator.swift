@@ -62,8 +62,11 @@ package struct DirectChatStreamAccumulator: Sendable {
             sawDone = true
             return snapshot(changed: true)
         }
-        guard let data = payload.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard !payload.isEmpty, // пустой data-кадр — не ошибка разбора
+              let data = payload.data(using: .utf8),
+              let json = AppLog.attempt("Parse stream event: \(payload.prefix(300))", {
+                  try JSONSerialization.jsonObject(with: data)
+              }) as? [String: Any] else {
             return nil
         }
 

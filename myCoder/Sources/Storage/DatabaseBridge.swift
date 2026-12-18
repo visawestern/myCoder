@@ -61,7 +61,9 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
 /// - What: looks the chat up by id
 /// - Dependencies: DatabaseManager.getSessionDirectory
     package func sessionDirectory(forSessionID sessionID: String) -> String? {
-        try? db.getSessionDirectory(sessionId: sessionID)
+        AppLog.attempt("Read chat directory \(sessionID)") {
+            try db.getSessionDirectory(sessionId: sessionID)
+        } ?? nil
     }
 
     /// Create a sub-agent chat owned by `parentID` in the program database.
@@ -147,11 +149,13 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     }
 
     package func expectedTasks(sessionId: String) -> [ExpectedTask] {
-        (try? db.expectedTasks(sessionId: sessionId)) ?? []
+        AppLog.attempt("Load expected tasks of \(sessionId)") {
+            try db.expectedTasks(sessionId: sessionId)
+        } ?? []
     }
 
     package func allExpectedTasks() -> [ExpectedTask] {
-        (try? db.allExpectedTasks()) ?? []
+        AppLog.attempt("Load all expected tasks") { try db.allExpectedTasks() } ?? []
     }
 
     /// - Input: нет.
@@ -170,7 +174,9 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
 
     /// Sub-agent chats of `parentID` from the program database.
     package func loadChildSessions(parentID: String, projectKey: String) -> [ChatSession] {
-        let records = (try? db.childSessions(parentId: parentID)) ?? []
+        let records = AppLog.attempt("Load sub-agent chats of \(parentID)") {
+            try db.childSessions(parentId: parentID)
+        } ?? []
         return records.map { record in
             ChatSession(
                 id: record.id,
@@ -194,7 +200,9 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     /// route through the global store (`isTemporarySession`), so loading the
     /// session rows is enough to restore them across restarts.
     package func loadStandaloneSessions() -> [ChatSession] {
-        let records = (try? db.getAllSessionsAcrossProjects()) ?? []
+        let records = AppLog.attempt("Load standalone chats") {
+            try db.getAllSessionsAcrossProjects()
+        } ?? []
         return records
             .filter { $0.projectId == ChatSession.standaloneProjectKey && !$0.isArchived && $0.parentSessionId == nil }
             .map { record in
@@ -277,7 +285,9 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     /// `SessionStepsPersistenceLogic.decode`.
     package func sessionSteps(forSessionID sessionID: String) -> [TaskStep] {
         SessionStepsPersistenceLogic.decode(
-            try? db.getSessionSteps(sessionId: sessionID)
+            AppLog.attempt("Read plan steps of \(sessionID)") {
+                try db.getSessionSteps(sessionId: sessionID)
+            } ?? nil
         )
     }
 
@@ -356,7 +366,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     /// use it to detect a chat that was deleted outside the UI instead of
     /// opening a permanently empty chat.
     package func sessionExists(id: String) -> Bool {
-        (try? db.hasSession(id: id)) ?? false
+        AppLog.attempt("Check chat \(id) exists") { try db.hasSession(id: id) } ?? false
     }
 
     /// Есть ли чат в базе, с различием «нет» и «не удалось проверить».
@@ -367,7 +377,7 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     ///   чтобы сбой БД не закрывал вкладки живых чатов.
     /// - Dependencies: `DatabaseManager.hasSession`.
     package func sessionExistence(id: String) -> Bool? {
-        try? db.hasSession(id: id)
+        AppLog.attempt("Check chat \(id) existence") { try db.hasSession(id: id) }
     }
 
     /// Hard-delete a session (messages cascade) from the program database.
@@ -559,7 +569,9 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     /// - Dependencies: MessageSendInfo, JSONDecoder
     package static func decodeSendInfo(_ json: String?) -> MessageSendInfo? {
         guard let json, let data = json.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(MessageSendInfo.self, from: data)
+        return AppLog.attempt("Decode message send info") {
+            try JSONDecoder().decode(MessageSendInfo.self, from: data)
+        }
     }
 
     /// Кодирует параметры отправки сообщения в JSON-строку.
@@ -569,7 +581,9 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     /// - What: Кодирует через JSONEncoder и превращает Data в UTF-8 строку.
     /// - Dependencies: MessageSendInfo, JSONEncoder
     package static func encodeSendInfo(_ info: MessageSendInfo?) -> String? {
-        guard let info, let data = try? JSONEncoder().encode(info) else { return nil }
+        guard let info,
+              let data = AppLog.attempt("Encode message send info", { try JSONEncoder().encode(info) })
+        else { return nil }
         return String(data: data, encoding: .utf8)
     }
     package init(db: DatabaseManager = .shared, projectHomeDirectory: URL? = nil) {

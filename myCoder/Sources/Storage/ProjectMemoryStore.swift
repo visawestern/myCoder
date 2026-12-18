@@ -134,14 +134,16 @@ package struct ProjectMemoryStore {
 
     private static func encode(_ values: [String]) -> String {
         guard !values.isEmpty,
-              let data = try? JSONEncoder().encode(values),
+              let data = AppLog.attempt("Encode project memory values", { try JSONEncoder().encode(values) }),
               let json = String(data: data, encoding: .utf8) else { return "[]" }
         return json
     }
 
     private static func decode(_ raw: String) -> [String] {
         guard let data = raw.data(using: .utf8),
-              let values = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+              let values = AppLog.attempt("Decode project memory values", {
+                  try JSONDecoder().decode([String].self, from: data)
+              }) else { return [] }
         return values
     }
 }

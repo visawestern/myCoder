@@ -55,7 +55,9 @@ package final class ProjectUndoManager {
         // хода, не полагаясь на секундную точность времени.
         var metadata: String?
         if let messageId, !messageId.isEmpty,
-           let data = try? JSONSerialization.data(withJSONObject: ["messageId": messageId]),
+           let data = AppLog.attempt("Encode undo entry metadata", {
+               try JSONSerialization.data(withJSONObject: ["messageId": messageId])
+           }),
            let text = String(data: data, encoding: .utf8) {
             metadata = text
         }
@@ -110,9 +112,9 @@ package final class ProjectUndoManager {
     private func undoTodoEntry(_ entry: ProjectUndoEntryRecord, snapshotId: String) throws {
         let data = try snapshotManager.restoreData(snapshotId: snapshotId)
         let items: [[String: Any]]
-        if let data,
-           let decoded = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-            items = decoded
+        if let data {
+            // Битый снимок — ошибка отката, а не молча опустевший чеклист.
+            items = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
         } else {
             items = []
         }

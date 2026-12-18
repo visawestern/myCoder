@@ -272,28 +272,28 @@ open class MimoServeClient {
         let text = String(data: responseData, encoding: .utf8) ?? ""
         if text.trimmingCharacters(in: .whitespacesAndNewlines) == "true" { return [] }
 
-        if let message = try? decoder.decode(MimoMessageResponse.self, from: responseData) {
+        if let message = try? decoder.decode(MimoMessageResponse.self, from: responseData) { // best-effort: format probe; an unrecognized body is logged below
             return [message]
         }
-        if let messages = try? decoder.decode([MimoMessageResponse].self, from: responseData) {
+        if let messages = try? decoder.decode([MimoMessageResponse].self, from: responseData) { // best-effort: format probe; an unrecognized body is logged below
             return messages
         }
 
         // Be tolerant of compatible serve implementations that wrap the
         // response instead of returning a bare message/array.
-        if let object = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any] {
+        if let object = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any] { // best-effort: format probe; an unrecognized body is logged below
             for key in ["messages", "data"] {
                 if let value = object[key],
                    JSONSerialization.isValidJSONObject(value),
-                   let encoded = try? JSONSerialization.data(withJSONObject: value),
-                   let decoded = try? decoder.decode([MimoMessageResponse].self, from: encoded) {
+                   let encoded = try? JSONSerialization.data(withJSONObject: value), // best-effort: format probe; an unrecognized body is logged below
+                   let decoded = try? decoder.decode([MimoMessageResponse].self, from: encoded) { // best-effort: format probe; an unrecognized body is logged below
                     return decoded
                 }
             }
             if let value = object["message"],
                JSONSerialization.isValidJSONObject(value),
-               let encoded = try? JSONSerialization.data(withJSONObject: value),
-               let decoded = try? decoder.decode(MimoMessageResponse.self, from: encoded) {
+               let encoded = try? JSONSerialization.data(withJSONObject: value), // best-effort: format probe; an unrecognized body is logged below
+               let decoded = try? decoder.decode(MimoMessageResponse.self, from: encoded) { // best-effort: format probe; an unrecognized body is logged below
                 return [decoded]
             }
             if let answer = object["text"] as? String, !answer.isEmpty {
@@ -302,6 +302,7 @@ open class MimoServeClient {
                 return [MimoMessageResponse(info: info, parts: [.text(answer)])]
             }
         }
+        AppLog.append("⚠️ Mimo serve response has no recognizable messages (\(responseData.count) bytes): \(text.prefix(300))")
         return []
     }
 
@@ -459,7 +460,7 @@ open class MimoServeClient {
     }
 
     private static func errorMessage(from data: Data) -> String? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { // best-effort: a non-JSON error body is returned as text
             return String(data: data, encoding: .utf8)
         }
         if let errors = json["error"] as? [[String: Any]], let first = errors.first {

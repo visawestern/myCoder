@@ -47,6 +47,77 @@ package enum AppLog {
         level == .info || minimum == .debug
     }
 
+    /// Куда уходят строки об ошибках `attempt` вместо файла лога (книга, п. 5.1).
+    /// Шов для тестов: значение привязано к задаче через `withValue`, поэтому
+    /// параллельные тесты не видят строк друг друга, а прод (nil) пишет в файл.
+    @TaskLocal package static var failureSink: (@Sendable (String) -> Void)? = nil
+
+    /// Видимая замена молчаливому `try` с вопросом (книга улучшений, п. 5.1).
+    ///
+    /// - Input: `context` — что делали (попадёт в лог), `body` — бросающая работа.
+    /// - Output: результат `body` или nil, если она бросила ошибку.
+    /// - What: выполняет `body`; при ошибке пишет строку с контекстом и
+    ///   ошибкой через `reportFailure` и возвращает nil — вызывающий
+    ///   продолжает как раньше, но ошибка больше не исчезает молча.
+    /// - Dependencies: `reportFailure`.
+    @discardableResult
+    package static func attempt<T>(
+        _ context: @autoclosure () -> String,
+        _ body: () throws -> T
+    ) -> T? {
+        do {
+            return try body()
+        } catch {
+            reportFailure(context(), error: error)
+            return nil
+        }
+    }
+
+    /// Асинхронный вариант `attempt` для `await`-работы.
+    ///
+    /// - Input: `context` — что делали, `body` — асинхронная бросающая работа.
+    /// - Output: результат `body` или nil при ошибке.
+    /// - What: то же, что `attempt`, но ждёт `body`; ошибка уходит в лог.
+    /// - Dependencies: `reportFailure`.
+    @discardableResult
+    package static func attemptAsync<T>(
+        _ context: @autoclosure () -> String,
+        _ body: () async throws -> T
+    ) async -> T? {
+        do {
+            return try await body()
+        } catch {
+            reportFailure(context(), error: error)
+            return nil
+        }
+    }
+
+    /// Пишет строку о проглоченной ошибке: в `failureSink`, если он задан, иначе в файл.
+    ///
+    /// - Input: контекст операции и пойманная ошибка.
+    /// - Output: нет (побочный эффект — строка в логе).
+    /// - What: общий путь для `attempt` и ручных `do/catch`, которые
+    ///   продолжают работу после ошибки, — формат строки один.
+    /// - Dependencies: `failureLine`, `failureSink`, `append`.
+    package static func reportFailure(_ context: String, error: Error) {
+        let line = failureLine(context: context, error: error)
+        if let sink = failureSink {
+            sink(line)
+        } else {
+            append(line)
+        }
+    }
+
+    /// Текст строки лога о проглоченной ошибке.
+    ///
+    /// - Input: контекст операции и ошибка.
+    /// - Output: строка вида `⚠️ <context> failed: <error>`.
+    /// - What: чистая функция формата, чтобы тесты и grep по логу опирались на одно.
+    /// - Dependencies: нет.
+    package static func failureLine(context: String, error: Error) -> String {
+        "⚠️ \(context) failed: \(error)"
+    }
+
     /// Тестируемый шов записи общего лога.
     ///
     /// - Input: сообщение, файл, порог ротации и время записи.

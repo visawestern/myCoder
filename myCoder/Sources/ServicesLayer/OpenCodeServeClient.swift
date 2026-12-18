@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -31,26 +32,35 @@ package enum OpenCodeServeError: Error, Equatable, LocalizedError {
 /// In-memory map from myCoder chat id → opencode serve session id (OC-3).
 /// Follow-up turns reuse the server-side session so context carries over.
 /// Process-local only (documented follow-up: persist per project DB).
-package final class OpenCodeServeSessionStore: @unchecked Sendable {
+/// Словарь под `Mutex` (книга, п. 4.2): класс `Sendable` без `@unchecked`.
+package final class OpenCodeServeSessionStore: Sendable {
 
     package init() {}
     package static let shared = OpenCodeServeSessionStore()
-    private let lock = NSLock()
-    private var map: [String: String] = [:]
+    private let map = Mutex<[String: String]>([:])
 
+    /// - Input: id чата myCoder.
+    /// - Output: id сессии opencode serve или nil.
+    /// - What: чтение под замком.
+    /// - Dependencies: `Mutex`.
     package func sessionID(for chatID: String) -> String? {
-        lock.lock(); defer { lock.unlock() }
-        return map[chatID]
+        map.withLock { $0[chatID] }
     }
 
+    /// - Input: id сессии serve и id чата.
+    /// - Output: нет.
+    /// - What: запоминает соответствие под замком.
+    /// - Dependencies: `Mutex`.
     package func remember(sessionID: String, for chatID: String) {
-        lock.lock(); defer { lock.unlock() }
-        map[chatID] = sessionID
+        map.withLock { $0[chatID] = sessionID }
     }
 
+    /// - Input: id чата.
+    /// - Output: нет.
+    /// - What: забывает соответствие под замком.
+    /// - Dependencies: `Mutex`.
     package func forget(chatID: String) {
-        lock.lock(); defer { lock.unlock() }
-        map.removeValue(forKey: chatID)
+        map.withLock { _ = $0.removeValue(forKey: chatID) }
     }
 }
 
@@ -87,7 +97,10 @@ package enum OpenCodeServeClient {
     }
 
     package static func extractSessionID(from data: Data) -> String? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let json = AppLog.attempt(
+            "Parse serve session reply: \(String(decoding: data.prefix(300), as: UTF8.self))",
+            { try JSONSerialization.jsonObject(with: data) }
+        ) as? [String: Any],
               let id = json["id"] as? String, !id.isEmpty else { return nil }
         return id
     }
@@ -95,7 +108,10 @@ package enum OpenCodeServeClient {
     /// Join all text parts; tool/step parts are skipped (same contract as the
     /// chat UI: only vendor-produced content completes a turn).
     package static func extractText(from data: Data) -> String? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let json = AppLog.attempt(
+            "Parse serve message reply: \(String(decoding: data.prefix(300), as: UTF8.self))",
+            { try JSONSerialization.jsonObject(with: data) }
+        ) as? [String: Any],
               let parts = json["parts"] as? [[String: Any]] else { return nil }
         let text = parts.compactMap { part -> String? in
             guard part["type"] as? String == "text" else { return nil }
@@ -181,7 +197,10 @@ package enum OpenCodeServeClient {
                                        transport: DirectChatTransport = URLSessionDirectChatTransport()) async -> String? {
         guard let (status, data) = await transport.get(url: messageListURL(baseURL: baseURL, sessionID: sessionID), headers: headers),
               (200..<300).contains(status),
-              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+              let list = AppLog.attempt(
+                  "Parse serve message list: \(String(decoding: data.prefix(300), as: UTF8.self))",
+                  { try JSONSerialization.jsonObject(with: data) }
+              ) as? [[String: Any]] else {
             return nil
         }
         for entry in list.reversed() {
@@ -202,8 +221,11 @@ package enum OpenCodeServeClient {
     package static func parseStreamEvent(_ line: String) -> OpenCodeStreamEvent? {
         guard line.hasPrefix("data:") else { return nil }
         let json = String(line.dropFirst("data:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let data = json.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard !json.isEmpty, // пустой data-кадр — не ошибка разбора
+              let data = json.data(using: .utf8),
+              let obj = AppLog.attempt("Parse serve event: \(json.prefix(300))", {
+                  try JSONSerialization.jsonObject(with: data)
+              }) as? [String: Any],
               let type = obj["type"] as? String,
               let props = obj["properties"] as? [String: Any],
               let sessionID = props["sessionID"] as? String else { return nil }
