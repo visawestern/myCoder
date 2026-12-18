@@ -176,6 +176,11 @@ package final class WebQuestionCenter: Sendable {
 
     /// Сброс состояния (для тестов). Ожидание завершается, а не остаётся
     /// висеть после очистки почтового ящика.
+    ///
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: чистит вопрос/ответ/ожидание и будит ожидающего с nil.
+    /// - Dependencies: `Mutex`, `resume`.
     package func resetForTesting() {
         let previous = state.withLock { state -> Waiter? in
             let previous = state.waiter

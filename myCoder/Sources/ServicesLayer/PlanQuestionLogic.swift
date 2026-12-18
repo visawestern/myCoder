@@ -2,7 +2,7 @@ import Foundation
 
 import MyCoderCore
 import MyCoderStorage
-package struct PlanQuestionOption: Identifiable, Equatable {
+package struct PlanQuestionOption: Identifiable, Equatable, Sendable {
     package let id: String
     package let label: String
     package let description: String

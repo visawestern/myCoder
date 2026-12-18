@@ -116,4 +116,29 @@ struct WebQuestionCenterTests {
         center.resolve(requestID: "q-1", answers: [["После отмены"]])
         #expect(center.answer(for: "q-1") == [["После отмены"]])
     }
+
+    @Test("Реальный тайм-аут: ожидание отпускается задачей-таймером")
+    func realTimeoutReleasesAwaiter() async {
+        let center = WebQuestionCenter()
+        center.register(makeRequest())
+        let started = Date()
+        let result = await center.awaitAnswer(requestID: "q-1", timeoutSeconds: 1)
+        #expect(result == nil)
+        #expect(Date().timeIntervalSince(started) >= 1)
+        // Таймаут не отвечает за пользователя: вопрос остаётся активным.
+        #expect(center.current?.requestID == "q-1")
+    }
+
+    @Test("resetForTesting отпускает ожидание с nil")
+    func resetReleasesAwaiter() async {
+        let center = WebQuestionCenter()
+        center.register(makeRequest())
+        let waiting = Task {
+            await center.awaitAnswer(requestID: "q-1", timeoutSeconds: 3_600)
+        }
+        await Task.yield()
+        center.resetForTesting()
+        #expect(await waiting.value == nil)
+        #expect(center.current == nil)
+    }
 }
