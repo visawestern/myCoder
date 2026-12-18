@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 #if canImport(Combine)
 import Combine
 #endif
@@ -13,8 +14,8 @@ package enum LocalizationRuntime {
     /// проход раскладки, а разрешение каждый раз сканирует enum по
     /// rawValue и ходит по словарям. Ключ — язык + ключ; смена языка
     /// берёт свою запись, поэтому инвалидация не нужна.
-    private static let translationCacheLock = NSLock()
-    private static var translationCache: [String: String] = [:]
+    /// Кэш под `Mutex` (книга, п. 4.2).
+    private static let translationCache = Mutex<[String: String]>([:])
 
     /// Потолок кэша: `L.t` иногда зовётся с динамической строкой (имя
     /// файла, текст ошибки), и без потолка такие ключи копились бы до
@@ -24,33 +25,28 @@ package enum LocalizationRuntime {
 
     /// Число записей кэша переводов (диагностика/тесты).
     package static var cachedTranslationCount: Int {
-        translationCacheLock.lock()
-        defer { translationCacheLock.unlock() }
-        return translationCache.count
+        translationCache.withLock { $0.count }
     }
 
     /// - Input: ключ, язык, замыкание разрешения при промахе.
     /// - Output: перевод (из кэша или свеже разрешённый).
     /// - What: потокобезопасный мемо-изирующий доступ к разрешению;
     ///   при достижении `translationCacheLimit` кэш сбрасывается.
-    /// - Dependencies: `translationCache`, `translationCacheLock`.
+    /// - Dependencies: `translationCache` (`Mutex`); разрешение идёт вне замка.
     private static func cachedTranslation(
         _ key: String, language: AppLanguage, resolve: () -> String
     ) -> String {
         let cacheKey = language.rawValue + "\u{1F}" + key
-        translationCacheLock.lock()
-        if let hit = translationCache[cacheKey] {
-            translationCacheLock.unlock()
+        if let hit = translationCache.withLock({ $0[cacheKey] }) {
             return hit
         }
-        translationCacheLock.unlock()
         let value = resolve()
-        translationCacheLock.lock()
-        if translationCache.count >= translationCacheLimit {
-            translationCache.removeAll(keepingCapacity: true)
+        translationCache.withLock { cache in
+            if cache.count >= translationCacheLimit {
+                cache.removeAll(keepingCapacity: true)
+            }
+            cache[cacheKey] = value
         }
-        translationCache[cacheKey] = value
-        translationCacheLock.unlock()
         return value
     }
 

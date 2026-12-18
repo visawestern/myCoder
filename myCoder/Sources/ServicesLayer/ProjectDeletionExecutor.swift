@@ -1,27 +1,34 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
-package final class ProjectDeletionCancellation: @unchecked Sendable {
+/// Флаг отмены удаления проекта под `Mutex` (книга, п. 4.2).
+package final class ProjectDeletionCancellation: Sendable {
 
     package init() {}
-    private let lock = NSLock()
-    private var cancelled = false
+    private let cancelled = Mutex(false)
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: ставит флаг отмены под замком.
+    /// - Dependencies: `Mutex`.
     package func cancel() {
-        lock.lock()
-        cancelled = true
-        lock.unlock()
+        cancelled.withLock { $0 = true }
     }
 
+    /// - Input: нет.
+    /// - Output: была ли запрошена отмена.
+    /// - What: читает флаг под замком.
+    /// - Dependencies: `Mutex`.
     package var isCancelled: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return cancelled
+        cancelled.withLock { $0 }
     }
 }
 
-package final class ProjectDeletionProgress: @unchecked Sendable {
+/// Прогресс удаления проекта под `Mutex` (книга, п. 4.2): снимок всегда
+/// согласован (completed и total пишутся одной операцией).
+package final class ProjectDeletionProgress: Sendable {
     package init() {}
     package struct Snapshot: Sendable {
         package let completed: Int
@@ -35,28 +42,30 @@ package final class ProjectDeletionProgress: @unchecked Sendable {
         }
     }
 
-    private let lock = NSLock()
-    private var completed = 0
-    private var total = 0
-    private var finished = false
+    private let state = Mutex(Snapshot(completed: 0, total: 0, finished: false))
 
+    /// - Input: сколько удалено и сколько всего.
+    /// - Output: нет.
+    /// - What: обновляет счётчики одной операцией, флаг завершения сохраняет.
+    /// - Dependencies: `Mutex`.
     package func update(completed: Int, total: Int) {
-        lock.lock()
-        self.completed = completed
-        self.total = total
-        lock.unlock()
+        state.withLock { $0 = Snapshot(completed: completed, total: total, finished: $0.finished) }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: помечает удаление завершённым, счётчики сохраняет.
+    /// - Dependencies: `Mutex`.
     package func finish() {
-        lock.lock()
-        finished = true
-        lock.unlock()
+        state.withLock { $0 = Snapshot(completed: $0.completed, total: $0.total, finished: true) }
     }
 
+    /// - Input: нет.
+    /// - Output: согласованный снимок прогресса.
+    /// - What: читает состояние под замком.
+    /// - Dependencies: `Mutex`.
     package var snapshot: Snapshot {
-        lock.lock()
-        defer { lock.unlock() }
-        return Snapshot(completed: completed, total: total, finished: finished)
+        state.withLock { $0 }
     }
 }
 

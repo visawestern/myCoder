@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Маскирование секретов в диагностических выводах (книга, п. 8.1).
 ///
@@ -8,18 +9,18 @@ import Foundation
 /// заменяются на `sk-…[masked]`, а строки с префиксами известных провайдеров
 /// маскируются даже без регистрации.
 package enum SecretRedactor {
-    private static let lock = NSLock()
-    private static var known: Set<String> = []
+    /// Зарегистрированные ключи под `Mutex` (книга, п. 4.2).
+    private static let known = Mutex<Set<String>>([])
     /// Минимальная длина значения, которое считается ключом.
     package static let minimumSecretLength = 8
 
     /// - Input: значение, похожее на ключ (может быть nil/коротким).
     /// - Output: нет.
     /// - What: запоминает ключ, чтобы он маскировался во всех выводах.
-    /// - Dependencies: `NSLock`.
+    /// - Dependencies: `Mutex`.
     package static func register(_ secret: String?) {
         guard let secret, isSecretLike(secret) else { return }
-        lock.lock(); known.insert(secret); lock.unlock()
+        known.withLock { _ = $0.insert(secret) }
     }
 
     /// - Input: строка.
@@ -40,9 +41,7 @@ package enum SecretRedactor {
     package static func redact(_ text: String, extraSecrets: [String] = []) -> String {
         guard !text.isEmpty else { return text }
         var result = text
-        lock.lock()
-        let registered = Array(known)
-        lock.unlock()
+        let registered = known.withLock { Array($0) }
         let secrets = (registered + extraSecrets)
             .filter(isSecretLike)
             .sorted { $0.count > $1.count }

@@ -1,32 +1,43 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
 /// Thread-safe accumulator for a subprocess's streamed output. `readabilityHandler`
 /// callbacks arrive on a background queue, so the buffer and the "one-time code
-/// already reported" flag are guarded by a lock (Swift 6 Sendable-safe).
-package final class OutputAccumulator: @unchecked Sendable {
-    private let lock = NSLock()
-    private var buffer = ""
-    private var codeReported = false
+/// already reported" flag live together in one `Mutex` (книга, п. 4.2):
+/// дописывание и проверка кода — одна атомарная операция.
+package final class OutputAccumulator: Sendable {
+    private struct State: Sendable {
+        var buffer = ""
+        var codeReported = false
+    }
+
+    private let state = Mutex(State())
 
     /// Appends a chunk and returns the one-time code exactly once, the first
     /// time it appears in the accumulated output.
+    /// - Input: очередной кусок вывода.
+    /// - Output: одноразовый код при первом появлении, иначе nil.
+    /// - What: дописывание и проверка флага внутри одного `withLock`.
+    /// - Dependencies: `GitPublishFlowLogic.oneTimeCode`, `Mutex`.
     package func append(_ chunk: String) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        buffer += chunk
-        guard !codeReported, let code = GitPublishFlowLogic.oneTimeCode(from: buffer) else {
-            return nil
+        state.withLock { state in
+            state.buffer += chunk
+            guard !state.codeReported, let code = GitPublishFlowLogic.oneTimeCode(from: state.buffer) else {
+                return nil
+            }
+            state.codeReported = true
+            return code
         }
-        codeReported = true
-        return code
     }
 
+    /// - Input: нет.
+    /// - Output: весь накопленный вывод.
+    /// - What: снимок буфера под замком.
+    /// - Dependencies: `Mutex`.
     package var text: String {
-        lock.lock()
-        defer { lock.unlock() }
-        return buffer
+        state.withLock { $0.buffer }
     }
 }
 

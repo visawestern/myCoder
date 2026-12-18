@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -196,13 +197,17 @@ private final class StdioMCPSession: MCPSession, @unchecked Sendable {
 /// HTTP MCP (streamable HTTP, напр. context7): POST JSON-RPC, ответ —
 /// чистый JSON или SSE-поток; `MCP-Session-Id` сохраняется после
 /// initialize и едет во всех последующих запросах.
-private final class HTTPMCPSession: MCPSession, @unchecked Sendable {
+/// Изменяемое состояние (session-id и счётчик id) под `Mutex` (книга, п. 4.2).
+private final class HTTPMCPSession: MCPSession {
+    private struct State: Sendable {
+        var sessionID: String?
+        var nextID = 1
+    }
+
     let serverID: String
     private let endpoint: URL
     private let timeout: TimeInterval
-    private let stateLock = NSLock()
-    private var sessionID: String?
-    private var nextID = 1
+    private let state = Mutex(State())
 
     init(server: MCPServerEntry, timeout: TimeInterval) throws {
         self.serverID = server.id
@@ -216,33 +221,29 @@ private final class HTTPMCPSession: MCPSession, @unchecked Sendable {
     /// - Input: `allocateID` — нет входов.
     /// - Output: очередной id запроса.
     /// - What: атомарный инкремент под локом.
-    /// - Dependencies: нет.
+    /// - Dependencies: `Mutex`.
     private func allocateID() -> Int {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        let id = nextID
-        nextID += 1
-        return id
+        state.withLock { state in
+            let id = state.nextID
+            state.nextID += 1
+            return id
+        }
     }
 
     /// - Input: `storedSessionID` — нет входов.
     /// - Output: сохранённый MCP-Session-Id или nil.
     /// - What: читает под локом.
-    /// - Dependencies: нет.
+    /// - Dependencies: `Mutex`.
     private func storedSessionID() -> String? {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        return sessionID
+        state.withLock { $0.sessionID }
     }
 
     /// - Input: `storeSessionID` — значение заголовка MCP-Session-Id.
     /// - Output: нет.
     /// - What: сохраняет под локом для последующих запросов.
-    /// - Dependencies: нет.
+    /// - Dependencies: `Mutex`.
     private func storeSessionID(_ value: String) {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        sessionID = value
+        state.withLock { $0.sessionID = value }
     }
 
     /// - Input: `perform` — объект JSON-RPC запроса.
@@ -367,27 +368,33 @@ private final class HTTPMCPSession: MCPSession, @unchecked Sendable {
 /// Общий живой рантайм: сессии живут между ходами, дескрипторы кэшируются,
 /// discovery параллельный с таймаутом на сервер — медленный сервер не
 /// блокирует остальные и честно попадает в failures.
-package final class LiveMCPRuntime: MCPToolCalling, @unchecked Sendable {
+/// Всё изменяемое состояние рантайма под одним `Mutex` (книга, п. 4.2).
+package final class LiveMCPRuntime: MCPToolCalling, Sendable {
     package static let shared = LiveMCPRuntime()
 
-    /// Таймаут на один сервер при discovery и вызове (секунды).
-    /// Таймаут обнаружения MCP-серверов. Node-серверы под нагрузкой (сборка
-    /// проекта) стартуют дольше 20 с — прежний порог давал ложные «нет ответа
-    /// на initialize», хотя сервер жив (живой отчёт 17.12).
-    package var discoveryTimeout: TimeInterval = 60
+    private struct State: Sendable {
+        /// Таймаут обнаружения MCP-серверов. Node-серверы под нагрузкой (сборка
+        /// проекта) стартуют дольше 20 с — прежний порог давал ложные «нет ответа
+        /// на initialize», хотя сервер жив (живой отчёт 17.12).
+        var discoveryTimeout: TimeInterval = 60
+        var sessions: [String: any MCPSession] = [:]
+        var descriptorsByQualified: [String: MCPToolDescriptor] = [:]
+        var failuresByServer: [String: String] = [:]
+    }
 
-    private let lock = NSLock()
-    private var sessions: [String: any MCPSession] = [:]
-    private var descriptorsByQualified: [String: MCPToolDescriptor] = [:]
-    private var failuresByServer: [String: String] = [:]
+    private let state = Mutex(State())
 
     private init() {}
 
+    /// Таймаут на один сервер при discovery и вызове (секунды).
+    package var discoveryTimeout: TimeInterval {
+        get { state.withLock { $0.discoveryTimeout } }
+        set { state.withLock { $0.discoveryTimeout = newValue } }
+    }
+
     /// Ошибки последнего discovery по серверам (id → причина).
     package var lastFailures: [String: String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return failuresByServer
+        state.withLock { $0.failuresByServer }
     }
 
     /// - Input: `mcpDescriptor` — квалифицированное имя тула.
@@ -395,10 +402,10 @@ package final class LiveMCPRuntime: MCPToolCalling, @unchecked Sendable {
     /// - What: поиск в реестре рантайма.
     /// - Dependencies: реестр дескрипторов.
     package func mcpDescriptor(forQualifiedName qualifiedName: String) -> MCPToolDescriptor? {
-        lock.lock()
-        defer { lock.unlock() }
-        return descriptorsByQualified[qualifiedName]
-            ?? descriptorsByQualified[MCPToolNaming.sanitize(qualifiedName)]
+        state.withLock { state in
+            state.descriptorsByQualified[qualifiedName]
+                ?? state.descriptorsByQualified[MCPToolNaming.sanitize(qualifiedName)]
+        }
     }
 
     /// - Input: `mcpCall` — квалифицированное имя и строковые аргументы.
@@ -409,9 +416,7 @@ package final class LiveMCPRuntime: MCPToolCalling, @unchecked Sendable {
         guard let descriptor = mcpDescriptor(forQualifiedName: qualifiedName) else {
             throw MCPCallError.notConnected("MCP-тул \(qualifiedName) не подключён: нет дескриптора")
         }
-        lock.lock()
-        let session = sessions[descriptor.serverID]
-        lock.unlock()
+        let session = state.withLock { $0.sessions[descriptor.serverID] }
         guard let session else {
             throw MCPCallError.notConnected("MCP-сервер \(descriptor.serverID) не подключён")
         }
@@ -442,9 +447,7 @@ package final class LiveMCPRuntime: MCPToolCalling, @unchecked Sendable {
     /// - What: снимок реестра под локом.
     /// - Dependencies: нет.
     private func snapshotState() -> (tools: [MCPToolDescriptor], failures: [String: String]) {
-        lock.lock()
-        defer { lock.unlock() }
-        return (Array(descriptorsByQualified.values), failuresByServer)
+        state.withLock { (tools: Array($0.descriptorsByQualified.values), failures: $0.failuresByServer) }
     }
 
     /// - Input: `registerTools` — дескрипторы сервера и его id.
@@ -452,11 +455,11 @@ package final class LiveMCPRuntime: MCPToolCalling, @unchecked Sendable {
     /// - What: заменяет дескрипторы сервера и снимает его failure.
     /// - Dependencies: нет.
     private func registerTools(_ tools: [MCPToolDescriptor], serverID: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        descriptorsByQualified = descriptorsByQualified.filter { $0.value.serverID != serverID }
-        for tool in tools { descriptorsByQualified[tool.qualifiedName] = tool }
-        failuresByServer.removeValue(forKey: serverID)
+        state.withLock { state in
+            state.descriptorsByQualified = state.descriptorsByQualified.filter { $0.value.serverID != serverID }
+            for tool in tools { state.descriptorsByQualified[tool.qualifiedName] = tool }
+            state.failuresByServer.removeValue(forKey: serverID)
+        }
     }
 
     /// - Input: `registerFailure` — id сервера и сообщение.
@@ -464,11 +467,11 @@ package final class LiveMCPRuntime: MCPToolCalling, @unchecked Sendable {
     /// - What: терминирует сессию, чистит дескрипторы, фиксирует причину.
     /// - Dependencies: нет.
     private func registerFailure(serverID: String, message: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        sessions.removeValue(forKey: serverID)?.terminate()
-        descriptorsByQualified = descriptorsByQualified.filter { $0.value.serverID != serverID }
-        failuresByServer[serverID] = message
+        state.withLock { state in
+            state.sessions.removeValue(forKey: serverID)?.terminate()
+            state.descriptorsByQualified = state.descriptorsByQualified.filter { $0.value.serverID != serverID }
+            state.failuresByServer[serverID] = message
+        }
     }
 
     /// - Input: `connect` — конфиг сервера.
@@ -496,21 +499,16 @@ package final class LiveMCPRuntime: MCPToolCalling, @unchecked Sendable {
     /// - What: кэш по serverID; HTTP при url без command, иначе stdio-процесс.
     /// - Dependencies: нет.
     private func session(for server: MCPServerEntry, timeout: TimeInterval) throws -> any MCPSession {
-        lock.lock()
-        if let existing = sessions[server.id] {
-            lock.unlock()
+        if let existing = state.withLock({ $0.sessions[server.id] }) {
             return existing
         }
-        lock.unlock()
         let created: any MCPSession
         if server.url != nil, server.command == nil || server.command == server.url {
             created = try HTTPMCPSession(server: server, timeout: timeout)
         } else {
             created = try StdioMCPSession(server: server, timeout: timeout)
         }
-        lock.lock()
-        sessions[server.id] = created
-        lock.unlock()
+        state.withLock { $0.sessions[server.id] = created }
         return created
     }
 

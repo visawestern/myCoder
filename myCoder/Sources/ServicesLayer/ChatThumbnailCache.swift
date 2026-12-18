@@ -83,11 +83,11 @@ package struct ChatThumbnailStats {
     package var emptyReturns = 0  // loader returned nil
 }
 
-/// Immutable hand-off for an AppKit image created and consumed on macOS 13.
-/// NSImage gained a formal Sendable conformance only in macOS 14; the wrapper
-/// crosses only task boundaries and the image is treated as immutable.
+/// Immutable hand-off for an AppKit image between isolation domains.
+/// NSImage is formally Sendable since macOS 14 and the package targets
+/// macOS 26, so the wrapper needs no `@unchecked` (книга, п. 4.2).
 /// Неизменяемая обёртка NSImage для отправки между изоляциями: поле let, мутаций нет; само изображение рисуется только потребителем (Phase 4.3).
-package struct AppImageSendableBox: @unchecked Sendable {
+package struct AppImageSendableBox: Sendable {
     package let image: NSImage?
 
     package init(_ image: NSImage?) {

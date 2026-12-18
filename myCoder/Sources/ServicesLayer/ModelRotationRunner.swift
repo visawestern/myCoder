@@ -1,51 +1,59 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
 import MyCoderServicesLogging
 /// Cooldowns of limited models. Shared between turns: the next turn starts on
 /// a free model, and the first model comes back once its cooldown has passed.
-package final class ModelCooldownStore: @unchecked Sendable {
+/// Состояние под одним `Mutex` (книга, п. 4.2): класс `Sendable` без `@unchecked`.
+package final class ModelCooldownStore: Sendable {
+
+    private struct State: Sendable {
+        var until: [String: Date] = [:]
+        var claimed: [String: Date] = [:]
+    }
 
     package init() {}
     package static let shared = ModelCooldownStore()
-    private let lock = NSLock()
-    private var until: [String: Date] = [:]
-    private var claimed: [String: Date] = [:]
+    private let state = Mutex(State())
 
     /// - Input: ключ модели, время. - Output: до какого времени модель отдыхает, nil — свободна.
-    /// - What: прошедший срок снимается сам. - Dependencies: `NSLock`.
+    /// - What: прошедший срок снимается сам, чтение и снятие — одна секция.
+    /// - Dependencies: `Mutex`.
     package func cooldown(for key: String, now: Date) -> Date? {
-        lock.lock(); defer { lock.unlock() }
-        guard let date = until[key] else { return nil }
-        if date <= now { until[key] = nil; return nil }
-        return date
+        state.withLock { state in
+            guard let date = state.until[key] else { return nil }
+            if date <= now { state.until[key] = nil; return nil }
+            return date
+        }
     }
 
     /// - Input: ключ модели, время следующей проверки, заявленный
     ///   провайдером сброс (справка). - Output: нет.
     /// - What: запоминает лимит модели; заявленный сброс хранится только для
-    ///   статуса и на время проверки не влияет. - Dependencies: `NSLock`.
+    ///   статуса и на время проверки не влияет. - Dependencies: `Mutex`.
     package func setCooldown(_ key: String, until date: Date, claimedReset: Date? = nil) {
-        lock.lock(); defer { lock.unlock() }
-        until[key] = date
-        claimed[key] = claimedReset
+        state.withLock { state in
+            state.until[key] = date
+            state.claimed[key] = claimedReset
+        }
     }
 
     /// - Input: ключ модели. - Output: заявленный провайдером сброс или nil.
     /// - What: справка для статуса «провайдер: сброс через N (не используется)».
-    /// - Dependencies: `NSLock`.
+    /// - Dependencies: `Mutex`.
     package func claimedReset(for key: String) -> Date? {
-        lock.lock(); defer { lock.unlock() }
-        return claimed[key]
+        state.withLock { $0.claimed[key] }
     }
 
     /// - Input: нет. - Output: нет.
-    /// - What: сброс всех лимитов (тесты). - Dependencies: `NSLock`.
+    /// - What: сброс всех лимитов (тесты). - Dependencies: `Mutex`.
     package func reset() {
-        lock.lock(); defer { lock.unlock() }
-        until.removeAll()
-        claimed.removeAll()
+        state.withLock { state in
+            state.until.removeAll()
+            state.claimed.removeAll()
+        }
     }
 }
 

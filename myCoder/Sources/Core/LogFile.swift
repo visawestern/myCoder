@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Общий ограниченный файловый лог (аудит 5.2).
 ///
@@ -11,9 +12,9 @@ package enum LogFile {
 
     /// Сериализует ротацию и запись внутри процесса: два потока не должны
     /// одновременно перемещать `.1` или потерять строки на seek-to-end.
-    private static let lock = NSLock()
-    /// URL-ы, чьи старые архивы уже подрезаны в этом процессе.
-    private static var normalizedPaths = Set<String>()
+    /// URL-ы, чьи старые архивы уже подрезаны в этом процессе. `Mutex`
+    /// (книга, п. 4.2) охраняет и это множество, и всю запись целиком.
+    private static let normalizedPaths = Mutex(Set<String>())
 
     /// Дописывает строку; ошибки диска не роняют основную работу приложения.
     ///
@@ -44,28 +45,28 @@ package enum LogFile {
         archiveCount: Int = LogFile.archiveCount,
         fileManager: FileManager = .default
     ) throws {
-        lock.lock()
-        defer { lock.unlock() }
-        let manager = fileManager
-        try manager.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let data = boundedData(SecretRedactor.redact(line), maxBytes: maxBytes)
-        let currentSize = fileSize(url, manager: manager)
-        if !normalizedPaths.contains(url.path) {
-            // Первый запуск после обновления: старые архивы могли вырасти без
-            // ротации — подрезаем их сразу, не дожидаясь нового витка кольца.
-            try trimArchives(url, archiveCount: archiveCount, maxBytes: maxBytes, manager: manager)
-            normalizedPaths.insert(url.path)
-        }
-        if currentSize > 0, currentSize + UInt64(data.count) > maxBytes {
-            try rotate(url, archiveCount: archiveCount, maxBytes: maxBytes, manager: manager)
-        }
-        if let handle = try? FileHandle(forWritingTo: url) {
-            defer { try? handle.close() }
-            handle.seekToEndOfFile()
-            try handle.write(contentsOf: data)
-        } else {
-            try data.write(to: url)
+        try normalizedPaths.withLock { normalizedPaths in
+            let manager = fileManager
+            try manager.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = boundedData(SecretRedactor.redact(line), maxBytes: maxBytes)
+            let currentSize = fileSize(url, manager: manager)
+            if !normalizedPaths.contains(url.path) {
+                // Первый запуск после обновления: старые архивы могли вырасти без
+                // ротации — подрезаем их сразу, не дожидаясь нового витка кольца.
+                try trimArchives(url, archiveCount: archiveCount, maxBytes: maxBytes, manager: manager)
+                normalizedPaths.insert(url.path)
+            }
+            if currentSize > 0, currentSize + UInt64(data.count) > maxBytes {
+                try rotate(url, archiveCount: archiveCount, maxBytes: maxBytes, manager: manager)
+            }
+            if let handle = try? FileHandle(forWritingTo: url) {
+                defer { try? handle.close() }
+                handle.seekToEndOfFile()
+                try handle.write(contentsOf: data)
+            } else {
+                try data.write(to: url)
+            }
         }
     }
 

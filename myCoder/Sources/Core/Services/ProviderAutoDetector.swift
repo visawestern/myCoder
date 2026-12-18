@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
@@ -226,13 +227,17 @@ package struct URLSessionProviderProbe: ProviderProbe {
 /// Thread-safe holder for the in-flight `URLSessionDataTask` so `onCancel` can
 /// cancel it even though the handler may run on a different thread than the
 /// one that created the task.
-private final class URLSessionTaskBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _task: URLSessionDataTask?
+/// Ссылка под `Mutex` (книга, п. 4.2).
+private final class URLSessionTaskBox: Sendable {
+    private let stored = Mutex<URLSessionDataTask?>(nil)
 
-    package var task: URLSessionDataTask? {
-        get { lock.lock(); defer { lock.unlock() }; return _task }
-        set { lock.lock(); defer { lock.unlock() }; _task = newValue }
+    /// - Input: новая задача (set).
+    /// - Output: текущая задача (get).
+    /// - What: чтение и запись ссылки под замком.
+    /// - Dependencies: `Mutex`.
+    var task: URLSessionDataTask? {
+        get { stored.withLock { $0 } }
+        set { stored.withLock { $0 = newValue } }
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import CryptoKit
 
 import MyCoderCore
@@ -164,7 +165,8 @@ package struct OpenCodeRequestContext: Equatable {
 /// The upstream reads the creation time out of the identifier itself, so one
 /// chat must always reuse the very same session id — a new id would start a
 /// new upstream session and lose the conversation context.
-package final class OpenCodeSessionIdentifierStore: @unchecked Sendable {
+/// Чтение-изменение-запись UserDefaults сериализуется `Mutex` (книга, п. 4.2).
+package final class OpenCodeSessionIdentifierStore: Sendable {
 
     package init() {}
     package struct Entry: Codable, Equatable {
@@ -182,38 +184,47 @@ package final class OpenCodeSessionIdentifierStore: @unchecked Sendable {
 
     private static let defaultsSuffix = "opencode.sessionIdentifiers"
     private static let capacity = 256
-    private let lock = NSLock()
+    /// Замок без данных: охраняет весь цикл load → изменить → save.
+    private let lock = Mutex(())
 
+    /// - Input: исходный id чата и хранилище настроек.
+    /// - Output: стабильный идентификатор сессии для этого чата.
+    /// - What: находит или создаёт запись; весь цикл — один `withLock`.
+    /// - Dependencies: `Mutex`, `UserDefaults`, `OpenCodeRequestContext.identifier`.
     package func identifier(for rawID: String, defaults: UserDefaults = .standard) -> String {
-        lock.lock()
-        defer { lock.unlock() }
-        var entries = load(defaults)
-        if let existing = entries.first(where: { $0.raw == rawID }) {
-            return existing.identifier
+        lock.withLock { _ in
+            var entries = load(defaults)
+            if let existing = entries.first(where: { $0.raw == rawID }) {
+                return existing.identifier
+            }
+            let created = OpenCodeRequestContext.identifier(prefix: "ses", descending: true)
+            entries.append(Entry(raw: rawID, identifier: created))
+            if entries.count > Self.capacity {
+                entries.removeFirst(entries.count - Self.capacity)
+            }
+            save(entries, defaults: defaults)
+            return created
         }
-        let created = OpenCodeRequestContext.identifier(prefix: "ses", descending: true)
-        entries.append(Entry(raw: rawID, identifier: created))
-        if entries.count > Self.capacity {
-            entries.removeFirst(entries.count - Self.capacity)
-        }
-        save(entries, defaults: defaults)
-        return created
     }
 
     /// Replace a session identifier the upstream refused with a fresh one.
     /// The upstream keeps a rate-limited session id blocked for the rest of
     /// the UTC day, so the chat would stay broken until the id changes.
+    /// - Input: отвергнутый идентификатор и хранилище настроек.
+    /// - Output: новый идентификатор или nil, если такого не было.
+    /// - What: замена идентификатора — один `withLock`.
+    /// - Dependencies: `Mutex`, `UserDefaults`, `OpenCodeRequestContext.identifier`.
     package func rotate(identifier: String, defaults: UserDefaults = .standard) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        var entries = load(defaults)
-        guard let index = entries.firstIndex(where: { $0.identifier == identifier }) else {
-            return nil
+        lock.withLock { _ in
+            var entries = load(defaults)
+            guard let index = entries.firstIndex(where: { $0.identifier == identifier }) else {
+                return nil
+            }
+            let created = OpenCodeRequestContext.identifier(prefix: "ses", descending: true)
+            entries[index].identifier = created
+            save(entries, defaults: defaults)
+            return created
         }
-        let created = OpenCodeRequestContext.identifier(prefix: "ses", descending: true)
-        entries[index].identifier = created
-        save(entries, defaults: defaults)
-        return created
     }
 
     private func load(_ defaults: UserDefaults) -> [Entry] {

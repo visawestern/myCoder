@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -248,7 +249,7 @@ package enum WebChatEvent: Equatable {
 /// Tool-approval request with a continuation the driver awaits: the UI
 /// records the pending request, shows the Allow/Deny card, and resolves the
 /// box when the user answers. The driver blocks (bounded) until then.
-package struct WebToolApprovalRequest: Equatable {
+package struct WebToolApprovalRequest: Equatable, Sendable {
     package let id: String
     package let tool: String
     package let message: String
@@ -266,54 +267,70 @@ package struct WebToolApprovalRequest: Equatable {
 }
 
 /// Thread-safe one-slot approval mailbox + bounded wait for the driver.
-package final class WebToolApprovalBox: @unchecked Sendable {
+/// Состояние ящика под `Mutex` (книга, п. 4.2); ожидание — на семафоре вне замка.
+package final class WebToolApprovalBox: Sendable {
+
+    private struct State: Sendable {
+        var pending: WebToolApprovalRequest?
+        var answer: Bool?
+        var answeredID: String?
+    }
 
     package init() {}
 
-    private let lock = NSLock()
+    private let state = Mutex(State())
     private let answerSemaphore = DispatchSemaphore(value: 0)
-    private var pending: WebToolApprovalRequest?
-    private var answer: Bool?
-    private var answeredID: String?
 
     /// Called by the driver (any thread) right before emitting the event.
+    /// - Input: новый запрос одобрения.
+    /// - Output: нет.
+    /// - What: открывает новое поколение ящика одной операцией `withLock`.
+    /// - Dependencies: `Mutex`.
     package func post(_ request: WebToolApprovalRequest) {
-        lock.lock()
-        pending = request
-        answer = nil
-        // Новое поколение: вердикт прошлого запроса больше не действует.
-        answeredID = nil
-        lock.unlock()
+        state.withLock { state in
+            state.pending = request
+            state.answer = nil
+            // Новое поколение: вердикт прошлого запроса больше не действует.
+            state.answeredID = nil
+        }
     }
 
     /// Called by the UI when the user taps Allow/Deny.
+    /// - Input: id запроса и вердикт.
+    /// - Output: нет.
+    /// - What: проверка id и запись вердикта — один `withLock`; семафор — вне замка.
+    /// - Dependencies: `Mutex`, `DispatchSemaphore`.
     package func resolve(id: String, approved: Bool) {
-        lock.lock()
-        // Only the current request may be resolved; a stale answer is dropped.
-        guard pending?.id == id, answer == nil else {
-            lock.unlock()
-            return
+        let accepted = state.withLock { state -> Bool in
+            // Only the current request may be resolved; a stale answer is dropped.
+            guard state.pending?.id == id, state.answer == nil else { return false }
+            state.answer = approved
+            state.answeredID = id
+            state.pending = nil
+            return true
         }
-        answer = approved
-        answeredID = id
-        pending = nil
-        lock.unlock()
-        answerSemaphore.signal()
+        if accepted { answerSemaphore.signal() }
     }
 
     /// The currently pending request, if any (for UI restore after re-render).
+    /// - Input: нет.
+    /// - Output: ожидающий запрос или nil.
+    /// - What: чтение под замком.
+    /// - Dependencies: `Mutex`.
     package func current() -> WebToolApprovalRequest? {
-        lock.lock()
-        defer { lock.unlock() }
-        return pending
+        state.withLock { $0.pending }
     }
 
     /// Whether the request `id` was answered and with what verdict.
+    /// - Input: id запроса.
+    /// - Output: вердикт или nil.
+    /// - What: чтение под замком.
+    /// - Dependencies: `Mutex`.
     package func verdict(for id: String) -> Bool? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard answeredID == id else { return nil }
-        return answer
+        state.withLock { state in
+            guard state.answeredID == id else { return nil }
+            return state.answer
+        }
     }
 
     /// Bounded wait for the user's verdict; nil on timeout/cancellation.
@@ -321,6 +338,10 @@ package final class WebToolApprovalBox: @unchecked Sendable {
     /// Остаточный сигнал прошлого поколения (пользователь ответил уже после
     /// таймаута) потребляется, но не завершает ТЕКУЩЕЕ ожидание: без
     /// answeredID текущего запроса ждём дальше до дедлайна (аудит 2026-12-09).
+    /// - Input: тайм-аут в секундах.
+    /// - Output: вердикт или nil по тайм-ауту.
+    /// - What: ждёт семафор до дедлайна, вердикт читает под замком.
+    /// - Dependencies: `DispatchSemaphore`, `Mutex`.
     package func awaitAnswer(timeoutSeconds: Int) -> Bool? {
         let deadline = Date().addingTimeInterval(TimeInterval(timeoutSeconds))
         while true {
@@ -329,10 +350,7 @@ package final class WebToolApprovalBox: @unchecked Sendable {
             if answerSemaphore.wait(timeout: .now() + remaining) == .timedOut {
                 return nil
             }
-            lock.lock()
-            let verdict = answer
-            let answered = answeredID
-            lock.unlock()
+            let (verdict, answered) = state.withLock { ($0.answer, $0.answeredID) }
             if answered != nil { return verdict }
         }
     }

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -36,21 +37,24 @@ package enum ContextPreviewService {
     }
 
     /// Thread-safe stage log: the compiler reports from a detached task while
-    /// the caller waits for the result.
-    package final class StageCollector: @unchecked Sendable {
-        private let lock = NSLock()
-        private var storage: [ContextStageLogLogic.Stage] = []
+    /// the caller waits for the result. Список под `Mutex` (книга, п. 4.2).
+    package final class StageCollector: Sendable {
+        private let storage = Mutex<[ContextStageLogLogic.Stage]>([])
 
+        /// - Input: завершённый этап.
+        /// - Output: нет.
+        /// - What: дописывает этап под замком.
+        /// - Dependencies: `Mutex`.
         package func append(_ stage: ContextStageLogLogic.Stage) {
-            lock.lock()
-            storage.append(stage)
-            lock.unlock()
+            storage.withLock { $0.append(stage) }
         }
 
+        /// - Input: нет.
+        /// - Output: этапы в порядке поступления.
+        /// - What: снимок списка под замком.
+        /// - Dependencies: `Mutex`.
         package var stages: [ContextStageLogLogic.Stage] {
-            lock.lock()
-            defer { lock.unlock() }
-            return storage
+            storage.withLock { $0 }
         }
     }
 

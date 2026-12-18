@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -144,40 +145,46 @@ package enum SlashCommandRegistry {
 
     // MARK: - Usage history (in-memory, per-session; plan Блок 3 п.33)
 
-    private static var history: [String] = []
     private static let historyLimit = 10
     /// The registry is process-wide, and slash commands can be executed from
     /// more than one task (and tests exercise it concurrently). Without this
     /// lock simultaneous `removeAll` + `insert` corrupt the array's storage.
-    private static let historyLock = NSLock()
+    /// История под `Mutex` (книга, п. 4.2).
+    private static let history = Mutex<[String]>([])
 
+    /// - Input: имя выполненной команды.
+    /// - Output: нет.
+    /// - What: переносит команду в начало истории и режет до лимита — один `withLock`.
+    /// - Dependencies: `Mutex`.
     package static func recordUsage(name: String) {
-        historyLock.lock()
-        defer { historyLock.unlock() }
-        history.removeAll { $0 == name }
-        history.insert(name, at: 0)
-        if history.count > historyLimit { history.removeLast(history.count - historyLimit) }
+        history.withLock { history in
+            history.removeAll { $0 == name }
+            history.insert(name, at: 0)
+            if history.count > historyLimit { history.removeLast(history.count - historyLimit) }
+        }
     }
 
+    /// - Input: нет.
+    /// - Output: имена команд, недавние первыми.
+    /// - What: снимок истории под замком.
+    /// - Dependencies: `Mutex`.
     package static func usageHistory() -> [String] {
-        historyLock.lock()
-        defer { historyLock.unlock() }
-        return history
+        history.withLock { $0 }
     }
 
     /// Order commands so recently-used ones come first (frecency-lite: by recency).
     package static func orderedByUsage(_ commands: [SlashCommand]) -> [SlashCommand] {
-        historyLock.lock()
-        let snapshot = history
-        historyLock.unlock()
+        let snapshot = history.withLock { $0 }
         let used = snapshot.compactMap { name in commands.first { $0.name == name } }
         let rest = commands.filter { c in !snapshot.contains(c.name) }
         return used + rest
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: очищает историю под замком.
+    /// - Dependencies: `Mutex`.
     package static func resetHistory() {
-        historyLock.lock()
-        defer { historyLock.unlock() }
-        history.removeAll()
+        history.withLock { $0.removeAll() }
     }
 }

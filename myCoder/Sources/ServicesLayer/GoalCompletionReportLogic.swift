@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -304,38 +305,37 @@ package enum GoalCompletionReportLogic {
 
 /// Per-goal counter of completion rework cycles, so the fix-loop is bounded
 /// instead of spinning forever on a stubborn item.
-package final class GoalCompletionAttemptStore {
+/// Счётчики под `Mutex` (книга, п. 4.2): класс `Sendable`.
+package final class GoalCompletionAttemptStore: Sendable {
     package static let shared = GoalCompletionAttemptStore()
 
-    private let lock = NSLock()
-    private var counts: [UUID: Int] = [:]
+    private let counts = Mutex<[UUID: Int]>([:])
 
     /// - Input: goal id.
     /// - Output: the attempt number after incrementing (1-based).
     /// - What: thread-safe increment.
-    /// - Dependencies: `NSLock`.
+    /// - Dependencies: `Mutex`.
     package func increment(_ goalID: UUID) -> Int {
-        lock.lock(); defer { lock.unlock() }
-        let next = (counts[goalID] ?? 0) + 1
-        counts[goalID] = next
-        return next
+        counts.withLock { counts in
+            let next = (counts[goalID] ?? 0) + 1
+            counts[goalID] = next
+            return next
+        }
     }
 
     /// - Input: goal id.
     /// - Output: none.
     /// - What: clears the counter (goal accepted or removed).
-    /// - Dependencies: `NSLock`.
+    /// - Dependencies: `Mutex`.
     package func reset(_ goalID: UUID) {
-        lock.lock(); defer { lock.unlock() }
-        counts.removeValue(forKey: goalID)
+        counts.withLock { _ = $0.removeValue(forKey: goalID) }
     }
 
     /// - Input: goal id.
     /// - Output: attempts so far (0 when none).
     /// - What: read-only peek for tests/diagnostics.
-    /// - Dependencies: `NSLock`.
+    /// - Dependencies: `Mutex`.
     package func peek(_ goalID: UUID) -> Int {
-        lock.lock(); defer { lock.unlock() }
-        return counts[goalID] ?? 0
+        counts.withLock { $0[goalID] ?? 0 }
     }
 }

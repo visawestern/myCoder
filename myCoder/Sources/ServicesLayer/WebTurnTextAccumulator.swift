@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -10,14 +11,12 @@ import MyCoderStorage
 /// the block, not duplicate it; across tool rounds each new message starts a
 /// fresh block; the FINAL answer appends after everything without erasing
 /// earlier thinking/answers.
-package final class WebTurnTextAccumulator: @unchecked Sendable {
+/// Состояние под `Mutex` (книга, п. 4.2): каждое поглощение снимка — одна
+/// атомарная операция чтение-изменение-запись внутри `withLock`.
+package final class WebTurnTextAccumulator: Sendable {
 
     package init() {}
-    private let lock = NSLock()
-    /// Closed blocks (thinking prose, post-tool answers) — never modified again.
-    private var closedBlocks: [String] = []
-    /// The in-flight snapshot block: grows by extension detection.
-    private var currentSnapshot = ""
+    private let state = Mutex(WebTurnTextState())
 
     /// Absorb a streaming snapshot. Returns the full display text:
     /// closed blocks + the (possibly extended) current snapshot.
@@ -29,9 +28,49 @@ package final class WebTurnTextAccumulator: @unchecked Sendable {
     /// SAME bubble are therefore adopted/merged; only genuinely different
     /// text (low shared head) starts a fresh block. Within a round the
     /// longest draft wins — never shrinks (append-only).
+    /// - Input: очередной снимок текста.
+    /// - Output: полный текст для показа.
+    /// - What: атомарно поглощает снимок в одном `withLock`.
+    /// - Dependencies: `Mutex`, `WebTurnTextState.absorb`.
     package func absorb(_ snapshot: String) -> String {
-        lock.lock()
-        defer { lock.unlock() }
+        state.withLock { $0.absorb(snapshot) }
+    }
+
+    /// Absorb the FINAL answer: it lands as its own trailing block, keeping
+    /// everything streamed before it (thinking, earlier tool-round answers).
+    /// If it continues the in-flight snapshot (including a re-rendered
+    /// draft), merge instead of duplicating.
+    /// - Input: финальный ответ.
+    /// - Output: полный текст для показа.
+    /// - What: атомарно поглощает финальный ответ в одном `withLock`.
+    /// - Dependencies: `Mutex`, `WebTurnTextState.absorbFinal`.
+    package func absorbFinal(_ answer: String) -> String {
+        state.withLock { $0.absorbFinal(answer) }
+    }
+
+    /// Close the in-flight block (a tool round completed; the post-tool
+    /// answer must start a fresh block, not graft onto the previous text).
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: атомарно закрывает текущий блок.
+    /// - Dependencies: `Mutex`.
+    package func closeBlock() {
+        state.withLock { $0.closeBlock() }
+    }
+}
+
+/// Изменяемое состояние аккумулятора; живёт только внутри `Mutex`.
+private struct WebTurnTextState: Sendable {
+    /// Closed blocks (thinking prose, post-tool answers) — never modified again.
+    var closedBlocks: [String] = []
+    /// The in-flight snapshot block: grows by extension detection.
+    var currentSnapshot = ""
+
+    /// - Input: снимок текста.
+    /// - Output: полный текст для показа.
+    /// - What: логика поглощения снимка (вызывается под замком).
+    /// - Dependencies: `isSameDraft`, `novelSuffix`.
+    mutating func absorb(_ snapshot: String) -> String {
         let snap = snapshot.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !snap.isEmpty else { return displayTextLocked() }
         let cur = currentSnapshot
@@ -100,9 +139,11 @@ package final class WebTurnTextAccumulator: @unchecked Sendable {
     /// everything streamed before it (thinking, earlier tool-round answers).
     /// If it continues the in-flight snapshot (including a re-rendered
     /// draft), merge instead of duplicating.
-    package func absorbFinal(_ answer: String) -> String {
-        lock.lock()
-        defer { lock.unlock() }
+    /// - Input: финальный ответ.
+    /// - Output: полный текст для показа.
+    /// - What: логика поглощения финального ответа (вызывается под замком).
+    /// - Dependencies: `isSameDraft`, `novelSuffix`.
+    mutating func absorbFinal(_ answer: String) -> String {
         let ans = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !ans.isEmpty else { return displayTextLocked() }
         let cur = currentSnapshot
@@ -131,14 +172,20 @@ package final class WebTurnTextAccumulator: @unchecked Sendable {
 
     /// Close the in-flight block (a tool round completed; the post-tool
     /// answer must start a fresh block, not graft onto the previous text).
-    package func closeBlock() {
-        lock.lock()
-        defer { lock.unlock() }
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: переносит текущий снимок в закрытые блоки.
+    /// - Dependencies: нет.
+    mutating func closeBlock() {
         guard !currentSnapshot.isEmpty else { return }
         closedBlocks.append(currentSnapshot)
         currentSnapshot = ""
     }
 
+    /// - Input: нет.
+    /// - Output: закрытые блоки и текущий снимок через разделитель.
+    /// - What: собирает текст для показа.
+    /// - Dependencies: нет.
     private func displayTextLocked() -> String {
         (closedBlocks + [currentSnapshot])
             .filter { !$0.isEmpty }

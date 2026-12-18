@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Dispatch
 
 import MyCoderCore
@@ -131,15 +132,19 @@ package struct DeadlineOutcome<T: Sendable>: Sendable {
 }
 
 /// One-shot latch: exactly one racer may resume the continuation.
-private final class ResultBox<T>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var claimed = false
+/// Флаг под `Mutex` (книга, п. 4.2): проверка и захват — один `withLock`.
+private final class ResultBox<T>: Sendable {
+    private let claimed = Mutex(false)
 
-    package func claim() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if claimed { return false }
-        claimed = true
-        return true
+    /// - Input: нет.
+    /// - Output: true только у первого вызвавшего.
+    /// - What: атомарно проверяет и ставит флаг захвата.
+    /// - Dependencies: `Mutex`.
+    func claim() -> Bool {
+        claimed.withLock { claimed in
+            if claimed { return false }
+            claimed = true
+            return true
+        }
     }
 }

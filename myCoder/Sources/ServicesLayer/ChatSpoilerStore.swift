@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -34,13 +35,12 @@ package enum ChatSpoilerStateLogic {
 ///   по одному ключу на сообщение — оттого после перезапуска все
 ///   спойлеры были открыты, а соседи делили состояние.
 /// - Dependencies: нет.
-/// Потокобезопасность: словарь под `NSLock` — стор зовётся и из init
-/// вью (nonisolated), и с главного потока рендера.
-package final class ChatSpoilerStore: @unchecked Sendable {
+/// Потокобезопасность: словарь под `Mutex` (книга, п. 4.2) — стор зовётся
+/// и из init вью (nonisolated), и с главного потока рендера.
+package final class ChatSpoilerStore: Sendable {
     package static let shared = ChatSpoilerStore()
 
-    private let lock = NSLock()
-    private var storage: [String: Bool] = [:]
+    private let storage = Mutex<[String: Bool]>([:])
 
     /// Снимок всех выборов (для тестов/диагностики).
     ///
@@ -49,9 +49,7 @@ package final class ChatSpoilerStore: @unchecked Sendable {
     /// - What: чтение без раскрытия внутреннего словаря наружу.
     /// - Dependencies: нет.
     package var values: [String: Bool] {
-        lock.lock()
-        defer { lock.unlock() }
-        return storage
+        storage.withLock { $0 }
     }
 
     /// - Input: `spoilerID` — ключ спойлера.
@@ -59,9 +57,7 @@ package final class ChatSpoilerStore: @unchecked Sendable {
     /// - What: читает словарь выборов.
     /// - Dependencies: нет.
     package func userValue(for spoilerID: String) -> Bool? {
-        lock.lock()
-        defer { lock.unlock() }
-        return storage[spoilerID]
+        storage.withLock { $0[spoilerID] }
     }
 
     /// - Input: `spoilerID`; `isActiveDefault` — автоматика для нетронутого.
@@ -80,9 +76,7 @@ package final class ChatSpoilerStore: @unchecked Sendable {
     /// - What: записывает выбор пользователя (последняя запись побеждает).
     /// - Dependencies: нет.
     package func setExpanded(_ expanded: Bool, spoilerID: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        storage[spoilerID] = expanded
+        storage.withLock { $0[spoilerID] = expanded }
     }
 
     /// - Input: нет.
@@ -90,8 +84,6 @@ package final class ChatSpoilerStore: @unchecked Sendable {
     /// - What: очищает все выборы (вход в чат: все спойлеры закрыты).
     /// - Dependencies: нет.
     package func reset() {
-        lock.lock()
-        defer { lock.unlock() }
-        storage = [:]
+        storage.withLock { $0 = [:] }
     }
 }

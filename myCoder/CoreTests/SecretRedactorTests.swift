@@ -51,4 +51,39 @@ struct SecretRedactorTests {
         #expect(!written.contains("abcdef123456"))
         #expect(written.contains("[masked]"))
     }
+
+    /// Книга, п. 4.2: реестр ключей под `Mutex`. Ключей 100, а не 1 000:
+    /// реестр общий на процесс, и каждый лишний ключ замедляет `redact`
+    /// во всех остальных тестах.
+    @Test("Параллельная регистрация ключей не теряет ни одного")
+    func concurrentRegistrationKeepsEveryKey() async {
+        let keys = (0..<100).map { "stress-key-\($0)-\(UUID().uuidString.prefix(8))" }
+        await withTaskGroup(of: Void.self) { group in
+            for key in keys {
+                group.addTask { SecretRedactor.register(key) }
+            }
+        }
+        let text = SecretRedactor.redact(keys.joined(separator: " "))
+        let leaked = keys.filter { text.contains($0) }
+        #expect(leaked.isEmpty)
+    }
+
+    /// Книга, п. 4.2: запись лога под `Mutex` — 1 000 параллельных строк.
+    @Test("Параллельная запись в файловый лог не теряет строк")
+    func concurrentLogAppendsKeepEveryLine() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("log-stress-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("stress.log")
+        await withTaskGroup(of: Void.self) { group in
+            for index in 0..<1_000 {
+                group.addTask { LogFile.append("line \(index)\n", to: url) }
+            }
+        }
+        let lines = try String(contentsOf: url, encoding: .utf8)
+            .split(separator: "\n")
+        #expect(lines.count == 1_000)
+        #expect(Set(lines).count == 1_000)
+    }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Darwin
 
 import MyCoderCore
@@ -538,21 +539,20 @@ package enum BrowserLaunchModeLogic {
 }
 
 /// Потокобезопасный флаг для ответа пробы порта: колбэк URLSession пишет
-/// его на своём потоке, а читает вызывающий поток (F21).
-private final class LockedFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored = false
+/// его на своём потоке, а читает вызывающий поток (F21). Значение под
+/// `Mutex` (книга, п. 4.2).
+private final class LockedFlag: Sendable {
+    private let stored = Mutex(false)
 
     /// - Input: новое значение. - Output: none.
-    /// - What: запись под замком. - Dependencies: NSLock.
-    package func set(_ newValue: Bool) {
-        lock.lock(); stored = newValue; lock.unlock()
+    /// - What: запись под замком. - Dependencies: `Mutex`.
+    func set(_ newValue: Bool) {
+        stored.withLock { $0 = newValue }
     }
 
     /// - Input: none. - Output: текущее значение.
-    /// - What: чтение под замком. - Dependencies: NSLock.
-    package var value: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return stored
+    /// - What: чтение под замком. - Dependencies: `Mutex`.
+    var value: Bool {
+        stored.withLock { $0 }
     }
 }

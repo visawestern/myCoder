@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -19,7 +20,9 @@ package enum GoalStore {
     /// Сериализация мутаций общего goals.json: load-modify-save без неё
     /// теряет обновления, когда план пишут конкурентно верификация хода,
     /// todo-sync и оркестратор (2026-12-09).
-    private static let mutationLock = NSLock()
+    /// Замок без данных под `Mutex` (книга, п. 4.2): охраняет весь цикл
+    /// load → изменить → save.
+    private static let mutationLock = Mutex(())
 
     package static func storeURL(homeDirectory: URL) -> URL {
         MyCoderPaths.goalsURL(homeDirectory: homeDirectory)
@@ -58,43 +61,43 @@ package enum GoalStore {
     /// - What: единственный сериализованный путь «прочитать-изменить-
     ///   записать»; `body` НЕ должен вызывать функции `GoalStore` (иначе
     ///   дедлок нерекурсивной блокировки).
-    /// - Dependencies: `mutationLock`, `load`, `save`.
+    /// - Dependencies: `mutationLock` (`Mutex`), `load`, `save`.
     @discardableResult
     package static func mutate(id: UUID, homeDirectory: URL, fileManager: FileManager = .default,
                        _ body: (inout UserGoal) -> Void) throws -> Bool {
-        mutationLock.lock()
-        defer { mutationLock.unlock() }
-        var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
-        guard let idx = goals.firstIndex(where: { $0.id == id }) else { return false }
-        body(&goals[idx])
-        goals[idx].updatedAt = Date()
-        try save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
-        return true
+        try mutationLock.withLock { _ in
+            var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
+            guard let idx = goals.firstIndex(where: { $0.id == id }) else { return false }
+            body(&goals[idx])
+            goals[idx].updatedAt = Date()
+            try save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
+            return true
+        }
     }
 
     @discardableResult
     package static func upsert(_ goal: UserGoal, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
-        mutationLock.lock()
-        defer { mutationLock.unlock() }
-        var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
-        if let idx = goals.firstIndex(where: { $0.id == goal.id }) {
-            goals[idx] = goal
-        } else {
-            goals.append(goal)
+        try mutationLock.withLock { _ in
+            var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
+            if let idx = goals.firstIndex(where: { $0.id == goal.id }) {
+                goals[idx] = goal
+            } else {
+                goals.append(goal)
+            }
+            try save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
+            return true
         }
-        try save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
-        return true
     }
 
     @discardableResult
     package static func remove(id: UUID, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
-        mutationLock.lock()
-        defer { mutationLock.unlock() }
-        var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
-        guard let idx = goals.firstIndex(where: { $0.id == id }) else { return false }
-        goals.remove(at: idx)
-        try save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
-        return true
+        try mutationLock.withLock { _ in
+            var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
+            guard let idx = goals.firstIndex(where: { $0.id == id }) else { return false }
+            goals.remove(at: idx)
+            try save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
+            return true
+        }
     }
 
     /// Update a goal's state and touch `updatedAt`.
@@ -136,22 +139,22 @@ package enum GoalStore {
     @discardableResult
     package static func pauseActiveGoals(homeDirectory: URL, reason: String? = nil,
                                 fileManager: FileManager = .default) -> Int {
-        mutationLock.lock()
-        defer { mutationLock.unlock() }
-        var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
-        var changed = 0
-        for idx in goals.indices where goals[idx].state == .active {
-            goals[idx].state = .paused
-            if let reason, !reason.isEmpty {
-                goals[idx].lastError = reason
+        mutationLock.withLock { _ in
+            var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
+            var changed = 0
+            for idx in goals.indices where goals[idx].state == .active {
+                goals[idx].state = .paused
+                if let reason, !reason.isEmpty {
+                    goals[idx].lastError = reason
+                }
+                goals[idx].updatedAt = Date()
+                changed += 1
             }
-            goals[idx].updatedAt = Date()
-            changed += 1
+            if changed > 0 {
+                try? save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
+            }
+            return changed
         }
-        if changed > 0 {
-            try? save(goals, homeDirectory: homeDirectory, fileManager: fileManager)
-        }
-        return changed
     }
 
     /// Пауза активных целей при запуске: прерванная выходом/крашем цель не

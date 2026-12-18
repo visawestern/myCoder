@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -75,8 +76,8 @@ package enum CompletionSoundLogic {
 package final class CompletionSoundPlayer {
     package static let shared = CompletionSoundPlayer()
 
-    private let lock = NSLock()
-    private var lastPlayedAt: Date?
+    /// Момент последнего звука под `Mutex` (книга, п. 4.2).
+    private let lastPlayedAt = Mutex<Date?>(nil)
     /// Минимальный интервал между звуками, чтобы дубли одного хода не
     /// проигрывались дважды.
     private let minInterval: TimeInterval
@@ -97,23 +98,29 @@ package final class CompletionSoundPlayer {
 
     /// Проигрывает звук, если с прошлого раза прошло не меньше `minInterval`.
     /// Возвращает `true`, если звук действительно проигран.
+    /// - Input: нет.
+    /// - Output: true, если звук проигран.
+    /// - What: проверка интервала, отметка и звук — один `withLock`, как и раньше под замком.
+    /// - Dependencies: `Mutex`, `now`, `playSound`.
     @discardableResult
     package func playIfNeeded() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        let current = now()
-        if let last = lastPlayedAt, current.timeIntervalSince(last) < minInterval {
-            return false
+        lastPlayedAt.withLock { lastPlayedAt in
+            let current = now()
+            if let last = lastPlayedAt, current.timeIntervalSince(last) < minInterval {
+                return false
+            }
+            lastPlayedAt = current
+            playSound()
+            return true
         }
-        lastPlayedAt = current
-        playSound()
-        return true
     }
 
     /// Сброс дедупликации (для тестов и перезапуска сессии).
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: забывает момент последнего звука под замком.
+    /// - Dependencies: `Mutex`.
     package func reset() {
-        lock.lock()
-        lastPlayedAt = nil
-        lock.unlock()
+        lastPlayedAt.withLock { $0 = nil }
     }
 }

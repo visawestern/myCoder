@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Network
 
 import MyCoderCore
@@ -115,52 +116,56 @@ package enum ModelProxyLogic {
 }
 
 /// Круговой выбор прокси и кэш сессий URLSession по прокси.
-package final class ModelProxyRotation: @unchecked Sendable {
+/// Всё изменяемое состояние под одним `Mutex` (книга, п. 4.2).
+package final class ModelProxyRotation: Sendable {
     package static let shared = ModelProxyRotation(text: AppSettings.load().httpProxy)
     /// Сколько секунд пропускается прокси, на котором запрос упал.
     package static let cooldown: TimeInterval = 60
 
-    private struct SessionKey: Hashable {
-        package let endpoint: ModelProxyEndpoint
-        package let requestTimeout: TimeInterval
-        package let resourceTimeout: TimeInterval
+    private struct SessionKey: Hashable, Sendable {
+        let endpoint: ModelProxyEndpoint
+        let requestTimeout: TimeInterval
+        let resourceTimeout: TimeInterval
     }
 
-    private let lock = NSLock()
-    private var text: String
-    private var endpoints: [ModelProxyEndpoint]
-    private var cursor = 0
-    private var failedUntil: [ModelProxyEndpoint: Date] = [:]
-    private var sessions: [SessionKey: URLSession] = [:]
+    private struct State: Sendable {
+        var text: String
+        var endpoints: [ModelProxyEndpoint]
+        var cursor = 0
+        var failedUntil: [ModelProxyEndpoint: Date] = [:]
+        var sessions: [SessionKey: URLSession] = [:]
+    }
+
+    private let state: Mutex<State>
 
     /// - Input: текст настройки. - Output: экземпляр. - What: разбирает
     ///   список. - Dependencies: `ModelProxyLogic.parse`.
     package init(text: String) {
-        self.text = text
-        self.endpoints = ModelProxyLogic.parse(text)
+        state = Mutex(State(text: text, endpoints: ModelProxyLogic.parse(text)))
     }
 
     /// Текущий список прокси.
     package var currentEndpoints: [ModelProxyEndpoint] {
-        lock.lock(); defer { lock.unlock() }
-        return endpoints
+        state.withLock { $0.endpoints }
     }
 
     /// - Input: новый текст настройки.
     /// - Output: нет.
     /// - What: при изменении списка сбрасывает очередь, отметки об ошибках
-    ///   и кэш сессий; новые запросы сразу идут по новому списку.
-    /// - Dependencies: `ModelProxyLogic.parse`.
+    ///   и кэш сессий; новые запросы сразу идут по новому списку. Сброс —
+    ///   одна операция `withLock`, старые сессии закрываются вне замка.
+    /// - Dependencies: `ModelProxyLogic.parse`, `Mutex`.
     package func update(text newText: String) {
-        lock.lock()
-        guard newText != text else { lock.unlock(); return }
-        text = newText
-        endpoints = ModelProxyLogic.parse(newText)
-        cursor = 0
-        failedUntil = [:]
-        let old = Array(sessions.values)
-        sessions = [:]
-        lock.unlock()
+        let old = state.withLock { state -> [URLSession] in
+            guard newText != state.text else { return [] }
+            state.text = newText
+            state.endpoints = ModelProxyLogic.parse(newText)
+            state.cursor = 0
+            state.failedUntil = [:]
+            let old = Array(state.sessions.values)
+            state.sessions = [:]
+            return old
+        }
         old.forEach { $0.finishTasksAndInvalidate() }
     }
 
@@ -168,31 +173,32 @@ package final class ModelProxyRotation: @unchecked Sendable {
     /// - Output: следующий прокси по кругу или nil (напрямую).
     /// - What: пропускает прокси, упавшие меньше `cooldown` назад; если
     ///   упали все, берёт следующий по кругу — прямой выход мог быть
-    ///   именно тем, от чего прокси защищают.
-    /// - Dependencies: `ModelProxyLogic.usesProxy`.
+    ///   именно тем, от чего прокси защищают. Выбор и сдвиг курсора — один
+    ///   `withLock`.
+    /// - Dependencies: `ModelProxyLogic.usesProxy`, `Mutex`.
     package func next(for url: URL, now: Date = Date()) -> ModelProxyEndpoint? {
         guard ModelProxyLogic.usesProxy(url) else { return nil }
-        lock.lock(); defer { lock.unlock() }
-        guard !endpoints.isEmpty else { return nil }
-        for offset in 0..<endpoints.count {
-            let candidate = endpoints[(cursor + offset) % endpoints.count]
-            if let until = failedUntil[candidate], until > now { continue }
-            cursor = (cursor + offset + 1) % endpoints.count
-            return candidate
+        return state.withLock { state -> ModelProxyEndpoint? in
+            let endpoints = state.endpoints
+            guard !endpoints.isEmpty else { return nil }
+            for offset in 0..<endpoints.count {
+                let candidate = endpoints[(state.cursor + offset) % endpoints.count]
+                if let until = state.failedUntil[candidate], until > now { continue }
+                state.cursor = (state.cursor + offset + 1) % endpoints.count
+                return candidate
+            }
+            let fallback = endpoints[state.cursor % endpoints.count]
+            state.cursor = (state.cursor + 1) % endpoints.count
+            return fallback
         }
-        let fallback = endpoints[cursor % endpoints.count]
-        cursor = (cursor + 1) % endpoints.count
-        return fallback
     }
 
     /// - Input: прокси, на котором запрос не дошёл, и время.
     /// - Output: нет.
     /// - What: прокси пропускается `cooldown` секунд.
-    /// - Dependencies: нет.
+    /// - Dependencies: `Mutex`, `AppLog`.
     package func markFailed(_ endpoint: ModelProxyEndpoint, now: Date = Date()) {
-        lock.lock()
-        failedUntil[endpoint] = now.addingTimeInterval(Self.cooldown)
-        lock.unlock()
+        state.withLock { $0.failedUntil[endpoint] = now.addingTimeInterval(Self.cooldown) }
         AppLog.append("🌐 model proxy failed, skipped for \(Int(Self.cooldown)) s: \(endpoint.label)")
     }
 
@@ -200,8 +206,8 @@ package final class ModelProxyRotation: @unchecked Sendable {
     /// - Output: сессия через следующий прокси и сам прокси, или nil —
     ///   тогда вызывающий идёт напрямую своей сессией.
     /// - What: сессии кэшируются по прокси и лимитам, чтобы не создавать
-    ///   новую на каждый запрос.
-    /// - Dependencies: `next(for:)`, `ModelProxyLogic.configuration`.
+    ///   новую на каждый запрос; поиск и вставка — один `withLock`.
+    /// - Dependencies: `next(for:)`, `ModelProxyLogic.configuration`, `Mutex`.
     package func session(for url: URL,
                  requestTimeout: TimeInterval,
                  resourceTimeout: TimeInterval) -> (session: URLSession, endpoint: ModelProxyEndpoint)? {
@@ -209,14 +215,16 @@ package final class ModelProxyRotation: @unchecked Sendable {
               let proxy = ModelProxyLogic.configuration(for: endpoint) else { return nil }
         let key = SessionKey(endpoint: endpoint, requestTimeout: requestTimeout,
                              resourceTimeout: resourceTimeout)
-        lock.lock(); defer { lock.unlock() }
-        if let cached = sessions[key] { return (cached, endpoint) }
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = requestTimeout
-        config.timeoutIntervalForResource = resourceTimeout
-        config.proxyConfigurations = [proxy]
-        let session = URLSession(configuration: config)
-        sessions[key] = session
+        let session = state.withLock { state -> URLSession in
+            if let cached = state.sessions[key] { return cached }
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = requestTimeout
+            config.timeoutIntervalForResource = resourceTimeout
+            config.proxyConfigurations = [proxy]
+            let session = URLSession(configuration: config)
+            state.sessions[key] = session
+            return session
+        }
         return (session, endpoint)
     }
 }

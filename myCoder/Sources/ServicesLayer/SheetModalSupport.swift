@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import AppKit
 
 import MyCoderCore
@@ -81,24 +82,28 @@ package enum SheetModalSupport {
 
 /// Ровно-один-resume latch для sheet-колбэков: клик, таймаут и отмена
 /// завершают ожидание один раз; остальные попытки игнорируются.
-package final class SheetResponseLatch<T>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<T?, Never>?
-    private var finished = false
+/// Состояние под `Mutex` (книга, п. 4.2); continuation резюмится вне замка.
+package final class SheetResponseLatch<T>: Sendable {
+    private struct State {
+        var continuation: CheckedContinuation<T?, Never>?
+        var finished = false
+    }
+
+    private let state = Mutex(State())
+
+    package init() {}
 
     /// - Input: continuation ожидания sheet.
     /// - Output: none.
     /// - What: сохраняет continuation; если финиш уже случился — сразу резюмит nil.
-    /// - Dependencies: none.
+    /// - Dependencies: `Mutex`.
     package func install(_ cont: CheckedContinuation<T?, Never>) {
-        lock.lock()
-        if finished {
-            lock.unlock()
-            cont.resume(returning: nil)
-            return
+        let alreadyFinished = state.withLock { state -> Bool in
+            if state.finished { return true }
+            state.continuation = cont
+            return false
         }
-        continuation = cont
-        lock.unlock()
+        if alreadyFinished { cont.resume(returning: nil) }
     }
 
     /// Завершено ли ожидание (клик/таймаут/отмена уже выиграли).
@@ -106,28 +111,24 @@ package final class SheetResponseLatch<T>: @unchecked Sendable {
     /// - Input: нет.
     /// - Output: true, если resume уже произошёл (в том числе до install).
     /// - What: позволяет не презентовать sheet после ранней отмены.
-    /// - Dependencies: `lock`.
+    /// - Dependencies: `Mutex`.
     package var isFinished: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return finished
+        state.withLock { $0.finished }
     }
 
     /// - Input: значение ответа (nil — таймаут/отмена).
     /// - Output: true, если этот вызов завершил ожидание.
     /// - What: атомарно завершает latch один раз; последующие вызовы — no-op.
-    /// - Dependencies: none.
+    /// - Dependencies: `Mutex`.
     @discardableResult
     package func resume(_ value: T?) -> Bool {
-        lock.lock()
-        guard !finished, let cont = continuation else {
-            finished = true
-            lock.unlock()
-            return false
+        let cont = state.withLock { state -> CheckedContinuation<T?, Never>? in
+            let current = state.finished ? nil : state.continuation
+            state.finished = true
+            state.continuation = nil
+            return current
         }
-        finished = true
-        continuation = nil
-        lock.unlock()
+        guard let cont else { return false }
         cont.resume(returning: value)
         return true
     }
