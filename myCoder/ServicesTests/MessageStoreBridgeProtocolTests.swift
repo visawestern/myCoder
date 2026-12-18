@@ -10,7 +10,10 @@ import Testing
 @Suite("MessageStore — history через protocol-bridge")
 struct MessageStoreBridgeProtocolTests {
 
-    private final class FakeBridge: MessageHistoryBridging {
+    /// `@unchecked`: тестовый двойник; поля задаёт тест до запуска стора,
+    /// а стор обращается к мосту по одному вызову за раз (фоновая подгрузка
+    /// идёт, пока главный актёр её ждёт) — одновременного доступа нет.
+    private final class FakeBridge: MessageHistoryBridging, @unchecked Sendable {
         var tail: [Message] = []
         var totalCount = 0
         var older: ([Message], Bool) = ([], false)

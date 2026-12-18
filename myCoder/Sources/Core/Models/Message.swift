@@ -32,13 +32,13 @@ package enum MessageType: String, CaseIterable, Identifiable {
     }
 }
 
-package enum MessageRole {
+package enum MessageRole: Sendable {
     case user
     case assistant
     case system
 }
 
-package enum MessageAction: String {
+package enum MessageAction: String, Sendable {
     case wrote = "Wrote"
     case updated = "Updated"
     case ran = "Ran"
@@ -90,7 +90,7 @@ package enum PlusMenuItem: String, CaseIterable {
 /// multi-call response visible and independently resolvable. `callID` links
 /// the card to the exact tool-call part so the card can be rendered directly
 /// after that call in the chat.
-package struct PendingToolApproval: Identifiable, Equatable {
+package struct PendingToolApproval: Identifiable, Equatable, Sendable {
     package let id: String
     package let callID: String
     package let tool: String
@@ -129,7 +129,7 @@ package struct PendingToolApproval: Identifiable, Equatable {
     }
 }
 
-package struct Message: Identifiable {
+package struct Message: Identifiable, Sendable {
     package let id: String
     package var serverID: String?  // Server-assigned ID for DB reconciliation
     package let role: MessageRole
@@ -249,7 +249,7 @@ package struct Message: Identifiable {
 /// Telegram-style sender line: send time + provider/model chips + the exact
 /// call parameters (user directive 2026-10-29, §15.5). Stored as JSON in the
 /// message `metadata` column.
-package struct MessageSendInfo: Codable, Equatable, Hashable {
+package struct MessageSendInfo: Codable, Equatable, Hashable, Sendable {
     package var modelID: String?
     package var providerID: String?
     package var temperature: Double?
@@ -367,7 +367,7 @@ package struct ContextAssemblyReport: Equatable, Codable, Sendable {
     }
 }
 
-package enum MessagePartContent: Identifiable {
+package enum MessagePartContent: Identifiable, Sendable {
     case text(String)
     case reasoning(String)
     case toolCall(name: String, args: String, result: String?, callID: String?)
@@ -414,7 +414,7 @@ package enum MessagePartContent: Identifiable {
     }
 }
 
-package struct FileInfo: Identifiable {
+package struct FileInfo: Identifiable, Sendable {
     package let id = UUID()
     package let name: String
     package let type: FileType
@@ -427,7 +427,7 @@ package struct FileInfo: Identifiable {
     }
 }
 
-package enum FileType: String {
+package enum FileType: String, Sendable {
     case html = "HTML"
     case css = "CSS"
     case javascript = "JS"
@@ -473,7 +473,7 @@ package enum FileType: String {
     }
 }
 
-package struct ToolCall: Identifiable {
+package struct ToolCall: Identifiable, Sendable {
     package let id = UUID()
     package let name: String
     package let arguments: String

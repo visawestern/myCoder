@@ -311,12 +311,13 @@ extension MessageStore {
             }
             // Сервер присылает весь хвост целиком: конвертация (с base64
             // картинок) — в фоне, не в тике прокрутки (P1).
-            let input = OlderPageTransfer(value: serverMessages)
+            // Ответ сервера и `Message` — `Sendable`-значения (книга, п. 4.2),
+            // поэтому пересекают границу задачи без обёртки.
             let converted = await Task.detached(priority: .userInitiated) {
-                OlderPageTransfer(value: input.value.map { MessageStore.message(from: $0) })
+                serverMessages.map { MessageStore.message(from: $0) }
             }.value
             guard currentSessionID == sessionID else { return false }
-            let loadedNewMessages = mergeOlderMessages(converted: converted.value)
+            let loadedNewMessages = mergeOlderMessages(converted: converted)
             currentHistoryLimit = requestedLimit
             hasMoreMessages = loadedNewMessages
                 && MessageHistoryPaginationLogic.hasMore(

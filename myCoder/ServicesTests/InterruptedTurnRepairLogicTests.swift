@@ -133,7 +133,10 @@ struct InterruptedTurnRepairLogicTests {
 @Suite("MessageStore: ремонт оборванных ходов при загрузке истории")
 struct InterruptedTurnStoreTests {
 
-    private final class RepairFakeBridge: MessageHistoryBridging {
+    /// `@unchecked`: тестовый двойник; поля задаёт тест до запуска стора,
+    /// а стор обращается к мосту по одному вызову за раз (фоновая подгрузка
+    /// идёт, пока главный актёр её ждёт) — одновременного доступа нет.
+    private final class RepairFakeBridge: MessageHistoryBridging, @unchecked Sendable {
         var tail: [Message] = []
         var totalCount = 0
         var savedMessages: [(message: Message, sessionId: String)] = []

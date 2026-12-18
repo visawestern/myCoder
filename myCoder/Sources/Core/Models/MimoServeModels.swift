@@ -317,7 +317,7 @@ package struct MimoSessionCreateResponse: Decodable {
 
 // MARK: - Message
 
-public struct MimoMessageResponse: Decodable {
+public struct MimoMessageResponse: Decodable, Sendable {
     public let info: MimoMessageInfo?
     public let parts: [MimoMessagePart]?
     
@@ -333,7 +333,7 @@ public struct MimoMessageResponse: Decodable {
     }
 }
 
-public struct MimoMessageInfo: Decodable {
+public struct MimoMessageInfo: Decodable, Sendable {
     public let id: String?
     public let role: String?
     public let agent: String?
@@ -352,7 +352,7 @@ public struct MimoMessageInfo: Decodable {
     }
 }
 
-public struct MimoMessageModelRef: Decodable {
+public struct MimoMessageModelRef: Decodable, Sendable {
     public let modelID: String?
     public let providerID: String?
     public let variant: String?
@@ -363,7 +363,7 @@ public struct MimoMessageModelRef: Decodable {
     }
 }
 
-public enum MimoMessagePart: Decodable, Equatable {
+public enum MimoMessagePart: Decodable, Equatable, Sendable {
     case text(String)
     case reasoning(String)
     case stepStart

@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import Synchronization
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -17,13 +18,14 @@ struct ChatWindowTests {
     /// Локальная база из `total` сообщений m0…m(total-1).
     private final class PagedBridge: MessageHistoryBridging {
         let all: [Message]
+        private let takes = Mutex<[Int?]>([])
         /// Какие хвосты просили у базы: nil — полная загрузка чата.
-        var requestedTakes: [Int?] = []
+        var requestedTakes: [Int?] { takes.withLock { $0 } }
         init(total: Int) {
             all = (0..<total).map { Message(id: "m\($0)", role: .user, content: "m\($0)") }
         }
         func loadMessageTail(sessionId: String, take: Int?) -> [Message] {
-            requestedTakes.append(take)
+            takes.withLock { $0.append(take) }
             return take.map { Array(all.suffix($0)) } ?? all
         }
         func messageCount(sessionId: String) -> Int { all.count }
@@ -171,7 +173,7 @@ struct ChatWindowTests {
     func prepareOlderPageInBackground() {
         let bridge = PagedBridge(total: 50)
         let page = MessageStore.prepareOlderPage(
-            bridge: OlderPageBridgeBox(bridge: bridge),
+            bridge: bridge,
             sessionId: "s1",
             knownStart: 30,
             loadedCount: 20,

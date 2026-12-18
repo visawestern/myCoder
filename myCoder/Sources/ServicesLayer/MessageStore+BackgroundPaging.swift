@@ -5,10 +5,9 @@ import MyCoderCore
 import MyCoderStorage
 /// Готовая к вставке страница старых сообщений: всё тяжёлое уже сделано в
 /// фоне (чтение базы, декодирование частей, разбор markdown).
-/// `@unchecked`: снимок собирается целиком в фоновой задаче и дальше только
-/// читается на главном потоке при вставке — после создания не мутируется
-/// и не разделяется; сами `Message` для страницы свежесозданные копии.
-package struct PreparedOlderPage: @unchecked Sendable {
+/// Все поля — значения `Sendable`-типов (`Message` стал `Sendable`, книга
+/// п. 4.2), поэтому conformance обычный, без `@unchecked`.
+package struct PreparedOlderPage: Sendable {
     /// Глобальная позиция первой строки окна до подгрузки.
     package let start: Int
     /// Новые строки (без уже показанных), в порядке отображения.
@@ -72,7 +71,7 @@ extension MessageStore {
         let loadedCount = before.messages.count
         let firstID = before.messages.first?.id
         let existingIDs = Set(before.messages.map(\.id))
-        let bridge = OlderPageBridgeBox(bridge: dbBridge)
+        let bridge = dbBridge
         let profile = OlderPageRenderProfile(
             fontSize: markdownPrewarmFontSize,
             textColor: markdownPrewarmTextColor,
@@ -177,14 +176,13 @@ extension MessageStore {
     /// - Dependencies: `MessageHistoryBridging`, `InterruptedTurnRepairLogic`,
     ///   `MarkdownMediaSegmentLogic`, `MarkdownAttributedStringBuilder`,
     ///   `RenderedPairBuilder`.
-    package static func prepareOlderPage(bridge: OlderPageBridgeBox,
+    package static func prepareOlderPage(bridge db: any MessageHistoryBridging,
                                              sessionId: String,
                                              knownStart: Int?,
                                              loadedCount: Int,
                                              existingIDs: Set<String>,
                                              pageSize: Int,
                                              profile: OlderPageRenderProfile) -> PreparedOlderPage {
-        let db = bridge.bridge
         let start = knownStart ?? max(0, db.messageCount(sessionId: sessionId) - loadedCount)
         let page = db.loadOlderPage(sessionId: sessionId, beforeIndex: start, pageSize: pageSize)
         let fresh = InterruptedTurnRepairLogic.repaired(
@@ -218,43 +216,5 @@ extension MessageStore {
         }
         return PreparedOlderPage(start: start, fresh: fresh, hasMore: page.hasMore,
                                  olderUserMessageCount: olderUsers, renderedRows: rows)
-    }
-}
-
-/// Мост базы для фоновой задачи. `DatabaseBridge` уже работает из разных
-/// потоков (см. его заголовок); тестовые мосты читаются только в тестах.
-/// Ссылка на мост пересекает границу потоков под локом: создание — на
-/// главном потоке, чтение — в фоновой задаче.
-package struct OlderPageBridgeBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private let storedBridge: MessageHistoryBridging
-
-    package var bridge: MessageHistoryBridging {
-        lock.lock()
-        defer { lock.unlock() }
-        return storedBridge
-    }
-
-    package init(bridge: MessageHistoryBridging) {
-        storedBridge = bridge
-    }
-}
-
-/// Передача значения из фоновой задачи подгрузки на главный поток. Значение
-/// не разделяется: фон его создаёт и отдаёт, дальше читает только главный.
-/// Хранение под локом делает пересечение границы явным и безопасным,
-/// даже если вызывающий код начнёт читать значение с обеих сторон.
-package struct OlderPageTransfer<Value>: @unchecked Sendable {
-    private let lock = NSLock()
-    private let storedValue: Value
-
-    package var value: Value {
-        lock.lock()
-        defer { lock.unlock() }
-        return storedValue
-    }
-
-    package init(value: Value) {
-        storedValue = value
     }
 }

@@ -7,7 +7,11 @@ import MyCoderStorage
 /// Production always uses `DatabaseBridge.shared`; the protocol exists so
 /// tests can drive paging/streaming branches with deterministic pages instead
 /// of opening the real (potentially multi-GB) database.
-package protocol MessageHistoryBridging: AnyObject {
+///
+/// `Sendable` (книга, п. 4.2): фоновая подгрузка страниц читает мост из
+/// отдельной задачи, поэтому потокобезопасность моста — требование типа,
+/// а не обещание в комментарии. `DatabaseBridge` её выполняет.
+package protocol MessageHistoryBridging: AnyObject, Sendable {
     func loadMessageTail(sessionId: String, take: Int?) -> [Message]
     func messageCount(sessionId: String) -> Int
     func userMessageCountBefore(sessionId: String, index: Int) -> Int
