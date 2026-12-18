@@ -70,10 +70,12 @@ struct PlanEvidenceLedgerTests {
         let start = Date(timeIntervalSince1970: 1_000)
         ledger.record(sessionID: "s1", tool: "read_file", now: start)
         ledger.markInProgress(sessionID: "s1", todoID: "1", now: start)
+        ledger.record(sessionID: "s2", tool: "read_file", now: start)
+        ledger.markInProgress(sessionID: "s2", todoID: "2", now: start)
         ledger.reset(sessionID: "s1")
         #expect(!ledger.hasEvidence(sessionID: "s1", todoID: "1"))
-        ledger.record(sessionID: "s2", tool: "read_file", now: start)
+        #expect(ledger.hasEvidence(sessionID: "s2", todoID: "2"), "чужая сессия не тронута")
         ledger.reset()
-        #expect(!ledger.hasEvidence(sessionID: "s2", todoID: "1"))
+        #expect(!ledger.hasEvidence(sessionID: "s2", todoID: "2"))
     }
 }
