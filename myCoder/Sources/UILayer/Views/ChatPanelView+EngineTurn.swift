@@ -59,6 +59,9 @@ extension ChatPanelView {
         if let denial = item.denialReason { return .deny(reason: denial) }
         if let approval = item.approval {
             _ = state.phase.move(to: .awaitingApproval(tool: call.name))
+            TurnPhaseCenter.shared.set(
+                state.phase.phase,
+                sessionID: messageStore.sessionID(owningMessageID: assistantID))
             enqueueLocalToolApprovals([approval], assistantID: assistantID)
             let approved = await awaitLocalToolApproval(approval, assistantID: assistantID)
             guard !Task.isCancelled else { return .deny(reason: "cancelled") }

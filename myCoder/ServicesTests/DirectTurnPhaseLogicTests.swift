@@ -37,6 +37,15 @@ struct DirectTurnPhaseLogicTests {
         #expect(machine.phase == .idle, "из idle в finished без хода нельзя")
     }
 
+    @Test("После результата инструмента фаза снова «запрос», а не «выполняется»")
+    func toolFinishedReturnsToRequesting() {
+        var machine = TurnPhaseMachine(phase: .executingTool(tool: "grep"))
+        DirectTurnPhaseLogic.apply(
+            &machine,
+            event: .toolFinished(tool: "grep", callID: "c", result: "ok"))
+        #expect(machine.phase == .requesting)
+    }
+
     @Test("Служебные события фазу не меняют")
     func serviceEventsDoNotMove() {
         var machine = TurnPhaseMachine(phase: .streaming(lastByteAt: nil))

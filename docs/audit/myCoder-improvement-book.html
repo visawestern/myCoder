@@ -544,7 +544,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Состояние генерации размазано по нескольким флагам</h3>
       </div>
     </header>
-    <div class="done-note">◐ Начато (17.12): явная машина состояний хода <code>TurnPhaseMachine</code> (preparing → requesting → streaming(lastByteAt) → awaitingApproval → executingTool → retrying → finished/failed/cancelled) с таблицей переходов и табличными тестами; прямой путь ведёт её по событиям движка. Осталось: убрать прямые присваивания isStreaming в остальных путях и рисовать индикатор, консоль и статус из одного состояния.</div>
+    <div class="done-note">◐ Начато (17.12): явная машина состояний хода <code>TurnPhaseMachine</code> (preparing → requesting → streaming(lastByteAt) → awaitingApproval → executingTool → retrying → finished/failed/cancelled) с таблицей переходов и табличными тестами; прямой путь ведёт её по событиям движка. Индикатор «Генерация…» уже читает фазу через <code>TurnPhaseCenter</code> (подпись requesting/streaming/running tool/waiting for approval/retrying). Осталось: убрать прямые присваивания isStreaming в остальных путях и перевести консоль и статус на то же состояние.</div>
     
     <div class="grid">
       <div class="blk"><h4>Проблема</h4><p>«Генерация...» зависит от <code>isStreaming</code> сообщения и сессии; статус повтора — в GenerationLogStore; одобрения — в <code>pendingApprovals</code>. 15.12 состояния разошлись: соединения нет, а индикатор крутится.</p></div>

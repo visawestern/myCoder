@@ -72,10 +72,11 @@ package struct TurnPhaseMachine: Equatable, Sendable {
         case (.awaitingApproval, .executingTool), (.awaitingApproval, .retrying),
              (.awaitingApproval, .finished), (.awaitingApproval, .cancelled),
              (.awaitingApproval, .failed): return true
-        case (.executingTool, .streaming), (.executingTool, .finished),
+        case (.executingTool, .requesting), (.executingTool, .streaming), (.executingTool, .finished),
              (.executingTool, .failed), (.executingTool, .cancelled),
              (.executingTool, .retrying), (.executingTool, .awaitingApproval): return true
-        case (.retrying, .requesting), (.retrying, .cancelled), (.retrying, .failed): return true
+        case (.retrying, .requesting), (.retrying, .streaming),
+             (.retrying, .cancelled), (.retrying, .failed): return true
         case (.finished, .preparing), (.finished, .idle): return true
         case (.failed, .preparing), (.failed, .idle): return true
         case (.cancelled, .preparing), (.cancelled, .idle): return true

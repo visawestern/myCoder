@@ -23,4 +23,16 @@ struct TurnPhaseCenterTests {
         center.set(.requesting, sessionID: "")
         #expect(center.phases.count == 1, "без сессии фаза не пишется")
     }
+
+    @Test("Две сессии независимы, неизвестная пуста, reset очищает")
+    func sessionsAreIndependent() {
+        let center = TurnPhaseCenter()
+        center.set(.requesting, sessionID: "a")
+        center.set(.executingTool(tool: "grep"), sessionID: "b")
+        #expect(center.phase(for: "a") == .requesting)
+        #expect(center.phase(for: "b") == .executingTool(tool: "grep"))
+        #expect(center.label(for: "unknown") == nil)
+        center.reset()
+        #expect(center.phases.isEmpty)
+    }
 }

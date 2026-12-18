@@ -2,10 +2,10 @@ import Foundation
 import Combine
 
 import MyCoderCore
-import MyCoderStorage
-/// Единое состояние хода по сессии (книга, п. 4.3): индикатор «Генерация…»,
-/// консоль и статус читают его, а не набор флагов. Обновляется событиями
-/// `TurnEngine` через `DirectTurnPhaseLogic`.
+
+/// Единое состояние хода по сессии (книга, п. 4.3): индикатор «Генерация…»
+/// читает его, а не набор флагов. Обновляется событиями `TurnEngine` через
+/// `DirectTurnPhaseLogic`; консоль и статус ещё на `GenerationLogStore`.
 @MainActor
 package final class TurnPhaseCenter: ObservableObject {
     package static let shared = TurnPhaseCenter()
@@ -30,6 +30,14 @@ package final class TurnPhaseCenter: ObservableObject {
     package func phase(for sessionID: String?) -> TurnPhase? {
         guard let sessionID else { return nil }
         return phases[sessionID]
+    }
+
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: забыть все фазы (выход или тесты).
+    /// - Dependencies: нет.
+    package func reset() {
+        phases.removeAll()
     }
 
     /// - Input: id сессии.

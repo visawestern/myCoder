@@ -22,7 +22,11 @@ package enum DirectTurnPhaseLogic {
             _ = machine.move(to: .executingTool(tool: tool))
         case .finished:
             _ = machine.move(to: .finished)
-        case .notice, .console, .rawEvents, .usage, .toolFinished,
+        case .toolFinished:
+            // Инструмент отработал: дальше снова запрос к модели, а не
+            // «running tool…» на всё время запроса.
+            _ = machine.move(to: .requesting)
+        case .notice, .console, .rawEvents, .usage,
              .externalSourceRead, .outputLimitWarning:
             break
         }

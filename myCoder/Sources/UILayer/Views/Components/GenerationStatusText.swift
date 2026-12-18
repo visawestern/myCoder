@@ -46,9 +46,21 @@ package struct GenerationPhaseText: View {
     }
 
     package var body: some View {
-        Text(center.label(for: sessionID) ?? L.t(AppLocalizationKey.statusBarGenerating))
-            .interfaceFont(size: 12)
-            .foregroundColor(Color.mimo.brand)
-            .accessibilityIdentifier("chatGenerationPhase")
+        if center.phase(for: sessionID) == nil {
+            // Фазы ещё нет (другой маршрут) — прежняя строка.
+            Text(L.t(AppLocalizationKey.statusBarGenerating))
+                .interfaceFont(size: 12)
+                .foregroundColor(Color.mimo.brand)
+                .accessibilityIdentifier("chatGenerationPhase")
+        } else if let label = center.label(for: sessionID) {
+            Text(label)
+                .interfaceFont(size: 12)
+                .foregroundColor(Color.mimo.brand)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .accessibilityIdentifier("chatGenerationPhase")
+        }
+        // Терминальная фаза: индикатор уже скрывается флагом стриминга,
+        // старая строка «Генерация…» рядом с ошибкой не нужна.
     }
 }

@@ -108,6 +108,8 @@ struct TurnPhaseMachineTests {
     @Test("Подпись индикатора: активные фазы названы, терминальные пусты")
     func labels() {
         #expect(TurnPhase.requesting.label != nil)
+        #expect(TurnPhase.preparing.label != nil)
+        #expect(TurnPhase.streaming(lastByteAt: nil).label != nil)
         #expect(TurnPhase.executingTool(tool: "grep").label?.contains("grep") == true)
         #expect(TurnPhase.awaitingApproval(tool: "write_file").label?.contains("write_file") == true)
         #expect(TurnPhase.retrying(attempt: 2, at: Date()).label?.contains("2") == true)
