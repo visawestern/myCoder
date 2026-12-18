@@ -66,6 +66,9 @@ extension ChatPanelView {
         appState.isLoading = false
         // Фаза закрывается у остановленного хода, а не у открытого чата.
         appState.endGeneration(sessionID: turnSessionID, phase: .cancelled)
+        // Строка повтора с обратным отсчётом уходит вместе с ходом (книга, п. 1.2):
+        // после «Стоп» пауза уже прервана, и отсчёт не должен висеть в статусе.
+        clearProviderRetry(sessionID: turnSessionID)
         
         if let id = currentAssistantMessageID {
             let streamedText = streamingText

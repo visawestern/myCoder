@@ -512,13 +512,17 @@ struct WebChatDriverTests {
             "The answer is 42."
         ])
         let exec = RecordingExecutor()
-        let driver = makeDriver(bridge: bridge, executor: exec)
+        var driver = makeDriver(bridge: bridge, executor: exec)
+        let reasons = WebRetryReasonLog()
+        driver.retry.onStatus = { notice in reasons.record(notice) }
 
         var events: [WebChatEvent] = []
         await driver.runTurn(userMessage: "hi", isFirstMessage: false) { events.append($0) }
 
-        #expect(events.contains { event in
-            if case .streaming(let text) = event { return text.contains("asking it to regenerate") }
+        // Книга, п. 1.2: повтор виден в общей строке повтора, а не в тексте ответа.
+        #expect(reasons.reasons == [.emptyResponse])
+        #expect(!events.contains { event in
+            if case .streaming(let text) = event { return text.contains("regenerate") }
             return false
         })
         #expect(events.contains(.final("The answer is 42.")))

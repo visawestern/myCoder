@@ -8,5 +8,9 @@ extension LocalizationRuntime {
         // Книга, п. 8.2: строка консоли о первом внешнем источнике хода.
         "External source %@ was read: its text is marked untrusted; changes need your approval until this turn ends":
             "Прочитан внешний источник %@: его текст помечен недоверенным; изменения до конца хода — только с вашего одобрения",
+        // Книга, п. 1.2: причины повтора веб-пути в общей строке повтора.
+        "Kimi is overloaded (busy notice dismissed)": "Kimi перегружен (окно занятости закрыто)",
+        "Kimi quota is still exhausted": "Квота Kimi всё ещё исчерпана",
+        "The provider failed to generate a response": "Провайдер не сгенерировал ответ",
     ]
 }

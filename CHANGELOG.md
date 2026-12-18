@@ -40,6 +40,7 @@
 - Исправлена ещё одна ошибка сборки из ветки зачистки: approvalCard перенесён в MessageRowView+Parts как private, а вызывается из MessageRowView
 - Линтер без долга (п. 9.3): baseline пуст — 196 недостающих контрактов функций дописаны, большие файлы разделены по смыслу (DatabaseBridge, CodeIndexStore, LSPClient, AntiBrowserAutomationBridge, ProjectSpecStore, SpecWizardSession, ToolProtocolStripping, MessageStore, ChatPanelView+Scroll, ContextAssemblyLogLogic, SmartElementFinder), все ≤ 600 строк. Исключение @unchecked Sendable перенесено с DatabaseBridge на DatabaseManager: соединение под NSLock, повторное открытие атомарно, новый стресс-тест DatabaseManagerConcurrencyTests. Ратчет: цель 0, тест на пустой baseline.
 - Отступы документации: 3 046 строк контрактов в 335 файлах стояли с нулевого столбца внутри типов — выровнены по объявлению. Меняются только строки `///`.
+- 1.2: веб-путь повторов (перегрузка и квота Kimi, пустой ответ вендора) ждёт через общий `RequestRetryPolicy.wait`: та же строка повтора с отсчётом каждые 5 с вместо строк в тексте ответа, кнопка «Повторить сейчас», «Стоп» прерывает паузу сразу и снимает строку повтора во всех путях; тесты на виртуальных часах, включая «429 на сутки → 503 → успех»
 
 #### Книга улучшений (2026-12-17)
 

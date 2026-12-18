@@ -67,9 +67,16 @@ package enum RequestRetryPolicy {
         return min(max(0, delay * (1 + jitterFraction * clamped)), maxDelaySeconds)
     }
 
+    /// Шаг обратного отсчёта: статус паузы обновляется каждые 5 с.
+    package static let countdownTickSeconds: TimeInterval = 5
+    /// Шаг проверки кнопки «Повторить сейчас» и отмены во время паузы.
+    package static let retryNowPollSeconds: TimeInterval = 0.5
+
     /// Пауза, которую можно прервать кнопкой «Повторить сейчас» (п. 1.2).
     ///
     /// - Input: длительность, сигнал, часы и обработчик остатка паузы.
+    ///   Часы вызываются только внутри этой задачи, поэтому `@Sendable` им не нужен
+    ///   (так веб-путь ждёт через свой мост, а тесты — через виртуальные часы).
     /// - Output: true только при ручном запросе повтора.
     /// - What: проверяет кнопку каждые 0,5 с и обновляет статус каждые 5 с.
     ///   Без подписчиков сохраняет один вызов часов на всю паузу.
@@ -77,16 +84,16 @@ package enum RequestRetryPolicy {
     @discardableResult
     package static func sleep(_ delay: TimeInterval,
                               retryNow: RetryNowSignal?,
-                              sleep: @Sendable (TimeInterval) async throws -> Void = defaultSleep,
+                              sleep: (TimeInterval) async throws -> Void = defaultSleep,
                               onCountdown: ((TimeInterval) async -> Void)? = nil) async throws -> Bool {
         var remaining = min(maxDelaySeconds, max(0, delay))
         while remaining > 0 {
-            var interval = onCountdown == nil ? remaining : min(5, remaining)
+            var interval = onCountdown == nil ? remaining : min(countdownTickSeconds, remaining)
             remaining -= interval
             while interval > 0 {
                 try Task.checkCancellation()
                 if retryNow?.consume() == true { return true }
-                let step = retryNow == nil ? interval : min(0.5, interval)
+                let step = retryNow == nil ? interval : min(retryNowPollSeconds, interval)
                 try await sleep(step)
                 interval -= step
             }
@@ -101,7 +108,7 @@ package enum RequestRetryPolicy {
     /// - What: передаёт первую строку и последующий обратный отсчёт.
     /// - Dependencies: sleep, RetryNotice.
     package static func wait(_ notice: RetryNotice, retryNow: RetryNowSignal?,
-                             sleep: @Sendable (TimeInterval) async throws -> Void = defaultSleep,
+                             sleep: (TimeInterval) async throws -> Void = defaultSleep,
                              onStatus: ((RetryNotice) async -> Void)?) async throws {
         let update: ((TimeInterval) async -> Void)? = onStatus.map { publish in
             { remaining in await publish(notice.countdown(remaining: remaining)) }

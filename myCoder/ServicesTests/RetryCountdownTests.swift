@@ -41,6 +41,38 @@ struct RetryCountdownTests {
         if status == 429 { #expect(reset != nil) }
     }
 
+    @Test("Книга, п. 1.2: 429 с Retry-After на сутки, затем 503 и успех — паузы 5 и 10 с, сброс только в справке")
+    func dayLongRetryAfterThenServerErrorThenSuccess() async throws {
+        let clock = Mutex<TimeInterval>(0)
+        let statuses = Mutex<[(at: TimeInterval, remaining: TimeInterval, reset: Date?, text: String)]>([])
+        let responses: [DirectChatError?] = [.http(status: 429, body: "[retry-after: 86400]"),
+                                             .http(status: 503, body: "busy"), nil]
+        var calls = 0
+        let value = try await RequestRetryPolicy.withRetries(
+            sleep: { step in clock.withLock { $0 += step } },
+            jitter: { 0 },
+            onStatus: { notice in
+                let entry = (at: clock.withLock { $0 }, remaining: notice.delaySeconds,
+                             reset: notice.claimedReset, text: notice.text)
+                statuses.withLock { $0.append(entry) }
+            }) { () async throws -> String in
+                defer { calls += 1 }
+                if let failure = responses[calls] { throw failure }
+                return "ok"
+            }
+        let seen = statuses.withLock { $0 }
+        #expect(value == "ok")
+        #expect(calls == 3)
+        #expect(clock.withLock { $0 } == 15)
+        // 429: строка в 0 с и пауза 5 с; 503: строка в 5 с, отсчёт в 10 с, повтор в 15 с.
+        #expect(seen.map { $0.at } == [0, 5, 10])
+        #expect(seen.map { $0.remaining } == [5, 10, 5])
+        // Заявленный сброс через сутки виден в строке 429 справкой, но пауза — 5 с.
+        #expect(seen.first?.reset != nil)
+        #expect(seen.first?.text.contains(" · ") == true)
+        #expect(seen.dropFirst().allSatisfy { $0.reset == nil && !$0.text.contains(" · ") })
+    }
+
     @Test("Отмена во время обратного отсчёта исключает следующий запрос")
     func cancelDuringCountdown() async {
         let count = Mutex(0)

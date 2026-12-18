@@ -62,6 +62,8 @@ package struct WebChatDriver {
     package var providerStoreDefaults: UserDefaults? = nil
     /// Chat whose console gets the tool-call repair lines (book item 2.4); nil — AppLog only.
     package var consoleSessionID: String? = nil
+    /// Vendor-retry pauses: clock, Retry-now button and status line (book item 1.2).
+    package var retry = WebRetryControls()
     /// Production default: five minutes for the user to answer.
     package static let defaultApprovalWaitSeconds = 300
 
@@ -234,7 +236,7 @@ package struct WebChatDriver {
                         // Перегрузка вендора временная: закрыть модалку, подождать
                         // и повторить ту же сессию (директива 16.12, книга п. 1.2).
                         overloadWaits += 1
-                        await waitForOverloadRetry(emit: emit, attempt: overloadWaits)
+                        try await waitForOverloadRetry(attempt: overloadWaits)
                         limitStability.consecutive = 0
                         continue
                     } else if case .kimiQuotaExhausted = interruption {
@@ -263,7 +265,7 @@ package struct WebChatDriver {
                         // Директива 16.12 (книга, п. 1.2): квота временная.
                         // Ждём и перепроверяем; ход прекращает только «Стоп».
                         quotaWaits += 1
-                        await waitForQuotaRetry(emit: emit, attempt: quotaWaits)
+                        try await waitForQuotaRetry(attempt: quotaWaits)
                         limitStability.consecutive = 0
                         continue
                     } else {
@@ -322,21 +324,15 @@ package struct WebChatDriver {
                 // PLACEHOLDER instead of an answer (Qwen's
                 // div.response-message-empty — "The current content is empty,
                 // please regenerate."). That is a failed generation, NOT a
-                // final answer: nudge the model ONCE to regenerate; if it
-                // keeps failing (live: Qwen failed 10+ times in a row on the
-                // same turn) stop with an honest error instead of burning
-                // the whole iteration budget on retries.
+                // final answer: nudge the model to regenerate the same step
+                // (live: Qwen failed 10+ times in a row on the same turn).
                 if WebVendorErrorPlaceholderLogic.isErrorPlaceholder(response) {
                     // Пустой ответ вендора временный (директива 16.12, книга
                     // п. 1.2): просим перегенерировать ещё раз с растущей
                     // паузой до 5 минут; ход прекращает только «Стоп».
                     // Итерация не тратится: это повтор того же шага.
                     consecutiveEmptyResponses += 1
-                    let pause = RequestRetryPolicy.jittered(
-                        RequestRetryPolicy.delayBeforeRetry(attempt: consecutiveEmptyResponses),
-                        unit: Double.random(in: -1...1))
-                    emit(.streaming("The provider failed to generate a response; asking it to regenerate in \(Int(pause.rounded())) s…"))
-                    await bridge.wait(ms: Int(pause * 1000))
+                    try await waitBeforeVendorRetry(.emptyResponse, attempt: consecutiveEmptyResponses)
                     responseBaseline = try await sendPossiblyChunked(
                         "Your previous response did not render. Please regenerate it now — same content, complete.",
                         emit: emit
