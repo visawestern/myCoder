@@ -203,7 +203,7 @@ extension ChatPanelView {
             await MainActor.run {
                 let reasoning = DirectChatClient.mergedReasoning(engineState.reasoningChunks)
                 self.appState.isLoading = false
-                self.appState.isStreaming = false
+                self.appState.endGeneration(sessionID: sendSessionID)
                 self.streamingText = ""
                 self.messageStore.update(id: assistantID) { msg in
                     msg.content = ToolProtocolStripping.visibleText(from: engineState.finalText)
@@ -232,7 +232,7 @@ extension ChatPanelView {
                 providerID: appState.selectedProviderID)
             await MainActor.run {
                 self.appState.isLoading = false
-                self.appState.isStreaming = false
+                self.appState.endGeneration(sessionID: sendSessionID)
                 if Task.isCancelled || error is CancellationError {
                     // Stop pressed: keep whatever already streamed in
                     // instead of replacing it with an error. Начатые, но не

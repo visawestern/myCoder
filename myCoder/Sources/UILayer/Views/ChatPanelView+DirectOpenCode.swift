@@ -72,7 +72,7 @@ extension ChatPanelView {
             let finalText = streamed
             await MainActor.run {
                 self.appState.isLoading = false
-                self.appState.isStreaming = false
+                self.appState.endGeneration(sessionID: messageStore.currentSessionID)
                 self.streamingText = ""
                 self.messageStore.update(id: assistantID) { msg in
                     msg.content = finalText

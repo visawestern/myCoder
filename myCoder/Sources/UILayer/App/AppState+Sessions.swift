@@ -18,7 +18,7 @@ extension AppState {
         selectedSession = nil
         selectedTask = nil
         isLoading = false
-        isStreaming = false
+        endGeneration(sessionID: selectedSession?.id)
         currentSteps = []
         vcsChanges = []
         sessionGitTotals = SessionGitTotals(additions: 0, deletions: 0)

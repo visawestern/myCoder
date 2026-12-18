@@ -30,7 +30,7 @@ extension ChatPanelView {
                 await MainActor.run {
                     appState.pendingQuestionRequest = nil
                     appState.isLoading = true
-                    appState.isStreaming = true
+                    appState.beginGeneration(sessionID: messageStore.currentSessionID)
                     if let assistantID = currentAssistantMessageID {
                         messageStore.update(id: assistantID) { msg in
                             msg.isStreaming = true
@@ -41,7 +41,7 @@ extension ChatPanelView {
             } catch {
                 await MainActor.run {
                     appState.isLoading = false
-                    appState.isStreaming = false
+                    appState.endGeneration(sessionID: messageStore.currentSessionID)
                     if let assistantID = currentAssistantMessageID {
                         messageStore.update(id: assistantID) { msg in
                             msg.content = "Question reply failed: \(error.localizedDescription)"
@@ -285,7 +285,7 @@ extension ChatPanelView {
             GenerationLogStore.shared.log(sessionID: sid, "pause: pending question")
         }
         appState.isLoading = false
-        appState.isStreaming = false
+        appState.endGeneration(sessionID: messageStore.currentSessionID)
     }
 
     @MainActor
@@ -309,7 +309,7 @@ extension ChatPanelView {
         // keep this turn marked as streaming forever.
         guard appState.pendingQuestionRequest?.sessionID != turnSessionID else { return }
         appState.isLoading = false
-        appState.isStreaming = false
+        appState.endGeneration(sessionID: messageStore.currentSessionID)
         sseClient.disconnect()
 
         let currentMessage = messageStore.message(id: assistantID)

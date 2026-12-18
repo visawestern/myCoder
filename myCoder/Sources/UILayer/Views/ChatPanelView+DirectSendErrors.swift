@@ -81,7 +81,7 @@ extension ChatPanelView {
                 : "Error: \(error.localizedDescription)"
             await MainActor.run {
                 self.appState.isLoading = false
-                self.appState.isStreaming = false
+                self.appState.endGeneration(sessionID: messageStore.currentSessionID)
                 self.sseClient.disconnect()
                 if serveDisconnected {
                     self.appState.serverConnected = false

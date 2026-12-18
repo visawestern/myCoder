@@ -268,7 +268,7 @@ extension ChatPanelView {
                 retry: retryPlan != nil, contextAssemblyReport: contextAssemblyReport)
             appState.isLoading = true
 
-            appState.isStreaming = true
+            appState.beginGeneration(sessionID: sendSessionID)
             streamingText = ""
         }
 
@@ -294,7 +294,7 @@ extension ChatPanelView {
         if let routeError = SendRouteGuard.errorMessage(for: route, serverConnected: appState.serverConnected) {
             await MainActor.run {
                 appState.isLoading = false
-                appState.isStreaming = false
+                appState.endGeneration(sessionID: sendSessionID)
                 sseClient.disconnect()
                 messageStore.update(id: assistantID) { msg in
                     msg.content = routeError
@@ -351,7 +351,7 @@ extension ChatPanelView {
                     let missing = SendRouteGuard.webConfigMissingMessage(configID: configID)
                     await MainActor.run {
                         self.appState.isLoading = false
-                        self.appState.isStreaming = false
+                        self.appState.endGeneration(sessionID: sendSessionID)
                         self.messageStore.update(id: assistantID) { msg in
                             msg.content = missing ?? "The web provider is no longer configured."
                             msg.isFinished = true
@@ -563,7 +563,7 @@ extension ChatPanelView {
                 }
 
                 self.appState.isLoading = false
-                self.appState.isStreaming = false
+                self.appState.endGeneration(sessionID: sendSessionID)
                 if !waitingForQuestion {
                     self.streamingText = ""
                     self.currentAssistantMessageID = nil

@@ -215,7 +215,7 @@ extension ChatPanelView {
     @MainActor
     package func finishWebTurn() {
         appState.isLoading = false
-        appState.isStreaming = false
+        appState.endGeneration(sessionID: messageStore.currentSessionID)
         streamingText = ""
         currentAssistantMessageID = nil
         activeWebProviderID = nil

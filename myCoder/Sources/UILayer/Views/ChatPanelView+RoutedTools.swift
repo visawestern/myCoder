@@ -337,7 +337,7 @@ extension ChatPanelView {
                     "role \(role.displayName) → \(assignment.providerID)/\(assignment.modelID)")
             }
             appState.isLoading = true
-            appState.isStreaming = true
+            appState.beginGeneration(sessionID: messageID.flatMap { messageStore.sessionID(owningMessageID: $0) } ?? messageStore.currentSessionID)
             let line = "⚙️ \(role.displayName) → \(assignment.providerID)/\(assignment.modelID)…"
             guard let messageID else { return }
             streamingText = line
@@ -363,7 +363,7 @@ extension ChatPanelView {
             messageStore.append(Message(id: id, role: .assistant, content: "", isStreaming: true), to: sessionID)
             currentAssistantMessageID = id
             appState.isLoading = true
-            appState.isStreaming = true
+            appState.beginGeneration(sessionID: sessionID)
             streamingText = ""
         }
         return id
@@ -400,7 +400,7 @@ extension ChatPanelView {
                 msg.isStreaming = false
             }
             appState.isLoading = false
-            appState.isStreaming = false
+            appState.endGeneration(sessionID: input.sendSessionID)
             streamingText = ""
             currentAssistantMessageID = nil
         }
