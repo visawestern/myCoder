@@ -157,7 +157,12 @@ struct BackgroundCommandLogicTests {
         let id = await center.start(
             command: "sleep 30", workingDirectory: "/tmp", sessionID: sessionID)
         let active = await center.activeSnapshot(sessionID: sessionID)
-        #expect(active.contains { $0.id == id })
+        let all = await center.snapshot()
+        let mine = all.filter { $0.id == id }
+        // Под параллельной нагрузкой процесс может не успеть стартовать за
+        // окно проверки: сообщение показывает состояние, а не только «false».
+        #expect(active.contains { $0.id == id },
+                "active=\(active.map(\.id)) mine=\(mine.map { ($0.id, $0.state.rawValue) })")
 
         // Завершаем отменой: естественное ожидание sleep 30 под нагрузкой
         // не укладывалось в окно проверки активной записи.
