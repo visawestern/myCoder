@@ -212,6 +212,10 @@ package class DatabaseManager {
     }
     
     /// Create in-memory database for testing purposes
+/// - Input: нет
+/// - Output: DatabaseManager
+/// - What: Create in-memory database for testing purposes
+/// - Dependencies: `DatabaseManager`
     package static func createInMemory() -> DatabaseManager {
         let manager = DatabaseManager(inMemory: true)
         return manager

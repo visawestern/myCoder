@@ -5,6 +5,10 @@ import MyCoderStorage
 extension WebChatDriver {
     /// Start a new chat session by clicking the "New Chat" button.
     /// Returns the new chat URL or nil if could not determine.
+/// - Input: нет
+/// - Output: String?
+/// - What: Start a new chat session by clicking the "New Chat" button. Returns the new chat URL or nil if could not determine.
+/// - Dependencies: `WebProviderCatalog.loadBundled`, `New`, `Chat`
     package func startNewSession() async throws -> String? {
         let catalogEntry = try? WebProviderCatalog.loadBundled().selectors(for: config.vendor.id)
 
@@ -50,6 +54,10 @@ extension WebChatDriver {
     /// conversation DOM. Kimi can keep the shell at `/` while exposing the
     /// active UUID through data attributes/history links, so URL-only parsing
     /// incorrectly blocked every first send.
+/// - Input: нет
+/// - Output: String?
+/// - What: Extract the chat ID/slug from the current URL or the provider's active conversation DOM. Kimi can keep the shell at `/` while exposing the active UUID through data attributes/history links, so URL-only parsing incorrectly blocked every first send.
+/// - Dependencies: `WebRemoteChatIdentityLogic.firstValid`, `Boolean`, `JSON.stringify`, `JSONDecoder`
     package func getCurrentChatID() async throws -> String? {
         let url = try await bridge.currentURL()
         // Kimi/Qwen: /chat/{id}; ChatGPT: /c/{id}.
@@ -112,6 +120,10 @@ extension WebChatDriver {
     }
 
     /// Select a model in the web UI.
+/// - Input: `modelName` — String
+/// - Output: нет
+/// - What: Select a model in the web UI.
+/// - Dependencies: `WebChatError.modelNotFound`, `AppLocalizationKey.locWebModelNotFound`
     package func selectModel(_ modelName: String) async throws {
         let selector = try modelSelector()
         // Click model button
@@ -130,6 +142,10 @@ extension WebChatDriver {
     }
 
     /// Select a mode (auto/think/fast/image).
+/// - Input: `mode` — String
+/// - Output: нет
+/// - What: Select a mode (auto/think/fast/image).
+/// - Dependencies: `WebChatError.modeNotFound`
     package func selectMode(_ mode: String) async throws {
         switch config.vendor {
         case .qwen:
@@ -154,6 +170,10 @@ extension WebChatDriver {
     }
 
     /// Select thinking/effort level.
+/// - Input: `level` — WebEffort
+/// - Output: нет
+/// - What: Select thinking/effort level.
+/// - Dependencies: `WebEffort`, `WebChatError.effortNotFound`
     package func selectThinking(_ level: WebEffort) async throws {
         // Round 30b: try live menu labels first, legacy fallbacks after.
         let labels = effortCandidates(for: level) ?? [level.displayName]
@@ -187,6 +207,10 @@ extension WebChatDriver {
     }
 
     /// Resolve the model selector for the current vendor.
+/// - Input: нет
+/// - Output: String
+/// - What: Resolve the model selector for the current vendor.
+/// - Dependencies: `WebProviderCatalog.loadBundled`, `WebChatError.noModelSelector`
     package func modelSelector() throws -> String {
         if let custom = config.customModelSelector, !custom.isEmpty { return custom }
         if let catalog = try? WebProviderCatalog.loadBundled().selectors(for: config.vendor.id),
@@ -202,6 +226,10 @@ extension WebChatDriver {
     /// navigating to its remote chat URL; the model/effort DOM may be mid-reload
     /// and a single immediate injection pass races against it. Wait until the
     /// location has stopped changing before touching vendor menus.
+/// - Input: `maxMs` — Int
+/// - Output: нет
+/// - What: Map a WebEffort to a vendor-specific label for matching in the dropdown. Round 30b: right after a verified SmartSend submission the page is still navigating to its remote chat URL; the model/effort DOM may be mid-reload and a single immediate injection pass races against it. Wait until the location has stopped changing before touching vendor menus.
+/// - Dependencies: нет
     package func waitForPageURLStability(maxMs: Int = 6000) async {
         var last = (try? await bridge.currentURL()) ?? ""
         var stableReads = 0
@@ -219,6 +247,10 @@ extension WebChatDriver {
         }
     }
 
+    /// - Input: `effort` — уровень усилий.
+    /// - Output: строки-кандидаты для выбора в UI вендора или nil.
+    /// - What: маппит уровень на подписи в зависимости от вендора.
+    /// - Dependencies: `config.vendor`, `WebEffort`.
     package func effortCandidates(for effort: WebEffort) -> [String]? {
         switch config.vendor {
         case .kimi:
@@ -254,6 +286,10 @@ extension WebChatDriver {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: ждёт случайную задержку между вызовами, если она ненулевая.
+    /// - Dependencies: `WebAntiBanTiming.delayMs`, `randomUnit`, `bridge.wait`.
     package func antiBanDelay() async {
         let ms = WebAntiBanTiming.delayMs(base: config.toolCallDelayMs, randomUnit: randomUnit())
         if ms > 0 { await bridge.wait(ms: ms) }

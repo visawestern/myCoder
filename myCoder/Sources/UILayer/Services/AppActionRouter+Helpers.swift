@@ -7,6 +7,10 @@ import Foundation
 extension AppActionRouter {
     // MARK: - Parameter helpers
 
+    /// - Input: сырое имя языка.
+    /// - Output: `AppLanguage` или nil.
+    /// - What: сначала rawValue, затем алиасы en/ru/….
+    /// - Dependencies: `AppLanguage`.
     package static func language(named raw: String) -> AppLanguage? {
         if let direct = AppLanguage(rawValue: raw) { return direct }
         switch raw.lowercased() {
@@ -24,6 +28,10 @@ extension AppActionRouter {
         }
     }
 
+    /// - Input: состояние пункта.
+    /// - Output: `done`/`pending`/`upcoming`.
+    /// - What: строковое имя для API.
+    /// - Dependencies: `SpecWizardChecklistLogic.ItemState`.
     package func stateName(_ state: SpecWizardChecklistLogic.ItemState) -> String {
         switch state {
         case .done: return "done"
@@ -32,11 +40,19 @@ extension AppActionRouter {
         }
     }
 
+    /// - Input: JSON-строка или nil.
+    /// - Output: разобранное значение или nil.
+    /// - What: парсит UTF-8 JSON.
+    /// - Dependencies: `JSONSerialization`.
     package func jsonValue(_ raw: String?) -> Any? {
         guard let raw, let data = raw.data(using: .utf8) else { return nil }
         return try? JSONSerialization.jsonObject(with: data)
     }
 
+    /// - Input: имя параметра и словарь.
+    /// - Output: непустая строка.
+    /// - What: бросает missingParameter, если нет или пусто.
+    /// - Dependencies: `AppActionError`.
     package func requireString(_ name: String, _ params: [String: Any]) throws -> String {
         guard let raw = params[name] as? String, !raw.isEmpty else {
             throw AppActionError.missingParameter(name)
@@ -44,6 +60,10 @@ extension AppActionRouter {
         return raw
     }
 
+    /// - Input: имя параметра и словарь.
+    /// - Output: распознанный Bool.
+    /// - What: использует `bool`, иначе missingParameter.
+    /// - Dependencies: `bool`, `AppActionError`.
     package func requireBool(_ name: String, _ params: [String: Any]) throws -> Bool {
         guard let value = bool(params[name]) else {
             throw AppActionError.missingParameter(name)
@@ -51,6 +71,10 @@ extension AppActionRouter {
         return value
     }
 
+    /// - Input: произвольное значение.
+    /// - Output: Bool или nil.
+    /// - What: приводит Bool/Int/строку.
+    /// - Dependencies: нет.
     package func bool(_ value: Any?) -> Bool? {
         if let value = value as? Bool { return value }
         if let value = value as? Int { return value != 0 }
@@ -64,6 +88,10 @@ extension AppActionRouter {
         return nil
     }
 
+    /// - Input: произвольное значение.
+    /// - Output: Int или nil.
+    /// - What: приводит Int/строку/Double.
+    /// - Dependencies: нет.
     package func int(_ value: Any?) -> Int? {
         if let value = value as? Int { return value }
         if let value = value as? String { return Int(value) }

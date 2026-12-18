@@ -5,6 +5,10 @@ import MyCoderCore
 extension ProjectDatabaseManager {
     // MARK: - Session Operations
 
+    /// - Input: id, заголовок, каталог, ветка, режим, модель/провайдер, родитель, статус, цель.
+    /// - Output: нет.
+    /// - What: вставляет запись сессии в БД проекта.
+    /// - Dependencies: `db`, `sessions`, `touch`.
     package func insertSession(
         id: String,
         title: String,
@@ -40,6 +44,10 @@ extension ProjectDatabaseManager {
     }
 
     /// Sub-agent chats spawned by `parentId`, newest first.
+    /// - Input: `parentId` — String
+    /// - Output: [ProjectSessionRecord]
+    /// - What: Sub-agent chats spawned by `parentId`, newest first.
+    /// - Dependencies: `ProjectSessionRecord`, `SQLiteSafeQuery.rows`
     package func childSessions(parentId: String) throws -> [ProjectSessionRecord] {
         touch()
         return try SQLiteSafeQuery.rows(
@@ -48,11 +56,19 @@ extension ProjectDatabaseManager {
     }
 
     /// Persist a sub-agent lifecycle status ("running" | "done" | "failed").
+/// - Input: `id` — String, `status` — String?
+/// - Output: нет
+/// - What: Persist a sub-agent lifecycle status ("running" | "done" | "failed").
+/// - Dependencies: нет
     package func setSubagentStatus(id: String, status: String?) throws {
         touch()
         try db.run(sessions.filter(sessionId == id).update(sessionSubagentStatus <- status))
     }
 
+    /// - Input: флаг архивных.
+    /// - Output: сессии, свежие сверху.
+    /// - What: фильтрует архивные при необходимости и сортирует по updatedAt.
+    /// - Dependencies: `db`, `sessions`, `touch`.
     package func getAllSessions(includeArchived: Bool = true) throws -> [ProjectSessionRecord] {
         touch()
         var query = sessions.order(sessionUpdatedAt.desc)
@@ -65,6 +81,10 @@ extension ProjectDatabaseManager {
     /// True when this project store owns the given session id. Used to
     /// discover the owning project of a session whose in-memory route was
     /// lost (app restart) and no durable route row exists yet.
+/// - Input: `id` — String
+/// - Output: Bool
+/// - What: True when this project store owns the given session id. Used to discover the owning project of a session whose in-memory route was lost (app restart) and no durable route row exists yet.
+/// - Dependencies: нет
     package func hasSession(id: String) throws -> Bool {
         touch()
         return try db.scalar(sessions.filter(sessionId == id).count) > 0
@@ -72,11 +92,19 @@ extension ProjectDatabaseManager {
 
     /// Persists the /goal value inside this project's database.
     /// nil clears the goal without touching unrelated session metadata.
+/// - Input: `id` — String, `goal` — String?
+/// - Output: нет
+/// - What: Persists the /goal value inside this project's database. nil clears the goal without touching unrelated session metadata.
+/// - Dependencies: нет
     package func setSessionGoal(id: String, goal: String?) throws {        touch()
         let row = sessions.filter(sessionId == id)
         try db.run(row.update(sessionGoal <- goal))
     }
 
+    /// - Input: `id`.
+    /// - Output: нет.
+    /// - What: пишет текущее время в sessionUpdatedAt.
+    /// - Dependencies: `db`, `sessions`, `touch`.
     package func updateSessionTimestamp(id: String) throws {
         touch()
         let row = sessions.filter(sessionId == id)
@@ -86,6 +114,10 @@ extension ProjectDatabaseManager {
     /// Persist the model and provider a chat uses, so reopening the chat
     /// restores the same selection.
     @discardableResult
+/// - Input: `id` — String, `modelId` — String?, `providerId` — String?
+/// - Output: Int
+/// - What: Persist the model and provider a chat uses, so reopening the chat restores the same selection.
+/// - Dependencies: нет
     package func updateSessionModel(id: String, modelId: String?, providerId: String?) throws -> Int {
         touch()
         let row = sessions.filter(sessionId == id)
@@ -99,6 +131,10 @@ extension ProjectDatabaseManager {
     /// Returns the number of rows updated so callers can detect a stale id
     /// instead of reporting success for a silent no-op.
     @discardableResult
+/// - Input: `id` — String, `title` — String
+/// - Output: Int
+/// - What: Rename a session in this project store (sidebar context menu). Returns the number of rows updated so callers can detect a stale id instead of reporting success for a silent no-op.
+/// - Dependencies: нет
     package func updateSessionTitle(id: String, title: String) throws -> Int {
         touch()
         let row = sessions.filter(sessionId == id)
@@ -113,6 +149,10 @@ extension ProjectDatabaseManager {
     /// declared but cannot be relied on here); without this, messages orphaned
     /// and a later session reusing the id would show stale history.
     @discardableResult
+/// - Input: `id` — String
+/// - Output: Bool
+/// - What: Hard-delete one session. SQLite foreign keys are OFF by default on the pooled connection, so dependents are deleted explicitly (schema FKs are declared but cannot be relied on here); without this, messages orphaned and a later session reusing the id would show stale history.
+/// - Dependencies: нет
     package func deleteSession(id: String) throws -> Bool {
         touch()
         // Один атомарный шаг: сбой посреди удаления больше не оставляет
@@ -149,12 +189,20 @@ extension ProjectDatabaseManager {
         return try db.run(sessions.filter(sessionId == id).delete()) > 0
     }
 
+    /// - Input: `id`.
+    /// - Output: нет.
+    /// - What: ставит sessionIsArchived = true.
+    /// - Dependencies: `db`, `sessions`, `touch`.
     package func archiveSession(id: String) throws {
         touch()
         let row = sessions.filter(sessionId == id)
         try db.run(row.update(sessionIsArchived <- true))
     }
 
+    /// - Input: `id`.
+    /// - Output: нет.
+    /// - What: снимает архив только у архивной сессии, чтобы не двигать updated_at.
+    /// - Dependencies: `db`, `sessions`, `touch`.
     package func unarchiveSession(id: String) throws {
         touch()
         // Only an actually archived session changes state; otherwise every
@@ -173,6 +221,10 @@ extension ProjectDatabaseManager {
 
     /// Archives active sessions older than the supplied age in this project DB.
     @discardableResult
+/// - Input: `days` — Int, `now` — Date
+/// - Output: Int
+/// - What: Archives active sessions older than the supplied age in this project DB.
+/// - Dependencies: нет
     package func archiveSessionsOlderThan(days: Int, now: Date = Date()) throws -> Int {
         touch()
         let cutoff = Int64(now.timeIntervalSince1970) - Int64(max(0, days) * 86400)
@@ -184,6 +236,10 @@ extension ProjectDatabaseManager {
     /// all dependents. Foreign keys are OFF by default on the pooled
     /// connection (F-R5-1), so each session goes through `deleteSession(id:)`.
     @discardableResult
+/// - Input: нет
+/// - Output: Int
+/// - What: Permanently deletes every archived session in this project DB, with all dependents. Foreign keys are OFF by default on the pooled connection (F-R5-1), so each session goes through `deleteSession(id:)`.
+/// - Dependencies: `SQLiteSafeQuery.rows`
     package func deleteArchivedSessions() throws -> Int {
         touch()
         let ids = try SQLiteSafeQuery.rows(
@@ -197,6 +253,10 @@ extension ProjectDatabaseManager {
     /// Permanently deletes sessions older than the supplied age in this
     /// project DB, with all dependents (see `deleteArchivedSessions`).
     @discardableResult
+/// - Input: `days` — Int, `now` — Date
+/// - Output: Int
+/// - What: Permanently deletes sessions older than the supplied age in this project DB, with all dependents (see `deleteArchivedSessions`).
+/// - Dependencies: `SQLiteSafeQuery.rows`
     package func deleteSessionsOlderThan(days: Int, now: Date = Date()) throws -> Int {
         touch()
         let cutoff = Int64(now.timeIntervalSince1970) - Int64(max(0, days) * 86400)
@@ -208,6 +268,10 @@ extension ProjectDatabaseManager {
         return count
     }
 
+    /// - Input: строка SQLite.
+    /// - Output: запись сессии.
+    /// - What: раскладывает колонки и конвертирует даты.
+    /// - Dependencies: `Row`, `ProjectSessionRecord`.
     package func rowToSessionRecord(_ row: Row) -> ProjectSessionRecord {
         ProjectSessionRecord(
             id: row[sessionId],

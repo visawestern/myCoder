@@ -211,6 +211,10 @@ package struct NotificationRow: View {
         return notification.isRead ? color.opacity(0.4) : color
     }
     
+    /// - Input: `date`.
+    /// - Output: «just now», «Nm ago», «Nh ago» или «Nd ago».
+    /// - What: форматирует интервал от текущего времени.
+    /// - Dependencies: `Date`.
     private func timeAgo(_ date: Date) -> String {
         let interval = Date().timeIntervalSince(date)
         if interval < 60 { return "just now" }
@@ -219,6 +223,10 @@ package struct NotificationRow: View {
         return "\(Int(interval / 86400))d ago"
     }
     
+    /// - Input: `action`.
+    /// - Output: подпись действия уведомления.
+    /// - What: маппит действие на английский текст.
+    /// - Dependencies: `NotificationAction`.
     private func actionLabel(_ action: NotificationAction) -> String {
         switch action {
         case .openSession: return "Open Session"
@@ -229,6 +237,10 @@ package struct NotificationRow: View {
         }
     }
     
+    /// - Input: `action`.
+    /// - Output: нет.
+    /// - What: троттлит маршрутизацию 0.3 с, помечает элемент прочитанным и выполняет действие.
+    /// - Dependencies: `lastRoutedAt`, `NotificationAction`.
     private func handleAction(_ action: NotificationAction) {
         let now = Date()
         guard now.timeIntervalSince(lastRoutedAt) > 0.3 else { return }

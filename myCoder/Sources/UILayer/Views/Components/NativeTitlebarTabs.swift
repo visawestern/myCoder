@@ -92,7 +92,15 @@ package enum TitlebarTabsLogic {
     }
 
     /// Можно ли прокрутить карусель влево/вправо.
+    /// - Input: `start` — Int
+    /// - Output: Bool
+    /// - What: Можно ли прокрутить карусель влево/вправо.
+    /// - Dependencies: нет
     package static func carouselCanPageBack(start: Int) -> Bool { start > 0 }
+    /// - Input: старт, всего элементов, размер страницы.
+    /// - Output: true, если есть следующая страница.
+    /// - What: сравнивает start+limit с count.
+    /// - Dependencies: нет.
     package static func carouselCanPageForward(start: Int, count: Int, limit: Int) -> Bool {
         start + limit < count
     }
@@ -152,6 +160,10 @@ package enum TitlebarTabsLogic {
         let cellMin = minTabWidth + tabSeparatorWidth
 
         /// Сколько целых ячеек «вкладка + разделитель» влезает во вьюпорт.
+        /// - Input: `viewport` — CGFloat
+        /// - Output: Int
+        /// - What: Сколько целых ячеек «вкладка + разделитель» влезает во вьюпорт.
+        /// - Dependencies: нет
         func capacity(_ viewport: CGFloat) -> Int {
             max(0, Int(viewport / cellMin))
         }
@@ -215,6 +227,10 @@ package enum TitlebarTabsLogic {
     ///   по незакреплённым. «Закрыть эту» доступна всегда (явное действие),
     ///   даже на закреплённой вкладке.
     /// - Dependencies: `ChatTab.isPinned` (чистая функция).
+    /// - Input: `tabs` — [ChatTab], `index` — Int
+    /// - Output: TabContextMenuActions
+    /// - What: по которой открыто меню. массовыми закрытиями не закрываются, поэтому доступность считается по незакреплённым. «Закрыть эту» доступна всегда (явное действие), даже на закреплённой вкладке.
+    /// - Dependencies: `ChatTab`, `TabContextMenuActions`
     package static func contextMenuActions(tabs: [ChatTab], index: Int) -> TabContextMenuActions {
         let count = tabs.count
         guard count > 0 else {
@@ -223,6 +239,10 @@ package enum TitlebarTabsLogic {
                                          closeAllUnpinned: false)
         }
         let position = min(max(0, index), count - 1)
+        /// - Input: предикат по индексу и вкладке.
+        /// - Output: true, если есть незакреплённая вкладка под предикат.
+        /// - What: обходит вкладки enumerated.
+        /// - Dependencies: `tabs`, `ChatTab`.
         func closable(_ predicate: (Int, ChatTab) -> Bool) -> Bool {
             tabs.enumerated().contains { i, tab in !tab.isPinned && predicate(i, tab) }
         }
@@ -238,6 +258,7 @@ package enum TitlebarTabsLogic {
     /// - Input: имя проекта.
     /// - Output: одна заглавная буква для аватара (или «•» для пустого имени).
     /// - Dependencies: нет.
+    /// - What: первая буква или цифра имени в верхнем регистре, «•» если нет.
     package static func initial(of name: String) -> String {
         guard let first = name.trimmingCharacters(in: .whitespacesAndNewlines)
             .first(where: { $0.isLetter || $0.isNumber }) else { return "•" }
@@ -370,6 +391,10 @@ package struct NativeTitlebarTabsContent: View {
     }
 
     /// Доводит выбранную вкладку до видимой, сдвигая окно карусели.
+    /// - Input: `tabs` — [ChatTab]
+    /// - Output: нет
+    /// - What: Доводит выбранную вкладку до видимой, сдвигая окно карусели.
+    /// - Dependencies: `ChatTab`, `TitlebarTabsLogic.carouselLayout`, `TitlebarTabsLogic.carouselStartToReveal`
     private func revealSelected(tabs: [ChatTab]) {
         guard let selected = tabs.firstIndex(where: { $0.id == appState.selectedSession?.id }) else { return }
         let layout = TitlebarTabsLogic.carouselLayout(
@@ -380,6 +405,10 @@ package struct NativeTitlebarTabsContent: View {
     }
 
     /// Стрелка прокрутки карусели.
+    /// - Input: `systemName` — String, `enabled` — Bool, `action` — @escaping () -> Void
+    /// - Output: some View
+    /// - What: Стрелка прокрутки карусели.
+    /// - Dependencies: `View`, `Button`, `Image`, `Color.mimo`, `Rectangle`, `HandCursorButtonStyle`
     private func carouselArrow(systemName: String, enabled: Bool,
                                action: @escaping () -> Void) -> some View {
         Button(action: action) {

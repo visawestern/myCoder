@@ -286,6 +286,10 @@ package struct SettingsNumberRow: View {
 // MARK: - Shared Empty State
 
 @ViewBuilder
+/// - Input: заголовок и подзаголовок.
+/// - Output: плейсхолдер пустых настроек.
+/// - What: две строки текста приглушённым цветом.
+/// - Dependencies: `Color.mimo`, `interfaceFont`.
 func settingsEmptyState(_ title: String, subtitle: String) -> some View {
     VStack(alignment: .leading, spacing: 8) {
         Text(title)

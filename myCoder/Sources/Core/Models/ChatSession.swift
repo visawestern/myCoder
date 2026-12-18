@@ -70,10 +70,18 @@ package struct ChatSession: Identifiable {
         Self.durationLabel(since: updatedAt)
     }
     
+    /// - Input: `workspace` — проект.
+    /// - Output: true, если нормализованный путь сессии совпадает с путём проекта.
+    /// - What: сравнивает пути в нормализованном виде.
+    /// - Dependencies: `normalizedPath`, `Workspace`.
     package func belongs(to workspace: Workspace) -> Bool {
         Self.normalizedPath(directory) == Self.normalizedPath(workspace.path)
     }
     
+    /// - Input: дата старта и текущее время.
+    /// - Output: короткая метка длительности (`Ns`, `Nm`, …).
+    /// - What: считает прошедшее время, минимум 0, и выбирает крупнейшую единицу.
+    /// - Dependencies: нет.
     package static func durationLabel(since date: Date, now: Date = Date()) -> String {
         let seconds = max(0, Int(now.timeIntervalSince(date)))
         if seconds < 60 { return "\(seconds)s" }
@@ -88,6 +96,10 @@ package struct ChatSession: Identifiable {
         return "\(days)d"
     }
     
+    /// - Input: путь.
+    /// - Output: канонический путь, одинаковый для /var и /private/var.
+    /// - What: стандартизует и разрешает симлинки, чтобы один проект имел один ключ.
+    /// - Dependencies: Foundation.
     package static func normalizedPath(_ path: String) -> String {
         // `standardizingPath` alone is NOT idempotent for the well-known
         // /var -> /private/var (and /tmp) symlinks: whether it resolves them

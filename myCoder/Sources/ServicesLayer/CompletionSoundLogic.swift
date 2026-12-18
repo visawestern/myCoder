@@ -36,6 +36,10 @@ package enum CompletionSoundDecision: Equatable {
 /// (запрос 2026-11-13).
 package enum CompletionSoundLogic {
 
+/// - Input: `context` — итог хода.
+/// - Output: `.play` или `.skip`.
+/// - What: не играет звук при незавершённом ходе, ошибке, остановке, ожидании ввода или активной цели.
+/// - Dependencies: `CompletionTurnContext`, `CompletionSoundDecision`.
     package static func decide(_ context: CompletionTurnContext) -> CompletionSoundDecision {
         if !context.completed || context.awaitingUserInput || context.endedWithError
             || context.stoppedByUser || context.activeGoalRunning {
@@ -65,6 +69,10 @@ package enum CompletionSoundLogic {
     }
 
     /// Есть ли активная (работающая) цель — чистое чтение хранилища.
+    /// - Input: `homeDirectory` — URL
+    /// - Output: Bool
+    /// - What: Есть ли активная (работающая) цель — чистое чтение хранилища.
+    /// - Dependencies: `GoalStore.load`
     package static func hasActiveGoal(homeDirectory: URL) -> Bool {
         GoalStore.load(homeDirectory: homeDirectory).contains { $0.state == .active }
     }
@@ -103,6 +111,10 @@ package final class CompletionSoundPlayer {
     /// - What: проверка интервала, отметка и звук — один `withLock`, как и раньше под замком.
     /// - Dependencies: `Mutex`, `now`, `playSound`.
     @discardableResult
+    /// - Input: нет
+    /// - Output: Bool
+    /// - What: Проигрывает звук, если с прошлого раза прошло не меньше `minInterval`. Возвращает `true`, если звук действительно проигран.
+    /// - Dependencies: нет
     package func playIfNeeded() -> Bool {
         lastPlayedAt.withLock { lastPlayedAt in
             let current = now()

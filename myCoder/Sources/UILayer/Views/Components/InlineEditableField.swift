@@ -67,6 +67,10 @@ package struct InlineEditableField: View {
         }
     }
 
+    /// - Input: иконка, цвет, подсказка, обработчик.
+    /// - Output: кнопка действия.
+    /// - What: рисует иконку-кнопку с help-текстом.
+    /// - Dependencies: SwiftUI.
     private func actionButton(
         _ systemName: String,
         color: Color,
@@ -84,6 +88,10 @@ package struct InlineEditableField: View {
         .help(help)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: коммитит trimmed-черновик и выходит из редактирования.
+    /// - Dependencies: `draft`, `onCommit`, `isEditing`, `focused`.
     private func commit() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         onCommit(trimmed)
@@ -91,6 +99,10 @@ package struct InlineEditableField: View {
         focused = false
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: откатывает черновик к значению и выходит из редактирования.
+    /// - Dependencies: `draft`, `value`, `isEditing`, `focused`.
     private func cancel() {
         draft = value
         isEditing = false
@@ -152,6 +164,10 @@ package struct InlineEditableTextArea: View {
         }
     }
 
+    /// - Input: иконка, цвет, подсказка, обработчик.
+    /// - Output: кнопка действия.
+    /// - What: рисует иконку-кнопку с help-текстом.
+    /// - Dependencies: SwiftUI.
     private func actionButton(
         _ systemName: String,
         color: Color,

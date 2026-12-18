@@ -24,6 +24,10 @@ package enum WebAccountCloneLogic {
         }
     }
 
+/// - Input: `vendor`; `providers` — существующие конфиги.
+/// - Output: новый конфиг с уникальным именем или флаг нового дефолта.
+/// - What: клонирует последний аккаунт вендора, снимая суффикс «(Account N)» и повышая номер.
+/// - Dependencies: `WebProviderConfig`, `Outcome`.
     package static func next(for vendor: WebChatVendor,
                      in providers: [WebProviderConfig]) -> Outcome {
         let existing = providers.filter { $0.vendor == vendor }

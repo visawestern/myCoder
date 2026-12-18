@@ -5,6 +5,10 @@ extension ChatPanelView {
     /// Handles a failed direct turn: busy-session retry, transport-failure
     /// bookkeeping and the user-facing error bubble. Extracted from
     /// `performDirectSend` to keep that function inside the module budget.
+/// - Input: `error` — Error, `assistantID` — String, `retryCount` — Int, `sendSessionID` — String?, `selectedID` — String?, `messageID` — String, `text` — String, `files` — [FileInfo], `images` — [ClipboardImage], `agentModeOverride` — AgentMode?, `route` — SendRoute
+/// - Output: нет
+/// - What: Handles a failed direct turn: busy-session retry, transport-failure bookkeeping and the user-facing error bubble. Extracted from `performDirectSend` to keep that function inside the module budget.
+/// - Dependencies: `FileInfo`, `ClipboardImage`, `AgentMode`, `SendRoute`, `MimoServeError.sessionBusy`, `Session`
     package func handleDirectSendError(
         _ error: Error,
         assistantID: String,

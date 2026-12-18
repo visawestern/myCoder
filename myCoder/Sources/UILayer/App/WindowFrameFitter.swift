@@ -24,6 +24,10 @@ package final class WindowFrameFitter {
     private var screenObserver: NSObjectProtocol?
 
     /// Начинает наблюдать за key-окнами и сменой экранов. Идемпотентно.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Начинает наблюдать за key-окнами и сменой экранов. Идемпотентно.
+    /// - Dependencies: `NotificationCenter.default`, `NSWindow.didBecomeKeyNotification`, `NSWindow`, `NSApplication.didChangeScreenParametersNotification`
     package func start() {
         guard keyObserver == nil else { return }
         keyObserver = NotificationCenter.default.addObserver(
@@ -49,6 +53,10 @@ package final class WindowFrameFitter {
     }
 
     /// Снимает наблюдателей. Вызывается на выходе.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Снимает наблюдателей. Вызывается на выходе.
+    /// - Dependencies: `NotificationCenter.default`
     package func stop() {
         if let keyObserver {
             NotificationCenter.default.removeObserver(keyObserver)
@@ -73,6 +81,10 @@ package final class WindowFrameFitter {
     }
 
     /// Применяет `WindowFrameFitLogic.fittedFrame` к окну по всем экранам.
+/// - Input: `window` — NSWindow
+/// - Output: нет
+/// - What: Применяет `WindowFrameFitLogic.fittedFrame` к окну по всем экранам.
+/// - Dependencies: `NSWindow`, `NSScreen.screens`, `WindowFrameFitLogic.fittedFrame`
     package func fit(_ window: NSWindow) {
         let visibles = NSScreen.screens.map(\.visibleFrame)
         let fitted = WindowFrameFitLogic.fittedFrame(window.frame, visibles: visibles)

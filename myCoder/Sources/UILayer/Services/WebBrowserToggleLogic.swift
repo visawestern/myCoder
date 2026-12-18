@@ -52,6 +52,10 @@ package enum WebBrowserToggleLogic {
     ///   - hasLiveBrowserSession: a live AntiBrowser session exists
     ///     (e.g. `browser_fetch`), even with no web providers configured.
     /// - Returns: the matching provider, or nil when none is configured.
+    /// - Input: `selectedProviderOptionID` — String, `activeProviderID` — String?, `configs` — [WebProviderConfig], `hasLiveBrowserSession` — Bool
+    /// - Output: WebProviderConfig?
+    /// - What: Pick the web provider the button should open.
+    /// - Dependencies: `WebProviderConfig`, `AntiBrowserSessionProvider.placeholder`, `WebProviderConnectivity.configID`, `WebProviderConnectivity.isConnected`
     package static func provider(
         selectedProviderOptionID: String,
         activeProviderID: String?,
@@ -97,6 +101,10 @@ package enum WebBrowserToggleLogic {
     ///   - projectID: current workspace id.
     ///   - chatID: current chat session id.
     /// - Returns: the action, or nil when there is no provider to open.
+    /// - Input: `panelConfig` — WebBrowserPanelConfig?, `selectedProviderOptionID` — String, `activeProviderID` — String?, `configs` — [WebProviderConfig], `projectID` — String, `chatID` — String, `hasLiveBrowserSession` — Bool
+    /// - Output: WebBrowserToggleAction?
+    /// - What: Resolve the next click.
+    /// - Dependencies: `WebBrowserPanelConfig`, `WebProviderConfig`, `WebBrowserToggleAction`
     package static func action(
         panelConfig: WebBrowserPanelConfig?,
         selectedProviderOptionID: String,

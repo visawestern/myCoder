@@ -10,6 +10,10 @@ import MyCoderStorage
 /// поднимаются из БД через `DatabaseBridge.loadMessages`. Решение, какой
 /// источник использовать, вынесено в чистую функцию (покрыта тестами).
 package enum RollbackDialogueLoader {
+/// - Input: `sessionID`; `fromStore` — сообщения из памяти; `fromDatabase` — из БД по id.
+/// - Output: сообщения сессии: живые из памяти, иначе из базы.
+/// - What: отдаёт кэш стора, не дёргая базу, и грузит из базы только при пустом кэше.
+/// - Dependencies: `Message`.
     package static func resolve(
         for sessionID: String,
         fromStore: () -> [Message],

@@ -132,6 +132,10 @@ package struct LocalProviderConfig: Identifiable, Codable, Equatable {
     /// Pure Basic-auth header value, or nil when no password is set.
     /// The password travels as a parameter (never read here) so the helper
     /// stays testable without touching the UserDefaults.
+    /// - Input: `username` — String, `password` — String
+    /// - Output: String?
+    /// - What: Pure Basic-auth header value, or nil when no password is set. The password travels as a parameter (never read here) so the helper stays testable without touching the UserDefaults.
+    /// - Dependencies: `Basic`
     package static func basicAuthHeader(username: String, password: String) -> String? {
         guard !password.isEmpty else { return nil }
         let credentials = "\(username):\(password)"
@@ -141,6 +145,10 @@ package struct LocalProviderConfig: Identifiable, Codable, Equatable {
 
     /// HTTP headers for authenticated requests to this provider's server.
     /// Password comes from the UserDefaults; missing/empty password = no header.
+    /// - Input: нет
+    /// - Output: [String: String]
+    /// - What: HTTP headers for authenticated requests to this provider's server. Password comes from the UserDefaults; missing/empty password = no header.
+    /// - Dependencies: `ProviderAPIKeyStore.shared`, `Authorization`
     package func authHeaders() -> [String: String] {
         guard !username.isEmpty,
               let password = try? ProviderAPIKeyStore.shared.getSecret(identifier: passwordStoreIdentifier),
@@ -151,6 +159,10 @@ package struct LocalProviderConfig: Identifiable, Codable, Equatable {
     }
 
     /// Store the basic-auth password in the UserDefaults (never in UserDefaults).
+    /// - Input: `password` — String
+    /// - Output: нет
+    /// - What: Store the basic-auth password in the UserDefaults (never in UserDefaults).
+    /// - Dependencies: `ProviderAPIKeyStore.shared`
     package func savePassword(_ password: String) throws {
         if password.isEmpty {
             try? ProviderAPIKeyStore.shared.deleteSecret(identifier: passwordStoreIdentifier)
@@ -165,6 +177,10 @@ package enum LocalProviderLogic {
     package static let storageKey = "com.mycoder.localProviders"
 
     /// Persist local providers to UserDefaults (plan Блок 4 п.38).
+    /// - Input: `providers` — [LocalProviderConfig], `defaults` — UserDefaults
+    /// - Output: нет
+    /// - What: Persist local providers to UserDefaults (plan Блок 4 п.38).
+    /// - Dependencies: `LocalProviderConfig`, `UserDefaults`, `JSONEncoder`, `NotificationCenter.default`
     package static func save(_ providers: [LocalProviderConfig], defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(providers) {
             defaults.set(data, forKey: storageKey)
@@ -172,6 +188,10 @@ package enum LocalProviderLogic {
         NotificationCenter.default.post(name: .providersChanged, object: nil)
     }
 
+    /// - Input: `defaults`.
+    /// - Output: сохранённые локальные провайдеры или [].
+    /// - What: декодирует JSON-массив по storageKey.
+    /// - Dependencies: `storageKey`, `JSONSerialization`, `LocalProviderConfig`.
     package static func load(defaults: UserDefaults = .standard) -> [LocalProviderConfig] {
         guard let data = defaults.data(forKey: storageKey),
               let raw = try? JSONSerialization.jsonObject(with: data) as? [Any] else {
@@ -198,6 +218,10 @@ package enum LocalProviderLogic {
     }
 
     /// Persist an edited local provider (host, port, credentials, models).
+    /// - Input: `config` — LocalProviderConfig, `defaults` — UserDefaults
+    /// - Output: нет
+    /// - What: Persist an edited local provider (host, port, credentials, models).
+    /// - Dependencies: `LocalProviderConfig`, `UserDefaults`
     package static func update(_ config: LocalProviderConfig, defaults: UserDefaults = .standard) {
         var providers = load(defaults: defaults)
         if let index = providers.firstIndex(where: { $0.id == config.id }) {
@@ -210,6 +234,10 @@ package enum LocalProviderLogic {
 
     /// Delete a local provider and return the remaining list.
     @discardableResult
+    /// - Input: `id` — String, `defaults` — UserDefaults
+    /// - Output: [LocalProviderConfig]
+    /// - What: Delete a local provider and return the remaining list.
+    /// - Dependencies: `UserDefaults`, `LocalProviderConfig`
     package static func remove(id: String, defaults: UserDefaults = .standard) -> [LocalProviderConfig] {
         var providers = load(defaults: defaults)
         providers.removeAll { $0.id == id }
@@ -218,6 +246,10 @@ package enum LocalProviderLogic {
     }
 
     /// Disable or re-enable a local provider without deleting it.
+    /// - Input: `id` — String, `isEnabled` — Bool, `defaults` — UserDefaults
+    /// - Output: нет
+    /// - What: Disable or re-enable a local provider without deleting it.
+    /// - Dependencies: `UserDefaults`
     package static func setEnabled(id: String, isEnabled: Bool, defaults: UserDefaults = .standard) {
         var providers = load(defaults: defaults)
         guard let index = providers.firstIndex(where: { $0.id == id }) else { return }
@@ -227,11 +259,19 @@ package enum LocalProviderLogic {
 
     /// Current switch state of one local provider, read from the config so a
     /// card never shows the value it was created with.
+    /// - Input: `id` — String, `defaults` — UserDefaults
+    /// - Output: Bool
+    /// - What: Current switch state of one local provider, read from the config so a card never shows the value it was created with.
+    /// - Dependencies: `UserDefaults`
     package static func isEnabled(id: String, defaults: UserDefaults = .standard) -> Bool {
         load(defaults: defaults).first(where: { $0.id == id })?.isEnabled ?? false
     }
 
     /// Remove one model from a local provider's stored catalog.
+    /// - Input: `modelID` — String, `providerID` — String, `defaults` — UserDefaults
+    /// - Output: нет
+    /// - What: Remove one model from a local provider's stored catalog.
+    /// - Dependencies: `UserDefaults`
     package static func removeModel(_ modelID: String, from providerID: String, defaults: UserDefaults = .standard) {
         var providers = load(defaults: defaults)
         guard let index = providers.firstIndex(where: { $0.id == providerID }) else { return }
@@ -241,6 +281,10 @@ package enum LocalProviderLogic {
 
     /// Merge local providers into the unified provider option list alongside
     /// server + custom providers (plan Блок 4 п.39).
+    /// - Input: `locals` — [LocalProviderConfig], `includeDisabled` — Bool
+    /// - Output: [ProviderOption]
+    /// - What: Merge local providers into the unified provider option list alongside server + custom providers (plan Блок 4 п.39).
+    /// - Dependencies: `LocalProviderConfig`, `ProviderOption`
     package static func providerOptions(
         from locals: [LocalProviderConfig],
         includeDisabled: Bool = false
@@ -254,6 +298,10 @@ package enum LocalProviderLogic {
     /// any failure so callers can keep the existing list rather than wiping it.
     /// Authenticated when the config carries basic-auth credentials (opencode
     /// serve locks every endpoint without them).
+    /// - Input: `config` — LocalProviderConfig
+    /// - Output: [String]?
+    /// - What: Fetch live models from a local provider's HTTP endpoint. Returns nil on any failure so callers can keep the existing list rather than wiping it. Authenticated when the config carries basic-auth credentials (opencode serve locks every endpoint without them).
+    /// - Dependencies: `LocalProviderConfig`, `URLRequest`, `URLSession.shared`, `HTTPURLResponse`, `ProviderAutoDetector.parseOpenCodeProviders`
     package static func fetchModels(for config: LocalProviderConfig) async -> [String]? {
         let endpoint: String
         switch config.kind {
@@ -283,6 +331,10 @@ package enum LocalProviderLogic {
     }
 
     /// Parse model list from each vendor's JSON shape.
+    /// - Input: `data` — Data, `kind` — LocalProviderKind
+    /// - Output: [String]?
+    /// - What: Parse model list from each vendor's JSON shape.
+    /// - Dependencies: `LocalProviderKind`, `JSONSerialization.jsonObject`, `ProviderAutoDetector.parseOpenAIModels`
     private static func parseModels(from data: Data, kind: LocalProviderKind) -> [String]? {
         guard let json = try? JSONSerialization.jsonObject(with: data) else { return nil }
         var names: [String] = []
@@ -312,11 +364,19 @@ package enum LocalProviderLogic {
 package enum LocalProviderConfirmLogic {
 
     /// Short title naming the detected provider kind.
+    /// - Input: `info` — DetectedProviderInfo
+    /// - Output: String
+    /// - What: Short title naming the detected provider kind.
+    /// - Dependencies: `DetectedProviderInfo`, `Detected`
     package static func title(for info: DetectedProviderInfo) -> String {
         "Detected: \(displayName(for: info.kind))"
     }
 
     /// Full confirmation copy: endpoint + model count.
+    /// - Input: `info` — DetectedProviderInfo, `host` — String, `port` — Int
+    /// - Output: String
+    /// - What: Full confirmation copy: endpoint + model count.
+    /// - Dependencies: `DetectedProviderInfo`, `Found`, `Add`
     package static func message(for info: DetectedProviderInfo, host: String, port: Int) -> String {
         "Found a \(displayName(for: info.kind)) provider at \(host):\(port) with \(info.models.count) model(s). Add it?"
     }
@@ -324,6 +384,10 @@ package enum LocalProviderConfirmLogic {
     /// The config that confirming would add — maps the detected kind to the
     /// unified local-provider card set. ACP stays ACP (never folded into
     /// OpenCode, which would route to an endpoint the ACP server doesn't speak).
+    /// - Input: `info` — DetectedProviderInfo, `host` — String, `port` — Int
+    /// - Output: LocalProviderConfig
+    /// - What: The config that confirming would add — maps the detected kind to the unified local-provider card set. ACP stays ACP (never folded into OpenCode, which would route to an endpoint the ACP server doesn't speak).
+    /// - Dependencies: `DetectedProviderInfo`, `LocalProviderConfig`, `LocalProviderKind`
     package static func config(from info: DetectedProviderInfo, host: String, port: Int) -> LocalProviderConfig {
         let kind: LocalProviderKind
         switch info.kind {
@@ -338,6 +402,10 @@ package enum LocalProviderConfirmLogic {
     /// config; the password is returned for the caller to store in the
     /// UserDefaults (never in UserDefaults — see OC-1 test).
     /// Returns the updated config (password is NOT embedded in it).
+    /// - Input: `config` — LocalProviderConfig, `username` — String
+    /// - Output: LocalProviderConfig
+    /// - What: Pure credential attach for the confirm step: username persists on the config; the password is returned for the caller to store in the UserDefaults (never in UserDefaults — see OC-1 test). Returns the updated config (password is NOT embedded in it).
+    /// - Dependencies: `LocalProviderConfig`
     package static func applyCredentials(to config: LocalProviderConfig, username: String) -> LocalProviderConfig {
         var updated = config
         updated.username = username
@@ -347,10 +415,18 @@ package enum LocalProviderConfirmLogic {
     /// True when a config for the same host:port is already configured —
     /// confirming a duplicate would add nothing (E23 dedupe, kept testable and
     /// out of the view).
+    /// - Input: `locals` — [LocalProviderConfig], `cfg` — LocalProviderConfig
+    /// - Output: Bool
+    /// - What: True when a config for the same host:port is already configured — confirming a duplicate would add nothing (E23 dedupe, kept testable and out of the view).
+    /// - Dependencies: `LocalProviderConfig`
     package static func isDuplicate(_ locals: [LocalProviderConfig], of cfg: LocalProviderConfig) -> Bool {
         locals.contains { $0.host == cfg.host && $0.port == cfg.port }
     }
 
+    /// - Input: вид найденного провайдера.
+    /// - Output: человекочитаемое имя (Ollama, OpenCode, STRATA, …).
+    /// - What: switch по `DetectedProviderInfo.Kind`.
+    /// - Dependencies: `DetectedProviderInfo`.
     package static func displayName(for kind: DetectedProviderInfo.Kind) -> String {
         switch kind {
         case .ollama: return "Ollama"
@@ -367,27 +443,51 @@ package enum LocalProviderConfirmLogic {
 package enum AutoDetectStatusText {
     /// Heuristic warning for non-local addresses (plan Блок 3 п.34). Returns
     /// nil for local addresses so the caller can compose it ahead of the result.
+    /// - Input: `host` — String
+    /// - Output: String?
+    /// - What: Heuristic warning for non-local addresses (plan Блок 3 п.34). Returns nil for local addresses so the caller can compose it ahead of the result.
+    /// - Dependencies: `ProviderAutoDetector.isLikelyLocal`, `Warning`
     package static func warningForNonLocal(_ host: String) -> String? {
         ProviderAutoDetector.isLikelyLocal(host) ? nil : "Warning: \(host) is not a local address."
     }
 
     /// Shown right after detection, BEFORE the user confirms.
+    /// - Input: `info` — DetectedProviderInfo, `host` — String, `port` — Int
+    /// - Output: String
+    /// - What: Shown right after detection, BEFORE the user confirms.
+    /// - Dependencies: `DetectedProviderInfo`, `Detected`, `LocalProviderConfirmLogic.displayName`, `Confirm`
     package static func detected(_ info: DetectedProviderInfo, host: String, port: Int) -> String {
         "Detected: \(LocalProviderConfirmLogic.displayName(for: info.kind)), \(info.models.count) model(s). Confirm to add."
     }
 
+    /// - Input: host и port.
+    /// - Output: сообщение «ничего не найдено».
+    /// - What: подсказывает добавить вручную.
+    /// - Dependencies: нет.
     package static func nothingDetected(host: String, port: Int) -> String {
         "Nothing detected at \(host):\(port). Add manually below."
     }
 
+    /// - Input: найденный провайдер, host, port.
+    /// - Output: сообщение об успешном добавлении.
+    /// - What: подставляет displayName провайдера и адрес.
+    /// - Dependencies: `LocalProviderConfirmLogic.displayName`.
     package static func confirmed(_ info: DetectedProviderInfo, host: String, port: Int) -> String {
         "Added: \(LocalProviderConfirmLogic.displayName(for: info.kind)) at \(host):\(port)."
     }
 
+    /// - Input: нет.
+    /// - Output: сообщение об отмене.
+    /// - What: фиксирует, что ничего не добавлено.
+    /// - Dependencies: нет.
     package static func cancelled() -> String {
         "Detection cancelled — nothing was added."
     }
 
+    /// - Input: нет.
+    /// - Output: текст ошибки адреса.
+    /// - What: подсказывает формат `host:port`.
+    /// - Dependencies: нет.
     package static func invalidAddress() -> String {
         "Enter an address as host:port."
     }
@@ -398,6 +498,10 @@ package enum AutoDetectStatusText {
 /// keeps the current selection, and an empty selection takes the first
 /// fresh model. No I/O here — fetching + persistence stay in the caller.
 package enum LocalModelRefreshLogic {
+    /// - Input: текущая строка и свежие варианты.
+    /// - Output: согласованное значение.
+    /// - What: сохраняет текущее, если оно ещё доступно, иначе первый свежий.
+    /// - Dependencies: нет.
     package static func reconcile(current: String, fresh: [String]) -> String {
         if fresh.isEmpty { return current }
         if current.isEmpty { return fresh[0] }

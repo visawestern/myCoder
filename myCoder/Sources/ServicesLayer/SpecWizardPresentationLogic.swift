@@ -27,6 +27,7 @@ package enum SpecWizardPresentationLogic {
     /// - Input: связи «проект → чат визарда» и проверка «визард не окончен».
     /// - Output: связи только незаконченных визардов.
     /// - Dependencies: нет (чистая функция).
+    /// - What: оставляет только связи, чей визард ещё не окончен.
     package static func unfinishedChats(links: [String: String],
                                 isUnfinished: (String) -> Bool) -> [String: String] {
         links.filter { isUnfinished($0.key) }
@@ -40,6 +41,7 @@ package enum WizardChatLinkStore {
     /// - Input: хранилище настроек.
     /// - Output: связи «нормализованный путь проекта → id чата».
     /// - Dependencies: `UserDefaults`.
+    /// - What: читает сохранённые связи «путь проекта → чат визарда».
     package static func links(defaults: UserDefaults) -> [String: String] {
         defaults.dictionary(forKey: defaultsKey) as? [String: String] ?? [:]
     }
@@ -49,6 +51,10 @@ package enum WizardChatLinkStore {
     /// - Input: путь проекта, id чата, хранилище.
     /// - Output: нет.
     /// - Dependencies: `UserDefaults`, `ChatSession.normalizedPath`.
+    /// - Input: `projectPath` — String, `chatID` — String, `defaults` — UserDefaults
+    /// - Output: нет
+    /// - What: Привязывает чат к визарду проекта (заменяет прежнюю связь проекта).
+    /// - Dependencies: `UserDefaults`, `ChatSession.normalizedPath`
     package static func link(projectPath: String, chatID: String, defaults: UserDefaults) {
         var all = links(defaults: defaults)
         all[ChatSession.normalizedPath(projectPath)] = chatID
@@ -60,6 +66,10 @@ package enum WizardChatLinkStore {
     /// - Input: путь проекта, хранилище.
     /// - Output: нет.
     /// - Dependencies: `UserDefaults`.
+    /// - Input: `projectPath` — String, `defaults` — UserDefaults
+    /// - Output: нет
+    /// - What: Снимает связь проекта (визард завершён).
+    /// - Dependencies: `UserDefaults`, `ChatSession.normalizedPath`
     package static func remove(projectPath: String, defaults: UserDefaults) {
         var all = links(defaults: defaults)
         guard all.removeValue(forKey: ChatSession.normalizedPath(projectPath)) != nil else { return }
@@ -72,6 +82,10 @@ package enum WizardChatLinkStore {
     /// - Output: путь проекта, у которого снята связь, или nil.
     /// - Dependencies: `UserDefaults`.
     @discardableResult
+    /// - Input: `id` — String, `defaults` — UserDefaults
+    /// - Output: String?
+    /// - What: Снимает связь, указывающую на чат (чат удалён).
+    /// - Dependencies: `UserDefaults`
     package static func removeChat(id: String, defaults: UserDefaults) -> String? {
         var all = links(defaults: defaults)
         guard let path = all.first(where: { $0.value == id })?.key else { return nil }

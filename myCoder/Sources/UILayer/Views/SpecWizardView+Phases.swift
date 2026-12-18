@@ -73,6 +73,10 @@ extension SpecWizardContent {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: открывает настройки на вкладке провайдеров.
+    /// - Dependencies: `appState`.
     package func openModelSettings() {
         appState.showSettings = true
         appState.settingsTab = .providers
@@ -103,6 +107,10 @@ extension SpecWizardContent {
         }
     }
 
+    /// - Input: заголовок, плейсхолдер, биндинг текста, высота.
+    /// - Output: многострочное поле с заголовком.
+    /// - What: рисует подпись и редактор с плейсхолдером.
+    /// - Dependencies: `Binding`, SwiftUI.
     package func briefField(title: String, placeholder: String, text: Binding<String>, height: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)

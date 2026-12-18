@@ -24,10 +24,18 @@ package enum GoalStore {
     /// load → изменить → save.
     private static let mutationLock = Mutex(())
 
+    /// - Input: `homeDirectory`.
+    /// - Output: URL файла целей.
+    /// - What: делегирует `MyCoderPaths.goalsURL`.
+    /// - Dependencies: `MyCoderPaths.goalsURL`.
     package static func storeURL(homeDirectory: URL) -> URL {
         MyCoderPaths.goalsURL(homeDirectory: homeDirectory)
     }
 
+    /// - Input: домашний каталог и fileManager.
+    /// - Output: сохранённые цели или [].
+    /// - What: читает JSON с ISO8601-датами.
+    /// - Dependencies: `storeURL`, `JSONDecoder`, `UserGoal`.
     package static func load(homeDirectory: URL, fileManager: FileManager = .default) -> [UserGoal] {
         let url = storeURL(homeDirectory: homeDirectory)
         guard let data = try? Data(contentsOf: url) else { return [] }
@@ -41,6 +49,10 @@ package enum GoalStore {
         return doc.goals.sorted { $0.updatedAt > $1.updatedAt }
     }
 
+    /// - Input: цели, каталог, fileManager.
+    /// - Output: нет; бросает при ошибке записи.
+    /// - What: создаёт каталог и пишет JSON с ISO8601-датами.
+    /// - Dependencies: `storeURL`, `JSONEncoder`.
     package static func save(_ goals: [UserGoal], homeDirectory: URL, fileManager: FileManager = .default) throws {
         let url = storeURL(homeDirectory: homeDirectory)
         let dir = url.deletingLastPathComponent()
@@ -76,6 +88,10 @@ package enum GoalStore {
     }
 
     @discardableResult
+    /// - Input: цель, каталог, fileManager.
+    /// - Output: true, если цель добавлена или обновлена.
+    /// - What: под mutationLock заменяет по id или добавляет и сохраняет.
+    /// - Dependencies: `mutationLock`, `load`, `save`.
     package static func upsert(_ goal: UserGoal, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         try mutationLock.withLock { _ in
             var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
@@ -90,6 +106,10 @@ package enum GoalStore {
     }
 
     @discardableResult
+    /// - Input: id, каталог, fileManager.
+    /// - Output: true, если цель была удалена.
+    /// - What: под mutationLock удаляет по id и сохраняет.
+    /// - Dependencies: `mutationLock`, `load`, `save`.
     package static func remove(id: UUID, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         try mutationLock.withLock { _ in
             var goals = load(homeDirectory: homeDirectory, fileManager: fileManager)
@@ -102,6 +122,10 @@ package enum GoalStore {
 
     /// Update a goal's state and touch `updatedAt`.
     @discardableResult
+/// - Input: `id` — UUID, `state` — UserGoal.State, `homeDirectory` — URL, `fileManager` — FileManager
+/// - Output: Bool
+/// - What: Update a goal's state and touch `updatedAt`.
+/// - Dependencies: `UserGoal`, `State`, `FileManager`
     package static func setState(id: UUID, state: UserGoal.State, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         try mutate(id: id, homeDirectory: homeDirectory, fileManager: fileManager) {
             $0.state = state
@@ -111,6 +135,10 @@ package enum GoalStore {
     /// Change a goal's title. An empty title or an unknown goal changes
     /// nothing — the caller gets `false` instead of a silent success.
     @discardableResult
+/// - Input: `id` — UUID, `title` — String, `homeDirectory` — URL, `fileManager` — FileManager
+/// - Output: Bool
+/// - What: Change a goal's title. An empty title or an unknown goal changes nothing — the caller gets `false` instead of a silent success.
+/// - Dependencies: `FileManager`, `GoalEditingLogic.normalizedTitle`
     package static func updateTitle(id: UUID, title: String, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         guard let normalized = GoalEditingLogic.normalizedTitle(title) else { return false }
         return try mutate(id: id, homeDirectory: homeDirectory, fileManager: fileManager) {
@@ -121,6 +149,10 @@ package enum GoalStore {
     /// Replace a goal's plan (progress marking by the goal runner) and touch
     /// `updatedAt`.
     @discardableResult
+/// - Input: `id` — UUID, `plan` — [UserGoal.PlanItem], `homeDirectory` — URL, `fileManager` — FileManager
+/// - Output: Bool
+/// - What: Replace a goal's plan (progress marking by the goal runner) and touch `updatedAt`.
+/// - Dependencies: `UserGoal`, `PlanItem`, `FileManager`
     package static func updatePlan(id: UUID, plan: [UserGoal.PlanItem], homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         try mutate(id: id, homeDirectory: homeDirectory, fileManager: fileManager) {
             $0.plan = plan
@@ -172,6 +204,10 @@ package enum GoalStore {
 
     /// Record why a goal stopped (lastError) and touch `updatedAt`.
     @discardableResult
+/// - Input: `id` — UUID, `error` — String, `homeDirectory` — URL, `fileManager` — FileManager
+/// - Output: Bool
+/// - What: Record why a goal stopped (lastError) and touch `updatedAt`.
+/// - Dependencies: `FileManager`
     package static func setLastError(id: UUID, error: String, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         try mutate(id: id, homeDirectory: homeDirectory, fileManager: fileManager) {
             $0.lastError = error.isEmpty ? nil : error

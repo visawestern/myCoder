@@ -7,6 +7,10 @@ import FoundationNetworking
 
 
 package protocol MCPTokenFetching {
+    /// - Input: спецификация token-эндпоинта.
+    /// - Output: токен или nil.
+    /// - What: контракт получения токена MCP.
+    /// - Dependencies: `CatalogMCPTokenSpec`.
     func fetchToken(using spec: CatalogMCPTokenSpec) async throws -> String?
 }
 
@@ -15,6 +19,10 @@ package struct LiveMCPTokenFetcher: MCPTokenFetching {
     /// Прод-поведение не меняется — дефолт `.shared`.
     package var session: URLSession = .shared
 
+    /// - Input: `spec`.
+    /// - Output: токен из ответа или nil.
+    /// - What: делает запрос по URL спецификации и разбирает токен.
+    /// - Dependencies: `URLRequest`, `URLSession`, `AgentResourceInstallError`.
     package func fetchToken(using spec: CatalogMCPTokenSpec) async throws -> String? {
         guard let url = URL(string: spec.url) else {
             throw AgentResourceInstallError.tokenFetchFailed("Invalid token URL.")
@@ -53,6 +61,10 @@ package struct LiveMCPTokenFetcher: MCPTokenFetching {
 
     /// Cross-platform URLSession data fetch. Uses the async `data(for:)` API on
     /// Apple platforms and a continuation bridge elsewhere (Linux FoundationNetworking).
+    /// - Input: `request` — URLRequest, `session` — URLSession
+    /// - Output: (Data, URLResponse)
+    /// - What: Cross-platform URLSession data fetch. Uses the async `data(for:)` API on Apple platforms and a continuation bridge elsewhere (Linux FoundationNetworking).
+    /// - Dependencies: `URLRequest`, `URLSession`, `URLResponse`, `URLError`
     private static func send(_ request: URLRequest, session: URLSession = .shared) async throws -> (Data, URLResponse) {
         #if os(macOS) || os(iOS) || os(tvOS) || os(watchOS)
         return try await session.data(for: request)
@@ -81,6 +93,10 @@ package struct AgentResourceInstaller {
         self.tokenFetcher = tokenFetcher
     }
 
+    /// - Input: элемент каталога, bundle, домашний каталог.
+    /// - Output: нет; бросает при ошибке записи.
+    /// - What: резолвит markdown и пишет навык в его каталог.
+    /// - Dependencies: `resolveSkillMarkdown`, `MyCoderPaths.skillDir`.
     package func installSkill(
         _ item: CatalogSkillItem,
         bundle: Bundle = AgentResourceCatalog.catalogBundle,
@@ -114,6 +130,10 @@ package struct AgentResourceInstaller {
     /// are absent are reported back (they cannot be provisioned by the app),
     /// while installable MCP dependencies are installed first, in dependency
     /// order, before the skill itself is written.
+/// - Input: `item` — CatalogSkillItem, `catalog` — AgentResourceCatalogDocument, `bundle` — Bundle, `homeDirectory` — URL
+/// - Output: [String]
+/// - What: One-click dependency install (plan AGR-07): installs the skill plus any declared MCP-server dependencies that are missing. Runtime binaries that are absent are reported back (they cannot be provisioned by the app), while installable MCP dependencies are installed first, in dependency order, before the skill itself is written.
+/// - Dependencies: `CatalogSkillItem`, `AgentResourceCatalogDocument`, `Bundle`, `AgentResourceCatalog.catalogBundle`, `AgentDependencyResolver.resolve`
     package func installSkillWithDependencies(
         _ item: CatalogSkillItem,
         catalog: AgentResourceCatalogDocument,
@@ -138,6 +158,10 @@ package struct AgentResourceInstaller {
         return unresolved
     }
 
+    /// - Input: элемент каталога и домашний каталог.
+    /// - Output: нет; бросает при ошибке.
+    /// - What: собирает конфиг сервера (url/команда/токен) и upsert-ит в mcp.json.
+    /// - Dependencies: `MyCoderPaths.mcpConfigURL`, `MCPTokenFetching`.
     package func installMCPServer(_ item: CatalogMCPServerItem, homeDirectory: URL) async throws {
         var serverConfig: [String: Any] = [:]
 
@@ -206,6 +230,10 @@ package struct AgentResourceInstaller {
         try MCPRegistryManager.upsert(record, homeDirectory: homeDirectory, fileManager: fileManager)
     }
 
+    /// - Input: элемент и домашний каталог.
+    /// - Output: нет; бросает, если навык не установлен.
+    /// - What: удаляет каталог навыка.
+    /// - Dependencies: `MyCoderPaths.skillDir`, `fileManager`.
     package func uninstallSkill(_ item: CatalogSkillItem, homeDirectory: URL) throws {
         let skillDir = MyCoderPaths.skillDir(id: item.id, homeDirectory: homeDirectory)
         guard fileManager.fileExists(atPath: skillDir.path) else {
@@ -217,6 +245,10 @@ package struct AgentResourceInstaller {
 
     /// Re-install an installed skill from the current catalog version, bumping
     /// the registry record's version (plan Раздел 3 Блок 1 п.5/п.7).
+/// - Input: `item` — CatalogSkillItem, `bundle` — Bundle, `homeDirectory` — URL
+/// - Output: нет
+/// - What: Re-install an installed skill from the current catalog version, bumping the registry record's version (plan Раздел 3 Блок 1 п.5/п.7).
+/// - Dependencies: `CatalogSkillItem`, `Bundle`, `AgentResourceCatalog.catalogBundle`, `SkillRegistryManager.updateAvailable`
     package func updateSkill(
         _ item: CatalogSkillItem,
         bundle: Bundle = AgentResourceCatalog.catalogBundle,
@@ -236,6 +268,10 @@ package struct AgentResourceInstaller {
 
     /// Re-write an installed MCP server config from the current catalog version,
     /// bumping the registry record (plan Раздел 4 Блок 1 п.7).
+/// - Input: `item` — CatalogMCPServerItem, `homeDirectory` — URL
+/// - Output: нет
+/// - What: Re-write an installed MCP server config from the current catalog version, bumping the registry record (plan Раздел 4 Блок 1 п.7).
+/// - Dependencies: `CatalogMCPServerItem`, `MCPRegistryManager.updateAvailable`
     package func updateMCPServer(_ item: CatalogMCPServerItem, homeDirectory: URL) async throws {
         guard MCPRegistryManager.updateAvailable(
             for: item.id,
@@ -248,6 +284,10 @@ package struct AgentResourceInstaller {
         try await installMCPServer(item, homeDirectory: homeDirectory)
     }
 
+    /// - Input: элемент и домашний каталог.
+    /// - Output: нет; бросает при ошибке конфигурации.
+    /// - What: удаляет запись сервера из mcp.json.
+    /// - Dependencies: `MyCoderPaths.mcpConfigURL`, `JSONSerialization`.
     package func uninstallMCPServer(_ item: CatalogMCPServerItem, homeDirectory: URL) throws {
         let configURL = MyCoderPaths.mcpConfigURL(homeDirectory: homeDirectory)
         guard fileManager.fileExists(atPath: configURL.path),
@@ -271,6 +311,10 @@ package struct AgentResourceInstaller {
         _ = try MCPRegistryManager.remove(id: item.id, homeDirectory: homeDirectory, fileManager: fileManager)
     }
 
+    /// - Input: элемент и bundle.
+    /// - Output: markdown навыка.
+    /// - What: берёт встроенный markdown или читает файл из bundle.
+    /// - Dependencies: `Bundle`, `AgentResourceInstallError`.
     private func resolveSkillMarkdown(_ item: CatalogSkillItem, bundle: Bundle) throws -> String {
         if let embedded = item.embeddedMarkdown, !embedded.isEmpty {
             return embedded

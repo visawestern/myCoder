@@ -58,6 +58,10 @@ package enum ContextPreviewService {
         }
     }
 
+    /// - Input: `request` — запрос превью.
+    /// - Output: словарь с превью контекста или ошибкой.
+    /// - What: валидирует сообщение и собирает этапы контекста в общем пятиминутном лимите.
+    /// - Dependencies: `Request`, `ContextStageLogLogic`, `FileIndexRecord`.
     package static func run(_ request: Request) async -> [String: Any] {
         let trimmed = request.message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {

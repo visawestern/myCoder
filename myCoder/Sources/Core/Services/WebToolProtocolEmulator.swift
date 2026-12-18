@@ -216,6 +216,10 @@ package enum WebToolProtocolEmulator {
     /// `nil` (default) preserves the legacy full-list behavior exactly.
     /// `budgetBytes` caps the total size by truncating the tail of
     /// `userSystemPrompt` (marked); the wire format is never cut.
+/// - Input: `tools` — [WebEmulatedTool], `userSystemPrompt` — String, `projectRoot` — String, `directory` — String, `isGitRepo` — Bool, `date` — Date, `profile` — HarnessProfile?, `budgetBytes` — Int?
+/// - Output: String
+/// - What: System preamble teaching the model the strict tool-call format. Mirrors the OpenCode (anomalyco/opencode) system-prompt structure: an identity + role line, environment context (working directory, git, date), a tool-usage policy, the exact tool-call wire format, and the full tool list. Web chat has no native tool API, so the host emulates one and the model must announce each tool call in a parseable block.
+/// - Dependencies: `WebEmulatedTool`, `WebEmulatedTool.allCases`, `HarnessProfile`
     package static func systemPreamble(tools: [WebEmulatedTool] = WebEmulatedTool.allCases,
                                userSystemPrompt: String = "",
                                projectRoot: String = "",
@@ -256,6 +260,10 @@ package enum WebToolProtocolEmulator {
             .joined(separator: "\n")
     }
 
+/// - Input: системный промпт, корень, каталог, флаг git, дата, два набора тулов.
+/// - Output: строки преамбулы промпта.
+/// - What: собирает окружение и списки доступных и запрошенных инструментов.
+/// - Dependencies: `WebEmulatedTool`, `Date`.
     private static func buildPreambleLines(userSystemPrompt: String,
                                            projectRoot: String,
                                            directory: String,

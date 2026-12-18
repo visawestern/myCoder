@@ -26,6 +26,10 @@ package struct GoalVerificationService {
         }
     }
 
+/// - Input: цель, последний ответ ассистента, язык.
+/// - Output: итог проверки достижения цели.
+/// - What: строит devil-advocate промпты, спрашивает модель и сводит вердикт.
+/// - Dependencies: `GoalVerificationPromptBuilder`, `GoalVerdict`, `transport`.
     package func verify(goal: UserGoal,
                 lastAssistantText: String,
                 language: AppLanguage) async -> Outcome {

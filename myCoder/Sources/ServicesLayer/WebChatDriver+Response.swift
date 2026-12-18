@@ -10,6 +10,10 @@ extension WebChatDriver {
     /// merely echoes it is our own message rendering — not the answer
     /// (audit 2026-09-08, Kimi). Once generation ran, whatever remains stable
     /// is the answer, even if it quotes the prompt.
+    /// - Input: `baseline` — ResponseBaseline, `emit` — (WebChatEvent) -> Void, `sentText` — String, `limitStability` — LimitStabilityBox
+    /// - Output: String
+    /// - What: Wait until generation finishes: the stop button disappears and the response text is stable across `stabilityChecks` polls (plan Блок 2 п.24). `sentText` is the just-submitted user text: while generation was never observed (no stop control seen this turn), a stable readout that merely echoes it is our own message rendering — not the answer (audit 2026-09-08, Kimi). Once generation ran, whatever remains stable is the answer, even if it quotes the prompt.
+    /// - Dependencies: `ResponseBaseline`, `WebChatEvent`, `LimitStabilityBox`, `StreamDiagnostics.log`, `WebChatDriver`, `WebChatError.kimiInterrupted`
     package func awaitResponse(after baseline: ResponseBaseline,
                                emit: (WebChatEvent) -> Void,
                                sentText: String = "",
@@ -112,6 +116,10 @@ extension WebChatDriver {
     /// previous answer (re-rendered by the reload) is never reported as this
     /// turn's answer. Returns nil when nothing new appears, leaving the
     /// caller to fail with its normal timeout semantics.
+    /// - Input: `baseline` — ResponseBaseline
+    /// - Output: String?
+    /// - What: Last-mile recovery for the unrendered-answer case: reload the current conversation, wait for the response container, and read the answer. The recovered text must DIFFER from the pre-send baseline so a stale previous answer (re-rendered by the reload) is never reported as this turn's answer. Returns nil when nothing new appears, leaving the caller to fail with its normal timeout semantics.
+    /// - Dependencies: `ResponseBaseline`, `AppLog.append`, `WebChatDriver`
     package func recoverRenderedAnswerAfterTimeout(baseline: ResponseBaseline) async throws -> String? {
         guard let url = try? await bridge.currentURL(), !url.isEmpty else { return nil }
         do {
@@ -134,6 +142,10 @@ extension WebChatDriver {
     // Read the last assistant message from the DOM. Tries the vendor-specific
     // response container first, then falls back to common selectors so we do
     // not falsely report "empty response" while the page is still hydrating.
+    /// - Input: нет.
+    /// - Output: последний ответ ассистента без vendor-обвязки.
+    /// - What: читает сырой ответ и вычищает мусорные строки вокруг fence-блоков.
+    /// - Dependencies: `readLatestResponseRaw`.
     package func readLatestResponse() async throws -> String {
         let raw = try await readLatestResponseRaw()
         // Audit 2026-09-12 (last chat): vendor code-chrome junk ("tool" chip,
@@ -145,6 +157,10 @@ extension WebChatDriver {
         return WebScrapedTextSanitizer.sanitizeStreaming(raw)
     }
 
+    /// - Input: нет.
+    /// - Output: сырой текст последнего ответа.
+    /// - What: читает последний контейнер ответа, с fallback-селекторами.
+    /// - Dependencies: `bridge.readTextLast`, `selectors.responseContainer`.
     package func readLatestResponseRaw() async throws -> String {
         // F-LLM-3: читаем ПОСЛЕДНИЙ элемент (bound-чат копит ответы;
         // first-match следил за старым и уходил в таймаут на втором ходе).
@@ -174,6 +190,10 @@ extension WebChatDriver {
     /// a Claude turn died spuriously on one poll while the next turn on the
     /// same page answered fine). Captcha/logout stay immediate — those states
     /// are sticky, limit banners are not.
+    /// - Input: `emit` — (WebChatEvent) -> Void, `limitStability` — LimitStabilityBox
+    /// - Output: WebChatEvent?
+    /// - What: Detect captcha / logout / vendor limit before proceeding (plan Блок 3 п.32/п.34; limit audit 2026-09-09).
+    /// - Dependencies: `WebChatEvent`, `LimitStabilityBox`, `WebSessionLogic.inferState`, `LimitStabilityBox.requiredConfirmations`, `WebSessionLogic.overloadKind`, `WebChatSurfaceLogic.isKimiAgentModel`
     package func checkInterruptions(emit: (WebChatEvent) -> Void,
                                     limitStability: LimitStabilityBox) async throws -> WebChatEvent? {
         let url = (try? await bridge.currentURL()) ?? ""
@@ -217,6 +237,10 @@ extension WebChatDriver {
     /// already shows quota markers must not burn a send on K3 first. No
     /// stability box — a false positive only costs a switch to the usable
     /// Fast model, and SmartSend-submitted turns never reach this path.
+    /// - Input: нет
+    /// - Output: Bool
+    /// - What: Single-poll quota check for the turn-start proactive Kimi switch (audit 2026-09-11): K3 is persistently overloaded, so a page that already shows quota markers must not burn a send on K3 first. No stability box — a false positive only costs a switch to the usable Fast model, and SmartSend-submitted turns never reach this path.
+    /// - Dependencies: `WebSessionLogic.inferState`
     package func kimiQuotaImmediatelyVisible() async -> Bool {
         let url = (try? await bridge.currentURL()) ?? ""
         let pageText = (try? await bridge.pageText()) ?? ""

@@ -6,6 +6,10 @@ import Foundation
 extension AppActionRouter {
     // MARK: - Projects
 
+    /// - Input: `params` с path; `appState`.
+    /// - Output: JSON-ответ с проектом.
+    /// - What: нормализует путь, при необходимости создаёт каталог и регистрирует проект.
+    /// - Dependencies: `requireString`, `ChatSession.normalizedPath`, `FileManager`, `appState`.
     package func createProject(params: [String: Any], appState: AppState) throws -> [String: Any] {
         let rawPath = try requireString("path", params)
         let path = ChatSession.normalizedPath((rawPath as NSString).expandingTildeInPath)
@@ -47,6 +51,10 @@ extension AppActionRouter {
         return result
     }
 
+    /// - Input: `params` с path; `appState`.
+    /// - Output: JSON-ответ.
+    /// - What: открывает проект, при отсутствии каталога требует createDirectory.
+    /// - Dependencies: `requireString`, `ChatSession.normalizedPath`, `appState`.
     package func openProject(params: [String: Any], appState: AppState) throws -> [String: Any] {
         let rawPath = try requireString("path", params)
         let path = ChatSession.normalizedPath((rawPath as NSString).expandingTildeInPath)
@@ -72,6 +80,10 @@ extension AppActionRouter {
         return ["status": "opened", "workspace": workspaceRow(workspace)]
     }
 
+    /// - Input: `params` с id; `appState`.
+    /// - Output: статус и строка workspace.
+    /// - What: выбирает workspace по id.
+    /// - Dependencies: `appState.selectWorkspace`, `workspaceRow`.
     package func selectProject(params: [String: Any], appState: AppState) throws -> [String: Any] {
         if let id = params["id"] as? String,
            let workspace = appState.workspaces.first(where: { $0.id == id }) {
@@ -93,6 +105,10 @@ extension AppActionRouter {
 
     // MARK: - Wizard helpers
 
+    /// - Input: `params`; `appState`.
+    /// - Output: сессия визарда.
+    /// - What: берёт путь из параметра или активного визарда и достаёт сессию.
+    /// - Dependencies: `ChatSession.normalizedPath`, `SpecWizardSessionStore`, `appState`.
     package func wizardSession(params: [String: Any], appState: AppState) throws -> SpecWizardSession {
         let path: String
         if let raw = params["path"] as? String, !raw.isEmpty {
@@ -117,6 +133,10 @@ extension AppActionRouter {
         )
     }
 
+    /// - Input: `params`; `session`.
+    /// - Output: нода спеки.
+    /// - What: ищет по nodeId, иначе берёт активную/первую.
+    /// - Dependencies: `ProjectSpecNode`, `SpecWizardSession`.
     package func resolveNode(params: [String: Any], session: SpecWizardSession) throws -> ProjectSpecNode {
         if let id = params["nodeId"] as? String,
            let node = session.nodes.first(where: { $0.id == id }) {

@@ -11,6 +11,10 @@ package enum LocalModelDirectoryBuilder {
     /// Only OpenAI-compatible local providers take part: an OpenCode-kind
     /// server answers through a session API, and a compiler turn must never
     /// create a visible chat session in the user's history.
+/// - Input: `localProviders` — настроенные локальные провайдеры.
+/// - Output: каталог кандидатов моделей.
+/// - What: берёт включённые OpenAI-совместимые провайдеры (ollama/strata) и их непустые модели.
+/// - Dependencies: `LocalProviderConfig`, `LocalModelCandidate`, `LocalModelDirectory`.
     package static func build(localProviders: [LocalProviderConfig]) -> LocalModelDirectory {
         var candidates: [LocalModelCandidate] = []
         for provider in localProviders where provider.isEnabled {

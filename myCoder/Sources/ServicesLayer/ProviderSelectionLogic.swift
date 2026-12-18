@@ -16,6 +16,10 @@ package struct ProviderSelectionResult: Equatable {
 
 package enum ProviderSelectionLogic {
     /// Recomputes model and variant when the user switches provider. Does not change access level or agent mode.
+    /// - Input: `providerID` — String, `currentModelID` — String, `currentVariant` — String?, `serverProviders` — [MimoProviderResponse], `customProviders` — [CustomProvider]
+    /// - Output: ProviderSelectionResult
+    /// - What: Recomputes model and variant when the user switches provider. Does not change access level or agent mode.
+    /// - Dependencies: `MimoProviderResponse`, `CustomProvider`, `ProviderSelectionResult`, `ProviderSettingsLogic.models`, `ProviderSettingsLogic.defaultModel`, `ProviderSettingsLogic.normalizedVariant`
     package static func cascade(
         to providerID: String,
         currentModelID: String,

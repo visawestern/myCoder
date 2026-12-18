@@ -182,6 +182,10 @@ package struct InternalModelsSection: View {
         return order
     }
 
+    /// - Input: id провайдера и число моделей.
+    /// - Output: кнопка-заголовок группы провайдера.
+    /// - What: раскрывает/сворачивает группу с анимацией.
+    /// - Dependencies: `providerKey`, `expandedGroups`.
     private func providerHeader(providerID: String, count: Int) -> some View {
         let key = InternalModelsSection.providerKey(providerID)
         let isExpanded = expandedGroups.contains(key)
@@ -218,6 +222,10 @@ package struct InternalModelsSection: View {
 
     /// Категория (префикс) провайдера — уровень 2, те же `groupKey`, что в
     /// селекте композера.
+/// - Input: `key` — String, `prefix` — String?, `count` — Int
+/// - Output: some View
+/// - What: Категория (префикс) провайдера — уровень 2, те же `groupKey`, что в селекте композера.
+/// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Color.mimo`, `Text`
     private func internalGroupHeader(key: String, prefix: String?, count: Int) -> some View {
         Button {
             withAnimation(.easeInOut(duration: 0.16)) {
@@ -248,6 +256,10 @@ package struct InternalModelsSection: View {
     }
 
     /// Семейство модели внутри категории — уровень 3, те же `familyGroupKey`.
+/// - Input: `key` — String, `family` — String, `count` — Int
+/// - Output: some View
+/// - What: Семейство модели внутри категории — уровень 3, те же `familyGroupKey`.
+/// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Color.mimo`, `Text`
     private func internalFamilyHeader(key: String, family: String, count: Int) -> some View {
         Button {
             withAnimation(.easeInOut(duration: 0.16)) {
@@ -281,6 +293,10 @@ package struct InternalModelsSection: View {
         .buttonStyle(HandCursorButtonStyle())
     }
 
+    /// - Input: id провайдера и модели.
+    /// - Output: строка добавления внутренней модели.
+    /// - What: по нажатию добавляет модель в store.
+    /// - Dependencies: `store.add`, `InternalModelRef`.
     private func internalModelRow(providerID: String, modelID: String) -> some View {
         Button {
             store.add(InternalModelRef(providerID: providerID, modelID: modelID))
@@ -302,6 +318,10 @@ package struct InternalModelsSection: View {
         .buttonStyle(HandCursorButtonStyle())
     }
 
+    /// - Input: id провайдера.
+    /// - Output: отображаемое имя провайдера или nil.
+    /// - What: делегирует `InternalModelResolver.displayName`.
+    /// - Dependencies: `InternalModelResolver`, `customProviders`, `localProviders`.
     private func providerTitle(for providerID: String) -> String? {
         InternalModelResolver.displayName(
             for: InternalModelRef(providerID: providerID, modelID: ""),
@@ -311,6 +331,10 @@ package struct InternalModelsSection: View {
         )
     }
 
+    /// - Input: ссылка на модель и индекс.
+    /// - Output: строка выбранной внутренней модели.
+    /// - What: показывает имя провайдера/модели и кнопку удаления.
+    /// - Dependencies: `InternalModelResolver.displayName`, `store`.
     private func modelRow(_ ref: InternalModelRef, index: Int) -> some View {
         let providerName = InternalModelResolver.displayName(
             for: ref,
@@ -396,6 +420,10 @@ package struct InternalModelsSection: View {
         .opacity(isAvailable ? 1 : 0.78)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: удаляет из store модели, которых больше нет среди доступных.
+    /// - Dependencies: `availableRefs`, `store`.
     private func pruneMissingModels() {
         let valid = Set(availableRefs)
         let filtered = store.models.filter { valid.contains($0) }
@@ -410,6 +438,10 @@ package struct InternalModelsSection: View {
 extension InternalModelsSection {
     /// Ключ уровня 1 — провайдера. Единая точка правды: её же снимает
     /// `providerHeader`, поэтому заголовок и содержимое не могут разойтись.
+/// - Input: `providerID` — String
+/// - Output: String
+/// - What: Ключ уровня 1 — провайдера. Единая точка правды: её же снимает `providerHeader`, поэтому заголовок и содержимое не могут разойтись.
+/// - Dependencies: нет
     package static func providerKey(_ providerID: String) -> String {
         "provider::" + providerID
     }

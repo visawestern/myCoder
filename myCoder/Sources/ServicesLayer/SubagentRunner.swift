@@ -64,6 +64,10 @@ package enum SubagentRunner {
 
     }
 
+    /// - Input: `description`.
+    /// - Output: однострочный заголовок не длиннее `maxTitleLength`.
+    /// - What: убирает переводы строк и trim, затем режет.
+    /// - Dependencies: `maxTitleLength`.
     package static func title(for description: String) -> String {
         let cleaned = description
             .replacingOccurrences(of: "\n", with: " ")
@@ -74,6 +78,10 @@ package enum SubagentRunner {
         return String(cleaned.prefix(maxTitleLength - 1)) + "…"
     }
 
+    /// - Input: `call`.
+    /// - Output: true, если канонизированный инструмент read-only.
+    /// - What: канонизирует имя и проверяет по `readOnlyTools`.
+    /// - Dependencies: `WebToolProtocolEmulator.canonicalized`, `readOnlyTools`.
     package static func isReadOnly(_ call: WebToolCall) -> Bool {
         let canonical = WebToolProtocolEmulator.canonicalized(call).name
         return readOnlyTools.contains(canonical)
@@ -175,6 +183,10 @@ package enum SubagentRunner {
         return await runChild(child, description: description, prompt: prompt, context: context).text
     }
 
+    /// - Input: `role`.
+    /// - Output: `user`, `assistant` или `system`.
+    /// - What: строковое имя роли.
+    /// - Dependencies: `MessageRole`.
     package static func roleName(_ role: MessageRole) -> String {
         switch role {
         case .user: return "user"
@@ -183,6 +195,10 @@ package enum SubagentRunner {
         }
     }
 
+    /// - Input: история и контекст транспорта.
+    /// - Output: текст ответа модели.
+    /// - What: по типу транспорта шлёт запрос (OpenAI-совместимый и др.).
+    /// - Dependencies: `DirectChatClient.send`, `Context`, `Message`.
     fileprivate static func callModel(conversation: [Message], context: Context) async throws -> String {
         switch context.transport {
         case .openAICompatible(let baseURL, let apiKey, let model):

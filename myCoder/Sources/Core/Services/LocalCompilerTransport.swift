@@ -2,6 +2,10 @@ import Foundation
 
 /// Sends one prompt to a local model and returns its raw answer.
 package protocol LocalCompilerTransporting {
+    /// - Input: `candidate`; `prompt`; `system`.
+    /// - Output: текст ответа модели.
+    /// - What: контракт транспорта локального компилятора.
+    /// - Dependencies: `LocalModelCandidate`.
     func complete(candidate: LocalModelCandidate, prompt: String, system: String?) async throws -> String
 }
 
@@ -27,6 +31,10 @@ package struct LocalModelRunner {
         self.transport = transport
     }
 
+    /// - Input: `prompt`; `system`.
+    /// - Output: итог первого успешного ответа.
+    /// - What: перебирает кандидатов, пропуская сбойные, и запоминает последнюю ошибку.
+    /// - Dependencies: `directory`, `transport`, `LocalCompilerError`, `Outcome`.
     package func run(prompt: String, system: String?) async throws -> Outcome {
         guard !directory.candidates.isEmpty else { throw LocalCompilerError.noLocalModels }
         var lastError = LocalCompilerError.noLocalModels

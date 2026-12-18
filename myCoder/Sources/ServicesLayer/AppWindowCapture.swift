@@ -220,6 +220,10 @@ package enum AppWindowCapture {
 
     /// A single flat colour (or full transparency) means the strategy rendered
     /// nothing — report that as a failure so the caller can try the next one.
+    /// - Input: `rep` — NSBitmapImageRep
+    /// - Output: Bool
+    /// - What: A single flat colour (or full transparency) means the strategy rendered nothing — report that as a failure so the caller can try the next one.
+    /// - Dependencies: `NSBitmapImageRep`, `UInt32`
     private static func isBlank(_ rep: NSBitmapImageRep) -> Bool {
         guard rep.pixelsWide > 0, rep.pixelsHigh > 0 else { return true }
         let stepX = max(1, rep.pixelsWide / 24)

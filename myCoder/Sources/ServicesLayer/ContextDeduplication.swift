@@ -152,6 +152,10 @@ package enum ContextDeduplication {
 
     /// Путь файлового блока (`path` или `path — зависимость`); nil для
     /// повествовательных секций.
+    /// - Input: `section` — ContextSection
+    /// - Output: String?
+    /// - What: Путь файлового блока (`path` или `path — зависимость`); nil для повествовательных секций.
+    /// - Dependencies: `ContextSection`
     package static func filePath(in section: ContextSection) -> String? {
         guard section.body.hasPrefix("````") else { return nil }
         let suffix = " — зависимость"
@@ -161,6 +165,10 @@ package enum ContextDeduplication {
         return title
     }
 
+    /// - Input: `text`.
+    /// - Output: lowercase-текст с одиночными пробелами без краёв.
+    /// - What: нормализация для сравнения на дубликаты.
+    /// - Dependencies: Foundation.
     package static func normalize(_ text: String) -> String {
         text.lowercased()
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
@@ -223,6 +231,7 @@ package enum ContextDeduplication {
         /// - Input: нормализованный текст.
         /// - Output: входит ли он целиком в системную инструкцию.
         /// - Dependencies: нет.
+        /// - What: true, если нормализованный текст целиком входит в системную инструкцию.
         package func contains(_ normalized: String) -> Bool {
             !normalized.isEmpty && whole.contains(normalized)
         }
@@ -231,6 +240,10 @@ package enum ContextDeduplication {
         /// - Output: есть ли она в системной инструкции — с маркером списка
         ///   или без.
         /// - Dependencies: `stripListMarker`.
+        /// - Input: `normalized` — String
+        /// - Output: Bool
+        /// - What: или без.
+        /// - Dependencies: нет
         package func containsLine(_ normalized: String) -> Bool {
             lines.contains(normalized)
                 || stripListMarker(normalized).map { lines.contains($0) } ?? false
@@ -271,6 +284,10 @@ package enum ContextDeduplication {
     /// Снимает префикс «123 | » с нормализованной строки кода. Возвращает nil,
     /// если строка не похожа на нумерованный блок материализатора — тогда
     /// строка используется как есть.
+    /// - Input: `normalized` — String
+    /// - Output: String?
+    /// - What: Снимает префикс «123 | » с нормализованной строки кода. Возвращает nil, если строка не похожа на нумерованный блок материализатора — тогда строка используется как есть.
+    /// - Dependencies: нет
     package static func stripLineNumberPrefix(from normalized: String) -> String? {
         guard let space = normalized.firstIndex(of: " ") else { return nil }
         let prefix = normalized[..<space]
@@ -283,6 +300,10 @@ package enum ContextDeduplication {
 
     /// Jaccard по 4-словным шинглам. Набор ограничен, чтобы не гонять десятки
     /// тысяч пересечений на каждый ход.
+    /// - Input: `a` — String, `b` — String, `maxShingles` — Int
+    /// - Output: Double
+    /// - What: Jaccard по 4-словным шинглам. Набор ограничен, чтобы не гонять десятки тысяч пересечений на каждый ход.
+    /// - Dependencies: нет
     package static func similarity(_ a: String, _ b: String, maxShingles: Int = 400) -> Double {
         let left = shingles(a, max: maxShingles)
         let right = shingles(b, max: maxShingles)
@@ -292,6 +313,10 @@ package enum ContextDeduplication {
         return union == 0 ? 0 : Double(intersection) / Double(union)
     }
 
+    /// - Input: `text`; `max` — ограничение набора.
+    /// - Output: множество 4-словных (или коротких) шинглов.
+    /// - What: строит шинглы для оценки пересечения текстов.
+    /// - Dependencies: нет.
     private static func shingles(_ text: String, max: Int) -> Set<String> {
         let words = text.split(whereSeparator: { $0.isWhitespace })
         guard words.count >= 4 else { return Set(words.map(String.init)) }

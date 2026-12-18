@@ -188,6 +188,10 @@ package struct WebToolApprovalCardView: View {
         )
     }
 
+    /// - Input: `approved` — решение пользователя.
+    /// - Output: нет.
+    /// - What: на следующем тике run-loop закрывает approval и будит ожидающий ход.
+    /// - Dependencies: `notificationName`, `approvalID`, Combine.
     private func resolve(approved: Bool) {
         // Resolve on the next run-loop turn: the Combine receiver resumes
         // the waiting turn and mutates MessageStore. Doing that inline from
@@ -323,6 +327,10 @@ package struct MessageSendInfoFooter: View {
         .padding(.top, 2)
     }
 
+    /// - Input: иконка, подпись, подсказка.
+    /// - Output: кнопка-чип, открывающая карточку.
+    /// - What: рисует компактный чип и ставит showCard = true по нажатию.
+    /// - Dependencies: `showCard`, SwiftUI.
     private func chip(icon: String, label: String, tooltip: String) -> some View {
         Button {
             showCard = true
@@ -375,6 +383,10 @@ package struct MessageSendInfoCard: View {
         .background(Color.mimo.background)
     }
 
+    /// - Input: подпись и значение.
+    /// - Output: строка «подпись — значение».
+    /// - What: фиксирует ширину подписи и выравнивает по верху.
+    /// - Dependencies: `Color.mimo`, `interfaceFont`.
     private func row(_ label: String, _ value: String) -> some View {
         HStack(alignment: .top) {
             Text(label)

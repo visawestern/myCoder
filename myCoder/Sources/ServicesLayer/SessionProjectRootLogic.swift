@@ -12,6 +12,10 @@ import MyCoderStorage
 /// have no project yet (brand-new sessions, standalone chats).
 package enum SessionProjectRootLogic {
 
+/// - Input: каталог сессии и путь выбранного workspace.
+/// - Output: корень проекта; пустая строка для standalone-чата.
+/// - What: приоритет у каталога сессии; standalone не наследует чужой workspace.
+/// - Dependencies: `ChatSession.standaloneProjectKey`.
     package static func resolve(sessionDirectory: String?, selectedWorkspacePath: String?) -> String {
         if let sessionDirectory {
             let trimmed = sessionDirectory.trimmingCharacters(in: .whitespacesAndNewlines)

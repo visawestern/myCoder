@@ -85,6 +85,10 @@ extension SpecWizardContent {
         }
     }
 
+    /// - Input: `message` — текст ошибки.
+    /// - Output: баннер с иконкой предупреждения.
+    /// - What: показывает ошибку под заголовком мастера.
+    /// - Dependencies: `Color.mimo.error`, `interfaceFont`.
     package func errorBanner(_ message: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")

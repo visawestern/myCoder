@@ -26,6 +26,10 @@ package enum WebModelLLMDiscovery {
     /// (роль, подпись, текст, test id, класс, disabled/expanded) и видимый
     /// текст страницы. Полный HTML не передаётся: он содержит разметку,
     /// скрипты и служебные данные, которые модели не нужны.
+    /// - Input: нет
+    /// - Output: String
+    /// - What: JavaScript для компактного снимка страницы.
+    /// - Dependencies: `JSON.stringify`
     package static func extractionScript() -> String {
         """
         (() => {
@@ -72,6 +76,10 @@ package enum WebModelLLMDiscovery {
     /// требованием строгого JSON и пользовательское сообщение со снимком.
     /// Модель обязана копировать названия как есть и не добавлять то, чего
     /// нет на странице.
+    /// - Input: `vendor` — WebChatVendor, `domSnapshot` — String
+    /// - Output: [DirectChatMessage]
+    /// - What: Сообщения для внутренней модели.
+    /// - Dependencies: `WebChatVendor`, `DirectChatMessage`, `You`, `AI`, `DOM`, `Return`
     package static func prompt(vendor: WebChatVendor, domSnapshot: String) -> [DirectChatMessage] {
         let system = """
         You extract the list of selectable AI chat model names from a web page DOM snapshot.
@@ -104,6 +112,10 @@ package enum WebModelLLMDiscovery {
     /// или все названия оказались служебными подписями. Поддерживаются
     /// объект `{"models":[...]}`, `{"model":"..."}` и голый массив строк, в
     /// том числе внутри кодового блока.
+    /// - Input: `response` — String, `vendor` — WebChatVendor
+    /// - Output: [String]
+    /// - What: Разбирает ответ внутренней модели в проверенные названия моделей.
+    /// - Dependencies: `WebChatVendor`, `WebModelListParser.normalize`
     package static func parse(response: String, vendor: WebChatVendor) -> [String] {
         guard let payload = jsonPayload(in: response) else { return [] }
         let rawNames: [String]
@@ -137,6 +149,10 @@ package enum WebModelLLMDiscovery {
     /// Достаёт JSON из ответа: сначала пробует весь текст, затем первый
     /// объект или массив. Так ответ в кодовом блоке или с пояснением вокруг
     /// всё равно разбирается, а мусор без JSON — нет.
+    /// - Input: `response` — String
+    /// - Output: Any?
+    /// - What: Достаёт JSON из ответа: сначала пробует весь текст, затем первый объект или массив. Так ответ в кодовом блоке или с пояснением вокруг всё равно разбирается, а мусор без JSON — нет.
+    /// - Dependencies: `JSONSerialization.jsonObject`
     private static func jsonPayload(in response: String) -> Any? {
         let trimmed = response.trimmingCharacters(in: .whitespacesAndNewlines)
         if let data = trimmed.data(using: .utf8),
@@ -164,6 +180,10 @@ package enum WebModelLLMDiscovery {
     /// подмена, в работе — `InternalModelRunner.complete`). Выход: живые
     /// модели или nil, если DOM пуст, модель недоступна или не нашла имён.
     /// Вызов модели не выполняется при пустом DOM — это зряшный расход.
+    /// - Input: `bridge` — BrowserAutomationBridge, `vendor` — WebChatVendor, `complete` — (([DirectChatMessage]) async throws -> String)?
+    /// - Output: [WebProviderModel]?
+    /// - What: Обнаружение моделей по DOM через внутреннюю модель.
+    /// - Dependencies: `BrowserAutomationBridge`, `WebChatVendor`, `DirectChatMessage`, `WebProviderModel`, `AppLog.append`, `DOM`
     package static func discover(using bridge: BrowserAutomationBridge,
                          vendor: WebChatVendor,
                          complete: (([DirectChatMessage]) async throws -> String)? = nil) async -> [WebProviderModel]? {
@@ -214,6 +234,10 @@ package enum WebModelLLMDiscovery {
     /// Приводит результат `evaluateJS` к строке снимка. Реальный мост
     /// возвращает строку; тестовый или иной движок может вернуть словарь —
     /// тогда он сериализуется обратно в JSON.
+    /// - Input: `value` — Any?
+    /// - Output: String?
+    /// - What: Приводит результат `evaluateJS` к строке снимка. Реальный мост возвращает строку; тестовый или иной движок может вернуть словарь — тогда он сериализуется обратно в JSON.
+    /// - Dependencies: `JSONSerialization.isValidJSONObject`, `JSONSerialization.data`
     private static func snapshotText(from value: Any?) -> String? {
         if let string = value as? String { return string }
         if let object = value,

@@ -3,6 +3,10 @@ import AppKit
 import MyCoderCore
 import MyCoderStorage
 package protocol ClipboardProviding {
+    /// - Input: нет.
+    /// - Output: изображения и файлы из буфера.
+    /// - What: контракт чтения вложений из pasteboard.
+    /// - Dependencies: `ClipboardPasteResult`.
     func consume() -> ClipboardPasteResult
 }
 
@@ -11,6 +15,10 @@ extension ClipboardProvider: ClipboardProviding {}
 package enum PasteboardIsolation {
     private static let lock = NSRecursiveLock()
 
+    /// - Input: `work` — критическая секция.
+    /// - Output: результат work.
+    /// - What: выполняет под глобальным lock, чтобы вставки не пересекались.
+    /// - Dependencies: `lock`.
     package static func withExclusiveAccess<T>(_ work: () throws -> T) rethrows -> T {
         lock.lock()
         defer { lock.unlock() }
@@ -21,22 +29,38 @@ package enum PasteboardIsolation {
 package class ClipboardProvider {
 
     package init() {}
+    /// - Input: нет.
+    /// - Output: изображение из буфера или nil.
+    /// - What: читает pasteboard под эксклюзивным доступом.
+    /// - Dependencies: `PasteboardIsolation`, `fetchImageUnsynchronized`.
     package func fetchImage() -> NSImage? {
         PasteboardIsolation.withExclusiveAccess {
             fetchImageUnsynchronized()
         }
     }
 
+    /// - Input: pasteboard.
+    /// - Output: вложения из него.
+    /// - What: читает под эксклюзивным доступом.
+    /// - Dependencies: `PasteboardIsolation`, `consumeUnsynchronized`.
     package func consume(on pasteboard: NSPasteboard = .general) -> ClipboardPasteResult {
         PasteboardIsolation.withExclusiveAccess {
             consumeUnsynchronized(from: pasteboard)
         }
     }
 
+    /// - Input: нет.
+    /// - Output: вложения из общего pasteboard.
+    /// - What: делегирует `consume(on:)`.
+    /// - Dependencies: `consume(on:)`.
     package func consume() -> ClipboardPasteResult {
         consume(on: .general)
     }
 
+    /// - Input: нет.
+    /// - Output: изображение из общего pasteboard или nil.
+    /// - What: пробует NSImage(pasteboard:) и другие типы; вызывать под lock.
+    /// - Dependencies: `NSPasteboard.general`, `NSImage`.
     private func fetchImageUnsynchronized() -> NSImage? {
         let pb = NSPasteboard.general
 
@@ -58,6 +82,10 @@ package class ClipboardProvider {
         return nil
     }
 
+    /// - Input: pasteboard.
+    /// - Output: вложения.
+    /// - What: пробует items, raw data, файлы и логгирует пустой результат; вызывать под lock.
+    /// - Dependencies: `consumeImageFromPasteboardItems`, `consumeRawImageData`, `consumeNonImageFileURLs`, `consumeImageFileURLs`, `logEmptyConsume`.
     private func consumeUnsynchronized(from pb: NSPasteboard) -> ClipboardPasteResult {
         if let itemResult = consumeImageFromPasteboardItems(pb) {
             return itemResult
@@ -98,12 +126,20 @@ package class ClipboardProvider {
     }
 
     #if DEBUG
+    /// - Input: pasteboard.
+    /// - Output: нет.
+    /// - What: пишет в лог типы содержимого при пустой вставке.
+    /// - Dependencies: `AppLog.append`.
     private func logEmptyConsume(from pb: NSPasteboard) {
         let types = pb.types?.map(\.rawValue).joined(separator: ", ") ?? "none"
        AppLog.append("[ClipboardProvider] empty consume; pasteboard types: \(types)")
     }
     #endif
 
+    /// - Input: pasteboard.
+    /// - Output: file-URL-ы из элементов.
+    /// - What: читает `.fileURL`/`.URL` и оставляет только file-схему.
+    /// - Dependencies: Foundation.
     private func fileURLs(from pb: NSPasteboard) -> [URL] {
         var urls: [URL] = []
         if let items = pb.pasteboardItems {
@@ -121,6 +157,10 @@ package class ClipboardProvider {
         return urls
     }
 
+    /// - Input: pasteboard.
+    /// - Output: результат с не-картинками или nil.
+    /// - What: собирает FileInfo для не-изображений.
+    /// - Dependencies: `fileURLs`, `ClipboardPasteLogic.isImageFile`.
     private func consumeNonImageFileURLs(from pb: NSPasteboard) -> ClipboardPasteResult? {
         let urls = fileURLs(from: pb)
         guard !urls.isEmpty else { return nil }
@@ -134,6 +174,10 @@ package class ClipboardProvider {
         return files.isEmpty ? nil : ClipboardPasteResult(files: files)
     }
 
+    /// - Input: pasteboard.
+    /// - Output: результат по картинкам-файлам или nil.
+    /// - What: фильтрует image-файлы и парсит их.
+    /// - Dependencies: `fileURLs`, `ClipboardPasteLogic`.
     private func consumeImageFileURLs(from pb: NSPasteboard) -> ClipboardPasteResult? {
         let urls = fileURLs(from: pb).filter { ClipboardPasteLogic.isImageFile($0) }
         guard !urls.isEmpty else { return nil }
@@ -141,6 +185,10 @@ package class ClipboardProvider {
         return fileResult.isEmpty ? nil : fileResult
     }
 
+    /// - Input: pasteboard.
+    /// - Output: результат с изображениями или nil.
+    /// - What: перебирает элементы и пары rawImageTypePairs.
+    /// - Dependencies: `rawImageTypePairs`, `ClipboardImage.from`.
     private func consumeImageFromPasteboardItems(_ pb: NSPasteboard) -> ClipboardPasteResult? {
         guard let items = pb.pasteboardItems, !items.isEmpty else { return nil }
 
@@ -165,6 +213,10 @@ package class ClipboardProvider {
         PasteboardAttachmentDetector.rawImageTypePairs
     }
 
+    /// - Input: pasteboard.
+    /// - Output: результат с изображениями или nil.
+    /// - What: пробует сырые image-типы через `ClipboardImage.from`.
+    /// - Dependencies: `rawImageTypePairs`, `ClipboardImage.from`.
     private func consumeRawImageData(from pb: NSPasteboard) -> ClipboardPasteResult? {
         for (type, mimeType) in rawImageTypePairs {
             guard let data = pb.data(forType: type),
@@ -177,6 +229,10 @@ package class ClipboardProvider {
         return nil
     }
 
+    /// - Input: pasteboard.
+    /// - Output: результат или nil.
+    /// - What: перебирает все типы элементов и пробует только похожие на изображения.
+    /// - Dependencies: `inferredMimeType`, `ClipboardImage.from`.
     private func consumeByScanningAllItemTypes(from pb: NSPasteboard) -> ClipboardPasteResult? {
         guard let items = pb.pasteboardItems else { return nil }
 
@@ -202,6 +258,10 @@ package class ClipboardProvider {
         return nil
     }
 
+    /// - Input: тип pasteboard.
+    /// - Output: MIME изображения.
+    /// - What: угадывает png/jpeg/heic/… по raw-строке.
+    /// - Dependencies: нет.
     private func inferredMimeType(for type: NSPasteboard.PasteboardType) -> String {
         let raw = type.rawValue.lowercased()
         if raw.contains("png") { return "image/png" }

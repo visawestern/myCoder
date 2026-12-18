@@ -70,6 +70,10 @@ package enum WebRefusalLogic {
 
     /// True when the text refuses tool use (or reports lost context) instead
     /// of answering or emitting tool calls.
+/// - Input: `text` — String
+/// - Output: Bool
+/// - What: True when the text refuses tool use (or reports lost context) instead of answering or emitting tool calls.
+/// - Dependencies: нет
     package static func isToolRefusal(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 4 else { return false }

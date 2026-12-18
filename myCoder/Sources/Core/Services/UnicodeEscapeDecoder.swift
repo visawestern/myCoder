@@ -15,6 +15,7 @@ package enum UnicodeEscapeDecoder {
     /// Вход: произвольный текст (может содержать `\UXXXX`).
     /// Выход: текст с декодированными escape-последовательностями.
     /// Зависимости: нет.
+    /// - What: декодирует `\UXXXX`-escape-последовательности, остальной текст оставляет как есть.
     package static func decode(_ text: String) -> String {
         guard text.contains("\\") else { return text }
         let scalars = Array(text.unicodeScalars)
@@ -56,6 +57,10 @@ package enum UnicodeEscapeDecoder {
     }
 
     /// Кодовая единица после `\u`/`\U` ровно из 4 hex-цифр, иначе nil.
+    /// - Input: `index` — Int, `scalars` — [Unicode.Scalar]
+    /// - Output: UInt16?
+    /// - What: Кодовая единица после `\u`/`\U` ровно из 4 hex-цифр, иначе nil.
+    /// - Dependencies: `Unicode`, `Scalar`, `UInt16`
     private static func codeUnit(
         at index: Int,
         in scalars: [Unicode.Scalar]
@@ -73,6 +78,10 @@ package enum UnicodeEscapeDecoder {
     }
 
     /// Low surrogate, идущий сразу после high surrogate, и позиция за ним.
+/// - Input: `start` — Int, `scalars` — [Unicode.Scalar]
+/// - Output: (UInt16, Int)?
+/// - What: Low surrogate, идущий сразу после high surrogate, и позиция за ним.
+/// - Dependencies: `Unicode`, `Scalar`, `UInt16`
     private static func lowSurrogate(
         after start: Int,
         in scalars: [Unicode.Scalar]
@@ -83,6 +92,10 @@ package enum UnicodeEscapeDecoder {
         return (code, start + 6)
     }
 
+    /// - Input: `scalar` — символ.
+    /// - Output: значение hex-цифры или nil.
+    /// - What: распознаёт 0-9, A-F, a-f.
+    /// - Dependencies: нет.
     private static func hexValue(_ scalar: Unicode.Scalar) -> UInt8? {
         switch scalar.value {
         case 48...57: return UInt8(scalar.value - 48)       // 0-9

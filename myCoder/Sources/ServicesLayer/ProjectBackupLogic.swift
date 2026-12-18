@@ -20,6 +20,10 @@ package struct ProjectBackupPlan: Equatable {
 package enum ProjectBackupLogic {
 
     /// Compute the archive name for a project.
+    /// - Input: `projectPath` — String
+    /// - Output: ProjectBackupPlan
+    /// - What: Compute the archive name for a project.
+    /// - Dependencies: `ProjectBackupPlan`
     package static func plan(projectPath: String) -> ProjectBackupPlan {
         let folderName = (projectPath as NSString).lastPathComponent
         return ProjectBackupPlan(archiveName: "\(folderName)-mycoder-backup.zip")
@@ -32,6 +36,10 @@ package enum ProjectBackupLogic {
     /// Uses `/usr/bin/ditto -c -k` (macOS built-in, no third-party deps).
     /// `homeDirectory` — дом базы проекта (DI для тестов; прод — реальный home).
     @discardableResult
+    /// - Input: `projectPath` — String, `destination` — URL, `homeDirectory` — URL
+    /// - Output: Bool
+    /// - What: Export the project's namespace to a .zip at `destination`. Uses `/usr/bin/ditto -c -k` (macOS built-in, no third-party deps). `homeDirectory` — дом базы проекта (DI для тестов; прод — реальный home).
+    /// - Dependencies: `FileManager.default`, `ProjectDatabaseManager.hasExistingDatabase`, `ProjectDatabaseManager.manager`, `ProjectNamespaceTransfer.export`, `Process`
     package static func export(projectPath: String, to destination: URL,
                        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
         guard FileManager.default.fileExists(atPath: projectPath),
@@ -71,6 +79,10 @@ package enum ProjectBackupLogic {
     /// Never touches files outside the global database.
     /// `homeDirectory` — дом базы проекта (DI для тестов; прод — реальный home).
     @discardableResult
+    /// - Input: `archiveURL` — URL, `projectPath` — String, `homeDirectory` — URL
+    /// - Output: Bool
+    /// - What: Restore a previously exported .zip into the project's namespace. Never touches files outside the global database. `homeDirectory` — дом базы проекта (DI для тестов; прод — реальный home).
+    /// - Dependencies: `FileManager.default`, `ProjectDatabaseManager.evictProject`, `Process`, `ProjectDatabaseManager.manager`, `ProjectNamespaceTransfer.replace`
     package static func importBackup(from archiveURL: URL, projectPath: String,
                              homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
         guard FileManager.default.fileExists(atPath: archiveURL.path) else { return false }

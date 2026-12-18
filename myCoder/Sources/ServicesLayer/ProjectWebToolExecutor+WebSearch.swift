@@ -13,6 +13,10 @@ extension ProjectWebToolExecutor {
     /// Выход: текст для модели — список результатов (заголовок, URL,
     /// снипет) или честная ошибка.
     /// Зависимости: `WebSearchLogic`, `URLSession`, `webSearchFetch`.
+    /// - Input: `query` — String, `session` — URLSession
+    /// - Output: String
+    /// - What: Интернет-поиск `web_search`: запрос к HTML-выдаче DuckDuckGo без API-ключа. Чистая логика (сборка URL, разбор выдачи, рендер) живёт в `WebSearchLogic` и покрыта тестами; здесь только сетевой запрос (или инъекция из тестов через `webSearchFetch`).
+    /// - Dependencies: `URLSession`, `WebSearchLogic.searchURL`, `WebSearchLogic.parseResults`, `WebSearchLogic.render`, `WebSearchError`, `WebSearchLogic.maxResponseBytes`
     package func webSearch(query: String, session: URLSession = .shared) async -> String {
         guard let url = WebSearchLogic.searchURL(query: query) else {
             return "error: empty query"
@@ -47,6 +51,10 @@ extension ProjectWebToolExecutor {
     /// - Throws: `WebSearchError.responseTooLarge` при превышении лимита
     ///   размера, `WebSearchError.rateLimited` при 429, иначе ошибка
     ///   сети/HTTP/декодирования.
+    /// - Input: `url` — URL, `session` — URLSession
+    /// - Output: String
+    /// - What: Сетевой запрос HTML-выдачи поиска.
+    /// - Dependencies: `URLSession`, `URLRequest`, `User`, `Agent`, `Accept`, `HTTPURLResponse`
     private func fetchSearchHTML(url: URL, session: URLSession) async throws -> String {
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.setValue("myCoder/1.0 (tool web_search)", forHTTPHeaderField: "User-Agent")

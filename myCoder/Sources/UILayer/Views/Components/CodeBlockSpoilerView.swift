@@ -207,6 +207,10 @@ package struct CodeBlockSpoilerView: View {
             .padding(.trailing, 8)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: копирует код в pasteboard и на 1.5 с показывает «скопировано».
+    /// - Dependencies: `NSPasteboard.general`, `code`, `copied`.
     private func copyCode() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(code, forType: .string)

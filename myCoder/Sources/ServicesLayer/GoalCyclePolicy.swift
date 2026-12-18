@@ -66,6 +66,10 @@ package enum GoalCyclePolicy {
     }
 
     /// Прогресс есть, если выполненных шагов стало больше.
+    /// - Input: `before` — [UserGoal.PlanItem], `after` — [UserGoal.PlanItem]
+    /// - Output: Bool
+    /// - What: Прогресс есть, если выполненных шагов стало больше.
+    /// - Dependencies: `UserGoal`, `PlanItem`
     package static func progressed(from before: [UserGoal.PlanItem], to after: [UserGoal.PlanItem]) -> Bool {
         let doneBefore = before.filter { $0.status == .done }.count
         let doneAfter = after.filter { $0.status == .done }.count
@@ -73,16 +77,28 @@ package enum GoalCyclePolicy {
     }
 
     /// Остановиться после `failureCount` безрезультатных попыток подряд.
+    /// - Input: `failureCount` — Int
+    /// - Output: Bool
+    /// - What: Остановиться после `failureCount` безрезультатных попыток подряд.
+    /// - Dependencies: нет
     package static func shouldStopAfterNoProgress(failureCount: Int) -> Bool {
         failureCount >= maxConsecutiveFailures
     }
 
     /// Успешная итерация (есть прогресс) сбрасывает счётчик.
+    /// - Input: `count` — Int
+    /// - Output: Int
+    /// - What: Успешная итерация (есть прогресс) сбрасывает счётчик.
+    /// - Dependencies: нет
     package static func success(afterFailureCount count: Int) -> Int {
         0
     }
 
     /// Безрезультатная итерация увеличивает счётчик.
+    /// - Input: `count` — Int
+    /// - Output: Int
+    /// - What: Безрезультатная итерация увеличивает счётчик.
+    /// - Dependencies: нет
     package static func failure(afterFailureCount count: Int) -> Int {
         count + 1
     }
@@ -131,6 +147,10 @@ package enum GoalCyclePolicy {
 /// подсветки чата (а если проект скрыт — самого проекта).
 package enum SidebarAttentionLogic {
 
+    /// - Input: id сессии, число pending approval, сессия с вопросом.
+    /// - Output: true, если чат ждёт пользователя.
+    /// - What: attention при непустых approval или ожидающем вопросе.
+    /// - Dependencies: нет.
     package static func chatNeedsAttention(sessionID: String,
                                    pendingApprovalCount: Int,
                                    pendingQuestionSessionID: String?) -> Bool {
@@ -143,6 +163,10 @@ package enum SidebarAttentionLogic {
         return false
     }
 
+    /// - Input: `hasAttention` — есть ли внимание у чатов.
+    /// - Output: тот же флаг.
+    /// - What: pass-through для уровня проекта.
+    /// - Dependencies: нет.
     package static func projectNeedsAttention(hasAttention: Bool) -> Bool {
         hasAttention
     }

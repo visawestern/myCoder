@@ -24,6 +24,10 @@ package enum AgentToolLoopLogic {
         }
     }
 
+/// - Input: стартовый текст, лимит итераций и колбэки исполнения/отправки.
+/// - Output: итог цикла: текст, вызовы и финальный ответ.
+/// - What: парсит вызовы тулов из текста, исполняет их и гоняет цикл до лимита или финала.
+/// - Dependencies: `WebToolProtocolEmulator.parseToolCalls`.
     package static func run(
         initialText: String,
         maxIterations: Int = 10,

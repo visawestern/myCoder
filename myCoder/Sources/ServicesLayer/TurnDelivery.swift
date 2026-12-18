@@ -306,10 +306,18 @@ package enum TurnDelivery {
         return lines.joined(separator: "\n")
     }
 
+    /// - Input: system, context, request.
+    /// - Output: полный payload промпта.
+    /// - What: делегирует `TurnPresentation.payload`.
+    /// - Dependencies: `TurnPresentation.payload`.
     package static func embedded(system: String, context: String, request: String) -> String {
         TurnPresentation.payload(system: system, context: context, request: request)
     }
 
+    /// - Input: системная инструкция и текст модели.
+    /// - Output: текст с системным блоком впереди или без него.
+    /// - What: пустую system не добавляет.
+    /// - Dependencies: нет.
     package static func withSystem(_ system: String, modelText: String) -> String {
         guard !system.isEmpty else { return modelText }
         return "## Системная инструкция\n\(system)\n\n\(modelText)"

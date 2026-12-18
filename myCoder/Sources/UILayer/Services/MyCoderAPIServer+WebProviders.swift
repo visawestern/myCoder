@@ -8,6 +8,10 @@ extension MyCoderAPIServer {
     /// Creates the FIRST config for a vendor (the UI's "Add Kimi/Qwen/…"
     /// button). `add-account` clones an existing config; this endpoint covers
     /// the bootstrap case so the debug API can provision every vendor alone.
+/// - Input: `body` — String
+/// - Output: String
+/// - What: Creates the FIRST config for a vendor (the UI's "Add Kimi/Qwen/…" button). `add-account` clones an existing config; this endpoint covers the bootstrap case so the debug API can provision every vendor alone.
+/// - Dependencies: `JSONSerialization.jsonObject`, `WebChatVendor`, `WebProviderStore.load`, `WebAccountCloneLogic.next`, `WebProviderStore.save`
     package func handleAddVendor(body: String) async -> String {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
@@ -34,6 +38,10 @@ extension MyCoderAPIServer {
     }
 
     /// Shared resolution of a web provider config from "web:<id>" or raw id.
+/// - Input: `providerId` — String
+/// - Output: WebProviderConfig?
+/// - What: Shared resolution of a web provider config from "web:<id>" or raw id.
+/// - Dependencies: `WebProviderConfig`, `WebProviderStore.load`
     package func webConfig(for providerId: String) -> WebProviderConfig? {
         let configs = WebProviderStore.load()
         let rawID = providerId.hasPrefix("web:")
@@ -46,6 +54,10 @@ extension MyCoderAPIServer {
     /// Opens the provider's login page in the app's embedded webview pool and
     /// reports whether the stored session is authenticated. When `login` is
     /// false the caller must log in manually in the app UI.
+/// - Input: `body` — String
+/// - Output: String
+/// - What: Opens the provider's login page in the app's embedded webview pool and reports whether the stored session is authenticated. When `login` is false the caller must log in manually in the app UI.
+/// - Dependencies: `JSONSerialization.jsonObject`, `WebProviderConnectivity.isConnected`, `WebProviderStore.load`, `ISO8601DateFormatter`, `POST`
     package func handleWebLoginCheck(body: String) async -> String {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
@@ -75,6 +87,10 @@ extension MyCoderAPIServer {
     }
 
     /// Aggregated login/connectivity state for every configured web provider.
+/// - Input: нет
+/// - Output: String
+/// - What: Aggregated login/connectivity state for every configured web provider.
+/// - Dependencies: `WebProviderStore.load`, `WebProviderConnectivity.isConnected`
     package func handleWebLoginStatus() async -> String {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
@@ -96,6 +112,10 @@ extension MyCoderAPIServer {
     /// Opens the provider's login screen in the app's webview pool so the user
     /// can log in manually. Returns immediately with the opened state; the
     /// caller polls /api/web-login-check or /api/webviews afterwards.
+/// - Input: `body` — String
+/// - Output: String
+/// - What: Opens the provider's login screen in the app's webview pool so the user can log in manually. Returns immediately with the opened state; the caller polls /api/web-login-check or /api/webviews afterwards.
+/// - Dependencies: `JSONSerialization.jsonObject`, `AntiBrowserTabManager.makeKey`, `AntiBrowserTabManager.shared`, `WebProviderCatalog.loadBundled`, `POST`
     package func handleOpenLogin(body: String) async -> String {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
@@ -134,6 +154,10 @@ extension MyCoderAPIServer {
     /// Updates a web provider's chatURL (e.g. kimi.com → kimi.ai for
     /// non-CN accounts, or a vendor region change) without recreating the
     /// config and losing the saved session/models.
+/// - Input: `body` — String
+/// - Output: String
+/// - What: Updates a web provider's chatURL (e.g. kimi.com → kimi.ai for non-CN accounts, or a vendor region change) without recreating the config and losing the saved session/models.
+/// - Dependencies: `JSONSerialization.jsonObject`, `WebProviderStore.upsert`, `WebProviderStore.load`, `WebProviderStore.save`
     package func handleUpdateProviderURL(body: String) async -> String {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
@@ -163,6 +187,10 @@ extension MyCoderAPIServer {
     /// Sets a web provider's selected model (debug contract: switch models
     /// without the settings UI). The model must be in the provider's known
     /// list, otherwise the send flow would block on injection.
+/// - Input: `body` — String
+/// - Output: String
+/// - What: Sets a web provider's selected model (debug contract: switch models without the settings UI). The model must be in the provider's known list, otherwise the send flow would block on injection.
+/// - Dependencies: `JSONSerialization.jsonObject`, `WebProviderStore.upsert`, `WebProviderStore.load`, `WebProviderStore.save`
     package func handleSetWebModel(body: String) async -> String {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])

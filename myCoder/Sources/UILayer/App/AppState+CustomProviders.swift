@@ -5,6 +5,10 @@ import AppKit
 /// Свои провайдеры и их модели.
 extension AppState {
     
+    /// - Input: id провайдера и флаг.
+    /// - Output: нет.
+    /// - What: меняет isEnabled, сохраняет и при включении добавляет модели.
+    /// - Dependencies: `saveCustomProviders`.
     package func setCustomProviderEnabled(_ providerID: String, isEnabled: Bool) {
         guard let index = customProviders.firstIndex(where: { $0.id == providerID }) else { return }
         customProviders[index].isEnabled = isEnabled
@@ -15,6 +19,10 @@ extension AppState {
         validateAndReconcileSelections()
     }
 
+    /// - Input: провайдер.
+    /// - Output: нет.
+    /// - What: сохраняет API-ключ в keychain-мост, чистит plain-поле и добавляет провайдера.
+    /// - Dependencies: `databaseBridge`, `customProviders`.
     package func addCustomProvider(_ provider: CustomProvider) {
         // Save API key to UserDefaults and clear plain storage before saving to UserDefaults
         if !provider.apiKey.isEmpty {
@@ -40,6 +48,10 @@ extension AppState {
         }
     }
 
+    /// - Input: провайдер.
+    /// - Output: нет.
+    /// - What: удаляет ключ, пул, enablement и самого провайдера, затем сохраняет.
+    /// - Dependencies: `databaseBridge`, `ProviderAPIKeyPoolStore`, `ProviderEnablementStore`.
     package func removeCustomProvider(_ provider: CustomProvider) {
         databaseBridge.deleteProviderAPIKey(providerId: provider.id)
         ProviderAPIKeyPoolStore.remove(providerID: provider.id, defaults: defaults)
@@ -49,6 +61,10 @@ extension AppState {
         validateAndReconcileSelections()
     }
 
+    /// - Input: обновлённый провайдер.
+    /// - Output: нет.
+    /// - What: сохраняет ключ и заменяет запись по id.
+    /// - Dependencies: `databaseBridge`.
     package func updateCustomProvider(_ updated: CustomProvider) {
         guard let index = customProviders.firstIndex(where: { $0.id == updated.id }) else { return }
         // Save API key to UserDefaults and clear plain storage
@@ -70,6 +86,10 @@ extension AppState {
     /// Rename a custom provider's model in place. The new id becomes a manual
     /// entry and the old one is hidden, so a catalog refresh merges cleanly
     /// instead of reverting the rename to the server-side list.
+/// - Input: `providerID` — String, `modelID` — String, `newName` — String
+/// - Output: нет
+/// - What: Rename a custom provider's model in place. The new id becomes a manual entry and the old one is hidden, so a catalog refresh merges cleanly instead of reverting the rename to the server-side list.
+/// - Dependencies: нет
     package func renameCustomModel(providerID: String, modelID: String, to newName: String) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != modelID else { return }
@@ -97,6 +117,10 @@ extension AppState {
     }
 
     /// Clone a model entry under a new id (manual entry, survives refresh).
+/// - Input: `providerID` — String, `modelID` — String, `newName` — String
+/// - Output: нет
+/// - What: Clone a model entry under a new id (manual entry, survives refresh).
+/// - Dependencies: нет
     package func cloneCustomModel(providerID: String, modelID: String, newName: String) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != modelID else { return }
@@ -112,6 +136,10 @@ extension AppState {
     }
 
     /// Add a fully custom model id that the provider's catalog may not list.
+/// - Input: `providerID` — String, `modelID` — String
+/// - Output: нет
+/// - What: Add a fully custom model id that the provider's catalog may not list.
+/// - Dependencies: нет
     package func addCustomModel(providerID: String, modelID: String) {
         let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -126,6 +154,10 @@ extension AppState {
         validateAndReconcileSelections()
     }
 
+    /// - Input: URL, ключ, тип.
+    /// - Output: true, если /models ответил успешно.
+    /// - What: GET-запрос с таймаутом и проверкой ответа.
+    /// - Dependencies: `ProviderEndpointLogic.modelsURL`, `URLSession`.
     package func testProvider(url: String, apiKey: String, type: ProviderType) async -> Bool {
         guard let modelsURLString = ProviderEndpointLogic.modelsURL(for: url),
               let testURL = URL(string: modelsURLString) else { return false }
@@ -146,6 +178,10 @@ extension AppState {
         }
     }
 
+    /// - Input: id провайдера.
+    /// - Output: нет.
+    /// - What: находит провайдера и загружает его модели.
+    /// - Dependencies: `loadModelsFromCustomProvider`.
     package func refreshModels(for providerID: String) {
         guard let provider = customProviders.first(where: { $0.id == providerID }) else { return }
         loadModelsFromCustomProvider(provider)
@@ -157,6 +193,10 @@ extension AppState {
     /// All state mutations hop to MainActor: @Published writes from a
     /// background task abort the app via AppKit menu assertions (crash
     /// 2026-10-15, `providerModelLoadMessages.modify` off-main).
+/// - Input: `providerID` — String, `fetch` — @escaping (LocalProviderConfig) async -> [String]?
+/// - Output: нет
+/// - What: Background refresh of a local provider's model list (fetch → persist → reconcile selection). Never wipes: failed/empty fetch keeps everything as-is with an honest status message. `fetch` is injectable for tests. All state mutations hop to MainActor: @Published writes from a background task abort the app via AppKit menu assertions (crash 2026-10-15, `providerModelLoadMessages.modify` off-main).
+/// - Dependencies: `LocalProviderConfig`, `LocalProviderLogic.fetchModels`
     package func refreshLocalModels(
         _ providerID: String,
         fetch: @escaping (LocalProviderConfig) async -> [String]? = { await LocalProviderLogic.fetchModels(for: $0) }
@@ -186,6 +226,10 @@ extension AppState {
         }
     }
 
+    /// - Input: модель и провайдер.
+    /// - Output: нет.
+    /// - What: убирает модель и из models, и из customModels, и помечает скрытой.
+    /// - Dependencies: `customProviders`.
     package func removeModel(_ modelID: String, from providerID: String) {
         guard let index = customProviders.firstIndex(where: { $0.id == providerID }) else { return }
         customProviders[index].models.removeAll { $0 == modelID }
@@ -203,10 +247,18 @@ extension AppState {
         validateAndReconcileSelections()
     }
 
+    /// - Input: id провайдера.
+    /// - Output: сообщение о загрузке моделей или nil.
+    /// - What: читает словарь сообщений.
+    /// - Dependencies: `providerModelLoadMessages`.
     package func providerModelLoadMessage(for providerID: String) -> String? {
         providerModelLoadMessages[providerID]
     }
 
+    /// - Input: провайдер и флаг проверки tool support.
+    /// - Output: нет.
+    /// - What: запрашивает модели у провайдера и обновляет каталог/сообщения.
+    /// - Dependencies: `CustomProvider`, `providerModelLoadMessages`.
     package func loadModelsFromCustomProvider(_ provider: CustomProvider,
                                               probeToolSupport: Bool = false) {
         // Custom providers are stored locally and merged into the picker only.
@@ -304,6 +356,10 @@ extension AppState {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: чистит apiKey и сохраняет список в defaults.
+    /// - Dependencies: `customProviders`, `defaults`.
     package func saveCustomProviders() {
         // Strip apiKey fields before saving to UserDefaults — keys live in UserDefaults
         let cleanProviders = customProviders.map { provider -> CustomProvider in

@@ -63,6 +63,10 @@ package final class ChatImagePathExtractionCache {
     package init() {}
 
     /// Extracted image paths for `text`, cached by (text, project root, limit).
+    /// - Input: `text` — String, `projectRoot` — String?, `limit` — Int
+    /// - Output: [String]
+    /// - What: Extracted image paths for `text`, cached by (text, project root, limit).
+    /// - Dependencies: `Key`, `ChatImagePathLogic.resolvedPaths`, `Entry`
     package func extractedPaths(from text: String, projectRoot: String?, limit: Int) -> [String] {
         let key = Key(text: text, projectRoot: projectRoot, limit: limit)
         lock.lock()
@@ -101,6 +105,10 @@ package final class ChatImagePathExtractionCache {
 
     /// Drop expired entries (caller holds the lock). Returns how many were
     /// removed so the caller can count them in `stats`.
+    /// - Input: нет
+    /// - Output: Int
+    /// - What: Drop expired entries (caller holds the lock). Returns how many were removed so the caller can count them in `stats`.
+    /// - Dependencies: нет
     private func pruneExpiredLocked() -> Int {
         let cutoff = now().addingTimeInterval(-ttl)
         var removed = 0
@@ -115,6 +123,10 @@ package final class ChatImagePathExtractionCache {
     }
 
     /// Clear state (tests).
+/// - Input: нет.
+/// - Output: нет.
+/// - What: очищает кэш, порядок и статистику под lock (для тестов).
+/// - Dependencies: `lock`, `cache`, `order`, `ChatImagePathExtractionStats`.
     package func resetForTesting() {
         lock.lock()
         cache.removeAll()

@@ -199,11 +199,19 @@ package struct TerminalView: View {
 
     // MARK: - Welcome & Help
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: заполняет вывод приветствием только если он пуст.
+    /// - Dependencies: `reseedWelcomeLines`.
     private func seedWelcomeLinesIfNeeded() {
         guard output.isEmpty else { return }
         reseedWelcomeLines()
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: перезаполняет вывод приветственными строками терминала.
+    /// - Dependencies: `AppLocalization`, `language`, `TerminalLine`.
     private func reseedWelcomeLines() {
         output = [
             TerminalLine(text: AppLocalization.string(.terminalWelcome, language: language), type: .system),
@@ -216,6 +224,10 @@ package struct TerminalView: View {
 
     // MARK: - Command Handling
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: отбрасывает пустое/занятое, логирует команду и исполняет её.
+    /// - Dependencies: `command`, `isExecuting`, `output`.
     private func handleCommandSubmit() {
         let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isExecuting else { return }
@@ -245,6 +257,10 @@ package struct TerminalView: View {
 
     // MARK: - Sleep (built-in, non-blocking)
 
+    /// - Input: секунды.
+    /// - Output: нет.
+    /// - What: имитирует выполнение паузы с обновлением состояния.
+    /// - Dependencies: `currentTask`, `executionStartTime`, `isExecuting`.
     private func handleSleep(seconds: Double) {
         isExecuting = true
         executionStartTime = Date()
@@ -270,6 +286,10 @@ package struct TerminalView: View {
 
     // MARK: - Async Shell Execution with Timeout and Streaming
 
+    /// - Input: команда.
+    /// - Output: нет.
+    /// - What: запускает shell-команду в выбранном workspace и стримит вывод.
+    /// - Dependencies: `appState.selectedWorkspace`, `currentTask`, `isExecuting`.
     private func startAsyncExecution(command cmd: String) {
         isExecuting = true
         executionStartTime = Date()
@@ -375,6 +395,10 @@ package struct TerminalView: View {
 
     // MARK: - Execution Control
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: отменяет задачу, пишет «Stopped» и завершает исполнение.
+    /// - Dependencies: `currentTask`, `appendLine`, `finishExecution`.
     private func stopExecution() {
         currentTask?.cancel()
         currentTask = nil
@@ -383,6 +407,10 @@ package struct TerminalView: View {
     }
 
     @MainActor
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: сбрасывает флаг исполнения, время и задачу.
+    /// - Dependencies: `isExecuting`, `executionStartTime`, `currentTask`.
     private func finishExecution() {
         isExecuting = false
         executionStartTime = nil
@@ -392,6 +420,10 @@ package struct TerminalView: View {
     private let maxTerminalLines = 500
 
     @MainActor
+    /// - Input: текст и тип строки.
+    /// - Output: нет.
+    /// - What: добавляет каждую непустую строку в вывод.
+    /// - Dependencies: `output`, `LineType`.
     private func appendLine(_ text: String, type: LineType) {
         let lines = text.components(separatedBy: .newlines)
         for line in lines {

@@ -44,14 +44,26 @@ package struct DirectChatResult: Equatable {
 
 package protocol DirectChatTransport {
     /// POST JSON to url, return (status, body) or nil on failure.
+    /// - Input: `url` — String, `headers` — [String: String], `body` — Data
+    /// - Output: (Int, Data)?
+    /// - What: POST JSON to url, return (status, body) or nil on failure.
+    /// - Dependencies: `DirectChatClient`
     func post(url: String, headers: [String: String], body: Data) async -> (Int, Data)?
     /// GET url, return (status, body) or nil on failure.
+    /// - Input: `url` — String, `headers` — [String: String]
+    /// - Output: (Int, Data)?
+    /// - What: GET url, return (status, body) or nil on failure.
+    /// - Dependencies: `DirectChatClient`
     func get(url: String, headers: [String: String]) async -> (Int, Data)?
 }
 
 package enum DirectChatClient {
     /// Build an OpenAI /chat/completions request body. Includes per-model call
     /// parameters (temperature/max_tokens/...) when customized (Раздел 13 п.14).
+    /// - Input: `model` — String, `messages` — [DirectChatMessage], `parameters` — ModelCallParameters, `stream` — Bool, `tools` — [[String: Any]]?
+    /// - Output: [String: Any]
+    /// - What: Build an OpenAI /chat/completions request body. Includes per-model call parameters (temperature/max_tokens/...) when customized (Раздел 13 п.14).
+    /// - Dependencies: `DirectChatMessage`, `ModelCallParameters`, `ModelCallParametersStore.requestFragment`
     package static func requestBody(model: String,
                            messages: [DirectChatMessage],
                            parameters: ModelCallParameters = ModelCallParameters(),
@@ -95,6 +107,10 @@ package enum DirectChatClient {
     /// Extract assistant text from an OpenAI-compatible response body.
     /// Kept for any caller that only needs the text; usage-aware callers should
     /// use `parseResponse`.
+    /// - Input: `data` — Data
+    /// - Output: String?
+    /// - What: Extract assistant text from an OpenAI-compatible response body. Kept for any caller that only needs the text; usage-aware callers should use `parseResponse`.
+    /// - Dependencies: нет
     package static func parseResponseText(_ data: Data) -> String? {
         parseResponse(data)?.content
     }
@@ -103,6 +119,10 @@ package enum DirectChatClient {
     /// extracted from the top-level `usage` block (OpenAI) when present.
     /// `contextBytes` (harness-tax C1) is the outgoing initial-context size
     /// the caller already sent; it rides along on the capture for aggregation.
+    /// - Input: `data` — Data, `contextBytes` — Int
+    /// - Output: DirectChatResult?
+    /// - What: Parse a full OpenAI/Ollama response into text + optional usage. Usage is extracted from the top-level `usage` block (OpenAI) when present. `contextBytes` (harness-tax C1) is the outgoing initial-context size the caller already sent; it rides along on the capture for aggregation.
+    /// - Dependencies: `DirectChatResult`, `JSONSerialization.jsonObject`, `ProviderResponseValidationLogic.hasVisibleContent`
     package static func parseResponse(_ data: Data, contextBytes: Int = 0) -> DirectChatResult? {
         // Не-JSON тело (HTML-страница ошибки шлюза и т. п.) раньше исчезало молча.
         guard let json = AppLog.attempt(
@@ -143,6 +163,10 @@ package enum DirectChatClient {
     /// Providers spell the thinking channel differently and some wrap it in an
     /// array of `{type, text}` blocks. Read every known spelling; unknown
     /// shapes are ignored rather than crashing the whole response.
+    /// - Input: `container` — [String: Any]
+    /// - Output: String?
+    /// - What: Providers spell the thinking channel differently and some wrap it in an array of `{type, text}` blocks. Read every known spelling; unknown shapes are ignored rather than crashing the whole response.
+    /// - Dependencies: нет
     package static func reasoningText(in container: [String: Any]) -> String? {
         for key in ["reasoning_content", "reasoning", "thinking"] {
             if let text = reasoningValue(container[key]), !text.isEmpty { return text }
@@ -157,6 +181,10 @@ package enum DirectChatClient {
     /// there is nothing readable to show. Per user directive (2026-10-31):
     /// reasoning is displayed ONLY when it is real plain text; otherwise it is
     /// hidden entirely (no placeholder summary).
+    /// - Input: `raw` — Any?
+    /// - Output: String?
+    /// - What: Some providers send the thinking channel as a list of detail records (OpenAI Responses-style `reasoning_details`, e.g. mercury-3's `[{type: "reasoning.encrypted", data: "mrt1_v1_…", format: "mercury-v1", …}]`). The `data` field is an opaque per-turn reference/token, not the text — there is nothing readable to show. Per user directive (2026-10-31): reasoning is displayed ONLY when it is real plain text; otherwise it is hidden entirely (no placeholder summary).
+    /// - Dependencies: нет
     private static func reasoningValue(_ raw: Any?) -> String? {
         if let text = raw as? String { return text }
         if let dict = raw as? [String: Any] {
@@ -176,6 +204,10 @@ package enum DirectChatClient {
         return nil
     }
 
+    /// - Input: reasoning или nil.
+    /// - Output: trimmed-строка или nil.
+    /// - What: отбрасывает пустое.
+    /// - Dependencies: нет.
     private static func normalizedReasoning(_ raw: String?) -> String? {
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
               !trimmed.isEmpty else { return nil }
@@ -185,6 +217,10 @@ package enum DirectChatClient {
     /// Merge reasoning blocks across agent-loop iterations. Some gateways
     /// repeat an earlier block verbatim; a repeated block is not a second
     /// thought and must not be shown twice.
+    /// - Input: `chunks` — [String]
+    /// - Output: String?
+    /// - What: Merge reasoning blocks across agent-loop iterations. Some gateways repeat an earlier block verbatim; a repeated block is not a second thought and must not be shown twice.
+    /// - Dependencies: нет
     package static func mergedReasoning(_ chunks: [String]) -> String? {
         var merged: [String] = []
         for chunk in chunks {
@@ -197,6 +233,10 @@ package enum DirectChatClient {
 
     /// Read the top-level `usage` block. Tolerant of missing/partial fields and
     /// string-encoded numbers some gateways emit.
+    /// - Input: `data` — Data
+    /// - Output: Bool
+    /// - What: Read the top-level `usage` block. Tolerant of missing/partial fields and string-encoded numbers some gateways emit.
+    /// - Dependencies: `JSONSerialization.jsonObject`, `ProviderResponseValidationLogic.hasVisibleContent`
     private static func responseContainsBlankAssistantContent(_ data: Data) -> Bool {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false } // best-effort: probe after parseResponse, which already logged a parse error
         if let choices = json["choices"] as? [[String: Any]],
@@ -213,10 +253,18 @@ package enum DirectChatClient {
 
     /// Usage block from a response or a stream chunk. Internal so the
     /// streaming client can read the final `usage` event of an SSE stream.
+    /// - Input: `json` — [String: Any], `contextBytes` — Int
+    /// - Output: UsageCapture?
+    /// - What: Usage block from a response or a stream chunk. Internal so the streaming client can read the final `usage` event of an SSE stream.
+    /// - Dependencies: `UsageCapture`
     package static func usage(from json: [String: Any], contextBytes: Int = 0) -> UsageCapture? {
         extractUsage(from: json, contextBytes: contextBytes)
     }
 
+    /// - Input: JSON ответа и размер контекста.
+    /// - Output: usage или nil.
+    /// - What: читает токены и стоимость из `usage`.
+    /// - Dependencies: `intValue`, `doubleValue`, `UsageCapture`.
     private static func extractUsage(from json: [String: Any], contextBytes: Int = 0) -> UsageCapture? {
         guard let usage = json["usage"] as? [String: Any] else { return nil }
         let prompt = intValue(usage["prompt_tokens"])
@@ -231,6 +279,10 @@ package enum DirectChatClient {
                             contextBytes: contextBytes)
     }
 
+    /// - Input: произвольное значение.
+    /// - Output: Int (0, если не распознано).
+    /// - What: приводит Int/Int64/Double/строку.
+    /// - Dependencies: нет.
     private static func intValue(_ raw: Any?) -> Int {
         if let n = raw as? Int { return n }
         if let n = raw as? Int64 { return Int(n) }
@@ -239,6 +291,10 @@ package enum DirectChatClient {
         return 0
     }
 
+    /// - Input: произвольное значение.
+    /// - Output: Double или nil.
+    /// - What: приводит Double/Int/строку.
+    /// - Dependencies: нет.
     private static func doubleValue(_ raw: Any?) -> Double? {
         if let n = raw as? Double { return n }
         if let n = raw as? Int { return Double(n) }
@@ -246,12 +302,20 @@ package enum DirectChatClient {
         return nil
     }
 
+    /// - Input: произвольное значение.
+    /// - Output: строка или пустая.
+    /// - What: оставляет только String.
+    /// - Dependencies: нет.
     private static func stringValue(_ raw: Any?) -> String {
         if let s = raw as? String { return s }
         return ""
     }
 
     /// Compose the full message list including an optional system prompt.
+    /// - Input: `systemPrompt` — String?, `userText` — String, `history` — [DirectChatMessage]
+    /// - Output: [DirectChatMessage]
+    /// - What: Compose the full message list including an optional system prompt.
+    /// - Dependencies: `DirectChatMessage`
     package static func messages(systemPrompt: String?, userText: String,
                         history: [DirectChatMessage] = []) -> [DirectChatMessage] {
         var msgs: [DirectChatMessage] = []
@@ -273,6 +337,10 @@ package enum DirectChatClient {
     /// from the provider's pool by the gate — the key that actually runs is
     /// returned in the result. Real token usage from the response is recorded
     /// back into the gate.
+    /// - Input: `baseURL` — String, `apiKey` — String?, `model` — String, `messages` — [DirectChatMessage], `parameters` — ModelCallParameters, `transport` — DirectChatTransport, `quotaGate` — QuotaGate?, `quotaProviders` — [CustomProvider], `quotaDefaults` — UserDefaults, `onQuotaWait` — ((String) -> Void)?, `maxWaitSeconds` — Int
+    /// - Output: DirectChatResult
+    /// - What: Send a chat completion and return the assistant text plus any usage the provider reported, or throws.
+    /// - Dependencies: `DirectChatMessage`, `ModelCallParameters`, `DirectChatTransport`, `URLSessionDirectChatTransport`, `QuotaGate`, `QuotaGate.shared`
     package static func send(baseURL: String,
                     apiKey: String?,
                     model: String,
@@ -445,6 +513,10 @@ package struct URLSessionDirectChatTransport: DirectChatTransport {
         }
     }
 
+    /// - Input: URL, заголовки, тело.
+    /// - Output: код и данные или nil при битом URL/сети.
+    /// - What: POST-запрос через URLSession.
+    /// - Dependencies: `URLRequest`, `URLSession`.
     package func post(url: String, headers: [String: String], body: Data) async -> (Int, Data)? {
         guard let u = URL(string: url) else { return nil }
         var req = URLRequest(url: u)
@@ -475,6 +547,10 @@ package struct URLSessionDirectChatTransport: DirectChatTransport {
         }
     }
 
+    /// - Input: URL и заголовки.
+    /// - Output: код и данные или nil при битом URL/сети.
+    /// - What: GET-запрос через URLSession.
+    /// - Dependencies: `URLRequest`, `URLSession`.
     package func get(url: String, headers: [String: String]) async -> (Int, Data)? {
         guard let u = URL(string: url) else { return nil }
         var req = URLRequest(url: u)

@@ -31,6 +31,10 @@ package enum WebLoginVerificationLogic {
     /// собран по живым сайтам (аудит 2026-09-08) и не является догадкой.
     ///
     /// Вход: сайт. Выход: имена cookie (совпадение по префиксу). Зависимости: нет.
+    /// - Input: `vendor` — WebChatVendor
+    /// - Output: [String]
+    /// - What: Cookie, которые сайт ставит только после успешного входа. Список собран по живым сайтам (аудит 2026-09-08) и не является догадкой.
+    /// - Dependencies: `WebChatVendor`
     package static func authCookieNames(for vendor: WebChatVendor) -> [String] {
         switch vendor {
         case .kimi: return ["kimi-auth", "access_token", "refresh_token"]
@@ -46,6 +50,10 @@ package enum WebLoginVerificationLogic {
     /// Вход: сайт и cookie вкладки. Выход: true, если вход подтверждён cookie.
     /// Свой сайт (`custom`) подтверждается любой непустой cookie.
     /// Зависимости: нет.
+    /// - Input: `vendor` — WebChatVendor, `cookies` — [BrowserCookie]
+    /// - Output: Bool
+    /// - What: Есть ли среди cookie хотя бы одна авторизационная.
+    /// - Dependencies: `WebChatVendor`, `BrowserCookie`
     package static func hasAuthCookie(vendor: WebChatVendor, cookies: [BrowserCookie]) -> Bool {
         guard !cookies.isEmpty else { return false }
         if vendor == .custom { return true }
@@ -60,6 +68,10 @@ package enum WebLoginVerificationLogic {
     ///
     /// Вход: текст страницы. Выход: true, если виден экран входа.
     /// Зависимости: нет.
+    /// - Input: `pageText` — String
+    /// - Output: Bool
+    /// - What: Признаки экрана входа в тексте страницы. Только явные призывы войти: слово «вход» в обычном чате не должно блокировать подтверждение.
+    /// - Dependencies: нет
     package static func isLoginWall(pageText: String) -> Bool {
         let lower = pageText.lowercased()
         let markers = [
@@ -74,6 +86,10 @@ package enum WebLoginVerificationLogic {
     ///
     /// Вход: сайт, cookie вкладки и текст страницы. Выход: вердикт.
     /// Зависимости: нет.
+    /// - Input: `vendor` — WebChatVendor, `cookies` — [BrowserCookie], `pageText` — String
+    /// - Output: Verdict
+    /// - What: Полный вердикт по живой вкладке.
+    /// - Dependencies: `WebChatVendor`, `BrowserCookie`, `Verdict`
     package static func verdict(vendor: WebChatVendor,
                         cookies: [BrowserCookie],
                         pageText: String) -> Verdict {
@@ -85,6 +101,10 @@ package enum WebLoginVerificationLogic {
     /// Понятное сообщение для интерфейса.
     ///
     /// Вход: вердикт. Выход: текст на русском. Зависимости: нет.
+    /// - Input: `verdict` — Verdict
+    /// - Output: String
+    /// - What: Понятное сообщение для интерфейса.
+    /// - Dependencies: `Verdict`
     package static func message(for verdict: Verdict) -> String {
         switch verdict {
         case .confirmed:

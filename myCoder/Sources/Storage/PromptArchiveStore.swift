@@ -56,6 +56,10 @@ package enum PromptArchiveStore {
     /// - What: метаданные сравниваются по SHA-256 JSONL; при расхождении или
     ///   отсутствии записи таблицы пересоздаются целиком в одной транзакции —
     ///   частично импортированный архив невозможен.
+    /// - Input: `snapshot` — PromptArchiveSnapshot, `db` — Connection
+    /// - Output: ImportResult
+    /// - What: Импортирует снапшот, если бандл новее записанного в БД.
+    /// - Dependencies: `PromptArchiveSnapshot`, `Connection`, `ImportResult`, `DELETE`, `FROM`, `INSERT`
     package static func importSnapshot(_ snapshot: PromptArchiveSnapshot,
                                into db: Connection) throws -> ImportResult {
         if let existing = try meta(db),
@@ -103,6 +107,10 @@ package enum PromptArchiveStore {
     // MARK: - Reads
 
     /// Метаданные импортированного снапшота; nil — импорта ещё не было.
+    /// - Input: `db` — Connection
+    /// - Output: Meta?
+    /// - What: Метаданные импортированного снапшота; nil — импорта ещё не было.
+    /// - Dependencies: `Connection`, `Meta`, `SQLiteSafeQuery.rows`, `SELECT`, `FROM`, `WHERE`
     package static func meta(_ db: Connection) throws -> Meta? {
         let rows = try SQLiteSafeQuery.rows(db.prepare("""
             SELECT commit_sha, bundle_sha256, license, fragment_count, imported_at
@@ -119,6 +127,10 @@ package enum PromptArchiveStore {
     }
 
     /// Число фрагментов в архиве (0 — импорта не было).
+    /// - Input: `db` — Connection
+    /// - Output: Int
+    /// - What: Число фрагментов в архиве (0 — импорта не было).
+    /// - Dependencies: `Connection`, `SQLiteSafeQuery.rows`, `SELECT`, `COUNT`, `FROM`
     package static func fragmentCount(_ db: Connection) throws -> Int {
         let rows = try SQLiteSafeQuery.rows(db.prepare("SELECT COUNT(*) FROM prompt_fragment"))
         guard let value = rows.first?[0] else { return 0 }
@@ -126,6 +138,10 @@ package enum PromptArchiveStore {
     }
 
     /// Фрагмент по id; порядок результата соответствует `ids`.
+    /// - Input: `ids` — [String], `db` — Connection
+    /// - Output: [PromptFragment]
+    /// - What: Фрагмент по id; порядок результата соответствует `ids`.
+    /// - Dependencies: `Connection`, `PromptFragment`, `SQLiteSafeQuery.rows`, `SELECT`, `FROM`, `WHERE`
     package static func fragments(ids: [String], from db: Connection) throws -> [PromptFragment] {
         guard !ids.isEmpty else { return [] }
         let placeholders = ids.map { _ in "?" }.joined(separator: ",")
@@ -138,6 +154,10 @@ package enum PromptArchiveStore {
     }
 
     /// Id всех фрагментов (реестр проверки обходит их по одному).
+    /// - Input: `db` — Connection
+    /// - Output: [String]
+    /// - What: Id всех фрагментов (реестр проверки обходит их по одному).
+    /// - Dependencies: `Connection`, `SQLiteSafeQuery.rows`, `SELECT`, `FROM`, `ORDER`, `BY`
     package static func allIDs(_ db: Connection) throws -> [String] {
         let rows = try SQLiteSafeQuery.rows(db.prepare("SELECT id FROM prompt_fragment ORDER BY id"))
         return rows.compactMap { $0[0] as? String }
@@ -148,6 +168,10 @@ package enum PromptArchiveStore {
     /// - Input: `rawQuery` — сырой текст (токенизируется тем же правилом,
     ///   что и импорт); `limit` — максимум строк; `within` — необязательный
     ///   фильтр по id (выборка только из разрешённых реестром).
+    /// - Input: `rawQuery` — String, `limit` — Int, `ids` — Set<String>?, `db` — Connection
+    /// - Output: [SearchHit]
+    /// - What: Поиск фрагментов по термам запроса, по убыванию суммы весов.
+    /// - Dependencies: `Connection`, `SearchHit`, `SELECT`, `SUM`, `AS`, `FROM`
     package static func search(_ rawQuery: String, limit: Int, within ids: Set<String>? = nil,
                        db: Connection) throws -> [SearchHit] {
         let queryTerms = Array(Set(tokenize(rawQuery))).prefix(16)
@@ -170,6 +194,10 @@ package enum PromptArchiveStore {
 
     // MARK: - Internals
 
+    /// - Input: `row` — строка результата.
+    /// - Output: `PromptFragment`.
+    /// - What: раскладывает колонки строки в поля фрагмента.
+    /// - Dependencies: `PromptFragment`.
     private static func fragment(from row: [Binding?]) -> PromptFragment {
         PromptFragment(
             id: row.string(0),
@@ -186,8 +214,16 @@ package enum PromptArchiveStore {
 
     /// Токены документа с весами по полю: id/имя весят больше описания,
     /// описание — больше тела. Повторы в одном поле не суммируются.
+    /// - Input: `fragment` — PromptFragment
+    /// - Output: [(term: String, weight: Int)]
+    /// - What: Токены документа с весами по полю: id/имя весят больше описания, описание — больше тела. Повторы в одном поле не суммируются.
+    /// - Dependencies: `PromptFragment`
     package static func termWeights(for fragment: PromptFragment) -> [(term: String, weight: Int)] {
         var weights: [String: Int] = [:]
+        /// - Input: `text`; `weight`.
+        /// - Output: нет.
+        /// - What: добавляет токены текста с весом, не понижая уже больший вес.
+        /// - Dependencies: `tokenize`, `weights`.
         func add(_ text: String, _ weight: Int) {
             for term in Set(tokenize(text)) where weights[term] ?? 0 < weight {
                 weights[term] = weight
@@ -203,6 +239,10 @@ package enum PromptArchiveStore {
     /// Токенизация: буквы и цифры в нижнем регистре; короткие слова и
     /// стоп-слова отбрасываются. Русский и английский алфавиты поддерживаются
     /// через `isLetter`.
+    /// - Input: `text` — String
+    /// - Output: [String]
+    /// - What: Токенизация: буквы и цифры в нижнем регистре; короткие слова и стоп-слова отбрасываются. Русский и английский алфавиты поддерживаются через `isLetter`.
+    /// - Dependencies: нет
     package static func tokenize(_ text: String) -> [String] {
         var terms: [String] = []
         var current = ""
@@ -231,6 +271,10 @@ package enum PromptArchiveStore {
 }
 
 private extension Array where Element == Binding? {
+    /// - Input: `index`.
+    /// - Output: строка из строки-результата или "".
+    /// - What: безопасно достаёт колонку по индексу.
+    /// - Dependencies: нет.
     func string(_ index: Int) -> String {
         guard index >= 0, index < count else { return "" }
         return self[index] as? String ?? ""

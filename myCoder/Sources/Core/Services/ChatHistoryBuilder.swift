@@ -20,6 +20,10 @@ package enum ChatHistoryBuilder {
     /// Convert prior turns into DirectChatMessages, keeping only finished,
     /// non-empty user/assistant turns, dropping the trailing in-flight
     /// assistant placeholder, and capping to the last `maxTurns` messages.
+    /// - Input: `turns` — [Turn], `maxTurns` — Int
+    /// - Output: [DirectChatMessage]
+    /// - What: Convert prior turns into DirectChatMessages, keeping only finished, non-empty user/assistant turns, dropping the trailing in-flight assistant placeholder, and capping to the last `maxTurns` messages.
+    /// - Dependencies: `Turn`, `DirectChatMessage`, `TurnNoticeBuilder.isLegacyNotice`, `ConversationCompactionLogic.summaryMarker`
     package static func history(from turns: [Turn], maxTurns: Int = 20) -> [DirectChatMessage] {
         let cleaned = turns.compactMap { turn -> DirectChatMessage? in
             guard turn.role == "user" || turn.role == "assistant" else { return nil }
@@ -46,6 +50,10 @@ package enum ChatHistoryBuilder {
     /// empty assistant placeholder.
     /// E01: `parts` carries OpenAI-style multimodal parts (image_url…) so the
     /// direct OpenAI-compatible path receives attachments, not just text.
+    /// - Input: `systemPrompt` — String?, `priorTurns` — [Turn], `userText` — String, `parts` — [[String: Any]]?, `maxTurns` — Int
+    /// - Output: [DirectChatMessage]
+    /// - What: The full message list for a new user message: system + history + the new user text. `priorTurns` should NOT include the new user message or the empty assistant placeholder. E01: `parts` carries OpenAI-style multimodal parts (image_url…) so the direct OpenAI-compatible path receives attachments, not just text.
+    /// - Dependencies: `Turn`, `DirectChatMessage`
     package static func messages(systemPrompt: String?,
                         priorTurns: [Turn],
                         userText: String,
@@ -63,6 +71,10 @@ package enum ChatHistoryBuilder {
     /// Harness-tax C1: outgoing initial-context size in UTF-8 bytes
     /// (system + history + new user text). Text only, mirrors `messages`
     /// minus multimodal parts.
+/// - Input: `systemPrompt` — String?, `priorTurns` — [Turn], `userText` — String
+/// - Output: Int
+/// - What: Harness-tax C1: outgoing initial-context size in UTF-8 bytes (system + history + new user text). Text only, mirrors `messages` minus multimodal parts.
+/// - Dependencies: `Turn`
     package static func contextBytes(systemPrompt: String?,
                              priorTurns: [Turn],
                              userText: String) -> Int {

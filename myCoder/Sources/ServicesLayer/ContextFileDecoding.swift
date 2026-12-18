@@ -10,6 +10,10 @@ package enum ContextFileDecoding {
 
     /// Читает файл как текст, либо возвращает nil, если ни одна текстовая
     /// кодировка не дала правдоподобного текста.
+    /// - Input: `url` — URL
+    /// - Output: String?
+    /// - What: Читает файл как текст, либо возвращает nil, если ни одна текстовая кодировка не дала правдоподобного текста.
+    /// - Dependencies: нет
     package static func readText(url: URL) -> String? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         // UTF-16 выбираем первым только при явном BOM или при байтах с
@@ -32,6 +36,10 @@ package enum ContextFileDecoding {
     /// Эвристика: текст не должен состоять по большей части из управляющих
     /// символов (кроме табуляции/переноса). Отсекает двоичные файлы,
     /// которые «декодируются» в любую кодировку без ошибки.
+    /// - Input: `text` — String
+    /// - Output: Bool
+    /// - What: Эвристика: текст не должен состоять по большей части из управляющих символов (кроме табуляции/переноса). Отсекает двоичные файлы, которые «декодируются» в любую кодировку без ошибки.
+    /// - Dependencies: нет
     package static func looksLikeText(_ text: String) -> Bool {
         guard !text.isEmpty else { return false }
         var control = 0

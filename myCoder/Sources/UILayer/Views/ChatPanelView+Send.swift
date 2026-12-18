@@ -2,6 +2,10 @@ import SwiftUI
 import AppKit
 
 extension ChatPanelView {
+    /// - Input: id сессии.
+    /// - Output: нет.
+    /// - What: при смене сессии очищает, при обновлении той же — мержит инкрементально.
+    /// - Dependencies: `messageStore`.
     package func loadSessionMessages(sessionID: String) {
         // Clear only on a real session switch; refreshing the same session
         // merges incrementally so unchanged rows don't blink.
@@ -119,6 +123,10 @@ extension ChatPanelView {
     }
     
     @MainActor
+    /// - Input: текст, файлы, изображения, ошибка, id существующего сообщения.
+    /// - Output: нет.
+    /// - What: сохраняет отклонённую отправку и уведомление, чтобы не потерять ввод.
+    /// - Dependencies: `FileInfo`, `ClipboardImage`, `messageStore`.
     package func recordRejectedSend(text: String,
                                     files: [FileInfo],
                                     images: [ClipboardImage],
@@ -150,6 +158,10 @@ extension ChatPanelView {
     }
 
     @MainActor
+    /// - Input: маршрут, заголовок, id сессии.
+    /// - Output: id сессии для добавления сообщения или nil.
+    /// - What: создаёт/находит сессию перед append.
+    /// - Dependencies: `SendRoute`, `messageStore`.
     package func prepareSessionBeforeAppending(
         route: SendRoute,
         title: String,
@@ -209,6 +221,10 @@ extension ChatPanelView {
         return appState.prepareLocalSessionForSend(title: title)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: проверяет доступ, валидирует ввод и запускает отправку в выбранный маршрут.
+    /// - Dependencies: `SubagentChatAccessLogic`, `L.t`, `messageText`, `attachmentStore`.
     package func sendMessage() {
         // A sub-agent chat is managed by its parent agent: user messages
         // would race the parent's writes into the same transcript.
@@ -387,6 +403,10 @@ extension ChatPanelView {
     /// Move a queued message back into the composer. The draft that was already
     /// in the composer is stashed and restored after the edited message is sent.
     @MainActor
+/// - Input: `queued` — QueuedMessage
+/// - Output: нет
+/// - What: Move a queued message back into the composer. The draft that was already in the composer is stashed and restored after the edited message is sent.
+/// - Dependencies: `QueuedMessage`, `ComposerDraftSnapshot`, `MessageType`
     package func editQueuedMessage(_ queued: QueuedMessage) {
         guard messageQueue.remove(id: queued.id) != nil else { return }
         settleQueuedDirective(queued, as: .cancelled)
@@ -422,6 +442,10 @@ extension ChatPanelView {
     /// Interrupt the current turn and send this queued message immediately.
     /// Remaining queued messages stay visible and resume after the forced send.
     @MainActor
+/// - Input: `queued` — QueuedMessage
+/// - Output: нет
+/// - What: Interrupt the current turn and send this queued message immediately. Remaining queued messages stay visible and resume after the forced send.
+/// - Dependencies: `QueuedMessage`, `SubagentChatAccessLogic.canCompose`, `AppLocalizationKey.locSubagentChatReadOnly`, `ForcedSendOrderingLogic.run`, `ForcedSendOrderingLogic.abort`
     package func forceSendQueued(_ queued: QueuedMessage) {
         guard SubagentChatAccessLogic.canCompose(appState.selectedSession) else {
             appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
@@ -468,6 +492,10 @@ extension ChatPanelView {
     /// session the send will use. Context parts and attachment payloads are
     /// filled in by `sendDirectly` once compilation finishes.
     @MainActor
+/// - Input: `queued` — QueuedMessage
+/// - Output: String?
+/// - What: Appends the user bubble for a forced send immediately, with the same session the send will use. Context parts and attachment payloads are filled in by `sendDirectly` once compilation finishes.
+/// - Dependencies: `QueuedMessage`, `Message`, `MessagePartsBuilder.displayParts`
     package func appendOptimisticUserMessage(_ queued: QueuedMessage) async -> String? {
         let route = currentRoute()
         let sessionID = await prepareSessionBeforeAppending(
@@ -495,6 +523,10 @@ extension ChatPanelView {
         return message.id
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: возвращает отложенный черновик в композер после отправки.
+    /// - Dependencies: `restoreStashedDraftAfterSend`, `stashedComposerDraft`, `messageText`.
     package func restoreStashedDraftIfNeeded() {
         composerHoldsQueuedMessage = false
         queuedEditSessionID = nil
@@ -507,6 +539,10 @@ extension ChatPanelView {
     }
 
     /// Applies a slash-command effect to real app state (E08, Раздел 5 п.12-16).
+/// - Input: `effect` — SlashEffect
+/// - Output: нет
+/// - What: Applies a slash-command effect to real app state (E08, Раздел 5 п.12-16).
+/// - Dependencies: `SlashEffect`, `Message`
     package func applySlashEffect(_ effect: SlashEffect) {
         switch effect {
         case .setAgentMode(let mode):

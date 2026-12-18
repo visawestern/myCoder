@@ -12,6 +12,10 @@ package enum ChatLoadingIndicatorLogic {
         case inline
     }
 
+/// - Input: `isLoading` — идёт ли ответ; `messageCount` — число сообщений в чате.
+/// - Output: `.hidden`, `.centered` (пустой чат) или `.inline`.
+/// - What: выбирает место индикатора загрузки.
+/// - Dependencies: `Presentation`.
     package static func presentation(isLoading: Bool,
                              messageCount: Int) -> Presentation {
         guard isLoading else { return .hidden }

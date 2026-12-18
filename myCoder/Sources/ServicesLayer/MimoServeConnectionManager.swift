@@ -22,6 +22,10 @@ package class MimoServeConnectionManager: ObservableObject {
     
     
     /// Проверить доступность сервера (без блокировки UI)
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Проверить доступность сервера (без блокировки UI)
+    /// - Dependencies: нет
     package func checkAvailability() async {
         lastConnectionAttempt = Date()
         
@@ -40,6 +44,10 @@ package class MimoServeConnectionManager: ObservableObject {
     }
     
     /// Попытка подключения (но не блокирует работу приложения)
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Попытка подключения (но не блокирует работу приложения)
+    /// - Dependencies: нет
     package func attemptConnection() {
         reconnectTask?.cancel()
         reconnectTask = Task {
@@ -48,6 +56,10 @@ package class MimoServeConnectionManager: ObservableObject {
     }
     
     /// Проверить нужен ли сервер для операции
+    /// - Input: `operation` — ServerDependentOperation
+    /// - Output: Bool
+    /// - What: Проверить нужен ли сервер для операции
+    /// - Dependencies: `ServerDependentOperation`
     package func isRequiredForOperation(_ operation: ServerDependentOperation) -> Bool {
         switch mode {
         case .required:
@@ -61,6 +73,10 @@ package class MimoServeConnectionManager: ObservableObject {
     }
     
     /// Получить статус для отображения в UI
+    /// - Input: нет
+    /// - Output: String
+    /// - What: Получить статус для отображения в UI
+    /// - Dependencies: `Connected`, `Offline`, `Local`
     package func statusMessage() -> String {
         if isConnected {
             return "Connected to the local agent"
@@ -100,6 +116,10 @@ package class ServerToLocalMigrationAdapter {
     
     
     /// Загрузить проекты: сначала из БД, затем опционально синхронизировать с сервером
+    /// - Input: нет
+    /// - Output: [Workspace]
+    /// - What: Загрузить проекты: сначала из БД, затем опционально синхронизировать с сервером
+    /// - Dependencies: `Workspace`
     package func loadProjects() async -> [Workspace] {
         // 1. Загрузить из локальной БД (всегда доступно)
         let localProjects = db.loadProjects()
@@ -119,6 +139,10 @@ package class ServerToLocalMigrationAdapter {
     }
     
     /// Загрузить сессии: сначала из БД, затем опционально синхронизировать
+    /// - Input: `projectId` — String
+    /// - Output: [ChatSession]
+    /// - What: Загрузить сессии: сначала из БД, затем опционально синхронизировать
+    /// - Dependencies: `ChatSession`
     package func loadSessions(projectId: String) async -> [ChatSession] {
         // 1. Загрузить из локальной БД
         let localSessions = db.loadSessions(projectId: projectId)
@@ -147,11 +171,19 @@ package class ServerToLocalMigrationAdapter {
     }
     
     /// Загрузить сообщения: всегда из БД, сервер не нужен
+    /// - Input: `sessionId` — String
+    /// - Output: [Message]
+    /// - What: Загрузить сообщения: всегда из БД, сервер не нужен
+    /// - Dependencies: `Message`
     package func loadMessages(sessionId: String) -> [Message] {
         return db.loadMessages(sessionId: sessionId, limit: nil)
     }
     
     /// Отправить сообщение: ТРЕБУЕТ сервер для tool execution
+    /// - Input: `sessionId` — String, `parts` — [[String: Any]], `options` — MessageSendOptions
+    /// - Output: [MimoMessageResponse]
+    /// - What: Отправить сообщение: ТРЕБУЕТ сервер для tool execution
+    /// - Dependencies: `MessageSendOptions`, `MimoMessageResponse`
     package func sendMessage(
         sessionId: String,
         parts: [[String: Any]],
@@ -166,6 +198,10 @@ package class ServerToLocalMigrationAdapter {
     }
     
     /// Проверить доступен ли tool execution
+/// - Input: нет
+/// - Output: Bool
+/// - What: Проверить доступен ли tool execution
+/// - Dependencies: нет
     package func isToolExecutionAvailable() async -> Bool {
         do {
             let health = try await client.health()

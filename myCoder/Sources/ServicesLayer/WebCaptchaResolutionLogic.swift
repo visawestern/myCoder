@@ -9,6 +9,10 @@ package enum WebCaptchaResolutionAction: Equatable {
 }
 
 package enum WebCaptchaResolutionLogic {
+/// - Input: `state` — состояние web-сессии.
+/// - Output: `.wait`, `.resume` или `.abort`.
+/// - What: капча ждёт решения, подключение продолжает, выход и лимит прерывают.
+/// - Dependencies: `WebSessionState`, `WebCaptchaResolutionAction`.
     package static func action(for state: WebSessionState) -> WebCaptchaResolutionAction {
         switch state {
         case .captchaRequired:

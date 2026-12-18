@@ -63,7 +63,6 @@ package struct ChatConsolePanel: View {
         switch tone {
         case .ok: return Self.green
         case .waiting: return Self.amber
-        case .error: return Self.red
         case .idle: return Self.dim
         }
     }

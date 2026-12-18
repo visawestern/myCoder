@@ -16,6 +16,10 @@ package enum StreamingWritePolicy {
     /// Минимальный интервал между записями одного стримингового сообщения.
     package static let interval: TimeInterval = 0.35
 
+    /// - Input: флаги стриминга/финиша, время и время последней записи.
+    /// - Output: true, если пора писать в БД.
+    /// - What: финал и не-стриминг пишутся сразу, иначе по интервалу политики.
+    /// - Dependencies: `StreamingWritePolicy`.
     package static func shouldWriteNow(isStreaming: Bool,
                                isFinished: Bool,
                                now: TimeInterval,
@@ -55,6 +59,10 @@ package final class StreamingMessageWriter {
     }
 
     /// Зарегистрировать новое состояние сообщения.
+    /// - Input: `message` — Message, `sessionID` — String
+    /// - Output: нет
+    /// - What: Зарегистрировать новое состояние сообщения.
+    /// - Dependencies: `Message`, `StreamingWritePolicy.shouldWriteNow`, `Snapshot`
     package func note(_ message: Message, sessionID: String) {
         guard !sessionID.isEmpty else { return }
         let now = clock()
@@ -74,6 +82,10 @@ package final class StreamingMessageWriter {
     }
 
     /// Сообщение удалено/заменено — отложенная запись больше не нужна.
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Сообщение удалено/заменено — отложенная запись больше не нужна.
+    /// - Dependencies: нет
     package func cancel(id: String) {
         pending.removeValue(forKey: id)
         lastWrite.removeValue(forKey: id)
@@ -81,10 +93,18 @@ package final class StreamingMessageWriter {
 
     /// Принудительно сбросить всё перед переключением чата, загрузкой истории
     /// или выходом из приложения.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Принудительно сбросить всё перед переключением чата, загрузкой истории или выходом из приложения.
+    /// - Dependencies: нет
     package func flushAll() {
         flush(at: clock())
     }
 
+    /// - Input: `now` — текущее время.
+    /// - Output: нет.
+    /// - What: пишет накопленные снапшоты пачкой и снимает флаг таймера.
+    /// - Dependencies: `pending`, `timerScheduled`.
     private func flush(at now: TimeInterval) {
         guard !pending.isEmpty else { return }
         let batch = pending
@@ -96,6 +116,10 @@ package final class StreamingMessageWriter {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: планирует один отложенный flush, если таймер ещё не стоит.
+    /// - Dependencies: `StreamingWritePolicy.interval`, `schedule`, `flushAll`.
     private func scheduleTrailingFlush() {
         guard !timerScheduled else { return }
         timerScheduled = true

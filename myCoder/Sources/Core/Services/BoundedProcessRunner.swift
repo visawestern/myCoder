@@ -16,6 +16,10 @@ package struct BoundedProcessResult: Equatable {
 package enum BoundedProcessRunner {
     package static let maxStreamBytes = 1_000_000
 
+    /// - Input: исполняемый файл, аргументы, каталог, таймаут, stdin.
+    /// - Output: результат с выводом, кодом и флагами усечения/таймаута.
+    /// - What: запускает процесс с ограничением вывода и по времени.
+    /// - Dependencies: `maxStreamBytes`, `BoundedProcessResult`, `Process`, `Pipe`.
     package static func run(executable: String,
                     arguments: [String],
                     workingDirectory: String? = nil,
@@ -42,6 +46,10 @@ package enum BoundedProcessRunner {
         let outEOF = DispatchSemaphore(value: 0)
         let errEOF = DispatchSemaphore(value: 0)
 
+        /// - Input: `pipe`; `eof` — семафор конца; `store` — приёмник данных.
+        /// - Output: нет.
+        /// - What: читает поток чанками и сигналит по завершении.
+        /// - Dependencies: `Pipe`, `DispatchSemaphore`.
         func attach(_ pipe: Pipe, eof: DispatchSemaphore, store: @escaping (Data) -> Void) {
             pipe.fileHandleForReading.readabilityHandler = { handle in
                 let chunk = handle.availableData

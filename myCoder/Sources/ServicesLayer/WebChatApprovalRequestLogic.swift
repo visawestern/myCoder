@@ -18,6 +18,10 @@ package enum WebChatApprovalRequestLogic {
     /// Выход: готовый запрос подтверждения.
     /// Зависимости: `WebToolAccessGate`, `WebToolApprovalDetails`,
     /// `OutOfProjectAccessLogic`.
+    /// - Input: `call` — WebToolCall, `projectRoot` — String, `accessLevel` — AccessLevel
+    /// - Output: WebToolApprovalRequest
+    /// - What: Builds one `WebToolApprovalRequest`.
+    /// - Dependencies: `WebToolCall`, `AccessLevel`, `WebToolApprovalRequest`, `WebToolAccessGate.destructiveReason`, `WebToolApprovalDetails`, `WebToolAccessGate.outOfProjectPath`
     package static func make(
         call: WebToolCall,
         projectRoot: String,

@@ -38,6 +38,10 @@ package enum EngineProfilePreparation {
     /// be empty for a first launch).
     /// Output: updated copies with the guarantees above.
     /// Dependencies: none (pure dictionary transforms).
+/// - Input: `localState` — [String: Any], `preferences` — [String: Any]
+/// - Output: Result
+/// - What: Apply every guarantee to copies of the two profile dictionaries.
+/// - Dependencies: нет
     package static func apply(localState: [String: Any],
                       preferences: [String: Any]) -> Result {
         var ls = localState
@@ -65,6 +69,10 @@ package enum EngineProfilePreparation {
     }
 
     /// Whether the browser window placement is off-screen (left < 0).
+/// - Input: `preferences` — [String: Any]
+/// - Output: Bool
+/// - What: Whether the browser window placement is off-screen (left < 0).
+/// - Dependencies: нет
     package static func isWindowOffScreen(preferences: [String: Any]) -> Bool {
         guard let browser = preferences["browser"] as? [String: Any],
               let placement = browser["window_placement"] as? [String: Any],

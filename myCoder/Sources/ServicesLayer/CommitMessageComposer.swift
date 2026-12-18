@@ -8,6 +8,10 @@ package enum CommitMessageComposer {
 
     /// Builds a human-readable summary from `git diff --stat` output, e.g.
     /// "Update RightPanelView.swift, GitPublishFlowLogic.swift and 2 more files (+240 -24)".
+    /// - Input: `diffStat` — String
+    /// - Output: String
+    /// - What: Builds a human-readable summary from `git diff --stat` output, e.g. "Update RightPanelView.swift, GitPublishFlowLogic.swift and 2 more files (+240 -24)".
+    /// - Dependencies: нет
     package static func summary(fromDiffStat diffStat: String) -> String {
         let lines = diffStat
             .components(separatedBy: .newlines)
@@ -36,6 +40,10 @@ package enum CommitMessageComposer {
 
     /// Core summary builder used both for parsed diff stats and for
     /// already-known VCS file changes.
+    /// - Input: `fileNames` — [String], `insertions` — Int, `deletions` — Int
+    /// - Output: String
+    /// - What: Core summary builder used both for parsed diff stats and for already-known VCS file changes.
+    /// - Dependencies: `Update`
     package static func summary(fileNames: [String], insertions: Int, deletions: Int) -> String {
         guard !fileNames.isEmpty else { return "" }
 
@@ -53,11 +61,19 @@ package enum CommitMessageComposer {
 
     /// Final commit message: the user's comment as the subject,
     /// the auto-generated diff summary as the body.
+    /// - Input: `userComment` — String, `diffStat` — String
+    /// - Output: String
+    /// - What: Final commit message: the user's comment as the subject, the auto-generated diff summary as the body.
+    /// - Dependencies: нет
     package static func compose(userComment: String, diffStat: String) -> String {
         compose(userComment: userComment, summary: summary(fromDiffStat: diffStat))
     }
 
     /// Same as `compose(userComment:diffStat:)` but takes an already-built summary.
+    /// - Input: `userComment` — String, `generated` — String
+    /// - Output: String
+    /// - What: Same as `compose(userComment:diffStat:)` but takes an already-built summary.
+    /// - Dependencies: нет
     package static func compose(userComment: String, summary generated: String) -> String {
         let comment = userComment.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -69,6 +85,10 @@ package enum CommitMessageComposer {
         }
     }
 
+    /// - Input: `pattern` — regex; `line` — строка.
+    /// - Output: первое число сразу после совпадения или nil.
+    /// - What: ищет паттерн и читает цифры в начале найденного фрагмента.
+    /// - Dependencies: Foundation regex.
     private static func firstInt(matching pattern: String, in line: String) -> Int? {
         guard let range = line.range(of: pattern, options: .regularExpression) else { return nil }
         let digits = line[range].prefix(while: { $0.isNumber })

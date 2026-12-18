@@ -14,6 +14,10 @@ extension DatabaseManager {
     /// Выход: записи частей в порядке `sequence_order` с метаданными
     /// результата вместо текста.
     /// Зависимости: SQLite, `SQLiteSafeQuery`.
+    /// - Input: `messageId` — String
+    /// - Output: [MessagePartRecordLite]
+    /// - What: Прочитать части сообщения БЕЗ текстов результатов тулов: вместо `tool_result` приходят флаг наличия и длина. Используется при загрузке истории чата — спойлеры открывают результаты лениво, одним запросом, а не тащат все выды при открытии чата.
+    /// - Dependencies: `MessagePartRecordLite`, `DatabaseError.notInitialized`, `SELECT`, `CASE`, `WHEN`, `IN`
     package func getMessagePartsLite(messageId: String) throws -> [MessagePartRecordLite] {
         guard let db = db else { throw DatabaseError.notInitialized }
         let sql = """
@@ -56,6 +60,10 @@ extension DatabaseManager {
     /// запроса; пустой список возвращает пустой словарь).
     /// Выход: словарь «callID → текст результата».
     /// Зависимости: SQLite, `SQLiteSafeQuery`.
+    /// - Input: `callIDs` — [String]
+    /// - Output: [String: String]
+    /// - What: Пакетно достать тексты результатов тулов по callID — ОДНИМ запросом (без N+1). Возвращает только те записи, у которых текст результата существует (включая пустую строку).
+    /// - Dependencies: `DatabaseError.notInitialized`, `SELECT`, `COALESCE`, `FROM`, `WHERE`, `IN`
     package func getToolResults(callIDs: [String]) throws -> [String: String] {
         guard let db = db else { throw DatabaseError.notInitialized }
         guard !callIDs.isEmpty else { return [:] }

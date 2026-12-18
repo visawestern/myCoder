@@ -57,6 +57,10 @@ package struct WebModelParameterProfile: Codable, Equatable, Hashable {
 package enum ModelCallParametersStore {
     package static let storageKey = "com.mycoder.modelCallParameters"
 
+    /// - Input: `defaults`.
+    /// - Output: карта modelID → параметры.
+    /// - What: декодирует JSON по storageKey.
+    /// - Dependencies: `storageKey`, `JSONDecoder`.
     package static func loadAll(defaults: UserDefaults = .standard) -> [String: ModelCallParameters] {
         guard let data = defaults.data(forKey: storageKey),
               let map = try? JSONDecoder().decode([String: ModelCallParameters].self, from: data) else {
@@ -65,16 +69,28 @@ package enum ModelCallParametersStore {
         return map
     }
 
+    /// - Input: карта и defaults.
+    /// - Output: нет.
+    /// - What: кодирует JSON и пишет по storageKey.
+    /// - Dependencies: `storageKey`, `JSONEncoder`.
     package static func saveAll(_ map: [String: ModelCallParameters], defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(map) {
             defaults.set(data, forKey: storageKey)
         }
     }
 
+    /// - Input: id модели и defaults.
+    /// - Output: нормализованные параметры модели (или пустые).
+    /// - What: достаёт из карты и нормализует.
+    /// - Dependencies: `loadAll`, `normalized`.
     package static func parameters(for modelID: String, defaults: UserDefaults = .standard) -> ModelCallParameters {
         normalized(loadAll(defaults: defaults)[modelID] ?? ModelCallParameters())
     }
 
+    /// - Input: параметры, id модели, defaults.
+    /// - Output: нет.
+    /// - What: нормализует и сохраняет кастомизированные параметры, иначе удаляет.
+    /// - Dependencies: `loadAll`, `saveAll`, `normalized`.
     package static func set(_ params: ModelCallParameters, for modelID: String, defaults: UserDefaults = .standard) {
         var map = loadAll(defaults: defaults)
         let value = normalized(params)
@@ -87,6 +103,10 @@ package enum ModelCallParametersStore {
     }
 
     /// Build the request body fragment for a provider call (only set keys).
+/// - Input: `params` — ModelCallParameters
+/// - Output: [String: Any]
+/// - What: Build the request body fragment for a provider call (only set keys).
+/// - Dependencies: `ModelCallParameters`
     package static func requestFragment(_ params: ModelCallParameters) -> [String: Any] {
         var body: [String: Any] = [:]
         if let t = params.temperature { body["temperature"] = t }
@@ -99,6 +119,10 @@ package enum ModelCallParametersStore {
         return body
     }
 
+    /// - Input: параметры.
+    /// - Output: параметры с обрезанными строками.
+    /// - What: тримит опциональные строки и обнуляет пустые.
+    /// - Dependencies: `ModelCallParameters`.
     private static func normalized(_ params: ModelCallParameters) -> ModelCallParameters {
         var value = params
         if let prompt = value.systemPrompt {

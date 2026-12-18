@@ -48,6 +48,10 @@ extension AppState {
     ///   Закрытие последней вкладки проект не сбрасывает (так задумано).
     @MainActor
     @discardableResult
+    /// - Input: `id` — String
+    /// - Output: String?
+    /// - What: Закрывает вкладку; возвращает id вкладки, которая выбрана после закрытия.
+    /// - Dependencies: `ProjectTabStripLogic.close`
     package func closeProjectTab(id: String) -> String? {
         let selectedID = selectedWorkspace?.id ?? ""
         let result = ProjectTabStripLogic.close(

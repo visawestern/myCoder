@@ -115,6 +115,10 @@ private struct WebTurnTextState: Sendable {
     /// shorter's head survives in the longer (markdown re-render edits the
     /// tail). Threshold 0.5 keeps distinct same-round notes apart ("Часть
     /// 2/7…" vs "Часть 3/7…" share only "Часть " ≈ 0.1).
+/// - Input: `old` — String, `new` — String, `threshold` — Double
+/// - Output: Bool
+/// - What: Two snapshots are drafts of the SAME vendor message when most of the shorter's head survives in the longer (markdown re-render edits the tail). Threshold 0.5 keeps distinct same-round notes apart ("Часть 2/7…" vs "Часть 3/7…" share only "Часть " ≈ 0.1).
+/// - Dependencies: нет
     private static func isSameDraft(old: String, new: String, threshold: Double = 0.5) -> Bool {
         guard !old.isEmpty else { return true }
         let common = old.commonPrefix(with: new).count
@@ -123,6 +127,10 @@ private struct WebTurnTextState: Sendable {
 
     /// Longest suffix of `cur` that is also a prefix of `snap` (bounded
     /// search) — returns the novel tail of `snap` past the overlap, or nil.
+/// - Input: `snap` — String, `cur` — String, `minOverlap` — Int, `maxSearch` — Int
+/// - Output: String?
+/// - What: Longest suffix of `cur` that is also a prefix of `snap` (bounded search) — returns the novel tail of `snap` past the overlap, or nil.
+/// - Dependencies: нет
     private static func novelSuffix(of snap: String, after cur: String,
                                    minOverlap: Int = 32, maxSearch: Int = 2000) -> String? {
         let maxK = min(cur.count, snap.count, maxSearch)

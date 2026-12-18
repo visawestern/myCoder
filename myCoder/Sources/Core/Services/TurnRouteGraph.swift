@@ -120,6 +120,10 @@ package struct TurnRouteGraph: Equatable, Sendable {
     /// Выход: граф ролей; обязательные роли режима (`mandatoryRoles`) и
     /// нужный vision-узел остаются даже выключенными.
     /// Зависимости: `AgentMode`, `ModelRole`.
+    /// - Input: `agentMode` — AgentMode, `hasImages` — Bool, `mainSupportsVision` — Bool?, `maxReviewCycles` — Int, `disabledRoles` — Set<ModelRole>
+    /// - Output: TurnRouteGraph
+    /// - What: Builds the minimum honest chain for a mode and attachment shape.
+    /// - Dependencies: `AgentMode`, `ModelRole`, `TurnRouteGraph`
     package static func build(
         agentMode: AgentMode,
         hasImages: Bool = false,
@@ -192,6 +196,10 @@ package struct TurnRouteRunner: Sendable {
     /// Выход: `TurnRouteReport` или брошенная ошибка/отмена; скрытый fallback
     /// запрещён.
     /// Зависимости: `runCollecting`.
+    /// - Input: `sessionID` — String?, `request` — String, `perform` — Perform
+    /// - Output: TurnRouteReport
+    /// - What: Runs all initial nodes, bounded review corrections and returns evidence.
+    /// - Dependencies: `Perform`, `TurnRouteReport`
     package func run(sessionID: String?, request: String, perform: Perform) async throws -> TurnRouteReport {
         let outcome = await runCollecting(sessionID: sessionID, request: request, perform: perform)
         if let error = outcome.error { throw error }
@@ -268,6 +276,10 @@ package struct TurnRouteRunner: Sendable {
     /// Вход: общие артефакты графа, журнал, transport closure.
     /// Выход: `completed` или `reviewLimitReached`.
     /// Зависимости: `ReviewResponseParser`, `execute`.
+    /// - Input: `sessionID` — String?, `request` — String, `artifacts` — inout [ModelRole: String], `entries` — inout [TurnRouteJournalEntry], `perform` — Perform
+    /// - Output: TurnRouteOutcome
+    /// - What: Runs one review; concrete findings trigger correction and re-review.
+    /// - Dependencies: `ModelRole`, `TurnRouteJournalEntry`, `Perform`, `TurnRouteOutcome`, `ReviewResponseParser.issues`, `ReviewResponseParser.findingsText`
     private func runReviewCycle(
         sessionID: String?,
         request: String,
@@ -313,6 +325,10 @@ package struct TurnRouteRunner: Sendable {
     /// transport closure.
     /// Выход: реальный результат роли.
     /// Зависимости: `ModelRouteResolver`, `TurnRoutePrompts`.
+    /// - Input: `role` — ModelRole, `sessionID` — String?, `request` — String, `artifacts` — [ModelRole: String], `entries` — inout [TurnRouteJournalEntry], `perform` — Perform
+    /// - Output: ModelRoleResult
+    /// - What: Executes and journals a single role without any alternative provider.
+    /// - Dependencies: `ModelRole`, `TurnRouteJournalEntry`, `Perform`, `ModelRoleResult`, `TurnRoutePrompts.input`
     private func execute(
         _ role: ModelRole,
         sessionID: String?,
@@ -371,6 +387,10 @@ package enum ReviewResponseParser {
     /// Вход: текст ответа ревью-модели.
     /// Выход: массив проблем; невалидный JSON даёт одну ошибку парсинга.
     /// Зависимости: `JSONDecoder`.
+    /// - Input: `text` — String
+    /// - Output: [String]
+    /// - What: Extracts concrete issues; malformed output is never treated as clean.
+    /// - Dependencies: `JSONDecoder`, `Payload.self`, `Review`, `JSON`
     package static func issues(from text: String) -> [String] {
         guard let data = firstJSONObject(in: text)?.data(using: .utf8),
               let payload = try? JSONDecoder().decode(Payload.self, from: data) else {
@@ -382,12 +402,20 @@ package enum ReviewResponseParser {
     }
 
     /// Stable findings block sent to the correction role.
+    /// - Input: `issues` — [String]
+    /// - Output: String
+    /// - What: Stable findings block sent to the correction role.
+    /// - Dependencies: нет
     package static func findingsText(_ issues: [String]) -> String {
         issues.enumerated()
             .map { "\($0.offset + 1). \($0.element)" }
             .joined(separator: "\n")
     }
 
+    /// - Input: `text`.
+    /// - Output: первый сбалансированный JSON-объект или nil.
+    /// - What: ищет первую `{` и считает глубину скобок.
+    /// - Dependencies: нет.
     private static func firstJSONObject(in text: String) -> String? {
         guard let start = text.firstIndex(of: "{") else { return nil }
         var depth = 0
@@ -412,6 +440,10 @@ package enum TurnRoutePrompts {
     /// Вход: роль, исходный запрос, артефакты предыдущих узлов.
     /// Выход: полный промпт роли.
     /// Зависимости: `ModelRole`.
+    /// - Input: `role` — ModelRole, `request` — String, `artifacts` — [ModelRole: String]
+    /// - Output: String
+    /// - What: Role-specific instruction plus prior results, with no invented evidence.
+    /// - Dependencies: `ModelRole`, `User`
     package static func input(role: ModelRole, request: String, artifacts: [ModelRole: String]) -> String {
         var sections: [String] = [role.roleDescription, "User request:\n\(request)"]
         for dependency in dependencies(for: role) {
@@ -424,6 +456,10 @@ package enum TurnRoutePrompts {
     }
 
     /// Fixed dependency order used when constructing each prompt.
+    /// - Input: `role` — ModelRole
+    /// - Output: [ModelRole]
+    /// - What: Fixed dependency order used when constructing each prompt.
+    /// - Dependencies: `ModelRole`
     private static func dependencies(for role: ModelRole) -> [ModelRole] {
         switch role {
         case .dispatch, .vision: return []
@@ -437,6 +473,10 @@ package enum TurnRoutePrompts {
         }
     }
 
+    /// - Input: `role` — роль модели.
+    /// - Output: текст инструкции для роли.
+    /// - What: свой промпт на каждую роль (dispatch/planning/…).
+    /// - Dependencies: `ModelRole`.
     private static func roleRule(_ role: ModelRole) -> String {
         switch role {
         case .dispatch:
@@ -472,6 +512,10 @@ package struct ModelRouteJournalStore {
     package init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     /// Appends one executed node to the selected chat's journal.
+    /// - Input: `entry` — TurnRouteJournalEntry
+    /// - Output: нет
+    /// - What: Appends one executed node to the selected chat's journal.
+    /// - Dependencies: `TurnRouteJournalEntry`
     package func append(_ entry: TurnRouteJournalEntry) {
         guard let sessionID = entry.sessionID, !sessionID.isEmpty else { return }
         var map = loadAll()
@@ -485,23 +529,39 @@ package struct ModelRouteJournalStore {
     }
 
     /// Returns the persisted graph evidence for one chat.
+    /// - Input: `sessionID` — String?
+    /// - Output: [TurnRouteJournalEntry]
+    /// - What: Returns the persisted graph evidence for one chat.
+    /// - Dependencies: `TurnRouteJournalEntry`
     package func entries(sessionID: String?) -> [TurnRouteJournalEntry] {
         guard let sessionID, !sessionID.isEmpty else { return [] }
         return loadAll()[sessionID] ?? []
     }
 
     /// Removes routing evidence when a chat is deleted.
+    /// - Input: `sessionID` — String
+    /// - Output: нет
+    /// - What: Removes routing evidence when a chat is deleted.
+    /// - Dependencies: нет
     package func clear(sessionID: String) {
         var map = loadAll()
         map.removeValue(forKey: sessionID)
         save(map)
     }
 
+    /// - Input: нет.
+    /// - Output: журнал маршрутов по сессиям.
+    /// - What: декодирует из defaults, пусто при отсутствии/ошибке.
+    /// - Dependencies: `defaults`, `key`, `JSONDecoder`.
     private func loadAll() -> [String: [TurnRouteJournalEntry]] {
         guard let data = defaults.data(forKey: key) else { return [:] }
         return (try? JSONDecoder().decode([String: [TurnRouteJournalEntry]].self, from: data)) ?? [:]
     }
 
+    /// - Input: журнал по сессиям.
+    /// - Output: нет.
+    /// - What: кодирует и пишет в defaults.
+    /// - Dependencies: `defaults`, `key`, `JSONEncoder`.
     private func save(_ map: [String: [TurnRouteJournalEntry]]) {
         guard let data = try? JSONEncoder().encode(map) else { return }
         defaults.set(data, forKey: key)

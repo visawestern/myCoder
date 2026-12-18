@@ -33,10 +33,18 @@ package enum CommandFileManager {
 
     // MARK: - Paths
 
+    /// - Input: `homeDirectory`.
+    /// - Output: каталог команд.
+    /// - What: делегирует `MyCoderPaths.commandsDir`.
+    /// - Dependencies: `MyCoderPaths.commandsDir`.
     package static func commandsDirectory(homeDirectory: URL) -> URL {
         MyCoderPaths.commandsDir(homeDirectory: homeDirectory)
     }
 
+    /// - Input: имя и домашний каталог.
+    /// - Output: URL файла `<name>.md`.
+    /// - What: добавляет имя к каталогу команд.
+    /// - Dependencies: `commandsDirectory`.
     package static func fileURL(name: String, homeDirectory: URL) -> URL {
         commandsDirectory(homeDirectory: homeDirectory)
             .appendingPathComponent("\(name).md")
@@ -47,6 +55,10 @@ package enum CommandFileManager {
     /// Load commands from `~/.mycoder/commands`, parsing frontmatter for a
     /// display name and description. Files without frontmatter use the
     /// filename as the name.
+    /// - Input: `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: [CommandEntry]
+    /// - What: Load commands from `~/.mycoder/commands`, parsing frontmatter for a display name and description. Files without frontmatter use the filename as the name.
+    /// - Dependencies: `FileManager.default`, `FileManager`, `CommandEntry`
     package static func load(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
                      fileManager: FileManager = .default) -> [CommandEntry] {
         let dir = commandsDirectory(homeDirectory: homeDirectory)
@@ -73,6 +85,10 @@ package enum CommandFileManager {
 
     /// Frontmatter `description:` and `name:` from a command file's leading
     /// `---` block (mirrors the skill frontmatter convention).
+    /// - Input: `url` — URL
+    /// - Output: (name: String?, description: String?)
+    /// - What: Frontmatter `description:` and `name:` from a command file's leading `---` block (mirrors the skill frontmatter convention).
+    /// - Dependencies: нет
     package static func frontmatter(of url: URL) -> (name: String?, description: String?) {
         guard let content = try? String(contentsOf: url, encoding: .utf8) else {
             return (nil, nil)
@@ -80,6 +96,10 @@ package enum CommandFileManager {
         return frontmatter(in: content)
     }
 
+    /// - Input: содержимое файла команды.
+    /// - Output: name и description из YAML-заголовка.
+    /// - What: разбирает блок между `---`, возвращая nil-ы без заголовка.
+    /// - Dependencies: нет.
     package static func frontmatter(in content: String) -> (name: String?, description: String?) {
         let lines = content.split(separator: "\n", omittingEmptySubsequences: false)
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return (nil, nil) }
@@ -105,11 +125,19 @@ package enum CommandFileManager {
     }
 
     /// Body of a command template (frontmatter stripped, trimmed).
+    /// - Input: `url` — URL
+    /// - Output: String
+    /// - What: Body of a command template (frontmatter stripped, trimmed).
+    /// - Dependencies: нет
     package static func body(of url: URL) -> String {
         guard let content = try? String(contentsOf: url, encoding: .utf8) else { return "" }
         return body(in: content)
     }
 
+    /// - Input: содержимое файла команды.
+    /// - Output: тело без frontmatter, trimmed.
+    /// - What: отрезает YAML-заголовок, иначе тримит весь текст.
+    /// - Dependencies: нет.
     package static func body(in content: String) -> String {
         let lines = content.split(separator: "\n", omittingEmptySubsequences: false)
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else {
@@ -131,6 +159,10 @@ package enum CommandFileManager {
     /// The full template that gets injected when a custom command runs
     /// (SET-07): the frontmatter-less body with `{{input}}` / `{{argument}}`
     /// placeholders replaced by the user's argument.
+    /// - Input: `commandName` — String, `argument` — String, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: String?
+    /// - What: The full template that gets injected when a custom command runs (SET-07): the frontmatter-less body with `{{input}}` / `{{argument}}` placeholders replaced by the user's argument.
+    /// - Dependencies: `FileManager.default`, `FileManager`
     package static func templateBody(named commandName: String,
                              argument: String,
                              homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -149,6 +181,10 @@ package enum CommandFileManager {
     // MARK: - Write
 
     /// Create a new command file. Throws on invalid names and duplicate names.
+    /// - Input: `name` — String, `description` — String, `template` — String, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: нет
+    /// - What: Create a new command file. Throws on invalid names and duplicate names.
+    /// - Dependencies: `FileManager.default`, `FileManager`, `CommandFileError.invalidName`, `CommandFileError.duplicate`
     package static func create(name: String,
                        description: String,
                        template: String,
@@ -166,6 +202,10 @@ package enum CommandFileManager {
     }
 
     /// Update an existing command file (name change renames the file).
+    /// - Input: `oldName` — String, `name` — String, `description` — String, `template` — String, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: нет
+    /// - What: Update an existing command file (name change renames the file).
+    /// - Dependencies: `FileManager.default`, `FileManager`, `CommandFileError.invalidName`, `CommandFileError.notFound`, `CommandFileError.duplicate`
     package static func update(from oldName: String,
                        name: String,
                        description: String,
@@ -193,6 +233,10 @@ package enum CommandFileManager {
 
     /// Delete a command file. Returns false when it didn't exist.
     @discardableResult
+    /// - Input: `name` — String, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: Delete a command file. Returns false when it didn't exist.
+    /// - Dependencies: `FileManager.default`, `FileManager`
     package static func delete(named name: String,
                        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
                        fileManager: FileManager = .default) throws -> Bool {
@@ -205,6 +249,10 @@ package enum CommandFileManager {
     }
 
     /// Render a command file from its parts.
+    /// - Input: `name` — String, `description` — String, `template` — String
+    /// - Output: String
+    /// - What: Render a command file from its parts.
+    /// - Dependencies: нет
     package static func render(name: String, description: String, template: String) -> String {
         var lines = ["---", "name: \(name)"]
         if !description.isEmpty {
@@ -221,12 +269,20 @@ package enum CommandFileManager {
 
     // MARK: - Enable / disable
 
+    /// - Input: имя команды.
+    /// - Output: true, если команда отключена.
+    /// - What: ищет в списке disabledKey.
+    /// - Dependencies: `UserDefaults.standard`, `disabledKey`.
     package static func isDisabled(_ name: String) -> Bool {
         let disabled = UserDefaults.standard.stringArray(forKey: disabledKey) ?? []
         return disabled.contains(name)
     }
 
     /// Toggle a command's enabled state; returns the new state.
+    /// - Input: `name` — String
+    /// - Output: Bool
+    /// - What: Toggle a command's enabled state; returns the new state.
+    /// - Dependencies: `UserDefaults.standard`
     package static func toggleEnabled(name: String) -> Bool {
         var disabled = UserDefaults.standard.stringArray(forKey: disabledKey) ?? []
         if disabled.contains(name) {
@@ -238,6 +294,10 @@ package enum CommandFileManager {
         return !isDisabled(name)
     }
 
+    /// - Input: имя и флаг.
+    /// - Output: нет.
+    /// - What: убирает или добавляет имя в список отключённых.
+    /// - Dependencies: `disabledKey`.
     package static func setEnabled(_ name: String, enabled: Bool) {
         var disabled = UserDefaults.standard.stringArray(forKey: disabledKey) ?? []
         if enabled {
@@ -248,6 +308,10 @@ package enum CommandFileManager {
         UserDefaults.standard.set(disabled, forKey: disabledKey)
     }
 
+    /// - Input: имя.
+    /// - Output: нет.
+    /// - What: удаляет имя из списка отключённых.
+    /// - Dependencies: `disabledKey`.
     private static func removeDisabled(_ name: String) {
         var disabled = UserDefaults.standard.stringArray(forKey: disabledKey) ?? []
         disabled.removeAll { $0 == name }
@@ -255,6 +319,10 @@ package enum CommandFileManager {
     }
 
     /// Keep only `[a-zA-Z0-9-_]` (dashes/slashes would break the trigger).
+    /// - Input: `name` — String
+    /// - Output: String
+    /// - What: Keep only `[a-zA-Z0-9-_]` (dashes/slashes would break the trigger).
+    /// - Dependencies: `CharacterSet.alphanumerics`, `CharacterSet`
     package static func sanitized(name: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
         let cleaned = name
@@ -266,6 +334,10 @@ package enum CommandFileManager {
         return cleaned
     }
 
+    /// - Input: содержимое, URL, fileManager.
+    /// - Output: нет; бросает при ошибке записи.
+    /// - What: создаёт каталог и атомарно пишет UTF-8.
+    /// - Dependencies: `FileManager`.
     private static func write(content: String, to url: URL, fileManager: FileManager) throws {
         try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try content.write(to: url, atomically: true, encoding: .utf8)

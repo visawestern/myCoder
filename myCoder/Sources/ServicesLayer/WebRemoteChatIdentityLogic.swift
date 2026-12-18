@@ -6,6 +6,10 @@ import MyCoderStorage
 /// binding may be persisted only after one of these values is observed from the
 /// provider's current page; local UUIDs and page headings are never accepted.
 package enum WebRemoteChatIdentityLogic {
+    /// - Input: кандидаты id.
+    /// - Output: первый валидный уникальный id или nil.
+    /// - What: trim, длина >= 4, не placeholder, без повторов.
+    /// - Dependencies: `isPlaceholder`.
     package static func firstValid(_ candidates: [String]) -> String? {
         var seen = Set<String>()
         for raw in candidates {
@@ -42,6 +46,10 @@ package enum WebRemoteChatIdentityLogic {
     /// separate `currentURL()` reads raced across a SPA navigation commit —
     /// the gate saw `/c/{uuid}` while the extractor saw `""` and fell back
     /// to a stale sidebar DOM id).
+/// - Input: `urlString` — String
+/// - Output: String?
+/// - What: Extract the conversation id from a vendor URL string (`/chat/{id}`, `/c/{id}`), or nil. Pure counterpart of the driver's URL branch — callers that already approved the URL must derive the id from THAT SAME string instead of re-reading the live URL (audit 2026-09-08: two separate `currentURL()` reads raced across a SPA navigation commit — the gate saw `/c/{uuid}` while the extractor saw `""` and fell back to a stale sidebar DOM id).
+/// - Dependencies: нет
     package static func chatIDFromURL(_ urlString: String) -> String? {
         guard !urlString.isEmpty else { return nil }
         for pattern in ["/chat/", "/c/"] {
@@ -54,6 +62,10 @@ package enum WebRemoteChatIdentityLogic {
         return nil
     }
 
+    /// - Input: база, вендор, id чата.
+    /// - Output: канонический URL чата или nil.
+    /// - What: проверяет id/схему/хост и подставляет путь вендора.
+    /// - Dependencies: `firstValid`, `URLComponents`, `WebChatVendor`.
     package static func canonicalURL(baseURL: String, vendor: WebChatVendor, chatID: String) -> String? {        guard firstValid([chatID]) != nil,
               var components = URLComponents(string: baseURL),
               components.scheme != nil,
@@ -65,6 +77,10 @@ package enum WebRemoteChatIdentityLogic {
         return components.url?.absoluteString
     }
 
+    /// - Input: `value`.
+    /// - Output: true, если это служебный маршрут/заглушка, а не id чата.
+    /// - What: отбрасывает route-литералы и навигационные сегменты.
+    /// - Dependencies: нет.
     private static func isPlaceholder(_ value: String) -> Bool {
         let lower = value.lowercased()
         // Audit 2026-09-08: live Kimi exposed the history list page

@@ -5,6 +5,10 @@ import MyCoderCore
 extension ProjectDatabaseManager {
     // MARK: - Request History (non-chat operations: file edits, commands, applied tool calls)
 
+    /// - Input: id сессии, тип, payload.
+    /// - Output: нет.
+    /// - What: вставляет запись истории запросов.
+    /// - Dependencies: `db`, `requestHistory`, `touch`.
     package func recordRequestHistory(sessionId sessionIdValue: String?, type: String, payload: String) throws {
         touch()
         try db.run(requestHistory.insert(
@@ -16,6 +20,10 @@ extension ProjectDatabaseManager {
         ))
     }
 
+    /// - Input: id сессии (или nil), лимит.
+    /// - Output: записи истории.
+    /// - What: фильтрует по сессии и ограничивает, читая из БД.
+    /// - Dependencies: `db`, `requestHistory`, `touch`.
     package func getRequestHistory(sessionId sessionIdValue: String? = nil, limit: Int? = 200) throws -> [ProjectRequestHistoryRecord] {
         touch()
         var base = requestHistory
@@ -39,6 +47,10 @@ extension ProjectDatabaseManager {
 
     // MARK: - Undo Stack (point-in-time, per-entry rollback)
 
+    /// - Input: поля undo-записи.
+    /// - Output: нет.
+    /// - What: вставляет запись в undo_stack.
+    /// - Dependencies: `db`, `undoStack`, `touch`.
     package func insertUndoEntry(
         id: String,
         sessionId sessionIdValue: String,
@@ -63,6 +75,10 @@ extension ProjectDatabaseManager {
 
     /// Номер сообщения из метаданных undo-записи. Старые записи метаданных не
     /// имеют — для них возвращается nil, и откат использует время.
+/// - Input: `raw` — String?
+/// - Output: String?
+/// - What: Номер сообщения из метаданных undo-записи. Старые записи метаданных не имеют — для них возвращается nil, и откат использует время.
+/// - Dependencies: `JSONSerialization.jsonObject`
     package static func undoMessageId(fromMetadata raw: String?) -> String? {
         guard let raw,
               let data = raw.data(using: .utf8),
@@ -76,6 +92,10 @@ extension ProjectDatabaseManager {
 
     /// Returns undo entries newest-first, matching how a rollback list is
     /// presented to the user (most recent action on top).
+/// - Input: `sessionIdValue` — String, `onlyUsable` — Bool
+/// - Output: [ProjectUndoEntryRecord]
+/// - What: Returns undo entries newest-first, matching how a rollback list is presented to the user (most recent action on top).
+/// - Dependencies: `ProjectUndoEntryRecord`, `SQLiteSafeQuery.rows`, `TimeInterval`
     package func getUndoStack(sessionId sessionIdValue: String, onlyUsable: Bool = false) throws -> [ProjectUndoEntryRecord] {
         touch()
         var query = undoStack.filter(undoSessionId == sessionIdValue)
@@ -99,12 +119,20 @@ extension ProjectDatabaseManager {
     /// Marks a specific undo entry as consumed (soft delete), independent of
     /// every other entry — this is what makes point-in-time (not just
     /// "undo everything") rollback possible.
+/// - Input: `id` — String
+/// - Output: нет
+/// - What: Marks a specific undo entry as consumed (soft delete), independent of every other entry — this is what makes point-in-time (not just "undo everything") rollback possible.
+/// - Dependencies: нет
     package func markUndoEntryUsed(id: String) throws {
         touch()
         let row = undoStack.filter(undoId == id)
         try db.run(row.update(undoCanUndo <- false))
     }
 
+    /// - Input: `id`.
+    /// - Output: запись или nil.
+    /// - What: ищет по id и маппит строку.
+    /// - Dependencies: `db`, `undoStack`, `ProjectUndoEntryRecord`.
     package func getUndoEntry(id: String) throws -> ProjectUndoEntryRecord? {
         touch()
         guard let row = try db.pluck(undoStack.filter(undoId == id)) else { return nil }
@@ -122,6 +150,10 @@ extension ProjectDatabaseManager {
 
     // MARK: - Full-Text Search
 
+    /// - Input: запрос и лимит.
+    /// - Output: id сообщений из FTS.
+    /// - What: ищет по FTS-таблице проекта.
+    /// - Dependencies: `tableName`, `db`.
     package func searchMessages(query: String, limit: Int = 50) throws -> [String] {
         touch()
         let ftsTable = tableName(base: "messages_fts")

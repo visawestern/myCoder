@@ -15,6 +15,10 @@ package enum StuckCursorFix {
     /// reach the app (default NSWindow does NOT accept .mouseMoved events).
     private(set) static var monitoredEventCount = 0
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: ставит локальный монитор mouseMoved/drag один раз.
+    /// - Dependencies: `monitor`, `NSEvent.addLocalMonitorForEvents`.
     package static func install() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { event in
@@ -30,6 +34,10 @@ package enum StuckCursorFix {
         }
     }
 
+    /// - Input: точка или nil.
+    /// - Output: нет.
+    /// - What: не вмешивается в текстовые вью, иначе возвращает стрелку, если застрял I-beam.
+    /// - Dependencies: `textEditingView`, `hitViewUnderPointer`, `NSCursor`.
     package static func restoreArrowIfStuck(at location: NSPoint? = nil) {
         // Text-editing surfaces (an editable/selectable NSTextView or an
         // enabled NSTextField) own the I-beam natively (zeroInsetTextView
@@ -59,17 +67,29 @@ package enum StuckCursorFix {
     /// True when the deepest view under the pointer is a text surface that
     /// legitimately owns the I-beam: an editable/selectable NSTextView or an
     /// enabled NSTextField.
+/// - Input: `location` — NSPoint?
+/// - Output: Bool
+/// - What: True when the deepest view under the pointer is a text surface that legitimately owns the I-beam: an editable/selectable NSTextView or an enabled NSTextField.
+/// - Dependencies: `NSPoint`
     package static func isOverTextEditingView(at location: NSPoint? = nil) -> Bool {
         textEditingViewUnderPointer(at: location) != nil
     }
 
     /// The deepest text-editing surface under the pointer (window-local
     /// coordinates, e.g. `event.locationInWindow`).
+/// - Input: `location` — NSPoint?
+/// - Output: NSView?
+/// - What: The deepest text-editing surface under the pointer (window-local coordinates, e.g. `event.locationInWindow`).
+/// - Dependencies: `NSPoint`, `NSView`
     package static func textEditingViewUnderPointer(at location: NSPoint?) -> NSView? {
         guard let hit = hitViewUnderPointer(at: location) else { return nil }
         return textEditingView(hit: hit)
     }
 
+    /// - Input: вью под курсором.
+    /// - Output: редактируемая/выделяемая текстовая вью или nil.
+    /// - What: поднимается по супервью, пока не найдёт NSTextView.
+    /// - Dependencies: `NSTextView`.
     private static func textEditingView(hit: NSView?) -> NSView? {
         var current: NSView? = hit
         while let view = current {
@@ -88,6 +108,10 @@ package enum StuckCursorFix {
     /// plain buttons without an NSButton, but it does publish the button
     /// accessibility role — use that to show the pointing hand instead of the
     /// arrow after a text view leaves its I-beam behind.
+/// - Input: `location` — NSPoint?
+/// - Output: Bool
+/// - What: True when the pointer sits on an accessible button. SwiftUI renders plain buttons without an NSButton, but it does publish the button accessibility role — use that to show the pointing hand instead of the arrow after a text view leaves its I-beam behind.
+/// - Dependencies: `NSPoint`, `NSView`, `CursorHitLogic.isAction`
     package static func isOverActionView(at location: NSPoint? = nil) -> Bool {
         guard let hit = hitViewUnderPointer(at: location) else { return false }
         var current: NSView? = hit
@@ -99,6 +123,10 @@ package enum StuckCursorFix {
         return false
     }
 
+    /// - Input: точка или nil.
+    /// - Output: вью под курсором или nil.
+    /// - What: находит окно под курсором и hit-test-ит contentView.
+    /// - Dependencies: `topWindowUnderPointer`.
     private static func hitViewUnderPointer(at location: NSPoint?) -> NSView? {
         guard let window = topWindowUnderPointer(),
               let content = window.contentView else {
@@ -114,6 +142,10 @@ package enum StuckCursorFix {
         return content.hitTest(local)
     }
 
+    /// - Input: нет.
+    /// - Output: верхнее видимое окно или nil (headless).
+    /// - What: keyWindow, mainWindow, первое видимое.
+    /// - Dependencies: `NSApp`.
     private static func topWindowUnderPointer() -> NSWindow? {
         // Headless/CLI (SwiftPM-тесты): NSApp там nil — IUO уронил бы процесс
         // (GET /api/debug/cursor крашил раннер, найдено тестом 2026-11-19).
@@ -128,6 +160,10 @@ package enum StuckCursorFix {
 /// flags. Lets an external driver (cliclick + curl) verify real cursor behavior in
 /// the running app instead of guessing from screenshots.
 package enum CursorDiagnostics {
+    /// - Input: нет.
+    /// - Output: диагностика курсора: позиция, экран, имя курсора.
+    /// - What: собирает данные для debug-эндпоинта.
+    /// - Dependencies: `NSEvent.mouseLocation`, `NSScreen.main`, `topWindowUnderPointer`.
     package static func snapshot() -> [String: Any] {
         let mouse = NSEvent.mouseLocation
         let mainScreenHeight = NSScreen.main?.frame.height ?? 0
@@ -200,6 +236,10 @@ package enum CursorDiagnostics {
 
     /// Recursively collect every text-editing surface (NSTextView subclass /
     /// NSTextField) in the hierarchy with its frame in window coordinates.
+/// - Input: `view` — NSView, `window` — NSWindow
+/// - Output: [[String: Any]]
+/// - What: Recursively collect every text-editing surface (NSTextView subclass / NSTextField) in the hierarchy with its frame in window coordinates.
+/// - Dependencies: `NSView`, `NSWindow`, `NSTextView`, `NSTextField`
     private static func textViews(in view: NSView, window: NSWindow) -> [[String: Any]] {
         var result: [[String: Any]] = []
         if let textView = view as? NSTextView {

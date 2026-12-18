@@ -12,6 +12,10 @@ package enum GoalService {
     /// prompts (продолжай по плану, адвокат дьявола) live in
     /// `GoalVerificationPromptBuilder`; these short confirmations are plain
     /// strings for v1.
+    /// - Input: `command` — GoalCommand, `homeDirectory` — URL, `language` — AppLanguage, `context` — GoalContext
+    /// - Output: (goals: [UserGoal], reply: String, createdGoalID: UUID?)
+    /// - What: Apply a parsed `/goal` command. Returns the updated goal list and a chat reply (confirmation / errors). Does not start long verification work — that belongs to `GoalVerificationService`. The localized *core* prompts (продолжай по плану, адвокат дьявола) live in `GoalVerificationPromptBuilder`; these short confirmations are plain strings for v1.
+    /// - Dependencies: `GoalCommand`, `AppLanguage`, `GoalContext`, `UserGoal`, `GoalStore.load`, `GoalStore.upsert`
     package static func apply(_ command: GoalCommand,
                       homeDirectory: URL,
                       language: AppLanguage,
@@ -105,6 +109,10 @@ package enum GoalService {
     /// Goals visible in this context. Without any chat/project (e.g. an API
     /// caller that did not pass one) the whole list is shown, preserving the
     /// pre-binding behaviour for `/goal list`.
+    /// - Input: `goals` — [UserGoal], `context` — GoalContext
+    /// - Output: [UserGoal]
+    /// - What: Goals visible in this context. Without any chat/project (e.g. an API caller that did not pass one) the whole list is shown, preserving the pre-binding behaviour for `/goal list`.
+    /// - Dependencies: `UserGoal`, `GoalContext`, `GoalContextLogic.visibleGoals`
     private static func scopedGoals(_ goals: [UserGoal], context: GoalContext) -> [UserGoal] {
         if !context.hasChat && !context.hasProject {
             return goals
@@ -115,6 +123,10 @@ package enum GoalService {
     /// The goal a state command acts on. Inside a chat/project only a goal of
     /// that scope is eligible; outside any scope the newest goal is used so
     /// `/goal` keeps working.
+    /// - Input: `goals` — [UserGoal], `context` — GoalContext
+    /// - Output: UserGoal?
+    /// - What: The goal a state command acts on. Inside a chat/project only a goal of that scope is eligible; outside any scope the newest goal is used so `/goal` keeps working.
+    /// - Dependencies: `UserGoal`, `GoalContext`, `GoalContextLogic.target`
     private static func target(in goals: [UserGoal], context: GoalContext) -> UserGoal? {
         if let target = GoalContextLogic.target(in: goals, context: context) {
             return target
@@ -125,6 +137,10 @@ package enum GoalService {
         return nil
     }
 
+    /// - Input: `value` — строка или nil.
+    /// - Output: trimmed-строка или nil, если пусто.
+    /// - What: нормализует необязательный текст.
+    /// - Dependencies: нет.
     private static func normalized(_ value: String?) -> String? {
         guard let value else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -134,6 +150,10 @@ package enum GoalService {
     /// Tell the live UI (right-panel goals section, composer goal spoiler) that
     /// the goal store changed so it refreshes — whether the change came from the
     /// `/goal` command, the sidebar buttons, or the HTTP API.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Tell the live UI (right-panel goals section, composer goal spoiler) that the goal store changed so it refreshes — whether the change came from the `/goal` command, the sidebar buttons, or the HTTP API.
+    /// - Dependencies: `NotificationCenter.default`, `Notification`, `Name`
     package static func notifyChanged() {
         NotificationCenter.default.post(name: Notification.Name("myCoderGoalStoreChanged"), object: nil)
     }

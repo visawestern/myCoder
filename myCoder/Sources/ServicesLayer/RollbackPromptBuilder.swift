@@ -8,6 +8,10 @@ import MyCoderStorage
 package enum RollbackPromptBuilder {
 
     /// Системная инструкция аудитора.
+    /// - Input: нет
+    /// - Output: String
+    /// - What: Системная инструкция аудитора.
+    /// - Dependencies: `JSON`
     package static func systemPrompt() -> String {
         """
         Ты — аудитор безопасного отката диалога. Тебе покажут диалог чата и \
@@ -20,6 +24,10 @@ package enum RollbackPromptBuilder {
     }
 
     /// Пользовательская часть: диалог + вызовы инструментов.
+    /// - Input: `targetMessageID` — String, `messages` — [RollbackMessageRef], `irreversibleActions` — [IrreversibleAgentAction]
+    /// - Output: String
+    /// - What: Пользовательская часть: диалог + вызовы инструментов.
+    /// - Dependencies: `RollbackMessageRef`, `IrreversibleAgentAction`
     package static func userPrompt(
         targetMessageID: String,
         messages: [RollbackMessageRef],
@@ -48,6 +56,10 @@ package enum RollbackPromptBuilder {
 
     /// Распарсить вердикт аудитора. nil — если ответ не JSON или нет ключа
     /// `canRollback` (тогда вызывающий код использует детерминированный план).
+    /// - Input: `json` — String
+    /// - Output: RollbackVerdict?
+    /// - What: Распарсить вердикт аудитора. nil — если ответ не JSON или нет ключа `canRollback` (тогда вызывающий код использует детерминированный план).
+    /// - Dependencies: `RollbackVerdict`, `JSONSerialization.jsonObject`
     package static func parseVerdict(_ json: String) -> RollbackVerdict? {
         guard let data = json.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

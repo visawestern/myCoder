@@ -19,10 +19,18 @@ package struct ZeroInsetTextField: NSViewRepresentable {
         self.onSubmit = onSubmit
     }
 
+    /// - Input: нет.
+    /// - Output: координатор с биндингом и onSubmit.
+    /// - What: создаёт `Coordinator`.
+    /// - Dependencies: `Coordinator`, `text`, `onSubmit`.
     package func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, onSubmit: onSubmit)
     }
 
+    /// - Input: NSView и контекст.
+    /// - Output: нет.
+    /// - What: при новом focusRequest на следующем тике делает responder first responder.
+    /// - Dependencies: `focusRequest`, `DispatchQueue.main`.
     private func applyFocusIfRequested(to responder: NSView, context: Context) {
         guard focusRequest != context.coordinator.lastFocusRequest else { return }
         context.coordinator.lastFocusRequest = focusRequest
@@ -31,6 +39,10 @@ package struct ZeroInsetTextField: NSViewRepresentable {
         }
     }
 
+    /// - Input: `context`.
+    /// - Output: scroll view для multiline или однострочное поле.
+    /// - What: выбирает реализацию по `multiline`.
+    /// - Dependencies: `makeScrollView`, `makeSingleLineField`.
     package func makeNSView(context: Context) -> NSView {
         if multiline {
             return makeScrollView(context: context)
@@ -38,6 +50,10 @@ package struct ZeroInsetTextField: NSViewRepresentable {
         return makeSingleLineField(context: context)
     }
 
+    /// - Input: NSView и контекст.
+    /// - Output: нет.
+    /// - What: синхронизирует onSubmit и обновляет поле/текст-вью, применяя фокус.
+    /// - Dependencies: `syncSingleLineField`, `syncTextView`, `applyFocusIfRequested`.
     package func updateNSView(_ nsView: NSView, context: Context) {
         context.coordinator.onSubmit = onSubmit
 
@@ -54,6 +70,10 @@ package struct ZeroInsetTextField: NSViewRepresentable {
         }
     }
 
+    /// - Input: `context`.
+    /// - Output: настроенное NSTextField.
+    /// - What: убирает рамку/фон, ставит плейсхолдер и делегата.
+    /// - Dependencies: `NSTextField`, `placeholder`.
     private func makeSingleLineField(context: Context) -> NSTextField {
         let field = NSTextField(string: text)
         field.isBordered = false
@@ -73,6 +93,10 @@ package struct ZeroInsetTextField: NSViewRepresentable {
         return field
     }
 
+    /// - Input: `context`.
+    /// - Output: scroll view с ZeroInsetTextView.
+    /// - What: настраивает overlay-скроллер и текстовую вьюху без отступов.
+    /// - Dependencies: `ZeroInsetTextView`, `placeholder`.
     private func makeScrollView(context: Context) -> NSScrollView {
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false
@@ -112,6 +136,10 @@ package struct ZeroInsetTextField: NSViewRepresentable {
         return scrollView
     }
 
+    /// - Input: поле и контекст.
+    /// - Output: нет.
+    /// - What: обновляет текст, плейсхолдер и фокус поля.
+    /// - Dependencies: `applyFocusIfRequested`.
     private func syncSingleLineField(_ field: NSTextField, context: Context) {
         if field.stringValue != text {
             field.stringValue = text
@@ -125,6 +153,10 @@ package struct ZeroInsetTextField: NSViewRepresentable {
         }
     }
 
+    /// - Input: text view и контекст.
+    /// - Output: нет.
+    /// - What: обновляет текст, плейсхолдер и фокус текстовой вьюхи.
+    /// - Dependencies: `applyFocusIfRequested`.
     private func syncTextView(_ textView: ZeroInsetTextView, context: Context) {
         if textView.string != text {
             textView.string = text
@@ -150,16 +182,28 @@ package struct ZeroInsetTextField: NSViewRepresentable {
             self.onSubmit = onSubmit
         }
 
+        /// - Input: `obj`.
+        /// - Output: нет.
+        /// - What: пишет строку NSTextField в биндинг.
+        /// - Dependencies: `text`.
         package func controlTextDidChange(_ obj: Notification) {
             guard let field = obj.object as? NSTextField else { return }
             text.wrappedValue = field.stringValue
         }
 
+        /// - Input: `notification`.
+        /// - Output: нет.
+        /// - What: пишет строку NSTextView в биндинг.
+        /// - Dependencies: `text`.
         package func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
             text.wrappedValue = textView.string
         }
 
+        /// - Input: контрол, text view, селектор.
+        /// - Output: true, если команда обработана.
+        /// - What: Enter отправляет (кроме Shift), остальное отдаёт системе.
+        /// - Dependencies: `onSubmit`.
         package func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
             if commandSelector == #selector(NSResponder.insertNewline(_:)) {
                 if NSEvent.modifierFlags.contains(.shift) {
@@ -182,6 +226,10 @@ package final class ZeroInsetTextView: NSTextView {
     /// mechanism — it beats hover-based `NSCursor.push()` hacks that race
     /// with the global `StuckCursorFix` monitor (user report 2026-10-30:
     /// the arrow stayed while hovering the message input).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: The composer must show the text-insertion (I-beam) cursor over the whole input surface. `resetCursorRects` is the standard AppKit mechanism — it beats hover-based `NSCursor.push()` hacks that race with the global `StuckCursorFix` monitor (user report 2026-10-30: the arrow stayed while hovering the message input).
+    /// - Dependencies: нет
     package override func resetCursorRects() {
         super.resetCursorRects()
         addCursorRect(bounds, cursor: .iBeam)
@@ -192,6 +240,10 @@ package final class ZeroInsetTextView: NSTextView {
     /// (the global monitor then fought AppKit's arrow reset). A tracking
     /// area with `.cursorUpdate` is the designed mechanism — AppKit asks us
     /// for the cursor when the pointer enters the field, with no fighting.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Native cursor delivery: SwiftUI hosting can skip cursor-rect registration for representable views, so the I-beam never took over (the global monitor then fought AppKit's arrow reset). A tracking area with `.cursorUpdate` is the designed mechanism — AppKit asks us for the cursor when the pointer enters the field, with no fighting.
+    /// - Dependencies: `NSTrackingArea`
     package override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for area in trackingAreas {
@@ -207,6 +259,10 @@ package final class ZeroInsetTextView: NSTextView {
         )
     }
 
+    /// - Input: `event`.
+    /// - Output: нет.
+    /// - What: считает событие и ставит I-beam курсор.
+    /// - Dependencies: `NSCursor.iBeam`, `cursorUpdateFired`.
     package override func cursorUpdate(with event: NSEvent) {
         ZeroInsetTextView.cursorUpdateFired += 1
         NSCursor.iBeam.set()
@@ -216,6 +272,10 @@ package final class ZeroInsetTextView: NSTextView {
     /// AppKit asked this field for its cursor (native tracking-area path).
     package static var cursorUpdateFired = 0
 
+    /// - Input: `dirtyRect`.
+    /// - Output: нет.
+    /// - What: рисует плейсхолдер, если текст пуст.
+    /// - Dependencies: `placeholderString`, `font`.
     package override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard string.isEmpty, !placeholderString.isEmpty else { return }
@@ -242,6 +302,10 @@ package final class ZeroInsetTextView: NSTextView {
     /// 2026-12-05: поле «само прокручивалось» на 2 pt даже на двух строках.
     /// Ограничиваем прокрутку реальным диапазоном документа; при тексте выше
     /// поля прокрутка к каретке остаётся, иначе она ушла бы из вида.
+    /// - Input: `range` — NSRange
+    /// - Output: нет
+    /// - What: AppKit прокручивает поле к каретке на каждом изменении текста. Когда текст целиком помещается, этот сдвиг не нужен — живой дефект 2026-12-05: поле «само прокручивалось» на 2 pt даже на двух строках. Ограничиваем прокрутку реальным диапазоном документа; при тексте выше поля прокрутка к каретке остаётся, иначе она ушла бы из вида.
+    /// - Dependencies: `PromptFieldScrollLogic.clampedOffset`, `NSPoint`
     package override func scrollRangeToVisible(_ range: NSRange) {
         super.scrollRangeToVisible(range)
         guard let scrollView = enclosingScrollView else { return }
@@ -259,6 +323,10 @@ package final class ZeroInsetTextView: NSTextView {
         scrollView.reflectScrolledClipView(clip)
     }
 
+    /// - Input: `event`.
+    /// - Output: нет.
+    /// - What: Enter без Shift и без marked text отправляет сообщение, иначе стандартная обработка.
+    /// - Dependencies: `hasMarkedText`, `onSubmit`.
     package override func keyDown(with event: NSEvent) {
         // P13 (ревью 2026-12-13): при наборе через метод ввода (японский,
         // китайский, корейский) Enter подтверждает набранное слово, а не

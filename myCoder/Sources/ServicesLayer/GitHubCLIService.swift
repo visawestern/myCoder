@@ -58,6 +58,10 @@ package enum GitHubCLIError: LocalizedError {
 /// Runs GitHub CLI (`gh`) and Homebrew commands for the publish wizard.
 package enum GitHubCLIService {
 
+    /// - Input: путь к gh и опциональный runner.
+    /// - Output: статус CLI и найденный путь.
+    /// - What: проверяет установку и авторизацию через `gh auth status`.
+    /// - Dependencies: `GitPublishFlowLogic`, `CommandRunner`, `runForExitCode`.
     package static func detect(
         ghExecutablePath: @escaping () -> String? = { GitPublishFlowLogic.ghExecutablePath() },
         runner: CommandRunner? = nil
@@ -74,6 +78,10 @@ package enum GitHubCLIService {
         return (GitPublishFlowLogic.status(ghInstalled: true, authStatusExitCode: exitCode), ghPath)
     }
 
+    /// - Input: путь к brew и опциональный runner.
+    /// - Output: нет; бросает brewNotFound или commandFailed.
+    /// - What: ставит gh через Homebrew с таймаутом 600 с.
+    /// - Dependencies: `GitPublishFlowLogic`, `CommandRunner`, `run`, `GitHubCLIError`.
     package static func installViaHomebrew(
         brewExecutablePath: @escaping () -> String? = { GitPublishFlowLogic.brewExecutablePath() },
         runner: CommandRunner? = nil
@@ -95,6 +103,10 @@ package enum GitHubCLIService {
     /// Runs `gh auth login --web`. The one-time device code from the CLI
     /// output is reported through `onCode` so the UI can show it while the
     /// browser flow is in progress.
+    /// - Input: `ghPath` — String, `onCode` — @escaping @MainActor (String) -> Void
+    /// - Output: нет
+    /// - What: Runs `gh auth login --web`. The one-time device code from the CLI browser flow is in progress.
+    /// - Dependencies: `Process`, `GitPublishFlowLogic.loginArguments`, `Pipe`, `OutputAccumulator`, `CheckedContinuation`, `GitHubCLIError.commandFailed`
     package static func signIn(ghPath: String, onCode: @escaping @MainActor (String) -> Void) async throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: ghPath)
@@ -134,6 +146,10 @@ package enum GitHubCLIService {
         }
     }
 
+    /// - Input: gh, имя, видимость, workspace, runner.
+    /// - Output: текст результата создания репозитория.
+    /// - What: вызывает `gh repo create` с source/remote/push в workspace.
+    /// - Dependencies: `CommandRunner`, `GitPublishFlowLogic.createRepoArguments`.
     package static func createRepository(
         ghPath: String,
         repoName: String,
@@ -154,6 +170,10 @@ package enum GitHubCLIService {
 
     /// Runs `gh pr create` for the current branch (Раздел 5 п.16 — `/pr` must
     /// create a real pull request, not just send text to the model).
+    /// - Input: `ghPath` — String, `title` — String, `body` — String, `workspacePath` — String, `runner` — CommandRunner?
+    /// - Output: String
+    /// - What: Runs `gh pr create` for the current branch (Раздел 5 п.16 — `/pr` must create a real pull request, not just send text to the model).
+    /// - Dependencies: `CommandRunner`, `GitHubCLIError.commandFailed`
     package static func createPullRequest(
         ghPath: String,
         title: String,
@@ -195,11 +215,19 @@ package enum GitHubCLIService {
         String, [String], String?, String?, TimeInterval
     ) async -> CommandResult
 
+    /// - Input: исполняемый файл и аргументы.
+    /// - Output: код выхода или nil.
+    /// - What: запускает `run` и берёт exitCode.
+    /// - Dependencies: `run`.
     private static func runForExitCode(executable: String, arguments: [String]) async -> Int32? {
         let result = await run(executable: executable, arguments: arguments)
         return result.exitCode
     }
 
+    /// - Input: executable, аргументы, каталог, stdin, таймаут.
+    /// - Output: результат команды.
+    /// - What: асинхронно запускает процесс и собирает вывод.
+    /// - Dependencies: `CommandResult`, `BoundedProcessRunner`.
     private static func run(
         executable: String,
         arguments: [String],
@@ -220,6 +248,10 @@ package enum GitHubCLIService {
         }
     }
 
+    /// - Input: executable, аргументы, каталог, stdin, таймаут.
+    /// - Output: результат команды.
+    /// - What: синхронно запускает процесс и собирает вывод.
+    /// - Dependencies: `CommandResult`, `Process`.
     private static func runBlocking(
         executable: String,
         arguments: [String],

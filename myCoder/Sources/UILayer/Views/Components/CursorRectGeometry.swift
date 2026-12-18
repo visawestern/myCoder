@@ -8,9 +8,10 @@ package enum CursorRectGeometry {
     /// по границам `bounds`. Убирает зазоры между глифами, где AppKit иначе
     /// показал бы текстовый курсор поверх «пальца».
     ///
-    /// Вход: исходный прямоугольник, отступ, границы.
-    /// Выход: расширенный и ограниченный прямоугольник.
-    /// Зависимости: нет (CoreGraphics-геометрия).
+    /// - Input: `rect` — исходный прямоугольник; `inset` — отступ; `bounds` — границы.
+    /// - Output: расширенный и ограниченный прямоугольник.
+    /// - What: убирает зазоры между глифами для попадания курсора.
+    /// - Dependencies: нет (CoreGraphics-геометрия).
     package static func expanded(_ rect: NSRect, by inset: CGFloat, within bounds: NSRect) -> NSRect {
         rect.insetBy(dx: -inset, dy: -inset).intersection(bounds)
     }

@@ -4,6 +4,10 @@ import MyCoderCore
 import MyCoderStorage
 /// Shared planning inputs for real sends and context preview.
 package enum TurnContextPlanningService {
+/// - Input: сообщение, доска, память, записи индекса, прошлые ходы, ledger, фокус-файлы и колбэк модели.
+/// - Output: результат локального планирования запроса.
+/// - What: собирает каталог навыков и свидетельства и строит план запроса.
+/// - Dependencies: `MyCoderPaths`, `TurnEvidence`, `ContextBoard`, `LocalQueryPlanResult`.
     package static func plan(message: String,
                                     board: ContextBoard,
                                     memories: [ProjectMemoryChunk],
@@ -36,6 +40,10 @@ package enum TurnContextPlanningService {
         return await InternalContextPlanner.plan(message: message, context: context)
     }
     /// Reserve room for every source so a long transcript cannot evict rules or memory.
+    /// - Input: `history` — String, `ledger` — String, `facts` — String, `rules` — String, `skills` — String
+    /// - Output: String
+    /// - What: Reserve room for every source so a long transcript cannot evict rules or memory.
+    /// - Dependencies: нет
     package static func taskEvidence(history: String, ledger: String, facts: String, rules: String, skills: String) -> String {
         let sources: [(String, String, Int)] = [
             ("Последний диалог", history, 1800), ("Состояние задачи", ledger, 700),

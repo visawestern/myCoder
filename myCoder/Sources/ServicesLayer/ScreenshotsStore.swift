@@ -41,6 +41,10 @@ package struct ScreenshotsStore {
         }
     }
 
+    /// - Input: `homeDirectory`.
+    /// - Output: каталог скриншотов `~/myCoderScreenshots`.
+    /// - What: собирает путь от домашнего каталога.
+    /// - Dependencies: `FileManager`.
     package static func directory(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         homeDirectory.appendingPathComponent("myCoderScreenshots", isDirectory: true)
     }
@@ -48,6 +52,10 @@ package struct ScreenshotsStore {
     /// Capture the front app window and save it into the screenshots folder.
     /// Returns the saved shot's metadata.
     @discardableResult
+    /// - Input: `homeDirectory` — URL
+    /// - Output: ShotInfo
+    /// - What: Capture the front app window and save it into the screenshots folder. Returns the saved shot's metadata.
+    /// - Dependencies: `FileManager.default`, `ShotInfo`, `AppWindowCapture.capture`, `AppWindowCapture.write`
     package static func captureAndSave(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> ShotInfo {
         guard let shot = AppWindowCapture.capture() else {
             throw Error.captureFailed
@@ -68,6 +76,10 @@ package struct ScreenshotsStore {
     }
 
     /// The saved screenshots, newest first.
+    /// - Input: `homeDirectory` — URL
+    /// - Output: [ShotInfo]
+    /// - What: The saved screenshots, newest first.
+    /// - Dependencies: `FileManager.default`, `ShotInfo`
     package static func list(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> [ShotInfo] {
         let dir = directory(homeDirectory: homeDirectory)
         guard let urls = try? FileManager.default.contentsOfDirectory(
@@ -96,6 +108,10 @@ package struct ScreenshotsStore {
     ///
     /// `open` is injectable so tests can verify the directory is created and
     /// the right URL is opened without launching Finder.
+    /// - Input: `homeDirectory` — URL, `open` — (URL) -> Void
+    /// - Output: нет
+    /// - What: Open the screenshots folder in Finder.
+    /// - Dependencies: `FileManager.default`, `ChatFileOpenLogic.openFolder`
     package static func reveal(
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         open: (URL) -> Void = { ChatFileOpenLogic.openFolder($0) }
@@ -105,6 +121,10 @@ package struct ScreenshotsStore {
         open(dir)
     }
 
+    /// - Input: `date`.
+    /// - Output: ISO8601-метка с `:` заменёнными на `-`.
+    /// - What: безопасное для имени файла время.
+    /// - Dependencies: `ISO8601DateFormatter`.
     private static func isoStamp(from date: Date = Date()) -> String {
         ISO8601DateFormatter().string(from: date).replacingOccurrences(of: ":", with: "-")
     }
@@ -114,6 +134,10 @@ package struct ScreenshotsStore {
     /// macOS), а `URL.resolvingSymlinksInPath()` — нет (квинк Foundation,
     /// проверено 2026-11-19). Без этого captureAndSave возвращал строку,
     /// не совпадающую с путём того же файла из `list`.
+    /// - Input: `url` — URL
+    /// - Output: String
+    /// - What: Канонический путь файла в ТОМ ЖЕ виде, что отдаёт `list`: `contentsOfDirectory` резолвит симлинки (/var → /private/var на macOS), а `URL.resolvingSymlinksInPath()` — нет (квинк Foundation, проверено 2026-11-19). Без этого captureAndSave возвращал строку, не совпадающую с путём того же файла из `list`.
+    /// - Dependencies: `FileManager.default`
     private static func canonicalPath(of url: URL) -> String {
         let parent = url.deletingLastPathComponent()
         let name = url.lastPathComponent

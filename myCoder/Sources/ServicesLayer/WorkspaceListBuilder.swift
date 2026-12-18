@@ -4,6 +4,10 @@ import MyCoderCore
 import MyCoderStorage
 package enum WorkspaceListBuilder {
 
+    /// - Input: `sessions`; `projectWorktree` (пока не используется).
+    /// - Output: workspace-ы, собранные из каталогов сессий.
+    /// - What: оставляет сессии с непустым путём и собирает из них workspace-ы.
+    /// - Dependencies: `ChatSession.normalizedPath`, `latestDate`, `Workspace`.
     package static func build(from sessions: [ChatSession], projectWorktree: String?) -> [Workspace] {
         _ = projectWorktree
         let eligible = sessions.filter { session in
@@ -33,6 +37,10 @@ package enum WorkspaceListBuilder {
         }
     }
 
+    /// - Input: `workspace`; `sessions`.
+    /// - Output: максимальная дата обновления сессий workspace или `.distantPast`.
+    /// - What: фильтрует по принадлежности и берёт max.
+    /// - Dependencies: `belongs(to:)`.
     private static func latestDate(in workspace: Workspace, sessions: [ChatSession]) -> Date {
         sessions
             .filter { $0.belongs(to: workspace) }

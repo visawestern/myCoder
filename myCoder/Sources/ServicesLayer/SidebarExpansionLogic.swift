@@ -39,10 +39,18 @@ package enum SidebarChatExpansionStore {
 /// - Dependencies: none
     package static func chatKey(_ id: String) -> String { "chat:\(id)" }
 
+    /// - Input: `defaults`.
+    /// - Output: множество раскрытых id.
+    /// - What: читает сохранённый массив.
+    /// - Dependencies: `defaultsKey`.
     package static func load(defaults: UserDefaults = .standard) -> Set<String> {
         Set(defaults.stringArray(forKey: defaultsKey) ?? [])
     }
 
+    /// - Input: `ids`; `defaults`.
+    /// - Output: нет.
+    /// - What: пишет отсортированный массив под ключом.
+    /// - Dependencies: `defaultsKey`.
     package static func save(_ ids: Set<String>, defaults: UserDefaults = .standard) {
         defaults.set(Array(ids).sorted(), forKey: defaultsKey)
     }

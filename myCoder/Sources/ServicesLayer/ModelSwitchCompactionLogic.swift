@@ -67,6 +67,10 @@ package enum ModelSwitchCompactionLogic {
     }
 
     /// Flatten provider catalogs into the candidate list the decision uses.
+    /// - Input: `providers` — [ProviderModels]
+    /// - Output: [Candidate]
+    /// - What: Flatten provider catalogs into the candidate list the decision uses.
+    /// - Dependencies: `ProviderModels`, `Candidate`
     package static func candidates(from providers: [ProviderModels]) -> [Candidate] {
         providers.flatMap { provider in
             provider.models.map { model in
@@ -83,6 +87,10 @@ package enum ModelSwitchCompactionLogic {
     /// The context fits when it is not larger than the window. An unknown
     /// window (0) never forces a compaction: the host must not destroy the
     /// user's history because a provider reported no metadata.
+    /// - Input: `usedTokens` — Int, `limitTokens` — Int
+    /// - Output: Decision
+    /// - What: The context fits when it is not larger than the window. An unknown window (0) never forces a compaction: the host must not destroy the user's history because a provider reported no metadata.
+    /// - Dependencies: `Decision`
     package static func decision(usedTokens: Int, limitTokens: Int) -> Decision {
         let required = limitTokens > 0 && usedTokens > limitTokens
         return Decision(required: required, usedTokens: usedTokens, limitTokens: limitTokens)
@@ -92,6 +100,10 @@ package enum ModelSwitchCompactionLogic {
     /// window first. These are the escape hatch: switch to one of them and the
     /// chat continues untouched. The list spans every provider — the bigger
     /// window is often not in the current one.
+    /// - Input: `usedTokens` — Int, `candidates` — [Candidate]
+    /// - Output: [Candidate]
+    /// - What: Models that can hold the current context without compaction, biggest window first. These are the escape hatch: switch to one of them and the chat continues untouched. The list spans every provider — the bigger window is often not in the current one.
+    /// - Dependencies: `Candidate`
     package static func modelsThatFit(usedTokens: Int, candidates: [Candidate]) -> [Candidate] {
         candidates
             .filter { $0.window > 0 && $0.window >= usedTokens }
@@ -115,6 +127,10 @@ package enum ModelSwitchCompactionLogic {
     /// disables this: the next turn recompiles a pack that fits the new
     /// window, so replacing the visible history with a summary would be a
     /// pure loss (owner report 2026-12-03).
+    /// - Input: `previousModel` — String, `usedTokens` — Int, `limitTokens` — Int, `isPointContextEnabled` — Bool
+    /// - Output: Bool
+    /// - What: Whether a switch into `limitTokens` forces the chat to be compacted.
+    /// - Dependencies: нет
     package static func requiresCompaction(previousModel: String,
                                    usedTokens: Int,
                                    limitTokens: Int,
@@ -125,6 +141,10 @@ package enum ModelSwitchCompactionLogic {
 
     /// The notice for a model switch — or nil when the chat fits into the new
     /// window and nothing has to happen.
+    /// - Input: `previousModel` — String, `newModel` — String, `usedTokens` — Int, `limitTokens` — Int, `candidates` — [Candidate], `sessionID` — String?, `isPointContextEnabled` — Bool
+    /// - Output: ModelSwitchCompactionNotice?
+    /// - What: The notice for a model switch — or nil when the chat fits into the new window and nothing has to happen.
+    /// - Dependencies: `Candidate`, `ModelSwitchCompactionNotice`
     package static func notice(previousModel: String,
                        newModel: String,
                        usedTokens: Int,
@@ -158,6 +178,10 @@ package enum ModelSwitchCompactionLogic {
     /// Which messages a rollback removes: the appended note and the appended
     /// summary. Nothing else — the original turns were never dropped from the
     /// feed, only from the model's view.
+    /// - Input: `summaryMessageID` — String?, `noticeMessageID` — String?
+    /// - Output: [String]
+    /// - What: Which messages a rollback removes: the appended note and the appended summary. Nothing else — the original turns were never dropped from the feed, only from the model's view.
+    /// - Dependencies: нет
     package static func rollbackTargets(summaryMessageID: String?, noticeMessageID: String?) -> [String] {
         [noticeMessageID, summaryMessageID]
             .compactMap { $0 }
@@ -165,6 +189,10 @@ package enum ModelSwitchCompactionLogic {
     }
 
     /// Phase of the notice after a compaction attempt.
+/// - Input: `outcome` — ConversationCompactionOutcome
+/// - Output: ModelSwitchCompactionNotice.Phase
+/// - What: Phase of the notice after a compaction attempt.
+/// - Dependencies: `ConversationCompactionOutcome`, `ModelSwitchCompactionNotice`, `Phase`
     package static func phase(for outcome: ConversationCompactionOutcome) -> ModelSwitchCompactionNotice.Phase {
         switch outcome {
         case .compacted: return .compacted
@@ -178,6 +206,10 @@ package enum ModelSwitchCompactionLogic {
     ///
     /// A stopped or failed compaction does NOT block the send — the user
     /// explicitly took over, and the banner keeps the warning visible.
+    /// - Input: `phase` — ModelSwitchCompactionNotice.Phase
+    /// - Output: Bool
+    /// - What: The chat must not continue while its own compaction is still running: the turn would be built from a history that is about to be replaced.
+    /// - Dependencies: `ModelSwitchCompactionNotice`, `Phase`
     package static func blocksSend(phase: ModelSwitchCompactionNotice.Phase) -> Bool {
         phase == .pending || phase == .running
     }

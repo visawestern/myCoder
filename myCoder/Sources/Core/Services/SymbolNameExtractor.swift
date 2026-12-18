@@ -1,49 +1,14 @@
 import Foundation
 
 /// One declared symbol found in a source file.
-package struct SymbolDeclaration: Equatable {
-    package let name: String
-    /// "func" | "type" | "var"
-    package let kind: String
-    /// 1-based line of the declaration.
-    package let line: Int
-
-    package init(name: String, kind: String, line: Int) {
-        self.name = name
-        self.kind = kind
-        self.line = line
-    }
-
-}
-
-/// A declaration with its real line span, used by the code graph so a tool can
-/// return exactly the body it cites instead of guessing an end line.
-package struct SymbolBlock: Equatable {
-    package let name: String
-    package let kind: String
-    package let startLine: Int
-    package let endLine: Int
-
-    package init(name: String, kind: String, startLine: Int, endLine: Int) {
-        self.name = name
-        self.kind = kind
-        self.startLine = startLine
-        self.endLine = endLine
-    }
-
-}
-
-/// Extracts declared symbol names (functions, types, variables) from source
-/// text. This is what lets the LOCAL model name real functions and variables
-/// instead of guessing paths — the local model never writes code, it only
-/// points at existing declarations (user directive D7).
-///
-/// The extraction is regex-based (no SwiftSyntax): it must stay fast enough to
-/// run over every indexed file on the host, locally and for free.
 package enum SymbolNameExtractor {
 
     // MARK: - Public API
 
+    /// - Input: текст и язык.
+    /// - Output: объявления символов.
+    /// - What: берёт правила языка, маскирует текст и находит блоки.
+    /// - Dependencies: `rules(for:)`, `mask`, `SymbolDeclaration`.
     package static func declarations(in text: String, language: String) -> [SymbolDeclaration] {
         let rules = rules(for: language)
         guard !rules.isEmpty, !text.isEmpty else { return [] }
@@ -83,6 +48,10 @@ package enum SymbolNameExtractor {
     /// Braced languages use brace matching (an opening `{` must appear before
     /// the next declaration, otherwise the declaration has no body). Python
     /// uses indentation, because it has no braces to match.
+    /// - Input: `text` — String, `language` — String
+    /// - Output: [SymbolBlock]
+    /// - What: Declarations with their real line span. The span is derived from the masked text, so a brace inside a string or comment never extends a block, and an unclosed block honestly stops at its declaration line.
+    /// - Dependencies: `SymbolBlock`, `LineIndex`, `NSNotFound`, `BraceMap`
     package static func blocks(in text: String, language: String) -> [SymbolBlock] {
         let rules = rules(for: language)
         guard !rules.isEmpty, !text.isEmpty else { return [] }
@@ -157,6 +126,10 @@ package enum SymbolNameExtractor {
     /// Last line of a Python block: blank lines are part of it, and the block
     /// ends at the first non-blank line that is not indented deeper than the
     /// declaration.
+    /// - Input: `startLine` — Int, `lines` — [String]
+    /// - Output: Int
+    /// - What: Last line of a Python block: blank lines are part of it, and the block ends at the first non-blank line that is not indented deeper than the declaration.
+    /// - Dependencies: нет
     private static func pythonBlockEnd(startLine: Int, lines: [String]) -> Int {
         guard startLine >= 1, startLine <= lines.count else { return startLine }
         let base = indentation(of: lines[startLine - 1])
@@ -175,6 +148,10 @@ package enum SymbolNameExtractor {
         return end
     }
 
+    /// - Input: строка.
+    /// - Output: глубина отступа.
+    /// - What: считает ведущие пробелы (и табы).
+    /// - Dependencies: нет.
     private static func indentation(of line: String) -> Int {
         var depth = 0
         for character in line {
@@ -215,6 +192,10 @@ package enum SymbolNameExtractor {
 
         /// First opening brace at or after `offset`, and strictly before
         /// `limit`. Binary search keeps this O(log n) per declaration.
+        /// - Input: `offset` — Int, `limit` — Int
+        /// - Output: Int?
+        /// - What: First opening brace at or after `offset`, and strictly before `limit`. Binary search keeps this O(log n) per declaration.
+        /// - Dependencies: нет
         package func firstOpen(from offset: Int, before limit: Int) -> Int? {
             guard !opens.isEmpty, offset < limit else { return nil }
             var low = 0
@@ -227,6 +208,10 @@ package enum SymbolNameExtractor {
             return opens[low]
         }
 
+        /// - Input: позиция открывающей скобки.
+        /// - Output: позиция закрывающей или nil.
+        /// - What: читает карту `closes`.
+        /// - Dependencies: `closes`.
         package func close(forOpen open: Int) -> Int? {
             closes[open]
         }
@@ -246,6 +231,10 @@ package enum SymbolNameExtractor {
         package let regex: NSRegularExpression
     }
 
+    /// - Input: язык.
+    /// - Output: правила поиска объявлений.
+    /// - What: switch по языкам с regex-паттернами.
+    /// - Dependencies: `Rule`.
     private static func rules(for language: String) -> [Rule] {
         let patterns: [(kind: String, pattern: String)]
         switch language {
@@ -307,6 +296,10 @@ package enum SymbolNameExtractor {
     /// Comment/string-free view of the source. Call extraction needs the same
     /// masking as symbol extraction, so a call-looking word inside a string or
     /// comment is never recorded as an edge.
+    /// - Input: `text` — String, `language` — String
+    /// - Output: String
+    /// - What: Comment/string-free view of the source. Call extraction needs the same masking as symbol extraction, so a call-looking word inside a string or comment is never recorded as an edge.
+    /// - Dependencies: нет
     package static func maskedText(_ text: String, language: String) -> String {
         mask(text, language: language)
     }
@@ -314,6 +307,10 @@ package enum SymbolNameExtractor {
     /// Replaces comment and string contents with spaces so a declaration
     /// mentioned inside a comment or a string literal is not reported.
     /// Newlines are preserved, so line numbers of real code do not shift.
+    /// - Input: `text` — String, `language` — String
+    /// - Output: String
+    /// - What: Replaces comment and string contents with spaces so a declaration mentioned inside a comment or a string literal is not reported. Newlines are preserved, so line numbers of real code do not shift.
+    /// - Dependencies: `UInt8`, `UTF8.self`
     private static func mask(_ text: String, language: String) -> String {
         // Byte-level walk. The board is rebuilt on every send and preview, so
         // this runs over the whole indexed project (12 MB on myCoder itself).
@@ -397,6 +394,10 @@ package enum SymbolNameExtractor {
         return String(decoding: out, as: UTF8.self)
     }
 
+    /// - Input: язык.
+    /// - Output: маркеры строчных комментариев.
+    /// - What: switch по языкам.
+    /// - Dependencies: нет.
     private static func lineCommentTokens(for language: String) -> [String] {
         switch language {
         case "swift", "javascript", "typescript", "java", "c", "cpp", "go", "rust":
@@ -408,6 +409,10 @@ package enum SymbolNameExtractor {
         }
     }
 
+    /// - Input: язык.
+    /// - Output: пары маркеров блочных комментариев.
+    /// - What: switch по языкам.
+    /// - Dependencies: нет.
     private static func blockCommentTokens(for language: String) -> [(String, String)] {
         switch language {
         case "swift", "javascript", "typescript", "java", "c", "cpp", "go", "rust":
@@ -417,6 +422,10 @@ package enum SymbolNameExtractor {
         }
     }
 
+    /// - Input: язык.
+    /// - Output: символы кавычек.
+    /// - What: switch по языкам.
+    /// - Dependencies: нет.
     private static func quoteCharacters(for language: String) -> Set<Character> {
         switch language {
         case "python", "javascript", "typescript", "rust":
@@ -496,6 +505,10 @@ package enum SymbolNameExtractor {
         return nil
     }
 
+    /// - Input: байты, позиция, токен.
+    /// - Output: true, если токен совпадает в позиции.
+    /// - What: посимвольное сравнение с границами.
+    /// - Dependencies: нет.
     private static func matches(_ bytes: [UInt8], at index: Int, token: [UInt8]) -> Bool {
         guard !token.isEmpty, index >= 0, index + token.count <= bytes.count else { return false }
         for offset in 0..<token.count where bytes[index + offset] != token[offset] {
@@ -504,6 +517,10 @@ package enum SymbolNameExtractor {
         return true
     }
 
+    /// - Input: байты, старт, токен.
+    /// - Output: позиция токена или nil.
+    /// - What: линейный поиск через matches.
+    /// - Dependencies: `matches`.
     private static func find(_ bytes: [UInt8], from start: Int, token: [UInt8]) -> Int? {
         guard !token.isEmpty else { return nil }
         var index = max(0, start)
@@ -514,6 +531,10 @@ package enum SymbolNameExtractor {
         return nil
     }
 
+    /// - Input: байты и границы.
+    /// - Output: нет.
+    /// - What: заменяет диапазон пробелами, сохраняя длины.
+    /// - Dependencies: нет.
     private static func blank(_ bytes: inout [UInt8], from start: Int, to end: Int) {
         var index = max(0, start)
         let stop = min(end, bytes.count)
@@ -543,6 +564,10 @@ package enum SymbolNameExtractor {
             starts = values
         }
 
+        /// - Input: смещение.
+        /// - Output: номер строки (1-based).
+        /// - What: бинарный поиск по starts.
+        /// - Dependencies: `starts`.
         package func line(at offset: Int) -> Int {
             var low = 0
             var high = starts.count - 1

@@ -40,6 +40,10 @@ package struct BrowserFetchPlan {
 
 /// Парсинг и валидация аргументов `browser_fetch` (чистая функция).
 package enum BrowserFetchPlanner {
+    /// - Input: `args` — аргументы вызова с `url`.
+    /// - Output: план fetch или ошибка с понятным текстом.
+    /// - What: требует непустой http/https URL с хостом и разбирает остальные аргументы.
+    /// - Dependencies: `BrowserFetchPlan`, `BrowserFetchError`.
     package static func parse(_ args: [String: String]) -> Result<BrowserFetchPlan, BrowserFetchError> {
         guard let url = args["url"]?.trimmingCharacters(in: .whitespacesAndNewlines),
               !url.isEmpty else {
@@ -85,6 +89,10 @@ package enum BrowserFetchPlanner {
         ))
     }
 
+    /// - Input: `raw` — строковый флаг.
+    /// - Output: true для `1/true/yes/on` без учёта регистра.
+    /// - What: единая трактовка булевых аргументов инструментов.
+    /// - Dependencies: нет.
     package static func isTruthy(_ raw: String?) -> Bool {
         guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         else { return false }
@@ -98,6 +106,10 @@ package enum BrowserFetchRendering {
     /// опциональный блок результата JS (включая null), опциональный маркер
     /// скриншота ATTACHED_IMAGE (тот же протокол, что у read_file — драйвер
     /// прикрепит картинку к следующему сообщению модели).
+    /// - Input: `text` — String, `scriptResult` — Any?, `includeScript` — Bool, `screenshotPNG` — Data?, `limit` — Int?
+    /// - Output: String
+    /// - What: Собирает финальную строку ответа: основной текст (обрезанный по limit), опциональный блок результата JS (включая null), опциональный маркер скриншота ATTACHED_IMAGE (тот же протокол, что у read_file — драйвер прикрепит картинку к следующему сообщению модели).
+    /// - Dependencies: `ProjectWebToolExecutor.truncateFetch`, `JS`
     package static func render(text: String,
                        scriptResult: Any?,
                        includeScript: Bool,
@@ -116,6 +128,10 @@ package enum BrowserFetchRendering {
 
     /// Сериализация результата evaluateJS в строку: строки как есть,
     /// JSON-объекты компактно, всё остальное через description, nil → "null".
+    /// - Input: `any` — Any?
+    /// - Output: String
+    /// - What: Сериализация результата evaluateJS в строку: строки как есть, JSON-объекты компактно, всё остальное через description, nil → "null".
+    /// - Dependencies: `JSONSerialization.isValidJSONObject`, `JSONSerialization.data`
     package static func stringifyJSResult(_ any: Any?) -> String {
         guard let any else { return "null" }
         if let s = any as? String { return s }

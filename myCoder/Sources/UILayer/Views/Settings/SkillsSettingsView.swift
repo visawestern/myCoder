@@ -51,10 +51,18 @@ package struct SkillsSettingsView: View {
 
     @State private var records: [InstalledSkillRecord] = []
 
+    /// - Input: `id`.
+    /// - Output: запись навыка или nil.
+    /// - What: ищет по id.
+    /// - Dependencies: `records`.
     private func record(for id: String) -> InstalledSkillRecord? {
         records.first { $0.id == id }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: перечитывает навыки и реестр.
+    /// - Dependencies: `AgentResourcesLoader.loadSkills`, `SkillRegistryManager.load`.
     private func reloadSkills() {
         skills = AgentResourcesLoader.loadSkills()
         records = SkillRegistryManager.load(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
@@ -137,6 +145,10 @@ package struct InstalledSkillRow: View {
         }
     }
 
+    /// - Input: `text`.
+    /// - Output: маленький бейдж.
+    /// - What: компактная подпись с фоном.
+    /// - Dependencies: `interfaceFont`, `Color.mimo`.
     private func badge(_ text: String) -> some View {
         Text(text)
             .interfaceFont(size: 9, weight: .medium)
@@ -146,6 +158,10 @@ package struct InstalledSkillRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 3))
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: удаляет каталог навыка и запись реестра, показывая ошибку при сбое.
+    /// - Dependencies: `MyCoderPaths.skillDir`, `FileManager`, `mutationError`.
     private func remove() {
         mutationError = nil
         do {

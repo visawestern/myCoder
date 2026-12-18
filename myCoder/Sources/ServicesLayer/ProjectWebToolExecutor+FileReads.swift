@@ -86,6 +86,10 @@ extension ProjectWebToolExecutor {
     /// An absolute path is used as it is: `appendingPathComponent` would glue
     /// it onto the root and produce a path that does not exist, so every
     /// absolute path outside the project resolved to a missing file.
+/// - Input: `path` — String
+/// - Output: URL
+/// - What: Resolve a tool path against the project root.
+/// - Dependencies: нет
     package func url(for path: String) -> URL {
         if path.hasPrefix("/") {
             return URL(fileURLWithPath: path)
@@ -96,6 +100,10 @@ extension ProjectWebToolExecutor {
     /// Wraps a value in single quotes so `$()`, backticks, `&&`, `;`, `|`,
     /// `>`, globs and whitespace lose their shell meaning. A literal `'`
     /// becomes the standard `'\''` escape sequence.
+/// - Input: `value` — String
+/// - Output: String
+/// - What: Wraps a value in single quotes so `$()`, backticks, `&&`, `;`, `|`, `>`, globs and whitespace lose their shell meaning. A literal `'` becomes the standard `'\''` escape sequence.
+/// - Dependencies: нет
     package static func shellQuoted(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
@@ -104,6 +112,10 @@ extension ProjectWebToolExecutor {
     /// configured: snapshot the pre-change state, execute, record the undo
     /// entry and a `request_history` row. Without an undo manager (tests / no
     /// open project) the plain write runs unchanged.
+/// - Input: `operation` — String, `fileURL` — URL, `execute` — () throws -> Void
+/// - Output: нет
+/// - What: Runs a file-modifying tool under the project's undo manager when one is configured: snapshot the pre-change state, execute, record the undo entry and a `request_history` row. Without an undo manager (tests / no open project) the plain write runs unchanged.
+/// - Dependencies: нет
     package func performFileOperation(operation: String, fileURL: URL, execute: () throws -> Void) throws {
         guard let undoManager, let sessionId else {
             try execute()

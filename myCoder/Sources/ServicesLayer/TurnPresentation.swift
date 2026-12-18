@@ -4,16 +4,28 @@ import MyCoderCore
 import MyCoderStorage
 /// Pure formatting shared by the stored inspection snapshot and message UI.
 package enum TurnPresentation {
+    /// - Input: массив событий или nil; fallback.
+    /// - Output: события через пустую строку или fallback.
+    /// - What: склеивает непустой список событий.
+    /// - Dependencies: нет.
     package static func rawText(events: [String]?, fallback: String) -> String {
         guard let events, !events.isEmpty else { return fallback }
         return events.joined(separator: "\n\n")
     }
 
+    /// - Input: system, context, request.
+    /// - Output: склеенный промпт с тремя секциями.
+    /// - What: форматирует секции системной инструкции, контекста и запроса.
+    /// - Dependencies: нет.
     package static func payload(system: String, context: String, request: String) -> String {
         "## Системная инструкция\n\(system)\n\n## Точечный контекст\n\(context)\n\n## Запрос пользователя\n\(request)"
     }
 
     /// Stable groups keep the tab bar usable when a turn includes many files.
+    /// - Input: `text` — String
+    /// - Output: [ContextSection]
+    /// - What: Stable groups keep the tab bar usable when a turn includes many files.
+    /// - Dependencies: `ContextSection`, `ContextSection.codeGraphTitle`, `ContextSection.impactTitle`
     package static func inspectionTabs(_ text: String) -> [ContextSection] {
         var groups: [String: [String]] = [:]
         for section in sections(text) {
@@ -45,10 +57,18 @@ package enum TurnPresentation {
         return [ContextSection(title: "Итоговый промпт", body: text)] + grouped
     }
 
+    /// - Input: текст с markdown-заголовками.
+    /// - Output: секции с заголовками и телом.
+    /// - What: идёт по строкам, копит тело и сбрасывает по заголовку.
+    /// - Dependencies: `flush`, `ContextSection`.
     package static func sections(_ text: String) -> [ContextSection] {
         var result: [ContextSection] = []
         var title = "Контекст"
         var lines: [String] = []
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: добавляет непустую секцию из накопленных строк.
+        /// - Dependencies: `title`, `lines`, `result`.
         func flush() {
             let body = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
             if !body.isEmpty { result.append(ContextSection(title: title, body: body)) }
@@ -88,6 +108,10 @@ package enum InternalContextPlanner {
     /// error before it is considered failed. Retry, not just skip.
     package static let maxAttemptsPerPart = 2
 
+    /// - Input: сообщение, контекст планировщика, колбэк модели.
+    /// - Output: результат локального плана.
+    /// - What: строит промпт планировщика, зовёт модель и разбирает план.
+    /// - Dependencies: `LocalPlannerPromptBuilder`, `LocalQueryPlanParser`, `LocalPlannerContext`.
     package static func plan(message: String, context: LocalPlannerContext,
                      complete: @escaping @Sendable ([DirectChatMessage]) async throws -> String = { messages in
                          // No timeout: `timeout: nil` means the transport keeps
@@ -120,6 +144,10 @@ package enum InternalContextPlanner {
 
     /// Runs `complete` on a part, retrying on a transient error instead of
     /// just skipping it. `NoModelError` is a setup fact and is not retried.
+/// - Input: `complete` — @escaping @Sendable ([DirectChatMessage]) async throws -> String, `messages` — [DirectChatMessage], `attempts` — Int
+/// - Output: String
+/// - What: Runs `complete` on a part, retrying on a transient error instead of just skipping it. `NoModelError` is a setup fact and is not retried.
+/// - Dependencies: `DirectChatMessage`, `InternalModelRunner`, `NoModelError`
     private static func completeWithRetry(
         _ complete: @escaping @Sendable ([DirectChatMessage]) async throws -> String,
         messages: [DirectChatMessage],

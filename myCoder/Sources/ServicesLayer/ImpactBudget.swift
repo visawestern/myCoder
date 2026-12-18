@@ -22,6 +22,10 @@ package enum ImpactBudget {
 
     /// Runs `work` and returns its value, or nil when the budget runs out.
     /// A nil result means "no impact evidence this turn", never "no answer".
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Runs `work` and returns its value, or nil when the budget runs out. A nil result means "no impact evidence this turn", never "no answer".
+    /// - Dependencies: `Duration`
     package static func run<T: Sendable>(budget: Duration,
                                  work: @escaping @Sendable () async -> T) async -> T? {
         guard budget > .zero else { return nil }
@@ -35,6 +39,10 @@ package enum ImpactBudget {
     /// caller's continuation can be scheduled seconds late; that delay
     /// measures the scheduler, not the budget. The deadline delay is the
     /// property the budget actually owns.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Same race as `run`, but it also reports WHEN the deadline timer fired.
+    /// - Dependencies: `Duration`, `DeadlineOutcome`
     package static func runMeasuringDeadline<T: Sendable>(budget: Duration,
                                                   work: @escaping @Sendable () async -> T) async -> DeadlineOutcome<T> {
         guard budget > .zero else { return DeadlineOutcome(value: nil, deadlineDelay: 0) }
@@ -48,6 +56,10 @@ package enum ImpactBudget {
     /// main actor, so `/api/state` stopped answering and the send died silently
     /// (live run 2026-11-04). A detached task cannot inherit the caller's actor,
     /// so the deadline can actually fire.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Runs the synchronous analyzer OFF the caller's actor under the deadline.
+    /// - Dependencies: `Duration`
     package static func runSync<T: Sendable>(budget: Duration = .seconds(defaultBudget),
                                      work: @escaping @Sendable () -> T) async -> T? {
         guard budget > .zero else { return nil }
@@ -56,6 +68,10 @@ package enum ImpactBudget {
 
     /// Same race as `runSync`, but it also reports WHEN the deadline timer
     /// fired — measured at the timer, see `runMeasuringDeadline`.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Same race as `runSync`, but it also reports WHEN the deadline timer fired — measured at the timer, see `runMeasuringDeadline`.
+    /// - Dependencies: `Duration`, `DeadlineOutcome`
     package static func runSyncMeasuringDeadline<T: Sendable>(budget: Duration = .seconds(defaultBudget),
                                                       work: @escaping @Sendable () -> T) async -> DeadlineOutcome<T> {
         guard budget > .zero else { return DeadlineOutcome(value: nil, deadlineDelay: 0) }
@@ -78,6 +94,10 @@ package enum ImpactBudget {
     /// whole point of a budget. The cooperative `Task.sleep` stays as a
     /// second line of defence; `ResultBox` guarantees only one resume, so the
     /// losing timer is a harmless no-op.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: First result wins; the loser is abandoned, never awaited.
+    /// - Dependencies: `Duration`, `DeadlineOutcome`, `ResultBox`, `DispatchTime.now`, `CheckedContinuation`, `DeadlineTimer.shared`
     private static func race<T: Sendable>(budget: Duration,
                                           work: @escaping @Sendable () async -> T) async -> DeadlineOutcome<T> {
         let box = ResultBox<T>()
@@ -108,6 +128,10 @@ package enum ImpactBudget {
     }
 
     /// Seconds since the race started — monotonic, immune to clock changes.
+    /// - Input: `started` — DispatchTime
+    /// - Output: TimeInterval
+    /// - What: Seconds since the race started — monotonic, immune to clock changes.
+    /// - Dependencies: `DispatchTime`, `TimeInterval`, `DispatchTime.now`
     private static func elapsedSince(_ started: DispatchTime) -> TimeInterval {
         let now = DispatchTime.now().uptimeNanoseconds
         let then = started.uptimeNanoseconds

@@ -23,6 +23,10 @@ package enum GoalVerdictParser {
     /// Parse the model's JSON verdict. Accepts `{"complete": bool, "notDone": [...], "reason": "..."}`.
     /// Returns nil when the payload is not JSON (so the caller falls back to the
     /// deterministic plan check rather than trusting a broken answer).
+    /// - Input: `json` — String
+    /// - Output: GoalVerdict?
+    /// - What: Parse the model's JSON verdict. Accepts `{"complete": bool, "notDone": [...], "reason": "..."}`. Returns nil when the payload is not JSON (so the caller falls back to the deterministic plan check rather than trusting a broken answer).
+    /// - Dependencies: `GoalVerdict`, `JSONSerialization.jsonObject`
     package static func parse(_ json: String) -> GoalVerdict? {
         guard let data = json.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -43,6 +47,10 @@ package enum GoalVerdictParser {
     /// no ground truth to judge against — the model worked directly, without
     /// maintaining todo_ steps. In that case a valid model verdict (complete:
     /// true) is trusted; otherwise the fallback continues the loop.
+    /// - Input: `model` — GoalVerdict?, `plan` — [UserGoal.PlanItem]
+    /// - Output: GoalVerdict
+    /// - What: Merge the model verdict with the deterministic plan check: the plan check is ground truth for completeness, and the model's reason adds the concrete "what is not done" detail when the plan is incomplete.
+    /// - Dependencies: `GoalVerdict`, `UserGoal`, `PlanItem`, `GoalPlanStatusLogic.isComplete`, `GoalPlanStatusLogic.notDoneItems`, `GoalPlanStatusLogic.notDoneReason`
     package static func merged(model: GoalVerdict?, plan: [UserGoal.PlanItem]) -> GoalVerdict {
         let deterministicComplete = GoalPlanStatusLogic.isComplete(plan)
         if let model, model.valid {

@@ -54,12 +54,20 @@ package struct OpenCodeRequestContext: Equatable {
         self.additionalHeaders = additionalHeaders
     }
 
+    /// - Input: нет.
+    /// - Output: контекст с новым id сессии.
+    /// - What: генерирует убывающий идентификатор `ses…`.
+    /// - Dependencies: `identifier(prefix:descending:)`.
     package static func generated() -> OpenCodeRequestContext {
         OpenCodeRequestContext(sessionID: identifier(prefix: "ses", descending: true))
     }
 
     /// Stable per chat: the same raw session id always maps to the same
     /// upstream-shaped identifier, so session affinity survives restarts.
+    /// - Input: `rawID` — String, `defaults` — UserDefaults
+    /// - Output: String
+    /// - What: Stable per chat: the same raw session id always maps to the same upstream-shaped identifier, so session affinity survives restarts.
+    /// - Dependencies: `UserDefaults`, `OpenCodeSessionIdentifierStore.shared`
     package static func sessionID(from rawID: String, defaults: UserDefaults = .standard) -> String {
         let normalized = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty else {
@@ -72,11 +80,19 @@ package struct OpenCodeRequestContext: Equatable {
     }
 
     /// Upstream sends the user message id in `x-opencode-request`.
+    /// - Input: нет
+    /// - Output: String
+    /// - What: Upstream sends the user message id in `x-opencode-request`.
+    /// - Dependencies: нет
     package static func requestID() -> String {
         identifier(prefix: "msg", descending: false)
     }
 
     /// Upstream sends an opaque 40 hex character project id, never a path.
+    /// - Input: `path` — String
+    /// - Output: String?
+    /// - What: Upstream sends an opaque 40 hex character project id, never a path.
+    /// - Dependencies: `Insecure`, `SHA1.hash`
     package static func projectID(fromPath path: String) -> String? {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -88,6 +104,10 @@ package struct OpenCodeRequestContext: Equatable {
     /// v1.19.4): 12 hex characters that encode the creation timestamp — the
     /// timestamp is bit-inverted for descending ids — followed by 14 random
     /// base62 characters. Sessions are descending, messages ascending.
+    /// - Input: `prefix` — String, `descending` — Bool, `timestamp` — Int64, `counter` — UInt64
+    /// - Output: String
+    /// - What: Upstream identifier format (`packages/schema/src/identifier.ts`, tag v1.19.4): 12 hex characters that encode the creation timestamp — the timestamp is bit-inverted for descending ids — followed by 14 random base62 characters. Sessions are descending, messages ascending.
+    /// - Dependencies: `UInt64`, `UInt8`
     package static func identifier(
         prefix: String,
         descending: Bool,
@@ -104,6 +124,10 @@ package struct OpenCodeRequestContext: Equatable {
         return "\(prefix)_\(time)\(randomIdentifierSuffix())"
     }
 
+    /// - Input: нет.
+    /// - Output: случайный суффикс фиксированной длины.
+    /// - What: берёт случайные байты и кодирует.
+    /// - Dependencies: `SystemRandomNumberGenerator`, `identifierRandomLength`.
     private static func randomIdentifierSuffix() -> String {
         var generator = SystemRandomNumberGenerator()
         var suffix = ""
@@ -142,18 +166,30 @@ package struct OpenCodeRequestContext: Equatable {
         return headers
     }
 
+    /// - Input: `request` в inout.
+    /// - Output: нет.
+    /// - What: проставляет все заголовки контекста.
+    /// - Dependencies: `headers`.
     package func applying(to request: inout URLRequest) {
         for (field, value) in headers {
             request.setValue(value, forHTTPHeaderField: field)
         }
     }
 
+    /// - Input: id запроса.
+    /// - Output: копия контекста с этим id.
+    /// - What: мутирует копию.
+    /// - Dependencies: нет.
     package func withRequestID(_ requestID: String?) -> OpenCodeRequestContext {
         var copy = self
         copy.requestID = requestID
         return copy
     }
 
+    /// - Input: id сессии.
+    /// - Output: копия контекста с этим id.
+    /// - What: мутирует копию.
+    /// - Dependencies: нет.
     package func withSessionID(_ sessionID: String) -> OpenCodeRequestContext {
         var copy = self
         copy.sessionID = sessionID
@@ -227,6 +263,10 @@ package final class OpenCodeSessionIdentifierStore: Sendable {
         }
     }
 
+    /// - Input: defaults.
+    /// - Output: сохранённые записи или [].
+    /// - What: декодирует JSON по ключу.
+    /// - Dependencies: `MyCoderDefaults`, `JSONDecoder`.
     private func load(_ defaults: UserDefaults) -> [Entry] {
         guard let data = defaults.data(forKey: MyCoderDefaults.key(Self.defaultsSuffix)),
               let entries = try? JSONDecoder().decode([Entry].self, from: data) else {
@@ -235,6 +275,10 @@ package final class OpenCodeSessionIdentifierStore: Sendable {
         return entries
     }
 
+    /// - Input: записи и defaults.
+    /// - Output: нет.
+    /// - What: кодирует и пишет JSON.
+    /// - Dependencies: `MyCoderDefaults`, `JSONEncoder`.
     private func save(_ entries: [Entry], defaults: UserDefaults) {
         guard let data = try? JSONEncoder().encode(entries) else { return }
         defaults.set(data, forKey: MyCoderDefaults.key(Self.defaultsSuffix))

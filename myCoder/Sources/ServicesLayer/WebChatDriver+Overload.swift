@@ -6,6 +6,10 @@ extension WebChatDriver {
     /// Dismiss a transient Kimi overload modal ("Слишком много людей" with a
     /// Понятно/Understood button) WITHOUT navigating or switching models —
     /// the session stays exactly as it is and the turn retries after a wait.
+/// - Input: нет
+/// - Output: нет
+/// - What: Dismiss a transient Kimi overload modal ("Слишком много людей" with a Понятно/Understood button) WITHOUT navigating or switching models — the session stays exactly as it is and the turn retries after a wait.
+/// - Dependencies: `Close`, `KeyboardEvent`, `Escape`
     package func dismissOverloadModal() async {
         let dismissJS = """
         (function(){
@@ -51,6 +55,10 @@ extension WebChatDriver {
     /// exhausted. Navigates to a fresh Kimi page, dismisses any paywall modal,
     /// and selects the Fast model from the model menu. Returns true if the
     /// switch succeeded.
+/// - Input: `emit` — (WebChatEvent) -> Void
+/// - Output: Bool
+/// - What: Switch Kimi to the "Быстрый" (Fast) model when K3/K3 Swarm quota is exhausted. Navigates to a fresh Kimi page, dismisses any paywall modal, and selects the Fast model from the model menu. Returns true if the switch succeeded.
+/// - Dependencies: `WebChatEvent`, `AppLog.append`, `WebChatDriver`, `Modal`, `Paywall`, `Dialog`
     package func switchToFastModel(emit: (WebChatEvent) -> Void) async -> Bool {
         // Navigate to a completely fresh Kimi page to clear any modals/state.
         AppLog.append("🔀 [WebChatDriver] switchToFastModel: navigating to fresh kimi.ai")

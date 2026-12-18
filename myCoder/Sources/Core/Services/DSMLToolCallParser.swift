@@ -19,6 +19,10 @@ import Foundation
 /// - к HTML-entities в значениях (&amp; &lt; &gt; &quot; &#39;).
 package enum DSMLToolCallParser {
 
+    /// - Input: `text` — ответ модели с DSML-вызовами.
+    /// - Output: разобранные вызовы инструментов.
+    /// - What: нормализует полноширинную черту и парсит invoke-блоки.
+    /// - Dependencies: `parseInvokeBodies`.
     package static func parseCalls(from text: String) -> [WebToolCall] {
         // Полнойшириная вертикальная черта (U+FF5C) → обычная |, чтобы
         // один паттерн покрывал все варианты скобок.
@@ -27,6 +31,10 @@ package enum DSMLToolCallParser {
     }
 
     /// Найти все тела `<|DSML| invoke …>…</|DSML| invoke>`.
+    /// - Input: `text` — String
+    /// - Output: [WebToolCall]
+    /// - What: Найти все тела `<|DSML| invoke …>…</|DSML| invoke>`.
+    /// - Dependencies: `WebToolCall`, `NSRegularExpression`, `DSML`, `WebToolProtocolEmulator.canonicalToolName`
     private static func parseInvokeBodies(in text: String) -> [WebToolCall] {
         guard let regex = try? NSRegularExpression(
             pattern: "<\\|?DSML\\|?\\s+invoke\\s+([^>]*)>(.*?)</\\|?DSML\\|?\\s+invoke\\s*>",
@@ -47,6 +55,10 @@ package enum DSMLToolCallParser {
     }
 
     /// Извлечь параметры `<|DSML| parameter name="k" …>v</|DSML| parameter>`.
+    /// - Input: `body` — String
+    /// - Output: [String: String]
+    /// - What: Извлечь параметры `<|DSML| parameter name="k" …>v</|DSML| parameter>`.
+    /// - Dependencies: `NSRegularExpression`, `DSML`
     private static func parseParameterBodies(in body: String) -> [String: String] {
         guard let regex = try? NSRegularExpression(
             pattern: "<\\|?DSML\\|?\\s+parameter\\s+([^>]*)>([\\s\\S]*?)</\\|?DSML\\|?\\s+parameter\\s*>",
@@ -64,6 +76,10 @@ package enum DSMLToolCallParser {
     }
 
     /// Достать значение атрибута `name="…"` из открывающего тега.
+    /// - Input: `name` — String, `openTag` — String
+    /// - Output: String?
+    /// - What: Достать значение атрибута `name="…"` из открывающего тега.
+    /// - Dependencies: `NSRegularExpression.escapedPattern`, `NSRegularExpression`
     private static func attributeValue(named name: String, in openTag: String) -> String? {
         let pattern = "\(NSRegularExpression.escapedPattern(for: name))\\s*=\\s*\"([^\"]*)\""
         guard let regex = try? NSRegularExpression(pattern: pattern),

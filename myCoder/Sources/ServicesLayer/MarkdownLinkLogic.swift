@@ -15,6 +15,10 @@ package enum MarkdownLinkKind: Equatable {
 package enum MarkdownLinkLogic {
 
     /// Классифицирует содержимое `(…)` markdown-ссылки.
+    /// - Input: `destination` — String
+    /// - Output: MarkdownLinkKind
+    /// - What: Классифицирует содержимое `(…)` markdown-ссылки.
+    /// - Dependencies: `MarkdownLinkKind`
     package static func kind(for destination: String) -> MarkdownLinkKind {
         let trimmed = destination.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .unsupported }
@@ -66,6 +70,10 @@ package enum MarkdownLinkLogic {
     /// S11: резолвится уже очищенный путь из `kind(for:)` — раньше сюда шла
     /// исходная строка со схемой (`mycoder-file:/…`, `file://…`), и такая
     /// ссылка не находила файл.
+    /// - Input: `destination` — String, `projectRoot` — String?
+    /// - Output: String?
+    /// - What: Резолвит локальное назначение в абсолютный путь существующего файла/папки (nil, если файла нет или путь вне проекта).
+    /// - Dependencies: `ChatFileOpenLogic.resolveFilePath`
     package static func resolveFile(_ destination: String, projectRoot: String?) -> String? {
         guard case .file(let path) = kind(for: destination) else { return nil }
         let plain = path.removingPercentEncoding ?? path

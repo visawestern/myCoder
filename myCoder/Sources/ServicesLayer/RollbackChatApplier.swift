@@ -26,6 +26,10 @@ package enum RollbackChatApplier {
         }
     }
 
+    /// - Input: `chip` — данные отката; `dependencies`; `fileManager`.
+    /// - Output: нет; бросает ошибку, если откат невозможен.
+    /// - What: строит план, удаляет сообщения и применяет изменения к чату и базе.
+    /// - Dependencies: `RollbackChipData`, `Dependencies`, `removedMessages(plan:messages:)`.
     package static func apply(chip: RollbackChipData,
                       dependencies: Dependencies,
                       fileManager: FileManager = .default) throws {
@@ -59,6 +63,10 @@ package enum RollbackChatApplier {
 
     /// Сообщения, подлежащие удалению: всё, что идёт ПОСЛЕ границы
     /// видимости (`visibilityCutMessageID`).
+    /// - Input: `plan` — RollbackPlan, `messages` — [Message]
+    /// - Output: [Message]
+    /// - What: Сообщения, подлежащие удалению: всё, что идёт ПОСЛЕ границы видимости (`visibilityCutMessageID`).
+    /// - Dependencies: `RollbackPlan`, `Message`
     private static func removedMessages(plan: RollbackPlan,
                                         messages: [Message]) -> [Message] {
         guard let cutID = plan.visibilityCutMessageID,

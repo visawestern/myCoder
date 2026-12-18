@@ -25,6 +25,10 @@ package enum MessageMetadataCodec {
         package var contextSummary: String?
     }
 
+    /// - Input: sendInfo и summary.
+    /// - Output: JSON-строка конверта или nil.
+    /// - What: тримит summary, пустое делает nil и кодирует Envelope.
+    /// - Dependencies: `Envelope`, `JSONEncoder`.
     package static func encode(sendInfo: MessageSendInfo?, contextSummary: String?) -> String? {
         let summary = contextSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
         let envelope = Envelope(
@@ -38,6 +42,10 @@ package enum MessageMetadataCodec {
         return String(data: data, encoding: .utf8)
     }
 
+    /// - Input: `info`.
+    /// - Output: JSON-строка старого формата или nil.
+    /// - What: кодирует только sendInfo для совместимости.
+    /// - Dependencies: `JSONEncoder`, `MessageSendInfo`.
     package static func encodeLegacySendInfoOnly(_ info: MessageSendInfo) -> String? {
         guard let data = AppLog.attempt("Encode legacy send info", { try JSONEncoder().encode(info) }) else {
             return nil
@@ -45,6 +53,10 @@ package enum MessageMetadataCodec {
         return String(data: data, encoding: .utf8)
     }
 
+    /// - Input: JSON-строка или nil.
+    /// - Output: sendInfo и contextSummary.
+    /// - What: сначала пробует новый конверт, затем legacy-формат.
+    /// - Dependencies: `Envelope`, `JSONDecoder`, `Decoded`.
     package static func decode(_ json: String?) -> Decoded {
         guard let json, !json.isEmpty, let data = json.data(using: .utf8) else {
             return Decoded(sendInfo: nil, contextSummary: nil)

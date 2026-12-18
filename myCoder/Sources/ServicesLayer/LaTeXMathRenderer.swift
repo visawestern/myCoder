@@ -10,6 +10,10 @@ import MyCoderStorage
 /// (superscripts, subscripts, fractions, roots, greek operators) so math stays
 /// legible inside a plain `NSTextView`/`Text`.
 package enum LaTeXMathRenderer {
+    /// - Input: LaTeX-фрагмент.
+    /// - Output: юникод-приближение формулы.
+    /// - What: чистит окружения и разделители, заменяет степени/индексы/операторы.
+    /// - Dependencies: `stripMatrixEnvironments`, `preStripDelimiters`, `replaceSuperscripts`, `replaceSubscripts`, `replaceOperators`, `cleanupResidue`.
     package static func render(_ latex: String) -> String {
         var result = latex
 
@@ -36,6 +40,10 @@ package enum LaTeXMathRenderer {
     /// otherwise `\left` degrades into `\le` → `≤ft`. Each command is stripped
     /// only when it is the complete command (`\left` must not touch
     /// `\leftarrow`), and drops without spaces.
+/// - Input: `s` — String
+/// - Output: String
+/// - What: Delimiters and layout spacing must vanish before symbol mapping runs, otherwise `\left` degrades into `\le` → `≤ft`. Each command is stripped only when it is the complete command (`\left` must not touch `\leftarrow`), and drops without spaces.
+/// - Dependencies: `NSRegularExpression.escapedPattern`, `LaTeXMathRenderer.regexReplace`
     private static func preStripDelimiters(_ s: String) -> String {
         var result = s
         for command in ["displaystyle", "left", "right", "!", ",", ";", "(", ")", "[", "]"] {
@@ -47,12 +55,20 @@ package enum LaTeXMathRenderer {
 
     /// True when a `$…$` candidate is really math, not two independent
     /// dollar amounts in a sentence ("cost $5 and $10 total").
+/// - Input: `inner` — String
+/// - Output: Bool
+/// - What: True when a `$…$` candidate is really math, not two independent dollar amounts in a sentence ("cost $5 and $10 total").
+/// - Dependencies: нет
     package static func looksLikeMath(_ inner: String) -> Bool {
         inner.contains(where: { $0 == "\\" })
             || inner.range(of: #"[^\\][\^_]"#, options: .regularExpression) != nil
     }
 
     /// Extracts the body of `\(...\)` or `\[…\]` math delimiters.
+/// - Input: `s` — String
+/// - Output: String?
+/// - What: Extracts the body of `\(...\)` or `\[…\]` math delimiters.
+/// - Dependencies: нет
     package static func delimitedBody(_ s: String) -> String? {
         guard s.hasPrefix("\\(") && s.hasSuffix("\\)") && s.count >= 2 else { return nil }
         return String(s.dropFirst(2).dropLast(2))
@@ -61,6 +77,10 @@ package enum LaTeXMathRenderer {
 
     /// Regex replace that resolves capture groups via `transform`, avoiding
     /// catastrophic re-scanning on content the transform itself created.
+/// - Input: `s` — String, `pattern` — String, `transform` — ([String]) -> String
+/// - Output: String
+/// - What: Regex replace that resolves capture groups via `transform`, avoiding catastrophic re-scanning on content the transform itself created.
+/// - Dependencies: `NSRegularExpression`, `NSNotFound`
     package static func regexReplace(_ s: String,
                              pattern: String,
                              transform: ([String]) -> String) -> String {
@@ -94,6 +114,10 @@ package enum LaTeXMathRenderer {
         return result
     }
 
+    /// - Input: LaTeX.
+    /// - Output: текст без matrix-окружений.
+    /// - What: заменяет begin/end окружений на скобки.
+    /// - Dependencies: нет.
     private static func stripMatrixEnvironments(_ s: String) -> String {
         var result = s
         for env in ["pmatrix", "bmatrix", "vmatrix", "Bmatrix", "matrix", "cases", "aligned", "align", "array"] {
@@ -109,6 +133,10 @@ package enum LaTeXMathRenderer {
         return result
     }
 
+    /// - Input: LaTeX.
+    /// - Output: текст с юникод-надстрочными.
+    /// - What: обрабатывает `^{...}` и одиночные `^x`.
+    /// - Dependencies: `regexReplace`, `unicodeScript`, `LaTeXMathSymbols.superscripts`.
     private static func replaceSuperscripts(_ s: String) -> String {
         var result = regexReplace(s, pattern: #"\^\{([^{}]+)\}"#) { groups in
             unicodeScript(groups.joined(), map: LaTeXMathSymbols.superscripts, fallback: "ˆ")
@@ -119,6 +147,10 @@ package enum LaTeXMathRenderer {
         return result
     }
 
+    /// - Input: LaTeX.
+    /// - Output: текст с юникод-подстрочными.
+    /// - What: обрабатывает `_{...}` и одиночные `_x`.
+    /// - Dependencies: `regexReplace`, `unicodeScript`, `LaTeXMathSymbols.subscripts`.
     private static func replaceSubscripts(_ s: String) -> String {
         var result = regexReplace(s, pattern: #"_\{([^{}]+)\}"#) { groups in
             unicodeScript(groups.joined(), map: LaTeXMathSymbols.subscripts, fallback: "")
@@ -129,6 +161,10 @@ package enum LaTeXMathRenderer {
         return result
     }
 
+    /// - Input: строка и карта символов.
+    /// - Output: переведённые символы или fallback для пустой.
+    /// - What: маппит каждый символ, сохраняя незнакомые.
+    /// - Dependencies: `Character`.
     private static func unicodeScript(_ inner: String,
                                       map: [Character: Character],
                                       fallback: String) -> String {
@@ -141,6 +177,10 @@ package enum LaTeXMathRenderer {
         return mapped
     }
 
+    /// - Input: LaTeX.
+    /// - Output: текст с юникод-операторами.
+    /// - What: заменяет `\cdot`, `\times`, `\div` и другие.
+    /// - Dependencies: нет.
     private static func replaceOperators(_ s: String) -> String {
         var result = s
         result = result.replacingOccurrences(of: "\\cdot", with: "·")
@@ -151,6 +191,10 @@ package enum LaTeXMathRenderer {
         return result
     }
 
+    /// - Input: текст.
+    /// - Output: текст без остаточных скобок и двойных пробелов.
+    /// - What: убирает `{...}`, схлопывает пробелы.
+    /// - Dependencies: `regexReplace`.
     private static func cleanupResidue(_ s: String) -> String {
         var result = regexReplace(s, pattern: #"\{([^{}]*)\}"#) { groups in
             groups.first ?? ""

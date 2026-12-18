@@ -36,6 +36,10 @@ package enum ToolCallSkipReason: Equatable, Sendable {
 /// Строит tool-call части для вызовов, которые не были исполнены.
 package enum UnexecutedToolCallLogic {
 
+/// - Input: имя, аргументы, id вызова и причина пропуска.
+/// - Output: часть сообщения с вызовом и текстом причины.
+/// - What: склеивает аргументы в стабильную строку и оборачивает в `.toolCall`.
+/// - Dependencies: `ToolCallSkipReason.text`, `MessagePartContent`.
     package static func part(name: String,
                      arguments: [String: String],
                      callID: String,
@@ -47,6 +51,10 @@ package enum UnexecutedToolCallLogic {
     }
 
     /// Части для набора вызовов, до которых цикл не дошёл.
+    /// - Input: `calls` — [WebToolCall], `reason` — ToolCallSkipReason, `callID` — (WebToolCall) -> String
+    /// - Output: [MessagePartContent]
+    /// - What: Части для набора вызовов, до которых цикл не дошёл.
+    /// - Dependencies: `WebToolCall`, `ToolCallSkipReason`, `MessagePartContent`
     package static func parts(for calls: [WebToolCall],
                       reason: ToolCallSkipReason,
                       callID: (WebToolCall) -> String = { _ in UUID().uuidString }) -> [MessagePartContent] {

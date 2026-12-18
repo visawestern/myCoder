@@ -50,6 +50,10 @@ package final class EngineStatusCenter: ObservableObject {
     }
 
     /// Возвращает готовность движка или понятную ошибку.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Возвращает готовность движка или понятную ошибку.
+    /// - Dependencies: `EngineStatusCenter`, `NSLocalizedDescriptionKey`, `AntiBrowser`
     package func requireEngine() throws {
         guard isReady else {
             switch phase {
@@ -68,12 +72,20 @@ package final class EngineStatusCenter: ObservableObject {
 
     /// Требование `EngineBootstrapping` (мост сам поднимает движок при первом
 /// REST-запросе): поиск + настройки по умолчанию.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Требование `EngineBootstrapping` (мост сам поднимает движок при первом REST-запросе): поиск + настройки по умолчанию.
+    /// - Dependencies: нет
     package func start() async {
         await start(config: nil)
     }
 
     /// Явный вход: движок поднимается с ВИДИМЫМ окном — экран логина нужен
     /// пользователю (owner directive 2026-12-03, вариант B).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Явный вход: движок поднимается с ВИДИМЫМ окном — экран логина нужен пользователю (owner directive 2026-12-03, вариант B).
+    /// - Dependencies: нет
     package func startForLogin() async {
         await start(isLoginRequest: true)
     }
@@ -81,6 +93,10 @@ package final class EngineStatusCenter: ObservableObject {
     /// Поднимает движок: поиск → запуск → готовность → конфигурация вкладок.
     /// `config` инъецируется для тестов: иначе `start()` запускал бы движок
     /// с профилем по умолчанию и писал бы в реальный профиль пользователя.
+    /// - Input: `isLoginRequest` — Bool, `config` — BrowserProcess.Config?
+    /// - Output: нет
+    /// - What: Поднимает движок: поиск → запуск → готовность → конфигурация вкладок. `config` инъецируется для тестов: иначе `start()` запускал бы движок с профилем по умолчанию и писал бы в реальный профиль пользователя.
+    /// - Dependencies: `BrowserProcess`, `Config`
     package func start(isLoginRequest: Bool = false, config: BrowserProcess.Config? = nil) async {
         guard !isReady else { return }
         if config == nil, let pendingStart {
@@ -144,6 +160,10 @@ package final class EngineStatusCenter: ObservableObject {
         startWatchdog()
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: отменяет watchdog, завершает браузер и сбрасывает фазу в idle.
+    /// - Dependencies: `watchdogTask`, `browserProcess`, `phase`.
     package func stop() {
         watchdogTask?.cancel()
         watchdogTask = nil
@@ -154,11 +174,19 @@ package final class EngineStatusCenter: ObservableObject {
 
     /// Тестовый хук: разрешает `start(config:)` переконфигурировать менеджер
     /// вкладок под новый движок (синглоны переживают suites'ы процесса).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Тестовый хук: разрешает `start(config:)` переконфигурировать менеджер вкладок под новый движок (синглоны переживают suites'ы процесса).
+    /// - Dependencies: `AntiBrowserTabManager.shared`
     package func resetTabConfigurationForTesting() {
         didConfigureTabs = false
         AntiBrowserTabManager.shared.resetConfiguration()
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: перезапускает watchdog-задачу с проверкой готовности каждые 15 с.
+    /// - Dependencies: `watchdogTask`, `isReady`, `Task.sleep`.
     private func startWatchdog() {
         watchdogTask?.cancel()
         watchdogTask = Task { [weak self] in

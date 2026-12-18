@@ -38,6 +38,10 @@ package enum WindowFrameFitLogic {
     /// Вход: frame окна и видимая область экрана.
     /// Выход: `true`, если frame надо привести к области.
     /// Зависимости: `fits`.
+    /// - Input: `frame` — CGRect, `visible` — CGRect
+    /// - Output: Bool
+    /// - What: Нужно ли править frame (обратное к `fits`, но `false` при неизвестном экране — тогда трогать окно нельзя).
+    /// - Dependencies: `CGRect`
     package static func needsFit(_ frame: CGRect, visible: CGRect) -> Bool {
         guard isUsable(visible) else { return false }
         return !fits(frame, visible: visible)
@@ -70,6 +74,10 @@ package enum WindowFrameFitLogic {
     /// Вход: frame окна и видимые области всех экранов.
     /// Выход: исходный frame, если он уже допустим, иначе подогнанный.
     /// Зависимости: `fits`, `fit`.
+    /// - Input: `frame` — CGRect, `visibles` — [CGRect]
+    /// - Output: CGRect
+    /// - What: Подгонка под набор экранов: окно, целиком влезающее хотя бы на один экран или намеренно растянутое на несколько, не трогается; иначе ужимается/сдвигается в первый пересекающийся экран (или главный).
+    /// - Dependencies: `CGRect`
     package static func fittedFrame(_ frame: CGRect, visibles: [CGRect]) -> CGRect {
         let usable = visibles.filter(isUsable)
         guard let first = usable.first else { return frame }
@@ -80,6 +88,10 @@ package enum WindowFrameFitLogic {
     }
 
     /// Экран известен и имеет положительные размеры.
+    /// - Input: `visible` — CGRect
+    /// - Output: Bool
+    /// - What: Экран известен и имеет положительные размеры.
+    /// - Dependencies: `CGRect`
     private static func isUsable(_ visible: CGRect) -> Bool {
         visible.width > 0 && visible.height > 0
     }

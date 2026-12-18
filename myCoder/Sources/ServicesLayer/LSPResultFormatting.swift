@@ -13,6 +13,10 @@ package enum LSPResultFormatting {
     /// Format `textDocument/definition` and `textDocument/references` results.
     /// Input: raw result + a label ("definition"/"reference"). Output: one
     /// header plus `path:line:column` rows. Dependencies: LSPDocumentURI.
+    /// - Input: `result` — Any?, `kind` — String
+    /// - Output: String
+    /// - What: Format `textDocument/definition` and `textDocument/references` results. header plus `path:line:column` rows. Dependencies: LSPDocumentURI.
+    /// - Dependencies: `LSPDocumentURI.path`
     package static func locations(_ result: Any?, kind: String) -> String {
         let entries = locationEntries(result)
         guard !entries.isEmpty else { return "no \(kind)s found" }
@@ -30,6 +34,10 @@ package enum LSPResultFormatting {
     /// Format `textDocument/hover` contents (string, MarkupContent,
     /// MarkedString or an array of them). Input: raw result. Output: text or
     /// an explicit "no hover information". Dependencies: none.
+    /// - Input: `result` — Any?
+    /// - Output: String
+    /// - What: Format `textDocument/hover` contents (string, MarkupContent, MarkedString or an array of them). Input: raw result. Output: text or an explicit "no hover information". Dependencies: none.
+    /// - Dependencies: нет
     package static func hover(_ result: Any?) -> String {
         guard let object = result as? [String: Any],
               let contents = object["contents"] else { return "no hover information" }
@@ -41,6 +49,10 @@ package enum LSPResultFormatting {
     /// Format `textDocument/completion` items. Input: raw result + cap.
     /// Output: count header plus `label — detail (Kind)` rows.
     /// Dependencies: none.
+    /// - Input: `result` — Any?, `maxItems` — Int
+    /// - Output: String
+    /// - What: Format `textDocument/completion` items. Input: raw result + cap.
+    /// - Dependencies: нет
     package static func completions(_ result: Any?, maxItems: Int) -> String {
         let items: [[String: Any]]
         if let array = result as? [[String: Any]] {
@@ -78,6 +90,10 @@ package enum LSPResultFormatting {
         package let column: Int
     }
 
+    /// - Input: `result` — ответ LSP.
+    /// - Output: записи локаций.
+    /// - What: разбирает массив или одиночный объект.
+    /// - Dependencies: `locationEntry`.
     private static func locationEntries(_ result: Any?) -> [LocationEntry] {
         if let array = result as? [[String: Any]] {
             return array.compactMap(locationEntry)
@@ -88,6 +104,10 @@ package enum LSPResultFormatting {
         return []
     }
 
+    /// - Input: словарь локации.
+    /// - Output: `LocationEntry` или nil.
+    /// - What: поддерживает Location и LocationLink (uri/targetUri, range/targetSelectionRange).
+    /// - Dependencies: `LocationEntry`.
     private static func locationEntry(_ object: [String: Any]) -> LocationEntry? {
         // LocationLink uses targetUri/targetSelectionRange; plain Location
         // uses uri/range.
@@ -102,6 +122,10 @@ package enum LSPResultFormatting {
         return LocationEntry(uri: uri, line: line + 1, column: character + 1)
     }
 
+    /// - Input: hover-контент LSP.
+    /// - Output: текст подсказки.
+    /// - What: принимает строку, объект со value или разметку.
+    /// - Dependencies: нет.
     private static func hoverText(_ contents: Any) -> String {
         if let text = contents as? String { return text }
         if let object = contents as? [String: Any] {
@@ -114,6 +138,10 @@ package enum LSPResultFormatting {
         return ""
     }
 
+    /// - Input: числовой kind символа.
+    /// - Output: человекочитаемое имя.
+    /// - What: switch по LSP SymbolKind.
+    /// - Dependencies: нет.
     private static func kindName(_ kind: Int) -> String {
         switch kind {
         case 1: return "Text"
@@ -152,6 +180,10 @@ package enum LSPServerSelection {
     /// Input: installed records + file path. Output: the first enabled server
     /// whose `languages` cover the file's language, ordered by id for a stable
     /// choice. Dependencies: LSPLanguageMap.
+    /// - Input: `records` — [InstalledLSPRecord], `path` — String
+    /// - Output: InstalledLSPRecord?
+    /// - What: whose `languages` cover the file's language, ordered by id for a stable choice. Dependencies: LSPLanguageMap.
+    /// - Dependencies: `InstalledLSPRecord`, `LSPLanguageMap.language`, `LSPLanguageMap.serverSupports`
     package static func select(records: [InstalledLSPRecord], path: String) -> InstalledLSPRecord? {
         guard let language = LSPLanguageMap.language(forPath: path) else { return nil }
         return records

@@ -470,12 +470,10 @@ package struct SplitToolInspectorView: View {
         .padding(12)
     }
 
-    private func argumentsText(for step: ToolCallInspectorStep) -> String {
-        ToolCallPresentationLogic.argumentSections(from: step.args)
-            .map { "\($0.key): \($0.value)" }
-            .joined(separator: "\n\n")
-    }
-
+    /// - Input: номер, шаг, выбран ли.
+    /// - Output: строка шага инспектора.
+    /// - What: номер, имя, статусная иконка/прогресс и подсветка выбора.
+    /// - Dependencies: `ToolCallInspectorLogic`, `Color.mimo`.
     private func inspectorStepRow(
         number: Int,
         step: ToolCallInspectorStep,
@@ -514,6 +512,10 @@ package struct SplitToolInspectorView: View {
     /// текста (browser_fetch screenshot=true) рисуется картинкой, а не
     /// base64-простынёй (owner 14.12).
     @ViewBuilder
+    /// - Input: `label` — String, `value` — String
+    /// - Output: some View
+    /// - What: Результат с возможным скриншотом: маркер `ATTACHED_IMAGE:` в конце текста (browser_fetch screenshot=true) рисуется картинкой, а не base64-простынёй (owner 14.12).
+    /// - Dependencies: `View`, `ToolCallPresentationLogic.formattedResult`, `VStack`, `Image`, `RoundedRectangle`
     private func resultDetailBlock(label: String, value: String) -> some View {
         let formatted = ToolCallPresentationLogic.formattedResult(value)
         if let split = Self.splitAttachedImage(formatted) {
@@ -535,6 +537,10 @@ package struct SplitToolInspectorView: View {
 
     /// Делит результат по маркеру ATTACHED_IMAGE (последнее вхождение):
     /// текст до маркера + картинка из base64 после него.
+/// - Input: `result` — String
+/// - Output: (text: String, image: NSImage)?
+/// - What: Делит результат по маркеру ATTACHED_IMAGE (последнее вхождение): текст до маркера + картинка из base64 после него.
+/// - Dependencies: `NSImage`, `ATTACHED_IMAGE`, `ProjectWebToolExecutor.parseAttachedImage`
     package static func splitAttachedImage(_ result: String) -> (text: String, image: NSImage)? {
         guard let range = result.range(of: "ATTACHED_IMAGE:", options: .backwards) else { return nil }
         let head = String(result[..<range.lowerBound])
@@ -544,6 +550,10 @@ package struct SplitToolInspectorView: View {
         return (head, image)
     }
 
+    /// - Input: подпись и значение.
+    /// - Output: блок деталей.
+    /// - What: подпись + переносимый по словам текст без горизонтального скролла.
+    /// - Dependencies: `Color.mimo`, `interfaceFont`.
     private func detailBlock(label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label)
@@ -563,16 +573,4 @@ package struct SplitToolInspectorView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func inspectorAction(
-        icon: String,
-        title: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .interfaceFont(size: 11, weight: .medium)
-                .foregroundColor(Color.mimo.textSecondary)
-        }
-        .buttonStyle(HandCursorButtonStyle())
-    }
 }

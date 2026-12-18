@@ -36,12 +36,20 @@ package enum MessageResponseMergeLogic {
         return (resolvedContent, existing.reasoning, deduplicatedParts(parts))
     }
 
+    /// - Input: три источника текста.
+    /// - Output: приоритетный текст.
+    /// - What: серверный, затем существующий, затем стриминговый.
+    /// - Dependencies: нет.
     package static func resolvedText(serverText: String, existingContent: String, streamingText: String) -> String {
         if !serverText.isEmpty { return serverText }
         if !existingContent.isEmpty { return existingContent }
         return streamingText
     }
 
+    /// - Input: части и текст.
+    /// - Output: нет.
+    /// - What: заменяет последнюю текстовую часть или добавляет новую.
+    /// - Dependencies: `MessagePartContent`.
     package static func upsertTextPart(_ parts: inout [MessagePartContent], text: String) {
         guard !text.isEmpty else { return }
         if let index = parts.lastIndex(where: { if case .text = $0 { return true }; return false }) {
@@ -51,6 +59,10 @@ package enum MessageResponseMergeLogic {
         }
     }
 
+    /// - Input: части и текст.
+    /// - Output: нет.
+    /// - What: заменяет последнюю reasoning-часть или добавляет новую.
+    /// - Dependencies: `MessagePartContent`.
     package static func upsertReasoningPart(_ parts: inout [MessagePartContent], text: String) {
         guard !text.isEmpty else { return }
         if let index = parts.lastIndex(where: { if case .reasoning = $0 { return true }; return false }) {
@@ -109,6 +121,10 @@ package enum MessageResponseMergeLogic {
         return false
     }
 
+    /// - Input: части.
+    /// - Output: части без повторов.
+    /// - What: схлопывает повторные части по виду.
+    /// - Dependencies: `MessagePartContent`.
     package static func deduplicatedParts(_ parts: [MessagePartContent]) -> [MessagePartContent] {
         var result: [MessagePartContent] = []
         for part in parts {
@@ -163,6 +179,10 @@ package enum MessageResponseMergeLogic {
         return longest
     }
 
+    /// - Input: сырой текст.
+    /// - Output: видимый очищенный текст.
+    /// - What: снимает протоколы и служебные ⚙️/⏳-строки.
+    /// - Dependencies: `ToolProtocolStripping`.
     private static func sanitizedStoppedCandidate(_ raw: String) -> String {
         let visible = ToolProtocolStripping.visibleText(from: raw)
         var lines = visible.components(separatedBy: "\n")
@@ -173,6 +193,10 @@ package enum MessageResponseMergeLogic {
         return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// - Input: сообщение.
+    /// - Output: reasoning для показа.
+    /// - What: дедуплицирует reasoning и при наличии видимого текста дополнительно чистит.
+    /// - Dependencies: `MessageDisplayLogic.deduplicatedReasoning`, `visibleText`.
     package static func reasoningForDisplay(_ message: Message) -> String {
         let reasoning = MessageDisplayLogic.deduplicatedReasoning(message)
         let visible = visibleText(message)
@@ -187,6 +211,10 @@ package enum MessageResponseMergeLogic {
         return reasoning
     }
 
+    /// - Input: сообщение.
+    /// - Output: склеенные текстовые части.
+    /// - What: собирает непустые `.text`.
+    /// - Dependencies: `MessagePartContent`.
     package static func visibleText(_ message: Message) -> String {
         var chunks: [String] = []
         for part in message.parts {
@@ -196,6 +224,10 @@ package enum MessageResponseMergeLogic {
         return chunks.joined(separator: "\n\n")
     }
 
+    /// - Input: части сервера.
+    /// - Output: части сообщения и склеенный reasoning.
+    /// - What: маппит каждую часть и собирает reasoning-чанки.
+    /// - Dependencies: `MimoMessagePart`, `MessagePartContent`.
     private static func parts(from serverParts: [MimoMessagePart]) -> (parts: [MessagePartContent], reasoning: String) {
         var parts: [MessagePartContent] = []
         var reasoningChunks: [String] = []
@@ -223,6 +255,10 @@ package enum MessageResponseMergeLogic {
         return (parts, reasoningChunks.joined(separator: "\n\n"))
     }
 
+    /// - Input: текст.
+    /// - Output: trimmed-текст с `\n` вместо `\r\n`.
+    /// - What: нормализует переводы строк.
+    /// - Dependencies: нет.
     private static func normalize(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "\r\n", with: "\n")

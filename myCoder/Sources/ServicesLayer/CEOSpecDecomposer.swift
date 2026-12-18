@@ -20,6 +20,10 @@ package enum CEOSpecDecomposer {
             .map { String($0).trimmingCharacters(in: .whitespaces) }
         let hasHeadings = lines.contains { $0.hasPrefix("## ") }
 
+/// - Input: нет.
+/// - Output: нет.
+/// - What: дописывает текущий модуль с brief и заметками в `modules` и сбрасывает накопители.
+/// - Dependencies: `current`, `modules`, `notes`, `brief(for:)`.
         func flush() {
             guard var module = current else { return }
             if module.brief.isEmpty { module.brief = brief(for: module) }
@@ -92,6 +96,10 @@ package enum CEOSpecDecomposer {
     }
 
     /// Достаёт значение после префикса без учёта регистра.
+    /// - Input: `prefix` — String, `lowered` — String, `original` — String
+    /// - Output: String?
+    /// - What: Достаёт значение после префикса без учёта регистра.
+    /// - Dependencies: нет
     private static func value(after prefix: String, in lowered: String,
                               original: String) -> String? {
         guard lowered.hasPrefix(prefix) else { return nil }

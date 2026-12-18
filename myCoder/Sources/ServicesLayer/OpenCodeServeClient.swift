@@ -80,15 +80,27 @@ package enum OpenCodeServeClient {
 
     }
 
+    /// - Input: база URL.
+    /// - Output: URL `/session`.
+    /// - What: аккуратно склеивает со слэшем.
+    /// - Dependencies: нет.
     package static func sessionURL(baseURL: String) -> String {
         baseURL.hasSuffix("/") ? "\(baseURL)session" : "\(baseURL)/session"
     }
 
+    /// - Input: база и id сессии.
+    /// - Output: URL сообщений сессии.
+    /// - What: убирает хвостовой слэш и добавляет путь.
+    /// - Dependencies: нет.
     package static func messageURL(baseURL: String, sessionID: String) -> String {
         let base = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         return "\(base)/session/\(sessionID)/message"
     }
 
+    /// - Input: модель, текст, провайдер.
+    /// - Output: JSON-тело сообщения.
+    /// - What: собирает model и parts с текстовой частью.
+    /// - Dependencies: нет.
     package static func messageBody(modelID: String, text: String, providerID: String = "opencode") -> [String: Any] {
         [
             "model": ["providerID": providerID, "modelID": modelID],
@@ -96,6 +108,10 @@ package enum OpenCodeServeClient {
         ]
     }
 
+    /// - Input: JSON-ответ.
+    /// - Output: id сессии или nil.
+    /// - What: читает поле `id`, отбрасывая пустое.
+    /// - Dependencies: `JSONSerialization`.
     package static func extractSessionID(from data: Data) -> String? {
         guard let json = AppLog.attempt(
             "Parse serve session reply: \(String(decoding: data.prefix(300), as: UTF8.self))",
@@ -107,6 +123,10 @@ package enum OpenCodeServeClient {
 
     /// Join all text parts; tool/step parts are skipped (same contract as the
     /// chat UI: only vendor-produced content completes a turn).
+/// - Input: `data` — Data
+/// - Output: String?
+/// - What: Join all text parts; tool/step parts are skipped (same contract as the chat UI: only vendor-produced content completes a turn).
+/// - Dependencies: `JSONSerialization.jsonObject`
     package static func extractText(from data: Data) -> String? {
         guard let json = AppLog.attempt(
             "Parse serve message reply: \(String(decoding: data.prefix(300), as: UTF8.self))",
@@ -140,6 +160,10 @@ package enum OpenCodeServeClient {
 
     /// Send one turn: create a session unless `sessionID` is given, post the
     /// message, return the model text + the session to reuse.
+/// - Input: `baseURL` — String, `headers` — [String: String], `modelID` — String, `text` — String, `providerID` — String, `sessionID` — String?, `messageID` — String?, `transport` — DirectChatTransport
+/// - Output: SendResult
+/// - What: Send one turn: create a session unless `sessionID` is given, post the message, return the model text + the session to reuse.
+/// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `SendResult`, `Content`, `Type`, `JSONSerialization.data`
     package static func send(baseURL: String,
                      headers: [String: String],
                      modelID: String,
@@ -173,16 +197,28 @@ package enum OpenCodeServeClient {
 
     // MARK: - SSE streaming (prompt_async + /event)
 
+    /// - Input: база и id сессии.
+    /// - Output: URL `prompt_async`.
+    /// - What: склеивает путь без двойного слэша.
+    /// - Dependencies: нет.
     package static func promptAsyncURL(baseURL: String, sessionID: String) -> String {
         let base = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         return "\(base)/session/\(sessionID)/prompt_async"
     }
 
+    /// - Input: база.
+    /// - Output: URL `/event`.
+    /// - What: убирает хвостовой слэш и добавляет путь.
+    /// - Dependencies: нет.
     package static func eventURL(baseURL: String) -> String {
         let base = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         return "\(base)/event"
     }
 
+    /// - Input: база и id сессии.
+    /// - Output: URL списка сообщений.
+    /// - What: делегирует `messageURL`.
+    /// - Dependencies: `messageURL`.
     package static func messageListURL(baseURL: String, sessionID: String) -> String {
         messageURL(baseURL: baseURL, sessionID: sessionID)
     }
@@ -191,6 +227,10 @@ package enum OpenCodeServeClient {
     /// accepted: re-sending would duplicate the user message, so read back
     /// the latest assistant text instead. Returns nil when unavailable —
     /// the caller then falls back to the blocking send.
+/// - Input: `baseURL` — String, `headers` — [String: String], `sessionID` — String, `transport` — DirectChatTransport
+/// - Output: String?
+/// - What: Best-effort recovery when the SSE stream dies after prompt_async was accepted: re-sending would duplicate the user message, so read back the latest assistant text instead. Returns nil when unavailable — the caller then falls back to the blocking send.
+/// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `JSONSerialization.jsonObject`
     package static func fetchLastAssistantText(baseURL: String,
                                        headers: [String: String],
                                        sessionID: String,
@@ -218,6 +258,10 @@ package enum OpenCodeServeClient {
 
     /// Parse one SSE line from the serve `/event` stream. Returns nil for
     /// comments, heartbeats, and unrelated event types.
+/// - Input: `line` — String
+/// - Output: OpenCodeStreamEvent?
+/// - What: Parse one SSE line from the serve `/event` stream. Returns nil for comments, heartbeats, and unrelated event types.
+/// - Dependencies: `OpenCodeStreamEvent`, `JSONSerialization.jsonObject`
     package static func parseStreamEvent(_ line: String) -> OpenCodeStreamEvent? {
         guard line.hasPrefix("data:") else { return nil }
         let json = String(line.dropFirst("data:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -247,6 +291,10 @@ package enum OpenCodeServeClient {
     /// stream. Deltas from other sessions are ignored; a stream that ends
     /// with zero deltas throws `.emptyResponse` so the caller can fall back
     /// to the blocking `send`.
+/// - Input: `baseURL` — String, `headers` — [String: String], `modelID` — String, `text` — String, `providerID` — String, `sessionID` — String?, `messageID` — String?, `transport` — DirectChatTransport, `events` — OpenCodeEventSource
+/// - Output: (String, AsyncThrowingStream<StreamEvent, Error>)
+/// - What: Stream one turn: prompt_async, then text deltas for our session until its `session.idle`. Returns the serve session id plus the live event stream. Deltas from other sessions are ignored; a stream that ends with zero deltas throws `.emptyResponse` so the caller can fall back to the blocking `send`.
+/// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `OpenCodeEventSource`, `URLSessionEventSource`, `AsyncThrowingStream`, `StreamEvent`
     package static func streamSend(baseURL: String,
                            headers: [String: String],
                            modelID: String,
@@ -327,6 +375,10 @@ package enum OpenCodeStreamEvent: Equatable {
 /// Source of raw SSE lines from the serve `/event` endpoint.
 /// Scripted in tests; live over URLSession in production.
 package protocol OpenCodeEventSource {
+    /// - Input: URL и заголовки.
+    /// - Output: поток строк SSE.
+    /// - What: контракт чтения event-stream.
+    /// - Dependencies: нет.
     func lines(url: String, headers: [String: String]) -> AsyncThrowingStream<String, Error>
 }
 
@@ -334,6 +386,10 @@ package protocol OpenCodeEventSource {
 package struct URLSessionEventSource: OpenCodeEventSource {
 
     package init() {}
+    /// - Input: URL и заголовки.
+    /// - Output: поток сырых строк.
+    /// - What: открывает SSE-запрос через URLSession и отдаёт строки.
+    /// - Dependencies: `URLSession`, `AsyncThrowingStream`.
     package func lines(url: String, headers: [String: String]) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {

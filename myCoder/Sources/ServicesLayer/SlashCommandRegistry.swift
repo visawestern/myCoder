@@ -97,6 +97,10 @@ package enum SlashCommandRegistry {
     /// Merge built-in commands with custom `.md` commands from the loader.
     /// Built-ins win on name conflict (custom with the same name is dropped).
     /// Disabled custom commands are excluded (SET-07).
+    /// - Input: `custom` — [CommandEntry]
+    /// - Output: [SlashCommand]
+    /// - What: Merge built-in commands with custom `.md` commands from the loader. Built-ins win on name conflict (custom with the same name is dropped). Disabled custom commands are excluded (SET-07).
+    /// - Dependencies: `CommandEntry`, `AgentResourcesLoader.loadCommands`, `SlashCommand`, `Custom`
     package static func allCommands(custom: [CommandEntry] = AgentResourcesLoader.loadCommands()) -> [SlashCommand] {
         let builtIns = builtInCommands
         let builtInNames = Set(builtIns.map { $0.name })
@@ -123,6 +127,10 @@ package enum SlashCommandRegistry {
         }
     }
 
+    /// - Input: `text` — ввод пользователя.
+    /// - Output: разобранная команда или nil, если это не `/...`.
+    /// - What: отделяет имя команды от аргументов.
+    /// - Dependencies: `ParsedCommand`.
     package static func parse(_ text: String) -> ParsedCommand? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("/") else { return nil }
@@ -139,6 +147,10 @@ package enum SlashCommandRegistry {
     }
 
     /// Resolve a parsed command against the registry.
+    /// - Input: `parsed` — ParsedCommand, `commands` — [SlashCommand]
+    /// - Output: SlashCommand?
+    /// - What: Resolve a parsed command against the registry.
+    /// - Dependencies: `ParsedCommand`, `SlashCommand`
     package static func resolve(_ parsed: ParsedCommand, in commands: [SlashCommand]) -> SlashCommand? {
         commands.first { $0.name == parsed.name }
     }
@@ -173,6 +185,10 @@ package enum SlashCommandRegistry {
     }
 
     /// Order commands so recently-used ones come first (frecency-lite: by recency).
+    /// - Input: `commands` — [SlashCommand]
+    /// - Output: [SlashCommand]
+    /// - What: Order commands so recently-used ones come first (frecency-lite: by recency).
+    /// - Dependencies: `SlashCommand`
     package static func orderedByUsage(_ commands: [SlashCommand]) -> [SlashCommand] {
         let snapshot = history.withLock { $0 }
         let used = snapshot.compactMap { name in commands.first { $0.name == name } }

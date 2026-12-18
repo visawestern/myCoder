@@ -35,6 +35,10 @@ package enum ChatFileLinkLogic {
     ///
     /// - Parameter path: абсолютный путь файла или папки.
     /// - Returns: `URL` со схемой `mycoder-file` или `nil`.
+    /// - Input: `path` — String
+    /// - Output: URL?
+    /// - What: Превратить абсолютный путь в ссылку `mycoder-file`.
+    /// - Dependencies: `URLComponents`
     package static func url(forPath path: String) -> URL? {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.hasPrefix("/") else { return nil }
@@ -54,6 +58,10 @@ package enum ChatFileLinkLogic {
     ///
     /// - Parameter link: значение атрибута `.link` (URL или String).
     /// - Returns: абсолютный путь или `nil`.
+    /// - Input: `link` — Any?
+    /// - Output: String?
+    /// - What: Достать путь из ссылки `mycoder-file`.
+    /// - Dependencies: `URLComponents`
     package static func path(fromLink link: Any?) -> String? {
         if let url = link as? URL {
             guard url.scheme?.lowercased() == scheme,
@@ -98,6 +106,10 @@ package enum ChatFileLinkLogic {
     ///
     /// - Parameter attributed: attributed-строка сообщения.
     /// - Returns: массив `NSRange` в порядке следования.
+    /// - Input: `attributed` — NSAttributedString
+    /// - Output: [NSRange]
+    /// - What: Диапазоны кликабельных путей в attributed-строке.
+    /// - Dependencies: `NSAttributedString`
     package static func clickableRanges(in attributed: NSAttributedString) -> [NSRange] {
         var ranges: [NSRange] = []
         attributed.enumerateAttribute(.chatFilePath, in: NSRange(location: 0, length: attributed.length)) { value, range, _ in
@@ -118,6 +130,10 @@ package enum ChatFileLinkLogic {
     ///   - attributed: attributed-строка сообщения.
     ///   - index: индекс символа в строке.
     /// - Returns: абсолютный путь или `nil`.
+    /// - Input: `attributed` — NSAttributedString, `index` — Int
+    /// - Output: String?
+    /// - What: Путь под индексом символа, или `nil`.
+    /// - Dependencies: `NSAttributedString`
     package static func absolutePath(in attributed: NSAttributedString, at index: Int) -> String? {
         guard index >= 0, index < attributed.length else { return nil }
         return attributed.attribute(.chatFilePath, at: index, effectiveRange: nil) as? String
@@ -133,6 +149,10 @@ package enum ChatFileLinkLogic {
     ///   - windowOrigin: `window.frame.origin` (нижний левый угол окна).
     ///   - inWindow: точка в координатах окна (`convert(_, from: nil)`).
     /// - Returns: точка в глобальных координатах экрана.
+    /// - Input: `windowOrigin` — NSPoint, `inWindow` — NSPoint
+    /// - Output: NSPoint
+    /// - What: Перевести точку из координат окна в координаты экрана.
+    /// - Dependencies: `NSPoint`
     package static func screenPoint(windowOrigin: NSPoint, inWindow: NSPoint) -> NSPoint {
         NSPoint(x: windowOrigin.x + inWindow.x,
                 y: windowOrigin.y + inWindow.y)
@@ -148,6 +168,10 @@ package enum ChatFileLinkLogic {
     ///
     /// - Parameter token: нетокен текста (непустая строка без пробелов).
     /// - Returns: абсолютный путь или `nil`.
+    /// - Input: `token` — String
+    /// - Output: String?
+    /// - What: Распознать токен вида `mycoder-file:/абс/путь` (бесхозный, без host). Модель иногда возвращает файл как сырую ссылку своей схемы, например `mycoder-file:/Users/apple/aquarium_3d.html` (в т.ч. в кавычках). Такие токены должны показываться как обычный путь и быть кликабельными.
+    /// - Dependencies: нет
     package static func path(fromSchemePrefixedToken token: String) -> String? {
         var candidate = token.trimmingCharacters(in: .whitespacesAndNewlines)
         // Срезаем одну обрамляющую пару (кавычки/скобки) до проверки схемы.
@@ -182,6 +206,10 @@ package enum ChatFileLinkLogic {
     ///   - path: путь, распознанный `path(fromSchemePrefixedToken:)`.
     /// - Returns: пара (prefix, suffix) или `nil`, если путь в токене не
     ///   найден.
+    /// - Input: `token` — String, `path` — String
+    /// - Output: (prefix: String, suffix: String)?
+    /// - What: Разделить токен `mycoder-file:/путь` на префикс (обёртки: кавычки/ скобки до схемы) и суффикс (после пути), чтобы билдер отрисовал только путь кликабельным, а обёртки остались обычным текстом, и метка схемы не показывалась. Если метки схемы в токене нет, префикс — пустая строка.
+    /// - Dependencies: нет
     package static func schemeTokenPartition(_ token: String, path: String) -> (prefix: String, suffix: String)? {
         guard let pathRange = token.range(of: path) else { return nil }
         let prefix: String

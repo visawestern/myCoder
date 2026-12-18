@@ -82,6 +82,10 @@ package struct PlanQuestionCardView: View {
     }
 
     @ViewBuilder
+    /// - Input: `question`.
+    /// - Output: вью шага вопроса.
+    /// - What: заголовок, варианты и поле «другое».
+    /// - Dependencies: `optionCard`, `PlanQuestion`.
     private func questionStep(_ question: PlanQuestion) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(question.header.uppercased())
@@ -111,6 +115,10 @@ package struct PlanQuestionCardView: View {
     }
 
     @ViewBuilder
+    /// - Input: вариант и вопрос.
+    /// - Output: карточка варианта.
+    /// - What: рисует иконку выбора и переключает выбор по нажатию.
+    /// - Dependencies: `isSelected`, `iconName`, `toggle`.
     private func optionCard(_ option: PlanQuestionOption, for question: PlanQuestion) -> some View {
         let selected = isSelected(option.id, question: question)
 
@@ -194,17 +202,29 @@ package struct PlanQuestionCardView: View {
         )
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: переходит на предыдущий шаг, если он есть.
+    /// - Dependencies: `PlanQuestionWizardLogic.previousStep`, `currentStep`.
     private func goBack() {
         guard let previous = PlanQuestionWizardLogic.previousStep(from: currentStep) else { return }
         currentStep = previous
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: переходит на следующий шаг, если можно.
+    /// - Dependencies: `canAdvance`, `PlanQuestionWizardLogic.nextStep`.
     private func goNext() {
         guard canAdvance,
               let next = PlanQuestionWizardLogic.nextStep(from: currentStep, total: questions.count) else { return }
         currentStep = next
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: собирает ответы из выборов и текстов и отправляет их.
+    /// - Dependencies: `PlanQuestionLogic.buildReplyAnswers`, `questions`, `selections`, `otherTexts`.
     private func submit() {
         let answers = PlanQuestionLogic.buildReplyAnswers(
             questions: questions,
@@ -214,6 +234,10 @@ package struct PlanQuestionCardView: View {
         onSubmit(answers)
     }
 
+    /// - Input: id варианта и вопрос.
+    /// - Output: нет.
+    /// - What: добавляет/убирает вариант; для одиночного выбора заменяет набор.
+    /// - Dependencies: `selections`, `PlanQuestion`.
     private func toggle(_ optionID: String, for question: PlanQuestion) {
         var selected = selections[question.id] ?? []
         if question.allowsMultiple {
@@ -228,16 +252,28 @@ package struct PlanQuestionCardView: View {
         selections[question.id] = selected
     }
 
+    /// - Input: id варианта и вопрос.
+    /// - Output: true, если вариант выбран.
+    /// - What: проверяет множество выборов вопроса.
+    /// - Dependencies: `selections`.
     private func isSelected(_ optionID: String, question: PlanQuestion) -> Bool {
         selections[question.id]?.contains(optionID) == true
     }
 
+    /// - Input: id варианта и вопрос.
+    /// - Output: SF Symbol состояния выбора.
+    /// - What: круг/square или заливка в зависимости от allowsMultiple.
+    /// - Dependencies: `isSelected`.
     private func iconName(for optionID: String, question: PlanQuestion) -> String {
         isSelected(optionID, question: question)
             ? (question.allowsMultiple ? "checkmark.square.fill" : "largecircle.fill.circle")
             : (question.allowsMultiple ? "square" : "circle")
     }
 
+    /// - Input: id вопроса.
+    /// - Output: биндинг текста «другое».
+    /// - What: get/set поверх otherTexts.
+    /// - Dependencies: `otherTexts`.
     private func binding(for questionID: String) -> Binding<String> {
         Binding(
             get: { otherTexts[questionID] ?? "" },

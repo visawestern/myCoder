@@ -13,6 +13,10 @@ package enum ProjectlessWorkspaceLogic {
     package static var workspaceID: String { ChatSession.standaloneProjectKey }
 
     /// Working directory of a project-less chat.
+    /// - Input: `homeDirectory` — String
+    /// - Output: String
+    /// - What: Working directory of a project-less chat.
+    /// - Dependencies: `FileManager.default`
     package static func workingDirectory(
         homeDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path
     ) -> String {
@@ -20,6 +24,10 @@ package enum ProjectlessWorkspaceLogic {
     }
 
     /// True when the given workspace is the synthetic project-less workspace.
+    /// - Input: `workspace` — Workspace?
+    /// - Output: Bool
+    /// - What: True when the given workspace is the synthetic project-less workspace.
+    /// - Dependencies: `Workspace`
     package static func isProjectless(_ workspace: Workspace?) -> Bool {
         workspace?.id == workspaceID
     }
@@ -27,6 +35,10 @@ package enum ProjectlessWorkspaceLogic {
     /// True when the OPEN CHAT has no project, regardless of the sidebar
     /// selection. An empty directory means the chat was not attached to a
     /// project yet, which is also project-less for write gating.
+    /// - Input: `sessionDirectory` — String?
+    /// - Output: Bool
+    /// - What: True when the OPEN CHAT has no project, regardless of the sidebar selection. An empty directory means the chat was not attached to a project yet, which is also project-less for write gating.
+    /// - Dependencies: нет
     package static func isProjectless(sessionDirectory: String?) -> Bool {
         guard let sessionDirectory else { return true }
         let trimmed = sessionDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -38,6 +50,10 @@ package enum ProjectlessWorkspaceLogic {
     /// A project chat uses its project folder. A project-less chat uses the
     /// home folder even while a project is selected in the sidebar — the open
     /// chat decides, not the sidebar selection.
+    /// - Input: `sessionDirectory` — String?, `workspacePath` — String?, `homeDirectory` — String
+    /// - Output: String
+    /// - What: Working directory of the open chat.
+    /// - Dependencies: `FileManager.default`
     package static func workingDirectory(
         sessionDirectory: String?,
         workspacePath: String?,

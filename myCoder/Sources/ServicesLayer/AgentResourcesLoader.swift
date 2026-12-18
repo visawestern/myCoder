@@ -61,11 +61,19 @@ package struct PluginEntry: Identifiable, Equatable {
     private static let defaults = UserDefaults.standard
     private static let disabledKey = "disabledPlugins"
 
+    /// - Input: id плагина.
+    /// - Output: нет.
+    /// - What: переключает id в списке отключённых и сохраняет.
+    /// - Dependencies: `PluginToggleLogic.toggledDisabledIDs`, `defaults`.
     package static func togglePlugin(id: String) {
         let disabled = defaults.stringArray(forKey: disabledKey) ?? []
         defaults.set(PluginToggleLogic.toggledDisabledIDs(disabled, pluginID: id), forKey: disabledKey)
     }
 
+    /// - Input: id плагина.
+    /// - Output: true, если плагин отключён.
+    /// - What: читает список disabled и инвертирует isEnabled.
+    /// - Dependencies: `PluginToggleLogic`, `defaults`.
     package static func isPluginDisabled(id: String) -> Bool {
         let disabled = defaults.stringArray(forKey: disabledKey) ?? []
         return !PluginToggleLogic.isEnabled(pluginID: id, disabledIDs: disabled)
@@ -73,6 +81,10 @@ package struct PluginEntry: Identifiable, Equatable {
 }
 
 package enum AgentResourcesLoader {
+    /// - Input: home.
+    /// - Output: конфигурации MCP-серверов.
+    /// - What: читает mcp.json и парсит серверы.
+    /// - Dependencies: `MyCoderPaths.mcpConfigURL`, `parseMCPConfig`.
     package static func loadMCPServers(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> [MCPServerEntry] {
         let candidates = [
             MyCoderPaths.mcpConfigURL(homeDirectory: homeDirectory)
@@ -85,6 +97,10 @@ package enum AgentResourcesLoader {
         return []
     }
 
+    /// - Input: home.
+    /// - Output: найденные навыки.
+    /// - What: обходит каталоги навыков и читает SKILL.md.
+    /// - Dependencies: `MyCoderPaths.skillsDir`, `SkillEntry`, `FileManager`.
     package static func loadSkills(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> [SkillEntry] {
         let roots = [
             (MyCoderPaths.skillsDir(homeDirectory: homeDirectory), "myCoder")
@@ -110,6 +126,10 @@ package enum AgentResourcesLoader {
         return results.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    /// - Input: home.
+    /// - Output: установленные плагины.
+    /// - What: читает каталог плагинов и собирает записи.
+    /// - Dependencies: `MyCoderPaths.pluginsDir`, `PluginEntry`.
     package static func loadPlugins(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> [PluginEntry] {
         let root = MyCoderPaths.pluginsDir(homeDirectory: homeDirectory)
         guard let contents = try? FileManager.default.contentsOfDirectory(
@@ -143,10 +163,18 @@ package enum AgentResourcesLoader {
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    /// - Input: home.
+    /// - Output: пользовательские команды.
+    /// - What: делегирует `CommandFileManager.load`.
+    /// - Dependencies: `CommandFileManager`.
     package static func loadCommands(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> [CommandEntry] {
         CommandFileManager.load(homeDirectory: homeDirectory)
     }
 
+    /// - Input: навыки и запрос.
+    /// - Output: отфильтрованные по имени/описанию.
+    /// - What: пустой запрос возвращает всё, иначе case-insensitive поиск.
+    /// - Dependencies: `SkillEntry`.
     package static func filterSkills(_ skills: [SkillEntry], query: String) -> [SkillEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return skills }
@@ -156,12 +184,20 @@ package enum AgentResourcesLoader {
         }
     }
 
+    /// - Input: элементы, запрос, извлекатель имени.
+    /// - Output: отфильтрованные элементы.
+    /// - What: пустой запрос возвращает всё, иначе case-insensitive поиск по имени.
+    /// - Dependencies: нет.
     package static func filterEntries<T>(_ entries: [T], query: String, name: (T) -> String) -> [T] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return entries }
         return entries.filter { name($0).localizedCaseInsensitiveContains(trimmed) }
     }
 
+    /// - Input: URL конфига.
+    /// - Output: серверы или nil при ошибке.
+    /// - What: читает JSON и разбирает mcpServers.
+    /// - Dependencies: `JSONSerialization`, `MCPServerEntry`.
     private static func parseMCPConfig(at url: URL) -> [MCPServerEntry]? {
         guard let data = try? Data(contentsOf: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -193,6 +229,10 @@ package enum AgentResourcesLoader {
 }
 
 package enum PlusMenuCapabilityLogic {
+    /// - Input: все пункты и доступность инструментов.
+    /// - Output: видимые пункты.
+    /// - What: без инструментов оставляет только вложения и фото.
+    /// - Dependencies: `PlusMenuItem`.
     package static func visibleItems(_ all: [PlusMenuItem], canUseTools: Bool) -> [PlusMenuItem] {
         guard canUseTools else {
             return all.filter { $0 == .addAttachment || $0 == .addPhoto }

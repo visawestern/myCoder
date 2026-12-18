@@ -68,6 +68,10 @@ package struct ModelMetadataCatalog: Sendable {
         return ModelMetadataCatalog(data: data)
     }()
 
+    /// - Input: id модели.
+    /// - Output: метаданные модели или nil.
+    /// - What: ищет entry и строит variants из efforts.
+    /// - Dependencies: `entry(for:)`, `MimoProviderModel`.
     package func lookup(modelID: String) -> MimoProviderModel? {
         guard let entry = entry(for: modelID) else { return nil }
         var variants: [String: MimoModelVariant]?
@@ -99,6 +103,10 @@ package struct ModelMetadataCatalog: Sendable {
         )
     }
 
+    /// - Input: id модели.
+    /// - Output: запись каталога или nil.
+    /// - What: перебирает кандидатов и берёт первое совпадение.
+    /// - Dependencies: `candidates(for:)`.
     package func entry(for modelID: String) -> Entry? {
         for candidate in Self.candidates(for: modelID) {
             if let match = models[candidate] { return match }
@@ -106,6 +114,10 @@ package struct ModelMetadataCatalog: Sendable {
         return nil
     }
 
+    /// - Input: id модели.
+    /// - Output: варианты ключа для поиска.
+    /// - What: lowercase, добавляет хвост после `/` и другие формы.
+    /// - Dependencies: нет.
     package static func candidates(for modelID: String) -> [String] {
         let raw = modelID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !raw.isEmpty else { return [] }
@@ -180,10 +192,18 @@ package enum ModelMetadataStore {
     package static let storageKey = "com.mycoder.modelMetadataOverrides"
     private static let separator = "\u{1F}"
 
+    /// - Input: id провайдера и модели.
+    /// - Output: составной ключ.
+    /// - What: склеивает через `separator`.
+    /// - Dependencies: `separator`.
     package static func key(providerID: String, modelID: String) -> String {
         providerID + separator + modelID
     }
 
+    /// - Input: defaults.
+    /// - Output: карта override или [:].
+    /// - What: декодирует JSON по storageKey.
+    /// - Dependencies: `storageKey`, `JSONDecoder`.
     package static func loadAll(defaults: UserDefaults = .standard) -> [String: ModelMetadataOverride] {
         guard let data = defaults.data(forKey: storageKey),
               let map = try? JSONDecoder().decode([String: ModelMetadataOverride].self, from: data) else {
@@ -192,6 +212,10 @@ package enum ModelMetadataStore {
         return map
     }
 
+    /// - Input: id провайдера/модели, defaults.
+    /// - Output: override или nil.
+    /// - What: читает карту по составному ключу.
+    /// - Dependencies: `loadAll`, `key`.
     package static func override(
         providerID: String,
         modelID: String,
@@ -200,6 +224,10 @@ package enum ModelMetadataStore {
         loadAll(defaults: defaults)[key(providerID: providerID, modelID: modelID)]
     }
 
+    /// - Input: override, id провайдера/модели, defaults.
+    /// - Output: нет.
+    /// - What: кладёт override в карту по составному ключу и сохраняет.
+    /// - Dependencies: `loadAll`, `saveAll`, `key`.
     package static func set(
         _ override: ModelMetadataOverride,
         providerID: String,
@@ -220,6 +248,10 @@ package enum ModelMetadataStore {
         NotificationCenter.default.post(name: .modelMetadataChanged, object: nil)
     }
 
+    /// - Input: id провайдера/модели и defaults.
+    /// - Output: нет.
+    /// - What: удаляет запись из карты и весь ключ, если карта пуста.
+    /// - Dependencies: `loadAll`, `key`, `storageKey`.
     package static func clear(providerID: String, modelID: String, defaults: UserDefaults = .standard) {
         var map = loadAll(defaults: defaults)
         map.removeValue(forKey: key(providerID: providerID, modelID: modelID))
@@ -233,6 +265,10 @@ package enum ModelMetadataStore {
 }
 
 package enum ModelMetadataResolver {
+    /// - Input: id модели/провайдера, серверная модель, каталог.
+    /// - Output: итоговые метаданные модели.
+    /// - What: сводит серверные данные, каталог и пользовательский override.
+    /// - Dependencies: `ModelMetadataCatalog`, `MimoProviderModel`.
     package static func resolve(
         modelID: String,
         providerID: String,

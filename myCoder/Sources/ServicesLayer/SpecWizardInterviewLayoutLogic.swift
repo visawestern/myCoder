@@ -21,6 +21,10 @@ package enum SpecWizardInterviewLayoutLogic {
     ///
     /// An answered question is hidden (`isQuestionCardVisible == false`) but its
     /// turns stay in the feed, so nothing the user typed disappears.
+    /// - Input: `hasQuestion` — Bool, `isQuestionCardVisible` — Bool, `hasCompletedSummary` — Bool, `interviewComplete` — Bool
+    /// - Output: [SpecWizardInterviewBlock]
+    /// - What: The live question (or the completion summary) is always on top: the user must never scroll past the history to answer. The feed follows it with the answered exchanges in reverse chronological order, so the question the user just answered is the first row of the list (user directive 2026-10-28), not the last one.
+    /// - Dependencies: `SpecWizardInterviewBlock`
     package static func blocks(
         hasQuestion: Bool,
         isQuestionCardVisible: Bool,
@@ -42,6 +46,10 @@ package enum SpecWizardInterviewLayoutLogic {
     /// its answer; chunks are reversed but kept internally in reading order, so
     /// every block still reads "question, then answer". Turns that do not start
     /// with a planner row are preserved as their own chunk.
+    /// - Input: `turns` — [SpecPlannerTurn]
+    /// - Output: [SpecPlannerTurn]
+    /// - What: Reorder a chronological transcript so the newest exchange comes first.
+    /// - Dependencies: `SpecPlannerTurn`
     package static func newestFirst(_ turns: [SpecPlannerTurn]) -> [SpecPlannerTurn] {
         var chunks: [[SpecPlannerTurn]] = []
         for turn in turns {
@@ -56,6 +64,10 @@ package enum SpecWizardInterviewLayoutLogic {
 
     /// Drop the live question from the transcript while its answer card is on
     /// screen, so the same question is never rendered twice (the card owns it).
+    /// - Input: `turns` — [SpecPlannerTurn], `excludingLiveQuestion` — Bool
+    /// - Output: [SpecPlannerTurn]
+    /// - What: Drop the live question from the transcript while its answer card is on screen, so the same question is never rendered twice (the card owns it).
+    /// - Dependencies: `SpecPlannerTurn`
     package static func history(_ turns: [SpecPlannerTurn], excludingLiveQuestion: Bool) -> [SpecPlannerTurn] {
         guard excludingLiveQuestion,
               let index = turns.lastIndex(where: { $0.role == "planner" }) else {

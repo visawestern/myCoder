@@ -1,6 +1,5 @@
 import Foundation
 import CoreGraphics
-import SwiftUI
 
 package enum ChatPanelLayoutLogic {
     package static let emptyStateStackSpacing: CGFloat = 24
@@ -23,8 +22,4 @@ package enum ChatPanelLayoutLogic {
 package enum MyCoderLogoSpec {
     package static let markText = "myCoder code mark"
     package static let accentHex = "6EE7F2"
-
-    package static var accentColor: Color {
-        Color(red: 0.431, green: 0.906, blue: 0.949)
-    }
 }

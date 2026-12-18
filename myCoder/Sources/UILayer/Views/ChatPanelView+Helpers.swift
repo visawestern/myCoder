@@ -43,6 +43,10 @@ package struct ChatRowFrameReporter: ViewModifier {
         self.isLatest = isLatest
     }
 
+    /// - Input: `content`.
+    /// - Output: контент с фоном строки.
+    /// - What: всегда рисует фон, меняя только значение (стабильная идентичность).
+    /// - Dependencies: `isUser`, `isLatest`.
     package func body(content: Content) -> some View {
         // A5 (ревью 2026-12-13): фон есть ВСЕГДА, меняется только значение.
         // Раньше `if isUser || isLatest` давал строке другую ветку и, значит,
@@ -65,6 +69,10 @@ package struct ChatRowFrameReporter: ViewModifier {
 }
 
 extension View {
+    /// - Input: id строки, флаги пользователя/последней.
+    /// - Output: вью с репортером фрейма.
+    /// - What: применяет `ChatRowFrameReporter`.
+    /// - Dependencies: `ChatRowFrameReporter`.
     package func chatRowFrameReporter(id: String, isUser: Bool, isLatest: Bool = false) -> some View {
         modifier(ChatRowFrameReporter(rowID: id, isUser: isUser, isLatest: isLatest))
     }
@@ -73,6 +81,10 @@ extension View {
 /// Names the chat scroll coordinate space and reports the visible viewport
 /// frame inside it.
 package struct ChatScrollSpaceReporter: ViewModifier {
+    /// - Input: `content`.
+    /// - Output: контент с координатным пространством чата.
+    /// - What: добавляет `ChatScrollSpace` и репортер.
+    /// - Dependencies: `ChatScrollSpace.name`.
     package func body(content: Content) -> some View {
         content
             .coordinateSpace(name: ChatScrollSpace.name)
@@ -88,6 +100,10 @@ package struct ChatScrollSpaceReporter: ViewModifier {
 }
 
 extension View {
+    /// - Input: нет.
+    /// - Output: вью с модификатором репортера.
+    /// - What: применяет `ChatScrollSpaceReporter`.
+    /// - Dependencies: `ChatScrollSpaceReporter`.
     package func chatScrollSpaceReporter() -> some View {
         modifier(ChatScrollSpaceReporter())
     }

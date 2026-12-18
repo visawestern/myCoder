@@ -86,6 +86,10 @@ package struct CommandsSettingsView: View {
         }
     }
 
+    /// - Input: встроенная команда.
+    /// - Output: строка списка встроенных команд.
+    /// - What: показывает иконку/имя/описание команды.
+    /// - Dependencies: `SlashCommand`, `Color.mimo`.
     private func builtInRow(_ cmd: SlashCommand) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: cmd.icon)
@@ -116,6 +120,10 @@ package struct CommandsSettingsView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
+    /// - Input: пользовательская команда.
+    /// - Output: строка команды с действиями.
+    /// - What: рисует статус, имя и кнопки правки/удаления.
+    /// - Dependencies: `CommandEntry`.
     private func commandRow(_ command: CommandEntry) -> some View {
         HStack(spacing: 10) {
             Image(systemName: command.isEnabled ? "terminal" : "terminal.slash")
@@ -169,6 +177,10 @@ package struct CommandsSettingsView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: перечитывает команды из файлов.
+    /// - Dependencies: `CommandFileManager.load`.
     private func reload() {
         commands = CommandFileManager.load()
     }
@@ -274,6 +286,10 @@ package struct CommandEditorSheet: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: валидирует имя/тело и сохраняет команду или показывает ошибку.
+    /// - Dependencies: `CommandFileManager.sanitized`, `L.t`, `errorMessage`.
     private func save() {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !CommandFileManager.sanitized(name: trimmedName).isEmpty else {

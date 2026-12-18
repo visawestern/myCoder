@@ -25,6 +25,10 @@ package enum SendRoute: Equatable {
 
 package enum SendRouteResolver {
     /// Determine the route for the selected provider id.
+    /// - Input: `selectedProviderID` — String, `selectedModel` — String, `serverConnected` — Bool, `isACP` — Bool, `customProviders` — [CustomProvider], `localProviders` — [LocalProviderConfig], `webProviderIDs` — [String]
+    /// - Output: SendRoute
+    /// - What: Determine the route for the selected provider id.
+    /// - Dependencies: `CustomProvider`, `LocalProviderConfig`, `SendRoute`, `WebProviderConnectivity.configID`
     package static func route(
         selectedProviderID: String,
         selectedModel: String,
@@ -71,6 +75,10 @@ package enum SendRouteResolver {
     }
 
     /// Whether a route is ready to send without the MiMo Serve connection.
+    /// - Input: `route` — SendRoute
+    /// - Output: Bool
+    /// - What: Whether a route is ready to send without the MiMo Serve connection.
+    /// - Dependencies: `SendRoute`
     package static func requiresServer(_ route: SendRoute) -> Bool {
         if case .mimoServe = route { return true }
         return false
@@ -83,6 +91,10 @@ package enum SendRouteGuard {
     /// Returns a user-facing error for a `.none` route (the view shows it and
     /// stops instead of falling through into the serve branch). All other
     /// routes are handled by their own branch, so they yield nil.
+    /// - Input: `route` — SendRoute, `serverConnected` — Bool
+    /// - Output: String?
+    /// - What: Returns a user-facing error for a `.none` route (the view shows it and stops instead of falling through into the serve branch). All other routes are handled by their own branch, so they yield nil.
+    /// - Dependencies: `SendRoute`, `No`, `Choose`, `Connect`
     package static func errorMessage(for route: SendRoute, serverConnected: Bool) -> String? {
         guard case .none = route else { return nil }
         if serverConnected {
@@ -94,6 +106,10 @@ package enum SendRouteGuard {
     /// Message shown when a web route's stored config no longer exists
     /// (deleted after selection) — Round 8 R2: the old flow fell through into
     /// the serve branch and produced a confusing error.
+    /// - Input: `configID` — String
+    /// - Output: String?
+    /// - What: Message shown when a web route's stored config no longer exists (deleted after selection) — Round 8 R2: the old flow fell through into the serve branch and produced a confusing error.
+    /// - Dependencies: `The`, `Reconnect`, `Settings`
     package static func webConfigMissingMessage(configID: String) -> String? {
         "The web provider \"\(configID)\" is no longer configured. Reconnect it in Settings before sending."
     }

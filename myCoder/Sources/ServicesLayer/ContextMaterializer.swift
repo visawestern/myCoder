@@ -15,6 +15,10 @@ package enum ContextMaterializer {
     /// Default cap for the whole materialized context (bytes of UTF-8).
     package static let defaultMaxTotalBytes = 120_000
 
+    /// - Input: задача, корень, лимиты блока/суммы/файла.
+    /// - Output: собранный контекст блоков.
+    /// - What: материализует ссылки задачи в ограниченный по размеру текст.
+    /// - Dependencies: `codeBlock`, `TaskReference`, `ProjectFileIndexLogic`.
     package static func materialize(task: AtomicTask,
                             projectRoot: String,
                             maxBlockBytes: Int = defaultMaxBlockBytes,
@@ -83,6 +87,10 @@ package enum ContextMaterializer {
     /// `fallbackReason` помечает блок, когда точная ссылка не сработала и
     /// вызывающий показал файл целиком: честность «что и почему показано»
     /// сохраняется (запрос 2026-11-13).
+    /// - Input: `reference` — TaskReference, `projectRoot` — String, `maxBytes` — Int, `maxFileBytes` — Int, `fallbackReason` — String?
+    /// - Output: String
+    /// - What: Builds one code block for a reference. Internal so `TurnContextCompiler` can compose sections without inventing its own file reading.
+    /// - Dependencies: `TaskReference`, `ProjectFileIndexLogic.defaultMaxFileSize`
     package static func block(for reference: TaskReference,
                       projectRoot: String,
                       maxBytes: Int = defaultMaxBlockBytes,
@@ -92,6 +100,10 @@ package enum ContextMaterializer {
                       maxFileBytes: maxFileBytes, fallbackReason: fallbackReason)
     }
 
+    /// - Input: ссылка, корень, лимиты, причина fallback.
+    /// - Output: markdown-блок кода.
+    /// - What: читает файл, обрезает по лимитам и оборачивает с заголовком.
+    /// - Dependencies: `TaskReference`.
     private static func codeBlock(for reference: TaskReference,
                                   projectRoot: String,
                                   maxBytes: Int,
@@ -226,6 +238,10 @@ package enum ContextMaterializer {
     }
 
     /// `123 | code` — the file's real line number in front of every line.
+    /// - Input: `lines` — [String], `range` — ClosedRange<Int>
+    /// - Output: String
+    /// - What: `123 | code` — the file's real line number in front of every line.
+    /// - Dependencies: `ClosedRange`
     private static func renderBody(lines: [String], range: ClosedRange<Int>) -> String {
         (range.lowerBound...range.upperBound)
             .map { "\($0) | \(lines[$0 - 1])" }
@@ -237,6 +253,10 @@ package enum ContextMaterializer {
     /// Resolves a project-relative path and refuses anything that leaves the
     /// project root — including `..` traversal, absolute paths and symlinks
     /// that point outside.
+    /// - Input: `path` — String, `projectRoot` — String
+    /// - Output: URL
+    /// - What: Resolves a project-relative path and refuses anything that leaves the project root — including `..` traversal, absolute paths and symlinks that point outside.
+    /// - Dependencies: `LocalCompilerError.outsideProject`
     private static func resolve(path: String, projectRoot: String) throws -> URL {
         guard !path.hasPrefix("/") else {
             throw LocalCompilerError.outsideProject(path: path)
@@ -255,6 +275,10 @@ package enum ContextMaterializer {
         return resolved
     }
 
+    /// - Input: URL и корень.
+    /// - Output: true, если путь внутри корня.
+    /// - What: сравнивает префикс пути с границей каталога.
+    /// - Dependencies: нет.
     private static func isInside(_ url: URL, root: URL) -> Bool {
         let path = url.path
         return path == root.path || path.hasPrefix(root.path + "/")
@@ -262,10 +286,18 @@ package enum ContextMaterializer {
 
     // MARK: - Helpers
 
+    /// - Input: `reference`.
+    /// - Output: ключ уникальности ссылки.
+    /// - What: склеивает путь, границы строк и символ.
+    /// - Dependencies: `TaskReference`.
     private static func dedupKey(_ reference: TaskReference) -> String {
         "\(reference.path)|\(reference.startLine.map(String.init) ?? "-")|\(reference.endLine.map(String.init) ?? "-")|\(reference.symbol ?? "-")"
     }
 
+    /// - Input: `reference`.
+    /// - Output: подпись `path:start-end`.
+    /// - What: добавляет диапазон строк, если он задан.
+    /// - Dependencies: `TaskReference`.
     private static func referenceLabel(_ reference: TaskReference) -> String {
         var label = reference.path
         if let start = reference.startLine {

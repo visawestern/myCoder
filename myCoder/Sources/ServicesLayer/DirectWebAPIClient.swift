@@ -55,6 +55,10 @@ package struct SSEEvent: Codable, Equatable {
 private struct DirectWebAPIClientLogger {
     private let prefix = "[DirectWebAPIClient]"
 
+/// - Input: `message` — текст лога.
+/// - Output: нет.
+/// - What: дописывает префикс и пишет в лог-файл smart send.
+/// - Dependencies: `SmartSendLogFile`, `prefix`.
     package func log(_ message: String) {
         let formatted = "\(prefix) \(message)"
         SmartSendLogFile.write(formatted)
@@ -121,6 +125,10 @@ package enum DirectWebAPIClient {
     /// 3. Send via URLSession
     /// 4. Parse response
     /// 5. Handle errors
+/// - Input: `message` — String, `endpoint` — ChatAPIEndpoint, `cookies` — [BrowserCookie], `timeout` — TimeInterval, `session` — URLSession
+/// - Output: DirectAPIResult
+/// - What: Send a message directly via API.
+/// - Dependencies: `ChatAPIEndpoint`, `BrowserCookie`, `TimeInterval`, `URLSession`, `DirectAPIResult`, `NetworkInterceptor.buildDirectRequest`
     public static func send(
         message: String,
         endpoint: ChatAPIEndpoint,
@@ -207,6 +215,10 @@ package enum DirectWebAPIClient {
     ///
     /// data: [DONE]
     /// ```
+/// - Input: `message` — String, `endpoint` — ChatAPIEndpoint, `cookies` — [BrowserCookie], `session` — URLSession, `onChunk` — @escaping (SSEEvent) -> Void
+/// - Output: DirectAPIResult
+/// - What: Send a message and stream the response via SSE.
+/// - Dependencies: `ChatAPIEndpoint`, `BrowserCookie`, `URLSession`, `SSEEvent`, `DirectAPIResult`, `NetworkInterceptor.buildDirectRequest`
     public static func stream(
         message: String,
         endpoint: ChatAPIEndpoint,
@@ -299,6 +311,10 @@ package enum DirectWebAPIClient {
     ///
     /// - Parameter cookies: HTTP cookies
     /// - Returns: Cookie header value ("name1=value1; name2=value2")
+/// - Input: `cookies` — [HTTPCookie]
+/// - Output: String
+/// - What: Extract cookies from HTTPCookie array.
+/// - Dependencies: `HTTPCookie`
     public static func extractCookies(from cookies: [HTTPCookie]) -> String {
         cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
     }
@@ -307,6 +323,10 @@ package enum DirectWebAPIClient {
     ///
     /// - Parameter browserCookies: Browser cookies from the AntiBrowser tab
     /// - Returns: HTTPCookie array for URLSession
+/// - Input: `browserCookies` — [BrowserCookie]
+/// - Output: [HTTPCookie]
+/// - What: Convert BrowserCookie array to HTTPCookie array.
+/// - Dependencies: `BrowserCookie`, `HTTPCookie`, `HTTPCookiePropertyKey`
     public static func convertCookies(_ browserCookies: [BrowserCookie]) -> [HTTPCookie] {
         browserCookies.compactMap { cookie in
             var properties: [HTTPCookiePropertyKey: Any] = [
@@ -334,6 +354,10 @@ package enum DirectWebAPIClient {
     /// id: evt_123
     /// retry: 5000
     /// ```
+/// - Input: `eventStr` — String
+/// - Output: SSEEvent?
+/// - What: Parse SSE event string into SSEEvent.
+/// - Dependencies: `SSEEvent`
     public static func parseSSEEvent(_ eventStr: String) -> SSEEvent? {
         let lines = eventStr.components(separatedBy: "\n")
         var eventType = "message"
@@ -366,6 +390,10 @@ package enum DirectWebAPIClient {
     ///   - headers: Response headers
     ///   - headerName: Header to extract from (default: "Authorization")
     /// - Returns: Auth token value (without "Bearer " prefix)
+/// - Input: `headers` — [String: String], `headerName` — String
+/// - Output: String?
+/// - What: Extract auth token from headers.
+/// - Dependencies: `Authorization`, `Bearer`
     public static func extractToken(from headers: [String: String], headerName: String = "Authorization") -> String? {
         guard let header = headers[headerName] else { return nil }
         if header.hasPrefix("Bearer ") {
@@ -380,6 +408,10 @@ package enum DirectWebAPIClient {
     ///   - cookies: Browser cookies
     ///   - tokenName: Cookie name (e.g., "session_token")
     /// - Returns: Token value
+/// - Input: `cookies` — [BrowserCookie], `tokenName` — String
+/// - Output: String?
+/// - What: Extract auth token from cookies.
+/// - Dependencies: `BrowserCookie`
     public static func extractToken(from cookies: [BrowserCookie], tokenName: String) -> String? {
         cookies.first { $0.name == tokenName }?.value
     }

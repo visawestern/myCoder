@@ -48,6 +48,10 @@ package final class MyCoderAPIServer {
     package var appStateProvider: (@MainActor () -> AppState?)?
     /// Состояние приложения, с которым работает этот сервер.
     @MainActor
+    /// - Input: нет
+    /// - Output: AppState?
+    /// - What: Состояние приложения, с которым работает этот сервер.
+    /// - Dependencies: `AppState`
     package func currentAppState() -> AppState? {
         if let appStateProvider { return appStateProvider() }
         return __myCoderAppState
@@ -84,6 +88,10 @@ package final class MyCoderAPIServer {
     /// простой читаемый вызов. Всё, что трогает `AppState`, обязано идти
     /// через этот помощник.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Выполняет чтение на главном акторе и возвращает значение.
+    /// - Dependencies: нет
     package static func mainRead<T>(_ body: @MainActor () -> T) -> T {
         body()
     }
@@ -91,6 +99,10 @@ package final class MyCoderAPIServer {
     /// Останавливает listener. Вызывается при выходе из приложения, чтобы
     /// последний запрос не ушёл в мост, который сейчас умрёт (живой прогон
     /// 2026-11-04). Повторный вызов — no-op.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Останавливает listener. Вызывается при выходе из приложения, чтобы последний запрос не ушёл в мост, который сейчас умрёт (живой прогон 2026-11-04). Повторный вызов — no-op.
+    /// - Dependencies: `MyCoderAPIServer.stop`
     package func stop() {
         listener?.cancel()
         listener = nil

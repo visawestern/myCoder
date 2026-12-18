@@ -13,6 +13,10 @@ extension AppState {
     ///
     /// Вход: режим агента (для serve/ACP agent-поля). Выход: контекст.
     /// Зависимости: `LocalProviderLogic`, `WebProviderConnectivity`.
+    /// - Input: `agentMode` — AgentMode?
+    /// - Output: RoleTransportContext
+    /// - What: Snapshot of every provider catalog the role resolver needs. Values only — no credentials are copied out of their secure stores.
+    /// - Dependencies: `AgentMode`, `RoleTransportContext`, `LocalProviderLogic.load`
     package func roleTransportContext(agentMode: AgentMode? = nil) -> RoleTransportContext {
         RoleTransportContext(
             customProviders: customProviders,
@@ -30,6 +34,10 @@ extension AppState {
     ///
     /// Вход: нет (читает текущий выбор). Выход: `ModelAssignment`.
     /// Зависимости: `effectiveSelectedModel`, `ModelCallParametersStore`.
+    /// - Input: нет
+    /// - Output: ModelAssignment
+    /// - What: The composer's current selection as the primary assignment every unassigned role falls back to.
+    /// - Dependencies: `ModelAssignment`, `ModelParameterResolver.parameters`
     package func primaryModelAssignment() -> ModelAssignment {
         let model = effectiveSelectedModel()
         return ModelAssignment(
@@ -46,6 +54,10 @@ extension AppState {
     /// Вход: назначение. Выход: true/false/nil.
     /// Зависимости: `ModelMetadataResolver`, `ModelMetadataStore`,
     /// `ProviderSettingsLogic`.
+    /// - Input: `assignment` — ModelAssignment
+    /// - Output: Bool?
+    /// - What: Vision capability of a model from the REAL catalog: manual override → provider metadata → bundled catalog. `nil` means "not reported" and is never treated as a name-based guess (M1 contract).
+    /// - Dependencies: `ModelAssignment`, `ModelMetadataResolver.resolve`, `ProviderSettingsLogic.model`, `ModelMetadataStore.override`
     package func catalogVisionSupport(for assignment: ModelAssignment) -> Bool? {
         ModelMetadataResolver.resolve(
             modelID: assignment.modelID,
@@ -69,6 +81,10 @@ extension AppState {
     /// Вход: корень проекта, id чата. Выход: нет (обновляет published-состояние).
     /// Зависимости: `ModelRoutingStore`, `ModelRouteJournalStore`.
     @MainActor
+/// - Input: `projectRoot` — String, `sessionID` — String?
+/// - Output: нет
+/// - What: Loads the routing configuration for a project/chat pair: chat override first, then the project default, then the empty single-model config. Also refreshes the executed-route journal for that chat.
+/// - Dependencies: `ModelRoutingStore`, `ModelRoutingConfiguration`
     package func loadModelRouting(projectRoot: String, sessionID: String?) {
         let stored = ModelRoutingStore().configuration(projectRoot: projectRoot, sessionID: sessionID)
         modelRoutingConfiguration = stored ?? ModelRoutingConfiguration()
@@ -82,6 +98,10 @@ extension AppState {
     /// Выход: запись в UserDefaults, bump ревизии для UI.
     /// Зависимости: `ModelRoutingStore`.
     @MainActor
+    /// - Input: `projectRoot` — String, `sessionID` — String?
+    /// - Output: нет
+    /// - What: Persists the edited configuration to the selected scope (chat override or project default). Mode switches never discard role assignments.
+    /// - Dependencies: `ModelRoutingStore`
     package func saveModelRouting(projectRoot: String, sessionID: String?) {
         let store = ModelRoutingStore()
         if modelRoutingScopeIsChat, let sessionID, !sessionID.isEmpty {
@@ -97,6 +117,10 @@ extension AppState {
     /// Вход: запись узла. Выход: нет.
     /// Зависимости: `ModelRouteJournalStore`.
     @MainActor
+    /// - Input: `entry` — TurnRouteJournalEntry
+    /// - Output: нет
+    /// - What: Appends one executed node to the chat journal and refreshes the panel.
+    /// - Dependencies: `TurnRouteJournalEntry`
     package func recordRouteJournalEntry(_ entry: TurnRouteJournalEntry) {
         modelRouteJournalStore.append(entry)
         if let sessionID = entry.sessionID,
@@ -111,6 +135,10 @@ extension AppState {
     /// Вход: нет. Выход: строка состояния селекта.
     /// Зависимости: `modelRoutingConfiguration`, `primaryModelAssignment`.
     @MainActor
+    /// - Input: нет
+    /// - Output: String
+    /// - What: Short label for the composer selector: «Единая: provider/model» or «Маршруты: готово/всего» по ролям цепочки текущего режима (S12).
+    /// - Dependencies: `ModelRoutingLabelLogic.single`, `TurnRouteGraph.build`, `ModelRoutingPanelLogic.readyRoleCount`, `ModelRoutingLabelLogic.perRole`
     package func modelRoutingShortLabel() -> String {
         switch modelRoutingConfiguration.mode {
         case .single:
@@ -136,6 +164,10 @@ extension AppState {
     /// Whether the resolved chain sends data to more than one provider — the
     /// composer shows an explicit cross-provider warning before the first send.
     @MainActor
+    /// - Input: нет
+    /// - Output: Bool
+    /// - What: Whether the resolved chain sends data to more than one provider — the composer shows an explicit cross-provider warning before the first send.
+    /// - Dependencies: `ModelRouteResolver`
     package func modelRoutingUsesMultipleProviders() -> Bool {
         ModelRouteResolver(
             configuration: modelRoutingConfiguration,

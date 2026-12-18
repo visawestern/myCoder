@@ -3,6 +3,10 @@ import Foundation
 /// Cost values are provider-reported data, not estimates. A missing, negative,
 /// NaN, or infinite value cannot be presented as a monetary charge.
 package enum UsageCostSafety {
+    /// - Input: стоимость или nil.
+    /// - Output: конечная неотрицательная стоимость или nil.
+    /// - What: отбрасывает NaN/бесконечность/отрицательные.
+    /// - Dependencies: нет.
     package static func sanitized(_ costUSD: Double?) -> Double? {
         guard let costUSD, costUSD.isFinite, costUSD >= 0 else { return nil }
         return costUSD
@@ -77,10 +81,18 @@ package struct UsageDateRange: Equatable {
         self.end = end
     }
 
+    /// - Input: число дней и текущее время.
+    /// - Output: диапазон от now-days до now.
+    /// - What: строит `UsageDateRange`.
+    /// - Dependencies: `UsageDateRange`.
     package static func lastDays(_ days: Int, now: Date = Date()) -> UsageDateRange {
         UsageDateRange(start: now.addingTimeInterval(-Double(days) * 86400), end: now)
     }
 
+    /// - Input: дата.
+    /// - Output: true, если дата в [start, end].
+    /// - What: включительная проверка диапазона.
+    /// - Dependencies: нет.
     package func contains(_ date: Date) -> Bool { date >= start && date <= end }
 }
 
@@ -89,6 +101,10 @@ package struct UsageDateRange: Equatable {
 package enum UsageStatisticsAggregator {
 
     /// Filter points to a date range (plan Блок 2 п.15).
+    /// - Input: `points` — [UsageDataPoint], `range` — UsageDateRange?
+    /// - Output: [UsageDataPoint]
+    /// - What: Filter points to a date range (plan Блок 2 п.15).
+    /// - Dependencies: `UsageDataPoint`, `UsageDateRange`
     package static func filter(_ points: [UsageDataPoint], range: UsageDateRange?) -> [UsageDataPoint] {
         guard let range = range else { return points }
         return points.filter { range.contains($0.timestamp) }
@@ -96,6 +112,10 @@ package enum UsageStatisticsAggregator {
 
     /// Normalize a model id so `gpt-4o-2024-08-06` and `gpt-4o` aggregate together
     /// (plan Блок 4 п.49). Strips a trailing date/snapshot suffix.
+    /// - Input: `model` — String
+    /// - Output: String
+    /// - What: Normalize a model id so `gpt-4o-2024-08-06` and `gpt-4o` aggregate together (plan Блок 4 п.49). Strips a trailing date/snapshot suffix.
+    /// - Dependencies: `NSRegularExpression`
     package static func normalizeModelName(_ model: String) -> String {
         // Remove a trailing "-YYYY-MM-DD" or "-YYYYMMDD" snapshot suffix.
         let patterns = ["-\\d{4}-\\d{2}-\\d{2}$", "-\\d{8}$"]
@@ -110,21 +130,37 @@ package enum UsageStatisticsAggregator {
     }
 
     /// Aggregate by model (normalized) (plan Блок 2 п.16).
+    /// - Input: `points` — [UsageDataPoint], `normalize` — Bool
+    /// - Output: [UsageAggregate]
+    /// - What: Aggregate by model (normalized) (plan Блок 2 п.16).
+    /// - Dependencies: `UsageDataPoint`, `UsageAggregate`
     package static func aggregateByModel(_ points: [UsageDataPoint], normalize: Bool = true) -> [UsageAggregate] {
         aggregate(points) { normalize ? normalizeModelName($0.model) : $0.model }
     }
 
     /// Aggregate by provider (plan Блок 4 п.38).
+    /// - Input: `points` — [UsageDataPoint]
+    /// - Output: [UsageAggregate]
+    /// - What: Aggregate by provider (plan Блок 4 п.38).
+    /// - Dependencies: `UsageDataPoint`, `UsageAggregate`
     package static func aggregateByProvider(_ points: [UsageDataPoint]) -> [UsageAggregate] {
         aggregate(points) { $0.provider }
     }
 
     /// Aggregate by harness profile (eval harness-tax C1): messageCount per
     /// profile is the turn proxy, tokens/cost show the profile's price.
+    /// - Input: `points` — [UsageDataPoint]
+    /// - Output: [UsageAggregate]
+    /// - What: Aggregate by harness profile (eval harness-tax C1): messageCount per profile is the turn proxy, tokens/cost show the profile's price.
+    /// - Dependencies: `UsageDataPoint`, `UsageAggregate`
     package static func aggregateByProfile(_ points: [UsageDataPoint]) -> [UsageAggregate] {
         aggregate(points) { $0.profile.rawValue }
     }
 
+    /// - Input: точки и функция ключа.
+    /// - Output: агрегаты по ключу.
+    /// - What: суммирует сообщения/токены и стоимость по группам.
+    /// - Dependencies: `UsageAggregate`, `UsageDataPoint`.
     private static func aggregate(_ points: [UsageDataPoint], key: (UsageDataPoint) -> String) -> [UsageAggregate] {
         var map: [String: UsageAggregate] = [:]
         for p in points {
@@ -144,18 +180,30 @@ package enum UsageStatisticsAggregator {
 
     /// The most-used model by token volume over the period (plan Блок 2 п.19).
     /// This is BY ACTUAL USAGE, not the currently-selected model.
+    /// - Input: `points` — [UsageDataPoint]
+    /// - Output: String?
+    /// - What: The most-used model by token volume over the period (plan Блок 2 п.19). This is BY ACTUAL USAGE, not the currently-selected model.
+    /// - Dependencies: `UsageDataPoint`
     package static func favoriteModel(_ points: [UsageDataPoint]) -> String? {
         aggregateByModel(points).first?.key
     }
 
     /// Number of unique calendar days with at least one message (plan Блок 2 п.20).
     /// Correctly counts distinct days, not reused session count.
+    /// - Input: `points` — [UsageDataPoint], `calendar` — Calendar
+    /// - Output: Int
+    /// - What: Number of unique calendar days with at least one message (plan Блок 2 п.20). Correctly counts distinct days, not reused session count.
+    /// - Dependencies: `UsageDataPoint`, `Calendar`
     package static func activeDays(_ points: [UsageDataPoint], calendar: Calendar = .current) -> Int {
         let days = Set(points.map { calendar.startOfDay(for: $0.timestamp) })
         return days.count
     }
 
     /// Total tokens/cost across all points (cost nil if no point had cost).
+    /// - Input: `points` — [UsageDataPoint]
+    /// - Output: (tokens: Int, cost: Double?)
+    /// - What: Total tokens/cost across all points (cost nil if no point had cost).
+    /// - Dependencies: `UsageDataPoint`
     package static func totals(_ points: [UsageDataPoint]) -> (tokens: Int, cost: Double?) {
         let tokens = points.reduce(0) { $0 + $1.totalTokens }
         let costs = points.compactMap { $0.costUSD }
@@ -164,6 +212,10 @@ package enum UsageStatisticsAggregator {
 
     /// Cost display: "N/A" for local providers, formatted USD otherwise
     /// (plan Блок 2 п.22 — no misleading "$0.00").
+    /// - Input: `cost` — Double?
+    /// - Output: String
+    /// - What: Cost display: "N/A" for local providers, formatted USD otherwise (plan Блок 2 п.22 — no misleading "$0.00").
+    /// - Dependencies: `UsageCostSafety.sanitized`
     package static func costLabel(_ cost: Double?) -> String {
         guard let cost = UsageCostSafety.sanitized(cost) else { return "N/A" }
         return String(format: "$%.2f", cost)

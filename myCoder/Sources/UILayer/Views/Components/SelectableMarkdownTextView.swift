@@ -192,6 +192,10 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
         return CGSize(width: width, height: height)
     }
 
+    /// - Input: нет.
+    /// - Output: координатор меню открытия файлов.
+    /// - What: создаёт `FileOpenMenuCoordinator`.
+    /// - Dependencies: `FileOpenMenuCoordinator`.
     package func makeCoordinator() -> FileOpenMenuCoordinator {
         FileOpenMenuCoordinator()
     }
@@ -200,6 +204,10 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     /// по фактической раскладке. Петля роста bounds, которую давал возврат
     /// этой ширины раньше, шла от сайд-эффекта `setFrameSize` в измерении
     /// (убрана 14.12); без него возврат стабилен и в прямом хостинге.
+    /// - Input: `textView` — NSTextView
+    /// - Output: CGFloat?
+    /// - What: Ширина непосредственного платформы-хоста: SwiftUI выделяет его по фактической раскладке. Петля роста bounds, которую давал возврат этой ширины раньше, шла от сайд-эффекта `setFrameSize` в измерении (убрана 14.12); без него возврат стабилен и в прямом хостинге.
+    /// - Dependencies: `NSTextView`
     private static func chatHostWidth(from textView: NSTextView) -> CGFloat? {
         var ancestor = textView.superview
         while let view = ancestor {
@@ -214,6 +222,10 @@ package struct SelectableMarkdownTextView: NSViewRepresentable {
     /// Строка покидает дерево (LazyVStack уничтожил её): возвращаем view
     /// в пул для повторного использования. Сначала отцепляем, чтобы пул
     /// гарантированно принял его (защита от повторного родительства).
+    /// - Input: `nsView` — NSTextView, `coordinator` — FileOpenMenuCoordinator
+    /// - Output: нет
+    /// - What: Строка покидает дерево (LazyVStack уничтожил её): возвращаем view в пул для повторного использования. Сначала отцепляем, чтобы пул гарантированно принял его (защита от повторного родительства).
+    /// - Dependencies: `NSTextView`, `FileOpenMenuCoordinator`, `PathClickTextView`, `RenderedTextViewPool.shared`
     package static func dismantleNSView(_ nsView: NSTextView, coordinator: FileOpenMenuCoordinator) {
         guard let textView = nsView as? PathClickTextView,
               let key = textView.renderPoolKey else { return }
@@ -232,6 +244,10 @@ package final class PathClickTextView: NSTextView, NSTextViewDelegate {
     package var renderedAttributed: NSAttributedString?
     private var mouseDownLocation: NSPoint = .zero
 
+    /// - Input: `event`.
+    /// - Output: нет.
+    /// - What: запоминает точку и показывает меню вместо системного открытия ссылки.
+    /// - Dependencies: `NSEvent`, `convert(_:from:)`.
     package override func mouseDown(with event: NSEvent) {
         mouseDownLocation = convert(event.locationInWindow, from: nil)
         // По пути: super.mouseDown активирует .link сразу на нажатии —
@@ -248,6 +264,10 @@ package final class PathClickTextView: NSTextView, NSTextViewDelegate {
     /// Делегат: клик по ссылке-пути обработан нами (меню), системное
     /// открытие URL не выполняем. Подстраховка к mouseDown выше; заодно
     /// покрывает AX-активацию ссылки (VoiceOver/автоматизация).
+    /// - Input: `textView` — NSTextView, `link` — Any, `charIndex` — Int
+    /// - Output: Bool
+    /// - What: Делегат: клик по ссылке-пути обработан нами (меню), системное открытие URL не выполняем. Подстраховка к mouseDown выше; заодно покрывает AX-активацию ссылки (VoiceOver/автоматизация).
+    /// - Dependencies: `NSTextView`, `MyCoderAPIServer.appendLog`, `NSRect`
     package func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         guard let storage = textStorage, storage.length > 0,
               charIndex >= 0, charIndex < storage.length,
@@ -299,6 +319,10 @@ package final class PathClickTextView: NSTextView, NSTextViewDelegate {
     /// - Dependencies: нет.
     package override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {}
 
+    /// - Input: `event`.
+    /// - Output: нет.
+    /// - What: обрабатывает одиночный клик, остальные отдаёт super.
+    /// - Dependencies: `NSEvent`.
     package override func mouseUp(with event: NSEvent) {
         guard event.clickCount == 1 else {
             super.mouseUp(with: event)
@@ -312,6 +336,10 @@ package final class PathClickTextView: NSTextView, NSTextViewDelegate {
     }
 
     /// Правый клик по пути показывает то же меню «Открыть с помощью / Finder».
+    /// - Input: `event` — NSEvent
+    /// - Output: нет
+    /// - What: Правый клик по пути показывает то же меню «Открыть с помощью / Finder».
+    /// - Dependencies: `NSEvent`
     package override func rightMouseUp(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let path = filePath(at: point) {
@@ -329,6 +357,10 @@ package final class PathClickTextView: NSTextView, NSTextViewDelegate {
     /// - Parameters:
     ///   - path: абсолютный путь файла или папки.
     ///   - event: событие мыши (для координат и окна).
+    /// - Input: `path` — String, `event` — NSEvent
+    /// - Output: нет
+    /// - What: Показать меню пути в экранных координатах: `NSMenu.popUp` при `in: nil` ждёт координаты экрана, а `event.locationInWindow` — это координаты окна. Раньше меню открывалось за пределами видимой области, поэтому клик «ничего не делал».
+    /// - Dependencies: `NSEvent`, `NSRect`
     private func presentOpenWithMenu(for path: String, at event: NSEvent) {
         guard let window else { return }
         // event.locationInWindow уже в оконных координатах (низ-слева);
@@ -339,6 +371,10 @@ package final class PathClickTextView: NSTextView, NSTextViewDelegate {
         menuCoordinator?.presentOpenWithMenu(for: path, at: screen)
     }
 
+    /// - Input: `point`.
+    /// - Output: путь файла под курсором или nil.
+    /// - What: ищет индекс символа и атрибут `.chatFilePath`.
+    /// - Dependencies: `layoutManager`, `textContainer`.
     private func filePath(at point: NSPoint) -> String? {
         guard let layoutManager, let container = textContainer else { return nil }
         let index = layoutManager.characterIndex(
@@ -365,6 +401,10 @@ package final class PathClickTextView: NSTextView, NSTextViewDelegate {
     /// отсюда мерцание. Здесь явно: сначала I-beam на весь `bounds`, затем
     /// поверх — рука на ссылках. Rect'ы руки расширяются на 1.5 pt, чтобы не
     /// было зазоров между глифами.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Курсор: текстовый (I-beam) на всём тексте, палец поверх кликабельных токенов (пути `.chatFilePath` и любые ссылки `.link`). Стандартный вызов `super` не используется: порядок его внутренних rect'ов не гарантирован, и он может перебивать «палец» текстовым курсором — отсюда мерцание. Здесь явно: сначала I-beam на весь `bounds`, затем поверх — рука на ссылках. Rect'ы руки расширяются на 1.5 pt, чтобы не было зазоров между глифами.
+    /// - Dependencies: нет
     package override func resetCursorRects() {
         addCursorRect(bounds, cursor: .iBeam)
         guard let storage = textStorage, storage.length > 0 else { return }
@@ -404,6 +444,10 @@ package final class PathClickTextView: NSTextView, NSTextViewDelegate {
     /// Вход: `range` — диапазон кликабельного пути.
     /// Выход: нет (side effect: `addCursorRect`).
     /// Зависимости: `layoutManager`, `textContainer`, `CursorRectGeometry`.
+    /// - Input: `range` — NSRange
+    /// - Output: нет
+    /// - What: Добавить cursor-прямоугольники «пальца» для диапазона символов.
+    /// - Dependencies: `NSNotFound`, `CursorRectGeometry.expanded`
     private func addPointingHandRects(for range: NSRange) {
         guard let layoutManager, let container = textContainer else { return }
         layoutManager.enumerateEnclosingRects(

@@ -5,6 +5,10 @@ import AppKit
 /// Выбор рабочей области и чата.
 extension AppState {
     
+    /// - Input: `workspace`.
+    /// - Output: сессии проекта, свежие сверху.
+    /// - What: фильтрует по принадлежности и сортирует по updatedAt.
+    /// - Dependencies: `belongs(to:)`, `ChatSession`.
     package func sessions(for workspace: Workspace) -> [ChatSession] {
         sessions
             .filter { $0.belongs(to: workspace) }
@@ -15,6 +19,10 @@ extension AppState {
     /// Pure resolution lives in WorkspaceRestoreLogic; this only wires the
     /// persisted id into `selectWorkspace` (which loads the project sessions).
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Restore the last opened project at startup (user directive 2026-09-08). Pure resolution lives in WorkspaceRestoreLogic; this only wires the persisted id into `selectWorkspace` (which loads the project sessions).
+    /// - Dependencies: `WorkspaceRestoreLogic.restore`
     package func restoreLastWorkspace() {
         guard selectedWorkspace == nil else { return }
         let savedID = defaults.string(forKey: "com.mycoder.lastWorkspaceID")
@@ -25,6 +33,10 @@ extension AppState {
         selectWorkspace(workspace)
     }
 
+    /// - Input: workspace и флаг перезагрузки.
+    /// - Output: нет.
+    /// - What: запоминает выбор, сохраняет его в defaults, восстанавливает визард и грузит сессии.
+    /// - Dependencies: `restoreSpecWizardGate`, `defaults`, `sessions(for:)`.
     package func selectWorkspace(_ workspace: Workspace, reloadSessions: Bool = true) {
         let previousID = selectedWorkspace?.id
         selectedWorkspace = workspace
@@ -59,6 +71,10 @@ extension AppState {
         }
     }
 
+    /// - Input: сессия.
+    /// - Output: нет.
+    /// - What: отбрасывает устаревшую строку, если чата нет ни в памяти, ни в БД, иначе выбирает.
+    /// - Dependencies: `databaseBridge.sessionExists`, `sessions`.
     package func selectSession(_ session: ChatSession) {
         // A sidebar cache can outlive the chat it points at (deleted through
         // the API, another window, or an older build). Selecting such a row
@@ -109,6 +125,10 @@ extension AppState {
     /// A normal chat lists its own children. A child chat lists its SIBLINGS
     /// and remembers the parent, so opening a sub-agent does not empty the
     /// section and the back breadcrumb can return to the parent.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Reload the sub-agent list for the selected chat from its own store.
+    /// - Dependencies: `ChatSession.standaloneProjectKey`, `SubagentListLogic.parentSession`, `SubagentListLogic.childrenParentID`
     package func refreshSubagentSessions() {
         guard let session = selectedSession else {
             subagentSessions = []

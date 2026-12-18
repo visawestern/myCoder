@@ -18,6 +18,10 @@ package enum GoalPlanSyncService {
     /// Зависимости: `GoalStore`, `GoalContextLogic`, `GoalPlanSyncLogic`,
     /// уведомление `myCoderGoalStoreChanged` для панели.
     @discardableResult
+    /// - Input: `todoItems` — [[String: Any]], `context` — GoalContext, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: Синхронизирует план цели с todo-элементами.
+    /// - Dependencies: `GoalContext`, `FileManager.default`, `FileManager`, `GoalPlanSyncLogic.planItems`
     package static func sync(todoItems: [[String: Any]],
                      context: GoalContext,
                      homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -33,6 +37,10 @@ package enum GoalPlanSyncService {
     /// Выход: true, если план цели реально изменился.
     /// Зависимости: `GoalStore`, `GoalContextLogic`, `GoalPlanSyncLogic`.
     @discardableResult
+    /// - Input: `steps` — [TaskStep], `context` — GoalContext, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: Синхронизирует план цели с уже собранными шагами панели.
+    /// - Dependencies: `TaskStep`, `GoalContext`, `FileManager.default`, `FileManager`, `GoalPlanSyncLogic.planItems`
     package static func sync(steps: [TaskStep],
                      context: GoalContext,
                      homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -47,6 +55,10 @@ package enum GoalPlanSyncService {
     /// Выход: true только при реальном изменении (пустой план и отсутствие
     /// цели ничего не меняют).
     /// Зависимости: `GoalStore.load/updatePlan`, `GoalContextLogic`.
+    /// - Input: `plan` — [UserGoal.PlanItem], `context` — GoalContext, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: Записывает готовый план в видимую цель, если он отличается.
+    /// - Dependencies: `UserGoal`, `PlanItem`, `GoalContext`, `FileManager`, `GoalStore.load`, `GoalContextLogic.visibleGoals`
     private static func apply(_ plan: [UserGoal.PlanItem],
                               context: GoalContext,
                               homeDirectory: URL,
@@ -83,6 +95,10 @@ package enum GoalPlanSyncService {
     /// standalone-целей читается только свой per-session чеклист:
     /// общий `~/.mycoder/todos.json` не является чеклистом этого чата
     /// (баг 2026-12-07 — цель получала аквариумную очередь).
+    /// - Input: `goal` — UserGoal, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: [UserGoal.PlanItem]
+    /// - What: План из чеклиста цели (проектный или per-session) без шагов.
+    /// - Dependencies: `UserGoal`, `FileManager`, `PlanItem`, `GoalPlanSyncLogic.planItems`
     package static func recoveredPlan(for goal: UserGoal,
                               homeDirectory: URL,
                               fileManager: FileManager = .default) -> [UserGoal.PlanItem] {
@@ -151,6 +167,10 @@ package enum GoalPlanSyncService {
     /// Вход: `goal` — видимая цель; `homeDirectory`.
     /// Выход: актуальный план (восстановленный или исходный).
     /// Зависимости: `recoveredPlan`, `GoalStore.updatePlan`.
+    /// - Input: `goal` — UserGoal, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: [UserGoal.PlanItem]
+    /// - What: Восстанавливает пустой план цели из `todos.json` и сохраняет его.
+    /// - Dependencies: `UserGoal`, `FileManager`, `PlanItem`, `GoalStore.updatePlan`
     package static func healPlanIfNeeded(for goal: UserGoal,
                                  homeDirectory: URL,
                                  fileManager: FileManager = .default) -> [UserGoal.PlanItem] {

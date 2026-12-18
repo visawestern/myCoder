@@ -18,6 +18,10 @@ package struct DirectSendContextCollection {
 extension ChatPanelView {
     /// Collects index/memory/ledger/board/planner/impact evidence for a turn.
     /// Returns plain values; the caller owns presentation and history building.
+/// - Input: `projectRoot` — String, `hasProject` — Bool, `needsContextPrep` — Bool, `sendSessionID` — String?, `turnSessionID` — String?, `agentMode` — AgentMode, `priorTurnsForContext` — [ChatHistoryBuilder.Turn], `text` — String, `focusFiles` — [String]
+/// - Output: DirectSendContextCollection
+/// - What: Collects index/memory/ledger/board/planner/impact evidence for a turn. Returns plain values; the caller owns presentation and history building.
+/// - Dependencies: `AgentMode`, `ChatHistoryBuilder`, `Turn`, `DirectSendContextCollection`, `FileIndexRecord`, `ProjectMemoryChunk`
     package func collectDirectSendContext(
         projectRoot: String,
         hasProject: Bool,

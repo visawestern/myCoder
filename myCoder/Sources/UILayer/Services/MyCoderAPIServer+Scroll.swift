@@ -9,6 +9,10 @@ extension MyCoderAPIServer {
     /// range, whether the bottom is visible, the last command, and (with
     /// `?samples=1`) recent offset samples. This is the read side of the
     /// scroll diagnostics.
+/// - Input: `query` — String
+/// - Output: String
+/// - What: GET /api/scroll — report the live chat scroll state: offset, content range, whether the bottom is visible, the last command, and (with `?samples=1`) recent offset samples. This is the read side of the scroll diagnostics.
+/// - Dependencies: `ChatScrollBridge.shared`
     package func handleScroll(query: String = "") async -> String {
         let sampleLimit = query.components(separatedBy: "&")
             .first(where: { $0.hasPrefix("samples=") })
@@ -33,6 +37,10 @@ extension MyCoderAPIServer {
     /// `mouseMove`/`mouseClick` с `"x"`, `"y"` — экранная точка в
     /// AX-координатах (верхний левый угол, кадры из `ui.tree`); курсор
     /// ставится внутрь окна приложения настоящим warp + HID-событиями.
+/// - Input: `body` — String, `query` — String
+/// - Output: String
+/// - What: POST /api/scroll — drive the chat scroll. Body: { "action": "scrollBy" | "toTop" | "toBottom" | "toAnchor" | "wheel", "pixels": 240,            // scrollBy: px (positive down) "direction": "up"|"down", // wheel only "times": 40,              // wheel only "intervalMs": 16,         // wheel only "anchor": "<messageId>" } // toAnchor only Движок мыши (owner directive 2026-12-06): действия `mouseMove`/`mouseClick` с `"x"`, `"y"` — экранная точка в AX-координатах (верхний левый угол, кадры из `ui.tree`); курсор ставится внутрь окна приложения настоящим warp + HID-событиями.
+/// - Dependencies: `JSONSerialization.jsonObject`, `ChatScrollBridge.shared`, `NSNumber`, `Numbers`
     package func handleScroll(body: String, query: String = "") async -> String {
         let data = body.data(using: .utf8)
         let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
@@ -44,6 +52,10 @@ extension MyCoderAPIServer {
             // локальную копию после вычисления `return result`, поэтому diag
             // никогда не попадал в тело ответа (баг, найденный тестом
             // 2026-11-18 — workMs/waitMs были мёртвыми полями).
+/// - Input: `body` — ответ без диагностики.
+/// - Output: тот же ответ с `diag.waitMs` и `diag.workMs`.
+/// - What: досчитывает тайминги ожидания и работы.
+/// - Dependencies: `taskStartedAt`, `receivedAt`.
             func finish(_ body: [String: Any]) -> [String: Any] {
                 var body = body
                 var diag = body["diag"] as? [String: Any] ?? [:]

@@ -41,55 +41,135 @@ package protocol BrowserAutomationBridge {
     /// Read the text of the LAST element matching `selector` (F-LLM-3): bound
     /// remote chats accumulate answers, and first-match reads watched the
     /// oldest assistant message forever. Default falls back to `readText`.
+    /// - Input: `selector` — String
+    /// - Output: String
+    /// - What: Read the text of the LAST element matching `selector` (F-LLM-3): bound remote chats accumulate answers, and first-match reads watched the oldest assistant message forever. Default falls back to `readText`.
+    /// - Dependencies: `BrowserCookie`, `WebModelDOMItem`, `BrowserAutomationBridge`
     func readTextLast(selector: String) async throws -> String
     /// Return a lightweight DOM fingerprint so a newly appended response can be
     /// distinguished from an unchanged response with identical text.
+    /// - Input: `selector` — String
+    /// - Output: String
+    /// - What: Return a lightweight DOM fingerprint so a newly appended response can be distinguished from an unchanged response with identical text.
+    /// - Dependencies: `BrowserCookie`, `WebModelDOMItem`, `BrowserAutomationBridge`
     func responseFingerprint(selector: String) async throws -> String
     /// Fingerprint of the LAST element matching `selector` (F-LLM-3).
     /// Default falls back to `responseFingerprint`.
+    /// - Input: `selector` — String
+    /// - Output: String
+    /// - What: Fingerprint of the LAST element matching `selector` (F-LLM-3). Default falls back to `responseFingerprint`.
+    /// - Dependencies: `BrowserCookie`, `WebModelDOMItem`, `BrowserAutomationBridge`
     func responseFingerprintLast(selector: String) async throws -> String
     /// Whether an element matching `selector` currently exists/visible.
+    /// - Input: `selector` — String
+    /// - Output: Bool
+    /// - What: Whether an element matching `selector` currently exists/visible.
+    /// - Dependencies: `BrowserCookie`, `WebModelDOMItem`, `BrowserAutomationBridge`
     func exists(selector: String) async throws -> Bool
     /// Full visible page text (for captcha/login inference).
+    /// - Input: нет
+    /// - Output: String
+    /// - What: Full visible page text (for captcha/login inference).
+    /// - Dependencies: `BrowserCookie`, `WebModelDOMItem`, `BrowserAutomationBridge`
     func pageText() async throws -> String
     /// Current tab URL.
+    /// - Input: нет
+    /// - Output: String
+    /// - What: Current tab URL.
+    /// - Dependencies: `BrowserCookie`, `WebModelDOMItem`, `BrowserAutomationBridge`
     func currentURL() async throws -> String
     /// All cookies for the current origin (name, value, expiry epoch).
+    /// - Input: нет
+    /// - Output: [BrowserCookie]
+    /// - What: All cookies for the current origin (name, value, expiry epoch).
+    /// - Dependencies: `BrowserCookie`, `WebModelDOMItem`, `BrowserAutomationBridge`
     func cookies() async throws -> [BrowserCookie]
     /// Restore cookies into the browser context.
+    /// - Input: `cookies` — [BrowserCookie]
+    /// - Output: нет
+    /// - What: Restore cookies into the browser context.
+    /// - Dependencies: `BrowserCookie`, `WebModelDOMItem`, `BrowserAutomationBridge`
     func setCookies(_ cookies: [BrowserCookie]) async throws
     /// Restore origin-scoped localStorage into the browser page before navigation.
+    /// - Input: `values` — [String: String]
+    /// - Output: нет
+    /// - What: Restore origin-scoped localStorage into the browser page before navigation.
+    /// - Dependencies: `WebModelDOMItem`, `BrowserAutomationBridge`
     func setLocalStorage(_ values: [String: String]) async throws
     /// Take a screenshot of a region (for showing captcha in-chat); returns PNG bytes.
+    /// - Input: `selector` — String?
+    /// - Output: Data
+    /// - What: Take a screenshot of a region (for showing captcha in-chat); returns PNG bytes.
+    /// - Dependencies: `WebModelDOMItem`, `BrowserAutomationBridge`
     func screenshot(selector: String?) async throws -> Data
     /// Request the vendor UI to stop the current generation.
     /// Test doubles may keep the default no-op implementation.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Request the vendor UI to stop the current generation. Test doubles may keep the default no-op implementation.
+    /// - Dependencies: `WebModelDOMItem`, `BrowserAutomationBridge`
     func stopGeneration() async throws
     /// Sleep for the given milliseconds (host-controlled so tests are instant).
+    /// - Input: `ms` — Int
+    /// - Output: нет
+    /// - What: Sleep for the given milliseconds (host-controlled so tests are instant).
+    /// - Dependencies: `WebModelDOMItem`, `BrowserAutomationBridge`
     func wait(ms: Int) async
     /// Wait for a selector to appear in the DOM (up to timeoutMs).
+    /// - Input: `selector` — String, `timeout` — Int
+    /// - Output: нет
+    /// - What: Wait for a selector to appear in the DOM (up to timeoutMs).
+    /// - Dependencies: `WebModelDOMItem`, `BrowserAutomationBridge`
     func waitForSelector(selector: String, timeout: Int) async throws
     /// Read model names from a custom dropdown using a vendor-specific selector.
+/// - Input: `modelItemSelector` — String
+/// - Output: [String]
+/// - What: Read model names from a custom dropdown using a vendor-specific selector.
+/// - Dependencies: `WebModelDOMItem`, `BrowserAutomationBridge`
     func readModelItems(modelItemSelector: String) async throws -> [String]
     /// Read visible, selectable leaf candidates with DOM metadata.
+    /// - Input: `modelItemSelector` — String
+    /// - Output: [WebModelDOMItem]
+    /// - What: Read visible, selectable leaf candidates with DOM metadata.
+    /// - Dependencies: `WebModelDOMItem`, `BrowserAutomationBridge`
     func readModelCandidates(modelItemSelector: String) async throws -> [WebModelDOMItem]
     /// Click a visible element whose normalized text exactly matches the label.
+    /// - Input: `selector` — String, `text` — String
+    /// - Output: Bool
+    /// - What: Click a visible element whose normalized text exactly matches the label.
+    /// - Dependencies: `WebModelDOMItem`, `BrowserAutomationBridge`
     @discardableResult func clickVisibleTextExact(selector: String, text: String) async throws -> Bool
     /// Read selectable model labels from the currently open model surface,
     /// including vendors whose menu items have no stable model class/role.
+    /// - Input: нет
+    /// - Output: [WebModelDOMItem]
+    /// - What: Click a visible element whose normalized text exactly matches the label. Read selectable model labels from the currently open model surface, including vendors whose menu items have no stable model class/role.
+    /// - Dependencies: `WebModelDOMItem`, `BrowserAutomationBridge`
     func readVisibleModelCandidates() async throws -> [WebModelDOMItem]
     /// Evaluate JavaScript in the web view and return the result.
+    /// - Input: `script` — String
+    /// - Output: Any?
+    /// - What: Evaluate JavaScript in the web view and return the result.
+    /// - Dependencies: `BrowserAutomationBridge`
     func evaluateJS(_ script: String) async throws -> Any?
 }
 
 extension BrowserAutomationBridge {
     /// Default: fall back to `click(selector:)` so test fakes don't break.
+/// - Input: `selector` — String, `text` — String
+/// - Output: Bool
+/// - What: Default: fall back to `click(selector:)` so test fakes don't break.
+/// - Dependencies: нет
     @discardableResult package func clickByText(selector: String, text: String) async throws -> Bool {
         try await click(selector: selector)
         return true
     }
 
     /// Default: poll exists() until timeout.
+    /// - Input: `selector` — String, `timeout` — Int
+    /// - Output: нет
+    /// - What: Default: poll exists() until timeout.
+    /// - Dependencies: нет
     package func waitForSelector(selector: String, timeout: Int = 5000) async throws {
         let deadline = Date().addingTimeInterval(Double(timeout) / 1000.0)
         while Date() < deadline {
@@ -101,6 +181,10 @@ extension BrowserAutomationBridge {
     /// Default: derive a conservative fingerprint from visible text. Real
     /// bridges override this with DOM node count/markup so repeated text still
     /// counts as a new response after a successful submit.
+    /// - Input: `selector` — String
+    /// - Output: String
+    /// - What: Default: derive a conservative fingerprint from visible text. Real bridges override this with DOM node count/markup so repeated text still counts as a new response after a successful submit.
+    /// - Dependencies: нет
     package func responseFingerprint(selector: String) async throws -> String {
         try await readText(selector: selector)
     }
@@ -108,20 +192,40 @@ extension BrowserAutomationBridge {
     /// Default: last-element reads fall back to first-match reads so test
     /// fakes stay source-compatible; the real bridge overrides with
     /// querySelectorAll-last (F-LLM-3).
+    /// - Input: `selector` — String
+    /// - Output: String
+    /// - What: Default: last-element reads fall back to first-match reads so test fakes stay source-compatible; the real bridge overrides with querySelectorAll-last (F-LLM-3).
+    /// - Dependencies: нет
     package func readTextLast(selector: String) async throws -> String {
         try await readText(selector: selector)
     }
 
+    /// - Input: `selector`.
+    /// - Output: отпечаток последнего элемента.
+    /// - What: делегирует `responseFingerprint`.
+    /// - Dependencies: `responseFingerprint`.
     package func responseFingerprintLast(selector: String) async throws -> String {
         try await responseFingerprint(selector: selector)
     }
 
     /// Default: no-op for test doubles without a real browser.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Default: no-op for test doubles without a real browser.
+    /// - Dependencies: нет
     package func stopGeneration() async throws {}
 
     /// Default: empty list (test fakes override).
+    /// - Input: `modelItemSelector` — String
+    /// - Output: [String]
+    /// - What: Default: empty list (test fakes override).
+    /// - Dependencies: нет
     package func readModelItems(modelItemSelector: String) async throws -> [String] { [] }
 
+    /// - Input: селектор элементов моделей.
+    /// - Output: DOM-кандидаты моделей.
+    /// - What: читает подписи и оборачивает их в `WebModelDOMItem`.
+    /// - Dependencies: `readModelItems`, `WebModelDOMItem`.
     package func readModelCandidates(modelItemSelector: String) async throws -> [WebModelDOMItem] {
         let labels = try await readModelItems(modelItemSelector: modelItemSelector)
         return labels.enumerated().map { index, label in
@@ -135,6 +239,10 @@ extension BrowserAutomationBridge {
         }
     }
 
+    /// - Input: селектор и текст.
+    /// - Output: true, если клик удался.
+    /// - What: делегирует `clickByText`.
+    /// - Dependencies: `clickByText`.
     @discardableResult package func clickVisibleTextExact(selector: String, text: String) async throws -> Bool {
         try await clickByText(selector: selector, text: text)
     }
@@ -142,6 +250,10 @@ extension BrowserAutomationBridge {
     /// Default: reuse the structured selector fallback so existing test fakes
     /// remain source-compatible; the real DOM scan runs in the browser engine
     /// via the REST bridge (/page/evaluate).
+    /// - Input: нет
+    /// - Output: [WebModelDOMItem]
+    /// - What: Default: reuse the structured selector fallback so existing test fakes remain source-compatible; the real DOM scan runs in the browser engine via the REST bridge (/page/evaluate).
+    /// - Dependencies: `WebModelDOMItem`
     package func readVisibleModelCandidates() async throws -> [WebModelDOMItem] {
         var result: [WebModelDOMItem] = []
         for selector in ["[role='option']", "[role='menuitem']", "[class*='model-item']", "[class*='model-option']"] {
@@ -151,15 +263,27 @@ extension BrowserAutomationBridge {
     }
 
     /// Default: no-op for test doubles without a real browser.
+    /// - Input: `values` — [String: String]
+    /// - Output: нет
+    /// - What: Default: no-op for test doubles without a real browser.
+    /// - Dependencies: нет
     package func setLocalStorage(_ values: [String: String]) async throws {}
 
     /// Default: nil (test fakes override).
+    /// - Input: `script` — String
+    /// - Output: Any?
+    /// - What: Default: nil (test fakes override).
+    /// - Dependencies: нет
     package func evaluateJS(_ script: String) async throws -> Any? { nil }
 
     /// Attach an image (raw bytes + MIME) to the chat composer so the web
     /// model receives it as a real attachment — web chats (Kimi/Qwen/
     /// ChatGPT/Claude) all support vision, but only through their upload
     /// flow, not through pasted base64 text. Default: unsupported (false).
+    /// - Input: `data` — Data, `mime` — String
+    /// - Output: Bool
+    /// - What: Attach an image (raw bytes + MIME) to the chat composer so the web model receives it as a real attachment — web chats (Kimi/Qwen/ ChatGPT/Claude) all support vision, but only through their upload flow, not through pasted base64 text. Default: unsupported (false).
+    /// - Dependencies: нет
     package func attachImageToComposer(data: Data, mime: String) async throws -> Bool { false }
 }
 
@@ -215,12 +339,20 @@ package struct BrowserCookie: Codable, Equatable {
 /// Injected so WebChatDriver can be tested with a fake executor and used in the
 /// app with the same executors that back native ACP/serve tool calls.
 package protocol WebToolExecutor {
+    /// - Input: `call`.
+    /// - Output: текст результата.
+    /// - What: контракт исполнения вызова в браузере.
+    /// - Dependencies: `WebToolCall`.
     func execute(_ call: WebToolCall) async -> String
     /// Execute a call the driver already approved (user tapped Allow on the
     /// approval card). Implementations MUST NOT re-run the approval gate
     /// when userApproved is true — otherwise Allow can never take effect
     /// (live 2026-09-12: the user approved run_command, the driver called
     /// execute, the executor re-blocked it with the same gate message).
+    /// - Input: `call` — WebToolCall, `userApproved` — Bool
+    /// - Output: String
+    /// - What: Execute a call the driver already approved (user tapped Allow on the approval card). Implementations MUST NOT re-run the approval gate when userApproved is true — otherwise Allow can never take effect (live 2026-09-12: the user approved run_command, the driver called execute, the executor re-blocked it with the same gate message).
+    /// - Dependencies: `WebToolCall`, `WebChatEvent`
     func execute(_ call: WebToolCall, userApproved: Bool) async -> String
 }
 

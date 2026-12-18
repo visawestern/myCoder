@@ -41,6 +41,10 @@ package struct PlanTodoItem: Equatable {
 /// scratch pad next to it.
 package enum PlanTodoBridge {
     /// Plan status → todo status.
+/// - Input: `status` — String
+/// - Output: String
+/// - What: Plan status → todo status.
+/// - Dependencies: нет
     package static func todoStatus(for status: String) -> String {
         switch status.lowercased() {
         case "done", "completed", "skipped":
@@ -54,6 +58,10 @@ package enum PlanTodoBridge {
 
     /// The active plan of a project: the latest spec revision that has nodes.
     /// Empty when the project has no plan yet.
+/// - Input: `projectPath` — String
+/// - Output: [PlanTodoItem]
+/// - What: The active plan of a project: the latest spec revision that has nodes. Empty when the project has no plan yet.
+/// - Dependencies: `PlanTodoItem`, `ProjectDatabaseManager.manager`, `ProjectIdentityLogic.projectID`, `SpecNodeExecutionLogic.acceptanceCriteria`
     package static func planItems(projectPath: String) -> [PlanTodoItem] {
         guard let database = try? ProjectDatabaseManager.manager(forProjectPath: projectPath) else {
             return []
@@ -91,6 +99,10 @@ package enum PlanTodoBridge {
     }
 
     /// One plan line: status, key, title, dependencies, acceptance criteria.
+/// - Input: `item` — PlanTodoItem
+/// - Output: String
+/// - What: One plan line: status, key, title, dependencies, acceptance criteria.
+/// - Dependencies: `PlanTodoItem`
     package static func planLine(for item: PlanTodoItem) -> String {
         var parts: [String] = []
         if item.isActive {
@@ -116,6 +128,10 @@ package enum PlanTodoBridge {
 
     /// The text `todo_read` returns: the execution plan first (it is the
     /// authoritative checklist), the session checklist second.
+/// - Input: `sessionTodos` — [[String: Any]], `planItems` — [PlanTodoItem]
+/// - Output: String
+/// - What: The text `todo_read` returns: the execution plan first (it is the authoritative checklist), the session checklist second.
+/// - Dependencies: `PlanTodoItem`, `Execution`, `Session`
     package static func mergedText(sessionTodos: [[String: Any]], planItems: [PlanTodoItem]) -> String {
         var sections: [String] = []
 

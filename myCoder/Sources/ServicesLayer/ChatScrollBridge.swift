@@ -7,160 +7,6 @@ import MyCoderStorage
 /// Pure offset math for the chat scroller. Kept separate from AppKit so the
 /// clamping rules (the part that decides whether a wheel tick can move at all)
 /// are covered by tests.
-package enum ChatScrollMath {
-    /// Target offset for a relative scroll, clamped to the real content range.
-    /// A negative result would bounce past the top; anything past `maxOffset`
-    /// would be clamped by NSScrollView anyway, but doing it here lets the API
-    /// report the applied delta honestly instead of echoing the requested one.
-    /// - Input: текущий offset, дельта прокрутки, реальный максимум.
-    /// - Output: offset в диапазоне 0…maxOffset.
-    /// - What: чистое клампирование относительной прокрутки.
-    /// - Dependencies: нет.
-    package static func targetOffset(current: CGFloat, delta: CGFloat, maxOffset: CGFloat) -> CGFloat {
-        let maxY = max(0, maxOffset)
-        return min(max(0, current + delta), maxY)
-    }
-
-    /// - Input: высота документа и высота вьюпорта.
-    /// - Output: максимальный offset прокрутки (не меньше нуля).
-    /// - What: чистая арифметика реального низа документа.
-    /// - Dependencies: нет.
-    package static func maxOffset(contentHeight: CGFloat, viewportHeight: CGFloat) -> CGFloat {
-        max(0, contentHeight - viewportHeight)
-    }
-
-    package static func isAtBottom(offset: CGFloat, maxOffset: CGFloat, slack: CGFloat = 0) -> Bool {
-        offset >= max(0, maxOffset) - slack
-    }
-
-    package static func isAtTop(offset: CGFloat, slack: CGFloat = 1) -> Bool {
-        offset <= slack
-    }
-
-    /// Нужно ли прижать ленту к низу.
-    ///
-    /// Обычный случай — offset выше реального низа. Второй случай — перелёт
-    /// ЗА низ: `scrollTo` по оценке `LazyVStack` уехал дальше, а документ
-    /// затем сжался (стримящаяся строка оказалась короче оценки). Сырой
-    /// `isAtBottom` считает такой offset «уже внизу», поэтому прижатие
-    /// пропускалось, и вьюпорт оставался ниже контента — пустой белый экран
-    /// (owner report 2026-12-13).
-    /// - Input: текущий offset и реальный максимум.
-    /// - Output: true, если offset вне диапазона низа (выше или ниже него).
-    /// - What: детекция и недолёта, и перелёта за низ.
-    /// - Dependencies: нет.
-    package static func needsPin(offset: CGFloat, maxOffset: CGFloat, slack: CGFloat = 2) -> Bool {
-        let maxY = max(0, maxOffset)
-        return offset < maxY - slack || offset > maxY + 0.5
-    }
-
-    /// Целевой offset прижатия к низу или nil, если прижимать нечего.
-    /// Цель всегда клампится в реальный диапазон документа — перелёт за низ
-    /// возвращается к `maxOffset`, а не остаётся за контентом.
-    /// - Input: текущий offset и реальный максимум.
-    /// - Output: maxOffset для прижатия или nil при no-op.
-    /// - What: клампированная цель прижатия.
-    /// - Dependencies: `needsPin`.
-    package static func pinTarget(offset: CGFloat, maxOffset: CGFloat, slack: CGFloat = 2) -> CGFloat? {
-        guard needsPin(offset: offset, maxOffset: maxOffset, slack: slack) else { return nil }
-        return max(0, maxOffset)
-    }
-
-    /// Offset for following the latest answer. Input is the latest message's
-    /// bottom in content coordinates, viewport size and the real scroll range;
-    /// output keeps that bottom on the 80% reading line (20% of the viewport
-    /// stays free below it), otherwise clamps to the document. Depends on no
-    /// UI state.
-    package static func followedOffset(latestContentBottom: CGFloat,
-                               viewportHeight: CGFloat,
-                               maxOffset: CGFloat,
-                               readingLineRatio: CGFloat = 0.8) -> CGFloat {
-        let line = latestContentBottom - viewportHeight * readingLineRatio
-        return min(max(0, line), max(0, maxOffset))
-    }
-
-    /// Followed offset derived from the LIVE document height instead of a
-    /// remembered row frame.
-    ///
-    /// The row-frame variant goes stale the moment `LazyVStack` unmaterializes
-    /// the last row (the reader scrolled away): the remembered bottom then
-    /// points at an old message, and the chat treats the region around it as
-    /// "pinned to the newest content" and yanks the reader back (owner report
-    /// 2026-12-03: cannot scroll up past the second message at all). The
-    /// document height is always fresh, and because the bottom padding is
-    /// exactly the 20% reading cushion the line coincides with the real bottom
-    /// offset.
-    package static func followedOffset(documentHeight: CGFloat,
-                               viewportHeight: CGFloat,
-                               maxOffset: CGFloat,
-                               readingLineRatio: CGFloat = 0.8) -> CGFloat {
-        guard documentHeight > 0, viewportHeight > 0 else { return max(0, maxOffset) }
-        return followedOffset(
-            latestContentBottom: documentHeight,
-            viewportHeight: viewportHeight,
-            maxOffset: maxOffset,
-            readingLineRatio: readingLineRatio
-        )
-    }
-
-    /// Whether the viewport is pinned, decided on live geometry only.
-    package static func isFollowingDocumentBottom(offsetY: CGFloat,
-                                          documentHeight: CGFloat,
-                                          viewportHeight: CGFloat,
-                                          maxOffset: CGFloat,
-                                          slack: CGFloat = 1) -> Bool {
-        guard documentHeight > 0, viewportHeight > 0 else { return false }
-        let target = followedOffset(
-            documentHeight: documentHeight,
-            viewportHeight: viewportHeight,
-            maxOffset: maxOffset
-        )
-        return offsetY >= target - slack
-    }
-
-    /// Whether a changed document height needs a fresh follow offset. Input is
-    /// the previous pin and old/new range; output is true for both growth and
-    /// replacement/shrink, but never while the reader browses older content.
-    package static func shouldReanchorFollowedContent(wasPinned: Bool,
-                                               oldMaxOffset: CGFloat,
-                                               newMaxOffset: CGFloat) -> Bool {
-        wasPinned && abs(newMaxOffset - oldMaxOffset) > 1
-    }
-
-    /// Whether the viewport is pinned to the newest content.
-    ///
-    /// Raw `isAtBottom` is not enough: the chat keeps trailing views below the
-    /// last message (the "Generating…" indicator, the bottom anchor, the scroll
-    /// probe), so `maxOffset` sits below the followed offset while an answer
-    /// streams. Checking against the reading line keeps the pin true through a
-    /// whole stream, while any upward move past it clears the pin immediately.
-    package static func isFollowingLatest(offsetY: CGFloat,
-                                  latestContentBottom: CGFloat,
-                                  viewportHeight: CGFloat,
-                                  maxOffset: CGFloat,
-                                  slack: CGFloat = 1) -> Bool {
-        guard latestContentBottom > 0, viewportHeight > 0 else { return false }
-        let target = followedOffset(
-            latestContentBottom: latestContentBottom,
-            viewportHeight: viewportHeight,
-            maxOffset: maxOffset
-        )
-        return offsetY >= target - slack
-    }
-}
-
-/// One observed scroll position (recorded on every clip-view bounds change).
-package struct ChatScrollSample: Equatable {
-    package let at: Date
-    package let offsetY: CGFloat
-    package let maxOffsetY: CGFloat
-
-    package init(at: Date, offsetY: CGFloat, maxOffsetY: CGFloat) {
-        self.at = at
-        self.offsetY = offsetY
-        self.maxOffsetY = maxOffsetY
-    }
-}
 
 /// Live handle to the chat's `NSScrollView`.
 ///
@@ -224,16 +70,28 @@ package final class ChatScrollBridge {
     /// Компенсация по высоте уже применена — можно сверять строку.
     package var prependCompensated = false
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: инкрементит счётчик наблюдаемых wheel-событий.
+    /// - Dependencies: `wheelEventsObserved`.
     package func noteWheelEvent() {
         wheelEventsObserved += 1
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: помечает, что scroll-монитор установлен.
+    /// - Dependencies: `scrollMonitorInstalled`.
     package func noteScrollMonitorInstalled() {
         scrollMonitorInstalled = true
     }
 
     /// Diagnostic: what view is under the pointer (or under a given screen
     /// point)? Used to find who intercepts scroll-wheel events.
+    /// - Input: точка экрана или nil (берётся курсор).
+    /// - Output: диагностическая цепочка вью под точкой.
+    /// - What: обходит hit-test цепочку и описывает её.
+    /// - Dependencies: `NSApp`, `NSEvent.mouseLocation`.
     package func hitChain(atScreenPoint screenPoint: NSPoint? = nil) -> [String: Any] {
         let point = screenPoint ?? NSEvent.mouseLocation
         // Headless/CLI-контекст (SwiftPM-тесты): `NSApp` там nil, и обращение
@@ -275,6 +133,10 @@ package final class ChatScrollBridge {
     /// Uses AppKit's `enclosingScrollView` first (it knows the real hierarchy);
     /// the manual walk is a fallback for hosting-view layouts where that
     /// property is not populated yet.
+    /// - Input: вью внутри чата.
+    /// - Output: нет.
+    /// - What: поднимается до enclosing NSScrollView и биндит его, иначе идёт вручную.
+    /// - Dependencies: `bind`, `attachAttempts`.
     package func attach(from view: NSView) {
         attachAttempts += 1
         if let scrollView = view.enclosingScrollView {
@@ -300,6 +162,10 @@ package final class ChatScrollBridge {
         ]
     }
 
+    /// - Input: scroll view.
+    /// - Output: нет.
+    /// - What: снимает старый observer, сохраняет scrollView и подписывается на bounds.
+    /// - Dependencies: `NotificationCenter`, `boundsObserver`.
     private func bind(_ scrollView: NSScrollView) {
         guard self.scrollView !== scrollView else { return }
         if let boundsObserver {
@@ -320,6 +186,10 @@ package final class ChatScrollBridge {
         recordSample()
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: снимает observer и обнуляет привязки.
+    /// - Dependencies: `boundsObserver`, `NotificationCenter`.
     package func detach() {
         if let boundsObserver {
             NotificationCenter.default.removeObserver(boundsObserver)
@@ -333,10 +203,18 @@ package final class ChatScrollBridge {
 
     /// The ScrollViewReader proxy lets the API jump to a row by id (message
     /// anchors), which raw NSScrollView offsets cannot resolve.
+    /// - Input: функция прыжка к якорю.
+    /// - Output: нет.
+    /// - What: сохраняет прокси ScrollViewReader.
+    /// - Dependencies: `anchorJumper`.
     package func registerAnchorJumper(_ jump: @escaping (String, UnitPoint) -> Void) {
         anchorJumper = jump
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: обнуляет прокси.
+    /// - Dependencies: `anchorJumper`.
     package func clearAnchorJumper() {
         anchorJumper = nil
     }
@@ -372,6 +250,10 @@ package final class ChatScrollBridge {
         }
     }
 
+    /// - Input: scroll view.
+    /// - Output: снимок offset/высот.
+    /// - What: считает вьюпорт, высоту документа и maxOffsetY.
+    /// - Dependencies: `Snapshot`.
     package func snapshot(for scrollView: NSScrollView) -> Snapshot {
         guard let document = scrollView.documentView else { return .empty }
         let clip = scrollView.contentView
@@ -392,6 +274,10 @@ package final class ChatScrollBridge {
         )
     }
 
+    /// - Input: нет.
+    /// - Output: снимок привязанного scroll view или пустой.
+    /// - What: делегирует перегрузке.
+    /// - Dependencies: `scrollView`, `snapshot(for:)`.
     package func snapshot() -> Snapshot {
         guard let scrollView else { return .empty }
         return snapshot(for: scrollView)
@@ -399,6 +285,10 @@ package final class ChatScrollBridge {
 
     /// Текущая позиция скролла (для расчёта видимой строки и компенсации
     /// высоты при подгрузке истории).
+    /// - Input: нет.
+    /// - Output: актуальная позиция скролла.
+    /// - What: использует окно или резолвит scroll view.
+    /// - Dependencies: `snapshot(for:)`, `resolvedScrollView`.
     package func currentSnapshot() -> Snapshot {
         if let scrollView, scrollView.window != nil {
             return snapshot(for: scrollView)
@@ -410,6 +300,10 @@ package final class ChatScrollBridge {
     /// Поставить смещение напрямую, без SwiftUI-анимации и без записи в лог.
     /// Используется для компенсации вставки старых сообщений: контент
     /// добавляется сверху, а вьюпорт должен остаться на том же тексте.
+    /// - Input: смещение.
+    /// - Output: нет.
+    /// - What: ставит offset без анимации и лога, предпочитая привязанный view.
+    /// - Dependencies: `scrollView`, `resolvedScrollView`.
     package func setOffset(_ offset: CGFloat) {
         // Prefer the already-bound view: this runs inside a layout pass, and a
         // window-tree scan on every prepend would itself cost frames.
@@ -457,6 +351,10 @@ package final class ChatScrollBridge {
     /// scanning the key window's view tree. The chat scroll view is the
     /// largest visible vertical scroll container. This keeps the API usable
     /// in every scroll position — the probe remains the preferred source.
+    /// - Input: нет.
+    /// - Output: кандидаты-скроллы ключевого окна с площадью и высотой.
+    /// - What: обходит дерево вью и собирает вертикальные скроллы.
+    /// - Dependencies: `NSApp`, `walk`.
     package func windowScrollViews() -> [(view: NSScrollView, area: CGFloat, documentHeight: CGFloat, frame: CGRect)] {
         // Headless/CLI-контекст (SwiftPM-тесты): `NSApp` там nil, и обращение
         // к IUO роняло бы процесс фатально — API отвечает ошибкой вместо краша.
@@ -467,6 +365,10 @@ package final class ChatScrollBridge {
             return []
         }
         var found: [NSScrollView] = []
+        /// - Input: вью.
+        /// - Output: нет.
+        /// - What: рекурсивно добавляет NSScrollView в found.
+        /// - Dependencies: `found`.
         func walk(_ view: NSView) {
             if let scrollView = view as? NSScrollView {
                 found.append(scrollView)
@@ -490,6 +392,10 @@ package final class ChatScrollBridge {
         .sorted { $0.area > $1.area }
     }
 
+    /// - Input: нет.
+    /// - Output: лучший chat scroll view или nil.
+    /// - What: предпочитает привязанный широкий, иначе самый крупный из окна.
+    /// - Dependencies: `windowScrollViews`.
     package func resolvedScrollView() -> NSScrollView? {
         let candidates = windowScrollViews()
         let wide = candidates.first(where: { $0.frame.width >= 400 })
@@ -516,6 +422,10 @@ package final class ChatScrollBridge {
     /// probe is preferred; when it has not attached (e.g. the lazy stack has
     /// not materialized), bind the window-scanned candidate so wheel
     /// reproductions record offset samples too.
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: биндит window-скан кандидат, если probe не привязался, и помечает источник.
+    /// - Dependencies: `resolvedScrollView`, `bind`, `monitoringSource`.
     package func ensureMonitoring() {
         guard scrollView == nil else { return }
         guard let resolved = resolvedScrollView() else { return }
@@ -529,6 +439,10 @@ package final class ChatScrollBridge {
         ]
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: записывает сэмпл offset и переподписывается при смене documentView.
+    /// - Dependencies: `scrollView`, `observedDocumentView`.
     package func recordSample() {
         guard let boundScrollView = scrollView else { return }
         // SwiftUI может заменить documentView — подписка на его кадр

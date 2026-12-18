@@ -7,6 +7,10 @@ extension ChatPanelView {
     /// Kept out of the view body on purpose: the body expression is large
     /// enough that the Swift type-checker times out ("unable to type-check
     /// this expression in reasonable time") when this closure is inlined.
+/// - Input: `result` — Result<[URL], Error>
+/// - Output: нет
+/// - What: Imports the files chosen in the file picker.
+/// - Dependencies: `FileType.from`, `FileInfo`
     package func handleImportedFiles(_ result: Result<[URL], Error>) {
         guard case .success(let urls) = result else { return }
         for url in urls {
@@ -286,6 +290,10 @@ extension ChatPanelView {
         return messages.last(where: { $0.role == .assistant && $0.isFinished && !$0.content.isEmpty })?.content ?? ""
     }
 
+/// - Input: `projectPath` — путь проекта.
+/// - Output: записи индекса файлов проекта (пусто для пустого пути).
+/// - What: грузит индекс в фоне на utility-приоритете.
+/// - Dependencies: `ProjectFileIndexStore`, `Task.detached`.
     package static func recordsForPointContext(projectPath: String) async -> [FileIndexRecord] {
         guard !projectPath.isEmpty else { return [] }
         return await Task.detached(priority: .utility) {
@@ -301,6 +309,10 @@ extension ChatPanelView {
     /// `/remember <text>`: store the fact in the project database and confirm
     /// it in chat. A write failure is reported, never swallowed.
     @MainActor
+/// - Input: `text` — String
+/// - Output: нет
+/// - What: `/remember <text>`: store the fact in the project database and confirm it in chat. A write failure is reported, never swallowed.
+/// - Dependencies: `Message`, `AppLocalizationKey.locMemoryFailed`, `ProjectMemoryExtraction.chunk`, `AppLocalizationKey.locMemoryUsage`, `ProjectDatabaseManager.manager`, `AppLocalizationKey.locMemorySaved`
     package func rememberProjectFact(_ text: String) async {
         let projectPath = appState.selectedWorkspace?.path ?? ""
         guard !projectPath.isEmpty else {
@@ -349,6 +361,10 @@ extension ChatPanelView {
     /// `/goal` → ЦЕЛЬ: applies the goal command (create/start/pause/resume/
     /// delete/list) via GoalStore and replies in chat.
     @MainActor
+/// - Input: `command` — GoalCommand
+/// - Output: нет
+/// - What: `/goal` → ЦЕЛЬ: applies the goal command (create/start/pause/resume/ delete/list) via GoalStore and replies in chat.
+/// - Dependencies: `GoalCommand`, `FileManager.default`, `GoalContextLogic.context`, `GoalActivationLogic.canSetGoal`, `InternalModelStore.shared`, `Message`
     package func runGoalCommand(_ command: GoalCommand) async {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let session = appState.selectedSession

@@ -27,6 +27,10 @@ package enum DanglingIntentLogic {
     /// Deliberately conservative: results, questions, negations, offers,
     /// instructions addressed to the user and code samples never trigger it,
     /// because a false nudge burns a turn and confuses the model.
+    /// - Input: `text` — String
+    /// - Output: Bool
+    /// - What: Whether the response announces an action that should have been a call. sentence announces a first-person immediate/future work action.
+    /// - Dependencies: нет
     package static func announcesAction(_ text: String) -> Bool {
         let prose = strippingFencedCode(from: text)
         for sentence in sentences(in: prose) {
@@ -44,6 +48,10 @@ package enum DanglingIntentLogic {
 
     /// Remove fenced code so future-tense comments in a sample never count.
     /// Input: raw response. Output: prose lines only. Dependencies: none.
+    /// - Input: `text` — String
+    /// - Output: String
+    /// - What: Remove fenced code so future-tense comments in a sample never count.
+    /// - Dependencies: нет
     private static func strippingFencedCode(from text: String) -> String {
         var insideFence = false
         var kept: [String] = []
@@ -60,6 +68,10 @@ package enum DanglingIntentLogic {
     /// Split prose into sentences, keeping the terminator so a question mark
     /// remains visible to the caller. Input: prose. Output: sentence strings.
     /// Dependencies: NSRegularExpression (ICU).
+    /// - Input: `text` — String
+    /// - Output: [String]
+    /// - What: Split prose into sentences, keeping the terminator so a question mark remains visible to the caller. Input: prose. Output: sentence strings.
+    /// - Dependencies: `NSRegularExpression`
     private static func sentences(in text: String) -> [String] {
         let pattern = #"[^.!?\n]+[.!?]?"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else {
@@ -74,6 +86,10 @@ package enum DanglingIntentLogic {
     /// Whether the sentence is an offer or a conditional promise rather than
     /// an immediate action. Input: one sentence. Output: true to skip it.
     /// Dependencies: none.
+    /// - Input: `sentence` — String
+    /// - Output: Bool
+    /// - What: Whether the sentence is an offer or a conditional promise rather than an immediate action. Input: one sentence. Output: true to skip it.
+    /// - Dependencies: нет
     private static func isOfferOrConditional(_ sentence: String) -> Bool {
         let lower = sentence.lowercased()
         let markers = [
@@ -140,6 +156,7 @@ package enum DanglingIntentLogic {
     /// Match a first-person work verb, skipping a negated occurrence.
     /// Input: one sentence. Output: true when an un-negated verb is present.
     /// Dependencies: `russianActions`.
+/// - What: ищет глагол действия из `russianActions`, пропуская отрицания.
     private static func containsRussianAction(_ sentence: String) -> Bool {
         let lower = sentence.lowercased()
         let alternation = russianActions.joined(separator: "|")
@@ -195,6 +212,10 @@ package enum DanglingIntentLogic {
     /// Match English future/intent or present-continuous work announcements.
     /// Input: one sentence. Output: true when one is present.
     /// Dependencies: `englishVerbs`, `englishGerunds`.
+    /// - Input: `sentence` — String
+    /// - Output: Bool
+    /// - What: Match English future/intent or present-continuous work announcements.
+    /// - Dependencies: нет
     private static func containsEnglishAction(_ sentence: String) -> Bool {
         let lower = sentence
             .lowercased()

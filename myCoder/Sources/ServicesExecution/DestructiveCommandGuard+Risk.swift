@@ -43,6 +43,7 @@ extension DestructiveCommandGuard {
     /// Вход: полная shell-команда.
     /// Выход: `.safe` или `.destructive(reason:)`.
     /// Зависимости: `ShellCommandScanner`.
+    /// - What: классифицирует команду, её подкоманды и подстановки, пропуская прозрачные обёртки.
     package static func risk(for command: String) -> CommandRisk {
         let scan = ShellCommandScanner.scan(command)
         // Command substitutions run before the outer command: `echo $(rm -rf /)`
@@ -120,6 +121,7 @@ extension DestructiveCommandGuard {
     /// Вход: имя команды (lowercase) и её аргументы.
     /// Выход: причина или nil.
     /// Зависимости: семейные функции ниже.
+    /// - What: маппит каноническую команду и аргументы на причину деструктивности.
     private static func reasonForCommand(name: String, args: [String]) -> String? {
         // Owner 2026-12-12: команды, способные оборвать доступ к серверу.
         if let reason = accessReason(name: name, args: args) { return reason }
@@ -197,6 +199,7 @@ extension DestructiveCommandGuard {
     /// for every deletion).
     ///
     /// Вход: аргументы rm. Выход: причина или nil. Зависимости: нет.
+    /// - What: rm деструктивен при рекурсии или wildcard; обычное rm файла остаётся ординарным.
     private static func deletionReason(_ args: [String]) -> String? {
         let recursive = args.contains { token in
             token == "--recursive" || token == "-r" || token == "-R" || token == "-rf" || token == "-fr"
@@ -212,6 +215,7 @@ extension DestructiveCommandGuard {
     /// `find … -delete` and `find … -exec rm …` delete files.
     ///
     /// Вход: аргументы find. Выход: причина или nil. Зависимости: нет.
+    /// - What: find -delete и find -exec rm/-ok удаляют файлы.
     private static func findDeletionReason(_ args: [String]) -> String? {
         if args.contains("-delete") { return deletionReasonText }
         let executes = args.contains("-exec") || args.contains("-execdir") || args.contains("-ok")
@@ -223,6 +227,7 @@ extension DestructiveCommandGuard {
     /// files that are missing at the source — the 2026-11-14 incident.
     ///
     /// Вход: аргументы rsync. Выход: причина или nil. Зависимости: нет.
+    /// - What: rsync --delete* и --remove-source-files удаляют файлы в приёмнике.
     private static func rsyncDeletionReason(_ args: [String]) -> String? {
         let mirrors = args.contains { $0.hasPrefix("--delete") || $0 == "--remove-source-files" }
         return mirrors ? rsyncReason : nil
@@ -236,6 +241,7 @@ extension DestructiveCommandGuard {
     ///
     /// Вход: аргументы git (без самого слова git). Выход: причина или nil.
     /// Зависимости: `gitSubcommand`.
+    /// - What: опасные git-подкоманды: force push, hard reset, clean -f, branch -D, stash drop/clear, отбрасывающие изменения restore/checkout.
     private static func gitReason(_ args: [String]) -> String? {
         guard let (subcommand, rest) = gitSubcommand(args) else { return nil }
         switch subcommand {
@@ -280,6 +286,7 @@ extension DestructiveCommandGuard {
     ///
     /// Вход: аргументы git. Выход: (подкоманда, остальные аргументы).
     /// Зависимости: нет.
+    /// - What: извлекает подкоманду git, пропуская глобальные флаги со значением.
     private static func gitSubcommand(_ args: [String]) -> (String, [String])? {
         let valueFlags: Set<String> = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"]
         var index = 0
@@ -305,6 +312,7 @@ extension DestructiveCommandGuard {
     ///
     /// Вход: аргументы клиента БД. Выход: причина или nil.
     /// Зависимости: нет.
+    /// - What: SQL, который дропает/транкейтит/flush-ит или удаляет без WHERE, плюс импорт дампа.
     private static func sqlReason(_ args: [String]) -> String? {
         let text = joined(args)
         if text.contains("drop database") || text.contains("drop schema") || text.contains("drop table")
@@ -330,6 +338,7 @@ extension DestructiveCommandGuard {
     ///
     /// Вход: имя интерпретатора и аргументы. Выход: причина или nil.
     /// Зависимости: нет.
+    /// - What: опасные artisan migrate/db:wipe и manage.py flush.
     private static func scriptReason(name: String, args: [String]) -> String? {
         let text = joined(args)
         if name == "php" {
@@ -348,6 +357,7 @@ extension DestructiveCommandGuard {
     /// Prisma migration resets and `db push --force-reset`.
     ///
     /// Вход: аргументы prisma. Выход: причина или nil. Зависимости: нет.
+    /// - What: prisma migrate reset и db push --force-reset.
     private static func prismaReason(_ args: [String]) -> String? {
         let text = joined(args)
         if text.contains("migrate"), text.contains("reset") || text.contains("--force") {
@@ -362,6 +372,7 @@ extension DestructiveCommandGuard {
     /// Rails/Rake database drops, resets and schema loads.
     ///
     /// Вход: аргументы rails/rake. Выход: причина или nil. Зависимости: нет.
+    /// - What: rails/rake db:drop, db:reset, db:wipe и schema load.
     private static func railsReason(_ args: [String]) -> String? {
         let verbs = args.map { $0.lowercased() }
         if verbs.contains("db:drop") || verbs.contains("db:reset") || verbs.contains("db:wipe") {
@@ -376,6 +387,7 @@ extension DestructiveCommandGuard {
     /// `knex migrate:rollback --all` wipes every applied migration.
     ///
     /// Вход: аргументы knex. Выход: причина или nil. Зависимости: нет.
+    /// - What: knex migrate:rollback --all откатывает все миграции.
     private static func knexReason(_ args: [String]) -> String? {
         let text = joined(args)
         return text.contains("migrate:rollback") && text.contains("--all") ? migrationReason : nil
@@ -386,6 +398,7 @@ extension DestructiveCommandGuard {
     /// `terraform destroy` and `terraform apply -destroy`.
     ///
     /// Вход: аргументы terraform. Выход: причина или nil. Зависимости: нет.
+    /// - What: terraform destroy и apply -destroy.
     private static func terraformReason(_ args: [String]) -> String? {
         let text = joined(args)
         return text.contains("destroy") ? infrastructureReason : nil
@@ -394,6 +407,7 @@ extension DestructiveCommandGuard {
     /// Docker volume/prune/system-wide deletions and `compose down -v`.
     ///
     /// Вход: аргументы docker. Выход: причина или nil. Зависимости: нет.
+    /// - What: docker prune/volume rm и compose down -v.
     private static func dockerReason(_ args: [String]) -> String? {
         let text = joined(args)
         if text.contains("system prune") || text.contains("volume rm") || text.contains("volume prune") {
@@ -406,6 +420,7 @@ extension DestructiveCommandGuard {
     /// S3 recursive/forced deletions and database resource deletions.
     ///
     /// Вход: аргументы aws. Выход: причина или nil. Зависимости: нет.
+    /// - What: aws s3 rm --recursive и удаление ресурсов БД.
     private static func awsReason(_ args: [String]) -> String? {
         let text = joined(args)
         if text.contains("s3 rm"), text.contains("--recursive") || text.contains("*") {
@@ -419,6 +434,7 @@ extension DestructiveCommandGuard {
     /// `heroku pg:reset` / `apps:destroy`.
     ///
     /// Вход: аргументы heroku. Выход: причина или nil. Зависимости: нет.
+    /// - What: heroku pg:reset и apps:destroy.
     private static func herokuReason(_ args: [String]) -> String? {
         let verbs = args.map { $0.lowercased() }
         return verbs.contains("pg:reset") || verbs.contains("apps:destroy") ? herokuReasonText : nil
@@ -427,6 +443,7 @@ extension DestructiveCommandGuard {
     /// Firebase data deletion (`firestore:delete`, `database:remove`).
     ///
     /// Вход: аргументы firebase. Выход: причина или nil. Зависимости: нет.
+    /// - What: firebase :delete/:remove.
     private static func firebaseReason(_ args: [String]) -> String? {
         let text = joined(args)
         return text.contains(":delete") || text.contains(":remove") ? firebaseReasonText : nil
@@ -439,6 +456,7 @@ extension DestructiveCommandGuard {
     ///
     /// Вход: аргументы оболочки. Выход: причина или nil.
     /// Зависимости: `riskReason`.
+    /// - What: рекурсивно классифицирует скрипт, переданный оболочке через -c.
     private static func shellScriptReason(_ args: [String]) -> String? {
         for (offset, token) in args.enumerated() {
             guard token.hasPrefix("-"), !token.hasPrefix("--"),
@@ -455,6 +473,7 @@ extension DestructiveCommandGuard {
     ///
     /// Вход: аргументы ssh. Выход: причина или nil.
     /// Зависимости: `riskReason`.
+    /// - What: рекурсивно классифицирует удалённую команду ssh.
     private static func sshReason(_ args: [String]) -> String? {
         let valueFlags: Set<String> = [
             "-p", "-i", "-l", "-o", "-F", "-J", "-L", "-R", "-D", "-W",
@@ -481,35 +500,9 @@ extension DestructiveCommandGuard {
     ///
     /// Вход: вложенная команда. Выход: причина или nil.
     /// Зависимости: `risk`.
+    /// - What: причина вложенной команды или nil, если она безопасна.
     private static func riskReason(_ command: String) -> String? {
         if case .destructive(let reason) = risk(for: command) { return reason }
         return nil
-    }
-
-    // MARK: - Helpers
-
-    /// Lowercased arguments joined by spaces.
-    ///
-    /// Вход: аргументы. Выход: нормализованная строка. Зависимости: нет.
-    private static func joined(_ args: [String]) -> String {
-        args.map { $0.lowercased() }.joined(separator: " ")
-    }
-
-    /// First non-flag argument — the verb of tools like kubectl/helm/flyway.
-    ///
-    /// Вход: аргументы. Выход: глагол или nil. Зависимости: нет.
-    private static func verb(_ args: [String]) -> String? {
-        args.first { !$0.hasPrefix("-") }?.lowercased()
-    }
-
-    /// First token that looks like a database file (`.db`, `.sqlite`, …).
-    ///
-    /// Вход: токены команды. Выход: путь или nil. Зависимости: нет.
-    private static func databaseFileToken(in tokens: [String]) -> String? {
-        let suffixes = [".db", ".sqlite", ".sqlite3", ".dump", ".sql"]
-        return tokens.first { token in
-            let lower = token.lowercased()
-            return suffixes.contains { lower.hasSuffix($0) }
-        }
     }
 }

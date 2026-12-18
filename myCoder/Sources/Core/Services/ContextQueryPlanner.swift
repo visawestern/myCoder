@@ -21,6 +21,10 @@ package struct ContextQueryPlan: Equatable, Sendable {
 
 package enum ContextQueryPlanner {
 
+    /// - Input: сообщение.
+    /// - Output: план запроса: пути, номера строк, символы, термины.
+    /// - What: прогоняет четыре извлекателя и собирает `ContextQueryPlan`.
+    /// - Dependencies: `paths`, `lineNumbers`, `symbols`, `CandidateRanker.queryTerms`.
     package static func plan(for message: String) -> ContextQueryPlan {
         let files = paths(in: message)
         let lineNumbers = lineNumbers(in: message)
@@ -33,6 +37,10 @@ package enum ContextQueryPlanner {
         return ContextQueryPlan(terms: terms, symbols: symbols, files: files, lineNumbers: lineNumbers)
     }
 
+    /// - Input: текст.
+    /// - Output: похожие на пути токены.
+    /// - What: регуляркой ищет `name.ext` и отсекает огромные входы.
+    /// - Dependencies: `NSRegularExpression`.
     private static func paths(in text: String) -> [String] {
         let pattern = #"([A-Za-z0-9_./\-]+\.[A-Za-z0-9]{1,8})"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
@@ -49,6 +57,10 @@ package enum ContextQueryPlanner {
         return result
     }
 
+    /// - Input: текст.
+    /// - Output: числа после `:`.
+    /// - What: регулярка `:123`.
+    /// - Dependencies: `NSRegularExpression`.
     private static func lineNumbers(in text: String) -> [Int] {
         let pattern = #":(\d{1,6})\b"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
@@ -61,9 +73,17 @@ package enum ContextQueryPlanner {
         return result
     }
 
+    /// - Input: текст.
+    /// - Output: похожие на символы кода слова.
+    /// - What: копит слово и решает по flush.
+    /// - Dependencies: `flush`.
     private static func symbols(in text: String) -> [String] {
         var result: [String] = []
         var current = ""
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: добавляет накопленное слово, если оно похоже на код.
+        /// - Dependencies: `current`, `result`.
         func flush() {
             guard current.count >= 3 else { current = ""; return }
             let looksLikeCode = current.contains(where: { $0.isUppercase })

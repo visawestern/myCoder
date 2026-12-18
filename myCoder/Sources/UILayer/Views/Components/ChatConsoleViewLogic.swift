@@ -58,7 +58,7 @@ package enum ChatConsoleViewLogic {
 
     /// Тон статус-строки консоли.
     package enum StatusTone: Equatable {
-        case ok, waiting, error, idle
+        case ok, waiting, idle
     }
 
     /// Готовая статус-строка: текст и тон.

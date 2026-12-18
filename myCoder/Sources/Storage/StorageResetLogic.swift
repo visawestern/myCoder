@@ -30,6 +30,10 @@ package struct StorageResetPlan: Equatable {
 package enum StorageResetLogic {
     /// Build the concrete plan for a given scope. Paths are relative to the
     /// provided home directory.
+    /// - Input: `scope` — StorageResetScope, `homeDirectory` — URL, `projectPaths` — [String]
+    /// - Output: StorageResetPlan
+    /// - What: Build the concrete plan for a given scope. Paths are relative to the provided home directory.
+    /// - Dependencies: `StorageResetScope`, `StorageResetPlan`, `MyCoderPaths.globalDatabaseURL`, `MyCoderPaths.registryURL`, `MyCoderPaths.appDir`
     package static func plan(for scope: StorageResetScope,
                      homeDirectory: URL,
                      projectPaths: [String] = []) -> StorageResetPlan {
@@ -62,6 +66,10 @@ package enum StorageResetLogic {
 
     /// Human-readable list of paths a plan will delete. The caller supplies
     /// the localized heading so this stays free of hardcoded UI strings.
+    /// - Input: `plan` — StorageResetPlan
+    /// - Output: String
+    /// - What: Human-readable list of paths a plan will delete. The caller supplies the localized heading so this stays free of hardcoded UI strings.
+    /// - Dependencies: `StorageResetPlan`
     package static func summary(for plan: StorageResetPlan) -> String {
         plan.deletesPaths.map { "  - \($0)" }.joined(separator: "\n")
     }
@@ -72,6 +80,10 @@ package enum StorageResetLogic {
 /// absolute path; a session id is a stable UUID minted once.
 package enum IdentifierNormalization {
     /// Canonicalize a project path to a stable id (resolve symlinks, strip trailing slash).
+    /// - Input: `path` — String
+    /// - Output: String
+    /// - What: Canonicalize a project path to a stable id (resolve symlinks, strip trailing slash).
+    /// - Dependencies: нет
     package static func projectID(for path: String) -> String {
         let url = URL(fileURLWithPath: path)
         let standardized = url.standardizedFileURL.path
@@ -79,6 +91,10 @@ package enum IdentifierNormalization {
     }
 
     /// True if two raw paths refer to the same canonical project.
+    /// - Input: `a` — String, `b` — String
+    /// - Output: Bool
+    /// - What: True if two raw paths refer to the same canonical project.
+    /// - Dependencies: нет
     package static func sameProject(_ a: String, _ b: String) -> Bool {
         projectID(for: a) == projectID(for: b)
     }

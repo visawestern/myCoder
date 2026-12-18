@@ -8,11 +8,19 @@ package enum ChatCopyResult: Equatable {
 }
 
 package enum ChatCopyLogic {
+    /// - Input: `messages`.
+    /// - Output: `.empty` или `.copied(transcript)`.
+    /// - What: строит транскрипт и решает, что копировать.
+    /// - Dependencies: `transcript`.
     package static func result(from messages: [Message]) -> ChatCopyResult {
         let value = transcript(from: messages)
         return value.isEmpty ? .empty : .copied(value)
     }
 
+    /// - Input: `messages`.
+    /// - Output: транскрипт для буфера обмена.
+    /// - What: берёт отображаемые сообщения, их видимый текст и подписывает роли.
+    /// - Dependencies: `MessageDisplayLogic`, `visibleText`.
     package static func transcript(from messages: [Message]) -> String {
         MessageDisplayLogic.messagesForDisplay(messages).compactMap { message -> String? in
             let text = visibleText(for: message)
@@ -23,6 +31,10 @@ package enum ChatCopyLogic {
         .joined(separator: "\n\n---\n\n")
     }
 
+    /// - Input: `message`.
+    /// - Output: очищенный видимый текст.
+    /// - What: собирает sanitized-текстовые части из отображаемых.
+    /// - Dependencies: `MessageDisplayLogic.chatDisplayParts`, `MessageContentSanitizerLogic`.
     private static func visibleText(for message: Message) -> String {
         var chunks: [String] = []
         for part in MessageDisplayLogic.chatDisplayParts(message.parts) {

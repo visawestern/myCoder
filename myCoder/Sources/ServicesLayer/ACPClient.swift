@@ -43,6 +43,10 @@ package final class ACPClient {
     // MARK: - Chat Completions
     
     /// Sends a chat completion request to the ACP server
+    /// - Input: `messages` — [ACPRequestMessage], `model` — String, `agent` — String, `variant` — String?, `tools` — [ACPRequestTool]?, `parameters` — ModelCallParameters, `stream` — Bool
+    /// - Output: ACPChatResponse
+    /// - What: Sends a chat completion request to the ACP server
+    /// - Dependencies: `ACPRequestMessage`, `ACPRequestTool`, `ModelCallParameters`, `ACPChatResponse`, `ACPRequestBodyBuilder.body`, `URLRequest`
     package func sendChatCompletion(
         messages: [ACPRequestMessage],
         model: String,
@@ -115,6 +119,10 @@ package final class ACPClient {
     // MARK: - Streaming Chat Completions
     
     /// Sends a streaming chat completion request via SSE
+    /// - Input: `messages` — [ACPRequestMessage], `model` — String, `agent` — String, `variant` — String?, `tools` — [ACPRequestTool]?, `parameters` — ModelCallParameters, `onEvent` — @escaping (ACPStreamEvent) -> Void
+    /// - Output: нет
+    /// - What: Sends a streaming chat completion request via SSE
+    /// - Dependencies: `ACPRequestMessage`, `ACPRequestTool`, `ModelCallParameters`, `ACPStreamEvent`, `ACPRequestBodyBuilder.streamBody`, `URLRequest`
     package func streamChatCompletion(
         messages: [ACPRequestMessage],
         model: String,
@@ -153,6 +161,10 @@ package final class ACPClient {
         /// мёртвыми (в потоке возможно было только .done). Поэтому кадр
         /// флашится и на пустой строке, и на следующей `data:`-строке,
         /// и на конце потока.
+        /// - Input: нет
+        /// - Output: нет
+        /// - What: SSE-кадр закрывается пустой строкой. НО `AsyncBytes.lines` (проверено 2026-11-19: и \n, и \r\n) Пустые строки НЕ отдаёт — ожидание blank line делало content/reasoning/finish события мёртвыми (в потоке возможно было только .done). Поэтому кадр флашится и на пустой строке, и на следующей `data:`-строке, и на конце потока.
+        /// - Dependencies: `ACPChatStreamChunk.self`
         func flushEvent() {
             if let jsonData = currentEvent.data(using: .utf8),
                let chunk = AppLog.attempt("Decode ACP stream frame: \(currentEvent.prefix(300))", {
@@ -201,6 +213,10 @@ package final class ACPClient {
     // MARK: - Health Check
     
     /// Checks if the ACP server is reachable
+    /// - Input: нет
+    /// - Output: ACPHealthResponse
+    /// - What: Checks if the ACP server is reachable
+    /// - Dependencies: `ACPHealthResponse`, `URLRequest`, `GET`, `Accept`, `HTTPURLResponse`, `ACPError.connectionFailed`
     package func health() async throws -> ACPHealthResponse {
         let url = baseURL.appendingPathComponent("health")
         var request = URLRequest(url: url)
@@ -219,6 +235,10 @@ package final class ACPClient {
     // MARK: - Models
     
     /// Lists available models from the ACP server
+    /// - Input: нет
+    /// - Output: [ACPModel]
+    /// - What: Lists available models from the ACP server
+    /// - Dependencies: `ACPModel`, `URLRequest`, `GET`, `Accept`, `HTTPURLResponse`, `ACPError.connectionFailed`
     package func listModels() async throws -> [ACPModel] {
         let url = baseURL.appendingPathComponent("models")
         var request = URLRequest(url: url)

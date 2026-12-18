@@ -1,6 +1,10 @@
 import SwiftUI
 
 extension ModelSettingsProviderColumns {
+    /// - Input: id модели и провайдера, префикс.
+    /// - Output: строка модели в настройках.
+    /// - What: достаёт метаданные модели и отмечает выбранную.
+    /// - Dependencies: `ProviderSettingsLogic.model`, `appState.serverProviders`.
     package func modelDisplayRow(modelID: String, providerID: String, prefix: String?) -> some View {
         let meta = ProviderSettingsLogic.model(
             for: modelID,
@@ -210,6 +214,10 @@ extension ModelSettingsProviderColumns {
     // MARK: - OmniRouter / agentRouter support
 
     /// Определяет, является ли модель agentRouter-совместимой
+    /// - Input: `modelID` — String, `providerID` — String
+    /// - Output: Bool
+    /// - What: Определяет, является ли модель agentRouter-совместимой
+    /// - Dependencies: нет
     package func isAgentRouterModel(modelID: String, providerID: String) -> Bool {
         let pid = providerID.lowercased()
         let mid = modelID.lowercased()
@@ -218,16 +226,28 @@ extension ModelSettingsProviderColumns {
     }
 
     /// Ключ UserDefaults для хранения включенности фикса формата tool result
+/// - Input: `modelID` — String
+/// - Output: String
+/// - What: Ключ UserDefaults для хранения включенности фикса формата tool result
+/// - Dependencies: нет
     package func toolResultFixKey(for modelID: String) -> String {
         "com.mycoder.toolResultFix.\(modelID)"
     }
 
     /// Проверить включен ли фикс для модели
+    /// - Input: `modelID` — String
+    /// - Output: Bool
+    /// - What: Проверить включен ли фикс для модели
+    /// - Dependencies: `UserDefaults.standard`
     package func isToolResultFixEnabled(for modelID: String) -> Bool {
         UserDefaults.standard.bool(forKey: toolResultFixKey(for: modelID))
     }
 
     /// Переключить фикс для модели
+    /// - Input: `modelID` — String
+    /// - Output: нет
+    /// - What: Переключить фикс для модели
+    /// - Dependencies: `UserDefaults.standard`
     package func toggleToolResultFix(for modelID: String) {
         let key = toolResultFixKey(for: modelID)
         let current = UserDefaults.standard.bool(forKey: key)

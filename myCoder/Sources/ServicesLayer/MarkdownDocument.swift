@@ -25,6 +25,10 @@ package enum MarkdownBlock: Equatable {
 /// surface selectable renderer must agree on the document structure, otherwise
 /// the same text would look different depending on how it is drawn.
 package enum MarkdownDocumentParser {
+    /// - Input: текст.
+    /// - Output: блоки markdown.
+    /// - What: построчно распознаёт заголовки, списки, код, таблицы, параграфы.
+    /// - Dependencies: `isTableStart`, `splitTableRow`.
     package static func parse(_ text: String) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
         let lines = text.components(separatedBy: "\n")
@@ -97,6 +101,10 @@ package enum MarkdownDocumentParser {
         return blocks
     }
 
+    /// - Input: строки и индекс.
+    /// - Output: true, если здесь начало таблицы.
+    /// - What: строка с несколькими ячейками + строка-разделитель.
+    /// - Dependencies: `splitTableRow`, `isTableSeparatorRow`.
     private static func isTableStart(_ lines: [String], at i: Int) -> Bool {
         guard i + 1 < lines.count,
               splitTableRow(lines[i]).count > 1 else { return false }
@@ -127,6 +135,10 @@ package enum MarkdownDocumentParser {
         return rows
     }
 
+    /// - Input: строка таблицы.
+    /// - Output: ячейки.
+    /// - What: режет по `|` и убирает крайние пустые.
+    /// - Dependencies: нет.
     private static func splitTableRow(_ line: String) -> [String] {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         var parts = trimmed.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
@@ -135,6 +147,10 @@ package enum MarkdownDocumentParser {
         return parts.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
+    /// - Input: строка.
+    /// - Output: true, если это разделитель `|---|:--:|`.
+    /// - What: проверяет ячейки из дефисов и двоеточий.
+    /// - Dependencies: `splitTableRow`.
     private static func isTableSeparatorRow(_ line: String) -> Bool {
         let cells = splitTableRow(line)
         guard !cells.isEmpty else { return false }
@@ -177,6 +193,10 @@ package enum MarkdownInlineParser {
             }
         }
 
+        /// - Input: совпавший фрагмент.
+        /// - Output: inline-токены.
+        /// - What: по виду разметки снимает обёртку и возвращает токен(ы).
+        /// - Dependencies: `MarkdownInlineToken`.
         package func parts(from matched: String) -> [MarkdownInlineToken] {
             switch self {
             case .bold:
@@ -204,6 +224,10 @@ package enum MarkdownInlineParser {
             }
         }
 
+        /// - Input: фрагмент `$...$`.
+        /// - Output: math-токен или текст как есть.
+        /// - What: проверяет `looksLikeMath` и снимает доллары.
+        /// - Dependencies: `LaTeXMathRenderer.looksLikeMath`.
         private static func latexDollarPart(from matched: String) -> [MarkdownInlineToken] {
             let inner = String(matched.dropFirst().dropLast())
             guard LaTeXMathRenderer.looksLikeMath(inner) else {
@@ -213,6 +237,10 @@ package enum MarkdownInlineParser {
         }
     }
 
+    /// - Input: строка markdown.
+    /// - Output: inline-токены.
+    /// - What: резолвит LaTeX-символы и разбирает текст, включая bare URL.
+    /// - Dependencies: `resolveLaTeXSymbols`, `NSRegularExpression`.
     package static func parse(_ s: String) -> [MarkdownInlineToken] {
         let processedText = resolveLaTeXSymbols(s)
         var parts: [MarkdownInlineToken] = []
@@ -271,6 +299,10 @@ package enum MarkdownInlineParser {
     /// Rejected math candidates (literal dollar amounts) leave single
     /// characters as standalone text runs; merging keeps the token stream
     /// equal to the untouched source text.
+/// - Input: `parts` — [MarkdownInlineToken]
+/// - Output: [MarkdownInlineToken]
+/// - What: Rejected math candidates (literal dollar amounts) leave single characters as standalone text runs; merging keeps the token stream equal to the untouched source text.
+/// - Dependencies: `MarkdownInlineToken`
     package static func mergeAdjacentText(_ parts: [MarkdownInlineToken]) -> [MarkdownInlineToken] {
         var merged: [MarkdownInlineToken] = []
         for part in parts {
@@ -284,6 +316,10 @@ package enum MarkdownInlineParser {
         return merged
     }
 
+    /// - Input: строка и regex-паттерн.
+    /// - Output: захваченные группы первого совпадения.
+    /// - What: компилирует регулярку и извлекает группы.
+    /// - Dependencies: `NSRegularExpression`.
     package static func captureGroups(_ s: String, pattern: String) -> [String] {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let range = NSRange(s.startIndex..., in: s)
@@ -300,6 +336,10 @@ package enum MarkdownInlineParser {
     }
 
     /// Replace common LaTeX symbols with their Unicode equivalents.
+/// - Input: `s` — String
+/// - Output: String
+/// - What: Replace common LaTeX symbols with their Unicode equivalents.
+/// - Dependencies: `Rightarrow`, `Leftarrow`
     package static func resolveLaTeXSymbols(_ s: String) -> String {
         let symbols = [
             "\\rightarrow": "→",
@@ -341,6 +381,10 @@ package enum MarkdownInlineParser {
 extension MarkdownDocumentParser {
     /// Detects `$$ … $$` (same line, or spanning lines) and `\[…\]` display
     /// math, consuming the block and returning its raw LaTeX body.
+/// - Input: `lines` — [String], `i` — inout Int
+/// - Output: String?
+/// - What: Detects `$$ … $$` (same line, or spanning lines) and `\[…\]` display math, consuming the block and returning its raw LaTeX body.
+/// - Dependencies: нет
     package static func mathBlock(_ lines: [String], at i: inout Int) -> String? {
         guard i < lines.count, isMathBlockStart(lines[i]) else { return nil }
         let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
@@ -400,6 +444,10 @@ extension MarkdownDocumentParser {
         return nil
     }
 
+    /// - Input: строка.
+    /// - Output: true, если строка открывает math-блок.
+    /// - What: распознаёт `$$`, `\[` и их однострочные формы.
+    /// - Dependencies: нет.
     package static func isMathBlockStart(_ line: String) -> Bool {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         if trimmed == "$$" { return true }

@@ -68,6 +68,10 @@ package enum AppAccessibilityBridge {
         )
     }
 
+    /// - Input: параметры клика.
+    /// - Output: результат действия.
+    /// - What: активирует приложение, требует permission и кликает элемент.
+    /// - Dependencies: `activate`, `isTrusted`, `AppActionError`.
     package static func click(params: [String: Any]) throws -> [String: Any] {
         activate()
         guard isTrusted() else {
@@ -88,6 +92,10 @@ package enum AppAccessibilityBridge {
         return AppAccessibilityBridgeData.clickPayload(target)
     }
 
+    /// - Input: параметры со value.
+    /// - Output: результат действия.
+    /// - What: активирует приложение и ставит значение элементу.
+    /// - Dependencies: `activate`, `AppActionError`.
     package static func setValue(params: [String: Any]) throws -> [String: Any] {
         guard let value = params["value"] as? String else {
             throw AppActionError.missingParameter("value")
@@ -172,6 +180,10 @@ package enum AppAccessibilityBridge {
 
     /// Первое окно приложения как AX-элемент. В headless (SwiftPM-процесс)
     /// копировать окна неоткуда — честный nil, покрывается тестом.
+    /// - Input: нет
+    /// - Output: AXUIElement?
+    /// - What: Первое окно приложения как AX-элемент. В headless (SwiftPM-процесс) копировать окна неоткуда — честный nil, покрывается тестом.
+    /// - Dependencies: `AXUIElement`, `AXUIElementCreateApplication`, `CFTypeRef`, `AXUIElementCopyAttributeValue`, `CFString`
     package static func keyWindow() -> AXUIElement? {
         let app = AXUIElementCreateApplication(getpid())
         var value: CFTypeRef?
@@ -181,6 +193,10 @@ package enum AppAccessibilityBridge {
         return window
     }
 
+    /// - Input: AX-элемент, путь, глубина, лимиты.
+    /// - Output: записи дерева accessibility.
+    /// - What: рекурсивно обходит элементы с ограничениями.
+    /// - Dependencies: `attributeReader`, `Entry`.
     private static func collect(_ element: AXUIElement,
                                 path: String,
                                 depth: Int,
@@ -221,6 +237,10 @@ package enum AppAccessibilityBridge {
         }
     }
 
+    /// - Input: параметры, записи, окно.
+    /// - Output: найденная запись или nil.
+    /// - What: сначала ищет по path, затем по остальным критериям.
+    /// - Dependencies: `resolve`, `Entry`.
     private static func match(params: [String: Any],
                               entries: [Entry],
                               window: AXUIElement) -> Entry? {
@@ -231,6 +251,10 @@ package enum AppAccessibilityBridge {
         return AppAccessibilityMatcher.match(params: params, entries: entries)
     }
 
+    /// - Input: путь и окно.
+    /// - Output: запись по пути или nil.
+    /// - What: идёт по компонентам пути от окна.
+    /// - Dependencies: `AppAccessibilityBridgeData.pathComponents`.
     private static func resolve(path: String, window: AXUIElement) -> Entry? {
         guard let components = AppAccessibilityBridgeData.pathComponents(path) else { return nil }
         var current = window
@@ -267,6 +291,10 @@ package enum AppAccessibilityBridge {
     ///   AXValueGetValue; чужие типы значений молча дают nil.
     /// - Dependencies: `attributeReader` (DI-шов), ApplicationServices.
     package static func frame(of element: AXUIElement) -> Entry.Frame? {
+        /// - Input: имя атрибута.
+        /// - Output: точка или nil.
+        /// - What: читает AXValue и проверяет тип .cgPoint.
+        /// - Dependencies: `attributeReader`, `AXValue`.
         func point(attribute: String) -> CGPoint? {
             guard let raw = attributeReader(element, attribute),
                   CFGetTypeID(raw as CFTypeRef) == AXValueGetTypeID() else { return nil }
@@ -276,6 +304,10 @@ package enum AppAccessibilityBridge {
             AXValueGetValue(axValue, .cgPoint, &point)
             return point
         }
+        /// - Input: имя атрибута.
+        /// - Output: размер или nil.
+        /// - What: читает AXValue и проверяет тип .cgSize.
+        /// - Dependencies: `attributeReader`, `AXValue`.
         func size(attribute: String) -> CGSize? {
             guard let raw = attributeReader(element, attribute),
                   CFGetTypeID(raw as CFTypeRef) == AXValueGetTypeID() else { return nil }
@@ -303,10 +335,18 @@ package enum AppAccessibilityBridge {
     }
 
     /// Дочерние элементы: пусто, если AX не отдал список.
+    /// - Input: `element` — AXUIElement
+    /// - Output: [AXUIElement]
+    /// - What: Дочерние элементы: пусто, если AX не отдал список.
+    /// - Dependencies: `AXUIElement`
     package static func childElements(_ element: AXUIElement) -> [AXUIElement] {
         (attributeReader(element, kAXChildrenAttribute) as? [AXUIElement]) ?? []
     }
 
+    /// - Input: элемент и атрибут.
+    /// - Output: строковое значение или nil.
+    /// - What: принимает String и NSNumber.
+    /// - Dependencies: `attributeReader`.
     package static func stringAttribute(_ element: AXUIElement, _ attribute: String) -> String? {
         let value = attributeReader(element, attribute)
         if let string = value as? String { return string }
@@ -314,6 +354,10 @@ package enum AppAccessibilityBridge {
         return nil
     }
 
+    /// - Input: элемент и атрибут.
+    /// - Output: Bool или nil.
+    /// - What: кастует значение атрибута.
+    /// - Dependencies: `attributeReader`.
     package static func boolAttribute(_ element: AXUIElement, _ attribute: String) -> Bool? {
         attributeReader(element, attribute) as? Bool
     }

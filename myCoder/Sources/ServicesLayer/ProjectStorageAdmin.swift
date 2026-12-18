@@ -11,6 +11,10 @@ package enum ProjectStorageAdmin {
     /// database (0 when the project has no data / DB missing). Директива
     /// 2026-11-14: БАЗА ОДНА — per-project `project.db` файла больше нет,
     /// размер считается по namespace проекта.
+    /// - Input: `projectPath` — String
+    /// - Output: Int64
+    /// - What: Estimated size in bytes of the project's data inside the single global database (0 when the project has no data / DB missing). Директива 2026-11-14: БАЗА ОДНА — per-project `project.db` файла больше нет, размер считается по namespace проекта.
+    /// - Dependencies: `FileManager.default`, `ProjectDatabaseManager.hasExistingDatabase`, `ProjectDatabaseManager.manager`, `ProjectNamespaceTransfer.estimatedSizeBytes`
     package static func projectDatabaseSize(projectPath: String) -> Int64 {
         // Директива владельца 2026-12-13: никакого <project>/.mycoder, в том
         // числе namespace.txt. Наличие данных определяется по namespace-
@@ -26,6 +30,10 @@ package enum ProjectStorageAdmin {
 
     /// Archive every non-archived project not opened in the last N days
     /// (plan Раздел 8 п.25 — user-driven bulk archive, never automatic).
+    /// - Input: `days` — Int, `now` — Date, `projects` — [ProjectRegistryEntry]
+    /// - Output: [ProjectRegistryEntry]
+    /// - What: Archive every non-archived project not opened in the last N days (plan Раздел 8 п.25 — user-driven bulk archive, never automatic).
+    /// - Dependencies: `ProjectRegistryEntry`
     package static func archiveAllInactive(days: Int, now: Date = Date(), in projects: [ProjectRegistryEntry]) -> [ProjectRegistryEntry] {
         let cutoff = now.addingTimeInterval(-Double(days) * 86400)
         return projects.map { entry in
@@ -65,6 +73,10 @@ package enum ProjectStorageAdmin {
     /// Aggregate every per-project DB size (real on-disk bytes) and compare
     /// against the threshold. `inactiveDays` defines which active projects
     /// count as "archivable" for the suggested cleanup.
+    /// - Input: `projects` — [ProjectRegistryEntry], `thresholdBytes` — Int64, `inactiveDays` — Int, `now` — Date
+    /// - Output: StorageQuotaStatus
+    /// - What: Aggregate every per-project DB size (real on-disk bytes) and compare against the threshold. `inactiveDays` defines which active projects count as "archivable" for the suggested cleanup.
+    /// - Dependencies: `ProjectRegistryEntry`, `StorageQuotaStatus`
     package static func quotaStatus(projects: [ProjectRegistryEntry],
                             thresholdBytes: Int64,
                             inactiveDays: Int = 30,

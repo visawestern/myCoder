@@ -15,6 +15,10 @@ package enum UndoActionFeedbackTone: Equatable {
 }
 
 package enum UndoActionFeedbackLogic {
+    /// - Input: `result` — итог undo.
+    /// - Output: тон уведомления.
+    /// - What: undone → success, nothingToUndo → warning, failed → error.
+    /// - Dependencies: `UndoActionResult`, `UndoActionFeedbackTone`.
     package static func tone(for result: UndoActionResult) -> UndoActionFeedbackTone {
         switch result {
         case .undone: return .success
@@ -23,6 +27,10 @@ package enum UndoActionFeedbackLogic {
         }
     }
 
+    /// - Input: `result` — итог undo.
+    /// - Output: текст для пользователя.
+    /// - What: маппит результат на короткое сообщение.
+    /// - Dependencies: `UndoActionResult`.
     package static func message(for result: UndoActionResult) -> String {
         switch result {
         case .undone:

@@ -105,6 +105,10 @@ package struct WebProviderCatalog {
     }
 
     /// Decodes the catalog, building both the selector map and login URLs.
+/// - Input: `data` — Data
+/// - Output: WebProviderCatalog
+/// - What: Decodes the catalog, building both the selector map and login URLs.
+/// - Dependencies: `WebProviderCatalog`, `JSONDecoder`, `RootDTO.self`, `VendorEntry`
     private static func decode(_ data: Data) throws -> WebProviderCatalog {
         let root = try JSONDecoder().decode(RootDTO.self, from: data)
         let map: [String: VendorEntry] = Dictionary(uniqueKeysWithValues:
@@ -120,6 +124,10 @@ package struct WebProviderCatalog {
         return WebProviderCatalog(entries: map, loginURLs: logins)
     }
 
+    /// - Input: нет.
+    /// - Output: каталог из первого найденного JSON-ресурса.
+    /// - What: ищет web_providers_catalog.json в бандле агента и main bundle.
+    /// - Dependencies: `AgentResourceCatalog`, `Bundle.main`, `JSONDecoder`.
     package static func loadBundled() throws -> WebProviderCatalog {
         let bundleURLs = [
             AgentResourceCatalog.locateResource(named: "web_providers_catalog", ext: "json", preferred: AgentResourceCatalog.catalogBundle),
@@ -142,18 +150,30 @@ package struct WebProviderCatalog {
         throw NSError(domain: "WebProviderCatalog", code: 1, userInfo: [NSLocalizedDescriptionKey: "web_providers_catalog.json not found in bundle or repo"])
     }
 
+    /// - Input: `vendorID` — id вендора.
+    /// - Output: запись вендора или nil.
+    /// - What: ищет вендора в таблице `entries`.
+    /// - Dependencies: `entries`, `VendorEntry`.
     package func selectors(for vendorID: String) -> VendorEntry? {
         entries[vendorID]
     }
 
     /// Catalog model lists (from live site inspection). Empty when a vendor
     /// provides no stable list (e.g. ChatGPT — models change frequently).
+/// - Input: `vendorID` — String
+/// - Output: [String]
+/// - What: Catalog model lists (from live site inspection). Empty when a vendor provides no stable list (e.g. ChatGPT — models change frequently).
+/// - Dependencies: нет
     package func models(for vendorID: String) -> [String] {
         entries[vendorID]?.models ?? []
     }
 
     /// Login page URL for a vendor from the catalog; nil falls back to the
     /// vendor's chat URL in the caller.
+/// - Input: `vendorID` — String
+/// - Output: String?
+/// - What: Login page URL for a vendor from the catalog; nil falls back to the vendor's chat URL in the caller.
+/// - Dependencies: нет
     package func loginURL(for vendorID: String) -> String? {
         loginURLs[vendorID]
     }

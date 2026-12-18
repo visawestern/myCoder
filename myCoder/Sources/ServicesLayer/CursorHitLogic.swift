@@ -6,6 +6,10 @@ import MyCoderStorage
 /// SwiftUI buttons through accessibility roles/actions rather than NSButton,
 /// so both signals are checked.
 package enum CursorHitLogic {
+/// - Input: `role` — AX-роль элемента; `actionNames` — доступные AX-действия.
+/// - Output: true, если элемент — интерактивный контрол.
+/// - What: считает действие по роли кнопки/ссылки/меню или по AXPress/AXShowMenu.
+/// - Dependencies: нет.
     package static func isAction(role: String?, actionNames: [String]) -> Bool {
         if let role {
             switch role {

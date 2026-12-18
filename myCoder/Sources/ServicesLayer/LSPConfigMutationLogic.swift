@@ -23,6 +23,10 @@ package enum LSPConfigMutationError: LocalizedError, Equatable {
 /// same for both resource types.
 package enum LSPConfigMutationLogic {
 
+    /// - Input: JSON-данные.
+    /// - Output: корневой объект.
+    /// - What: парсит JSON-объект; бросает invalidJSON.
+    /// - Dependencies: `JSONSerialization`, `LSPConfigMutationError`.
     package static func decodeRoot(_ data: Data) throws -> [String: Any] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw LSPConfigMutationError.invalidJSON
@@ -30,6 +34,10 @@ package enum LSPConfigMutationLogic {
         return root
     }
 
+    /// - Input: корневой объект.
+    /// - Output: объект `lspServers`.
+    /// - What: требует наличия словаря серверов.
+    /// - Dependencies: `LSPConfigMutationError`.
     package static func decodeServers(_ root: [String: Any]) throws -> [String: Any] {
         guard let servers = root["lspServers"] as? [String: Any] else {
             throw LSPConfigMutationError.missingServersObject
@@ -37,6 +45,10 @@ package enum LSPConfigMutationLogic {
         return servers
     }
 
+    /// - Input: корневой объект.
+    /// - Output: pretty JSON с сортировкой ключей.
+    /// - What: кодирует; бросает encodingFailed.
+    /// - Dependencies: `JSONSerialization`, `LSPConfigMutationError`.
     package static func encodeRoot(_ root: [String: Any]) throws -> Data {
         guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]) else {
             throw LSPConfigMutationError.encodingFailed
@@ -44,6 +56,10 @@ package enum LSPConfigMutationLogic {
         return data
     }
 
+    /// - Input: JSON-данные, id сервера, флаг.
+    /// - Output: обновлённые JSON-данные.
+    /// - What: декодирует, меняет disabled и кодирует обратно.
+    /// - Dependencies: `decodeRoot`, `decodeServers`, `encodeRoot`, `LSPConfigMutationError`.
     package static func setDisabled(data: Data, id: String, disabled: Bool) throws -> Data {
         var root = try decodeRoot(data)
         var servers = try decodeServers(root)
@@ -60,6 +76,10 @@ package enum LSPConfigMutationLogic {
         return try encodeRoot(root)
     }
 
+    /// - Input: JSON-данные и id.
+    /// - Output: JSON без сервера.
+    /// - What: удаляет запись; бросает, если её нет.
+    /// - Dependencies: `decodeRoot`, `decodeServers`, `encodeRoot`, `LSPConfigMutationError`.
     package static func remove(data: Data, id: String) throws -> Data {
         var root = try decodeRoot(data)
         var servers = try decodeServers(root)
@@ -71,6 +91,10 @@ package enum LSPConfigMutationLogic {
     }
 
     /// Add or replace a custom language server spec.
+/// - Input: `data` — Data, `id` — String, `command` — String, `args` — [String], `languages` — [String]
+/// - Output: Data
+/// - What: Add or replace a custom language server spec.
+/// - Dependencies: нет
     package static func upsertServer(data: Data, id: String, command: String, args: [String], languages: [String]) throws -> Data {
         var root: [String: Any]
         if data.isEmpty {

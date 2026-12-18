@@ -29,22 +29,42 @@ package enum RightPanelLayout {
 package enum RightPanelProgressDisplay {
     package static let visibleWaitingLimit = 2
 
+    /// - Input: шаги.
+    /// - Output: только completed.
+    /// - What: фильтр по статусу.
+    /// - Dependencies: `TaskStep`.
     package static func completedSteps(_ steps: [TaskStep]) -> [TaskStep] {
         steps.filter { $0.status == .completed }
     }
 
+    /// - Input: шаги.
+    /// - Output: только inProgress.
+    /// - What: фильтр по статусу.
+    /// - Dependencies: `TaskStep`.
     package static func inProgressSteps(_ steps: [TaskStep]) -> [TaskStep] {
         steps.filter { $0.status == .inProgress }
     }
 
+    /// - Input: шаги.
+    /// - Output: только waiting.
+    /// - What: фильтр по статусу.
+    /// - Dependencies: `TaskStep`.
     package static func waitingSteps(_ steps: [TaskStep]) -> [TaskStep] {
         steps.filter { $0.status == .waiting }
     }
 
+    /// - Input: шаги.
+    /// - Output: первые `visibleWaitingLimit` ожидающих.
+    /// - What: обрезает список ожидающих.
+    /// - Dependencies: `waitingSteps`, `visibleWaitingLimit`.
     package static func inlineWaitingSteps(_ steps: [TaskStep]) -> [TaskStep] {
         Array(waitingSteps(steps).prefix(visibleWaitingLimit))
     }
 
+    /// - Input: шаги.
+    /// - Output: сколько ожидающих скрыто.
+    /// - What: max(0, всего - лимит).
+    /// - Dependencies: `waitingSteps`, `visibleWaitingLimit`.
     package static func collapsedWaitingCount(_ steps: [TaskStep]) -> Int {
         max(0, waitingSteps(steps).count - visibleWaitingLimit)
     }

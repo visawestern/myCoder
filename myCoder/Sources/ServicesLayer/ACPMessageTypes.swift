@@ -121,6 +121,10 @@ package struct ACPRequestToolFunction {
 /// parameters temperature/max_tokens/top_p must actually reach the model on
 /// the ACP path — plan Раздел 9 п.49, they used to be silently dropped).
 package enum ACPRequestBodyBuilder {
+    /// - Input: модель, сообщения, агент, вариант, инструменты.
+    /// - Output: словарь тела ACP-запроса.
+    /// - What: собирает базовые поля и мержит вариант/инструменты/ключ.
+    /// - Dependencies: `ACPRequestMessage`, `merge`.
     package static func body(
         model: String,
         messages: [ACPRequestMessage],
@@ -140,6 +144,10 @@ package enum ACPRequestBodyBuilder {
         return body
     }
 
+    /// - Input: модель, сообщения, агент, вариант, инструменты.
+    /// - Output: словарь тела стримингового ACP-запроса.
+    /// - What: как `body`, но с включённым стримингом.
+    /// - Dependencies: `ACPRequestMessage`, `merge`.
     package static func streamBody(
         model: String,
         messages: [ACPRequestMessage],
@@ -157,6 +165,10 @@ package enum ACPRequestBodyBuilder {
         return body
     }
 
+    /// - Input: тело запроса и опциональные поля.
+    /// - Output: нет (мутирует body).
+    /// - What: добавляет вариант, инструменты, ключ и параметры вызова.
+    /// - Dependencies: `ACPRequestTool`, `ModelCallParameters`.
     private static func merge(
         into body: inout [String: Any],
         variant: String?,

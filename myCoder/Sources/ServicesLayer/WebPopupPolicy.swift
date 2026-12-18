@@ -23,6 +23,10 @@ package enum WebPopupPolicy {
         "login.microsoftonline.com",
     ]
 
+    /// - Input: URL-строка или nil.
+    /// - Output: true, если хост относится к OAuth-доменам.
+    /// - What: сравнивает host с суффиксами из `oauthHostSuffixes`.
+    /// - Dependencies: `oauthHostSuffixes`.
     package static func isOAuthURL(_ url: String?) -> Bool {
         guard let url,
               let host = URL(string: url)?.host?.lowercased() else {
@@ -35,6 +39,10 @@ package enum WebPopupPolicy {
         return host.hasSuffix(".auth0.com")
     }
 
+    /// - Input: URL запроса или nil.
+    /// - Output: действие с попапом.
+    /// - What: классифицирует URL запроса: пустой даёт `.adoptNewView`, дальше решают схема и OAuth-домены.
+    /// - Dependencies: `isOAuthURL`, `WebPopupAction`.
     package static func popupAction(requestURL: String?) -> WebPopupAction {
         guard let raw = requestURL?.trimmingCharacters(in: .whitespacesAndNewlines),
               !raw.isEmpty else {
@@ -49,6 +57,10 @@ package enum WebPopupPolicy {
         return .loadInPlace(raw)
     }
 
+    /// - Input: `defaultText`.
+    /// - Output: текст или пустая строка.
+    /// - What: снимает опциональность с дефолтного ответа.
+    /// - Dependencies: нет.
     package static func promptResponse(defaultText: String?) -> String {
         defaultText ?? ""
     }

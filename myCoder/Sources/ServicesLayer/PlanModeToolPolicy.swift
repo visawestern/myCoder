@@ -39,10 +39,18 @@ package enum PlanModeToolPolicy {
         "Plan workspace files (plan://) exist only in this chat's memory: they cannot be executed or read by shell commands. Use read_file/list_dir/grep with plan:// paths instead."
 
     /// Признак режима только для чтения (plan и compose).
+    /// - Input: `mode` — AgentMode
+    /// - Output: Bool
+    /// - What: Признак режима только для чтения (plan и compose).
+    /// - Dependencies: `AgentMode`
     package static func isReadOnlyMode(_ mode: AgentMode) -> Bool {
         mode == .plan || mode == .compose
     }
 
+    /// - Input: `call` — вызов инструмента; `mode` — режим агента.
+    /// - Output: `.execute` или решение о запрете/подтверждении.
+    /// - What: в read-only режиме канонизирует тул и fail-closed для неизвестных.
+    /// - Dependencies: `isReadOnlyMode`, `WebToolProtocolEmulator.canonicalized`, `WebEmulatedTool`, `Decision`.
     package static func decision(for call: WebToolCall, mode: AgentMode) -> Decision {
         guard isReadOnlyMode(mode) else { return .execute }
 
@@ -114,6 +122,10 @@ package enum PlanModeToolPolicy {
     /// одобрение — цикл агента останавливался на карточке одобрения (живой
     /// дефект 2026-11-08). В plan-режиме такие вызовы исполняются сразу;
     /// в остальных режимах гейт работает как раньше.
+    /// - Input: `call` — WebToolCall, `mode` — AgentMode
+    /// - Output: Bool
+    /// - What: Должен ли планировочный тул в plan-режиме обойти гейт одобрения.
+    /// - Dependencies: `WebToolCall`, `AgentMode`, `WebToolProtocolEmulator.canonicalized`, `WebEmulatedTool`, `WebToolProtocolEmulator.normalizedArguments`, `PlanFilePathLogic.isPlanFile`
     package static func bypassesApproval(for call: WebToolCall, mode: AgentMode) -> Bool {
         guard mode == .plan else { return false }
         let call = WebToolProtocolEmulator.canonicalized(call)

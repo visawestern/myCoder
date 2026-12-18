@@ -22,6 +22,10 @@ package struct IdleLoopDetector {
     /// Repeat observations so far (2nd identical call = 1 idle step).
     package private(set) var idleSteps = 0
 
+    /// - Input: `call` — вызов инструмента.
+    /// - Output: стабильная сигнатура `имя|арг=значение;...`.
+    /// - What: сортирует аргументы, чтобы одинаковые вызовы совпадали.
+    /// - Dependencies: `WebToolCall`.
     package static func signature(of call: WebToolCall) -> String {
         let args = call.arguments.sorted { $0.key < $1.key }
             .map { "\($0.key)=\($0.value)" }.joined(separator: ";")
@@ -30,6 +34,10 @@ package struct IdleLoopDetector {
 
     /// Feed one parsed call. Returns true when the turn must stop now
     /// (the call must NOT execute again).
+    /// - Input: `call` — WebToolCall
+    /// - Output: Bool
+    /// - What: Feed one parsed call. Returns true when the turn must stop now (the call must NOT execute again).
+    /// - Dependencies: `WebToolCall`
     package mutating func observe(_ call: WebToolCall) -> Bool {
         let sig = Self.signature(of: call)
         if sig == lastSignature {

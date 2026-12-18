@@ -6,6 +6,10 @@ import MyCoderStorage
 // LocalProviderConfig without pulling the whole serve-models chain).
 
 package enum ProviderSettingsLogic {
+    /// - Input: id модели и провайдеры.
+    /// - Output: id провайдера, у которого есть эта модель, или nil.
+    /// - What: линейный поиск по моделям провайдеров.
+    /// - Dependencies: `MimoProviderResponse`.
     package static func providerID(for modelID: String, in providers: [MimoProviderResponse]) -> String? {
         for provider in providers {
             if provider.models[modelID] != nil {
@@ -15,6 +19,10 @@ package enum ProviderSettingsLogic {
         return nil
     }
 
+    /// - Input: id модели, провайдеры, опциональный id провайдера.
+    /// - Output: модель или nil.
+    /// - What: при заданном провайдере ищет только в нём, иначе в первом подходящем.
+    /// - Dependencies: `MimoProviderResponse`, `MimoProviderModel`.
     package static func model(
         for modelID: String,
         in providers: [MimoProviderResponse],
@@ -32,6 +40,10 @@ package enum ProviderSettingsLogic {
         return nil
     }
 
+    /// - Input: id провайдера, серверные и кастомные провайдеры.
+    /// - Output: отсортированные id моделей.
+    /// - What: приоритет у включённого кастомного провайдера, затем серверного.
+    /// - Dependencies: `CustomProvider`, `MimoProviderResponse`.
     package static func models(
         for providerID: String,
         in providers: [MimoProviderResponse],
@@ -46,6 +58,10 @@ package enum ProviderSettingsLogic {
         return []
     }
 
+    /// - Input: id провайдера и списки провайдеров.
+    /// - Output: первая модель провайдера или nil.
+    /// - What: берёт `models(...).first`.
+    /// - Dependencies: `models(for:in:customProviders:)`.
     package static func defaultModel(
         for providerID: String,
         in providers: [MimoProviderResponse],
@@ -55,6 +71,10 @@ package enum ProviderSettingsLogic {
         return models.first
     }
 
+    /// - Input: серверные и кастомные провайдеры, флаг отключённых.
+    /// - Output: опции провайдеров: серверные подключены, кастомные по флагу.
+    /// - What: собирает опции из двух источников.
+    /// - Dependencies: `ProviderOption`.
     package static func allProviderOptions(
         serverProviders: [MimoProviderResponse],
         customProviders: [CustomProvider],
@@ -74,6 +94,10 @@ package enum ProviderSettingsLogic {
         return options
     }
 
+    /// - Input: модель, выбранный провайдер, серверные и кастомные провайдеры.
+    /// - Output: id провайдера для модели или nil.
+    /// - What: сначала выбранный провайдер, если модель его, затем серверный, затем кастомный.
+    /// - Dependencies: `models`, `providerID`.
     package static func resolveProviderID(
         for modelID: String,
         selectedProviderID: String,
@@ -93,6 +117,10 @@ package enum ProviderSettingsLogic {
         return customProviders.first(where: { $0.isEnabled && $0.models.contains(modelID) })?.id
     }
 
+    /// - Input: id и кастомные провайдеры.
+    /// - Output: true, если id кастомный.
+    /// - What: поиск по id.
+    /// - Dependencies: `CustomProvider`.
     package static func isCustomProvider(
         _ providerID: String,
         customProviders: [CustomProvider]
@@ -100,6 +128,10 @@ package enum ProviderSettingsLogic {
         customProviders.contains { $0.id == providerID }
     }
 
+    /// - Input: модель, провайдеры, id провайдера, кастомные.
+    /// - Output: true, если модель умеет reasoning.
+    /// - What: кастомный провайдер → false, иначе capabilities?.reasoning.
+    /// - Dependencies: `isCustomProvider`, `model`.
     package static func supportsReasoning(
         for modelID: String,
         in providers: [MimoProviderResponse],
@@ -112,6 +144,10 @@ package enum ProviderSettingsLogic {
         return model(for: modelID, in: providers, providerID: providerID)?.capabilities?.reasoning == true
     }
 
+    /// - Input: модель, провайдер, провайдеры, кастомные.
+    /// - Output: true, если модель поддерживает tool-call.
+    /// - What: кастомный → его флаг, нет capabilities → true, иначе toolcall != false.
+    /// - Dependencies: `model`, `CustomProvider`.
     package static func supportsToolcall(
         for modelID: String,
         providerID: String?,
@@ -127,6 +163,10 @@ package enum ProviderSettingsLogic {
         return capabilities.toolcall != false
     }
 
+    /// - Input: модель, провайдер, провайдеры, кастомные.
+    /// - Output: true, если модель годится для plan-агента.
+    /// - What: кастомный → true; plan из capabilities; иначе reasoning или toolcall.
+    /// - Dependencies: `isCustomProvider`, `model`.
     package static func supportsPlanAgent(
         for modelID: String,
         providerID: String?,
@@ -144,6 +184,10 @@ package enum ProviderSettingsLogic {
         return capabilities.reasoning == true || capabilities.toolcall != false
     }
 
+    /// - Input: модель, провайдеры, провайдер, кастомные.
+    /// - Output: отсортированные варианты усилий.
+    /// - What: берёт варианты модели при reasoning, иначе из каталога метаданных.
+    /// - Dependencies: `supportsReasoning`, `model`, `ModelMetadataCatalog`.
     package static func availableVariants(
         for modelID: String,
         in providers: [MimoProviderResponse],
@@ -171,6 +215,10 @@ package enum ProviderSettingsLogic {
         return []
     }
 
+    /// - Input: модель, провайдеры, провайдер.
+    /// - Output: «high», если доступен, иначе последний вариант.
+    /// - What: выбирает дефолт из доступных.
+    /// - Dependencies: `availableVariants`.
     package static func defaultVariant(
         for modelID: String,
         in providers: [MimoProviderResponse],
@@ -181,6 +229,10 @@ package enum ProviderSettingsLogic {
         return variants.last
     }
 
+    /// - Input: вариант, модель, провайдеры, провайдер, кастомные.
+    /// - Output: валидный вариант или nil, если вариантов нет.
+    /// - What: оставляет запрошенный, если доступен, иначе дефолт.
+    /// - Dependencies: `availableVariants`, `defaultVariant`.
     package static func normalizedVariant(
         _ variant: String?,
         for modelID: String,
@@ -201,6 +253,10 @@ package enum ProviderSettingsLogic {
         return defaultVariant(for: modelID, in: providers, providerID: providerID)
     }
 
+    /// - Input: серверные/кастомные провайдеры и фильтр отключённых.
+    /// - Output: уникальные id моделей в стабильном порядке.
+    /// - What: идёт по серверным, затем включённым кастомным, пропуская disabled.
+    /// - Dependencies: `CustomProvider`, `MimoProviderResponse`.
     package static func mergeModelIDs(
         serverProviders: [MimoProviderResponse],
         customProviders: [CustomProvider],
@@ -225,6 +281,10 @@ package enum ProviderSettingsLogic {
         return merged
     }
 
+    /// - Input: `variant`.
+    /// - Output: вариант с заглавной буквы.
+    /// - What: человекочитаемая подпись.
+    /// - Dependencies: нет.
     package static func variantLabel(_ variant: String) -> String {
         variant.capitalized
     }

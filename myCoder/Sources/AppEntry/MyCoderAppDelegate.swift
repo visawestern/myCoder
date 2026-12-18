@@ -44,6 +44,10 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Вызывается при обычном выходе (Cmd+Q, меню док-станции, osascript quit).
+    /// - Input: `notification` — Notification
+    /// - Output: нет
+    /// - What: Вызывается при обычном выходе (Cmd+Q, меню док-станции, osascript quit).
+    /// - Dependencies: `Notification`
     func applicationWillTerminate(_ notification: Notification) {
         shutdownOnce()
     }
@@ -51,6 +55,10 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
     /// Живая работа при выходе: сначала спросить — пауза или остановка
     /// (owner report 2026-12-07). Без генерации и активных целей выход
     /// мгновенный, как раньше.
+    /// - Input: `sender` — NSApplication
+    /// - Output: NSApplication.TerminateReply
+    /// - What: Живая работа при выходе: сначала спросить — пауза или остановка (owner report 2026-12-07). Без генерации и активных целей выход мгновенный, как раньше.
+    /// - Dependencies: `NSApplication`, `TerminateReply`, `FileManager.default`, `GoalStore.load`, `AppTerminationLogic.needsConfirmation`, `DispatchQueue.main`
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let state = __myCoderAppState else { return .terminateNow }
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -122,6 +130,10 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
     /// при внешних сигналах (SIGTERM/SIGINT от kill), а пользователь ждёт,
     /// что движок умрёт вместе с приложением (живой прогон 2026-11-04).
     /// Signal handler вызывает ту же логику и затем сам завершает процесс.
+/// - Input: нет
+/// - Output: нет
+/// - What: Подстраховка: SwiftUI App не всегда вызывает applicationWillTerminate при внешних сигналах (SIGTERM/SIGINT от kill), а пользователь ждёт, Signal handler вызывает ту же логику и затем сам завершает процесс.
+/// - Dependencies: `SIGTERM`, `SIGINT`, `SIGHUP`, `DispatchSource.makeSignalSource`, `SIG_IGN`, `SIGPIPE`
     func installSignalHandlers() {
         // SwiftUI App не вызывает applicationWillTerminate при SIGTERM/SIGINT
         // от kill — процесс умирает мгновенно, движок остаётся жить в фоне
@@ -148,6 +160,10 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
 
     private var signalSources: [DispatchSourceSignal] = []
 
+/// - Input: нет.
+/// - Output: нет.
+/// - What: выполняет shutdown ровно один раз под lock, повторные вызовы игнорирует.
+/// - Dependencies: `lock`, `didShutdown`.
     private func shutdownOnce() {
         // Один раз. Повторный вызов (например, при SIGTERM после нашего же
         // stop()) не должен трогать процесс, который уже остановлен.

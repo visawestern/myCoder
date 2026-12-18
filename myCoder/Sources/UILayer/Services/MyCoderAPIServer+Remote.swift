@@ -117,6 +117,10 @@ extension MyCoderAPIServer {
     /// Читает один запрос. Таймаут (`readTimeout`) действует только до
     /// получения полного тела: после маршрутизации долгие действия
     /// (ceo.acceptSpec, send-and-wait, screenshot) не обрываются.
+    /// - Input: `reader` — RemoteRequestReader
+    /// - Output: нет
+    /// - What: Читает один запрос. Таймаут (`readTimeout`) действует только до получения полного тела: после маршрутизации долгие действия (ceo.acceptSpec, send-and-wait, screenshot) не обрываются.
+    /// - Dependencies: `RemoteRequestReader`, `Remote`, `UTF8.self`, `Content`, `Length`, `GET`
     private func receiveRemoteRequest(_ reader: RemoteRequestReader) {
         let connection = reader.connection
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
@@ -473,6 +477,10 @@ package final class RemoteServerRuntime: Sendable {
     }
 
     /// Проверяет `ts`/`nonce` вызова. nil — вызов свежий и nonce записан.
+    /// - Input: `call` — [String: Any]
+    /// - Output: String?
+    /// - What: Проверяет `ts`/`nonce` вызова. nil — вызов свежий и nonce записан.
+    /// - Dependencies: `NSNumber`, `RemoteReplayGuard.window`
     package func freshnessRejection(for call: [String: Any]) -> String? {
         let now = clock()
         guard let ts = (call["ts"] as? NSNumber)?.doubleValue, ts.isFinite else {

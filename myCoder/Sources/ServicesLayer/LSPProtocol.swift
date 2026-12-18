@@ -72,6 +72,10 @@ package enum LSPMessageCodec {
 
     /// Wraps one JSON payload into an LSP frame.
     /// Input: JSON bytes. Output: header + body. No dependencies.
+    /// - Input: `json` — Data
+    /// - Output: Data
+    /// - What: Wraps one JSON payload into an LSP frame.
+    /// - Dependencies: `Content`, `Length`
     package static func frame(json: Data) -> Data {
         var data = Data("Content-Length: \(json.count)\r\n\r\n".utf8)
         data.append(json)
@@ -81,6 +85,10 @@ package enum LSPMessageCodec {
     /// Extracts every complete frame from a stream buffer and returns the
     /// unfinished tail. Input: accumulated bytes. Output: messages + remainder.
     /// Dependencies: Foundation only.
+    /// - Input: `buffer` — Data
+    /// - Output: Decoded
+    /// - What: Extracts every complete frame from a stream buffer and returns the unfinished tail. Input: accumulated bytes. Output: messages + remainder.
+    /// - Dependencies: `Decoded`
     package static func decode(buffer: Data) -> Decoded {
         // Rebase once so every offset below is a plain distance from byte 0.
         // `Data` slices keep the PARENT's indices (and `removeFirst` leaves
@@ -114,6 +122,10 @@ package enum LSPMessageCodec {
         package let endOffset: Int
     }
 
+    /// - Input: данные и смещение.
+    /// - Output: границы заголовка или nil.
+    /// - What: ищет `\r\n\r\n`, затем `\n\n`.
+    /// - Dependencies: `HeaderEnd`.
     private static func headerTerminator(in data: Data, from offset: Int) -> HeaderEnd? {
         let searchRange = offset..<data.count
         if let range = data.range(of: Data("\r\n\r\n".utf8), in: searchRange) {
@@ -125,6 +137,10 @@ package enum LSPMessageCodec {
         return nil
     }
 
+    /// - Input: заголовок.
+    /// - Output: Content-Length или nil.
+    /// - What: ищет строку `Content-Length:` без учёта регистра.
+    /// - Dependencies: Foundation.
     private static func contentLength(in header: Data) -> Int? {
         guard let text = String(data: header, encoding: .utf8) else { return nil }
         for line in text.components(separatedBy: .newlines) {
@@ -190,6 +206,8 @@ package enum LSPLanguageMap {
     ]
 
     /// Input: a file path. Output: its language, or nil when LSP cannot help.
+    /// - What: определяет язык по расширению через `byExtension`.
+    /// - Dependencies: `byExtension`.
     package static func language(forPath path: String) -> LSPLanguage? {
         let ext = (path as NSString).pathExtension.lowercased()
         return byExtension[ext]
@@ -197,6 +215,10 @@ package enum LSPLanguageMap {
 
     /// Whether a configured server's `languages` list covers this language.
     /// Comparison is case-insensitive because configs are user-editable.
+    /// - Input: `languages` — [String], `language` — LSPLanguage
+    /// - Output: Bool
+    /// - What: Whether a configured server's `languages` list covers this language. Comparison is case-insensitive because configs are user-editable.
+    /// - Dependencies: `LSPLanguage`
     package static func serverSupports(languages: [String], language: LSPLanguage) -> Bool {
         languages.contains {
             $0.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -211,6 +233,10 @@ package enum LSPPositionLogic {
     /// Converts a 1-based user line/column to the zero-based UTF-16 position
     /// LSP expects. Input: line, column, full text. Output: clamped position.
     /// Dependencies: Foundation string indexing.
+    /// - Input: `line` — Int, `column` — Int, `text` — String
+    /// - Output: LSPPosition
+    /// - What: Converts a 1-based user line/column to the zero-based UTF-16 position LSP expects. Input: line, column, full text. Output: clamped position.
+    /// - Dependencies: `LSPPosition`
     package static func position(line: Int, column: Int, in text: String) -> LSPPosition {
         let lines = text.components(separatedBy: "\n")
         let lineIndex = max(0, min(line - 1, max(0, lines.count - 1)))
@@ -222,6 +248,10 @@ package enum LSPPositionLogic {
 
     /// Converts a zero-based LSP position back to the 1-based line/column the
     /// agent sees. Input: position + text. Output: line, column.
+    /// - Input: `position` — LSPPosition, `text` — String
+    /// - Output: (line: Int, column: Int)
+    /// - What: Converts a zero-based LSP position back to the 1-based line/column the agent sees. Input: position + text. Output: line, column.
+    /// - Dependencies: `LSPPosition`, `UTF16.self`
     package static func userPosition(_ position: LSPPosition, in text: String) -> (line: Int, column: Int) {
         let lines = text.components(separatedBy: "\n")
         let lineIndex = max(0, min(position.line, max(0, lines.count - 1)))
@@ -234,11 +264,15 @@ package enum LSPPositionLogic {
 
 package enum LSPDocumentURI {
     /// Input: filesystem path. Output: percent-encoded `file://` URI.
+    /// - What: превращает путь в `file://` URI с экранированием.
+    /// - Dependencies: `URL.absoluteString`.
     package static func make(path: String) -> String {
         URL(fileURLWithPath: path).absoluteString
     }
 
     /// Input: `file://` URI. Output: filesystem path (percent-decoded).
+    /// - What: декодирует `file://` URI в файловый путь.
+    /// - Dependencies: `URL.path`.
     package static func path(fromURI uri: String) -> String {
         URL(string: uri)?.path ?? uri
     }
@@ -250,6 +284,10 @@ package enum LSPDiagnosticsFormatter {
     /// Formats diagnostics as a compact, model-readable report.
     /// Input: display path, diagnostics, cap. Output: text with counts and
     /// one-based positions. Dependencies: none.
+    /// - Input: `path` — String, `diagnostics` — [LSPDiagnostic], `maxItems` — Int
+    /// - Output: String
+    /// - What: Formats diagnostics as a compact, model-readable report. one-based positions. Dependencies: none.
+    /// - Dependencies: `LSPDiagnostic`, `LSP`
     package static func summary(path: String,
                         diagnostics: [LSPDiagnostic],
                         maxItems: Int = 20) -> String {
@@ -276,6 +314,10 @@ package enum LSPDiagnosticsFormatter {
         return lines.joined(separator: "\n")
     }
 
+    /// - Input: severity LSP.
+    /// - Output: `error`/`warning`/`info`/…
+    /// - What: маппит числовой код на строку.
+    /// - Dependencies: нет.
     private static func label(for severity: Int?) -> String {
         switch severity {
         case 1: return "error"

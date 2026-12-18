@@ -14,6 +14,10 @@ package enum InteractiveQuestionRouter {
     /// Вход: вызов модели, id текущего чата, колбэк показа/скрытия карточки.
     /// Выход: строка `tool_result` или nil.
     /// Зависимости: `PlanQuestionLogic`, `WebQuestionCenter`.
+    /// - Input: `call` — WebToolCall, `sessionID` — String, `center` — WebQuestionCenter, `present` — @escaping (PendingQuestionRequest?) -> Void
+    /// - Output: String?
+    /// - What: Если вызов является вопросом — показать карточку, дождаться ответа и вернуть результат; иначе — nil (обработку продолжает основной цикл).
+    /// - Dependencies: `WebToolCall`, `WebQuestionCenter`, `PendingQuestionRequest`, `PlanQuestionLogic.isQuestionTool`, `PlanQuestionLogic.questions`, `Re`
     package static func routeIfQuestion(
         call: WebToolCall,
         sessionID: String = "",
@@ -47,6 +51,10 @@ package enum InteractiveQuestionRouter {
     /// Вход: массив ответов (по одному на вопрос).
     /// Выход: JSON-строка `{"answers": [...]}`.
     /// Зависимости: нет.
+/// - Input: `answers` — [[String]]
+/// - Output: String
+/// - What: Сериализует ответы пользователя в JSON `tool_result`.
+/// - Dependencies: `JSONSerialization.data`
     package static func formatResult(_ answers: [[String]]) -> String {
         let payload: [String: Any] = ["answers": answers]
         let data = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data()

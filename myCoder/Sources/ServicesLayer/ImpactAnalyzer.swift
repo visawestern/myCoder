@@ -120,6 +120,10 @@ package struct ImpactGraph: Equatable, Sendable {
 
     package static let empty = ImpactGraph(symbolsByID: [:], edges: [])
 
+    /// - Input: извлечения по файлам.
+    /// - Output: граф последствий.
+    /// - What: собирает символы и рёбра из извлечений.
+    /// - Dependencies: `CodeFileExtraction`, `CodeSymbol`, `ImpactGraph`.
     package static func build(extractions: [CodeFileExtraction]) -> ImpactGraph {
         var symbols: [String: CodeSymbol] = [:]
         for extraction in extractions {
@@ -138,6 +142,10 @@ package enum ImpactAnalyzer {
     ]
     package static let maxDepth = 3
 
+    /// - Input: сообщение и интент.
+    /// - Output: сработавшие маркеры изменения.
+    /// - What: ищет changeMarkers в тексте, для refactor добавляет пометку.
+    /// - Dependencies: `changeMarkers`, `LocalQueryIntent`.
     package static func triggers(message: String, intent: LocalQueryIntent? = nil) -> [String] {
         let lower = message.lowercased()
         var result = changeMarkers.filter { lower.contains($0) }
@@ -147,6 +155,10 @@ package enum ImpactAnalyzer {
 
     /// Every nonblank project request receives questions. A model's intent or
     /// a keyword can describe the review, but neither can suppress it.
+    /// - Input: `message` — String, `seeds` — [CodeSymbol], `graph` — ImpactGraph, `intent` — LocalQueryIntent?, `depth` — Int, `maxDependents` — Int
+    /// - Output: ImpactReport?
+    /// - What: Every nonblank project request receives questions. A model's intent or a keyword can describe the review, but neither can suppress it.
+    /// - Dependencies: `CodeSymbol`, `ImpactGraph`, `LocalQueryIntent`, `ImpactReport`, `CodeNode.file`, `ImpactDependency`
     package static func analyze(message: String,
                         seeds: [CodeSymbol],
                         graph: ImpactGraph,
@@ -214,6 +226,10 @@ package enum ImpactAnalyzer {
         )
     }
 
+    /// - Input: `core` — ключевые символы.
+    /// - Output: пошаговый чеклист изменения кода.
+    /// - What: формирует порядок работ с учётом имён символов.
+    /// - Dependencies: `CodeSymbol`.
     package static func changeOrder(core: [CodeSymbol]) -> [String] {
         let names = core.isEmpty ? "найденный механизм" : core.map(\.name).joined(separator: ", ")
         return [
@@ -226,6 +242,10 @@ package enum ImpactAnalyzer {
         ]
     }
 
+    /// - Input: `dependents` — зависимые узлы.
+    /// - Output: вопросы для анализа последствий.
+    /// - What: собирает вопросы о контракте, связях и хранилищах.
+    /// - Dependencies: `ImpactDependency`.
     package static func questions(for dependents: [ImpactDependency]) -> [String] {
         var result = [
             "Нужны ли правки по запросу, или достаточно объяснения? Для вопроса об устройстве кода выполни анализ без изменения файлов.",
@@ -253,6 +273,10 @@ package enum ImpactAnalyzer {
 
     /// Keep a same-file caller's symbol: the seed's materialized block may not
     /// contain it. Only an exact seed symbol/range is already represented.
+    /// - Input: `dependents` — [ImpactDependency], `seeds` — [CodeSymbol], `limit` — Int
+    /// - Output: [TaskReference]
+    /// - What: Keep a same-file caller's symbol: the seed's materialized block may not contain it. Only an exact seed symbol/range is already represented.
+    /// - Dependencies: `ImpactDependency`, `CodeSymbol`, `TaskReference`
     package static func references(for dependents: [ImpactDependency],
                            seeds: [CodeSymbol],
                            limit: Int = 8) -> [TaskReference] {
@@ -279,6 +303,10 @@ package enum ImpactAnalyzer {
     /// Refresh first: a snapshot read before indexing is empty on the first
     /// send and stale on later sends. Semantic terms widen, never replace,
     /// the user's deterministic query.
+    /// - Input: `projectPath` — String, `message` — String, `query` — String, `records` — [FileIndexRecord], `intent` — LocalQueryIntent?, `semanticTerms` — [String], `depth` — Int, `maxDependents` — Int
+    /// - Output: ImpactReport?
+    /// - What: Refresh first: a snapshot read before indexing is empty on the first send and stale on later sends. Semantic terms widen, never replace, the user's deterministic query.
+    /// - Dependencies: `FileIndexRecord`, `LocalQueryIntent`, `ImpactReport`, `CodeIndexStore.open`, `CodeIndexService.ensureIndexed`, `FileManager.default`
     package static func report(projectPath: String,
                        message: String,
                        query: String,
@@ -313,6 +341,10 @@ package enum ImpactAnalyzer {
         // file endpoints need the explicit active-path check.
         let activeStates = try store.fileStates().values.filter { !$0.isStale }
         let root = URL(fileURLWithPath: projectPath)
+        /// - Input: `path`.
+        /// - Output: true, если файл существует на диске.
+        /// - What: резолвит относительный путь от `root`.
+        /// - Dependencies: `root`, `FileManager`.
         func onDisk(_ path: String) -> Bool {
             let full = path.hasPrefix("/") ? path : root.appendingPathComponent(path).path
             return FileManager.default.fileExists(atPath: full)
@@ -348,6 +380,10 @@ package enum ImpactAnalyzer {
     /// Edges may outlive a file's active row. A symbol node is current only
     /// when its symbol is in the active set; a file node is current only when
     /// its path is active. Anything else is stale and never becomes evidence.
+/// - Input: `id` — String, `symbolsByID` — [String: CodeSymbol], `activeFiles` — Set<String>
+/// - Output: Bool
+/// - What: Edges may outlive a file's active row. A symbol node is current only when its symbol is in the active set; a file node is current only when its path is active. Anything else is stale and never becomes evidence.
+/// - Dependencies: `CodeSymbol`, `CodeNode.filePath`
     private static func isActiveNode(_ id: String,
                                      symbolsByID: [String: CodeSymbol],
                                      activeFiles: Set<String>) -> Bool {
@@ -356,6 +392,10 @@ package enum ImpactAnalyzer {
         return activeFiles.contains(path)
     }
 
+    /// - Input: id и граф.
+    /// - Output: узел графа или nil.
+    /// - What: ищет символ по id и строит GraphNode.
+    /// - Dependencies: `ImpactGraph`, `GraphNode`.
     private static func node(_ id: String, graph: ImpactGraph) -> GraphNode? {
         if let symbol = graph.symbolsByID[id] {
             return GraphNode(name: symbol.name, kind: symbol.kind, path: symbol.path,
@@ -368,6 +408,10 @@ package enum ImpactAnalyzer {
         return nil
     }
 
+    /// - Input: два ребра.
+    /// - Output: true, если left должен идти раньше.
+    /// - What: сортирует по confidence, виду, from и to.
+    /// - Dependencies: `CodeEdge`.
     private static func edgeOrder(_ left: CodeEdge, _ right: CodeEdge) -> Bool {
         if left.confidence.rank != right.confidence.rank { return left.confidence.rank > right.confidence.rank }
         if left.kind.rawValue != right.kind.rawValue { return left.kind.rawValue < right.kind.rawValue }
@@ -375,6 +419,10 @@ package enum ImpactAnalyzer {
         return left.to < right.to
     }
 
+    /// - Input: зависимости.
+    /// - Output: уникальные пути в порядке появления.
+    /// - What: фильтрует дубли.
+    /// - Dependencies: `ImpactDependency`.
     private static func uniquePaths(_ dependencies: [ImpactDependency]) -> [String] {
         var result: [String] = []
         for dependency in dependencies where !result.contains(dependency.path) { result.append(dependency.path) }

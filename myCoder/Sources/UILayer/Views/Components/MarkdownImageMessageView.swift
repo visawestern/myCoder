@@ -76,6 +76,10 @@ package struct MarkdownImageMessageView: View {
         }
     }
 
+    /// - Input: иконка, подпись, обработчик.
+    /// - Output: кнопка действия.
+    /// - What: компактная иконка+текст.
+    /// - Dependencies: `interfaceFont`.
     private func actionButton(icon: String, title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
@@ -89,6 +93,10 @@ package struct MarkdownImageMessageView: View {
         .buttonStyle(PlainButtonStyle())
     }
 
+    /// - Input: путь и изображение.
+    /// - Output: нет.
+    /// - What: кладёт путь строкой и картинку в pasteboard.
+    /// - Dependencies: `NSPasteboard.general`, `NSBitmapImageRep`.
     private func copy(path: String, image: NSImage) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()

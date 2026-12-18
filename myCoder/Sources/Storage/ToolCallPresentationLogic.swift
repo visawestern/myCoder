@@ -46,6 +46,10 @@ package struct ToolCallInspectorStep: Identifiable {
 }
 
 package enum ToolCallInspectorLogic {
+    /// - Input: шаги.
+    /// - Output: заголовок «имя · N steps» или Execution.
+    /// - What: берёт title первого шага и добавляет число шагов.
+    /// - Dependencies: `title`.
     package static func headerTitle(for steps: [ToolCallInspectorStep]) -> String {
         guard let first = steps.first else { return "Execution" }
         let title = ToolCallPresentationLogic.title(name: first.name, args: first.args)
@@ -57,6 +61,10 @@ package enum ToolCallInspectorLogic {
     /// результата (`result != nil`), либо результат существует в хранилище
     /// (`hasStoredResult`) — незагруженный, но существующий результат не
     /// делает шаг «активным».
+    /// - Input: `steps` — [ToolCallInspectorStep]
+    /// - Output: Bool
+    /// - What: Завершён ли набор шагов: у каждого шага либо уже загружен текст результата (`result != nil`), либо результат существует в хранилище (`hasStoredResult`) — незагруженный, но существующий результат не делает шаг «активным».
+    /// - Dependencies: `ToolCallInspectorStep`
     package static func isComplete(_ steps: [ToolCallInspectorStep]) -> Bool {
         !steps.isEmpty && steps.allSatisfy { $0.result != nil || $0.hasStoredResult }
     }
@@ -97,6 +105,10 @@ package enum ToolCallInspectorLogic {
     package static func hasFailure(_ steps: [ToolCallInspectorStep]) -> Bool {
         steps.contains(where: isFailed)
     }
+    /// - Input: шаги инспектора.
+    /// - Output: текст для копирования.
+    /// - What: нумерует шаги и добавляет аргументы и результат.
+    /// - Dependencies: `ToolCallInspectorStep`.
     package static func copyText(for steps: [ToolCallInspectorStep]) -> String {
         steps.enumerated().map { index, step in
             var chunks = [
@@ -190,6 +202,10 @@ package enum ToolCallPresentationLogic {
     ///
     /// Вход: сырая строка аргументов. Выход: текст для показа/копирования.
     /// Зависимости: `ToolArgumentNormalizer`, `UnicodeEscapeDecoder`.
+    /// - Input: `arguments` — String
+    /// - Output: String
+    /// - What: Аргументы вызова в нормальном виде: декодированные `\U`-эскейпы и, если возможно, pretty JSON (включая легаси-OpenStep `todos=(…)`).
+    /// - Dependencies: `ToolArgumentNormalizer.normalizedJSON`, `UnicodeEscapeDecoder.decode`, `ToolProtocolStripping.containsSpecialTokenProtocol`, `ToolProtocolStripping.containsInlineToolCall`, `ToolProtocolStripping.removeSpecialTokenBlocks`, `ToolProtocolStripping.removeInlineToolCalls`
     package static func presentableArguments(_ arguments: String) -> String {
         let presentable = ToolArgumentNormalizer.normalizedJSON(arguments)
             ?? UnicodeEscapeDecoder.decode(arguments)
@@ -206,6 +222,10 @@ package enum ToolCallPresentationLogic {
         return cleaned
     }
 
+    /// - Input: строка аргументов.
+    /// - Output: секции key/value.
+    /// - What: нормализует JSON и разбирает словарь; не-JSON отдаёт одной секцией.
+    /// - Dependencies: `presentableArguments`, `ToolArgumentNormalizer`.
     package static func argumentSections(from arguments: String) -> [ToolCallArgumentSection] {
         let presentable = presentableArguments(arguments)
         guard let object = ToolArgumentNormalizer.jsonObject(presentable),
@@ -227,6 +247,10 @@ package enum ToolCallPresentationLogic {
     ///
     /// Вход: JSON-строка аргументов. Выход: массив словарей-элементов.
     /// Зависимости: `JSONSerialization`.
+    /// - Input: `args` — String
+    /// - Output: [[String: Any]]
+    /// - What: Checklist items from a todo_write payload: accepts a bare array and the {"todos": [...]} wrapper (same contract as `ProjectWebToolExecutor`).
+    /// - Dependencies: `ToolArgumentNormalizer.jsonObject`
     private static func planItems(from args: String) -> [[String: Any]] {
         let normalized = presentableArguments(args)
         guard let json = ToolArgumentNormalizer.jsonObject(normalized) else {
@@ -242,6 +266,10 @@ package enum ToolCallPresentationLogic {
     }
 
     /// Display text of one checklist item (first non-empty canonical key).
+/// - Input: `item` — [String: Any]
+/// - Output: String?
+/// - What: Display text of one checklist item (first non-empty canonical key).
+/// - Dependencies: нет
     private static func planItemText(_ item: [String: Any]) -> String? {
         planValue(item, keys: ["content", "title", "text", "description"])
     }
@@ -249,6 +277,10 @@ package enum ToolCallPresentationLogic {
     /// First non-empty string value among `keys` in a flat args object.
     /// Keys are matched case-insensitively; numbers are stringified so a
     /// numeric step id still shows in the header.
+    /// - Input: `args` — String, `keys` — [String]
+    /// - Output: String?
+    /// - What: First non-empty string value among `keys` in a flat args object. Keys are matched case-insensitively; numbers are stringified so a numeric step id still shows in the header.
+    /// - Dependencies: `ToolArgumentNormalizer.jsonObject`
     private static func planArgument(_ args: String, keys: [String]) -> String? {
         let normalized = presentableArguments(args)
         guard let json = ToolArgumentNormalizer.jsonObject(normalized),
@@ -258,6 +290,10 @@ package enum ToolCallPresentationLogic {
         return planValue(dict, keys: keys)
     }
 
+    /// - Input: словарь и ключи-кандидаты.
+    /// - Output: первое непустое значение или nil.
+    /// - What: ищет по lowercase-ключам.
+    /// - Dependencies: нет.
     private static func planValue(_ dict: [String: Any], keys: [String]) -> String? {
         let lowered = Dictionary(uniqueKeysWithValues: dict.map { ($0.key.lowercased(), $0.value) })
         for key in keys {
@@ -274,6 +310,10 @@ package enum ToolCallPresentationLogic {
 
     /// Collapses newlines/extra spaces into single spaces and truncates with
     /// an ellipsis so a header never exceeds one line.
+    /// - Input: `value` — String
+    /// - Output: String
+    /// - What: Collapses newlines/extra spaces into single spaces and truncates with an ellipsis so a header never exceeds one line.
+    /// - Dependencies: нет
     private static func oneLineTruncated(_ value: String) -> String {
         let cleaned = value
             .split(whereSeparator: \.isWhitespace)
@@ -282,6 +322,10 @@ package enum ToolCallPresentationLogic {
         return cleaned.prefix(planSummaryMaxWidth) + "…"
     }
 
+    /// - Input: имя инструмента и аргументы.
+    /// - Output: человекочитаемый заголовок.
+    /// - What: plan/checklist сохраняют имя, иначе эвристики переименовывают.
+    /// - Dependencies: `planToolTitle`.
     package static func title(name: String, args: String) -> String {
         // T1: plan/checklist tools keep their real name — the generic
         // heuristics below would rename todo_read to "Reading file".
@@ -349,6 +393,10 @@ package enum ToolCallPresentationLogic {
         return name.replacingOccurrences(of: "_", with: " ").capitalized
     }
 
+    /// - Input: результат инструмента.
+    /// - Output: pretty JSON, если это валидный JSON, иначе исходный текст.
+    /// - What: форматирует JSON с сортировкой ключей.
+    /// - Dependencies: `JSONSerialization`.
     package static func formattedResult(_ result: String) -> String {
         guard let data = result.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data), // best-effort: plain-text results are normal, shown as is
@@ -363,6 +411,10 @@ package enum ToolCallPresentationLogic {
         return string
     }
 
+    /// - Input: значение.
+    /// - Output: читаемое значение.
+    /// - What: декодирует `\U`-строки и вложенный JSON, иначе примитивы.
+    /// - Dependencies: `UnicodeEscapeDecoder`, `ToolArgumentNormalizer`.
     private static func displayValue(_ value: Any) -> String {
         if let string = value as? String {
             let decoded = UnicodeEscapeDecoder.decode(string)
@@ -385,6 +437,10 @@ package enum ToolCallPresentationLogic {
         return UnicodeEscapeDecoder.decode(String(describing: value))
     }
 
+    /// - Input: ключи и словарь.
+    /// - Output: первое непустое значение или nil.
+    /// - What: идёт по ключам в порядке приоритета.
+    /// - Dependencies: нет.
     private static func firstValue(
         keys: [String],
         values: [String: String]
@@ -392,10 +448,18 @@ package enum ToolCallPresentationLogic {
         keys.compactMap { values[$0] }.first { !$0.isEmpty }
     }
 
+    /// - Input: строка.
+    /// - Output: первая строка.
+    /// - What: берёт первую строку или исходное значение.
+    /// - Dependencies: нет.
     private static func singleLine(_ value: String) -> String {
         value.split(whereSeparator: \.isNewline).first.map(String.init) ?? value
     }
 
+    /// - Input: ключ.
+    /// - Output: приоритет отображения.
+    /// - What: path/content/command идут первыми, остальные ниже.
+    /// - Dependencies: нет.
     private static func argumentPriority(_ key: String) -> Int {
         switch key.lowercased() {
         case "path", "filepath", "file", "filename":

@@ -76,6 +76,10 @@ package enum LocalQueryIntent: String, CaseIterable, Equatable, Sendable {
     case review
     case other
 
+    /// - Input: сырой интент.
+    /// - Output: распознанный интент; `.other` для неизвестного.
+    /// - What: trim + lowercase + rawValue.
+    /// - Dependencies: `LocalQueryIntent`.
     package static func normalized(_ raw: String) -> LocalQueryIntent {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return LocalQueryIntent(rawValue: value) ?? .other
@@ -171,6 +175,10 @@ package enum LocalPlannerContextBuilder {
     /// has no lexical overlap with the source. This is a directory, not code.
     package static let maxDiscoveryFiles = 64
 
+    /// - Input: сообщение, доска, память, лимит файлов, контекст задачи/графа, навыки, фокус-файлы.
+    /// - Output: контекст локального планировщика.
+    /// - What: планирует запрос, ранжирует кандидатов и собирает сущности.
+    /// - Dependencies: `ContextQueryPlanner`, `CandidateRanker`, `ContextBoard`, `LocalPlannerContext`.
     package static func build(message: String,
                       board: ContextBoard,
                       memories: [ProjectMemoryChunk],
@@ -190,6 +198,10 @@ package enum LocalPlannerContextBuilder {
 
         var entities: [LocalPlannerEntity] = []
         var seenSymbols = Set<String>()
+        /// - Input: путь и символы.
+        /// - Output: нет.
+        /// - What: добавляет файловую сущность и её символы в entities.
+        /// - Dependencies: `entities`, `maxSymbolsPerFile`, `LocalPlannerEntity`.
         func append(path: String, symbols: [SymbolDeclaration]) {
             entities.append(LocalPlannerEntity(
                 kind: .file, path: path, name: (path as NSString).lastPathComponent
@@ -304,6 +316,10 @@ package struct LocalQueryPlanner {
         self.timeout = timeout
     }
 
+    /// - Input: сообщение и контекст.
+    /// - Output: результат локального плана.
+    /// - What: без сущностей отдаёт fallback, иначе строит план по сообщению.
+    /// - Dependencies: `LocalPlannerContext`, `fallback`, `LocalQueryPlanResult`.
     package func plan(message: String, context: LocalPlannerContext) async -> LocalQueryPlanResult {
         guard !context.entities.isEmpty else {
             return Self.fallback(.noEntities)
@@ -348,10 +364,18 @@ package struct LocalQueryPlanner {
         )
     }
 
+    /// - Input: ошибка планировщика.
+    /// - Output: результат-фолбэк с причиной.
+    /// - What: упаковывает localizedDescription в статус `.fallback`.
+    /// - Dependencies: `LocalQueryPlanResult`.
     private static func fallback(_ error: LocalQueryPlannerError) -> LocalQueryPlanResult {
         LocalQueryPlanResult(plan: nil, status: .fallback(reason: error.localizedDescription), dropped: [])
     }
 
+    /// - Input: причина.
+    /// - Output: результат-фолбэк.
+    /// - What: упаковывает строку в статус `.fallback`.
+    /// - Dependencies: `LocalQueryPlanResult`.
     private static func fallback(_ reason: String) -> LocalQueryPlanResult {
         LocalQueryPlanResult(plan: nil, status: .fallback(reason: reason), dropped: [])
     }
@@ -359,6 +383,10 @@ package struct LocalQueryPlanner {
     /// Races the model against a sleep; whichever finishes first wins and the
     /// loser is cancelled. A hung local server therefore costs at most
     /// `timeout` seconds and the deterministic plan takes over.
+/// - Input: нет
+/// - Output: нет
+/// - What: Races the model against a sleep; whichever finishes first wins and the loser is cancelled. A hung local server therefore costs at most `timeout` seconds and the deterministic plan takes over.
+/// - Dependencies: `UInt64`, `LocalQueryPlannerError.timedOut`
     private func withTimeout<T>(_ work: @escaping () async throws -> T) async throws -> T {
         let seconds = max(0.001, timeout)
         return try await withThrowingTaskGroup(of: T.self) { group in
@@ -385,6 +413,10 @@ package enum LocalPlannerSettings {
     package static let storageKey = "com.mycoder.localQueryPlannerEnabled"
     package static let defaultEnabled = true
 
+    /// - Input: `defaults`.
+    /// - Output: сохранённый флаг или `defaultEnabled`.
+    /// - What: читает настройку локального планировщика.
+    /// - Dependencies: `storageKey`, `defaultEnabled`.
     package static func isEnabled(in defaults: UserDefaults) -> Bool {
         defaults.object(forKey: storageKey) as? Bool ?? defaultEnabled
     }

@@ -8,12 +8,20 @@ extension AppState {
         AppLanguage.from(stored: settings.language)
     }
 
+    /// - Input: `mutate` — мутатор копии настроек.
+    /// - Output: нет.
+    /// - What: применяет мутатор к копии и публикует новый settings.
+    /// - Dependencies: `AppSettings`.
     package func updateSettings(_ mutate: (inout AppSettings) -> Void) {
         var copy = settings
         mutate(&copy)
         settings = copy
     }
 
+    /// - Input: `language` — новый язык.
+    /// - Output: нет.
+    /// - What: пишет rawValue в настройки, меняет язык рантайма и шлёт objectWillChange.
+    /// - Dependencies: `updateSettings`, `LocalizationRuntime`, `AppLanguage`.
     package func setLanguage(_ language: AppLanguage) {
         updateSettings { $0.language = language.rawValue }
         LocalizationRuntime.currentLanguage = language

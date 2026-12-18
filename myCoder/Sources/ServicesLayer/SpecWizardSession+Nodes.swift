@@ -4,6 +4,10 @@ import MyCoderCore
 import MyCoderStorage
 extension SpecWizardSession {
     @discardableResult
+    /// - Input: id ноды и статус.
+    /// - Output: true, если статус применён.
+    /// - What: проверяет допустимость статуса, пишет в store и ошибку.
+    /// - Dependencies: `allowedNodeStatuses`, `store`.
     package func updateNodeStatus(nodeID: String, status: String) -> Bool {
         guard Self.allowedNodeStatuses.contains(status) else {
             errorMessage = "Unknown node status \(status)"
@@ -36,11 +40,19 @@ extension SpecWizardSession {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: следующая запускаемая нода или nil.
+    /// - What: спрашивает store по последней ревизии.
+    /// - Dependencies: `latestRevision`, `store`.
     package func nextRunnableNode() -> ProjectSpecNode? {
         guard let revision = latestRevision else { return nil }
         return try? store.nextRunnableNode(revisionID: revision.id)
     }
 
+    /// - Input: id ноды.
+    /// - Output: true, если ноду можно начать кодить.
+    /// - What: требует pending-статус и совпадение с nextRunnableNode.
+    /// - Dependencies: `latestRevision`, `nodes`, `nextRunnableNode`.
     package func canStartCoding(nodeID: String) -> Bool {
         guard latestRevision != nil,
               let node = nodes.first(where: { $0.id == nodeID }),
@@ -48,6 +60,10 @@ extension SpecWizardSession {
         return nextRunnableNode()?.id == nodeID
     }
 
+    /// - Input: id ноды.
+    /// - Output: промпт для кодинга или nil.
+    /// - What: находит ноду и собирает промпт; ошибка при отсутствии.
+    /// - Dependencies: `nodes`, `errorMessage`, `ProjectSpecNode`.
     package func codingPrompt(for nodeID: String) -> String? {
         guard let node = nodes.first(where: { $0.id == nodeID }) else {
             errorMessage = "Node not found in the latest revision"
@@ -63,6 +79,10 @@ extension SpecWizardSession {
     /// Starts the next runnable task: marks it running, links the chat session
     /// and returns the coder prompt. The caller creates and sends into the chat.
     @discardableResult
+    /// - Input: `nodeID` — String, `sessionID` — String
+    /// - Output: String?
+    /// - What: Starts the next runnable task: marks it running, links the chat session and returns the coder prompt. The caller creates and sends into the chat.
+    /// - Dependencies: `Only`
     package func startCoding(nodeID: String, sessionID: String) -> String? {
         guard let prompt = codingPrompt(for: nodeID) else { return nil }
         guard canStartCoding(nodeID: nodeID) else {
@@ -86,6 +106,10 @@ extension SpecWizardSession {
     /// Manual verification result. Done/skipped unlocks dependents; failed or
     /// blocked keeps them locked until the user retries.
     @discardableResult
+    /// - Input: `nodeID` — String, `status` — String
+    /// - Output: Bool
+    /// - What: Manual verification result. Done/skipped unlocks dependents; failed or blocked keeps them locked until the user retries.
+    /// - Dependencies: `Unsupported`
     package func finishNode(nodeID: String, status: String) -> Bool {
         guard ["done", "failed", "blocked", "skipped"].contains(status) else {
             errorMessage = "Unsupported completion status \(status)"
@@ -111,6 +135,10 @@ extension SpecWizardSession {
     }
 
     @discardableResult
+    /// - Input: id ноды.
+    /// - Output: true, если повтор запущен.
+    /// - What: разрешает retry только failed/blocked и обновляет статус.
+    /// - Dependencies: `nodes`, `updateNodeStatus`.
     package func retryNode(nodeID: String) -> Bool {
         guard let node = nodes.first(where: { $0.id == nodeID }),
               ["failed", "blocked"].contains(node.status) else {
@@ -121,6 +149,10 @@ extension SpecWizardSession {
     }
 
     @discardableResult
+    /// - Input: id сессии, id ноды, состояние.
+    /// - Output: true, если связь создана.
+    /// - What: проверяет ревизию и ноду, создаёт связь и ошибку при промахе.
+    /// - Dependencies: `latestRevision`, `nodes`, `store`.
     package func linkSession(_ sessionID: String, toNode nodeID: String, state: String = "active") -> Bool {
         guard let revision = latestRevision,
               nodes.contains(where: { $0.id == nodeID }) else {
@@ -150,10 +182,18 @@ extension SpecWizardSession {
         }
     }
 
+    /// - Input: id ноды.
+    /// - Output: связанные сессии или [].
+    /// - What: читает из store с защитой от ошибки.
+    /// - Dependencies: `store`.
     package func nodeSessions(for nodeID: String) -> [ProjectSpecNodeSession] {
         (try? store.nodeSessions(nodeID: nodeID)) ?? []
     }
 
+    /// - Input: нет.
+    /// - Output: ревизии проекта или [].
+    /// - What: читает из store по projectID.
+    /// - Dependencies: `store`, `projectID`.
     package func revisionHistory() -> [ProjectSpecRevision] {
         (try? store.revisions(projectID: projectID)) ?? []
     }

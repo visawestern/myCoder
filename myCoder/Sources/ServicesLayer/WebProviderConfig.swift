@@ -58,6 +58,10 @@ package enum WebEffort: String, Codable, CaseIterable, Identifiable, Equatable {
     }
 
     /// Map a label string to a WebEffort.
+    /// - Input: `label` — String
+    /// - Output: WebEffort?
+    /// - What: Map a label string to a WebEffort.
+    /// - Dependencies: `WebEffort`
     package static func fromLabel(_ label: String) -> WebEffort? {
         let lower = label.lowercased()
         if lower.contains("low") || lower.contains("fast") || lower.contains("quick") || lower.contains("низк") || lower.contains("быстр") || lower.contains("快") || lower.contains("快速") || lower.contains("低") { return .low }
@@ -256,6 +260,10 @@ package struct WebProviderConfig: Identifiable, Codable, Equatable {
 
     /// The live effort capability of the selected model. An empty result means
     /// the provider exposed no thinking/effort control for that model.
+    /// - Input: `modelID` — String
+    /// - Output: [WebEffort]
+    /// - What: The live effort capability of the selected model. An empty result means the provider exposed no thinking/effort control for that model.
+    /// - Dependencies: `WebEffort`
     package func efforts(for modelID: String) -> [WebEffort] {
         discoveredModels.first(where: { $0.name == modelID })?.availableEfforts ?? []
     }
@@ -270,6 +278,10 @@ package struct WebProviderConfig: Identifiable, Codable, Equatable {
 
     /// Add a custom model name to the provider's model list.
     /// No-op if the name is empty or already present (dedup by exact match).
+    /// - Input: `name` — String
+    /// - Output: нет
+    /// - What: Add a custom model name to the provider's model list. No-op if the name is empty or already present (dedup by exact match).
+    /// - Dependencies: нет
     package mutating func addCustomModel(_ name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -278,6 +290,10 @@ package struct WebProviderConfig: Identifiable, Codable, Equatable {
     }
 
     /// Remove a custom model from the provider's model list.
+    /// - Input: `name` — String
+    /// - Output: нет
+    /// - What: Remove a custom model from the provider's model list.
+    /// - Dependencies: нет
     package mutating func removeCustomModel(_ name: String) {
         manuallyAddedModels.removeAll { $0 == name }
     }
@@ -298,6 +314,10 @@ package enum WebProviderStore {
     /// Кэш стандартного домена под `Mutex` (книга, п. 4.2).
     private static let cachedStandard = Mutex<(at: Date, value: [WebProviderConfig])?>(nil)
 
+    /// - Input: список провайдеров и defaults.
+    /// - Output: нет.
+    /// - What: кодирует в JSON, пишет в defaults и обновляет кэш стандартного хранилища.
+    /// - Dependencies: `JSONEncoder`, `storageKey`, `cacheLock`, `cachedStandard`.
     package static func save(_ providers: [WebProviderConfig], defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(providers) {
             defaults.set(data, forKey: storageKey)
@@ -308,6 +328,10 @@ package enum WebProviderStore {
         NotificationCenter.default.post(name: .providersChanged, object: nil)
     }
 
+    /// - Input: `defaults`.
+    /// - Output: сохранённые провайдеры (с кэшем для standard) или [].
+    /// - What: отдаёт кэш в пределах TTL, иначе декодирует JSON.
+    /// - Dependencies: `cacheLock`, `cachedStandard`, `cacheTTL`, `JSONDecoder`, `storageKey`.
     package static func load(defaults: UserDefaults = .standard) -> [WebProviderConfig] {
         if defaults == UserDefaults.standard {
             let hit = cachedStandard.withLock { $0 }
@@ -334,6 +358,10 @@ package enum WebProviderStore {
     /// validator; explicit `manuallyAddedModels` and the stored selection are
     /// user data and are preserved. An out-of-list selected model falls back
     /// to the first known model only when the list is non-empty.
+    /// - Input: `config` — WebProviderConfig
+    /// - Output: WebProviderConfig
+    /// - What: Removes stale UI labels from catalogs persisted by older discovery versions. Only scraped `discoveredModels` go through the DOM-label validator; explicit `manuallyAddedModels` and the stored selection are user data and are preserved. An out-of-list selected model falls back to the first known model only when the list is non-empty.
+    /// - Dependencies: `WebProviderConfig`, `WebModelListParser.normalize`
     package static func sanitize(_ config: WebProviderConfig) -> WebProviderConfig {
         var updated = config
         var seen = Set<String>()
@@ -368,6 +396,10 @@ package enum WebProviderStore {
         return updated
     }
 
+    /// - Input: `config`; `providers`.
+    /// - Output: список с заменённым или добавленным провайдером.
+    /// - What: заменяет по id, иначе добавляет в конец.
+    /// - Dependencies: `WebProviderConfig`.
     package static func upsert(_ config: WebProviderConfig, in providers: [WebProviderConfig]) -> [WebProviderConfig] {
         var result = providers
         if let idx = result.firstIndex(where: { $0.id == config.id }) {

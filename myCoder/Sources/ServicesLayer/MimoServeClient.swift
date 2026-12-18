@@ -4,101 +4,6 @@ import MyCoderCore
 import MyCoderStorage
 // MARK: - Endpoint
 
-package enum MimoEndpoint {
-    case health
-    case projectCurrent
-    case sessions
-    case sessionStatus(String)
-    case configProviders
-    case fileContent(String)
-    case fileStatus(String)
-    case syncStart
-    case syncReplay
-    case syncHistory
-    case vcsDiff(directory: String?, mode: VcsDiffMode)
-    case globalConfig
-    case createSession
-    case sessionMessages(String)
-    case sessionMessagesPage(String, limit: Int)
-    case sessionPrompt(String)
-    case sessionAbort(String)
-    case questionReply(String)
-
-    package var path: String {
-        switch self {
-        case .health:
-            return "/global/health"
-        case .projectCurrent:
-            return "/project/current"
-        case .sessions:
-            return "/experimental/session"
-        case .sessionStatus(let id):
-            return "/session/status/\(id)"
-        case .configProviders:
-            return "/config/providers"
-        case .fileContent:
-            return "/file/content"
-        case .fileStatus:
-            return "/file/status"
-        case .syncStart:
-            return "/sync/start"
-        case .syncReplay:
-            return "/sync/replay"
-        case .syncHistory:
-            return "/sync/history"
-        case .vcsDiff:
-            return "/vcs/diff"
-        case .globalConfig:
-            return "/global/config"
-        case .createSession:
-            return "/session"
-        case .sessionMessages(let id):
-            return "/session/\(id)/message"
-        case .sessionMessagesPage(let id, _):
-            return "/session/\(id)/message"
-        case .sessionPrompt(let id):
-            return "/session/\(id)/message"
-        case .sessionAbort(let id):
-            return "/session/\(id)/abort"
-        case .questionReply(let requestID):
-            return "/question/\(requestID)/reply"
-        }
-    }
-
-    package var method: String {
-        switch self {
-        case .syncStart, .createSession, .sessionPrompt, .sessionAbort, .questionReply:
-            return "POST"
-        default:
-            return "GET"
-        }
-    }
-
-    package func queryItems() -> [URLQueryItem]? {
-        switch self {
-        case .fileContent(let path):
-            return [URLQueryItem(name: "path", value: path)]
-        case .fileStatus(let path):
-            return [URLQueryItem(name: "path", value: path)]
-        case .vcsDiff(let directory, let mode):
-            var items = [URLQueryItem(name: "mode", value: mode.rawValue)]
-            if let directory, !directory.isEmpty {
-                items.append(URLQueryItem(name: "directory", value: directory))
-            }
-            return items
-        case .sessionMessagesPage(_, let limit):
-            return [URLQueryItem(name: "limit", value: String(limit))]
-        default:
-            return nil
-        }
-    }
-}
-
-package enum VcsDiffMode: String, Sendable {
-    case git
-    case branch
-}
-
 // MARK: - Client
 
 open class MimoServeClient {
@@ -158,6 +63,10 @@ open class MimoServeClient {
         return components.url!
     }
 
+    /// - Input: endpoint.
+    /// - Output: полный URL с query.
+    /// - What: добавляет путь и query-параметры к baseURL.
+    /// - Dependencies: `MimoEndpoint.queryItems`, `baseURL`.
     package func url(for endpoint: MimoEndpoint) -> URL {
         var components = URLComponents(url: baseURL.appendingPathComponent(endpoint.path), resolvingAgainstBaseURL: false)!
         components.queryItems = endpoint.queryItems()
@@ -166,39 +75,75 @@ open class MimoServeClient {
 
     // MARK: - API Methods
 
+    /// - Input: нет.
+    /// - Output: ответ health.
+    /// - What: GET `.health`.
+    /// - Dependencies: `get`.
     package func health() async throws -> MimoHealthResponse {
         try await get(.health)
     }
 
+    /// - Input: нет.
+    /// - Output: текущий проект.
+    /// - What: GET `.projectCurrent`.
+    /// - Dependencies: `get`.
     package func projectCurrent() async throws -> MimoProjectResponse {
         try await get(.projectCurrent)
     }
 
+    /// - Input: нет.
+    /// - Output: список сессий.
+    /// - What: GET `.sessions`.
+    /// - Dependencies: `get`.
     open func sessions() async throws -> [MimoSessionResponse] {
         try await get(.sessions)
     }
 
+    /// - Input: id сессии.
+    /// - Output: статус сессии.
+    /// - What: GET `.sessionStatus(id)`.
+    /// - Dependencies: `get`.
     package func sessionStatus(id: String) async throws -> MimoSessionStatusResponse {
         try await get(.sessionStatus(id))
     }
 
+    /// - Input: нет.
+    /// - Output: провайдеры.
+    /// - What: GET `.configProviders` и разворачивает wrapper.
+    /// - Dependencies: `get`, `MimoProvidersWrapper`.
     package func providers() async throws -> [MimoProviderResponse] {
         let response: MimoProvidersWrapper = try await get(.configProviders)
         return response.providers
     }
 
+    /// - Input: путь.
+    /// - Output: содержимое файла.
+    /// - What: GET `.fileContent(path)`.
+    /// - Dependencies: `get`.
     package func fileContent(path: String) async throws -> MimoFileContentResponse {
         try await get(.fileContent(path))
     }
 
+    /// - Input: путь.
+    /// - Output: статус файла.
+    /// - What: GET `.fileStatus(path)`.
+    /// - Dependencies: `get`.
     package func fileStatus(path: String) async throws -> MimoFileStatusResponse {
         try await get(.fileStatus(path))
     }
 
+    /// - Input: нет.
+    /// - Output: сессия синхронизации.
+    /// - What: POST `.syncStart`.
+    /// - Dependencies: `post`.
     package func syncStart() async throws -> MimoSessionResponse {
         try await post(.syncStart)
     }
 
+    /// - Input: сообщение.
+    /// - Output: сессия.
+    /// - What: POST syncStart с prompt и fallback-сессией при пустом ответе.
+    /// - Dependencies: `postSyncStart`, `SyncStartRequest`, `MimoSessionResponse`.
     package func syncStart(message: String) async throws -> MimoSessionResponse {
         let response: SyncStartResponse = try await postSyncStart(body: SyncStartRequest(prompt: message))
         return response.session ?? MimoSessionResponse(
@@ -209,6 +154,10 @@ open class MimoServeClient {
         )
     }
 
+    /// - Input: сообщение и файлы.
+    /// - Output: сессия.
+    /// - What: POST syncStart с prompt/files и fallback-сессией.
+    /// - Dependencies: `postSyncStart`, `SyncStartRequest`.
     package func syncStart(message: String, files: [String]) async throws -> MimoSessionResponse {
         let response: SyncStartResponse = try await postSyncStart(body: SyncStartRequest(prompt: message, files: files))
         return response.session ?? MimoSessionResponse(
@@ -221,10 +170,18 @@ open class MimoServeClient {
     
     // MARK: - Real Session API
     
+    /// - Input: заголовок.
+    /// - Output: созданная сессия.
+    /// - What: POST `.createSession` с title.
+    /// - Dependencies: `post`.
     package func createSession(title: String) async throws -> MimoSessionCreateResponse {
         try await post(.createSession, body: ["title": title])
     }
     
+    /// - Input: сессия, части, опции отправки, параметры модели.
+    /// - Output: сообщения ответа.
+    /// - What: собирает тело и POST-ит сообщение, обрабатывая ошибки.
+    /// - Dependencies: `MimoEndpoint`, `MessageSendOptions`, `ModelCallParameters`.
     package func sendMessage(
         sessionID: String,
         parts: [[String: Any]],
@@ -306,6 +263,10 @@ open class MimoServeClient {
         return []
     }
 
+    /// - Input: id запроса и ответы.
+    /// - Output: нет.
+    /// - What: POST `.questionReply` с JSON-телом.
+    /// - Dependencies: `url`, `URLSession`.
     package func replyToQuestion(requestID: String, answers: [[String]]) async throws {
         let url = url(for: .questionReply(requestID))
         var request = URLRequest(url: url)
@@ -324,6 +285,10 @@ open class MimoServeClient {
         }
     }
 
+    /// - Input: id сессии.
+    /// - Output: нет.
+    /// - What: POST `.sessionAbort`.
+    /// - Dependencies: `url`, `URLSession`.
     package func abortSession(id: String) async throws {
         let url = url(for: .sessionAbort(id))
         var request = URLRequest(url: url)
@@ -336,6 +301,10 @@ open class MimoServeClient {
         }
     }
     
+    /// - Input: сессия и лимит.
+    /// - Output: сообщения сессии.
+    /// - What: GET соответствующего endpoint-а и декодирует.
+    /// - Dependencies: `get`, `MimoEndpoint`.
     open func getMessages(
         sessionID: String,
         limit: Int? = nil
@@ -359,6 +328,10 @@ open class MimoServeClient {
         return try decoder.decode([MimoMessageResponse].self, from: data)
     }
     
+    /// - Input: encodable-тело.
+    /// - Output: ответ SyncStartResponse.
+    /// - What: POST `.syncStart` с JSON-телом и декодированием.
+    /// - Dependencies: `url`, `JSONEncoder`, `SyncStartResponse`.
     private func postSyncStart<B: Encodable>(body: B) async throws -> SyncStartResponse {
         let url = url(for: .syncStart)
         var request = URLRequest(url: url)
@@ -382,14 +355,26 @@ open class MimoServeClient {
         return try decoder.decode(SyncStartResponse.self, from: data)
     }
 
+    /// - Input: каталог и режим.
+    /// - Output: VCS-диффы.
+    /// - What: GET `.vcsDiff`.
+    /// - Dependencies: `get`.
     package func vcsDiff(directory: String? = nil, mode: VcsDiffMode = .git) async throws -> MimoVcsDiffResponse {
         try await get(.vcsDiff(directory: directory, mode: mode))
     }
 
+    /// - Input: нет.
+    /// - Output: глобальный конфиг.
+    /// - What: GET `.globalConfig`.
+    /// - Dependencies: `get`.
     package func globalConfig() async throws -> MimoConfigResponse {
         try await get(.globalConfig)
     }
 
+    /// - Input: патч конфига.
+    /// - Output: обновлённый конфиг.
+    /// - What: PATCH `.globalConfig` с JSON-телом.
+    /// - Dependencies: `url`, `JSONSerialization`, `MimoConfigResponse`.
     package func updateGlobalConfig(_ patch: [String: Any]) async throws -> MimoConfigResponse {
         let url = url(for: .globalConfig)
         var request = URLRequest(url: url)
@@ -408,6 +393,10 @@ open class MimoServeClient {
 
     // MARK: - Private
 
+    /// - Input: endpoint.
+    /// - Output: декодированный ответ.
+    /// - What: GET с Accept JSON, проверкой статуса и декодированием.
+    /// - Dependencies: `url`, `decoder`, `errorMessage`.
     private func get<T: Decodable>(_ endpoint: MimoEndpoint) async throws -> T {
         let url = url(for: endpoint)
         var request = URLRequest(url: url)
@@ -424,6 +413,10 @@ open class MimoServeClient {
         return try decoder.decode(T.self, from: data)
     }
 
+    /// - Input: endpoint.
+    /// - Output: декодированный ответ.
+    /// - What: POST без тела, проверка статуса и декодирование.
+    /// - Dependencies: `url`, `decoder`, `errorMessage`.
     private func post<T: Decodable>(_ endpoint: MimoEndpoint) async throws -> T {
         let url = url(for: endpoint)
         var request = URLRequest(url: url)
@@ -441,6 +434,10 @@ open class MimoServeClient {
         return try decoder.decode(T.self, from: data)
     }
 
+    /// - Input: endpoint и тело.
+    /// - Output: декодированный ответ.
+    /// - What: POST с JSON-телом, проверка статуса и декодирование.
+    /// - Dependencies: `url`, `JSONEncoder`, `decoder`, `errorMessage`.
     private func post<T: Decodable, B: Encodable>(_ endpoint: MimoEndpoint, body: B) async throws -> T {
         let url = url(for: endpoint)
         var request = URLRequest(url: url)
@@ -459,6 +456,10 @@ open class MimoServeClient {
         return try decoder.decode(T.self, from: data)
     }
 
+    /// - Input: тело ответа.
+    /// - Output: человекочитаемое сообщение или nil.
+    /// - What: разбирает `error`-массив или отдаёт текст тела.
+    /// - Dependencies: `JSONSerialization`.
     private static func errorMessage(from data: Data) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { // best-effort: a non-JSON error body is returned as text
             return String(data: data, encoding: .utf8)

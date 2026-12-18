@@ -36,6 +36,10 @@ package enum RollbackCoordinator {
 
     package typealias Auditor = (_ system: String, _ user: String) async throws -> String
 
+    /// - Input: `context` — данные отката; `auditor` — опциональный аудитор.
+    /// - Output: данные чипа для вставки в чат.
+    /// - What: строит план, исполняет его и собирает отчёт и сводку.
+    /// - Dependencies: `RollbackPlanLogic.makePlan`, `RollbackExecutor`, `RollbackChipData`.
     package static func run(context: RollbackCoordinatorContext,
                     auditor: Auditor? = nil) async -> RollbackChipData {
         let plan = RollbackPlanLogic.makePlan(
@@ -78,6 +82,10 @@ package enum RollbackCoordinator {
         return RollbackChipData(createdAt: Date(), full: plan.full, summary: summary, report: fullReport)
     }
 
+    /// - Input: `auditor`; `context`.
+    /// - Output: стадия отката или nil.
+    /// - What: строит system/user промпты и зовёт аудитора.
+    /// - Dependencies: `RollbackPromptBuilder`, `Auditor`, `RollbackStage`.
     private static func runAuditor(_ auditor: Auditor,
                                    context: RollbackCoordinatorContext) async -> RollbackStage? {
         let system = RollbackPromptBuilder.systemPrompt()
@@ -102,6 +110,10 @@ package enum RollbackCoordinator {
         }
     }
 
+    /// - Input: план, число диффов, ошибка или nil.
+    /// - Output: короткая сводка отката.
+    /// - What: при ошибке возвращает её текст, иначе описывает полноту и число файлов.
+    /// - Dependencies: `RollbackPlan`.
     private static func makeSummary(plan: RollbackPlan, diffsCount: Int, error: String?) -> String {
         if let error {
             return "Ошибка: \(error)"

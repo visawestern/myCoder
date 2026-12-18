@@ -12,6 +12,10 @@ package final class SpecWizardSessionStore {
 
     private init() {}
 
+    /// - Input: путь, имя проекта, AppState.
+    /// - Output: существующая или созданная сессия визарда.
+    /// - What: кэширует сессию по нормализованному пути.
+    /// - Dependencies: `sessions`, `ChatSession.normalizedPath`, `appState`.
     package func session(projectPath: String,
                  projectName: String,
                  appState: AppState) throws -> SpecWizardSession {
@@ -81,14 +85,26 @@ package final class SpecWizardSessionStore {
         return created
     }
 
+    /// - Input: путь проекта.
+    /// - Output: закэшированная сессия или nil.
+    /// - What: ищет по нормализованному пути.
+    /// - Dependencies: `sessions`, `ChatSession.normalizedPath`.
     package func session(projectPath: String) -> SpecWizardSession? {
         sessions[ChatSession.normalizedPath(projectPath)]
     }
 
+    /// - Input: путь проекта.
+    /// - Output: нет.
+    /// - What: удаляет сессию из кэша по нормализованному пути.
+    /// - Dependencies: `sessions`, `ChatSession.normalizedPath`.
     package func evict(projectPath: String) {
         sessions.removeValue(forKey: ChatSession.normalizedPath(projectPath))
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: очищает кэш сессий.
+    /// - Dependencies: `sessions`.
     package func evictAll() {
         sessions.removeAll()
     }

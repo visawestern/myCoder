@@ -73,6 +73,10 @@ package struct TerminalSection: View {
     /// One command row: status, title, quick actions and (when expanded)
     /// command/output/working directory. Input: the task to render. Output:
     /// the row view. Depends on the copy/stop/remove helpers below.
+    /// - Input: `task` — BackgroundCommandTask
+    /// - Output: some View
+    /// - What: One command row: status, title, quick actions and (when expanded) command/output/working directory. Input: the task to render. Output: the row view. Depends on the copy/stop/remove helpers below.
+    /// - Dependencies: `BackgroundCommandTask`, `View`, `VStack`, `HStack`, `Spacer`
     private func row(_ task: BackgroundCommandTask) -> some View {
         let isExpanded = expandedID == task.id
         return VStack(alignment: .leading, spacing: 4) {
@@ -98,6 +102,10 @@ package struct TerminalSection: View {
 
     /// Leading status indicator: spinner while running, result icon when done.
     /// Input: task. Output: icon view. No side effects.
+    /// - Input: `task` — BackgroundCommandTask
+    /// - Output: some View
+    /// - What: Leading status indicator: spinner while running, result icon when done.
+    /// - Dependencies: `BackgroundCommandTask`, `View`, `Group`, `Image`, `Color.mimo`, `ProgressView`
     private func statusIcon(for task: BackgroundCommandTask) -> some View {
         Group {
             if task.isCompleted {
@@ -117,6 +125,10 @@ package struct TerminalSection: View {
     /// Tappable command title that expands/collapses the output. Input: task
     /// and its current expansion flag. Output: button view. Depends on
     /// `expandedID`.
+    /// - Input: `task` — BackgroundCommandTask, `isExpanded` — Bool
+    /// - Output: some View
+    /// - What: Tappable command title that expands/collapses the output. Input: task and its current expansion flag. Output: button view. Depends on `expandedID`.
+    /// - Dependencies: `BackgroundCommandTask`, `View`, `Button`, `Text`, `Color.mimo`, `HandCursorButtonStyle`
     private func titleButton(for task: BackgroundCommandTask, isExpanded: Bool) -> some View {
         Button(action: { withAnimation { expandedID = isExpanded ? nil : task.id } }) {
             Text(task.displayTitle)
@@ -131,6 +143,10 @@ package struct TerminalSection: View {
     /// Stop a running command. Input: task. Output: button view. Depends on
     /// `BackgroundCommandCenter.cancel`, which terminates the process; the
     /// awaiting agent turn then receives the terminated result.
+    /// - Input: `task` — BackgroundCommandTask
+    /// - Output: some View
+    /// - What: Stop a running command. Input: task. Output: button view. Depends on `BackgroundCommandCenter.cancel`, which terminates the process; the awaiting agent turn then receives the terminated result.
+    /// - Dependencies: `BackgroundCommandTask`, `View`, `Button`, `Image`, `Color.mimo`, `HandCursorButtonStyle`
     private func stopButton(for task: BackgroundCommandTask) -> some View {
         Button(action: { stop(task) }) {
             Image(systemName: "stop.circle")
@@ -144,6 +160,10 @@ package struct TerminalSection: View {
     /// Copy the exact command line to the pasteboard. Input: task. Output:
     /// button view; shows a checkmark briefly after a successful copy.
     /// Depends on `copyToPasteboard` and `copiedCommandID`.
+    /// - Input: `task` — BackgroundCommandTask
+    /// - Output: some View
+    /// - What: Copy the exact command line to the pasteboard. Input: task. Output: button view; shows a checkmark briefly after a successful copy. Depends on `copyToPasteboard` and `copiedCommandID`.
+    /// - Dependencies: `BackgroundCommandTask`, `View`, `Button`, `Image`, `Color.mimo`, `HandCursorButtonStyle`
     private func copyCommandButton(for task: BackgroundCommandTask) -> some View {
         Button(action: {
             guard copyToPasteboard(task.command) else { return }
@@ -160,6 +180,10 @@ package struct TerminalSection: View {
     /// Remove a completed row from the panel. Running tasks are not offered
     /// this action because their agent turn still awaits the result. Input:
     /// task. Output: button view. Depends on `BackgroundCommandCenter.remove`.
+/// - Input: `task` — BackgroundCommandTask
+/// - Output: some View
+/// - What: Remove a completed row from the panel. Running tasks are not offered this action because their agent turn still awaits the result. Input: task. Output: button view. Depends on `BackgroundCommandCenter.remove`.
+/// - Dependencies: `BackgroundCommandTask`, `View`, `Button`, `Image`, `Color.mimo`, `HandCursorButtonStyle`
     private func removeButton(for task: BackgroundCommandTask) -> some View {
         Button(action: { remove(task) }) {
             Image(systemName: "trash")
@@ -172,6 +196,10 @@ package struct TerminalSection: View {
 
     /// Exit-code badge of a finished command. Input: task. Output: text view.
     /// No side effects.
+    /// - Input: `task` — BackgroundCommandTask
+    /// - Output: some View
+    /// - What: Exit-code badge of a finished command. Input: task. Output: text view. No side effects.
+    /// - Dependencies: `BackgroundCommandTask`, `View`, `Text`, `Color.mimo`
     private func exitCodeLabel(for task: BackgroundCommandTask) -> some View {
         Text(task.exitCode == 0 ? "0" : "\(task.exitCode ?? -1)")
             .interfaceFont(size: 10, design: .monospaced)
@@ -181,6 +209,10 @@ package struct TerminalSection: View {
     /// Expanded body: command, captured output with a copy button, and the
     /// working directory. Input: task. Output: detail view. Depends on
     /// `copyToPasteboard` and `copiedOutputID`.
+    /// - Input: `task` — BackgroundCommandTask
+    /// - Output: some View
+    /// - What: Expanded body: command, captured output with a copy button, and the working directory. Input: task. Output: detail view. Depends on `copyToPasteboard` and `copiedOutputID`.
+    /// - Dependencies: `BackgroundCommandTask`, `View`, `VStack`, `Text`, `Color.mimo`, `HStack`
     private func details(for task: BackgroundCommandTask) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(task.command)
@@ -223,6 +255,10 @@ package struct TerminalSection: View {
     /// `BackgroundCommandCenter.activeSnapshot` (owner 2026-12-13: completed
     /// tasks leave the panel, the chat result injection keeps using
     /// `snapshot`).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Reload the visible list for the OPEN chat: only active commands. still selected after the await (a slow snapshot must not leak another chat's commands). Depends on `AppState.selectedSession` and `BackgroundCommandCenter.activeSnapshot` (owner 2026-12-13: completed tasks leave the panel, the chat result injection keeps using `snapshot`).
+    /// - Dependencies: `BackgroundCommandCenter.shared`
     private func refresh() {
         let sessionID = appState.selectedSession?.id
         Task {
@@ -235,12 +271,20 @@ package struct TerminalSection: View {
     /// Stop a running task. Input: task. Output: none. Depends on
     /// `BackgroundCommandCenter.cancel`; the changed notification refreshes
     /// the list when the process actually exits.
+    /// - Input: `task` — BackgroundCommandTask
+    /// - Output: нет
+    /// - What: Stop a running task. Input: task. Output: none. Depends on `BackgroundCommandCenter.cancel`; the changed notification refreshes the list when the process actually exits.
+    /// - Dependencies: `BackgroundCommandTask`, `BackgroundCommandCenter.shared`
     private func stop(_ task: BackgroundCommandTask) {
         Task { await BackgroundCommandCenter.shared.cancel(id: task.id) }
     }
 
     /// Remove a completed task. Input: task. Output: none. Depends on
     /// `BackgroundCommandCenter.remove`; the notification triggers `refresh`.
+    /// - Input: `task` — BackgroundCommandTask
+    /// - Output: нет
+    /// - What: Remove a completed task. Input: task. Output: none. Depends on `BackgroundCommandCenter.remove`; the notification triggers `refresh`.
+    /// - Dependencies: `BackgroundCommandTask`, `BackgroundCommandCenter.shared`
     private func remove(_ task: BackgroundCommandTask) {
         Task { _ = await BackgroundCommandCenter.shared.remove(id: task.id) }
     }
@@ -248,6 +292,10 @@ package struct TerminalSection: View {
     /// Put text on the system pasteboard. Input: arbitrary text. Output:
     /// `true` when the pasteboard accepted it. No app dependencies, so this
     /// helper can move to any macOS target unchanged.
+    /// - Input: `text` — String
+    /// - Output: Bool
+    /// - What: Put text on the system pasteboard. Input: arbitrary text. Output: `true` when the pasteboard accepted it. No app dependencies, so this helper can move to any macOS target unchanged.
+    /// - Dependencies: `NSPasteboard.general`
     private func copyToPasteboard(_ text: String) -> Bool {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -257,6 +305,10 @@ package struct TerminalSection: View {
     /// Briefly show the "copied" checkmark on one of the row's copy buttons.
     /// Input: task id and whether the output (vs command) was copied. Output:
     /// none. Depends on `DispatchQueue.main`; the reset is UI-only.
+    /// - Input: `id` — String, `isOutput` — Bool
+    /// - Output: нет
+    /// - What: Briefly show the "copied" checkmark on one of the row's copy buttons. none. Depends on `DispatchQueue.main`; the reset is UI-only.
+    /// - Dependencies: `DispatchQueue.main`
     private func markCopied(_ id: String, isOutput: Bool) {
         if isOutput {
             copiedOutputID = id

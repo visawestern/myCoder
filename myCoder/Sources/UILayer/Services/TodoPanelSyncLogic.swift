@@ -19,6 +19,10 @@ package enum TodoPanelSyncLogic {
     /// Выход: true для `todo_write`, `task_create`, `task_update`;
     /// false для чтения (`todo_read`, `task_list`) и остальных инструментов.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `toolName` — String
+    /// - Output: Bool
+    /// - What: Меняет ли инструмент сохранённый чеклист.
+    /// - Dependencies: нет
     package static func updatesChecklist(toolName: String) -> Bool {
         let normalized = toolName
             .lowercased()
@@ -39,6 +43,10 @@ package enum TodoPanelSyncLogic {
     /// Выход: `TaskStep` в исходном порядке; элементы без непустого
     /// `content` пропускаются.
     /// Зависимости: `TaskStep`, `StepStatus`.
+    /// - Input: `items` — [[String: Any]]
+    /// - Output: [TaskStep]
+    /// - What: Шаги панели из сохранённых элементов `todos.json`.
+    /// - Dependencies: `TaskStep`
     package static func steps(fromTodoItems items: [[String: Any]]) -> [TaskStep] {
         items.compactMap { item in
             guard let rawContent = item["content"] as? String else { return nil }
@@ -55,6 +63,10 @@ package enum TodoPanelSyncLogic {
     /// Выход: `.completed` для done/completed, `.inProgress` для
     /// running/in_progress, иначе `.waiting` (включая cancelled и неизвестные).
     /// Зависимости: `StepStatus`.
+    /// - Input: `raw` — String?
+    /// - Output: StepStatus
+    /// - What: Статус элемента чеклиста → статус шага панели.
+    /// - Dependencies: `StepStatus`
     private static func status(from raw: String?) -> StepStatus {
         switch (raw ?? "pending").lowercased() {
         case "done", "completed":

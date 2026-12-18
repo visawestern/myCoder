@@ -71,6 +71,10 @@ package final class ProjectDeletionProgress: Sendable {
 
 package enum ProjectDeletionExecutor {
     @discardableResult
+    /// - Input: путь и fileManager.
+    /// - Output: true, если удаление завершилось.
+    /// - What: запускает execute и проверяет итог.
+    /// - Dependencies: `execute`.
     package static func deleteProjectData(
         projectPath: String,
         fileManager: FileManager = .default
@@ -81,6 +85,10 @@ package enum ProjectDeletionExecutor {
         return false
     }
 
+    /// - Input: путь, fileManager, проверка отмены, колбэк прогресса.
+    /// - Output: итог удаления.
+    /// - What: удаляет данные проекта с прогрессом и отменой.
+    /// - Dependencies: `removeContents`, `ProjectDeletionOutcomeLogic`.
     package static func execute(
         projectPath: String,
         fileManager: FileManager = .default,
@@ -119,6 +127,10 @@ package enum ProjectDeletionExecutor {
         )
     }
 
+    /// - Input: корень, fileManager, отмена, прогресс.
+    /// - Output: итог удаления содержимого.
+    /// - What: обходит и удаляет файлы, считая прогресс и проверяя отмену.
+    /// - Dependencies: `FileManager`, `ProjectDeletionOutcomeLogic`.
     private static func removeContents(
         of root: URL,
         fileManager: FileManager,

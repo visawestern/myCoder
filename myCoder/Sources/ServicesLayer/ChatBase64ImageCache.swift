@@ -53,6 +53,10 @@ package final class ChatBase64ImageCache {
     package init() {}
 
     /// Decoded image for `base64`, cached by the exact payload string.
+    /// - Input: `base64` — String
+    /// - Output: NSImage?
+    /// - What: Decoded image for `base64`, cached by the exact payload string.
+    /// - Dependencies: `NSImage`
     package func image(forBase64 base64: String) -> NSImage? {
         lock.lock()
         if let hit = cache[base64] {
@@ -82,6 +86,10 @@ package final class ChatBase64ImageCache {
     }
 
     /// Clear state (tests).
+/// - Input: нет.
+/// - Output: нет.
+/// - What: очищает кэш, порядок и статистику под lock (для тестов).
+/// - Dependencies: `lock`, `cache`, `order`, `ChatBase64ImageStats`.
     package func resetForTesting() {
         lock.lock()
         cache.removeAll()

@@ -56,6 +56,10 @@ extension AppActionRouter {
     /// Если листнер уже работает, возвращается действующий ключ (новый
     /// не генерируется в обход сервера), поэтому повторный старт никогда не
     /// выдаёт ключ, который сервер отвергнет.
+    /// - Input: `server` — MyCoderAPIServer, `port` — UInt16, `tokenStore` — RemoteTokenStoring
+    /// - Output: [String: Any]
+    /// - What: Готовит слушатель запечатанных вызовов (HTTP + AES-128-GCM) и отдаёт токен + ключ для передачи вне сети.
+    /// - Dependencies: `MyCoderAPIServer`, `UInt16`, `RemoteMyCoderSession.tlsPort`, `RemoteTokenStoring`, `UserDefaultsRemoteTokenStore`, `RemoteMyCoderSession.token`
     package func startRemoteServer(server: MyCoderAPIServer = .shared,
                            port: UInt16 = RemoteMyCoderSession.tlsPort,
                            tokenStore: RemoteTokenStoring = UserDefaultsRemoteTokenStore()) throws -> [String: Any] {
@@ -77,6 +81,10 @@ extension AppActionRouter {
     }
 
     /// Подключается к другому myCoder (HTTP + GCM-конверт) и сохраняет сессионный ключ.
+    /// - Input: `params` — [String: Any]
+    /// - Output: [String: Any]
+    /// - What: Подключается к другому myCoder (HTTP + GCM-конверт) и сохраняет сессионный ключ.
+    /// - Dependencies: `UInt16`, `RemoteMyCoderSession.tlsPort`, `RemoteActionRuntime.controller`
     package func remoteConnect(params: [String: Any]) async throws -> [String: Any] {
         let host = try requireString("host", params)
         let port = int(params["port"]).flatMap { UInt16(exactly: $0) } ?? RemoteMyCoderSession.tlsPort
@@ -87,6 +95,10 @@ extension AppActionRouter {
     }
 
     /// Возвращает живой JSON-снапшот удалённого `AppState`.
+/// - Input: `refresh` — Bool
+/// - Output: [String: Any]
+/// - What: Возвращает живой JSON-снапшот удалённого `AppState`.
+/// - Dependencies: `RemoteActionRuntime.controller`, `RemoteActionDisplay.state`
     package func remoteState(refresh: Bool) async throws -> [String: Any] {
         if refresh {
             let snapshot = try await RemoteActionRuntime.controller.state()

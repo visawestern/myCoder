@@ -31,6 +31,10 @@ package enum ChatImagePathLogic {
     /// Output: unique resolved absolute paths of existing image files.
     /// Dependencies: `ChatImagePathExtractionCache` (memoization),
     /// `ChatFileOpenLogic.resolveFilePath`, `imageExtensions`.
+    /// - Input: `text` — String, `projectRoot` — String?, `limit` — Int, `cache` — ChatImagePathExtractionCache
+    /// - Output: [String]
+    /// - What: Extract image paths from free text.
+    /// - Dependencies: `ChatImagePathExtractionCache`
     package static func extractImagePaths(from text: String,
                                   projectRoot: String?,
                                   limit: Int = maxInlineImages,
@@ -45,6 +49,10 @@ package enum ChatImagePathLogic {
     /// Output: ordered, deduplicated absolute paths of existing images.
     /// Dependencies: none — the resolver is injected, so this core is portable
     /// and testable without touching the filesystem.
+    /// - Input: `text` — String, `projectRoot` — String?, `limit` — Int, `resolve` — (String) -> String?
+    /// - Output: [String]
+    /// - What: Pure resolution core (no caching): maps tokens to existing image paths.
+    /// - Dependencies: нет
     package static func resolvedPaths(in text: String,
                               projectRoot: String?,
                               limit: Int,
@@ -63,6 +71,10 @@ package enum ChatImagePathLogic {
 
     /// Split text into candidate path tokens (whitespace/newline separated,
     /// trailing punctuation trimmed by the resolver).
+/// - Input: `text` — произвольный текст.
+/// - Output: кандидаты-токены, разделённые пробелами и переводами строк.
+/// - What: режет текст для поиска путей; пунктуацию срезает резолвер.
+/// - Dependencies: Foundation (`components(separatedBy:)`).
     private static func tokenize(_ text: String) -> [String] {
         text.components(separatedBy: CharacterSet.whitespacesAndNewlines)
     }

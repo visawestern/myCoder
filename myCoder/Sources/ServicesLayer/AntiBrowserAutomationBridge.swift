@@ -168,6 +168,10 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     /// Ленивый старт движка: первый реальный REST-запрос через мост сам
     /// поднимает браузер (веб-чат, вход в провайдер, спецпоиск). В
     /// юнит-тестах без профиля (profileDir == nil) ничего не запускаем.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Ленивый старт движка: первый реальный REST-запрос через мост сам поднимает браузер (веб-чат, вход в провайдер, спецпоиск). В юнит-тестах без профиля (profileDir == nil) ничего не запускаем.
+    /// - Dependencies: `EngineBootstrapping`, `TestRunDetector.isRunningTests`, `EngineStatusCenter.shared`
     package func ensureEngineStartedIfNeeded() async {
         guard profileDir != nil else { return }
         let bootstrap: EngineBootstrapping?
@@ -241,6 +245,10 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     }
 
     /// Центр видимого элемента по селектору (viewport-координаты).
+    /// - Input: `selector` — String
+    /// - Output: (x: Double, y: Double)
+    /// - What: Центр видимого элемента по селектору (viewport-координаты).
+    /// - Dependencies: `WebJSString.encode`
     private func rect(of selector: String) async throws -> (x: Double, y: Double) {
         let script = """
         (() => {
@@ -281,11 +289,19 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     }
 
     /// Ввод текста в СФОКУСИРОВАННЫЙ элемент страницы (каст: клавиатура).
+    /// - Input: `text` — String
+    /// - Output: нет
+    /// - What: Ввод текста в СФОКУСИРОВАННЫЙ элемент страницы (каст: клавиатура).
+    /// - Dependencies: нет
     package func typeTextGlobal(_ text: String) async throws {
         _ = try await post("/act/type", ["text": text])
     }
 
     /// Одно нажатие клавиши (каст: спецклавиши и Enter).
+    /// - Input: `key` — String
+    /// - Output: нет
+    /// - What: Одно нажатие клавиши (каст: спецклавиши и Enter).
+    /// - Dependencies: нет
     package func pressKey(_ key: String) async throws {
         _ = try await post("/act/key", ["key": key])
     }
@@ -482,6 +498,10 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     /// Скриншот + CSS-размер viewport. Картинка приходит в физических
     /// пикселях (Retina 2×), а /act/click принимает CSS-пиксели — касту нужен
     /// этот размер, иначе клики уходят мимо элементов.
+    /// - Input: нет
+    /// - Output: (data: Data, cssSize: CGSize?)
+    /// - What: Скриншот + CSS-размер viewport. Картинка приходит в физических пикселях (Retina 2×), а /act/click принимает CSS-пиксели — касту нужен этот размер, иначе клики уходят мимо элементов.
+    /// - Dependencies: `CGSize`
     package func screenshotFrame() async throws -> (data: Data, cssSize: CGSize?) {
         let result = try await page("screenshot")
         guard let base64 = result["data"] as? String,

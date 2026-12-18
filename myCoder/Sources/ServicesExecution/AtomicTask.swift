@@ -53,6 +53,10 @@ package struct AtomicTask: Equatable {
 /// empty task (user directive D4).
 package enum AtomicTaskParser {
 
+    /// - Input: `text` — ответ модели.
+    /// - Output: разобранная задача.
+    /// - What: trim, JSON-объект или fallback по свободному тексту.
+    /// - Dependencies: `parseJSON`, `LocalCompilerError`, `freeFormReferences`.
     package static func parse(_ text: String) throws -> AtomicTask {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -78,6 +82,10 @@ package enum AtomicTaskParser {
 
     // MARK: - JSON
 
+    /// - Input: JSON-словарь и исходный текст.
+    /// - Output: задача.
+    /// - What: требует atomicTask и разбирает поля.
+    /// - Dependencies: `LocalCompilerError`, `stringArray`, `optionalString`.
     private static func parseJSON(_ dictionary: [String: Any], raw: String) throws -> AtomicTask {
         let taskText = (dictionary["atomicTask"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -114,6 +122,10 @@ package enum AtomicTaskParser {
         )
     }
 
+    /// - Input: произвольное значение.
+    /// - Output: массив trimmed-непустых строк.
+    /// - What: приводит элементы массива к строкам.
+    /// - Dependencies: нет.
     private static func stringArray(_ value: Any?) -> [String] {
         guard let items = value as? [Any] else { return [] }
         return items.compactMap { item -> String? in
@@ -123,12 +135,20 @@ package enum AtomicTaskParser {
         }
     }
 
+    /// - Input: значение.
+    /// - Output: trimmed-строка или nil.
+    /// - What: отбрасывает не-строки и пустые.
+    /// - Dependencies: нет.
     private static func optionalString(_ value: Any?) -> String? {
         guard let text = value as? String else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    /// - Input: значение.
+    /// - Output: Int или nil.
+    /// - What: принимает Int, NSNumber и числовую строку.
+    /// - Dependencies: нет.
     private static func optionalInt(_ value: Any?) -> Int? {
         if let number = value as? Int { return number }
         if let number = value as? NSNumber { return number.intValue }
@@ -138,6 +158,10 @@ package enum AtomicTaskParser {
 
     // MARK: - Free form
 
+    /// - Input: текст.
+    /// - Output: ссылки `path:line[-line]`.
+    /// - What: регуляркой ищет пути с номерами строк.
+    /// - Dependencies: `NSRegularExpression`, `TaskReference`.
     private static func freeFormReferences(in text: String) -> [TaskReference] {
         let pattern = #"([A-Za-z0-9_./\-]+\.[A-Za-z0-9]{1,8}):(\d+)(?:\s*[-–—]\s*(\d+))?"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return [] }

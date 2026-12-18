@@ -7,6 +7,10 @@ extension TurnContextCompiler {
     /// Когда точная ссылка не сработала (устаревший символ/строка,
     /// нестандартная кодировка), не теряем файл: читаем его целиком с
     /// пометкой причины (запрос 2026-11-13).
+    /// - Input: `path` — String, `projectRoot` — String, `reason` — String
+    /// - Output: String?
+    /// - What: Когда точная ссылка не сработала (устаревший символ/строка, нестандартная кодировка), не теряем файл: читаем его целиком с пометкой причины (запрос 2026-11-13).
+    /// - Dependencies: `ContextMaterializer.block`, `TaskReference`
     package static func fallbackBlock(path: String,
                               projectRoot: String,
                               reason: String) -> String? {
@@ -27,6 +31,10 @@ extension TurnContextCompiler {
     /// One block per file: the line the user pointed at, the whole file when
     /// it is small, or the most relevant symbol. Several overlapping blocks of
     /// the same file waste the budget and add nothing.
+    /// - Input: `candidate` — ContextCandidate, `plan` — ContextQueryPlan
+    /// - Output: TaskReference?
+    /// - What: One block per file: the line the user pointed at, the whole file when it is small, or the most relevant symbol. Several overlapping blocks of the same file waste the budget and add nothing.
+    /// - Dependencies: `ContextCandidate`, `ContextQueryPlan`, `TaskReference`
     package static func reference(for candidate: ContextCandidate,
                           plan: ContextQueryPlan) -> TaskReference? {
         if plan.files.contains(candidate.path), let line = plan.lineNumbers.first {
@@ -62,6 +70,10 @@ extension TurnContextCompiler {
         return "индекс устарел: на диске \(size) Б, в индексе \(candidate.estimatedBytes) Б"
     }
 
+/// - Input: `reference`; `block` — markdown-блок с заголовком `### path:start-end`.
+/// - Output: цитата с путём, строками и символом или nil, если заголовок не разобран.
+/// - What: парсит диапазон строк из первой строки блока.
+/// - Dependencies: `TaskReference`, `ContextCitation`.
     package static func citation(for reference: TaskReference, block: String) -> ContextCitation? {
         guard let header = block.split(separator: "\n").first else { return nil }
         // Header shape: `### path:start-end[ — symbol]`

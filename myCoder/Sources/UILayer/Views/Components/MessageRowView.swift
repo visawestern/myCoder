@@ -361,6 +361,10 @@ package struct MessageRow: View {
     }
 
     @ViewBuilder
+    /// - Input: сегмент и индекс.
+    /// - Output: вью сегмента.
+    /// - What: для части рисует partView, для reasoning — ThinkingSpoilerView.
+    /// - Dependencies: `MessageContentSegment`, `partView`, `spoilerID`, `ThinkingSpoilerView`.
     private func segmentView(_ segment: MessageContentSegment, index: Int) -> some View {
         switch segment {
         case .part(let part):
@@ -396,16 +400,6 @@ package struct MessageRow: View {
         case .approval(let approval):
             approvalCard(approval)
         }
-    }
-
-    private func approvalCard(_ approval: PendingToolApproval) -> some View {
-        WebToolApprovalCardView(
-            approvalID: approval.id,
-            tool: approval.tool,
-            message: approval.message,
-            notificationName: .localToolApprovalResolved,
-            isDestructive: approval.isDestructive
-        )
     }
 
     /// Raw unformatted answer: single selectable Text so the whole reply can
@@ -569,6 +563,7 @@ package struct MessageRow: View {
     /// Выход: пузырь с прозой, кодом и инлайн-картинками.
     /// Зависимости: `MessageRowMarkdownView`, `RenderedMessageStore`.
     @MainActor
+    /// - What: берёт готовые сегменты из кэша отрендеренных строк (или парсит) и рисует пузырь.
     package func markdownBubble(_ text: String) -> some View {
         // Сегменты из кэша отрендеренных строк (без повторного парсинга);
         // при отсутствии кэша — прямой разбор.

@@ -23,6 +23,10 @@ package enum MCPConfigMutationError: LocalizedError, Equatable {
 }
 
 package enum MCPConfigMutationLogic {
+    /// - Input: JSON-данные, id сервера, флаг.
+    /// - Output: обновлённые JSON-данные.
+    /// - What: декодирует корень и серверы, меняет disabled у записи и кодирует обратно.
+    /// - Dependencies: `decodeRoot`, `decodeServers`, `encodeRoot`, `MCPConfigMutationError`.
     package static func setDisabled(data: Data, id: String, disabled: Bool) throws -> Data {
         var root = try decodeRoot(data)
         var servers = try decodeServers(root)
@@ -35,6 +39,10 @@ package enum MCPConfigMutationLogic {
         return try encodeRoot(root)
     }
 
+    /// - Input: JSON-данные и id сервера.
+    /// - Output: JSON без этого сервера.
+    /// - What: удаляет запись и кодирует корень; бросает, если записи нет.
+    /// - Dependencies: `decodeRoot`, `decodeServers`, `encodeRoot`, `MCPConfigMutationError`.
     package static func remove(data: Data, id: String) throws -> Data {
         var root = try decodeRoot(data)
         var servers = try decodeServers(root)
@@ -45,6 +53,10 @@ package enum MCPConfigMutationLogic {
         return try encodeRoot(root)
     }
 
+    /// - Input: JSON-данные.
+    /// - Output: корневой объект.
+    /// - What: парсит JSON-объект; бросает invalidJSON.
+    /// - Dependencies: `JSONSerialization`, `MCPConfigMutationError`.
     private static func decodeRoot(_ data: Data) throws -> [String: Any] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw MCPConfigMutationError.invalidJSON
@@ -52,6 +64,10 @@ package enum MCPConfigMutationLogic {
         return root
     }
 
+    /// - Input: корневой объект.
+    /// - Output: объект `mcpServers`.
+    /// - What: требует наличия словаря серверов.
+    /// - Dependencies: `MCPConfigMutationError`.
     private static func decodeServers(_ root: [String: Any]) throws -> [String: Any] {
         guard let servers = root["mcpServers"] as? [String: Any] else {
             throw MCPConfigMutationError.missingServersObject
@@ -59,6 +75,10 @@ package enum MCPConfigMutationLogic {
         return servers
     }
 
+    /// - Input: корневой объект.
+    /// - Output: pretty JSON с сортировкой ключей.
+    /// - What: проверяет валидность; бросает encodingFailed.
+    /// - Dependencies: `JSONSerialization`, `MCPConfigMutationError`.
     private static func encodeRoot(_ root: [String: Any]) throws -> Data {
         guard JSONSerialization.isValidJSONObject(root),
               let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]) else {

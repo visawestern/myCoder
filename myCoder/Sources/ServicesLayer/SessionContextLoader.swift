@@ -16,6 +16,10 @@ package struct SessionGitTotals {
 
 package enum SessionContextLoader {
 
+    /// - Input: путь workspace и каталог сессии.
+    /// - Output: нормализованный каталог сессии, иначе workspace, иначе nil.
+    /// - What: приоритет у каталога сессии.
+    /// - Dependencies: `ChatSession.normalizedPath`.
     package static func gitDirectoryPath(workspacePath: String?, sessionDirectory: String?) -> String? {
         let session = ChatSession.normalizedPath(sessionDirectory ?? "")
         if !session.isEmpty { return session }
@@ -23,6 +27,10 @@ package enum SessionContextLoader {
         return workspace.isEmpty ? nil : workspace
     }
 
+    /// - Input: число локальных изменений и флаг сбоя git.
+    /// - Output: true, если нужно тянуть remote-данные.
+    /// - What: сейчас решает только сбой локального git (первый параметр не используется).
+    /// - Dependencies: нет.
     package static func shouldFetchRemoteGit(localChangeCount: Int, localGitFailed: Bool) -> Bool {
         _ = localChangeCount
         return localGitFailed
@@ -47,6 +55,10 @@ package enum SessionContextLoader {
         return current != nil && current == captured
     }
 
+    /// - Input: диффы VCS и сводка сессии.
+    /// - Output: суммарные additions/deletions.
+    /// - What: суммирует VCS-данные, иначе берёт из сводки сессии.
+    /// - Dependencies: `MimoVcsFileDiff`, `MimoSessionSummary`, `SessionGitTotals`.
     package static func gitTotals(vcsFiles: [MimoVcsFileDiff], sessionSummary: MimoSessionSummary?) -> SessionGitTotals {
         let vcsAdd = vcsFiles.reduce(0) { $0 + $1.additions }
         let vcsDel = vcsFiles.reduce(0) { $0 + $1.deletions }

@@ -83,6 +83,10 @@ package enum AppAccessibilityMatcher {
     ///    регистра (fallback).
     ///
     /// Ключ `path` сюда не входит: его разрешает мост через AX-walk по окну.
+    /// - Input: `params` — [String: Any], `entries` — [Entry]
+    /// - Output: подходящая Entry или nil
+    /// - What: Выбор целевого элемента без обращения к Accessibility API.
+    /// - Dependencies: `Entry`
     package static func match(params: [String: Any], entries: [Entry]) -> Entry? {
         if let index = params["index"] as? Int, entries.indices.contains(index) {
             return entries[index]
@@ -95,6 +99,10 @@ package enum AppAccessibilityMatcher {
         let title = (params["title"] as? String) ?? ""
         let role = params["role"] as? String
 
+/// - Input: `entry` — элемент дерева.
+/// - Output: true, если роль элемента совпадает с искомой (или роль не задана).
+/// - What: фильтр по роли для обхода accessibility-дерева.
+/// - Dependencies: `Entry`.
         func roleMatches(_ entry: Entry) -> Bool {
             guard let role, !role.isEmpty else { return true }
             return entry.role == role

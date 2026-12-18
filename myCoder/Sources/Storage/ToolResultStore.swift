@@ -52,6 +52,10 @@ package final class ToolResultStore {
 
     /// Пакетно сохранить результаты (перезаписывает существующие ключи),
     /// затем вытеснить самые старые записи сверх `byteLimit`.
+    /// - Input: `values` — [String: String]
+    /// - Output: нет
+    /// - What: Пакетно сохранить результаты (перезаписывает существующие ключи), затем вытеснить самые старые записи сверх `byteLimit`.
+    /// - Dependencies: нет
     package func insert(_ values: [String: String]) {
         for (key, value) in values {
             if let old = results[key] {
@@ -81,6 +85,10 @@ package final class ToolResultStore {
     }
 
     /// Полностью очистить хранилище (тесты/выход).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Полностью очистить хранилище (тесты/выход).
+    /// - Dependencies: нет
     package func reset() {
         results = [:]
         order = []
@@ -106,6 +114,10 @@ package final class ToolResultStore {
 /// `ToolResultStore`, `DatabaseManager.getToolResults`.
 @MainActor
 package enum ToolResultLoader {
+/// - Input: `steps` — шаги вызовов.
+/// - Output: результат вызова по id.
+/// - What: берёт ключи, сначала память, недостающее из базы с прогревом кэша.
+/// - Dependencies: `ToolCallRequestLogic`, `ToolResultHydrationLogic`, `DatabaseManager`, `ToolResultStore.shared`.
     package static func load(for steps: [ToolCallInspectorStep]) -> [String: String] {
         let keys = ToolCallRequestLogic.keysToLoad(steps)
         guard !keys.isEmpty else { return [:] }

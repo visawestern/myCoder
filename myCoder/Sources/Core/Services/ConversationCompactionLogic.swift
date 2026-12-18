@@ -23,6 +23,10 @@ package enum ConversationCompactionLogic {
         }
     }
 
+    /// - Input: `message`.
+    /// - Output: true, если это system-сообщение с маркером сводки.
+    /// - What: проверяет роль и префикс.
+    /// - Dependencies: `summaryMarker`.
     package static func isSummary(_ message: Message) -> Bool {
         message.role == .system && message.content.hasPrefix(summaryMarker)
     }
@@ -45,6 +49,10 @@ package enum ConversationCompactionLogic {
     }
 
     /// Model-bound history: everything before the newest summary is dropped.
+    /// - Input: `messages` — [Message]
+    /// - Output: [Message]
+    /// - What: Model-bound history: everything before the newest summary is dropped.
+    /// - Dependencies: `Message`
     package static func historyForModel(_ messages: [Message]) -> [Message] {
         guard let index = messages.lastIndex(where: isSummary) else { return messages }
         return Array(messages[index...])
@@ -52,6 +60,10 @@ package enum ConversationCompactionLogic {
 
     /// Everything the model would otherwise receive — or nil when a summary
     /// would not preserve any actual dialogue.
+    /// - Input: `messages` — [Message]
+    /// - Output: Plan?
+    /// - What: Everything the model would otherwise receive — or nil when a summary would not preserve any actual dialogue.
+    /// - Dependencies: `Message`, `Plan`
     package static func plan(messages: [Message]) -> Plan? {
         let history = historyForModel(messages)
         guard history.count >= 2 else { return nil }
@@ -61,6 +73,10 @@ package enum ConversationCompactionLogic {
         return Plan(toSummarize: history)
     }
 
+    /// - Input: `summary`.
+    /// - Output: готовое system-сообщение со сводкой.
+    /// - What: добавляет маркер и помечает finished.
+    /// - Dependencies: `Message`, `summaryMarker`.
     package static func summaryMessage(summary: String) -> Message {
         Message(
             role: .system,
@@ -89,6 +105,10 @@ package enum ConversationCompactionLogic {
         }
     }
 
+    /// - Input: сообщения и лимит токенов.
+    /// - Output: выбранные строки транскрипта и признак усечения.
+    /// - What: идёт по сообщениям, считает бюджет и обрезает.
+    /// - Dependencies: `TranscriptSelection`, `Message`.
     package static func transcriptSelection(messages: [Message],
                                     maxTokens: Int) -> TranscriptSelection {
         var lines: [String] = []
@@ -124,6 +144,10 @@ package enum ConversationCompactionLogic {
 
     /// Character-budget wrapper for callers/tests that still measure in
     /// characters. Production uses `transcriptSelection(maxTokens:)`.
+    /// - Input: `messages` — [Message], `maxCharacters` — Int
+    /// - Output: String
+    /// - What: Character-budget wrapper for callers/tests that still measure in characters. Production uses `transcriptSelection(maxTokens:)`.
+    /// - Dependencies: `Message`, `ContextUsageLogic.estimateTokens`
     package static func transcript(messages: [Message], maxCharacters: Int = 48_000) -> String {
         transcriptSelection(
             messages: messages,
@@ -131,10 +155,18 @@ package enum ConversationCompactionLogic {
         ).text
     }
 
+    /// - Input: сообщения и лимит токенов.
+    /// - Output: промпт структурной сводки.
+    /// - What: делегирует `HarnessPromptQuality.structuralSummaryPrompt`.
+    /// - Dependencies: `HarnessPromptQuality`.
     package static func summaryPrompt(messages: [Message], maxTokens: Int) -> String {
         HarnessPromptQuality.structuralSummaryPrompt(messages: messages, maxTokens: maxTokens)
     }
 
+    /// - Input: сообщения и лимит символов.
+    /// - Output: промпт структурной сводки.
+    /// - What: переводит символы в токены и делегирует.
+    /// - Dependencies: `ContextUsageLogic.estimateTokens`.
     package static func summaryPrompt(messages: [Message], maxCharacters: Int = 48_000) -> String {
         summaryPrompt(
             messages: messages,
@@ -173,6 +205,10 @@ package enum ConversationCompactionLogic {
     /// it is compacting (owner report 2026-12-03).
     ///
     /// An unknown window (0) keeps the default budget.
+    /// - Input: `contextWindowTokens` — Int, `defaultTokens` — Int
+    /// - Output: Int
+    /// - What: How many TOKENS of transcript fit into a model window.
+    /// - Dependencies: нет
     package static func summaryTranscriptTokenBudget(
         contextWindowTokens: Int,
         defaultTokens: Int = defaultSummaryTranscriptTokens
@@ -189,6 +225,10 @@ package enum ConversationCompactionLogic {
     /// never drags the raw chat transcript along. There is nothing to compact
     /// in that mode — running the summarizer would replace the full visible
     /// history with a lossy summary for no reason (owner report 2026-12-03).
+    /// - Input: `isPointContextEnabled` — Bool, `usage` — ContextUsage
+    /// - Output: Bool
+    /// - What: Whether the automatic compaction should run before a send.
+    /// - Dependencies: `ContextUsage`, `ContextUsageLogic.shouldCompact`
     package static func shouldAutoCompact(isPointContextEnabled: Bool,
                                   usage: ContextUsage) -> Bool {
         guard !isPointContextEnabled else { return false }
@@ -248,6 +288,10 @@ package struct ConversationSummarizer {
     /// `maxTokens` bounds the transcript that goes into the request: the
     /// caller knows the window of the model that will continue the chat, and
     /// a transcript that does not fit that window would be rejected.
+    /// - Input: `messages` — [Message], `maxTokens` — Int
+    /// - Output: String
+    /// - What: Summarize the conversation.
+    /// - Dependencies: `Message`, `ConversationCompactionLogic.plan`, `ConversationSummarizerError.nothingToCompact`, `ConversationCompactionLogic.summaryPrompt`, `ConversationSummarizerError.emptySummary`
     package func summarize(messages: [Message], maxTokens: Int) async throws -> String {
         // A compaction the user stopped must never produce a summary: the
         // history has to stay exactly as it was.
@@ -276,6 +320,10 @@ package struct ConversationSummarizer {
     }
 
     /// Character-budget wrapper kept for existing callers/tests.
+    /// - Input: `messages` — [Message], `maxCharacters` — Int
+    /// - Output: String
+    /// - What: Character-budget wrapper kept for existing callers/tests.
+    /// - Dependencies: `Message`, `ContextUsageLogic.estimateTokens`
     package func summarize(messages: [Message], maxCharacters: Int = 48_000) async throws -> String {
         try await summarize(
             messages: messages,

@@ -40,6 +40,10 @@ package enum RenderedMessageCacheLogic {
     /// Выход: false для стриминга (промежуточный текст не закрепляется),
     /// true, когда ответ завершён.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `isStreaming` — Bool
+    /// - Output: Bool
+    /// - What: Может ли строка сообщения попасть в кэш отрендеренных пар.
+    /// - Dependencies: нет
     package static func shouldCache(isStreaming: Bool) -> Bool {
         !isStreaming
     }
@@ -49,6 +53,10 @@ package enum RenderedMessageCacheLogic {
     /// Вход: `sessionID`; `state`.
     /// Выход: новое состояние с чатом в конце `globalAccessOrder`.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `sessionID` — String, `state` — RenderedCacheState
+    /// - Output: RenderedCacheState
+    /// - What: Отметить обращение к чату: он становится самым «свежим».
+    /// - Dependencies: `RenderedCacheState`
     package static func recordAccess(sessionID: String, state: RenderedCacheState) -> RenderedCacheState {
         var next = state
         next.globalAccessOrder.removeAll { $0 == sessionID }
@@ -61,6 +69,10 @@ package enum RenderedMessageCacheLogic {
     /// Вход: `sessionID`; `state`.
     /// Выход: номер пары для следующей вставки.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `sessionID` — String, `state` — RenderedCacheState
+    /// - Output: Int
+    /// - What: Следующий свободный номер пары для чата: максимальный + 1.
+    /// - Dependencies: `RenderedCacheState`
     package static func nextPairIndex(sessionID: String, state: RenderedCacheState) -> Int {
         (state.chatPairOrder[sessionID]?.max() ?? -1) + 1
     }
@@ -72,6 +84,10 @@ package enum RenderedMessageCacheLogic {
     /// из памяти (старейшие пары чата при 100; пары самого старого чата
     /// при 500).
     /// Зависимости: нет (чистая функция).
+    /// - Input: `sessionID` — String, `pairIndex` — Int, `state` — RenderedCacheState
+    /// - Output: (state: RenderedCacheState, evicted: [RenderedMessageKey])
+    /// - What: Вставить пару и выполнить эвикцию по обоим лимитам.
+    /// - Dependencies: `RenderedCacheState`, `RenderedMessageKey`
     package static func insert(
         sessionID: String,
         pairIndex: Int,
@@ -123,6 +139,10 @@ package enum RenderedMessageCacheLogic {
     /// Вход: `sessionID`; `state`.
     /// Выход: новое состояние + список освобождённых ключей.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `sessionID` — String, `state` — RenderedCacheState
+    /// - Output: (state: RenderedCacheState, removed: [RenderedMessageKey])
+    /// - What: Удалить чат целиком: все его пары освобождаются.
+    /// - Dependencies: `RenderedCacheState`, `RenderedMessageKey`
     package static func removeChat(
         sessionID: String,
         state: RenderedCacheState

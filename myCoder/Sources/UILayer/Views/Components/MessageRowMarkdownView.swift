@@ -10,6 +10,10 @@ package enum MessageRowMarkdownLogic {
     /// Вход: `isUser` — true для сообщений пользователя.
     /// Выход: цвет фона (brand с прозрачностью — user, surface — остальные).
     /// Зависимости: `Color.mimo.brand`, `Color.mimo.surface`.
+    /// - Input: `isUser` — Bool
+    /// - Output: Color
+    /// - What: Фон пузыря markdown-контента по роли сообщения.
+    /// - Dependencies: `Color`, `Color.mimo`
     package static func bubbleBackground(isUser: Bool) -> Color {
         isUser ? Color.mimo.brand.opacity(0.2) : Color.mimo.surface
     }
@@ -20,6 +24,10 @@ package enum MessageRowMarkdownLogic {
     /// `systemIsLight` — текущая светлая/тёмная схема системы.
     /// Выход: true, если рендер должен использовать светлую палитру.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `explicit` — Bool?, `systemIsLight` — Bool
+    /// - Output: Bool
+    /// - What: Разрешение темы рендера: явный профиль побеждает системную схему.
+    /// - Dependencies: нет
     package static func resolvedIsLight(explicit: Bool?, systemIsLight: Bool) -> Bool {
         explicit ?? systemIsLight
     }

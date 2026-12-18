@@ -395,6 +395,10 @@ package actor BackgroundCommandCenter {
     /// агент, который ждёт `awaitCompletion`, зависнет навсегда. Используется
     /// откатом чата, который обязан снять всё активное в этом чате (owner
     /// directive 2026-12-03).
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Отменить команду: терминируем процесс И закрываем задачу, иначе агент, который ждёт `awaitCompletion`, зависнет навсегда. Используется откатом чата, который обязан снять всё активное в этом чате (owner directive 2026-12-03).
+    /// - Dependencies: нет
     package func cancel(id: String) {
         timeoutTasks[id]?.cancel()
         timeoutTasks.removeValue(forKey: id)
@@ -458,6 +462,10 @@ package actor BackgroundCommandCenter {
     /// removing it would strand `awaitCompletion` forever. Returns whether a
     /// task was actually removed.
     @discardableResult
+/// - Input: `id` — String
+/// - Output: Bool
+/// - What: Remove a completed task from the right-panel list. A running command cannot be removed: its agent turn is still awaiting the result, so removing it would strand `awaitCompletion` forever. Returns whether a task was actually removed.
+/// - Dependencies: `NotificationCenter.default`
     package func remove(id: String) -> Bool {
         guard let task = tasks[id], task.isCompleted else { return false }
         tasks.removeValue(forKey: id)
@@ -465,6 +473,10 @@ package actor BackgroundCommandCenter {
         return true
     }
 
+/// - Input: id задачи, вывод, код выхода, флаг таймаута.
+/// - Output: нет.
+/// - What: завершает задачу, сохраняя отмену и подмешивая вывод перед маркером причины.
+/// - Dependencies: `tasks`.
     private func complete(id: String, output: String, exitCode: Int, timedOut: Bool) {
         guard var task = tasks[id] else { return }
         // Отменённая задача остаётся отменённой: terminationHandler процесса

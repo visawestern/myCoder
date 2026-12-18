@@ -143,6 +143,10 @@ package struct ModelPickerDropdown: View {
         .background(Color.mimo.background)
     }
 
+    /// - Input: ключ группы, префикс, число моделей.
+    /// - Output: кнопка-заголовок группы.
+    /// - What: раскрывает/сворачивает группу с анимацией.
+    /// - Dependencies: `expandedGroups`.
     private func groupHeader(key: String, prefix: String?, count: Int) -> some View {
         let isExpanded = expandedGroups.contains(key)
         return Button {
@@ -182,6 +186,10 @@ package struct ModelPickerDropdown: View {
 
     /// Второй уровень: семейство моделей внутри категории провайдера.
     /// По умолчанию закрыто — открытие родителя не раскрывает семейства.
+    /// - Input: `key` — String, `family` — String, `count` — Int
+    /// - Output: some View
+    /// - What: Второй уровень: семейство моделей внутри категории провайдера. По умолчанию закрыто — открытие родителя не раскрывает семейства.
+    /// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Color.mimo`, `Text`
     private func familyHeader(key: String, family: String, count: Int) -> some View {
         let isExpanded = expandedFamilies.contains(key)
         return Button {
@@ -219,6 +227,10 @@ package struct ModelPickerDropdown: View {
         .buttonStyle(HandCursorButtonStyle())
     }
 
+    /// - Input: id модели и метаданные строки.
+    /// - Output: строка модели.
+    /// - What: выбирает модель по нажатию и показывает бейджи и параметры.
+    /// - Dependencies: `InternalModelRef`, `appState`, `ModelPickerRowMetadata`.
     private func modelRow(_ modelID: String, _ meta: ModelPickerRowMetadata) -> some View {
         let ref = InternalModelRef(providerID: appState.selectedProviderID, modelID: modelID)
         return HStack(alignment: .top, spacing: 2) {
@@ -301,6 +313,10 @@ package struct ModelPickerDropdown: View {
     /// thousands of rows — which froze the UI on large catalogs (user report
     /// 2026-11-12).
 
+    /// - Input: id моделей.
+    /// - Output: метаданные по каждой модели.
+    /// - What: делегирует `ModelPickerRowMetadataBuilder`.
+    /// - Dependencies: `ModelPickerRowMetadataBuilder`, `appState`.
     private func buildRowMetadata(for modelIDs: [String]) -> [String: ModelPickerRowMetadata] {
         ModelPickerRowMetadataBuilder.build(
             modelIDs: modelIDs,
@@ -339,6 +355,10 @@ package struct ModelPickerDropdown: View {
         .help(L.t(AppLocalizationKey.locInternalModelBadgeHelp))
     }
 
+    /// - Input: флаги внутренней модели и возможности.
+    /// - Output: подсказка действия.
+    /// - What: при недоступности объясняет, иначе даёт текст пометки/снятия.
+    /// - Dependencies: `L.t`, `AppLocalizationKey`.
     private func internalToggleHelp(isInternal: Bool, canBeInternal: Bool) -> String {
         if !canBeInternal { return L.t(AppLocalizationKey.locInternalModelUnavailable) }
         return L.t(isInternal
@@ -346,6 +366,10 @@ package struct ModelPickerDropdown: View {
             : AppLocalizationKey.locMarkAsInternalModel)
     }
 
+    /// - Input: бейдж возможности.
+    /// - Output: иконка бейджа.
+    /// - What: рисует SF Symbol с компактным паддингом.
+    /// - Dependencies: `ModelCapabilityBadge`, `Color.mimo`.
     private func badgeView(_ badge: ModelCapabilityBadge) -> some View {
         Image(systemName: badge.systemImage)
             .interfaceFont(size: 8, weight: .medium)

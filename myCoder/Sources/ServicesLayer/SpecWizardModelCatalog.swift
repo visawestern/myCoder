@@ -77,6 +77,10 @@ package struct SpecModelGroup: Identifiable, Equatable {
 /// metadata catalog, user overrides — nothing
 /// is invented. Disabled providers and disabled models never appear.
 package enum SpecWizardModelCatalog {
+    /// - Input: серверные, кастомные и локальные провайдеры, `defaults`.
+    /// - Output: сгруппированные модели для визарда.
+    /// - What: объединяет источники моделей в группы.
+    /// - Dependencies: `MimoProviderResponse`, `CustomProvider`, `LocalProviderConfig`, `SpecModelGroup`.
     package static func groups(
         serverProviders: [MimoProviderResponse],
         customProviders: [CustomProvider],
@@ -170,6 +174,10 @@ package enum SpecWizardModelCatalog {
     /// The option matching a stored draft selection, if the provider/model is
     /// still available. A non-empty provider id must match exactly; an empty
     /// one falls back to the first model with that id for older drafts.
+    /// - Input: `providerID` — String, `modelID` — String, `groups` — [SpecModelGroup]
+    /// - Output: SpecModelOption?
+    /// - What: The option matching a stored draft selection, if the provider/model is still available. A non-empty provider id must match exactly; an empty one falls back to the first model with that id for older drafts.
+    /// - Dependencies: `SpecModelGroup`, `SpecModelOption`
     package static func option(
         providerID: String,
         modelID: String,
@@ -187,6 +195,10 @@ package enum SpecWizardModelCatalog {
     /// A draft with an empty provider id is left alone so older drafts keep
     /// their app-wide fallback. Without this, the setup step would look
     /// configured and then fail with "unsupported route" on the first turn.
+    /// - Input: `providerID` — inout String, `modelID` — inout String, `groups` — [SpecModelGroup]
+    /// - Output: нет
+    /// - What: Clears a preset the wizard cannot actually route: a disabled provider, a disabled model, or a chat-only provider that is not in the tree. A draft with an empty provider id is left alone so older drafts keep their app-wide fallback. Without this, the setup step would look configured and then fail with "unsupported route" on the first turn.
+    /// - Dependencies: `SpecModelGroup`
     package static func pruneUnroutableSelection(
         providerID: inout String,
         modelID: inout String,
@@ -204,6 +216,10 @@ package enum SpecWizardModelCatalog {
 
     // MARK: - Metadata
 
+    /// - Input: id/имя модели и провайдера, источник, серверные провайдеры.
+    /// - Output: опция модели для визарда.
+    /// - What: собирает метаданные опции из доступных источников.
+    /// - Dependencies: `SpecModelMetadata.Source`.
     private static func option(
         modelID: String,
         providerID: String,

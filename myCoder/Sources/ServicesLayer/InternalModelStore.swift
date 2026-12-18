@@ -39,21 +39,37 @@ package final class InternalModelStore: ObservableObject {
         }
     }
 
+    /// - Input: ссылка.
+    /// - Output: true, если модель в списке.
+    /// - What: проверяет `models`.
+    /// - Dependencies: `models`.
     package func contains(_ ref: InternalModelRef) -> Bool {
         models.contains(ref)
     }
 
+    /// - Input: ссылка.
+    /// - Output: нет.
+    /// - What: добавляет без дублей и сохраняет.
+    /// - Dependencies: `contains`, `persist`.
     package func add(_ ref: InternalModelRef) {
         guard !contains(ref) else { return }
         models.append(ref)
         persist()
     }
 
+    /// - Input: ссылка.
+    /// - Output: нет.
+    /// - What: удаляет все совпадения и сохраняет.
+    /// - Dependencies: `persist`.
     package func remove(_ ref: InternalModelRef) {
         models.removeAll { $0 == ref }
         persist()
     }
 
+    /// - Input: ссылка и смещение.
+    /// - Output: нет.
+    /// - What: меняет местами с соседом, если индекс валиден, и сохраняет.
+    /// - Dependencies: `models`, `persist`.
     package func move(_ ref: InternalModelRef, offset: Int) {
         guard let index = models.firstIndex(of: ref) else { return }
         let target = index + offset
@@ -62,11 +78,19 @@ package final class InternalModelStore: ObservableObject {
         persist()
     }
 
+    /// - Input: ссылки.
+    /// - Output: нет.
+    /// - What: заменяет список и сохраняет.
+    /// - Dependencies: `persist`.
     package func replaceAll(_ refs: [InternalModelRef]) {
         models = refs
         persist()
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: кодирует модели в defaults.
+    /// - Dependencies: `storageKey`, `JSONEncoder`.
     private func persist() {
         if let data = try? JSONEncoder().encode(models) {
             defaults.set(data, forKey: Self.storageKey)
@@ -80,6 +104,10 @@ package final class InternalModelStore: ObservableObject {
 package enum InternalModelResolver {
     package static let customProvidersKey = "com.mycoder.customProviders"
 
+    /// - Input: defaults.
+    /// - Output: кастомные провайдеры или [].
+    /// - What: декодирует JSON по ключу.
+    /// - Dependencies: `customProvidersKey`, `JSONDecoder`.
     package static func customProviders(defaults: UserDefaults = .standard) -> [CustomProvider] {
         guard let data = defaults.data(forKey: customProvidersKey),
               let providers = try? JSONDecoder().decode([CustomProvider].self, from: data) else {
@@ -88,6 +116,10 @@ package enum InternalModelResolver {
         return providers
     }
 
+    /// - Input: ссылка и опциональные каталоги провайдеров.
+    /// - Output: маршрут планировщика или nil.
+    /// - What: определяет тип провайдера и собирает SpecPlannerRoute.
+    /// - Dependencies: `CustomProvider`, `LocalProviderConfig`, `MimoProviderResponse`, `SpecPlannerRoute`.
     package static func route(for ref: InternalModelRef,
                       customProviders: [CustomProvider]? = nil,
                       localProviders: [LocalProviderConfig]? = nil,
@@ -136,11 +168,19 @@ package enum InternalModelResolver {
         return nil
     }
 
+    /// - Input: каталоги провайдеров.
+    /// - Output: доступные ссылки моделей без дублей.
+    /// - What: собирает из кастомных, локальных и серверных.
+    /// - Dependencies: `InternalModelRef`, `append`.
     package static func availableModels(customProviders: [CustomProvider],
                                 localProviders: [LocalProviderConfig],
                                 serverProviders: [MimoProviderResponse]? = nil) -> [InternalModelRef] {
         var refs: [InternalModelRef] = []
         var seen = Set<InternalModelRef>()
+        /// - Input: ссылка на модель.
+        /// - Output: нет.
+        /// - What: добавляет без дублей.
+        /// - Dependencies: `seen`, `refs`.
         func append(_ ref: InternalModelRef) {
             if seen.insert(ref).inserted { refs.append(ref) }
         }
@@ -162,6 +202,10 @@ package enum InternalModelResolver {
         return refs
     }
 
+    /// - Input: ссылка и каталоги.
+    /// - Output: человекочитаемое имя.
+    /// - What: ищет провайдера и модель по источникам.
+    /// - Dependencies: `InternalModelRef`.
     package static func displayName(for ref: InternalModelRef,
                             customProviders: [CustomProvider],
                             localProviders: [LocalProviderConfig],

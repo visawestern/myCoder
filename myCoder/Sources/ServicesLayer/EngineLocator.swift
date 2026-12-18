@@ -36,6 +36,10 @@ package enum EngineLocatorError: LocalizedError {
 package enum EngineLocator {
 
     /// Пытается найти и проверить движок.
+    /// - Input: нет
+    /// - Output: AntiBrowserEngineInfo?
+    /// - What: Пытается найти и проверить движок.
+    /// - Dependencies: `AntiBrowserEngineInfo`, `UserDefaults.standard`, `Bundle.main`, `AntiBrowser.app`, `FileManager.default`, `AntiBrowser`
     package static func locate() -> AntiBrowserEngineInfo? {
         var candidates: [URL] = []
 
@@ -60,6 +64,10 @@ package enum EngineLocator {
 
     /// Проверяет, что по пути лежит рабочая сборка AntiBrowser, и возвращает
     /// её версию. Не запускает процесс — только бинарь и Info.plist.
+    /// - Input: `appURL` — URL
+    /// - Output: AntiBrowserEngineInfo?
+    /// - What: Проверяет, что по пути лежит рабочая сборка AntiBrowser, и возвращает её версию. Не запускает процесс — только бинарь и Info.plist.
+    /// - Dependencies: `AntiBrowserEngineInfo`, `Contents`, `MacOS`, `Chromium`, `FileManager.default`
     package static func verify(_ appURL: URL) -> AntiBrowserEngineInfo? {
         let binary = appURL.appendingPathComponent("Contents/MacOS/Chromium")
         guard FileManager.default.isExecutableFile(atPath: binary.path) else {
@@ -69,6 +77,10 @@ package enum EngineLocator {
         return AntiBrowserEngineInfo(appURL: appURL, binaryURL: binary, version: version)
     }
 
+/// - Input: `appURL` — путь к .app.
+/// - Output: `CFBundleShortVersionString` или nil.
+/// - What: читает Info.plist и достаёт версию.
+/// - Dependencies: Foundation (`PropertyListSerialization`).
     private static func readBundleVersion(appURL: URL) -> String? {
         let plistURL = appURL.appendingPathComponent("Contents/Info.plist")
         guard let data = try? Data(contentsOf: plistURL),

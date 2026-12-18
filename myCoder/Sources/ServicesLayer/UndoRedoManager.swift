@@ -30,6 +30,10 @@ package class FileSnapshotManager {
     /// Сохранить снимок файла перед изменением
     /// - Returns: ID снимка для последующего восстановления
     @discardableResult
+    /// - Input: `path` — String, `operation` — String, `sessionId` — String
+    /// - Output: String
+    /// - What: Сохранить снимок файла перед изменением - Returns: ID снимка для последующего восстановления
+    /// - Dependencies: `JSONSerialization.data`
     package func snapshotFile(at path: String, operation: String, sessionId: String) throws -> String {
         let snapshotId = "\(sessionId)_\(Date().timeIntervalSince1970)_\(UUID().uuidString.prefix(8))"
         let snapshotDir = "\(snapshotsBasePath)/\(snapshotId)"
@@ -56,6 +60,10 @@ package class FileSnapshotManager {
     }
     
     /// Восстановить файл из снимка
+    /// - Input: `snapshotId` — String
+    /// - Output: нет
+    /// - What: Восстановить файл из снимка
+    /// - Dependencies: `SnapshotError.snapshotNotFound`, `JSONSerialization.jsonObject`, `SnapshotError.invalidMetadata`
     package func restoreFromSnapshot(snapshotId: String) throws {
         let snapshotDir = "\(snapshotsBasePath)/\(snapshotId)"
         let originalPath = "\(snapshotDir)/original"
@@ -89,12 +97,20 @@ package class FileSnapshotManager {
     }
     
     /// Удалить снимок (после успешного commit или по истечении срока)
+    /// - Input: `snapshotId` — String
+    /// - Output: нет
+    /// - What: Удалить снимок (после успешного commit или по истечении срока)
+    /// - Dependencies: нет
     package func deleteSnapshot(snapshotId: String) {
         let snapshotDir = "\(snapshotsBasePath)/\(snapshotId)"
         try? fileManager.removeItem(atPath: snapshotDir)
     }
     
     /// Очистить все снимки старше N дней
+    /// - Input: `maxAgeDays` — Int
+    /// - Output: нет
+    /// - What: Очистить все снимки старше N дней
+    /// - Dependencies: `TimeInterval`
     package func cleanOldSnapshots(maxAgeDays: Int = 7) {
         guard let contents = try? fileManager.contentsOfDirectory(atPath: snapshotsBasePath) else { return }
         
@@ -110,6 +126,10 @@ package class FileSnapshotManager {
     }
     
     /// Получить размер всех снимков
+    /// - Input: нет
+    /// - Output: UInt64
+    /// - What: Получить размер всех снимков
+    /// - Dependencies: `UInt64`
     package func snapshotsSizeBytes() -> UInt64 {
         guard let contents = try? fileManager.contentsOfDirectory(atPath: snapshotsBasePath) else { return 0 }
         var total: UInt64 = 0
@@ -123,6 +143,10 @@ package class FileSnapshotManager {
     }
     
     /// Получить список всех снимков с метаданными
+    /// - Input: `sessionId` — String?
+    /// - Output: [[String: Any]]
+    /// - What: Получить список всех снимков с метаданными
+    /// - Dependencies: `JSONSerialization.jsonObject`
     package func listSnapshots(sessionId: String? = nil) -> [[String: Any]] {
         guard let contents = try? fileManager.contentsOfDirectory(atPath: snapshotsBasePath) else { return [] }
         
@@ -158,11 +182,19 @@ package class UndoRedoManager {
     }
 
     /// Экранировать строку для безопасной интерполяции в SQL
+    /// - Input: `value` — String
+    /// - Output: String
+    /// - What: Экранировать строку для безопасной интерполяции в SQL
+    /// - Dependencies: нет
     private func sqlEscape(_ value: String) -> String {
         value.replacingOccurrences(of: "'", with: "''")
     }
     
     /// Выполнить операцию с автоматическим snapshot + запись в undo stack
+    /// - Input: `operation` — String, `filePath` — String, `sessionId` — String, `execute` — () throws -> Void
+    /// - Output: нет
+    /// - What: Выполнить операцию с автоматическим snapshot + запись в undo stack
+    /// - Dependencies: `INSERT`, `OR`, `REPLACE`, `INTO`, `VALUES`
     package func executeWithUndo(
         operation: String,
         filePath: String,
@@ -196,6 +228,10 @@ package class UndoRedoManager {
     }
     
     /// Откатить последнюю операцию для сессии
+    /// - Input: `sessionId` — String
+    /// - Output: Bool
+    /// - What: Откатить последнюю операцию для сессии
+    /// - Dependencies: `UndoItem`, `SELECT`, `FROM`, `WHERE`, `AND`, `ORDER`
     package func undo(sessionId: String) throws -> Bool {
         // Ищем последнюю undo-запись для сессии
         struct UndoItem {
@@ -226,11 +262,19 @@ package class UndoRedoManager {
     }
     
     /// Получить историю изменений для сессии
+    /// - Input: `sessionId` — String
+    /// - Output: [[String: Any]]
+    /// - What: Получить историю изменений для сессии
+    /// - Dependencies: нет
     package func history(sessionId: String) -> [[String: Any]] {
         return snapshotManager.listSnapshots(sessionId: sessionId)
     }
     
     /// Очистить старые снимки (вызывается раз в день)
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Очистить старые снимки (вызывается раз в день)
+    /// - Dependencies: нет
     package func cleanUp() {
         snapshotManager.cleanOldSnapshots(maxAgeDays: 7)
     }

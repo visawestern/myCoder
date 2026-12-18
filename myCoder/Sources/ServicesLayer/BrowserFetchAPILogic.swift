@@ -6,6 +6,10 @@ import MyCoderStorage
 /// Validation/result formatting for the internal API. Validation completes
 /// before the caller is allowed to acquire a bridge or start the engine.
 package enum BrowserFetchAPILogic {
+    /// - Input: `params` — аргументы вызова.
+    /// - Output: скалярные строковые аргументы.
+    /// - What: приводит String/NSNumber к строкам, остальное отбрасывает.
+    /// - Dependencies: Foundation.
     package static func arguments(from params: [String: Any]) throws -> [String: String] {
         var scalars: [String: String] = [:]
         for (key, value) in params {
@@ -36,6 +40,10 @@ package enum BrowserFetchAPILogic {
     }
 
     @MainActor
+    /// - Input: `params`; `execute` — исполнитель нормализованных аргументов.
+    /// - Output: словарь-результат с полями ответа.
+    /// - What: нормализует аргументы, зовёт исполнителя и упаковывает вывод.
+    /// - Dependencies: `arguments`, `result`.
     package static func perform(params: [String: Any],
                         execute: ([String: String]) async -> String) async throws -> [String: Any] {
         let normalized = try arguments(from: params)
@@ -43,6 +51,10 @@ package enum BrowserFetchAPILogic {
         return result(output: output)
     }
 
+    /// - Input: `output` — текстовый вывод инструмента.
+    /// - Output: словарь с текстом, флагом ошибки и вложенным изображением.
+    /// - What: распознаёт `error:` и `ATTACHED_IMAGE:image/png:` в конце вывода.
+    /// - Dependencies: `Data`, base64.
     package static func result(output: String) -> [String: Any] {
         let failed = output.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("error:")
         let marker = "ATTACHED_IMAGE:image/png:"

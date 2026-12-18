@@ -167,6 +167,10 @@ package final class ProjectDatabaseManager {
     /// Вход: базовое имя таблицы (например "sessions").
     /// Выход: полное имя таблицы в единой БД.
     /// Зависимости: нет (использует `tablePrefix`).
+    /// - Input: `base` — String
+    /// - Output: String
+    /// - What: Borrowed name of a table for this project inside the global database.
+    /// - Dependencies: нет
     package func tableName(base: String) -> String {
         "\(tablePrefix)_\(base)"
     }
@@ -175,6 +179,10 @@ package final class ProjectDatabaseManager {
     /// The project directory must already exist on disk — this deliberately
     /// refuses to create directories for arbitrary strings so callers can't
     /// litter the filesystem by passing a non-project identifier by mistake.
+    /// - Input: `projectPath` — String
+    /// - Output: ProjectDatabaseManager
+    /// - What: Opens (creating if needed) the database for the given project path. The project directory must already exist on disk — this deliberately refuses to create directories for arbitrary strings so callers can't litter the filesystem by passing a non-project identifier by mistake.
+    /// - Dependencies: `ProjectDatabaseManager`, `FileManager.default`
     package static func open(projectPath: String) throws -> ProjectDatabaseManager {
         try open(projectPath: projectPath,
                  homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
@@ -186,6 +194,10 @@ package final class ProjectDatabaseManager {
     /// pattern as `DatabaseManager`, audit 2026-09-13). When a caller passes
     /// a custom home (tests, previews), that home is honoured — destructive
     /// integrity tests can then point at their own scratch database.
+    /// - Input: `homeDirectory` — URL
+    /// - Output: URL
+    /// - What: Path of the SINGLE global database file. Under a test runner with the real user home, the path points to an isolated temporary file so unit tests never pollute the real `~/.mycoder/mycoder.db` (same audit pattern as `DatabaseManager`, audit 2026-09-13). When a caller passes a custom home (tests, previews), that home is honoured — destructive integrity tests can then point at their own scratch database.
+    /// - Dependencies: `FileManager.default`, `TestRunDetector.isRunningTests`, `MyCoderPaths.globalDatabaseURL`
     package static func currentDatabaseURL(homeDirectory: URL) -> URL {
         let realHome = FileManager.default.homeDirectoryForCurrentUser
         if TestRunDetector.isRunningTests, homeDirectory == realHome {
@@ -199,6 +211,10 @@ package final class ProjectDatabaseManager {
     /// every project shares `~/.mycoder/mycoder.db`; the per-project
     /// `<project>/.mycoder/project.db` file is gone. `attemptCreate` is
     /// kept for signature compatibility (legacy callers/tests).
+    /// - Input: `projectPath` — String, `homeDirectory` — URL, `attemptCreate` — (URL) -> Bool
+    /// - Output: URL
+    /// - What: Where the project's data lives. Директива 2026-11-14: БАЗА ОДНА — every project shares `~/.mycoder/mycoder.db`; the per-project `<project>/.mycoder/project.db` file is gone. `attemptCreate` is kept for signature compatibility (legacy callers/tests).
+    /// - Dependencies: нет
     package static func resolveDatabaseURL(
         projectPath: String,
         homeDirectory: URL,
@@ -212,6 +228,10 @@ package final class ProjectDatabaseManager {
     /// thereby creating) namespaces for registered projects the user never
     /// actually used. The legacy per-project `project.db` file is no longer
     /// a storage location (директива 2026-11-14).
+    /// - Input: `projectPath` — String, `homeDirectory` — URL
+    /// - Output: Bool
+    /// - What: True when the project already has data in the single global database (its namespace tables exist). Discovery uses it to avoid opening (and thereby creating) namespaces for registered projects the user never actually used. The legacy per-project `project.db` file is no longer a storage location (директива 2026-11-14).
+    /// - Dependencies: `FileManager.default`, `ChatSession.normalizedPath`, `Connection`, `SELECT`, `FROM`, `WHERE`
     package static func hasExistingDatabase(
         projectPath: String,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
@@ -259,6 +279,10 @@ package final class ProjectDatabaseManager {
     /// Вход: путь проекта.
     /// Выход: префикс таблиц (`p_<hex>`).
     /// Зависимости: `ProjectTableNamespace`, `IdentifierNormalization`.
+    /// - Input: `projectPath` — String
+    /// - Output: String
+    /// - What: Префикс namespace проекта — детерминированный хэш канонического пути.
+    /// - Dependencies: `ProjectTableNamespace.tablePrefix`, `IdentifierNormalization.projectID`
     package static func resolveNamespacePrefix(projectPath: String) -> String {
         ProjectTableNamespace.tablePrefix(
             projectID: IdentifierNormalization.projectID(for: projectPath)
@@ -268,6 +292,10 @@ package final class ProjectDatabaseManager {
     /// `open(projectPath:)` with an injectable home directory. The home
     /// parameter keeps E13's testable home: the single global database lives
     /// at `<home>/.mycoder/mycoder.db` for every project.
+    /// - Input: `projectPath` — String, `homeDirectory` — URL
+    /// - Output: ProjectDatabaseManager
+    /// - What: `open(projectPath:)` with an injectable home directory. The home parameter keeps E13's testable home: the single global database lives at `<home>/.mycoder/mycoder.db` for every project.
+    /// - Dependencies: `ProjectDatabaseManager`, `ChatSession.normalizedPath`, `ProjectDatabaseError.invalidProjectPath`, `ObjCBool`, `FileManager.default`, `ProjectDatabaseError.projectDirectoryNotFound`
     package static func open(projectPath: String, homeDirectory: URL) throws -> ProjectDatabaseManager {
         let normalized = ChatSession.normalizedPath(projectPath)
         guard normalized.hasPrefix("/") else {
@@ -288,6 +316,10 @@ package final class ProjectDatabaseManager {
         return try openConnection(atFileURL: dbURL, projectPath: normalized, tablePrefix: prefix)
     }
 
+    /// - Input: URL базы, путь проекта, префикс таблиц.
+    /// - Output: открытый менеджер базы проекта.
+    /// - What: создаёт каталог, открывает соединение и инициализирует схему.
+    /// - Dependencies: `FileManager`, `ProjectDatabaseManager`.
     package static func openConnection(atFileURL dbURL: URL, projectPath: String, tablePrefix: String) throws -> ProjectDatabaseManager {
         // Убедиться, что родительская директория единой БД существует
         // (для изолированных home в тестах `~/.mycoder` ещё не создан).
@@ -317,6 +349,10 @@ package final class ProjectDatabaseManager {
 
     /// Creates an isolated in-memory database for unit tests that don't need
     /// real disk persistence but still want a valid, schema-complete instance.
+    /// - Input: `projectPath` — String
+    /// - Output: ProjectDatabaseManager
+    /// - What: Creates an isolated in-memory database for unit tests that don't need real disk persistence but still want a valid, schema-complete instance.
+    /// - Dependencies: `ProjectDatabaseManager`, `Connection`, `ChatSession.normalizedPath`, `ProjectTableNamespace.tablePrefix`, `IdentifierNormalization.projectID`
     package static func createInMemory(projectPath: String) throws -> ProjectDatabaseManager {
         let connection = try Connection(.inMemory)
         let normalized = ChatSession.normalizedPath(projectPath)
@@ -333,6 +369,10 @@ package final class ProjectDatabaseManager {
         return manager
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: обновляет время последнего доступа под lock.
+    /// - Dependencies: `accessLock`, `_lastAccessedAt`.
     package func touch() {
         accessLock.lock()
         _lastAccessedAt = Date()
@@ -362,12 +402,20 @@ package final class ProjectDatabaseManager {
         return FileManager.default.homeDirectoryForCurrentUser
     }
 
+    /// - Input: путь проекта.
+    /// - Output: менеджер БД проекта из пула.
+    /// - What: делегирует с домашним каталогом по умолчанию.
+    /// - Dependencies: `manager(forProjectPath:homeDirectory:)`, `defaultHomeDirectory`.
     package static func manager(forProjectPath path: String) throws -> ProjectDatabaseManager {
         try manager(forProjectPath: path, homeDirectory: defaultHomeDirectory)
     }
 
     /// `manager(forProjectPath:)` with an injectable home directory (used by
     /// tests to isolate their scratch database).
+    /// - Input: `path` — String, `homeDirectory` — URL
+    /// - Output: ProjectDatabaseManager
+    /// - What: `manager(forProjectPath:)` with an injectable home directory (used by tests to isolate their scratch database).
+    /// - Dependencies: `ProjectDatabaseManager`, `ChatSession.normalizedPath`
     package static func manager(forProjectPath path: String, homeDirectory: URL) throws -> ProjectDatabaseManager {
         let normalized = ChatSession.normalizedPath(path)
         return try pool.withLock { pool in
@@ -385,6 +433,10 @@ package final class ProjectDatabaseManager {
     /// older than `interval` seconds. Intended to be called periodically
     /// (e.g. from a maintenance timer) so long-running sessions with many
     /// open projects don't keep hundreds of file handles alive forever.
+    /// - Input: `interval` — TimeInterval, `now` — Date
+    /// - Output: нет
+    /// - What: Closes and evicts every pooled connection whose `lastAccessedAt` is older than `interval` seconds. Intended to be called periodically (e.g. from a maintenance timer) so long-running sessions with many open projects don't keep hundreds of file handles alive forever.
+    /// - Dependencies: `TimeInterval`
     package static func evictIdle(olderThan interval: TimeInterval = 600, now: Date = Date()) {
         pool.withLock { pool in
             for (path, manager) in pool where now.timeIntervalSince(manager.lastAccessedAt) > interval {
@@ -394,6 +446,10 @@ package final class ProjectDatabaseManager {
     }
 
     /// Test/maintenance hook: drops every pooled connection unconditionally.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Test/maintenance hook: drops every pooled connection unconditionally.
+    /// - Dependencies: нет
     package static func evictAll() {
         pool.withLock { $0.removeAll() }
     }
@@ -401,11 +457,19 @@ package final class ProjectDatabaseManager {
     /// Drop the pooled connection for one specific project path (used before
     /// restoring a backup, so the restored file is read fresh, not the stale
     /// inode an open handle may still reference).
+    /// - Input: `projectPath` — String
+    /// - Output: нет
+    /// - What: Drop the pooled connection for one specific project path (used before restoring a backup, so the restored file is read fresh, not the stale inode an open handle may still reference).
+    /// - Dependencies: `ChatSession.normalizedPath`
     package static func evictProject(projectPath: String) {
         let normalized = ChatSession.normalizedPath(projectPath)
         _ = pool.withLock { $0.removeValue(forKey: normalized) }
     }
 
+    /// - Input: путь проекта.
+    /// - Output: true, если менеджер уже в пуле.
+    /// - What: нормализует путь и проверяет пул под lock.
+    /// - Dependencies: `ChatSession.normalizedPath`, `pool`.
     package static func isPooled(projectPath: String) -> Bool {
         let normalized = ChatSession.normalizedPath(projectPath)
         return pool.withLock { $0[normalized] != nil }

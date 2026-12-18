@@ -85,9 +85,17 @@ package enum PlanQuestionLogic {
     /// (OpenStep notation) carry literal `\U043a` text instead of «к» — the
     /// question card then showed `\U043a\U043e\U0439...` instead of Russian
     /// options (owner report 2026-12-03). Pure and unit-tested.
+    /// - Input: `text` — String
+    /// - Output: String
+    /// - What: Decode `\UXXXX` / `\uXXXX` escape sequences into real characters.
+    /// - Dependencies: `UnicodeEscapeDecoder.decode`
     package static func decodeEscapes(_ text: String) -> String {
         UnicodeEscapeDecoder.decode(text)
     }
+    /// - Input: имя инструмента.
+    /// - Output: true для question/ask_user/askuserquestion.
+    /// - What: нормализует дефисы и регистр.
+    /// - Dependencies: нет.
     package static func isQuestionTool(_ name: String) -> Bool {
         let normalized = name.lowercased()
             .replacingOccurrences(of: "-", with: "_")
@@ -97,6 +105,10 @@ package enum PlanQuestionLogic {
         return normalized.contains("askuserquestion") || normalized.contains("ask_user")
     }
 
+    /// - Input: свойства SSE-события.
+    /// - Output: запрос вопроса или nil.
+    /// - What: требует непустой requestID и разбирает вопросы.
+    /// - Dependencies: `parseQuestions`, `PendingQuestionRequest`.
     package static func parseQuestionAskedEvent(properties: [String: Any]) -> PendingQuestionRequest? {
         guard let requestID = properties["requestID"] as? String,
               !requestID.isEmpty else {
@@ -109,6 +121,10 @@ package enum PlanQuestionLogic {
         return PendingQuestionRequest(requestID: requestID, sessionID: sessionID, questions: questions)
     }
 
+    /// - Input: часть tool-сообщения.
+    /// - Output: разобранный результат или nil.
+    /// - What: для type == "tool" разбирает имя и аргументы.
+    /// - Dependencies: `OpenCodeToolPartParseResult`.
     package static func parseOpenCodeToolPart(_ part: [String: Any]) -> OpenCodeToolPartParseResult? {
         guard let partType = part["type"] as? String else { return nil }
 
@@ -155,6 +171,10 @@ package enum PlanQuestionLogic {
         return nil
     }
 
+    /// - Input: JSON-строка аргументов.
+    /// - Output: вопросы или [].
+    /// - What: декодирует escape-ы и JSON и разбирает массив.
+    /// - Dependencies: `decodeEscapes`, `JSONSerialization`, `parseQuestionsArray`.
     package static func parseQuestions(from argsJSON: String) -> [PlanQuestion] {
         let decoded = decodeEscapes(argsJSON)
         guard let data = decoded.data(using: .utf8),
@@ -181,6 +201,10 @@ package enum PlanQuestionLogic {
     /// `questions` — JSON-строки).
     /// Выход: массив вопросов (пустой, если форма не распознана).
     /// Зависимости: `parseQuestions`, `parseQuestionsArray`.
+    /// - Input: `arguments` — [String: String]
+    /// - Output: [PlanQuestion]
+    /// - What: Разобрать вопросы из словаря аргументов вызова `ask_user`: либо `{"questions": [...]}`, либо одиночный `{question, options}`.
+    /// - Dependencies: `PlanQuestion`, `Question`
     package static func questions(fromArguments arguments: [String: String]) -> [PlanQuestion] {
         if let raw = arguments["questions"],
            !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -211,6 +235,10 @@ package enum PlanQuestionLogic {
     ///
     /// Вход: JSON-строка или CSV-строка. Выход: опции.
     /// Зависимости: нет.
+    /// - Input: `raw` — String
+    /// - Output: [PlanQuestionOption]
+    /// - What: Разобрать options из JSON-строки массива (`["a","b"]`) или из строки, разделённой запятыми.
+    /// - Dependencies: `PlanQuestionOption`, `JSONSerialization.jsonObject`, `ToolArgumentNormalizer.openStepObject`, `PlanQuestion`, `Question`, `Answers`
     package static func parseOptions(_ raw: String) -> [PlanQuestionOption] {
         let trimmed = decodeEscapes(raw)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -236,6 +264,10 @@ package enum PlanQuestionLogic {
             }
     }
 
+    /// - Input: массив словарей.
+    /// - Output: вопросы.
+    /// - What: маппит каждый элемент, отбрасывая пустые prompt.
+    /// - Dependencies: `decodeEscapes`, `PlanQuestion`.
     package static func parseQuestionsArray(_ rawQuestions: [[String: Any]]) -> [PlanQuestion] {
         rawQuestions.enumerated().compactMap { index, item in
             let prompt = decodeEscapes((item["question"] as? String) ?? (item["prompt"] as? String) ?? "")
@@ -257,6 +289,10 @@ package enum PlanQuestionLogic {
         }
     }
 
+    /// - Input: вопросы, выборы, тексты «другое».
+    /// - Output: ответы по вопросам.
+    /// - What: отбирает выбранные варианты и добавляет текстовые ответы.
+    /// - Dependencies: `PlanQuestion`.
     package static func buildReplyAnswers(
         questions: [PlanQuestion],
         selections: [String: Set<String>],
@@ -274,6 +310,10 @@ package enum PlanQuestionLogic {
         }
     }
 
+    /// - Input: вопросы и выборы.
+    /// - Output: человекочитаемый список ответов.
+    /// - What: склеивает подписи выбранных вариантов.
+    /// - Dependencies: `PlanQuestion`.
     package static func formatAnswers(_ questions: [PlanQuestion], selections: [String: Set<String>]) -> String {
         var lines: [String] = ["Answers:"]
         for question in questions {
@@ -288,6 +328,10 @@ package enum PlanQuestionLogic {
         return lines.joined(separator: "\n")
     }
 
+    /// - Input: части сообщения.
+    /// - Output: true, если есть toolCall-вопрос без результата.
+    /// - What: проверяет isQuestionTool и отсутствие result.
+    /// - Dependencies: `isQuestionTool`, `MessagePartContent`.
     package static func hasPendingQuestions(in parts: [MessagePartContent]) -> Bool {
         parts.contains { part in
             if case .toolCall(let name, let args, let result, _) = part {
@@ -299,6 +343,10 @@ package enum PlanQuestionLogic {
         }
     }
 
+    /// - Input: части и поля вызова.
+    /// - Output: нет.
+    /// - What: обновляет существующий вызов или добавляет новый.
+    /// - Dependencies: `MessagePartContent`.
     package static func upsertToolCall(
         _ parts: inout [MessagePartContent],
         name: String,
@@ -335,6 +383,10 @@ package enum PlanQuestionLogic {
     /// Вход: JSON-значение `options` (массив словарей или массив строк).
     /// Выход: опции (пусто, если форма не распознана).
     /// Зависимости: нет.
+    /// - Input: `raw` — Any?
+    /// - Output: [PlanQuestionOption]
+    /// - What: Разобрать опции из любого JSON-значения: либо массив объектов `[{"label": ...}]`, либо простой массив строк `["A", "B"]`.
+    /// - Dependencies: `PlanQuestionOption`
     package static func parseOptions(_ raw: Any?) -> [PlanQuestionOption] {
         if let options = raw as? [[String: Any]] {
             return options.enumerated().compactMap { index, option in
@@ -352,6 +404,10 @@ package enum PlanQuestionLogic {
         return []
     }
 
+    /// - Input: произвольное значение.
+    /// - Output: строка или nil.
+    /// - What: строку отдаёт как есть, словарь кодирует в JSON.
+    /// - Dependencies: `jsonString`.
     private static func stringInput(from value: Any?) -> String? {
         switch value {
         case let string as String:
@@ -365,6 +421,10 @@ package enum PlanQuestionLogic {
         }
     }
 
+    /// - Input: значение.
+    /// - Output: JSON-строка или nil.
+    /// - What: проверяет валидность и сериализует.
+    /// - Dependencies: `JSONSerialization`.
     private static func jsonString(from value: Any) -> String? {
         guard JSONSerialization.isValidJSONObject(value),
               let data = try? JSONSerialization.data(withJSONObject: value),

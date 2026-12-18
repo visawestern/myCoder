@@ -3,6 +3,10 @@ import MyCoderCore
 
 extension DatabaseBridge {
     /// Сохранить часть сообщения через переданный project database inserter.
+    /// - Input: `part` — MessagePartContent, `messageId` — String, `sequenceOrder` — Int, `insert` — MessagePartInserter
+    /// - Output: нет
+    /// - What: Сохранить часть сообщения через переданный project database inserter.
+    /// - Dependencies: `MessagePartContent`, `MessagePartInserter`, `JSONSerialization.data`, `JSONEncoder`
     package func saveMessagePart(
         _ part: MessagePartContent,
         messageId: String,
@@ -85,6 +89,10 @@ extension DatabaseBridge {
     /// Delete one message (with its parts) from the program database. Used to
     /// roll back a compaction summary: the summary is a real message, so the
     /// rollback has to remove it from the store as well.
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Delete one message (with its parts) from the program database. Used to roll back a compaction summary: the summary is a real message, so the rollback has to remove it from the store as well.
+    /// - Dependencies: `AppLog.append`, `Failed`
     package func deleteMessage(id: String) {
         do {
             try db.deleteMessage(id: id)
@@ -102,6 +110,10 @@ extension DatabaseBridge {
     /// читаются из БД (вместо них — метаданные `toolResultMeta`), чтобы
     /// открытие чата не тащило тяжёлые выды. Результаты подгружаются
     /// лениво через `hydrateToolResults`.
+    /// - Input: `sessionId` — String, `limit` — Int?, `offset` — Int
+    /// - Output: [Message]
+    /// - What: Load messages from the program database. `offset` counts from the oldest row (ASC). The initial history load uses `loadMessageTail` — oldest-first + limit hides new messages as soon as a session outgrows the page size.
+    /// - Dependencies: `Message`, `MessageMetadataCodec.decode`, `MessagePartContent`, `ToolResultMeta`, `AppLog.append`, `Failed`
     package func loadMessages(sessionId: String, limit: Int? = nil, offset: Int = 0) -> [Message] {
         do {
             let records = try db.getMessagesBySession(sessionId: sessionId, limit: limit, offset: offset)
@@ -147,6 +159,10 @@ extension DatabaseBridge {
     /// Полная загрузка сообщений со всеми текстами результатов тулов.
     /// Используется там, где нужен именно полный контент (экспорт,
     /// транскрипт), а не ленивый рендер чата.
+    /// - Input: `sessionId` — String, `limit` — Int?, `offset` — Int
+    /// - Output: [Message]
+    /// - What: Полная загрузка сообщений со всеми текстами результатов тулов. Используется там, где нужен именно полный контент (экспорт, транскрипт), а не ленивый рендер чата.
+    /// - Dependencies: `Message`, `MessageMetadataCodec.decode`, `AppLog.append`, `Failed`
     package func loadMessagesFull(sessionId: String, limit: Int? = nil, offset: Int = 0) -> [Message] {
         do {
             let records = try db.getMessagesBySession(sessionId: sessionId, limit: limit, offset: offset)
@@ -236,12 +252,20 @@ extension DatabaseBridge {
     }
 
     /// Total persisted messages of a session.
+    /// - Input: `sessionId` — String
+    /// - Output: Int
+    /// - What: Total persisted messages of a session.
+    /// - Dependencies: нет
     package func messageCount(sessionId: String) -> Int {
         AppLog.attempt("Count messages of \(sessionId)") { try db.countMessages(sessionId: sessionId) } ?? 0
     }
 
     /// User messages with visible text in the whole session — the unit the
     /// chat navigator numbers, independent of the loaded history page.
+    /// - Input: `sessionId` — String
+    /// - Output: Int
+    /// - What: User messages with visible text in the whole session — the unit the chat navigator numbers, independent of the loaded history page.
+    /// - Dependencies: нет
     package func userMessageCount(sessionId: String) -> Int {
         AppLog.attempt("Count user messages of \(sessionId)") {
             try db.countUserMessages(sessionId: sessionId)
@@ -252,6 +276,10 @@ extension DatabaseBridge {
     /// history load MUST use the tail: oldest-first + limit hides every new
     /// message once a session grows past the page size, and nothing can page
     /// to them afterwards.
+    /// - Input: `sessionId` — String, `take` — Int?
+    /// - Output: [Message]
+    /// - What: Newest `take` messages in ASC display order (`nil` = all). The initial history load MUST use the tail: oldest-first + limit hides every new message once a session grows past the page size, and nothing can page to them afterwards.
+    /// - Dependencies: `Message`
     package func loadMessageTail(sessionId: String, take: Int?) -> [Message] {
         guard let take else { return loadMessages(sessionId: sessionId, limit: nil) }
         let total = messageCount(sessionId: sessionId)
@@ -262,6 +290,10 @@ extension DatabaseBridge {
 
     /// Полный хвост истории (со всеми результатами тулов) — для экспорта
     /// и транскриптов, где нужен весь контент.
+    /// - Input: `sessionId` — String, `take` — Int?
+    /// - Output: [Message]
+    /// - What: Полный хвост истории (со всеми результатами тулов) — для экспорта и транскриптов, где нужен весь контент.
+    /// - Dependencies: `Message`
     package func loadMessageTailFull(sessionId: String, take: Int?) -> [Message] {
         guard let take else { return loadMessagesFull(sessionId: sessionId, limit: nil) }
         let total = messageCount(sessionId: sessionId)
@@ -273,6 +305,10 @@ extension DatabaseBridge {
     /// One older page preceding the currently displayed tail. `loadedCount` is
     /// how many messages are already shown. Returns the page (ASC) plus whether
     /// even older rows remain.
+    /// - Input: `sessionId` — String, `loadedCount` — Int, `pageSize` — Int
+    /// - Output: (messages: [Message], hasMore: Bool)
+    /// - What: One older page preceding the currently displayed tail. `loadedCount` is how many messages are already shown. Returns the page (ASC) plus whether even older rows remain.
+    /// - Dependencies: `Message`
     package func loadOlderPage(sessionId: String, loadedCount: Int, pageSize: Int) -> (messages: [Message], hasMore: Bool) {
         let total = messageCount(sessionId: sessionId)
         let olderCount = total - max(loadedCount, 0)
@@ -287,6 +323,10 @@ extension DatabaseBridge {
     /// DBs use identical column sets). Audit ARCH-09: the two previous
     /// converters were byte-identical — one canonical implementation now
     /// serves both call sites.
+    /// - Input: `type` — String, `content` — String?, `toolName` — String?, `toolArgs` — String?, `toolResult` — String?, `toolCallId` — String?
+    /// - Output: MessagePartContent
+    /// - What: Shared conversion for every part-record shape (global + per-project DBs use identical column sets). Audit ARCH-09: the two previous converters were byte-identical — one canonical implementation now serves both call sites.
+    /// - Dependencies: `MessagePartContent`, `JSONSerialization.jsonObject`, `JSONDecoder`, `ContextAssemblyReport.self`
     private func convertPartFields(type: String,
                                    content: String?,
                                    toolName: String?,
@@ -346,6 +386,10 @@ extension DatabaseBridge {
     }
     
     /// Конвертировать MessagePartRecord (общая БД) в MessagePartContent
+    /// - Input: `record` — MessagePartRecord
+    /// - Output: MessagePartContent
+    /// - What: Конвертировать MessagePartRecord (общая БД) в MessagePartContent
+    /// - Dependencies: `MessagePartRecord`, `MessagePartContent`
     private func convertPartRecord(_ record: MessagePartRecord) -> MessagePartContent {
         convertPartFields(type: record.type,
                           content: record.content,
@@ -358,6 +402,10 @@ extension DatabaseBridge {
     /// Конвертировать lite-запись части в MessagePartContent. Результат
     /// тула всегда приходит как nil (текст подгружается лениво), флаг
     /// наличия уходит в `Message.toolResultMeta`.
+    /// - Input: `lite` — MessagePartRecordLite
+    /// - Output: MessagePartContent
+    /// - What: Конвертировать lite-запись части в MessagePartContent. Результат тула всегда приходит как nil (текст подгружается лениво), флаг наличия уходит в `Message.toolResultMeta`.
+    /// - Dependencies: `MessagePartRecordLite`, `MessagePartContent`, `JSONSerialization.jsonObject`, `JSONDecoder`, `ContextAssemblyReport.self`
     private func convertLitePartFields(_ lite: MessagePartRecordLite) -> MessagePartContent {
         switch lite.type {
         case "text":
@@ -416,6 +464,10 @@ extension DatabaseBridge {
     }
 
     /// Конвертировать ProjectMessagePartRecord (per-project БД) в MessagePartContent
+    /// - Input: `record` — ProjectMessagePartRecord
+    /// - Output: MessagePartContent
+    /// - What: Конвертировать ProjectMessagePartRecord (per-project БД) в MessagePartContent
+    /// - Dependencies: `ProjectMessagePartRecord`, `MessagePartContent`
     private func convertProjectPartRecord(_ record: ProjectMessagePartRecord) -> MessagePartContent {
         convertPartFields(type: record.type,
                           content: record.content,

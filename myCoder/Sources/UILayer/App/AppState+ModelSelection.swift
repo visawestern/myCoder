@@ -25,6 +25,10 @@ extension AppState {
     /// domain `modelsForSelectedProvider` and `updateWebProvider` use. Reading
     /// the process-wide standard domain made the result depend on unrelated
     /// suites/embedders that share that domain (flaky selection, 2026-12-02).
+/// - Input: нет
+/// - Output: String
+/// - What: Effective selected model — for web providers resolve from their config since AppState.selectedModel is empty for web providers.
+/// - Dependencies: `WebProviderConnectivity.configID`, `WebProviderStore.load`, `WebProviderSelectionLogic.effectiveSelectedModel`
     package func effectiveSelectedModel() -> String {
         if let webID = WebProviderConnectivity.configID(fromOptionID: selectedProviderID),
            let cfg = WebProviderStore.load(defaults: defaults).first(where: { $0.id == webID }) {
@@ -135,6 +139,10 @@ extension AppState {
 
     /// Store the current provider/model on the open chat so reopening it
     /// restores the same selection.
+/// - Input: нет
+/// - Output: нет
+/// - What: Store the current provider/model on the open chat so reopening it restores the same selection.
+/// - Dependencies: нет
     package func persistSelectionToSelectedSession() {
         guard let sessionID = selectedSession?.id else { return }
         if let index = sessions.firstIndex(where: { $0.id == sessionID }) {
@@ -150,6 +158,10 @@ extension AppState {
 
     /// Restore the provider/model a chat used last. Chats without their own
     /// selection fall back to the last selection made outside any chat.
+/// - Input: `session` — ChatSession
+/// - Output: нет
+/// - What: Restore the provider/model a chat used last. Chats without their own selection fall back to the last selection made outside any chat.
+/// - Dependencies: `ChatSession`, `SessionModelSelectionLogic.resolve`, `SessionModelSelectionLogic.modelToRestore`
     package func restoreSelection(for session: ChatSession) {
         let selection = SessionModelSelectionLogic.resolve(
             sessionProviderID: session.providerID,

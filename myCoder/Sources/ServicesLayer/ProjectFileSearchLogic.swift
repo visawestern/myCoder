@@ -3,6 +3,10 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 package enum ProjectFileSearchLogic {
+    /// - Input: `query`; `records`; `limit`.
+    /// - Output: до `limit` записей, подходящих под термины.
+    /// - What: токенизирует запрос и фильтрует записи по совпадениям.
+    /// - Dependencies: `tokenize`, `FileIndexRecord`.
     package static func search(query: String,
                        records: [FileIndexRecord],
                        limit: Int = 100) -> [FileIndexRecord] {
@@ -28,6 +32,10 @@ package enum ProjectFileSearchLogic {
             .map(\.0)
     }
 
+    /// - Input: `query`.
+    /// - Output: lowercase-термины без пунктуации.
+    /// - What: режет по пробелам и переводам строк.
+    /// - Dependencies: Foundation.
     private static func tokenize(_ query: String) -> [String] {
         query
             .split { $0.isWhitespace || $0.isNewline }

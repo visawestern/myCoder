@@ -73,6 +73,10 @@ private struct ThumbnailCell: View {
         }
     }
 
+    /// - Input: `image`.
+    /// - Output: кнопка-превью изображения.
+    /// - What: по нажатию зовёт `onPreview(path)`.
+    /// - Dependencies: `onPreview`, `path`.
     private func tile(_ image: NSImage) -> some View {
         Button {
             onPreview(path)
@@ -93,6 +97,10 @@ private struct ThumbnailCell: View {
     }
 
     @ViewBuilder
+    /// - Input: `symbol` — SF Symbol.
+    /// - Output: квадрат-заглушка с иконкой.
+    /// - What: рисует rounded-rect с фоном и символом.
+    /// - Dependencies: `side`, `Color.mimo`.
     private func placeholder(symbol: String) -> some View {
         RoundedRectangle(cornerRadius: 8)
             .fill(Color.mimo.subtleFill)
@@ -103,6 +111,10 @@ private struct ThumbnailCell: View {
     /// Right-click menu: copy image, copy path, reveal in Finder, open with
     /// the default application.
     @ViewBuilder
+    /// - Input: `image` — NSImage
+    /// - Output: some View
+    /// - What: Right-click menu: copy image, copy path, reveal in Finder, open with the default application.
+    /// - Dependencies: `NSImage`, `View`, `Button`, `Label`, `Copy`, `Divider`
     private func contextMenuItems(image: NSImage) -> some View {
         Button {
             copyImage(image)
@@ -127,6 +139,10 @@ private struct ThumbnailCell: View {
         }
     }
 
+    /// - Input: `image`.
+    /// - Output: нет.
+    /// - What: кладёт PNG-данные изображения в pasteboard.
+    /// - Dependencies: `pngData`, `NSPasteboard.general`.
     private func copyImage(_ image: NSImage) {
         guard let data = image.pngData() else { return }
         let pasteboard = NSPasteboard.general
@@ -134,6 +150,10 @@ private struct ThumbnailCell: View {
         pasteboard.setData(data, forType: .png)
     }
 
+    /// - Input: `path`.
+    /// - Output: нет.
+    /// - What: кладёт путь строкой в pasteboard.
+    /// - Dependencies: `NSPasteboard.general`.
     private func copyPath(_ path: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -172,6 +192,10 @@ package struct InlineImagePreviewSheet: View {
 
 extension NSImage {
     /// Best-effort PNG representation for clipboard copy.
+    /// - Input: нет
+    /// - Output: Data?
+    /// - What: Best-effort PNG representation for clipboard copy.
+    /// - Dependencies: `NSBitmapImageRep`
     package func pngData() -> Data? {
         guard let tiff = tiffRepresentation else { return nil }
         let rep = NSBitmapImageRep(data: tiff)

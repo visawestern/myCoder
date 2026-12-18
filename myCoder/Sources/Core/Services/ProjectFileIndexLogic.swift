@@ -35,6 +35,10 @@ package enum ProjectFileIndexLogic {
 
     /// Whether a relative path should be excluded given exclude dir names and
     /// user gitignore-style patterns.
+/// - Input: `relativePath` — String, `excludes` — [String], `gitignorePatterns` — [String]
+/// - Output: Bool
+/// - What: Whether a relative path should be excluded given exclude dir names and user gitignore-style patterns.
+/// - Dependencies: нет
     package static func shouldExclude(relativePath: String,
                              excludes: [String] = defaultExcludes,
                              gitignorePatterns: [String] = []) -> Bool {
@@ -48,6 +52,10 @@ package enum ProjectFileIndexLogic {
         return false
     }
 
+    /// - Input: относительный путь и строка gitignore-паттерна.
+    /// - Output: true, если путь подходит под паттерн.
+    /// - What: игнорирует пустые и `#`-паттерны, учитывает слэш каталога и компоненты пути.
+    /// - Dependencies: нет.
     package static func matchesGitignore(relativePath: String, pattern: String) -> Bool {
         var p = pattern.trimmingCharacters(in: .whitespaces)
         guard !p.isEmpty, !p.hasPrefix("#") else { return false }
@@ -66,6 +74,10 @@ package enum ProjectFileIndexLogic {
     }
 
     /// Should a file be indexed given size limit and exclusion (plan Блок 3 п.30).
+/// - Input: `relativePath` — String, `size` — Int, `excludes` — [String], `gitignorePatterns` — [String], `maxFileSize` — Int
+/// - Output: Bool
+/// - What: Should a file be indexed given size limit and exclusion (plan Блок 3 п.30).
+/// - Dependencies: нет
     package static func shouldIndex(relativePath: String,
                            size: Int,
                            excludes: [String] = defaultExcludes,
@@ -92,6 +104,10 @@ package enum ProjectFileIndexLogic {
         "pem", "key", "p12", "pfx", "mobileprovision", "keystore", "jks"
     ]
 
+    /// - Input: относительный путь.
+    /// - Output: true для .env, известных секретных имён и расширений.
+    /// - What: проверка по имени и расширению.
+    /// - Dependencies: `secretFileNames`, `secretExtensions`.
     package static func isSecretFile(relativePath: String) -> Bool {
         let name = (relativePath as NSString).lastPathComponent.lowercased()
         if name.hasPrefix(".env") { return true }
@@ -110,6 +126,10 @@ package enum ProjectFileIndexLogic {
     /// Collapse malformed duplicate-path snapshots deterministically. The
     /// scanner normally emits unique paths, but persisted JSON can be edited or
     /// corrupted; the last record wins instead of trapping in Dictionary init.
+/// - Input: `records` — [FileIndexRecord]
+/// - Output: [String: FileIndexRecord]
+/// - What: Collapse malformed duplicate-path snapshots deterministically. The scanner normally emits unique paths, but persisted JSON can be edited or corrupted; the last record wins instead of trapping in Dictionary init.
+/// - Dependencies: `FileIndexRecord`
     package static func recordsByPath(_ records: [FileIndexRecord]) -> [String: FileIndexRecord] {
         var result: [String: FileIndexRecord] = [:]
         for record in records {
@@ -118,6 +138,10 @@ package enum ProjectFileIndexLogic {
         return result
     }
 
+    /// - Input: текущие и отсканированные записи.
+    /// - Output: дельта: добавления, обновления, удаления.
+    /// - What: сравнивает по путям и собирает наборы на upsert и удаление.
+    /// - Dependencies: `recordsByPath`, `IndexDelta`.
     package static func computeDelta(current: [FileIndexRecord], scanned: [FileIndexRecord]) -> IndexDelta {
         let currentByPath = recordsByPath(current)
         let scannedByPath = recordsByPath(scanned)
@@ -140,6 +164,10 @@ package enum ProjectFileIndexLogic {
     }
 
     /// Infer a language tag from a file extension (for the index/UI).
+/// - Input: `ext` — String
+/// - Output: String
+/// - What: Infer a language tag from a file extension (for the index/UI).
+/// - Dependencies: нет
     package static func language(forExtension ext: String) -> String {
         switch ext.lowercased() {
         case "swift": return "swift"

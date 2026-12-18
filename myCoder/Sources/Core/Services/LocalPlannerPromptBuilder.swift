@@ -87,6 +87,10 @@ package enum LocalPlannerPromptBuilder {
     """
     }
 
+    /// - Input: `message`; `context` — материалы планировщика.
+    /// - Output: пара (system, user) промпта.
+    /// - What: собирает запрос, список файлов и контекст в строки.
+    /// - Dependencies: `LocalPlannerContext`, `bounded`.
     package static func build(message: String, context: LocalPlannerContext) -> (system: String, user: String) {
         var lines: [String] = []
         lines.append("User request:")
@@ -125,6 +129,10 @@ package enum LocalPlannerPromptBuilder {
         return (system, lines.joined(separator: "\n"))
     }
 
+    /// - Input: `value`; `limit` — максимум символов.
+    /// - Output: значение или его префикс с пометкой `[truncated]`; `- none` для пустого.
+    /// - What: обрезает длинные вставки в промпт.
+    /// - Dependencies: нет.
     private static func bounded(_ value: String, limit: Int) -> String {
         guard !value.isEmpty else { return "- none" }
         guard value.count > limit else { return value }

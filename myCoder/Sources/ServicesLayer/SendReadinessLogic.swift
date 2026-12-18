@@ -5,6 +5,10 @@ import MyCoderStorage
 package enum SendReadinessLogic {
     /// Проверяет, требуется ли подключение к MiMo Serve или готовность прямого provider route.
     /// Если выбран кастомный провайдер с API-ключом — сервер не обязателен.
+    /// - Input: `serverConnected` — Bool, `selectedProviderID` — String, `customProviders` — [CustomProvider], `localProviderIDs` — [String], `webProviderIDs` — [String], `serverProviderIDs` — [String], `webConnected` — Bool?
+    /// - Output: String?
+    /// - What: Проверяет, требуется ли подключение к MiMo Serve или готовность прямого provider route. Если выбран кастомный провайдер с API-ключом — сервер не обязателен.
+    /// - Dependencies: `CustomProvider`, `SendProviderReadinessLogic.connectionValidationError`, `SendProviderReadinessLogic`, `CustomProviderState`
     package static func connectionValidationError(
         serverConnected: Bool,
         selectedProviderID: String = "",
@@ -32,6 +36,10 @@ package enum SendReadinessLogic {
         )
     }
 
+    /// - Input: id модели и провайдера, фактическая модель.
+    /// - Output: текст ошибки или nil, если отправлять можно.
+    /// - What: проверяет валидность модели и провайдера.
+    /// - Dependencies: `SendProviderReadinessLogic`.
     package static func sendValidationError(
         modelID: String,
         providerID: String?,
@@ -51,6 +59,10 @@ package enum SendReadinessLogic {
         return nil
     }
 
+    /// - Input: текст, картинки, файлы, id модели и провайдера.
+    /// - Output: true, если можно отправлять.
+    /// - What: требует контент и валидную модель/провайдера.
+    /// - Dependencies: `ClipboardImage`, `FileInfo`, `sendValidationError`.
     package static func canSendMessage(
         text: String,
         images: [ClipboardImage],
@@ -83,6 +95,10 @@ package enum SendReadinessLogic {
 package enum SendReadinessReason {
     /// Returns the FIRST blocking condition as an actionable message, or nil
     /// when the send is ready. The UI surfaces this instead of a silent no-op.
+    /// - Input: `text` — String, `images` — [ClipboardImage], `files` — [FileInfo], `modelID` — String, `providerID` — String?, `serverConnected` — Bool, `customProviders` — [CustomProvider], `localProviderIDs` — [String], `webProviderIDs` — [String], `serverProviderIDs` — [String], `webConnected` — Bool?
+    /// - Output: нет
+    /// - What: Returns the FIRST blocking condition as an actionable message, or nil when the send is ready. The UI surfaces this instead of a silent no-op.
+    /// - Dependencies: `ClipboardImage`, `FileInfo`, `CustomProvider`, `MessageSendValidation.canSend`, `Type`, `SendReadinessLogic.sendValidationError`
     package static func reason(
         text: String,
         images: [ClipboardImage],

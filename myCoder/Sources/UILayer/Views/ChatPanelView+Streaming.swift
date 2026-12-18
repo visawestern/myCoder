@@ -2,6 +2,10 @@ import SwiftUI
 import AppKit
 
 extension ChatPanelView {
+    /// - Input: текст, файлы, изображения.
+    /// - Output: ACP-сообщения пользователя.
+    /// - What: делегирует `ACPMessageBuilder.buildUserMessage`.
+    /// - Dependencies: `ACPMessageBuilder`, `ACPRequestMessage`.
     package func buildACPMessages(text: String, files: [FileInfo], images: [ClipboardImage]) -> [ACPRequestMessage] {
         let message = ACPMessageBuilder.buildUserMessage(
             text: text,
@@ -11,6 +15,10 @@ extension ChatPanelView {
         return [message]
     }
 
+    /// - Input: ответы по вопросам.
+    /// - Output: нет.
+    /// - What: отправляет ответы на ожидающий запрос, если он есть.
+    /// - Dependencies: `appState.pendingQuestionRequest`.
     package func submitQuestionAnswers(_ answers: [[String]]) {
         guard let pending = appState.pendingQuestionRequest,
               !pending.requestID.isEmpty else { return }
@@ -58,6 +66,10 @@ extension ChatPanelView {
     /// ответ. Перед отправкой — вопрос пользователю, и отправка идёт через
     /// ОЧЕРЕДЬ (owner directive 2026-12-03): повтор не должен начинать ход,
     /// пока идёт другой.
+    /// - Input: `messageID` — String
+    /// - Output: нет
+    /// - What: «Повторить отправку»: переспрашивает запрос, на который дан этот ответ. Перед отправкой — вопрос пользователю, и отправка идёт через ОЧЕРЕДЬ (owner directive 2026-12-03): повтор не должен начинать ход, пока идёт другой.
+    /// - Dependencies: `MessageEditLogic.draft`, `MessageSendValidation.canSend`, `RetryConfirmation`
     package func retryAssistantMessage(messageID: String) {
         guard let index = messageStore.messages.firstIndex(where: { $0.id == messageID }) else { return }
         for i in (0..<index).reversed() where messageStore.messages[i].role == .user {
@@ -82,6 +94,10 @@ extension ChatPanelView {
 
     /// Подтверждённый повтор: отправляем запрос через очередь, а не мимо.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Подтверждённый повтор: отправляем запрос через очередь, а не мимо.
+    /// - Dependencies: `RetryPrompt`, `MessageType`
     package func confirmRetrySend() {
         guard let confirmation = retryConfirmation else { return }
         retryConfirmation = nil
@@ -116,6 +132,10 @@ extension ChatPanelView {
     }
     
     @MainActor
+    /// - Input: тип события и payload.
+    /// - Output: нет.
+    /// - What: маршрутизирует SSE-события в состояние своего чата.
+    /// - Dependencies: `appState`, `messageStore`.
     package func handleSSEEvent(type: String, payload: [String: Any]) {
         guard let props = payload["properties"] as? [String: Any] else { return }
         let sessionID = props["sessionID"] as? String ?? ""
@@ -279,6 +299,10 @@ extension ChatPanelView {
     }
     
     @MainActor
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: логирует паузу текущего хода из-за ожидающего вопроса.
+    /// - Dependencies: `messageStore`, `currentAssistantMessageID`, `GenerationLogStore`.
     package func pauseForPendingQuestion() {
         if let sid = messageStore.sessionID(owningMessageID: currentAssistantMessageID ?? "")
             ?? messageStore.currentSessionID {
@@ -289,6 +313,10 @@ extension ChatPanelView {
     }
 
     @MainActor
+    /// - Input: части и id сессии.
+    /// - Output: нет.
+    /// - What: синхронизирует шаги выполнения с appState.
+    /// - Dependencies: `ExecutionStepSyncLogic.steps`, `appState.setSteps`.
     package func syncExecutionSteps(from parts: [MessagePartContent], sessionID: String?) {
         let existing = appState.steps(for: sessionID)
         let synced = ExecutionStepSyncLogic.steps(from: parts, existing: existing)
@@ -301,6 +329,10 @@ extension ChatPanelView {
     }
 
     @MainActor
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: завершает стриминг своего чата, не реагируя на вопрос другого.
+    /// - Dependencies: `messageStore`, `appState.selectedSession`, `currentAssistantMessageID`.
     package func finishStreaming() {
         let assistantID = currentAssistantMessageID ?? ""
         let turnSessionID = messageStore.sessionID(owningMessageID: assistantID)

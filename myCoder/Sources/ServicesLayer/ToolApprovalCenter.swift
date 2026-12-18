@@ -30,6 +30,10 @@ package final class ToolApprovalCenter {
 
     /// Registers an approval before its card becomes visible. Must happen
     /// before the user can resolve it, otherwise the verdict would be lost.
+    /// - Input: `approval` — PendingToolApproval, `sessionID` — String, `assistantID` — String
+    /// - Output: нет
+    /// - What: Registers an approval before its card becomes visible. Must happen before the user can resolve it, otherwise the verdict would be lost.
+    /// - Dependencies: `PendingToolApproval`, `Registration`, `SidebarAttentionNotification.post`, `AppEventBus.shared`, `AppEventPayloads.approvalPayload`
     package func register(
         _ approval: PendingToolApproval,
         sessionID: String,
@@ -48,6 +52,10 @@ package final class ToolApprovalCenter {
 
     /// Suspends until the user resolves this approval. If a verdict was
     /// already buffered, returns it immediately.
+    /// - Input: `id` — String
+    /// - Output: Bool
+    /// - What: Suspends until the user resolves this approval. If a verdict was already buffered, returns it immediately.
+    /// - Dependencies: нет
     package func awaitVerdict(id: String) async -> Bool {
         if let buffered = bufferedVerdicts.removeValue(forKey: id) {
             registrations.removeValue(forKey: id)
@@ -65,6 +73,10 @@ package final class ToolApprovalCenter {
 
     /// Delivers one verdict. A verdict for an approval that is not awaited
     /// yet is buffered; later `awaitVerdict(id:)` consumes it.
+    /// - Input: `id` — String, `approved` — Bool
+    /// - Output: нет
+    /// - What: Delivers one verdict. A verdict for an approval that is not awaited yet is buffered; later `awaitVerdict(id:)` consumes it.
+    /// - Dependencies: `AppEventBus.shared`, `SidebarAttentionNotification.post`
     package func resolve(id: String, approved: Bool) {
         guard registrations[id] != nil || waiters[id] != nil else { return }
         let sessionID = registrations[id]?.sessionID ?? ""
@@ -82,6 +94,10 @@ package final class ToolApprovalCenter {
 
     /// Denies every queued approval belonging to one chat. Other chats keep
     /// their pending approvals untouched.
+    /// - Input: `sessionID` — String
+    /// - Output: нет
+    /// - What: Denies every queued approval belonging to one chat. Other chats keep their pending approvals untouched.
+    /// - Dependencies: нет
     package func cancelPending(in sessionID: String) {
         let ids = registrations.compactMap { id, registration in
             registration.sessionID == sessionID ? id : nil
@@ -102,6 +118,10 @@ package final class ToolApprovalCenter {
             .sorted { $0.approval.createdAt < $1.approval.createdAt }
     }
 
+    /// - Input: `sessionID`.
+    /// - Output: одобрения сессии, старые первыми.
+    /// - What: фильтрует регистрации по сессии и сортирует по createdAt.
+    /// - Dependencies: `registrations`, `PendingToolApproval`.
     package func pendingApprovals(in sessionID: String) -> [PendingToolApproval] {
         registrations.values
             .filter { $0.sessionID == sessionID }
@@ -109,6 +129,10 @@ package final class ToolApprovalCenter {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
+    /// - Input: `sessionID`.
+    /// - Output: одобрения, сгруппированные по id ассистента.
+    /// - What: группирует регистрации и сортирует внутри групп.
+    /// - Dependencies: `registrations`, `PendingToolApproval`.
     package func pendingApprovalsByAssistant(in sessionID: String) -> [String: [PendingToolApproval]] {
         Dictionary(grouping: registrations.values.filter { $0.sessionID == sessionID },
                    by: \.assistantID)
@@ -122,6 +146,10 @@ package final class ToolApprovalCenter {
     /// happen while the turn's session id is still being swapped, so matching
     /// on the assistant message id keeps the cards attached to their message
     /// instead of silently dropping them.
+    /// - Input: `assistantIDs` — Set<String>
+    /// - Output: [String: [PendingToolApproval]]
+    /// - What: Pending approvals grouped by assistant message id, matched against the assistant messages that are actually loaded. Chat history reloads can happen while the turn's session id is still being swapped, so matching on the assistant message id keeps the cards attached to their message instead of silently dropping them.
+    /// - Dependencies: `PendingToolApproval`
     package func pendingApprovals(matchingAssistantIDs assistantIDs: Set<String>) -> [String: [PendingToolApproval]] {
         Dictionary(grouping: registrations.values.filter { assistantIDs.contains($0.assistantID) },
                    by: \.assistantID)
@@ -130,14 +158,26 @@ package final class ToolApprovalCenter {
             }
     }
 
+    /// - Input: `approvalID`.
+    /// - Output: id ассистента или nil.
+    /// - What: ищет регистрацию по approval.
+    /// - Dependencies: `registrations`.
     package func assistantID(for approvalID: String) -> String? {
         registrations[approvalID]?.assistantID
     }
 
+    /// - Input: `sessionID`.
+    /// - Output: число ожидающих одобрений.
+    /// - What: считает регистрации сессии.
+    /// - Dependencies: `registrations`.
     package func pendingCount(in sessionID: String) -> Int {
         registrations.values.filter { $0.sessionID == sessionID }.count
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: очищает ожидания, буфер вердиктов и регистрации (для тестов).
+    /// - Dependencies: `waiters`, `bufferedVerdicts`, `registrations`.
     package func resetForTesting() {
         waiters.removeAll()
         bufferedVerdicts.removeAll()

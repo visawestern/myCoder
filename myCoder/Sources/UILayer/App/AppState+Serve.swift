@@ -4,6 +4,10 @@ import AppKit
 
 /// Режим встроенного сервера.
 extension AppState {
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: декодирует кастомных провайдеров из defaults, сохраняя исходные байты при потере записей.
+    /// - Dependencies: `defaults`, `CustomProvider.decodeList`.
     package func loadCustomProviders() {
         if let data = defaults.data(forKey: "com.mycoder.customProviders") {
             let decoded = CustomProvider.decodeList(data)
@@ -36,6 +40,10 @@ extension AppState {
         validateAndReconcileSelections()
     }
 
+    /// - Input: хост и порт.
+    /// - Output: нет.
+    /// - What: создаёт клиент и сохраняет host/port в состоянии на main actor.
+    /// - Dependencies: `MimoServeClient`, `MainActor.run`.
     package func connectToServe(hostname: String, port: Int) async {
         let newClient = MimoServeClient(host: hostname, port: port)
         
@@ -69,6 +77,10 @@ extension AppState {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: на main actor сбрасывает подключение, провайдеров и уведомляет сервис.
+    /// - Dependencies: `notificationService`, `serverConnected`, `serverProviders`.
     package func stopServe() {
         Task { @MainActor [weak self] in
             guard let self else { return }

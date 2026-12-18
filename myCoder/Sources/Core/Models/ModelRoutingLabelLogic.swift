@@ -21,6 +21,10 @@ package enum ModelRoutingLabelLogic {
     /// «Единая: <модель, обрезанная посередине>».
     ///
     /// Пустое/пробельное имя — прочерк, как и в прежнем контракте.
+    /// - Input: `model` — String
+    /// - Output: String
+    /// - What: «Единая: <модель, обрезанная посередине>».
+    /// - Dependencies: нет
     package static func single(model: String) -> String {
         let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return singlePrefix + "—" }
@@ -28,6 +32,10 @@ package enum ModelRoutingLabelLogic {
     }
 
     /// «Маршруты: N».
+    /// - Input: `count` — Int
+    /// - Output: String
+    /// - What: «Маршруты: N».
+    /// - Dependencies: нет
     package static func perRole(count: Int) -> String {
         perRolePrefix + "\(count)"
     }
@@ -48,6 +56,10 @@ package enum ModelRoutingLabelLogic {
     /// Вход: строка и предел длины.
     /// Выход: строка не длиннее предела, либо исходная если она короче.
     /// Зависимости: только Foundation.
+    /// - Input: `text` — String, `limit` — Int
+    /// - Output: String
+    /// - What: Обрезка строки посередине с многоточием; не удлиняет исходную строку.
+    /// - Dependencies: нет
     package static func truncated(_ text: String, limit: Int = maxModelLabelLength) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard limit >= 1, trimmed.count > limit else { return trimmed }

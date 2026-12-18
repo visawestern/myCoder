@@ -23,10 +23,18 @@ package enum ClipboardPasteLogic {
         "png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tiff", "tif"
     ]
 
+    /// - Input: URL.
+    /// - Output: true, если расширение — изображение.
+    /// - What: сравнивает lowercase-расширение с `imageExtensions`.
+    /// - Dependencies: `imageExtensions`.
     package static func isImageFile(_ url: URL) -> Bool {
         imageExtensions.contains(url.pathExtension.lowercased())
     }
 
+    /// - Input: URL.
+    /// - Output: FileInfo или nil для не-file/пустого имени.
+    /// - What: собирает имя и тип файла.
+    /// - Dependencies: `FileInfo`.
     package static func fileInfo(from url: URL) -> FileInfo? {
         guard url.isFileURL else { return nil }
         let name = url.lastPathComponent
@@ -38,6 +46,10 @@ package enum ClipboardPasteLogic {
         )
     }
 
+    /// - Input: URL файла.
+    /// - Output: изображение или nil.
+    /// - What: проверяет тип и читает данные с security-scoped доступом.
+    /// - Dependencies: `isImageFile`, `ClipboardImage`.
     package static func imageFromFileURL(_ url: URL) -> ClipboardImage? {
         guard isImageFile(url) else { return nil }
         let accessed = url.startAccessingSecurityScopedResource()
@@ -54,6 +66,10 @@ package enum ClipboardPasteLogic {
         return clipImage.base64.isEmpty ? nil : clipImage
     }
 
+    /// - Input: URL-ы.
+    /// - Output: изображения и файлы.
+    /// - What: распределяет URL-ы по картинкам и файлам.
+    /// - Dependencies: `imageFromFileURL`, `fileInfo`, `ClipboardPasteResult`.
     package static func parseFileURLs(_ urls: [URL]) -> ClipboardPasteResult {
         var result = ClipboardPasteResult()
         for url in urls {
@@ -70,6 +86,10 @@ package enum ClipboardPasteLogic {
 }
 
 package enum MessageAttachmentState {
+    /// - Input: результат и накопители.
+    /// - Output: нет.
+    /// - What: добавляет изображения и файлы в inout-массивы.
+    /// - Dependencies: `ClipboardPasteResult`.
     package static func apply(
         _ result: ClipboardPasteResult,
         images: inout [ClipboardImage],
@@ -86,6 +106,10 @@ package enum MessageAttachmentState {
         }
     }
 
+    /// - Input: результат и биндинги.
+    /// - Output: нет.
+    /// - What: добавляет вложения через биндинги SwiftUI.
+    /// - Dependencies: `ClipboardPasteResult`, `Binding`.
     package static func apply(
         _ result: ClipboardPasteResult,
         images: Binding<[ClipboardImage]>,
@@ -101,6 +125,10 @@ package enum MessageAttachmentState {
 }
 
 package enum MessageSendValidation {
+    /// - Input: текст, изображения, файлы.
+    /// - Output: true, если есть непустой текст или вложения.
+    /// - What: общее условие готовности отправки.
+    /// - Dependencies: нет.
     package static func canSend(text: String, images: [ClipboardImage], files: [FileInfo]) -> Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !images.isEmpty

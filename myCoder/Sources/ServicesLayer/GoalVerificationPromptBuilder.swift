@@ -14,6 +14,10 @@ package enum GoalVerificationPromptBuilder {
 
     /// Language of the prompts. Falls back to English for languages that do
     /// not yet have a translation.
+    /// - Input: `language` — AppLanguage
+    /// - Output: AppLanguage
+    /// - What: Language of the prompts. Falls back to English for languages that do not yet have a translation.
+    /// - Dependencies: `AppLanguage`
     private static func lang(_ language: AppLanguage) -> AppLanguage {
         switch language {
         case .russian: return .russian
@@ -23,6 +27,10 @@ package enum GoalVerificationPromptBuilder {
     }
 
     /// System instruction for the internal model acting as devil's advocate.
+    /// - Input: `language` — AppLanguage
+    /// - Output: String
+    /// - What: System instruction for the internal model acting as devil's advocate.
+    /// - Dependencies: `AppLanguage`, `JSON`, `You`, `Your`, `REALLY`, `Steps`
     package static func devilAdvocateSystem(language: AppLanguage) -> String {
         switch lang(language) {
         case .russian:
@@ -52,6 +60,10 @@ package enum GoalVerificationPromptBuilder {
 
     /// User content for the verification call: the goal, the plan, and the
     /// model's last answer to check.
+    /// - Input: `goal` — UserGoal, `lastAssistantText` — String, `language` — AppLanguage
+    /// - Output: String
+    /// - What: User content for the verification call: the goal, the plan, and the model's last answer to check.
+    /// - Dependencies: `UserGoal`, `AppLanguage`, `Goal`, `Plan`, `Model`
     package static func verificationUser(goal: UserGoal, lastAssistantText: String, language: AppLanguage) -> String {
         let planLines = goal.plan.flatMap { item -> [String] in
             var lines = ["- [\(item.status.rawValue)] \(item.title)\(item.note.map { " — \($0)" } ?? "")"]
@@ -85,6 +97,10 @@ package enum GoalVerificationPromptBuilder {
     }
 
     /// The auto-continue prompt injected when the plan is not complete yet.
+    /// - Input: `language` — AppLanguage, `reason` — String
+    /// - Output: String
+    /// - What: The auto-continue prompt injected when the plan is not complete yet.
+    /// - Dependencies: `AppLanguage`, `Continue`, `The`
     package static func continuationMessage(language: AppLanguage, reason: String = "") -> String {
         let reasonPart = reason.isEmpty ? "" : " \(reason)"
         switch lang(language) {
@@ -96,6 +112,10 @@ package enum GoalVerificationPromptBuilder {
     }
 
     /// Prompt used right after a goal starts, when the plan is not ready yet.
+    /// - Input: `language` — AppLanguage
+    /// - Output: String
+    /// - What: Prompt used right after a goal starts, when the plan is not ready yet.
+    /// - Dependencies: `AppLanguage`, `Continue`, `First`
     package static func readinessMessage(language: AppLanguage) -> String {
         switch lang(language) {
         case .russian:

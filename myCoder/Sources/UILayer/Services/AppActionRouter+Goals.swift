@@ -24,6 +24,10 @@ extension AppActionRouter {
     /// The command is scoped to the open chat/project, exactly like the
     /// sidebar: an optional `chatID`/`projectPath` parameter overrides the
     /// current scope for automation clients.
+/// - Input: `command` — GoalCommand, `appState` — AppState, `params` — [String: Any]
+/// - Output: [String: Any]
+/// - What: Apply a ЦЕЛЬ goal command through the SAME service the sidebar buttons and `/goal` use — the API never bypasses a user-doable path.
+/// - Dependencies: `GoalCommand`, `AppState`, `GoalService.apply`, `GoalContextLogic.target`, `GoalLauncher.launch`
     package func applyGoal(_ command: GoalCommand,
                    appState: AppState,
                    params: [String: Any] = [:]) throws -> [String: Any] {
@@ -135,6 +139,10 @@ extension AppActionRouter {
     /// remoteAllowed ради inline-снимка пульта, но запись PNG в файл по пути
     /// вызывающего с удалённого канала перезаписывала бы произвольные файлы.
     /// Пульту остаются inline и каталог скриншотов по умолчанию.
+/// - Input: `params` — [String: Any], `source` — ActionCallSource
+/// - Output: [String: Any]
+/// - What: `ui.screenshot`: mirrors the «Скриншоты» menu — the same capture that a user can trigger from the interface, never an API-only operation. Remote-путь с `path` запрещён (F-R6-1): `ui.screenshot` классифицирован remoteAllowed ради inline-снимка пульта, но запись PNG в файл по пути вызывающего с удалённого канала перезаписывала бы произвольные файлы. Пульту остаются inline и каталог скриншотов по умолчанию.
+/// - Dependencies: `ActionCallSource`, `AppWindowCapture.capture`, `AppActionError.failed`, `AppActionError.accessDenied`, `AppWindowCapture.write`, `ScreenshotsStore.captureAndSave`
     package func screenshot(params: [String: Any], source: ActionCallSource = .local) throws -> [String: Any] {
         // Удалённый пульт запрашивает inline PNG, чтобы показать снимок
         // удалённого окна у себя, не передавая путь к файлу между машинами.
@@ -168,6 +176,10 @@ extension AppActionRouter {
 
     /// `goal.verify`: runs the same devil's-advocate verification the post-turn
     /// hook uses, on the active goal, and returns the verdict + continuation.
+/// - Input: `answer` — String, `appState` — AppState, `params` — [String: Any]
+/// - Output: [String: Any]
+/// - What: `goal.verify`: runs the same devil's-advocate verification the post-turn hook uses, on the active goal, and returns the verdict + continuation.
+/// - Dependencies: `AppState`, `GoalContextLogic.visibleGoals`, `GoalStore.load`, `AppActionError.notFound`, `GoalVerificationService`, `InternalModelRunner.complete`
     package func verifyGoal(answer: String,
                     appState: AppState,
                     params: [String: Any] = [:]) async throws -> [String: Any] {

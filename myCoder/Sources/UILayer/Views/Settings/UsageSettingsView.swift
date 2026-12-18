@@ -99,6 +99,10 @@ package struct UsageSettingsView: View {
         }
     }
 
+    /// - Input: `n` — число токенов.
+    /// - Output: `1.2M`, `3.4k` или точное число.
+    /// - What: компактное форматирование для экрана расходов.
+    /// - Dependencies: нет.
     private func formatTokens(_ n: Int) -> String {
         if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000) }
         if n >= 1_000 { return String(format: "%.1fk", Double(n) / 1_000) }

@@ -15,6 +15,10 @@ import MyCoderCore
 /// normally, so the app can degrade instead of dying.
 package enum SQLiteSafeQuery {
     /// Drain a prepared statement into its rows, propagating SQLite errors.
+/// - Input: `statement` — Statement
+/// - Output: [[Binding?]]
+/// - What: Drain a prepared statement into its rows, propagating SQLite errors.
+/// - Dependencies: `Statement`, `Binding`
     package static func rows(_ statement: Statement) throws -> [[Binding?]] {
         var result: [[Binding?]] = []
         while let row = try statement.failableNext() {
@@ -29,6 +33,10 @@ package enum SQLiteSafeQuery {
     /// iterator calls the force-unwrapping `Statement.next()`, so typed
     /// iteration was just as fatal. `prepareRowIterator` exposes the throwing
     /// `failableNext()` instead, which this helper steps safely.
+/// - Input: `rowIterator` — RowIterator
+/// - Output: [Row]
+/// - What: Drain a typed `QueryType` into its rows, propagating SQLite errors.
+/// - Dependencies: `RowIterator`, `Row`
     package static func rows(_ rowIterator: RowIterator) throws -> [Row] {
         var result: [Row] = []
         while let row = try rowIterator.failableNext() {

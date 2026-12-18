@@ -48,6 +48,10 @@ package struct ContextBoard: Equatable {
 /// Builds the context board from the file index.
 package enum ContextBoardBuilder {
 
+    /// - Input: путь проекта, записи, лимиты символов/импортов, дата.
+    /// - Output: доска контекста.
+    /// - What: собирает файлы, символы, импорты и документацию в единую доску.
+    /// - Dependencies: `FileIndexRecord`, `ContextBoard`, `imports(in:language:)`, `documentation(in:language:)`.
     package static func build(projectPath: String,
                       records: [FileIndexRecord],
                       maxSymbolsPerFile: Int = 60,
@@ -81,6 +85,10 @@ package enum ContextBoardBuilder {
 
     /// Unique lowercased identifiers of the file, capped so the board stays a
     /// map rather than a copy of the sources.
+    /// - Input: `text` — String, `limit` — Int
+    /// - Output: Set<String>
+    /// - What: Unique lowercased identifiers of the file, capped so the board stays a map rather than a copy of the sources.
+    /// - Dependencies: `UInt8`, `UTF8.self`
     package static func tokens(in text: String, limit: Int = 400) -> Set<String> {
         // Hot path: called once per file on every send. A scalar-by-scalar walk
         // with `CharacterSet.contains` cost ~10 ms per 60 KB file, which alone
@@ -121,6 +129,10 @@ package enum ContextBoardBuilder {
     }
 
     /// The text the local model reads. One compact block per file.
+    /// - Input: `board` — ContextBoard
+    /// - Output: String
+    /// - What: The text the local model reads. One compact block per file.
+    /// - Dependencies: `ContextBoard`
     package static func render(_ board: ContextBoard) -> String {
         guard !board.entries.isEmpty else { return "" }
         var lines: [String] = []
@@ -146,6 +158,10 @@ package enum ContextBoardBuilder {
 
     // MARK: - Imports
 
+    /// - Input: текст и язык.
+    /// - Output: список импортируемых модулей.
+    /// - What: пропускает языки без import-синтаксиса и парсит строки через `importModule`.
+    /// - Dependencies: `supportsImports`, `importModule`.
     package static func imports(in text: String, language: String) -> [String] {
         // Markdown, JSON, images-as-text and other non-code files have no
         // import syntax; skipping them avoids splitting every line of the
@@ -162,6 +178,10 @@ package enum ContextBoardBuilder {
         return result
     }
 
+    /// - Input: язык.
+    /// - Output: true, если у языка есть import-синтаксис.
+    /// - What: whitelist языков.
+    /// - Dependencies: нет.
     private static func supportsImports(language: String) -> Bool {
         switch language {
         case "swift", "python", "javascript", "typescript", "go", "rust", "java":
@@ -171,6 +191,10 @@ package enum ContextBoardBuilder {
         }
     }
 
+    /// - Input: строка и язык.
+    /// - Output: имя модуля или nil.
+    /// - What: разбирает import-строки под конкретный язык.
+    /// - Dependencies: нет.
     private static func importModule(_ line: String, language: String) -> String? {
         switch language {
         case "swift":
@@ -228,6 +252,10 @@ package enum ContextBoardBuilder {
 
     // MARK: - Documentation
 
+    /// - Input: текст и язык.
+    /// - Output: doc-комментарий или nil.
+    /// - What: для swift собирает идущие подряд doc-строки.
+    /// - Dependencies: нет.
     package static func documentation(in text: String, language: String) -> String? {
         switch language {
         case "swift":

@@ -4,6 +4,10 @@ import UniformTypeIdentifiers
 
 extension ChatPanelView {
     @MainActor
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: обновляет набор фоновых активностей из стриминговых сессий и вопроса.
+    /// - Dependencies: `messageStore`, `appState.pendingQuestionRequest`.
     package func syncBackgroundActivity() {
         var ids = messageStore.streamingSessionIDs
         if let pending = appState.pendingQuestionRequest {
@@ -22,6 +26,10 @@ extension ChatPanelView {
         return appState.streamingSessionIDs.contains(sessionID)
     }
 
+    /// - Input: уведомление с messageId.
+    /// - Output: нет.
+    /// - What: находит сообщение и запускает откат+отправку, а не просто перенос текста.
+    /// - Dependencies: `messageStore`, `performRollback`, `Notification`.
     package func editMessageFromNotification(_ notification: Notification) {
         guard let messageID = notification.userInfo?["messageId"] as? String,
               let message = messageStore.messages.first(where: { $0.id == messageID }) else { return }
@@ -50,6 +58,10 @@ extension ChatPanelView {
     /// Полноценный откат диалога к запросу пользователя: план → аудитор →
     /// безопасное исполнение (корзина+снапшоты) → урезание чата → чип.
     @MainActor
+    /// - Input: `notification` — Notification
+    /// - Output: нет
+    /// - What: Полноценный откат диалога к запросу пользователя: план → аудитор → безопасное исполнение (корзина+снапшоты) → урезание чата → чип.
+    /// - Dependencies: `Notification`
     package func handleRollbackRequest(_ notification: Notification) {
         guard let messageID = notification.userInfo?["messageId"] as? String else { return }
         let sessionID = (notification.userInfo?["chatId"] as? String)
@@ -65,6 +77,10 @@ extension ChatPanelView {
     /// который пишет файлы прямо во время восстановления (owner directive
     /// 2026-12-03).
     @MainActor
+    /// - Input: `sessionID` — String
+    /// - Output: нет
+    /// - What: Остановить всё, что сейчас работает в этом чате: генерацию, субагентов и фоновые команды. Откат не должен соревноваться с живым агентом, который пишет файлы прямо во время восстановления (owner directive 2026-12-03).
+    /// - Dependencies: `BackgroundCommandCenter.shared`
     package func stopEverythingForRollback(sessionID: String) async {
         // Генерация этого чата: отменяем задачу, рвём SSE, гасим серверную
         // сессию. Очередь не трогаем — её сообщения уйдут после отката.
@@ -89,6 +105,10 @@ extension ChatPanelView {
     }
 
     @MainActor
+    /// - Input: id сообщения и сессии.
+    /// - Output: нет.
+    /// - What: гасит активные процессы чата, берёт фид или срез из БД и откатывает.
+    /// - Dependencies: `stopEverythingForRollback`, `messageStore`, `DatabaseBridge`.
     package func performRollback(targetMessageID: String, sessionID: String) async {
         // Сначала гасим всё активное в чате — иначе агент домойшет файлы
         // параллельно с восстановлением, и откат «откатывает» не то.
@@ -162,12 +182,20 @@ extension ChatPanelView {
         }
     }
 
+    /// - Input: уведомление с messageId.
+    /// - Output: нет.
+    /// - What: находит сообщение и вызывает resendMessage.
+    /// - Dependencies: `messageStore`, `resendMessage`.
     package func resendMessageFromNotification(_ notification: Notification) {
         guard let messageID = notification.userInfo?["messageId"] as? String,
               let message = messageStore.messages.first(where: { $0.id == messageID }) else { return }
         resendMessage(message)
     }
 
+    /// - Input: уведомление с message и chatId.
+    /// - Output: нет.
+    /// - What: отказывает сабагент-чату, иначе отправляет сообщение из API.
+    /// - Dependencies: `SubagentChatAccessLogic`, `messageStore`.
     package func handleAPISendRequest(_ notification: Notification) {
         guard let message = notification.userInfo?["message"] as? String, !message.isEmpty else { return }
         let chatId = notification.userInfo?["chatId"] as? String
@@ -273,6 +301,10 @@ extension ChatPanelView {
     /// app (the HTTP API). The banner offers the same actions — this is the
     /// same code path, not a second implementation.
     @MainActor
+/// - Input: `notification` — Notification
+/// - Output: нет
+/// - What: Stop / roll back / repeat the model-switch compaction from outside the app (the HTTP API). The banner offers the same actions — this is the same code path, not a second implementation.
+/// - Dependencies: `Notification`
     package func handleAPICompactionControl(_ notification: Notification) {
         guard let control = notification.userInfo?["action"] as? String else { return }
         switch control {
@@ -293,6 +325,10 @@ extension ChatPanelView {
     /// outside the app. Only the models the banner offers can be chosen — the
     /// notice is the list of models that hold the context without compaction.
     @MainActor
+/// - Input: `notification` — Notification
+/// - Output: нет
+/// - What: Pick one of the offered alternatives (the banner's model menu) from outside the app. Only the models the banner offers can be chosen — the notice is the list of models that hold the context without compaction.
+/// - Dependencies: `Notification`
     package func chooseAlternativeModelFromNotice(_ notification: Notification) {
         guard let providerID = notification.userInfo?["providerID"] as? String,
               let modelID = notification.userInfo?["modelID"] as? String,
@@ -303,6 +339,10 @@ extension ChatPanelView {
         chooseLargerModel(candidate)
     }
 
+    /// - Input: уведомление с approvalID и approved.
+    /// - Output: нет.
+    /// - What: на main actor резолвит approval в ToolApprovalCenter.
+    /// - Dependencies: `ToolApprovalCenter`, `Task { @MainActor in }`.
     package func handleLocalToolApprovalResolved(_ notification: Notification) {
         guard let approvalID = notification.userInfo?["approvalID"] as? String,
               let approved = notification.userInfo?["approved"] as? Bool else { return }
@@ -321,6 +361,10 @@ extension ChatPanelView {
         }
     }
 
+    /// - Input: уведомление с approvalID и approved.
+    /// - Output: нет.
+    /// - What: резолвит approval в activeApprovalBox и убирает карточку из сообщения.
+    /// - Dependencies: `activeApprovalBox`, `messageStore`.
     package func handleWebToolApprovalResolved(_ notification: Notification) {
         guard let approvalID = notification.userInfo?["approvalID"] as? String,
               let approved = notification.userInfo?["approved"] as? Bool else { return }
@@ -339,6 +383,10 @@ extension ChatPanelView {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: копирует транскрипт или шлёт уведомление, что копировать нечего.
+    /// - Dependencies: `ChatCopyLogic.result`, `NSPasteboard`.
     package func copyEntireChat() {
         switch ChatCopyLogic.result(from: messageStore.messages) {
         case .empty:
@@ -359,6 +407,10 @@ extension ChatPanelView {
     /// write the file. Dependencies: `ChatExportLogic`, `ChatHTMLBook`,
     /// AppState (title + user-visible notice).
     @MainActor
+/// - Input: `variant` — ChatExportVariant
+/// - Output: нет
+/// - What: Copy or save the chat in one of the eight export variants. variants fill the pasteboard, save variants open a real save panel and write the file. Dependencies: `ChatExportLogic`, `ChatHTMLBook`, AppState (title + user-visible notice).
+/// - Dependencies: `ChatExportVariant`, `Chat`, `DatabaseBridge.shared`, `ChatExportLogic.content`, `NotificationCenter.default`, `Nothing`
     package func exportChat(variant: ChatExportVariant) {
         let title = appState.selectedSession?.title ?? L.t("Chat")
         // Экспорт должен содержать полные результаты тулов и тяжёлые части
@@ -409,6 +461,10 @@ extension ChatPanelView {
     /// success and failure surface through `shellActionNotice`.
     /// Dependencies: NSSavePanel, UniformTypeIdentifiers.
     @MainActor
+/// - Input: `content` — String, `variant` — ChatExportVariant, `title` — String
+/// - Output: нет
+/// - What: Write one save variant through the system save panel. success and failure surface through `shellActionNotice`.
+/// - Dependencies: `ChatExportVariant`, `NSSavePanel`, `UTType`, `ChatExportLogic.fileName`, `Save`, `SheetModalSupport.panel`
     private func saveExport(content: String, variant: ChatExportVariant, title: String) {
         let panel = NSSavePanel()
         if let extensionName = variant.fileExtension,
@@ -440,6 +496,10 @@ extension ChatPanelView {
     /// Sends a queued spec-node prompt exactly once, after the target chat has
     /// loaded and no other request is in flight.
     @MainActor
+/// - Input: нет
+/// - Output: нет
+/// - What: Sends a queued spec-node prompt exactly once, after the target chat has loaded and no other request is in flight.
+/// - Dependencies: `SpecNodePromptFlushLogic.needsHistoryLoad`, `SpecNodePromptFlushLogic.shouldFlush`
     package func flushPendingSpecNodePrompt() {
         guard let pending = appState.pendingSpecNodePrompt else { return }
         if SpecNodePromptFlushLogic.needsHistoryLoad(

@@ -16,6 +16,10 @@ import MyCoderStorage
 /// so the panel and the sidebar show exactly what the model was told.
 package enum GoalPromptBuilder {
 
+    /// - Input: цель, последний ответ ассистента, язык.
+    /// - Output: полный промпт проверки цели.
+    /// - What: нумерует план с подзадачами и заметками и выбирает язык инструкций.
+    /// - Dependencies: `UserGoal`, `AppLanguage`.
     package static func fullPrompt(goal: UserGoal, lastAssistantText: String = "", language: AppLanguage) -> String {
         let russian = language == .russian
         let planLines = goal.plan.enumerated().flatMap { index, item -> [String] in

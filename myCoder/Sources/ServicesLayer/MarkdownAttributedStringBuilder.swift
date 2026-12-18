@@ -100,6 +100,10 @@ package enum MarkdownAttributedStringBuilder {
 
     package static var stats = MarkdownRenderStats()
 
+    /// - Input: `color` — SwiftUI-цвет.
+    /// - Output: упакованный RGBA (8 бит на канал).
+    /// - What: конвертирует в sRGB и зажимает каналы в 0...1.
+    /// - Dependencies: `NSColor`.
     package static func rgba(_ color: Color) -> UInt32 {
         let ns = NSColor(color).usingColorSpace(.sRGB)
         let r = UInt32(max(0, min(1, ns?.redComponent ?? 0)) * 255)
@@ -109,6 +113,10 @@ package enum MarkdownAttributedStringBuilder {
         return (r << 24) | (g << 16) | (b << 8) | a
     }
 
+    /// - Input: параметры рендера markdown.
+    /// - Output: ключ кэша строк.
+    /// - What: упаковывает все параметры, влияющие на результат, в `RenderKey`.
+    /// - Dependencies: `RenderKey`, `rgba`.
     package static func key(
         text: String,
         fontSize: CGFloat,
@@ -131,6 +139,10 @@ package enum MarkdownAttributedStringBuilder {
         )
     }
 
+    /// - Input: нет (использует общий кэш).
+    /// - Output: нет.
+    /// - What: удаляет старейшие записи, пока не уложится в лимиты по числу и символам.
+    /// - Dependencies: `cache`, `cacheOrder`, `cacheCharacters`, `maxCacheEntries`, `maxCacheCharacters`; вызывать под `cacheLock`.
     package static func evictIfNeededLocked() {
         while (cache.count > maxCacheEntries || cacheCharacters > maxCacheCharacters),
               cacheOrder.count > 1 {

@@ -32,6 +32,10 @@ package enum MemoryScorer {
     /// ~4 bytes per token for budget→bytes conversion (conservative).
     package static let bytesPerToken = 4
 
+    /// - Input: `text`.
+    /// - Output: множество lowercase-терминов из букв и цифр.
+    /// - What: режет текст на слова без пунктуации.
+    /// - Dependencies: нет.
     package static func tokens(of text: String) -> Set<String> {
         let lower = text.lowercased()
         var terms = Set<String>()
@@ -48,6 +52,10 @@ package enum MemoryScorer {
         return terms
     }
 
+    /// - Input: запрос, открытые файлы, чанк памяти, время.
+    /// - Output: оценка релевантности чанка.
+    /// - What: считает overlap терминов, учитывая свежесть и открытые файлы.
+    /// - Dependencies: `tokens`, `MemoryChunk`.
     package static func score(query: String, openFiles: [String] = [],
                       chunk: MemoryChunk, now: Date = Date()) -> Double {
         let q = tokens(of: query)
@@ -69,6 +77,10 @@ package enum MemoryScorer {
 
     /// Top chunks by score above `threshold`, greedily filling
     /// `budgetTokens * bytesPerToken`. Ties break newer-first, then by id.
+    /// - Input: `query` — String, `chunks` — [MemoryChunk], `now` — Date, `openFiles` — [String], `budgetTokens` — Int, `threshold` — Double
+    /// - Output: [MemoryChunk]
+    /// - What: Top chunks by score above `threshold`, greedily filling `budgetTokens * bytesPerToken`. Ties break newer-first, then by id.
+    /// - Dependencies: `MemoryChunk`
     package static func selectTop(query: String, chunks: [MemoryChunk], now: Date = Date(),
                           openFiles: [String] = [],
                           budgetTokens: Int, threshold: Double) -> [MemoryChunk] {

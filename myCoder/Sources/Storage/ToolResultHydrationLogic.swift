@@ -14,6 +14,10 @@ package enum ToolResultHydrationLogic {
     /// Выход: `fromMemory` — известные из памяти пары;
     /// `missing` — ключи, которые нужно качать.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `keys` — [String], `memory` — [String: String]
+    /// - Output: (fromMemory: [String: String], missing: [String])
+    /// - What: Собрать callID, которые нужно запросить с диска: только те, чьих значений ещё нет в памяти. Ключи, уже лежащие в `memory`, не должны попадать в запрос к БД (memory-first).
+    /// - Dependencies: нет
     package static func splitKeys(
         _ keys: [String],
         memory: [String: String]
@@ -37,6 +41,10 @@ package enum ToolResultHydrationLogic {
     /// Вход: `messages` — сообщения (lite-загруженные).
     /// Выход: упорядоченный массив callID.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `messages` — [Message]
+    /// - Output: [String]
+    /// - What: Собрать ключи, которые нужно запросить, из сообщений: callID тулов, у которых результат отсутствует в памяти (`result == nil`), но существует в хранилище (`hasStoredResult`).
+    /// - Dependencies: `Message`
     package static func keysNeeded(messages: [Message]) -> [String] {
         var keys: [String] = []
         for message in messages {
@@ -62,6 +70,10 @@ package enum ToolResultHydrationLogic {
     /// `messages` — исходные сообщения.
     /// Выход: новые сообщения с заполненными результатами.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `results` — [String: String], `messages` — [Message]
+    /// - Output: [Message]
+    /// - What: Применить найденные результаты к сообщениям: заменяет части `.toolCall` с `result == nil` на части с текстом результата. Части с уже загруженным результатом не трогаются; сообщения без изменений возвращаются как есть.
+    /// - Dependencies: `Message`, `MessagePartContent`
     package static func apply(
         results: [String: String],
         to messages: [Message]

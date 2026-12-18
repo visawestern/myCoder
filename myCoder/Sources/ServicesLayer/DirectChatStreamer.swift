@@ -185,6 +185,10 @@ package enum DirectChatStreamer {
         var continuationFailures = 0
         // После частичного ответа повторяем только недостающую часть.
         // Ошибки квоты и авторизации по-прежнему обрабатывает ротация.
+/// - Input: `error` — ошибка продолжения.
+/// - Output: нет; бросает исходную ошибку, если продолжение невозможно.
+/// - What: при транзиентной ошибке и остатке продолжений делает retry с джиттером.
+/// - Dependencies: `ModelRotationLogic`, `RequestRetryPolicy`, `continuationCount`.
         func retryContinuation(_ error: Error) async throws {
             try Task.checkCancellation()
             guard continuationCount > 0, ModelRotationLogic.classify(error) == .transient else {
@@ -466,6 +470,10 @@ package enum DirectChatStreamer {
     /// Читает SSE-строки одного сетевого запроса и складывает их в `box`.
     /// Input: поток байтов, общий бокс, базовый текст прошлых частей.
     /// Output: ничего; прогресс уходит в `onUpdate`, итог остаётся в боксе.
+    /// - Input: `bytes` — URLSession.AsyncBytes, `box` — StreamAttemptBox, `contextBytes` — Int, `baseContent` — String, `baseReasoning` — String, `baseUsage` — UsageCapture?, `updateInterval` — TimeInterval, `onUpdate` — @escaping @MainActor (DirectChatStreamUpdate) -> Void
+    /// - Output: нет
+    /// - What: Читает SSE-строки одного сетевого запроса и складывает их в `box`.
+    /// - Dependencies: `URLSession`, `AsyncBytes`, `StreamAttemptBox`, `UsageCapture`, `TimeInterval`, `DirectChatStreamUpdate`
     private static func readStream(
         bytes: URLSession.AsyncBytes,
         box: StreamAttemptBox,
@@ -503,6 +511,10 @@ package enum DirectChatStreamer {
     /// время с последнего байта (keep-alive `: ping` его сбрасывает, потому что
     /// считается любая пришедшая строка), публикует статус и после N минут
     /// показывает карточку. Ход не завершает — только сообщает.
+    /// - Input: `box` — StreamAttemptBox, `silenceMinutes` — Int, `reconnectSignal` — StreamReconnectSignal?, `onSilence` — (@MainActor (String?) -> Void)?, `onSilenceCard` — (@MainActor (String) -> Void)?
+    /// - Output: нет
+    /// - What: Сторожевые «часы тишины»: пока открыт сокет, каждые полсекунды меряет время с последнего байта (keep-alive `: ping` его сбрасывает, потому что считается любая пришедшая строка), публикует статус и после N минут показывает карточку. Ход не завершает — только сообщает.
+    /// - Dependencies: `StreamAttemptBox`, `StreamReconnectSignal`, `StreamSilenceLogic.snapshot`, `The`, `StreamSilenceLogic.formatElapsed`, `StreamInterruption.reconnectRequested`
     private static func watchSilence(
         box: StreamAttemptBox,
         silenceMinutes: Int,

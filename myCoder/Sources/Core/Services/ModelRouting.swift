@@ -109,6 +109,10 @@ package struct ModelRoutingConfiguration: Codable, Equatable, Sendable {
     }
 
     /// Changes mode without discarding the user's role configuration.
+    /// - Input: `mode` — ModelRoutingMode
+    /// - Output: ModelRoutingConfiguration
+    /// - What: Changes mode without discarding the user's role configuration.
+    /// - Dependencies: `ModelRoutingMode`, `ModelRoutingConfiguration`
     package func changingMode(to mode: ModelRoutingMode) -> ModelRoutingConfiguration {
         var copy = self
         copy.mode = mode
@@ -188,6 +192,10 @@ package struct ModelRouteResolver: Sendable {
     }
 
     /// Returns the exact target for a role; single mode always uses `primary`.
+    /// - Input: `role` — ModelRole
+    /// - Output: ModelAssignment?
+    /// - What: Returns the exact target for a role; single mode always uses `primary`.
+    /// - Dependencies: `ModelRole`, `ModelAssignment`
     package func assignment(for role: ModelRole) -> ModelAssignment? {
         configuration.mode == .single ? primary : (configuration.assignments[role] ?? primary)
     }
@@ -205,6 +213,10 @@ package struct ModelRouteResolver: Sendable {
     }
 
     /// Resolves and validates one target against the current provider catalog.
+    /// - Input: `role` — ModelRole, `availableModels` — [String: [String]]?
+    /// - Output: ModelAssignment
+    /// - What: Resolves and validates one target against the current provider catalog.
+    /// - Dependencies: `ModelRole`, `ModelAssignment`, `ModelRoutingError.visionUnavailable`, `ModelRoutingError.missingAssignment`
     package func validatedAssignment(
         for role: ModelRole,
         availableModels: [String: [String]]? = nil
@@ -223,6 +235,10 @@ package struct ModelRouteResolver: Sendable {
 
     /// Validates only known catalog entries; absent metadata is not permission
     /// to substitute another provider or model.
+    /// - Input: `assignment` — ModelAssignment, `role` — ModelRole, `availableModels` — [String: [String]]
+    /// - Output: нет
+    /// - What: Validates only known catalog entries; absent metadata is not permission to substitute another provider or model.
+    /// - Dependencies: `ModelAssignment`, `ModelRole`, `ModelRoutingError.missingAssignment`, `ModelRoutingError.unavailableProvider`, `ModelRoutingError.unavailableModel`
     package static func validate(
         _ assignment: ModelAssignment,
         role: ModelRole,
@@ -247,6 +263,10 @@ package struct ModelRoutingStore {
     package init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     /// Resolves chat override first, then normalized project default.
+    /// - Input: `projectRoot` — String, `sessionID` — String?
+    /// - Output: ModelRoutingConfiguration?
+    /// - What: Resolves chat override first, then normalized project default.
+    /// - Dependencies: `ModelRoutingConfiguration`, `ChatSession.normalizedPath`
     package func configuration(projectRoot: String, sessionID: String?) -> ModelRoutingConfiguration? {
         if let sessionID, let chat: ModelRoutingConfiguration = read(key: chatKey, id: sessionID) {
             return chat
@@ -258,6 +278,10 @@ package struct ModelRoutingStore {
 
     /// Project default only (scope toggle in the routing menu reads it when
     /// the user switches editing from «Чат» to «Проект»).
+    /// - Input: `projectRoot` — String
+    /// - Output: ModelRoutingConfiguration?
+    /// - What: Project default only (scope toggle in the routing menu reads it when the user switches editing from «Чат» to «Проект»).
+    /// - Dependencies: `ModelRoutingConfiguration`, `ChatSession.normalizedPath`
     package func projectConfiguration(projectRoot: String) -> ModelRoutingConfiguration? {
         let root = ChatSession.normalizedPath(projectRoot)
         guard !root.isEmpty else { return nil }
@@ -265,12 +289,20 @@ package struct ModelRoutingStore {
     }
 
     /// Chat override only (nil means the chat follows its project default).
+    /// - Input: `sessionID` — String
+    /// - Output: ModelRoutingConfiguration?
+    /// - What: Chat override only (nil means the chat follows its project default).
+    /// - Dependencies: `ModelRoutingConfiguration`
     package func chatConfiguration(sessionID: String) -> ModelRoutingConfiguration? {
         guard !sessionID.isEmpty else { return nil }
         return read(key: chatKey, id: sessionID)
     }
 
     /// Saves the default chain for a normalized project path.
+    /// - Input: `configuration` — ModelRoutingConfiguration, `projectRoot` — String
+    /// - Output: нет
+    /// - What: Saves the default chain for a normalized project path.
+    /// - Dependencies: `ModelRoutingConfiguration`, `ChatSession.normalizedPath`
     package func saveProject(_ configuration: ModelRoutingConfiguration, projectRoot: String) {
         let root = ChatSession.normalizedPath(projectRoot)
         guard !root.isEmpty else { return }
@@ -278,23 +310,39 @@ package struct ModelRoutingStore {
     }
 
     /// Saves a chat-specific override without changing its project default.
+    /// - Input: `configuration` — ModelRoutingConfiguration, `sessionID` — String
+    /// - Output: нет
+    /// - What: Saves a chat-specific override without changing its project default.
+    /// - Dependencies: `ModelRoutingConfiguration`
     package func saveChat(_ configuration: ModelRoutingConfiguration, sessionID: String) {
         guard !sessionID.isEmpty else { return }
         write(configuration, key: chatKey, id: sessionID)
     }
 
     /// Removes only the chat override, revealing the project default again.
+    /// - Input: `sessionID` — String
+    /// - Output: нет
+    /// - What: Removes only the chat override, revealing the project default again.
+    /// - Dependencies: нет
     package func clearChat(sessionID: String) {
         var map = dictionary(for: chatKey)
         map.removeValue(forKey: sessionID)
         save(map, key: chatKey)
     }
 
+    /// - Input: ключ и id.
+    /// - Output: декодированное значение или nil.
+    /// - What: берёт Data из словаря и декодирует JSON.
+    /// - Dependencies: `dictionary`, `JSONDecoder`.
     private func read<T: Decodable>(key: String, id: String) -> T? {
         guard let data = dictionary(for: key)[id] else { return nil }
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
+    /// - Input: значение, ключ, id.
+    /// - Output: нет.
+    /// - What: кодирует и кладёт в словарь, затем сохраняет.
+    /// - Dependencies: `dictionary`, `save`, `JSONEncoder`.
     private func write<T: Encodable>(_ value: T, key: String, id: String) {
         guard let data = try? JSONEncoder().encode(value) else { return }
         var map = dictionary(for: key)
@@ -302,11 +350,19 @@ package struct ModelRoutingStore {
         save(map, key: key)
     }
 
+    /// - Input: ключ.
+    /// - Output: словарь id → Data; пустой при отсутствии/ошибке.
+    /// - What: читает и декодирует из defaults.
+    /// - Dependencies: `defaults`, `JSONDecoder`.
     private func dictionary(for key: String) -> [String: Data] {
         guard let data = defaults.data(forKey: key) else { return [:] }
         return (try? JSONDecoder().decode([String: Data].self, from: data)) ?? [:]
     }
 
+    /// - Input: словарь и ключ.
+    /// - Output: нет.
+    /// - What: кодирует и пишет в defaults.
+    /// - Dependencies: `defaults`, `JSONEncoder`.
     private func save(_ map: [String: Data], key: String) {
         guard let data = try? JSONEncoder().encode(map) else { return }
         defaults.set(data, forKey: key)

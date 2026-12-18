@@ -218,3 +218,16 @@ extension MessageStore {
                                  olderUserMessageCount: olderUsers, renderedRows: rows)
     }
 }
+
+extension MessageStore {
+    /// - Input: ответы сервера в порядке отображения.
+    /// - Output: true, если сверху добавлены новые строки.
+    /// - What: конвертирует ответы сервера и вставляет их сверху; перенесено
+    ///   из `MessageStore+History.swift`, чтобы тот файл оставался ≤ 600 строк.
+    /// - Dependencies: `mergeOlderMessages(converted:)`, `message(from:)`.
+    @MainActor
+    @discardableResult
+    package func mergeOlderMessages(from serverMessages: [MimoMessageResponse]) -> Bool {
+        mergeOlderMessages(converted: serverMessages.map { Self.message(from: $0) })
+    }
+}

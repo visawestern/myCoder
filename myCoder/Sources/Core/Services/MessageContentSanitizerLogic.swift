@@ -3,6 +3,10 @@ import Foundation
 package enum MessageContentSanitizerLogic {
     private static let systemReminderPattern = #"(?s)<system-reminder>.*?</system-reminder>"#
 
+    /// - Input: текст.
+    /// - Output: текст без system-reminder и лишних краёв.
+    /// - What: вырезает служебные вставки регуляркой и тримит.
+    /// - Dependencies: `systemReminderPattern`.
     package static func sanitizedForDisplay(_ text: String) -> String {
         guard !text.isEmpty else { return text }
         let range = NSRange(text.startIndex..<text.endIndex, in: text)
@@ -23,11 +27,19 @@ package enum MessageContentSanitizerLogic {
         return SmartEscapeLogic.decodeOutsideFences(noMiniMax)
     }
 
+    /// - Input: текст.
+    /// - Output: очищенный текст или nil, если пусто.
+    /// - What: оборачивает sanitizedForDisplay.
+    /// - Dependencies: `sanitizedForDisplay`.
     package static func sanitizedTextPart(_ text: String) -> String? {
         let cleaned = sanitizedForDisplay(text)
         return cleaned.isEmpty ? nil : cleaned
     }
 
+    /// - Input: тексты частей и запасной текст.
+    /// - Output: видимые тексты или fallback.
+    /// - What: очищает части и подставляет fallback, если ничего не осталось.
+    /// - Dependencies: `sanitizedTextPart`.
     package static func displayTexts(partTexts: [String], fallback: String) -> [String] {
         let visibleParts = partTexts.compactMap(sanitizedTextPart)
         if !visibleParts.isEmpty {
@@ -54,12 +66,20 @@ package enum ThinkTagLogic {
     /// - Stray tags without a pair: deleted, surrounding text kept.
     /// - Unclosed opener (mid-stream truncation): tag deleted, text stays
     ///   visible rather than vanishing into the spoiler.
+    /// - Input: `text` — String
+    /// - Output: (cleaned: String, thinking: [String])
+    /// - What: Split inline think blocks out of model text. - Closed `<think>…</think>` pairs: inner text → `thinking`, removed. - Stray tags without a pair: deleted, surrounding text kept. - Unclosed opener (mid-stream truncation): tag deleted, text stays visible rather than vanishing into the spoiler.
+    /// - Dependencies: нет
     package static func extract(from text: String) -> (cleaned: String, thinking: [String]) {
         var thinking: [String] = []
         // Process line runs outside fenced code blocks only.
         var outLines: [String] = []
         var buffer: [String] = []
         var inFence = false
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: добавляет буфер как чанк, вырезая незакрытые thinking-блоки.
+        /// - Dependencies: `stripUnfenced`, `buffer`, `thinking`.
         func flushBuffer() {
             guard !buffer.isEmpty else { return }
             let chunk = buffer.joined(separator: "\n")
@@ -84,10 +104,18 @@ package enum ThinkTagLogic {
     }
 
     /// Thinking chunks joined for the spoiler, or "" when there is none.
+/// - Input: `text` — String
+/// - Output: String
+/// - What: Thinking chunks joined for the spoiler, or "" when there is none.
+/// - Dependencies: нет
     package static func inlineThinking(in text: String) -> String {
         extract(from: text).thinking.joined(separator: "\n\n")
     }
 
+    /// - Input: текст.
+    /// - Output: очищенный текст и найденные thinking-фрагменты.
+    /// - What: вырезает незакрытые блоки размышлений.
+    /// - Dependencies: `closedPattern`.
     private static func stripUnfenced(_ text: String) -> (String, [String]) {
         var thinking: [String] = []
         var result = text
@@ -120,6 +148,10 @@ package enum ThinkTagLogic {
 }
 
 package enum OpenCodeToolStatusLogic {
+    /// - Input: статус и вывод.
+    /// - Output: true для running/pending/in_progress/started.
+    /// - What: нормализует статус и проверяет по списку.
+    /// - Dependencies: нет.
     package static func isPending(status: String?, output: String?) -> Bool {
         let normalized = status?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         switch normalized {
@@ -138,6 +170,10 @@ package enum OpenCodeToolStatusLogic {
         return normalized.isEmpty || normalized == "running"
     }
 
+    /// - Input: состояние тула.
+    /// - Output: текст вывода или nil.
+    /// - What: пробует стандартные ключи (output/result/…).
+    /// - Dependencies: `jsonString`.
     package static func extractOutput(from state: [String: Any]?) -> String? {
         guard let state else { return nil }
         // Standard keys
@@ -175,6 +211,10 @@ package enum OpenCodeToolStatusLogic {
         return nil
     }
 
+    /// - Input: произвольное значение.
+    /// - Output: JSON-строка или nil.
+    /// - What: сериализует валидный объект, иначе отдаёт непустую строку.
+    /// - Dependencies: `JSONSerialization`.
     private static func jsonString(from value: Any) -> String? {
         guard JSONSerialization.isValidJSONObject(value),
               let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted]),

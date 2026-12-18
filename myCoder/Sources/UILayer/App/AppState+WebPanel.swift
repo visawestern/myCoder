@@ -9,6 +9,10 @@ extension AppState {
     /// Ensure the provider's page is surfaced in the visible browser panel.
     /// Call when a WEB provider turn starts.
     @MainActor
+    /// - Input: `config` — WebProviderConfig, `projectID` — String, `chatID` — String
+    /// - Output: нет
+    /// - What: Ensure the provider's page is surfaced in the visible browser panel. Call when a WEB provider turn starts.
+    /// - Dependencies: `WebProviderConfig`, `WebBrowserPanelConfig`
     package func showWebBrowserPanel(for config: WebProviderConfig,
                              projectID: String,
                              chatID: String) {
@@ -29,6 +33,10 @@ extension AppState {
     ///
     /// - Parameter config: tab identity to surface.
     @MainActor
+    /// - Input: `config` — WebBrowserPanelConfig
+    /// - Output: нет
+    /// - What: Show a specific browser tab (the CHROMECAST thumbnail was clicked). Reuses the same live AntiBrowser tab — no new page, no new login.
+    /// - Dependencies: `WebBrowserPanelConfig`
     package func openWebBrowserPanel(_ config: WebBrowserPanelConfig) {
         webBrowserPanelConfig = config
         webBrowserLastProviderID = config.providerID
@@ -39,6 +47,10 @@ extension AppState {
     /// conversation, stream) for the next web turn because the profile is
     /// persistent and the tab is not closed.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Hide the visible panel. The AntiBrowser tab keeps its state (login, conversation, stream) for the next web turn because the profile is persistent and the tab is not closed.
+    /// - Dependencies: нет
     package func hideWebBrowserPanel() {
         // Only visibility changes. `webBrowserCast` keeps running: CHROMECAST
         // is always on in the browser (user directive 2026-11-13).
@@ -68,6 +80,10 @@ extension AppState {
     /// картинка идёт через CHROMECAST, поэтому ждать её показа до конца
     /// вызова значит показывать пустоту.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Показать миниокно браузера для текущего чата сразу, как только браузерная сессия реально заработала (owner directive 2026-12-03): картинка идёт через CHROMECAST, поэтому ждать её показа до конца вызова значит показывать пустоту.
+    /// - Dependencies: `WebProviderStore.load`, `WebBrowserPanelConfig`
     package func presentBrowserPanelForCurrentChat() {
         let projectID = selectedWorkspace?.id ?? selectedWorkspace?.path ?? "global"
         let chatID = selectedSession?.id ?? "provider-default"
@@ -88,6 +104,10 @@ extension AppState {
     /// The AntiBrowser tab itself is never closed: hiding only stops showing
     /// the cast, so login and an in-flight stream survive.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Hide a visible browser panel or re-open it for the current chat. The AntiBrowser tab itself is never closed: hiding only stops showing the cast, so login and an in-flight stream survive.
+    /// - Dependencies: нет
     package func toggleWebBrowserPanel() {
         guard let action = webBrowserToggleAction else { return }
         switch action {
@@ -102,6 +122,10 @@ extension AppState {
     /// THAT chat's browser tab when the panel is already open; otherwise
     /// nothing changes.
     @MainActor
+    /// - Input: `projectID` — String, `chatID` — String
+    /// - Output: нет
+    /// - What: User directive 2026-09-09: switching to another chat/project surfaces THAT chat's browser tab when the panel is already open; otherwise nothing changes.
+    /// - Dependencies: `WebProviderStore.load`, `WebBrowserPanelConfig`
     package func showPanelForChatIfPooled(projectID: String, chatID: String) {
         guard let existing = webBrowserPanelConfig else { return }
         guard let provider = WebProviderStore.load(defaults: defaults)
@@ -118,6 +142,10 @@ extension AppState {
     /// Идентификатор удалённого чата. Отдельного номера входа больше нет:
     /// вход один на профиль AntiBrowser, поэтому в ключе стоит `default`.
     @MainActor
+    /// - Input: `config` — WebProviderConfig, `projectID` — String, `chatID` — String
+    /// - Output: WebRemoteChatKey
+    /// - What: Идентификатор удалённого чата. Отдельного номера входа больше нет:
+    /// - Dependencies: `WebProviderConfig`, `WebRemoteChatKey`
     package func webRemoteChatKey(for config: WebProviderConfig,
                           projectID: String,
                           chatID: String) -> WebRemoteChatKey {
@@ -128,6 +156,10 @@ extension AppState {
     }
 
     @MainActor
+    /// - Input: конфиг web-провайдера, id проекта и чата.
+    /// - Output: сохранённый mapping или nil.
+    /// - What: строит ключ и читает его из store.
+    /// - Dependencies: `webRemoteChatKey`, `WebRemoteChatStore`, `defaults`.
     package func webRemoteChatMapping(for config: WebProviderConfig,
                               projectID: String,
                               chatID: String) -> WebRemoteChatMapping? {
@@ -136,11 +168,19 @@ extension AppState {
     }
 
     @MainActor
+    /// - Input: `mapping`.
+    /// - Output: нет.
+    /// - What: сохраняет mapping в store.
+    /// - Dependencies: `WebRemoteChatStore.upsert`.
     package func saveWebRemoteChatMapping(_ mapping: WebRemoteChatMapping) {
         WebRemoteChatStore.upsert(mapping, defaults: defaults)
     }
 
     @MainActor
+    /// - Input: id провайдера и активной сессии.
+    /// - Output: нет.
+    /// - What: удаляет mappings провайдера (кроме активной сессии).
+    /// - Dependencies: `WebRemoteChatStore.clear`.
     package func clearWebRemoteChats(providerID: String, activeSessionID: String? = nil) {
         WebRemoteChatStore.clear(providerID: providerID, activeSessionID: activeSessionID, defaults: defaults)
     }
@@ -149,6 +189,10 @@ extension AppState {
     /// cancelling the Swift task: the vendor page must receive its own stop
     /// action or it can keep consuming tokens in the background.
     @MainActor
+    /// - Input: `providerID` — String, `projectID` — String, `chatID` — String
+    /// - Output: нет
+    /// - What: Stop the active browser generation for a provider. This is separate from cancelling the Swift task: the vendor page must receive its own stop action or it can keep consuming tokens in the background.
+    /// - Dependencies: `AntiBrowserTabManager.makeKey`, `EngineStatusCenter.shared`, `AntiBrowserTabManager.shared`
     package func stopWebGeneration(providerID: String,
                            projectID: String,
                            chatID: String) async {
@@ -169,6 +213,10 @@ extension AppState {
     /// tab, waits for the composer, and reads the model dropdown. It returns an
     /// actionable message instead of silently leaving 0 models.
     @MainActor
+    /// - Input: `config` — WebProviderConfig, `projectID` — String?, `chatID` — String?, `environment` — WebEffortRefreshEnvironment
+    /// - Output: String
+    /// - What: Refresh the *real* model list for a web provider. The login lives in the persistent AntiBrowser profile, so this method navigates the provider's tab, waits for the composer, and reads the model dropdown. It returns an actionable message instead of silently leaving 0 models.
+    /// - Dependencies: `WebProviderConfig`, `WebEffortRefreshEnvironment`, `WebProviderCatalog.loadBundled`, `AppLocalizationKey.locWebNoSelectorYet`, `WebVendorSelectors`, `BrowserAutomationBridge`
     package func refreshWebModels(for config: WebProviderConfig,
                           projectID: String? = nil,
                           chatID: String? = nil,

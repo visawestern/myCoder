@@ -299,12 +299,20 @@ package struct GitHubPublishWizardView: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: проверяет наличие gh, сохраняет путь и вычисляет шаг флоу.
+    /// - Dependencies: `GitHubCLIService.detect`, `GitPublishFlowLogic.step`.
     private func detect() async {
         let result = await GitHubCLIService.detect()
         ghPath = result.ghPath
         step = GitPublishFlowLogic.step(for: result.status)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: ставит gh через Homebrew и обновляет шаг/ошибку.
+    /// - Dependencies: `GitHubCLIService.installViaHomebrew`, `isBusy`, `errorText`.
     private func runInstall() {
         isBusy = true
         errorText = nil
@@ -319,6 +327,10 @@ package struct GitHubPublishWizardView: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: запускает вход через gh и показывает код пользователю.
+    /// - Dependencies: `GitHubCLIService`, `ghPath`, `signInCode`.
     private func runSignIn() {
         guard let ghPath else { return }
         isBusy = true

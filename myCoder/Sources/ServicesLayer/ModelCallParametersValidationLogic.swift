@@ -3,6 +3,10 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 package enum ModelCallParametersValidationLogic {
+    /// - Input: строки температуры, maxTokens, topP, системного промпта, лимитов.
+    /// - Output: параметры вызова или nil, если значения невалидны.
+    /// - What: парсит числа и собирает `ModelCallParameters`.
+    /// - Dependencies: `tryParseDouble`, `tryParsePositiveInt`.
     package static func parse(temperature: String,
                       maxTokens: String,
                       topP: String,
@@ -37,12 +41,20 @@ package enum ModelCallParametersValidationLogic {
         )
     }
 
+    /// - Input: строка.
+    /// - Output: конечное Double или nil.
+    /// - What: trim + проверка на пустое/нечисло/бесконечность.
+    /// - Dependencies: нет.
     private static func tryParseDouble(_ value: String) -> Double? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let parsed = Double(trimmed), parsed.isFinite else { return nil }
         return parsed
     }
 
+    /// - Input: строка.
+    /// - Output: положительный Int или nil.
+    /// - What: trim + проверка на пустое/нечисло/<=0.
+    /// - Dependencies: нет.
     private static func tryParsePositiveInt(_ value: String) -> Int? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let parsed = Int(trimmed), parsed > 0 else { return nil }
@@ -50,6 +62,10 @@ package enum ModelCallParametersValidationLogic {
     }
 
     /// 0 allowed (unlimited); any non-negative integer accepted.
+/// - Input: `value` — String
+/// - Output: Int?
+/// - What: 0 allowed (unlimited); any non-negative integer accepted.
+/// - Dependencies: нет
     private static func tryParseNonNegativeInt(_ value: String) -> Int? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let parsed = Int(trimmed), parsed >= 0 else { return nil }

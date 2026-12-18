@@ -101,6 +101,10 @@ package struct NewProjectSheet: View {
         }
     }
     
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: открывает панель выбора каталога (только директории, создание разрешено) и применяет выбор.
+    /// - Dependencies: `NSOpenPanel`.
     private func selectFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -121,6 +125,10 @@ package struct NewProjectSheet: View {
         }
     
         }
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: валидирует имя и путь и создаёт проект либо показывает ошибку.
+    /// - Dependencies: `NewProjectValidationLogic.validate`, `FileManager`.
     private func createProject() {
         let result = NewProjectValidationLogic.validate(
             name: projectName,

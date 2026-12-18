@@ -252,11 +252,19 @@ package enum BackgroundCommandLogic {
     }
 
     /// Активные задачи — новые сверху.
+    /// - Input: `tasks` — [BackgroundCommandTask]
+    /// - Output: [BackgroundCommandTask]
+    /// - What: Активные задачи — новые сверху.
+    /// - Dependencies: `BackgroundCommandTask`
     package static func sortedActive(_ tasks: [BackgroundCommandTask]) -> [BackgroundCommandTask] {
         tasks.sorted { $0.createdAt > $1.createdAt }
     }
 
     /// Завершённые задачи — новые сверху.
+    /// - Input: `tasks` — [BackgroundCommandTask]
+    /// - Output: [BackgroundCommandTask]
+    /// - What: Завершённые задачи — новые сверху.
+    /// - Dependencies: `BackgroundCommandTask`
     package static func sortedFinished(_ tasks: [BackgroundCommandTask]) -> [BackgroundCommandTask] {
         tasks.sorted { ($0.finishedAt ?? .distantPast) > ($1.finishedAt ?? .distantPast) }
     }
@@ -280,6 +288,10 @@ package enum BackgroundCommandLogic {
     /// Commands visible in one chat's terminal: strictly that chat's tasks,
     /// active first, newest first, capped at `limit`. Without an open chat the
     /// list is empty — a command never floats into another chat's panel.
+/// - Input: `tasks` — [BackgroundCommandTask], `sessionID` — String?, `limit` — Int
+/// - Output: [BackgroundCommandTask]
+/// - What: Commands visible in one chat's terminal: strictly that chat's tasks, active first, newest first, capped at `limit`. Without an open chat the list is empty — a command never floats into another chat's panel.
+/// - Dependencies: `BackgroundCommandTask`
     package static func visibleTasks(_ tasks: [BackgroundCommandTask],
                              sessionID: String?,
                              limit: Int = maxVisibleTasks) -> [BackgroundCommandTask] {

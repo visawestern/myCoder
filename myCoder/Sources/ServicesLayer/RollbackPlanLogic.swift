@@ -16,6 +16,10 @@ import MyCoderStorage
 ///   возвращается в окно ввода промпта, а сам он исчезает из чата.
 package enum RollbackPlanLogic {
 
+    /// - Input: целевое сообщение, сообщения, undo-записи, необратимые действия.
+    /// - Output: план отката или пустой план, если цель не найдена.
+    /// - What: отрезает историю после цели и собирает предупреждения.
+    /// - Dependencies: `RollbackMessageRef`, `RollbackUndoEntryRef`, `IrreversibleAgentAction`, `RollbackPlan`.
     package static func makePlan(
         targetMessageID: String,
         messages: [RollbackMessageRef],

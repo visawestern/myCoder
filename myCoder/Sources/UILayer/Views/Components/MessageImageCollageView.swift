@@ -56,6 +56,10 @@ package struct MessageImageCollageView: View {
     /// Выход: плитка с картинкой и, при необходимости, затемнением `+N`.
     /// Зависимости: `TappableChatImage`.
     @ViewBuilder
+    /// - Input: `hiddenCount` — Int
+    /// - Output: some View
+    /// - What: Большая картинка коллажа.
+    /// - Dependencies: `View`, `ZStack`, `TappableChatImage`
     private func featuredTile(hiddenCount: Int) -> some View {
         ZStack {
             TappableChatImage(image: images[0], fixedSize: featuredSize)
@@ -72,6 +76,10 @@ package struct MessageImageCollageView: View {
     /// Выход: плитка миниатюры.
     /// Зависимости: `TappableChatImage`.
     @ViewBuilder
+    /// - Input: `image` — ClipboardImage, `hiddenCount` — Int
+    /// - Output: some View
+    /// - What: Миниатюра боковой колонки.
+    /// - Dependencies: `ClipboardImage`, `View`, `ZStack`, `TappableChatImage`
     private func sideTile(image: ClipboardImage, hiddenCount: Int) -> some View {
         ZStack {
             TappableChatImage(image: image, fixedSize: sideSize)
@@ -87,6 +95,10 @@ package struct MessageImageCollageView: View {
     /// Выход: полупрозрачный слой `+N`, не перехватывающий клик (клик
     /// открывает последнюю видимую картинку).
     /// Зависимости: `Color.mimo`.
+    /// - Input: `count` — Int, `size` — CGSize, `cornerRadius` — CGFloat
+    /// - Output: some View
+    /// - What: Затемнение со счётчиком скрытых картинок.
+    /// - Dependencies: `CGSize`, `View`, `ZStack`, `RoundedRectangle`, `Color.black`, `Text`
     private func overflowBadge(
         count: Int,
         size: CGSize,

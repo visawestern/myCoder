@@ -57,6 +57,10 @@ extension SpecWizardContent {
 
     /// Every checklist row is also navigation: clicking it reopens that step,
     /// so a restart on a late step can never trap the user there.
+/// - Input: `id` — SpecWizardChecklistLogic.ItemID
+/// - Output: some View
+/// - What: Every checklist row is also navigation: clicking it reopens that step, so a restart on a late step can never trap the user there.
+/// - Dependencies: `SpecWizardChecklistLogic`, `ItemID`, `View`, `SpecWizardChecklistLogic.step`, `SpecWizardChecklistLogic.isNavigable`, `Button`
     package func checklistRow(id: SpecWizardChecklistLogic.ItemID) -> some View {
         let state = checklist.first(where: { $0.id == id })?.state ?? .pending
         let target = SpecWizardChecklistLogic.step(for: id)
@@ -94,6 +98,10 @@ extension SpecWizardContent {
         .help(isNavigable ? L.t("Open this step") : L.t("Next setup step"))
     }
 
+    /// - Input: id пункта.
+    /// - Output: локализованный заголовок.
+    /// - What: switch по пунктам чеклиста.
+    /// - Dependencies: `SpecWizardChecklistLogic.ItemID`, `L.t`.
     package func title(for id: SpecWizardChecklistLogic.ItemID) -> String {
         switch id {
         case .models: return L.t("Planning and coding models")
@@ -104,6 +112,10 @@ extension SpecWizardContent {
         }
     }
 
+    /// - Input: id и состояние пункта.
+    /// - Output: подсказка или nil.
+    /// - What: switch по паре (пункт, состояние).
+    /// - Dependencies: `SpecWizardChecklistLogic`, `L.t`.
     package func detail(for id: SpecWizardChecklistLogic.ItemID, state: SpecWizardChecklistLogic.ItemState) -> String? {
         switch (id, state) {
         case (.interview, .upcoming), (.decomposition, .upcoming):
@@ -123,6 +135,10 @@ extension SpecWizardContent {
         }
     }
 
+    /// - Input: состояние.
+    /// - Output: SF Symbol.
+    /// - What: checkmark/circle/lock по состоянию.
+    /// - Dependencies: `SpecWizardChecklistLogic.ItemState`.
     package func icon(for state: SpecWizardChecklistLogic.ItemState) -> String {
         switch state {
         case .done: return "checkmark.circle.fill"
@@ -131,6 +147,10 @@ extension SpecWizardContent {
         }
     }
 
+    /// - Input: состояние.
+    /// - Output: цвет индикатора.
+    /// - What: success/muted по состоянию.
+    /// - Dependencies: `Color.mimo`.
     package func color(for state: SpecWizardChecklistLogic.ItemState) -> Color {
         switch state {
         case .done: return Color.mimo.success

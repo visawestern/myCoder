@@ -125,6 +125,10 @@ package enum DangerousCommandAnalyzer {
     /// записи защищена. Раньше смотрелась только цель первого `>`, и `>>`
     /// (пустой кусок между `>` и `>`) проходил — аудит 2026-12-11, F16.
     /// Зависимости: `isProtectedWriteTarget`.
+    /// - Input: `lower` — String
+    /// - Output: Bool
+    /// - What: Запись через `>`, `>>`, любой следующий редирект или `tee` в системный или домашний путь.
+    /// - Dependencies: нет
     private static func writesToProtectedPath(_ lower: String) -> Bool {
         let redirectTargets = lower
             .split(separator: ">", omittingEmptySubsequences: true)
@@ -177,6 +181,10 @@ package enum DangerousCommandAnalyzer {
     ///
     /// Вход: команда и рабочий каталог. Выход: системное и пользовательское
     /// сообщения. Зависимости: нет.
+    /// - Input: `command` — String, `workingDirectory` — String
+    /// - Output: [DirectChatMessage]
+    /// - What: Собирает сообщения для внутренней модели. Команда передаётся JSON-полем и явно помечена как данные: текст команды не должен управлять проверкой.
+    /// - Dependencies: `DirectChatMessage`, `Mac`, `JSON`, `JSONSerialization.data`
     package static func messages(command: String, workingDirectory: String) -> [DirectChatMessage] {
         let system = """
         Ты — проверка безопасности shell-команд перед выполнением на Mac разработчика.
@@ -217,6 +225,10 @@ package enum DangerousCommandAnalyzer {
     ///
     /// Вход: сырой ответ модели. Выход: вердикт или nil, если вердикта нет.
     /// Зависимости: нет.
+    /// - Input: `raw` — String
+    /// - Output: Verdict?
+    /// - What: Разбирает ответ модели. Принимает чистый JSON, JSON в кодовом блоке и JSON с текстом вокруг.
+    /// - Dependencies: `Verdict`, `JSONSerialization.jsonObject`
     package static func parseVerdict(_ raw: String) -> Verdict? {
         guard let data = firstJSONObject(in: raw).data(using: .utf8),
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -241,6 +253,10 @@ package enum DangerousCommandAnalyzer {
     ///
     /// Вход: произвольный текст. Выход: подстрока `{…}` или исходный текст,
     /// если скобок нет. Зависимости: нет.
+    /// - Input: `text` — String
+    /// - Output: String
+    /// - What: Вырезает первый сбалансированный JSON-объект из текста.
+    /// - Dependencies: `DirectChatMessage`, `InternalModelRunner.complete`, `Outcome`, `DestructiveCommandGuard.blockReason`
     private static func firstJSONObject(in text: String) -> String {
         guard let start = text.firstIndex(of: "{") else { return text }
         var depth = 0
@@ -278,6 +294,10 @@ package enum DangerousCommandAnalyzer {
     /// подставная). Выход: разрешение, блокировка или честная отметка
     /// «не проверено». Зависимости: `DestructiveCommandGuard`,
     /// `InternalModelRunner` (по умолчанию).
+    /// - Input: `command` — String, `workingDirectory` — String, `completion` — ([DirectChatMessage]) async throws -> String
+    /// - Output: Outcome
+    /// - What: Проверяет команду: сначала жёсткая защита, затем смысловая проверка моделью.
+    /// - Dependencies: `DirectChatMessage`, `InternalModelRunner.complete`
     package static func evaluate(
         command: String,
         workingDirectory: String,

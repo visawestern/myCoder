@@ -102,6 +102,10 @@ extension SpecWizardContent {
 
     /// What the planner understood, with a way to correct it before the
     /// specification is written.
+    /// - Input: `summary` — String
+    /// - Output: some View
+    /// - What: specification is written.
+    /// - Dependencies: `View`, `Questions`, `VStack`, `Text`, `Color.mimo`, `This`
     package func completionCard(_ summary: String) -> some View {
         card(title: L.t("Questions complete"), icon: "checkmark.seal") {
             VStack(alignment: .leading, spacing: 12) {
@@ -162,6 +166,10 @@ extension SpecWizardContent {
         }
     }
 
+    /// - Input: ход интервью.
+    /// - Output: вью реплики планировщика или пользователя.
+    /// - What: выбирает иконку и текст, для планировщика чистит JSON.
+    /// - Dependencies: `plannerDisplayText`, `SpecPlannerTurn`.
     package func interviewTurn(_ turn: SpecPlannerTurn) -> some View {
         let isPlanner = turn.role == "planner"
         let text = isPlanner ? plannerDisplayText(turn.content) : turn.content
@@ -181,6 +189,10 @@ extension SpecWizardContent {
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
+    /// - Input: сырой JSON-ответ планировщика.
+    /// - Output: текст вопроса или исходная строка.
+    /// - What: декодирует `SpecInterviewQuestion` и достаёт текст.
+    /// - Dependencies: `JSONDecoder`, `SpecInterviewQuestion`.
     package func plannerDisplayText(_ raw: String) -> String {
         guard let data = raw.data(using: .utf8),
               let question = try? JSONDecoder().decode(SpecInterviewQuestion.self, from: data) else {
@@ -192,6 +204,10 @@ extension SpecWizardContent {
         return question.question
     }
 
+    /// - Input: вопрос интервью.
+    /// - Output: карточка с вопросом и вариантами.
+    /// - What: рисует вопрос, варианты и кнопку отправки.
+    /// - Dependencies: `card(title:icon:content:)`, `submit`.
     package func questionCard(_ question: SpecInterviewQuestion) -> some View {
         card(title: L.t("Question"), icon: "questionmark.circle") {
             VStack(alignment: .leading, spacing: 12) {
@@ -246,6 +262,10 @@ extension SpecWizardContent {
         }
     }
 
+    /// - Input: ответ пользователя.
+    /// - Output: нет.
+    /// - What: отбрасывает пустой, чистит поле и отправляет ответ в сессию.
+    /// - Dependencies: `answerText`, `Task`.
     package func submit(_ answer: String) {
         let clean = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
@@ -261,6 +281,10 @@ extension SpecWizardContent {
 
     /// Sends the user's correction for the collected summary and lets the
     /// planner decide whether the task is clear enough now.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Sends the user's correction for the collected summary and lets the planner decide whether the task is clear enough now.
+    /// - Dependencies: нет
     package func submitClarification() {
         let clean = clarifyText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }

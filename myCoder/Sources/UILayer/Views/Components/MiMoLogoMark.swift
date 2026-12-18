@@ -34,6 +34,10 @@ package enum MiMoLogoLoader {
 
     /// SPM resource-bundle file names, in decreasing preference.
     /// Target `myCoder` + product `myCoder` → `myCoder_myCoder.bundle`.
+/// - Input: нет
+/// - Output: [String]
+/// - What: SPM resource-bundle file names, in decreasing preference. Target `myCoder` + product `myCoder` → `myCoder_myCoder.bundle`.
+/// - Dependencies: нет
     package static func candidateBundleNames() -> [String] {
         ["myCoder_myCoder.bundle"]
     }
@@ -89,4 +93,12 @@ package enum MiMoLogoLoader {
 
 package enum MiMoLogoSpec {
     package static let markText = "Mi logo"
+}
+
+extension MyCoderLogoSpec {
+    /// SwiftUI accent color for the myCoder mark; kept in the UI layer so the
+    /// Models layer stays free of SwiftUI.
+    package static var accentColor: Color {
+        Color(red: 0.431, green: 0.906, blue: 0.949)
+    }
 }

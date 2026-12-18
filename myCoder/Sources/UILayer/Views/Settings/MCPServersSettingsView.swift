@@ -10,16 +10,32 @@ package final class MCPHealthSession {
     private let maxConcurrent = 3
     private var running = 0
 
+    /// - Input: `id`.
+    /// - Output: закэшированный статус или nil.
+    /// - What: читает cache.
+    /// - Dependencies: `cache`.
     package func cachedStatus(for id: String) -> MCPHealthStatus? { cache[id] }
 
+    /// - Input: `id`.
+    /// - Output: true, если проверка ещё идёт.
+    /// - What: проверяет inFlight.
+    /// - Dependencies: `inFlight`.
     package func isChecking(_ id: String) -> Bool { inFlight.contains(id) }
 
+    /// - Input: id и статус.
+    /// - Output: нет.
+    /// - What: кэширует статус, снимает in-flight и уменьшает running.
+    /// - Dependencies: `cache`, `inFlight`, `running`.
     package func update(_ id: String, _ status: MCPHealthStatus) {
         cache[id] = status
         inFlight.remove(id)
         running = max(0, running - 1)
     }
 
+    /// - Input: `id`.
+    /// - Output: true, если проверку можно начать.
+    /// - What: не дублирует in-flight и уважает maxConcurrent.
+    /// - Dependencies: `inFlight`, `running`, `maxConcurrent`.
     package func beginCheck(_ id: String) -> Bool {
         guard !inFlight.contains(id), running < maxConcurrent else { return false }
         inFlight.insert(id)
@@ -79,6 +95,10 @@ package struct MCPServersSettingsView: View {
         .onAppear(perform: reloadServers)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: перечитывает MCP-серверы из ресурсов.
+    /// - Dependencies: `AgentResourcesLoader.loadMCPServers`.
     private func reloadServers() {
         servers = AgentResourcesLoader.loadMCPServers()
     }
@@ -163,6 +183,10 @@ package struct InstalledMCPRow: View {
     /// Runs a real health probe (HTTP GET or stdio PATH resolution) with
     /// session caching and concurrency limiting. Skips if already cached this
     /// session or if max concurrent checks are running.
+/// - Input: нет
+/// - Output: нет
+/// - What: Runs a real health probe (HTTP GET or stdio PATH resolution) with session caching and concurrency limiting. Skips if already cached this session or if max concurrent checks are running.
+/// - Dependencies: `MCPHealthSession.shared`, `MCPRegistryManager.load`, `MCPHealthCheckLogic.status`, `MCPHealthChecker`, `MCPHealthStatus`
     private func refreshHealth() async {
         let session = MCPHealthSession.shared
 
@@ -203,6 +227,10 @@ package struct InstalledMCPRow: View {
         _ = session.beginCheck(server.id); session.update(server.id, .unknown)
     }
 
+    /// - Input: `disabled`.
+    /// - Output: нет.
+    /// - What: мутирует mcp.json (setDisabled) и перезагружает список, ошибку показывает.
+    /// - Dependencies: `MCPConfigMutationLogic.setDisabled`, `configURL`, `server`.
     private func setDisabled(_ disabled: Bool) {
         mutationError = nil
         do {
@@ -224,6 +252,10 @@ package struct InstalledMCPRow: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: удаляет сервер из mcp.json и перезагружает список, ошибку показывает.
+    /// - Dependencies: `MCPConfigMutationLogic.remove`, `configURL`, `server`.
     private func remove() {
         mutationError = nil
         do {

@@ -139,6 +139,10 @@ package enum NetworkInterceptor {
     /// ## JS Injected
     /// Overrides XMLHttpRequest and fetch to capture all network traffic.
     /// Data is stored in window.__mycoder_requests and window.__mycoder_responses.
+/// - Input: `bridge` — BrowserAutomationBridge
+/// - Output: нет
+/// - What: Install the network interceptor by injecting JavaScript.
+/// - Dependencies: `BrowserAutomationBridge`, `OrigXHR`, `XMLHttpRequest`, `GET`, `Object.assign`, `JSON.stringify`
     public static func install(bridge: BrowserAutomationBridge) async {
         let js = """
         (function(){
@@ -274,6 +278,10 @@ package enum NetworkInterceptor {
     ///
     /// - Parameter bridge: Browser automation bridge
     /// - Returns: Array of captured requests, sorted by timestamp
+/// - Input: `bridge` — BrowserAutomationBridge
+/// - Output: [CapturedRequest]
+/// - What: Capture all intercepted requests from the browser.
+/// - Dependencies: `BrowserAutomationBridge`, `CapturedRequest`, `JSON.stringify`, `JSONSerialization.jsonObject`, `ISO8601DateFormatter`
     public static func captureRequests(bridge: BrowserAutomationBridge) async -> [CapturedRequest] {
         let js = "JSON.stringify(window.__mycoder_requests || [])"
         guard let json = (try? await bridge.evaluateJS(js)) as? String,
@@ -311,6 +319,10 @@ package enum NetworkInterceptor {
     ///
     /// - Parameter bridge: Browser automation bridge
     /// - Returns: Array of captured responses, sorted by timestamp
+/// - Input: `bridge` — BrowserAutomationBridge
+/// - Output: [CapturedResponse]
+/// - What: Capture all intercepted responses from the browser.
+/// - Dependencies: `BrowserAutomationBridge`, `CapturedResponse`, `JSON.stringify`, `JSONSerialization.jsonObject`, `ISO8601DateFormatter`
     public static func captureResponses(bridge: BrowserAutomationBridge) async -> [CapturedResponse] {
         let js = "JSON.stringify(window.__mycoder_responses || [])"
         guard let json = (try? await bridge.evaluateJS(js)) as? String,
@@ -354,6 +366,10 @@ package enum NetworkInterceptor {
     /// 2. Check body for message/content/prompt fields
     /// 3. Check URL for chat/send/message/api paths
     /// 4. Extract auth tokens from headers
+/// - Input: `requests` — [CapturedRequest]
+/// - Output: ChatAPIEndpoint?
+/// - What: Find chat API endpoint from captured requests.
+/// - Dependencies: `CapturedRequest`, `ChatAPIEndpoint`, `POST`, `Content`, `Type`, `Accept`
     public static func findChatAPI(requests: [CapturedRequest]) -> ChatAPIEndpoint? {
         let postRequests = requests.filter { $0.method.uppercased() == "POST" }
 

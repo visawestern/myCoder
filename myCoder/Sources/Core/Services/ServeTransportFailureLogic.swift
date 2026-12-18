@@ -20,6 +20,10 @@ package enum ServeTransportFailureLogic {
         return (error as? URLError)?.code == .cancelled
     }
 
+    /// - Input: `error` — ошибка транспорта.
+    /// - Output: true, если это сетевое/соединительное падение, не отмена.
+    /// - What: отсекает отмену, распознаёт URLError и типовые тексты.
+    /// - Dependencies: `isCancellation`.
     package static func isConnectionFailure(_ error: Error) -> Bool {
         if isCancellation(error) { return false }
         if error is URLError { return true }
@@ -30,6 +34,10 @@ package enum ServeTransportFailureLogic {
             || description.contains("not connected")
     }
 
+    /// - Input: `isServeRoute`; `error`.
+    /// - Output: true, если serve-маршрут упал по соединению.
+    /// - What: комбинирует маршрут и классификацию ошибки.
+    /// - Dependencies: `isConnectionFailure`.
     package static func shouldMarkServerDisconnected(isServeRoute: Bool, error: Error) -> Bool {
         isServeRoute && isConnectionFailure(error)
     }

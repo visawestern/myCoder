@@ -20,6 +20,10 @@ package enum GitignoreEntryLogic {
         ".mycoder", ".mycoder/", "/.mycoder", "/.mycoder/",
     ]
 
+    /// - Input: `existingContents` — текущий .gitignore или nil.
+    /// - Output: true, если записи ещё нет.
+    /// - What: ищет любой из `recognizedVariants` среди строк; nil-файл требует записи.
+    /// - Dependencies: `recognizedVariants`.
     package static func needsEntry(existingContents: String?) -> Bool {
         guard let existingContents else { return true }
         let alreadyPresent = existingContents
@@ -31,6 +35,10 @@ package enum GitignoreEntryLogic {
 
     /// Returns `existingContents` with a `.mycoder/` line appended if it
     /// isn't already covered, or unchanged if it's already present.
+    /// - Input: `existingContents` — String?
+    /// - Output: String
+    /// - What: Returns `existingContents` with a `.mycoder/` line appended if it isn't already covered, or unchanged if it's already present.
+    /// - Dependencies: нет
     package static func appendingEntry(to existingContents: String?) -> String {
         guard needsEntry(existingContents: existingContents) else { return existingContents ?? "" }
         var content = existingContents ?? ""

@@ -59,6 +59,10 @@ package struct SlashDispatchContext: Equatable {
 /// Maps a parsed slash-command action + app context to concrete side effects.
 /// Pure and Foundation-only so the mapping is unit-testable without UI.
 package enum SlashCommandDispatcher {
+    /// - Input: `action`; `context` — состояние диспетчера.
+    /// - Output: эффекты команды.
+    /// - What: маппит действие слэш-команды на изменения состояния и сообщения.
+    /// - Dependencies: `SlashCommandAction`, `SlashDispatchContext`, `SlashEffect`.
     package static func effects(for action: SlashCommandAction, context: SlashDispatchContext) -> [SlashEffect] {
         switch action {
         case .enterPlanMode: // п.12 — switch session into planning mode
@@ -112,6 +116,10 @@ package enum SlashCommandDispatcher {
     /// Раздел 5 п.14/36: `/test` must name the DETECTED test runner instead of
     /// a generic instruction (and leave the text unchanged when none exists —
     /// the model then reports what it finds).
+/// - Input: `instruction` — String, `runner` — String?
+/// - Output: String
+/// - What: Раздел 5 п.14/36: `/test` must name the DETECTED test runner instead of a generic instruction (and leave the text unchanged when none exists — the model then reports what it finds).
+/// - Dependencies: `Run`
     package static func enrichTestInstruction(_ instruction: String, runner: String?) -> String {
         guard instruction.hasPrefix("Run the project's tests") else { return instruction }
         let argument = instruction
@@ -126,6 +134,10 @@ package enum SlashCommandDispatcher {
     }
 
     /// Markdown summary of the current workspace context for `/context`.
+/// - Input: `c` — SlashDispatchContext
+/// - Output: String
+/// - What: Markdown summary of the current workspace context for `/context`.
+/// - Dependencies: `SlashDispatchContext`, `Context`, `Workspace`, `Agent`, `Model`, `Provider`
     package static func contextSummary(_ c: SlashDispatchContext) -> String {
         var lines = ["🧭 **Context**"]
         if let path = c.workspacePath, !path.isEmpty {
@@ -154,6 +166,10 @@ package enum SlashCommandDispatcher {
 /// `/test` must name the real runner instead of a generic instruction, and
 /// report clearly when none is found.
 package enum TestRunnerDetector {
+    /// - Input: каталог проекта и проверка существования файла.
+    /// - Output: команда тест-раннера или nil.
+    /// - What: первый совпавший маркер (Package.swift, package.json, pytest, Cargo…) решает команду.
+    /// - Dependencies: `FileManager`.
     package static func detect(
         in directory: String,
         fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }

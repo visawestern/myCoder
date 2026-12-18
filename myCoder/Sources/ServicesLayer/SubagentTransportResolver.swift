@@ -25,6 +25,10 @@ package enum SubagentTransportResolver {
     /// Вход: конфигурация маршрутов, первичное назначение композера, снимок
     /// каталога провайдеров, транспорт родителя (fallback). Выход: транспорт
     /// субагента. Зависимости: `ModelRouteResolver`, `RoleTransportResolver`.
+    /// - Input: `configuration` — ModelRoutingConfiguration, `primary` — ModelAssignment, `context` — RoleTransportContext, `fallback` — SubagentRunner.Transport
+    /// - Output: SubagentRunner.Transport
+    /// - What: Возвращает транспорт субагента по конфигурации маршрутов.
+    /// - Dependencies: `ModelRoutingConfiguration`, `ModelAssignment`, `RoleTransportContext`, `SubagentRunner`, `Transport`, `ModelRouteResolver`
     package static func transport(configuration: ModelRoutingConfiguration,
                           primary: ModelAssignment,
                           context: RoleTransportContext,

@@ -103,6 +103,10 @@ package struct ModelMetadataEditor: View {
         .onChange(of: providerID) { _, _ in loadOverride() }
     }
 
+    /// - Input: заголовок, текущее значение, обработчик.
+    /// - Output: Toggle, связанный с внешним значением.
+    /// - What: строит Binding get/set поверх onChange.
+    /// - Dependencies: SwiftUI.
     private func capabilityToggle(
         _ title: String,
         value: Bool,
@@ -114,11 +118,19 @@ package struct ModelMetadataEditor: View {
             .foregroundColor(Color.mimo.textSecondary)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: читает override провайдера/модели или создаёт пустой.
+    /// - Dependencies: `ModelMetadataStore.override`, `ModelMetadataOverride`.
     private func loadOverride() {
         override = ModelMetadataStore.override(providerID: providerID, modelID: modelID)
             ?? ModelMetadataOverride()
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: сохраняет override для провайдера и модели.
+    /// - Dependencies: `ModelMetadataStore.set`.
     private func persist() {
         ModelMetadataStore.set(override, providerID: providerID, modelID: modelID)
     }

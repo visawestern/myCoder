@@ -35,6 +35,10 @@ extension ChatPanelView {
     ///     written there even if the user already switched chats.
     /// - Returns: the project root, or nil when the user cancelled/timed out.
     @MainActor
+/// - Input: `suggestedName` — String, `sessionID` — String?
+/// - Output: String?
+/// - What: Asks for a project folder and binds the CURRENT chat to it — the chat is upgraded in place (same model, history, title), never replaced by a new chat. The model sees the notice and continues working there.
+/// - Dependencies: `NSAlert`, `AppLocalizationKey.locProjectlessWriteTitle`, `AppLocalizationKey.locProjectlessWriteBody`, `AppLocalizationKey.locProjectlessWriteCreate`, `AppLocalizationKey.locCancel`, `SheetModalSupport.alert`
     package func promptCreateProjectForFileWrite(suggestedName: String,
                                          sessionID: String?) async -> String? {
         let alert = NSAlert()
