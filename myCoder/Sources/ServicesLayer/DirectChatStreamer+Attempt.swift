@@ -1,0 +1,173 @@
+import Foundation
+import MyCoderCore
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// Что нужно одному сетевому запросу стрима: сессия, тело и база прошлых
+/// частей ответа, к которой дописывается новый текст.
+struct StreamAttemptInput {
+    let session: URLSession
+    let request: URLRequest
+    let contextBytes: Int
+    let baseContent: String
+    let baseReasoning: String
+    let baseUsage: UsageCapture?
+    let updateInterval: TimeInterval
+}
+
+/// Настройки сторожа тишины одного запроса (книга, п. 1.3): порог карточки,
+/// часы, сигнал «переподключить сейчас» и подписчики UI.
+struct StreamSilenceWatch {
+    let minutes: Int
+    let clock: StreamSilenceClock
+    let reconnectSignal: StreamReconnectSignal?
+    let onSilence: (@MainActor (String?) -> Void)?
+    let onSilenceCard: (@MainActor (String) -> Void)?
+}
+
+extension DirectChatStreamer {
+    /// Один сетевой запрос под присмотром сторожа тишины. Сторож запущен с
+    /// самого начала, ещё до заголовков ответа: «нет ни байта» видно и тогда,
+    /// когда провайдер не ответил вовсе.
+    /// - Input: запрос, бокс попытки, настройки сторожа, подписчик текста.
+    /// - Output: нет; итог (текст, отказ HTTP, флаги) остаётся в боксе.
+    /// - What: гонит чтение и сторожа параллельно; первый закончивший
+    ///   останавливает второго. Сторож заканчивает только броском
+    ///   `StreamInterruption.reconnectRequested` по кнопке «переподключить».
+    /// - Dependencies: `performAttempt`, `watchSilence`, task group.
+    static func runWatchedAttempt(
+        _ input: StreamAttemptInput,
+        box: StreamAttemptBox,
+        watch: StreamSilenceWatch,
+        onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
+    ) async throws {
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                try await performAttempt(input, box: box, onUpdate: onUpdate)
+            }
+            group.addTask {
+                try await watchSilence(box: box, watch: watch)
+            }
+            _ = try await group.next()
+            group.cancelAll()
+        }
+    }
+
+    /// Открывает соединение и читает ответ одного запроса.
+    /// - Input: запрос, бокс попытки, подписчик текста.
+    /// - Output: нет; ответ не 2xx сохраняется в боксе как `StreamHTTPFailure`
+    ///   (вместе с меткой Retry-After), SSE — в аккумуляторе бокса.
+    /// - What: отмечает приход заголовков, читает тело ошибки целиком или
+    ///   SSE-строки построчно.
+    /// - Dependencies: `URLSession.bytes`, `ModelRotationLogic.retryAfterHeader`,
+    ///   `readStream`.
+    static func performAttempt(
+        _ input: StreamAttemptInput,
+        box: StreamAttemptBox,
+        onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
+    ) async throws {
+        let (bytes, response) = try await input.session.bytes(for: input.request)
+        guard let http = response as? HTTPURLResponse else {
+            throw DirectChatError.transport("No response from \(input.request.url?.absoluteString ?? "")")
+        }
+        box.markResponded()
+        guard (200..<300).contains(http.statusCode) else {
+            var errorData = Data()
+            for try await byte in bytes {
+                errorData.append(byte)
+            }
+            var text = String(data: errorData, encoding: .utf8) ?? ""
+            // Ротация моделей читает, когда кончится лимит (Retry-After и т.п.).
+            let headers = http.allHeaderFields.reduce(into: [String: String]()) { $0["\($1.key)"] = "\($1.value)" }
+            if let reset = ModelRotationLogic.retryAfterHeader(headers) {
+                text += "\n\(ModelRotationLogic.retryAfterMarker) \(reset)]"
+            }
+            box.recordHTTPFailure(StreamHTTPFailure(status: http.statusCode, body: text))
+            return
+        }
+        try await readStream(bytes: bytes, box: box, input: input, onUpdate: onUpdate)
+    }
+
+    /// Читает SSE-строки одного сетевого запроса и складывает их в `box`.
+    /// - Input: поток байтов, бокс попытки, база прошлых частей и интервал
+    ///   обновления из `input`, подписчик текста.
+    /// - Output: нет; прогресс уходит в `onUpdate`, итог остаётся в боксе.
+    /// - What: каждая строка (и keep-alive) обновляет часы сокета, строка с
+    ///   новым содержимым — ещё и часы модели; UI обновляется не чаще интервала.
+    /// - Dependencies: `StreamAttemptBox.ingest`, `StreamDiagnostics`.
+    static func readStream(
+        bytes: URLSession.AsyncBytes,
+        box: StreamAttemptBox,
+        input: StreamAttemptInput,
+        onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
+    ) async throws {
+        var lastEmit = Date.distantPast
+        for try await line in bytes.lines {
+            if Task.isCancelled { throw CancellationError() }
+            if StreamDiagnostics.isEnabled {
+                StreamDiagnostics.log("[SSE] " + line)
+            }
+            guard let update = box.ingest(line, contextBytes: input.contextBytes) else { continue }
+            if StreamDiagnostics.isEnabled {
+                StreamDiagnostics.log("[UPDATE] content+=\(update.content.count) reasoning+=\(update.reasoning.count) usage=\(update.usage.map { "\($0.totalTokens)" } ?? "nil")")
+            }
+            let now = Date()
+            if now.timeIntervalSince(lastEmit) >= input.updateInterval {
+                lastEmit = now
+                let combined = DirectChatStreamUpdate(
+                    content: input.baseContent + update.content,
+                    reasoning: input.baseReasoning.isEmpty
+                        ? update.reasoning : input.baseReasoning + update.reasoning,
+                    usage: update.usage ?? input.baseUsage
+                )
+                await MainActor.run { onUpdate(combined) }
+            }
+        }
+    }
+
+    /// Сторожевые «часы тишины» (п. 1.3): на каждом шаге часов меряет тишину
+    /// сокета и тишину модели и публикует статус. Три случая:
+    /// keep-alive без текста — статус «модель молчит», без карточки;
+    /// ни байта — статус «нет данных», после N минут карточка; ход не
+    /// завершается ни там, ни там. Обрыв сокета сторож не ловит — его видит
+    /// чтение, и переподключение не ждёт решения по карточке.
+    /// - Input: бокс попытки, настройки сторожа.
+    /// - Output: нет; бросает `StreamInterruption.reconnectRequested`, когда
+    ///   пользователь нажал «переподключить сейчас».
+    /// - What: публикует статус только при изменении, карточку — один раз за
+    ///   попытку; при отмене группы тихо выходит.
+    /// - Dependencies: `StreamSilenceLogic.snapshot`, `StreamSilenceClock`,
+    ///   `StreamReconnectSignal`.
+    static func watchSilence(box: StreamAttemptBox, watch: StreamSilenceWatch) async throws {
+        var lastStatus: String?
+        while true {
+            do {
+                try await watch.clock.tick()
+            } catch {
+                // Группа отменила сторож после конца потока — тихо выходим,
+                // не превращая нормальный конец в CancellationError.
+                return
+            }
+            if Task.isCancelled { return }
+            let snapshot = StreamSilenceLogic.snapshot(
+                lastByte: box.lastActivity, lastProgress: box.lastProgress,
+                now: watch.clock.now(), silenceMinutes: watch.minutes)
+            if snapshot.statusText != lastStatus {
+                lastStatus = snapshot.statusText
+                let text = lastStatus
+                await MainActor.run { watch.onSilence?(text) }
+            }
+            if snapshot.promptsReconnect, box.markPrompted() {
+                let message = L.t("The connection has been silent for %@: keep waiting or reconnect now?",
+                                  StreamSilenceLogic.formatElapsed(snapshot.elapsed))
+                StreamDiagnostics.log("[SILENCE] " + message)
+                await MainActor.run { watch.onSilenceCard?(message) }
+            }
+            if watch.reconnectSignal?.consume() == true {
+                box.requestReconnect()
+                throw StreamInterruption.reconnectRequested
+            }
+        }
+    }
+}

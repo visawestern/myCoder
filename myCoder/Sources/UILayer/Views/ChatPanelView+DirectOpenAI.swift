@@ -123,6 +123,10 @@ extension ChatPanelView {
             silenceMinutes: appState.settings.streamSilenceMinutes,
             reconnectSignal: streamReconnectSignal,
             onSilence: { text in
+                // Тишина кончилась (пришли данные) или попытка завершилась
+                // обрывом и идёт переподключение: карточка «соединение
+                // молчит» больше не о текущем потоке — убираем её (п. 1.3).
+                if text == nil { self.silenceReconnectMessage = nil }
                 guard let sid = self.messageStore.sessionID(owningMessageID: assistantID)
                     ?? self.messageStore.currentSessionID else { return }
                 GenerationLogStore.shared.setStatus(sessionID: sid, text.map { "⏳ " + $0 })

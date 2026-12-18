@@ -8,27 +8,57 @@ package enum StreamInterruption: Error {
     case reconnectRequested
 }
 
+/// Ответ провайдера с кодом не 2xx: код и тело (заголовок Retry-After уже
+/// дописан в тело меткой). Разбирает его основной цикл стримера.
+package struct StreamHTTPFailure: Sendable {
+    package let status: Int
+    package let body: String
+}
+
 /// Общее состояние читателя SSE и сторожевых часов тишины одного запроса.
 /// Изменяемое состояние защищено `Mutex` (книга, п. 4.2), а не ручным NSLock.
+///
+/// Двое часов (п. 1.3): `activity` — последний байт любой строки (keep-alive
+/// тоже), `progress` — последний прогресс модели (текст, reasoning, вызов,
+/// usage, [DONE]). Так сторож отличает «сокет жив, модель молчит» от «нет ни
+/// байта». Отсчёт идёт с момента создания бокса, то есть и до заголовков ответа.
 package final class StreamAttemptBox: Sendable {
     private struct State {
         var accumulator = DirectChatStreamAccumulator()
-        var activity = Date()
+        var activity: Date
+        var progress: Date
         var prompted = false
         var reconnect = false
+        var responded = false
+        var httpFailure: StreamHTTPFailure?
     }
 
-    private let state = Mutex(State())
+    private let state: Mutex<State>
+    private let now: @Sendable () -> Date
 
-    /// Принять строку; любая строка (включая `: ping`) = признак жизни.
+    /// - Input: источник времени (в тестах — виртуальные часы).
+    /// - Output: бокс с часами, запущенными с текущего момента.
+    /// - What: начинает отсчёт тишины с начала запроса.
+    /// - Dependencies: `Mutex`.
+    init(now: @escaping @Sendable () -> Date = { Date() }) {
+        let start = now()
+        self.now = now
+        self.state = Mutex(State(activity: start, progress: start))
+    }
+
+    /// Принять строку; любая строка (включая `: ping`) = признак жизни сокета,
+    /// а прогресс модели — только строка, которая изменила ответ.
     /// - Input: строка SSE и размер контекста.
     /// - Output: обновление видимого текста или nil.
-    /// - What: под замком обновляет время активности и копит ответ.
+    /// - What: под замком обновляет оба времени активности и копит ответ.
     /// - Dependencies: `DirectChatStreamAccumulator`, `Mutex`.
     func ingest(_ line: String, contextBytes: Int) -> DirectChatStreamUpdate? {
-        state.withLock { state in
-            state.activity = Date()
-            return state.accumulator.ingest(line, contextBytes: contextBytes)
+        let moment = now()
+        return state.withLock { state in
+            state.activity = moment
+            let update = state.accumulator.ingest(line, contextBytes: contextBytes)
+            if update != nil { state.progress = moment }
+            return update
         }
     }
 
@@ -38,6 +68,51 @@ package final class StreamAttemptBox: Sendable {
     /// - Dependencies: `Mutex`.
     var lastActivity: Date {
         state.withLock { $0.activity }
+    }
+
+    /// - Input: нет.
+    /// - Output: момент последнего прогресса модели.
+    /// - What: читает время прогресса под замком.
+    /// - Dependencies: `Mutex`.
+    var lastProgress: Date {
+        state.withLock { $0.progress }
+    }
+
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: отмечает, что пришли заголовки ответа — сокет открыт, и сам
+    ///   приход заголовков считается байтом.
+    /// - Dependencies: `Mutex`.
+    func markResponded() {
+        let moment = now()
+        state.withLock { state in
+            state.responded = true
+            state.activity = moment
+        }
+    }
+
+    /// - Input: нет.
+    /// - Output: true, если провайдер успел ответить заголовками.
+    /// - What: отличает «соединение не открылось» от «оборвался открытый поток».
+    /// - Dependencies: `Mutex`.
+    var responded: Bool {
+        state.withLock { $0.responded }
+    }
+
+    /// - Input: код и тело ответа не 2xx.
+    /// - Output: нет.
+    /// - What: сохраняет отказ провайдера для основного цикла.
+    /// - Dependencies: `Mutex`.
+    func recordHTTPFailure(_ failure: StreamHTTPFailure) {
+        state.withLock { $0.httpFailure = failure }
+    }
+
+    /// - Input: нет.
+    /// - Output: отказ провайдера или nil.
+    /// - What: читает сохранённый отказ под замком.
+    /// - Dependencies: `Mutex`.
+    var httpFailure: StreamHTTPFailure? {
+        state.withLock { $0.httpFailure }
     }
 
     /// Первый вызов после N минут тишины возвращает true (карточка один раз).

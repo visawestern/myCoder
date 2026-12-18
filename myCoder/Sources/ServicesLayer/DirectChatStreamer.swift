@@ -90,20 +90,23 @@ package enum DirectChatStreamer {
     /// length` в тексте и открытом блоке tool продолжается запросом «continue exactly
     /// where you stopped» (не больше `maxContinuations`); закрытый сокет без
     /// `[DONE]`/`finish_reason` переподключается по политике бесконечных
-    /// повторов п. 1.2 и дописывает ответ. Тишина открытого сокета не рвёт
-    /// ход: растёт строка «нет данных mm:ss», после `silenceMinutes` минут
-    /// показывается карточка, а ход прекращает только «Стоп».
+    /// повторов п. 1.2 и дописывает ответ — сразу, не дожидаясь решения по
+    /// карточке тишины; если после частичного ответа не открывается и новое
+    /// соединение, повторы идут на месте (пауза 5 → 300 с, до «Стоп»). Тишина
+    /// не рвёт ход: при живом сокете с одними keep-alive растёт строка «модель
+    /// молчит mm:ss», без единого байта — «нет данных mm:ss», а после
+    /// `silenceMinutes` минут показывается карточка; ход прекращает только «Стоп».
     ///
     /// - Input: адрес и ключ провайдера, модель, сообщения, параметры вызова,
     ///   таймаут и интервал обновления, лимит продолжений и минут тишины,
-    ///   инструменты, сигналы переподключения и ручного повтора, квоты,
-    ///   сессия и подписчики UI.
+    ///   часы сторожа тишины (в тестах виртуальные), инструменты, сигналы
+    ///   переподключения и ручного повтора, квоты, сессия и подписчики UI.
     /// - Output: полный результат хода: текст, причина завершения,
     ///   использование и число продолжений.
     /// - What: стримит ответ, склеивает продолжения по лимиту вывода,
     ///   переподключается при обрыве и не рвёт ход по тишине.
     /// - Dependencies: `RequestRetryPolicy`, `StreamContinuationLogic`,
-    ///   `QuotaGate`, `DirectChatStreamTransport`.
+    ///   `QuotaGate`, `runWatchedAttempt`, `StreamSilenceClock`.
     package static func stream(
         baseURL: String,
         apiKey: String?,
@@ -114,6 +117,7 @@ package enum DirectChatStreamer {
         updateInterval: TimeInterval = 0.12,
         maxContinuations: Int = StreamContinuationLogic.defaultMaxContinuations,
         silenceMinutes: Int = 10,
+        silenceClock: StreamSilenceClock = .live,
         tools: [[String: Any]]? = nil,
         reconnectSignal: StreamReconnectSignal? = nil,
         retryNow: RetryNowSignal? = nil,
@@ -183,15 +187,20 @@ package enum DirectChatStreamer {
         var continuationCount = 0
         var reconnectCount = 0
         var continuationFailures = 0
-        // После частичного ответа повторяем только недостающую часть.
-        // Ошибки квоты и авторизации по-прежнему обрабатывает ротация.
-        /// - Input: `error` — ошибка продолжения.
-        /// - Output: нет; бросает исходную ошибку, если продолжение невозможно.
-        /// - What: при транзиентной ошибке и остатке продолжений делает retry с джиттером.
-        /// - Dependencies: `ModelRotationLogic`, `RequestRetryPolicy`, `continuationCount`.
+        // После частичного ответа (продолжение по лимиту или переподключение
+        // после обрыва) повторяем только недостающую часть, на месте: иначе
+        // внешний повтор начал бы ответ заново. Ошибки квоты и авторизации
+        // по-прежнему обрабатывает ротация.
+        /// - Input: `error` — ошибка продолжения или переподключения.
+        /// - Output: нет; бросает исходную ошибку, если повторять на месте нечего.
+        /// - What: при транзиентной ошибке после продолжения или обрыва делает
+        ///   retry с джиттером; повторы бесконечны, прерывает только «Стоп».
+        /// - Dependencies: `ModelRotationLogic`, `RequestRetryPolicy`,
+        ///   `continuationCount`, `reconnectCount`.
         func retryContinuation(_ error: Error) async throws {
             try Task.checkCancellation()
-            guard continuationCount > 0, ModelRotationLogic.classify(error) == .transient else {
+            guard continuationCount > 0 || reconnectCount > 0,
+                  ModelRotationLogic.classify(error) == .transient else {
                 throw error
             }
             continuationFailures += 1
@@ -234,43 +243,60 @@ package enum DirectChatStreamer {
                 StreamDiagnostics.log("[REQ] \(url) body=\(String(data: request.httpBody ?? Data(), encoding: .utf8) ?? "")")
             }
 
-            let bytes: URLSession.AsyncBytes
-            let response: URLResponse
+            // Один сетевой запрос (п. 1.3): чтение и сторож тишины идут
+            // вместе с самого начала, ещё до заголовков ответа, — полная
+            // тишина без единого байта тоже видна. Нажатие «переподключить»,
+            // сделанное до этой попытки (например, по карточке, пока сокет уже
+            // оборвался и шла пауза), устарело: свежий поток оно не рвёт.
+            _ = reconnectSignal?.consume()
+            let box = StreamAttemptBox(now: silenceClock.now)
+            let attemptContextBytes = currentMessages.reduce(0) { $0 + $1.content.utf8.count }
+            let input = StreamAttemptInput(
+                session: activeSession, request: request, contextBytes: attemptContextBytes,
+                baseContent: combinedContent, baseReasoning: combinedReasoning,
+                baseUsage: combinedUsage, updateInterval: updateInterval)
+            let watch = StreamSilenceWatch(
+                minutes: silenceMinutes, clock: silenceClock, reconnectSignal: reconnectSignal,
+                onSilence: onSilence, onSilenceCard: onSilenceCard)
+            var socketError: String?
             do {
-                (bytes, response) = try await activeSession.bytes(for: request)
-            } catch let error as URLError where error.code != .cancelled {
+                try await runWatchedAttempt(input, box: box, watch: watch, onUpdate: onUpdate)
+            } catch let error as URLError where error.code != .cancelled && !box.responded && !box.reconnectRequested {
+                // Соединение не открылось (сеть, DNS, прокси): повтор по
+                // политике п. 1.2, а после частичного ответа — на месте.
+                await MainActor.run { onSilence?(nil) }
                 if let proxy { ModelProxyRotation.shared.markFailed(proxy) }
                 try await retryContinuation(error)
                 continue
+            } catch {
+                await MainActor.run { onSilence?(nil) }
+                let interrupted = box.reconnectRequested
+                    || (!Task.isCancelled && (error is URLError || error is StreamInterruption))
+                guard interrupted else { throw error }
+                // Сокет закрылся/сброшен или пользователь нажал
+                // «переподключить»: это временный сбой, а не конец хода.
+                if let urlError = error as? URLError {
+                    socketError = "URLError \(urlError.code.rawValue)"
+                }
             }
-            guard let http = response as? HTTPURLResponse else {
-                throw DirectChatError.transport("No response from \(url)")
-            }
-            guard (200..<300).contains(http.statusCode) else {
-                if http.statusCode == 401 || http.statusCode == 403,
+            await MainActor.run { onSilence?(nil) }
+
+            if let failure = box.httpFailure {
+                if failure.status == 401 || failure.status == 403,
                    let key = effectiveKey, !key.isEmpty,
                    let rejectedProviderID = resolved.providerID {
                     // Ключ отклонён: в пул-кулдаун и повторить другим ключом
                     // (внешняя политика повторов снова пройдёт preflight).
                     ProviderKeyHealthStore.markRejected(providerID: rejectedProviderID, key: key)
                     let note = L.t("Provider rejected the API key (HTTP %@): switching to the next key from the pool",
-                                   String(http.statusCode))
+                                   String(failure.status))
                     StreamDiagnostics.log("[KEY] " + note)
                     await MainActor.run { onNotice?(note) }
                 }
-                var errorData = Data()
-                for try await byte in bytes {
-                    errorData.append(byte)
-                }
-                var text = String(data: errorData, encoding: .utf8) ?? ""
-                // Model rotation reads when the limit ends (Retry-After and similar).
-                let headers = http.allHeaderFields.reduce(into: [String: String]()) { $0["\($1.key)"] = "\($1.value)" }
-                if let reset = ModelRotationLogic.retryAfterHeader(headers) {
-                    text += "\n\(ModelRotationLogic.retryAfterMarker) \(reset)]"
-                }
+                let text = failure.body
                 // При ошибке размера запроса сохраняем tools и сразу уменьшаем лимит.
                 let oversized = ModelRotationLogic.isOversizedRequest(text)
-                if http.statusCode == 400, activeTools != nil, !oversized {
+                if failure.status == 400, activeTools != nil, !oversized {
                     activeTools = nil
                     let note = L.t("Provider rejected native tools (HTTP 400): falling back to text tool emulation")
                     StreamDiagnostics.log("[TOOLS] " + note)
@@ -299,53 +325,15 @@ package enum DirectChatStreamer {
                         continue
                     }
                 }
-                try await retryContinuation(DirectChatError.http(status: http.statusCode, body: text))
+                try await retryContinuation(DirectChatError.http(status: failure.status, body: text))
                 continue
             }
 
-            // One network attempt: the reader consumes SSE lines while the
-            // watchdog measures silence and can abandon the wait on request.
-            let box = StreamAttemptBox()
-            let attemptContextBytes = currentMessages.reduce(0) { $0 + $1.content.utf8.count }
-            do {
-                try await withThrowingTaskGroup(of: Void.self) { group in
-                    group.addTask {
-                        try await readStream(
-                            bytes: bytes,
-                            box: box,
-                            contextBytes: attemptContextBytes,
-                            baseContent: combinedContent,
-                            baseReasoning: combinedReasoning,
-                            baseUsage: combinedUsage,
-                            updateInterval: updateInterval,
-                            onUpdate: onUpdate
-                        )
-                    }
-                    group.addTask {
-                        try await watchSilence(
-                            box: box,
-                            silenceMinutes: silenceMinutes,
-                            reconnectSignal: reconnectSignal,
-                            onSilence: onSilence,
-                            onSilenceCard: onSilenceCard
-                        )
-                    }
-                    _ = try await group.next()
-                    group.cancelAll()
-                }
-            } catch {
-                await MainActor.run { onSilence?(nil) }
-                let interrupted = box.reconnectRequested
-                    || (!Task.isCancelled && (error is URLError || error is StreamInterruption))
-                guard interrupted else { throw error }
-                // Сокет закрылся/сброшен или пользователь нажал
-                // «переподключить»: это временный сбой, а не конец хода.
-            }
-            await MainActor.run { onSilence?(nil) }
-
             // A provider that ignored `stream: true` sent one JSON body.
             let fallback = box.sawDataLine ? nil : box.fallbackResult(contextBytes: attemptContextBytes)
-            guard fallback != nil || !box.isEmpty else {
+            // «Переподключить сейчас» при пустом ответе — не ошибка, а
+            // немедленное переподключение (ниже, как нетерминальный конец).
+            guard fallback != nil || !box.isEmpty || box.reconnectRequested else {
                 // The provider reported an error inside the stream: surface its
                 // text (retryable like a gateway failure) instead of "empty".
                 if let streamError = box.streamError {
@@ -376,9 +364,11 @@ package enum DirectChatStreamer {
                 reconnectCount += 1
                 let reason = StreamSilenceLogic.endReason(
                     done: box.sawDone, finishReason: box.finishReason,
-                    cancelled: Task.isCancelled)
+                    cancelled: Task.isCancelled,
+                    reconnectRequested: box.reconnectRequested,
+                    socketError: socketError)
                 let lastByte = StreamSilenceLogic.formatElapsed(
-                    Date().timeIntervalSince(box.lastActivity))
+                    silenceClock.now().timeIntervalSince(box.lastActivity))
                 let consoleLine = L.t("Stream ended: %@ (last byte %@ s ago, %@ chars received)",
                                       reason, lastByte, String(combinedContent.count))
                 StreamDiagnostics.log("[STREAM] " + consoleLine)
@@ -464,89 +454,6 @@ package enum DirectChatStreamer {
                 toolCalls: combinedToolCalls,
                 continuationsUsed: continuationCount
             )
-        }
-    }
-
-    /// Читает SSE-строки одного сетевого запроса и складывает их в `box`.
-    /// Input: поток байтов, общий бокс, базовый текст прошлых частей.
-    /// Output: ничего; прогресс уходит в `onUpdate`, итог остаётся в боксе.
-    /// - Input: `bytes` — URLSession.AsyncBytes, `box` — StreamAttemptBox, `contextBytes` — Int, `baseContent` — String, `baseReasoning` — String, `baseUsage` — UsageCapture?, `updateInterval` — TimeInterval, `onUpdate` — @escaping @MainActor (DirectChatStreamUpdate) -> Void
-    /// - Output: нет
-    /// - What: Читает SSE-строки одного сетевого запроса и складывает их в `box`.
-    /// - Dependencies: `URLSession`, `AsyncBytes`, `StreamAttemptBox`, `UsageCapture`, `TimeInterval`, `DirectChatStreamUpdate`
-    private static func readStream(
-        bytes: URLSession.AsyncBytes,
-        box: StreamAttemptBox,
-        contextBytes: Int,
-        baseContent: String,
-        baseReasoning: String,
-        baseUsage: UsageCapture?,
-        updateInterval: TimeInterval,
-        onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
-    ) async throws {
-        var lastEmit = Date.distantPast
-        for try await line in bytes.lines {
-            if Task.isCancelled { throw CancellationError() }
-            if StreamDiagnostics.isEnabled {
-                StreamDiagnostics.log("[SSE] " + line)
-            }
-            guard let update = box.ingest(line, contextBytes: contextBytes) else { continue }
-            if StreamDiagnostics.isEnabled {
-                StreamDiagnostics.log("[UPDATE] content+=\(update.content.count) reasoning+=\(update.reasoning.count) usage=\(update.usage.map { "\($0.totalTokens)" } ?? "nil")")
-            }
-            let now = Date()
-            if now.timeIntervalSince(lastEmit) >= updateInterval {
-                lastEmit = now
-                let combined = DirectChatStreamUpdate(
-                    content: baseContent + update.content,
-                    reasoning: baseReasoning.isEmpty ? update.reasoning : baseReasoning + update.reasoning,
-                    usage: update.usage ?? baseUsage
-                )
-                await MainActor.run { onUpdate(combined) }
-            }
-        }
-    }
-
-    /// Сторожевые «часы тишины»: пока открыт сокет, каждые полсекунды меряет
-    /// время с последнего байта (keep-alive `: ping` его сбрасывает, потому что
-    /// считается любая пришедшая строка), публикует статус и после N минут
-    /// показывает карточку. Ход не завершает — только сообщает.
-    /// - Input: `box` — StreamAttemptBox, `silenceMinutes` — Int, `reconnectSignal` — StreamReconnectSignal?, `onSilence` — (@MainActor (String?) -> Void)?, `onSilenceCard` — (@MainActor (String) -> Void)?
-    /// - Output: нет
-    /// - What: Сторожевые «часы тишины»: пока открыт сокет, каждые полсекунды меряет время с последнего байта (keep-alive `: ping` его сбрасывает, потому что считается любая пришедшая строка), публикует статус и после N минут показывает карточку. Ход не завершает — только сообщает.
-    /// - Dependencies: `StreamAttemptBox`, `StreamReconnectSignal`, `StreamSilenceLogic.snapshot`, `The`, `StreamSilenceLogic.formatElapsed`, `StreamInterruption.reconnectRequested`
-    private static func watchSilence(
-        box: StreamAttemptBox,
-        silenceMinutes: Int,
-        reconnectSignal: StreamReconnectSignal?,
-        onSilence: (@MainActor (String?) -> Void)?,
-        onSilenceCard: (@MainActor (String) -> Void)?
-    ) async throws {
-        var lastStatus: String?
-        while true {
-            do {
-                try await Task.sleep(nanoseconds: 500_000_000)
-            } catch {
-                // Группа отменила сторож после конца потока — тихо выходим,
-                // не превращая нормальный конец в CancellationError.
-                return
-            }
-            let snapshot = StreamSilenceLogic.snapshot(
-                lastByte: box.lastActivity, now: Date(), silenceMinutes: silenceMinutes)
-            if snapshot.statusText != lastStatus {
-                lastStatus = snapshot.statusText
-                let text = lastStatus
-                await MainActor.run { onSilence?(text) }
-            }
-            if snapshot.promptsReconnect, box.markPrompted() {
-                let message = L.t("The connection has been silent for %@: keep waiting or reconnect now?",
-                                  StreamSilenceLogic.formatElapsed(snapshot.elapsed))
-                await MainActor.run { onSilenceCard?(message) }
-            }
-            if reconnectSignal?.consume() == true {
-                box.requestReconnect()
-                throw StreamInterruption.reconnectRequested
-            }
         }
     }
 }

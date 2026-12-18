@@ -1,25 +1,89 @@
 import Foundation
 import Synchronization
 
+/// Какая тишина сейчас в потоке (книга улучшений, п. 1.3). Три случая
+/// различаются, потому что у них разная реакция:
+/// - `active` — данные модели идут, статуса нет;
+/// - `keepAliveOnly` — сокет жив (приходят `: ping` и пустые кадры), но модель
+///   не прислала ни текста, ни вызова: статус «модель молчит», без карточки и
+///   без самостоятельного переподключения;
+/// - `noData` — нет ни одного байта: статус «нет данных», а после N минут
+///   карточка «ждать / переподключить сейчас». Ход не завершается ни в одном
+///   из случаев — его прекращает только «Стоп».
+package enum StreamSilenceKind: Equatable, Sendable {
+    case active
+    case keepAliveOnly
+    case noData
+}
+
 /// Снимок «часов тишины» SSE-потока (книга улучшений, п. 1.3).
 package struct StreamSilenceSnapshot: Equatable, Sendable {
+    /// Секунды с последнего байта (любой строки, включая keep-alive).
     package let elapsed: TimeInterval
+    /// Секунды с последнего прогресса модели (текст, reasoning, вызов, usage).
+    /// Не меньше `elapsed`: прогресс без байта невозможен.
+    package let progressElapsed: TimeInterval
     package let silenceMinutes: Int
 
-    package init(elapsed: TimeInterval, silenceMinutes: Int) {
-        self.elapsed = max(0, elapsed)
+    /// - Input: тишина по байтам, порог карточки, тишина по прогрессу модели
+    ///   (nil — считать равной тишине по байтам).
+    /// - Output: снимок.
+    /// - What: отрицательное время зажимается в 0, порог — не меньше минуты,
+    ///   тишина модели — не меньше тишины сокета.
+    /// - Dependencies: нет.
+    package init(elapsed: TimeInterval, silenceMinutes: Int, progressElapsed: TimeInterval? = nil) {
+        let socketSilence = max(0, elapsed)
+        self.elapsed = socketSilence
         self.silenceMinutes = max(1, silenceMinutes)
+        self.progressElapsed = max(socketSilence, progressElapsed ?? socketSilence)
     }
 
-    /// Показывать строку «нет данных 2:15» после 60 секунд тишины.
-    package var showsStatus: Bool { elapsed >= StreamSilenceLogic.statusDelay }
-    /// Показывать карточку «соединение молчит» после N минут тишины.
+    /// Вид тишины: полная тишина сокета важнее молчания модели.
+    package var kind: StreamSilenceKind {
+        if elapsed >= StreamSilenceLogic.statusDelay { return .noData }
+        if progressElapsed >= StreamSilenceLogic.statusDelay { return .keepAliveOnly }
+        return .active
+    }
+    /// Показывать строку статуса после 60 секунд тишины (любого вида).
+    package var showsStatus: Bool { kind != .active }
+    /// Карточка «соединение молчит» — только когда N минут нет ни байта;
+    /// живой сокет с одними keep-alive карточку не вызывает.
     package var promptsReconnect: Bool { elapsed >= TimeInterval(silenceMinutes * 60) }
     /// Строка статуса для UI или nil, пока тишина меньше минуты.
     package var statusText: String? {
-        guard showsStatus else { return nil }
-        return L.t("No data for %@", StreamSilenceLogic.formatElapsed(elapsed))
+        switch kind {
+        case .active:
+            return nil
+        case .keepAliveOnly:
+            return L.t("Model is silent for %@ — connection alive (keep-alive only)",
+                       StreamSilenceLogic.formatElapsed(progressElapsed))
+        case .noData:
+            return L.t("No data for %@", StreamSilenceLogic.formatElapsed(elapsed))
+        }
     }
+}
+
+/// Часы сторожа тишины: «сейчас» и шаг ожидания между проверками. В работе —
+/// настоящее время и полсекунды; тесты подставляют виртуальное время, чтобы
+/// проверять минуты тишины без настоящего ожидания.
+package struct StreamSilenceClock: Sendable {
+    package let now: @Sendable () -> Date
+    package let tick: @Sendable () async throws -> Void
+
+    /// - Input: источник времени и шаг ожидания (бросает при отмене).
+    /// - Output: часы.
+    /// - What: хранит обе функции.
+    /// - Dependencies: нет.
+    package init(now: @escaping @Sendable () -> Date,
+                 tick: @escaping @Sendable () async throws -> Void) {
+        self.now = now
+        self.tick = tick
+    }
+
+    /// Настоящие часы: системное время и проверка раз в полсекунды.
+    package static let live = StreamSilenceClock(
+        now: { Date() },
+        tick: { try await Task.sleep(nanoseconds: 500_000_000) })
 }
 
 /// Сигнал «переподключить сейчас» из карточки тишины (п. 1.3): UI просит
@@ -60,13 +124,17 @@ package enum StreamSilenceLogic {
     package static let minimumReconnectMinutes = 1
     package static let maximumReconnectMinutes = 120
 
-    /// - Input: момент последнего байта, «сейчас», N минут из настроек.
+    /// - Input: момент последнего байта, момент последнего прогресса модели
+    ///   (nil — тот же, что у байта), «сейчас», N минут из настроек.
     /// - Output: снимок с прошедшей тишиной и ограниченным порогом карточки.
     /// - What: порог зажимается в 1…120 минут, отрицательная тишина не считается.
     /// - Dependencies: `StreamSilenceSnapshot`.
-    package static func snapshot(lastByte: Date, now: Date, silenceMinutes: Int) -> StreamSilenceSnapshot {
+    package static func snapshot(lastByte: Date, lastProgress: Date? = nil,
+                                 now: Date, silenceMinutes: Int) -> StreamSilenceSnapshot {
         let minutes = min(max(silenceMinutes, minimumReconnectMinutes), maximumReconnectMinutes)
-        return StreamSilenceSnapshot(elapsed: now.timeIntervalSince(lastByte), silenceMinutes: minutes)
+        return StreamSilenceSnapshot(
+            elapsed: now.timeIntervalSince(lastByte), silenceMinutes: minutes,
+            progressElapsed: now.timeIntervalSince(lastProgress ?? lastByte))
     }
 
     /// - Input: строка SSE.
@@ -92,14 +160,20 @@ package enum StreamSilenceLogic {
         return String(format: "%d:%02d", minutes, secs)
     }
 
-    /// - Input: как закончился поток.
+    /// - Input: как закончился поток: [DONE], finish_reason, отмена, запрос
+    ///   «переподключить сейчас», ошибка сокета (nil — обычный EOF).
     /// - Output: причина для консоли.
-    /// - What: различает отмену, [DONE], finish_reason и молчаливый EOF.
+    /// - What: различает отмену, [DONE], finish_reason, ручное переподключение,
+    ///   потерю сокета и молчаливый EOF.
     /// - Dependencies: нет.
-    package static func endReason(done: Bool, finishReason: String?, cancelled: Bool) -> String {
+    package static func endReason(done: Bool, finishReason: String?, cancelled: Bool,
+                                  reconnectRequested: Bool = false,
+                                  socketError: String? = nil) -> String {
         if cancelled { return "cancelled by user" }
         if done { return "EOF after [DONE]" }
         if let finishReason, !finishReason.isEmpty { return "EOF after finish_reason=\(finishReason)" }
+        if reconnectRequested { return "reconnect requested by user (socket was still open)" }
+        if let socketError { return "connection lost: \(socketError) (treated as interrupted stream)" }
         return "EOF without [DONE] (treated as interrupted stream)"
     }
 }

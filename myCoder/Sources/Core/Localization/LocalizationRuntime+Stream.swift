@@ -12,5 +12,19 @@ extension LocalizationRuntime {
         "Kimi is overloaded (busy notice dismissed)": "Kimi перегружен (окно занятости закрыто)",
         "Kimi quota is still exhausted": "Квота Kimi всё ещё исчерпана",
         "The provider failed to generate a response": "Провайдер не сгенерировал ответ",
+        // Книга, п. 1.3: три вида тишины стрима и переподключение после обрыва.
+        "Model is silent for %@ — connection alive (keep-alive only)":
+            "Модель молчит %@ — соединение живо (приходят только keep-alive)",
+        "No data for %@": "Нет данных %@",
+        "Connection is silent": "Соединение молчит",
+        "The connection has been silent for %@: keep waiting or reconnect now?":
+            "Соединение молчит уже %@: ждать дальше или переподключиться сейчас?",
+        "Keep waiting": "Ждать дальше",
+        "Reconnect now": "Переподключить сейчас",
+        "Connection dropped without [DONE] — reconnecting in %@ s (attempt %@)":
+            "Соединение оборвалось без [DONE] — переподключение через %@ с (попытка %@)",
+        "Reconnecting to the provider now (requested)": "Переподключаюсь к провайдеру сейчас (по запросу)",
+        "Stream ended: %@ (last byte %@ s ago, %@ chars received)":
+            "Поток завершён: %@ (последний байт %@ назад, получено символов: %@)",
     ]
 }

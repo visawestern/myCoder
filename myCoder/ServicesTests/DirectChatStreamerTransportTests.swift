@@ -223,7 +223,8 @@ struct DirectChatStreamerTransportTests {
             onUpdate: { _ in })
         #expect(result.content == "Первая часть. Вторая часть.")
         #expect(FakeSSEProtocol.requestCount(host: host) == 2)
-        #expect(notices.contains { $0.contains("reconnecting") })
+        // Метка «[DONE]» есть в строке обрыва на обоих языках интерфейса.
+        #expect(notices.contains { $0.contains("[DONE]") })
         // Второй запрос несёт уже полученную часть и просьбу продолжить.
         let second = FakeSSEProtocol.body(host: host, at: 1) ?? ""
         #expect(second.contains("Первая часть."))
