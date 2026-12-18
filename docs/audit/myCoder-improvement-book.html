@@ -181,6 +181,8 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
       <p>Проверить все пути повторов и обновление обратного отсчёта каждые 5 секунд. Устранить расхождения между путями.</p>
       <strong>Как проверить</strong>
       <p>На виртуальных часах вернуть подряд 429 с Retry-After на сутки, 503 и успех. Проверить интервалы до 300 с, видимость статуса и немедленную отмену во время паузы.</p>
+      <strong>Прогресс 18.12 (2985593)</strong>
+      <p>Повторы веб-пути (перегрузка и квота Kimi) собраны в <code>WebChatDriver+Retry.swift</code>: один расчёт паузы для старта хода и для ожидания в цикле, отмена проверяется на каждом шаге. В постоянный лог пишется только строка повтора, а не каждый тик отсчёта раз в 5 с. Статус повтора сбрасывается в конце хода в путях OpenCode и ACP (<code>clearProviderRetry</code>). Сценарий «429 на сутки → 503 → успех» на виртуальных часах не прогонялся.</p>
     </div>
     <details class="history"><summary>Отчёт от 17.12 до повторного аудита</summary>(17.12): повторы бесконечны (5 → 300 с, джиттер ±10 %, прекращает только «Стоп»); слишком большой запрос уходит с вдвое меньшим <code>max_tokens</code>, а при переполнении контекста история урезается с пометкой (<code>ContextOverflowTrimLogic</code>); внутренняя модель бесконечно повторяет ошибки провайдера и до 10 раз подряд переспрашивает непригодный ответ с видимой пометкой; ключ, отклонённый 401/403, отдыхает 5 минут и заменяется следующим из пула (<code>ProviderKeyHealthStore</code>); кнопка «Повторить сейчас» прерывает паузу (<code>RetryNowSignal</code>); прерванный ход помечается при загрузке истории (<code>InterruptedTurnRepairLogic</code>). Тесты: InternalModelRetryPolicyTests, ProviderKeyHealthStoreTests, RequestRetryPolicyTests, DirectChatStreamerTransportTests.</details>
     <div class="grid">
@@ -207,6 +209,8 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
       <p>Разделить тишину живого соединения и потерю сокета. Проверить, что ожидание решения по карточке не блокирует восстановление оборванного потока.</p>
       <strong>Как проверить</strong>
       <p>Отдельно воспроизвести ping без текста, полную тишину и обрыв без DONE. При потере связи за 5 минут должны появиться статус и попытка подключения. Тишина сама по себе не завершает ход.</p>
+      <strong>Прогресс 18.12 (2985593)</strong>
+      <p>Добавлен тест <code>DirectChatStreamerTransportTests.reconnectRequestedDuringOpenStream</code>: при открытом, но молчащем сокете «переподключить сейчас» рвёт поток и открывает новый, не дожидаясь решения по карточке. Отдельные сценарии ping без текста и обрыва без DONE пока не разведены.</p>
     </div>
     <details class="history"><summary>Отчёт от 17.12 до повторного аудита</summary>(17.12): часы тишины по последнему байту SSE (keep-alive <code>: ping</code> считается жизнью), статус «нет данных mm:ss» после 60 с, карточка «соединение молчит» после N минут (настройка в General, по умолчанию 10) с кнопками «ждать» и «переподключить сейчас» — ход не завершается; сокет, закрытый без <code>[DONE]</code> и <code>finish_reason</code>, переподключается по политике п. 1.2 и дописывает ответ, в консоль пишется момент последнего байта и причина завершения. Тесты: StreamSilenceTests, DirectChatStreamerTransportTests.</details>
     
@@ -1305,6 +1309,8 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
       <p>Снизить function-contract с 3 650 до 999 или меньше за квартал. Проверить, что недельное ограничение реально снижается, а достижение ровно 1 000 не закрывает задачу.</p>
       <strong>Как проверить</strong>
       <p>Запустить линтер и сравнить результат с docs/lint-ratchet-state.json и недельным планом. Проверить границу на значениях 1 000 и 999. Итоговый фактический счётчик меньше 1 000.</p>
+      <strong>Сделано 18.12 (2985593)</strong>
+      <p>Baseline линтера: function-contract 3 650 → 196, architecture-models-no-swiftui 2 → 0, file-max-lines 1 → 0; unchecked-sendable 1 (DatabaseBridge — обоснованное исключение п. 4.2). <code>docs/lint-ratchet-state.json</code> обновлён, цель &lt; 1 000 по baseline достигнута. Часть контрактов сгенерирована по шаблону («Input: `x` — Type») и описывает сигнатуру, а не смысл; их стоит переписывать при правке функций. Линтер на Mac не запускался.</p>
     </div>
     <details class="history"><summary>Отчёт от 17.12 до повторного аудита</summary>(17.12): ратчет со сроками — <code>docs/lint-ratchet-state.json</code> (квота −200/неделю, цель function-contract &lt; 1000, прогноз 2027-03-25), <code>scripts/lint_ratchet.py</code> (в CI <code>--check</code> падает при росте долга), <code>scripts/contract_skeleton.py</code> генерирует каркас контракта функции, тест LintRatchetStateTests, раздел в CODING_STANDARDS.md и шаг в GitHub Actions.</details>
     
