@@ -30,6 +30,7 @@
 
 - 5.1: ошибки хранения и транспортов больше не исчезают молча. В Storage осталось 14 `try?`, каждый с пометкой `// best-effort:` и причиной; остальные пишут строку в журнал через новый `AppLog.attempt` или пробрасывают ошибку (восстановление снимка, откат чек-листа, экспорт пространства имён). Непарсящийся ответ провайдера пишется в журнал с первыми 300 символами тела. Отдельный ратчет на Storage, общий потолок `try?` 1014 → 894. Тесты: AppLogAttemptTests, StorageErrorVisibilityTests (БД только для чтения, занятый файл), TransportErrorVisibilityTests.
 - 4.2 (часть): ещё 27 классов вне UILayer переведены с `@unchecked Sendable` и NSLock на `Sendable` с `Mutex` (провайдеры, MCP, браузер, цели, удаление проекта, ротация прокси, кулдауны моделей и др.); NSLock в Core и ServicesLayer 56 → 29. Каждое чтение-изменение-запись — одна секция `withLock`. Тесты: MutexConversionStressTests (1 000 параллельных операций на тип), конкурентные проверки SecretRedactor и LogFile.
+- Книга 4.2: удалённый канал (RemoteMyCoderClient, RemoteRequestReader, RemoteServerRuntime, RemoteReplayGuard) и CodeGraphAutoUpdater переведены на Mutex без @unchecked; тесты одновременного доступа в Tests/RemoteConcurrencyTests и ServicesTests/CodeGraphAutoUpdaterTests.
 
 #### Книга улучшений (2026-12-17)
 

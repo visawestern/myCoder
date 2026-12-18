@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import ObjectiveC
+import Synchronization
 
 /// Удалённый доступ без системного хранилища ключей и без TLS-сертификата: обычный HTTP на 8767,
 /// но всё тело — сжатый AES-128-GCM конверт. Токен и сессионный ключ
@@ -13,16 +14,16 @@ extension MyCoderAPIServer {
     /// добавить stored property, а `MyCoderAPIServer.swift` принадлежит
     /// другому модулю работы. Живёт ровно столько, сколько сам сервер.
     package var remoteRuntime: RemoteServerRuntime {
-        RemoteServerRuntime.attachLock.lock()
-        defer { RemoteServerRuntime.attachLock.unlock() }
-        if let existing = objc_getAssociatedObject(self, &RemoteServerRuntime.associationKey)
-            as? RemoteServerRuntime {
-            return existing
+        RemoteServerRuntime.attachLock.withLock { _ in
+            if let existing = objc_getAssociatedObject(self, &RemoteServerRuntime.associationKey)
+                as? RemoteServerRuntime {
+                return existing
+            }
+            let created = RemoteServerRuntime()
+            objc_setAssociatedObject(self, &RemoteServerRuntime.associationKey, created,
+                                     .OBJC_ASSOCIATION_RETAIN)
+            return created
         }
-        let created = RemoteServerRuntime()
-        objc_setAssociatedObject(self, &RemoteServerRuntime.associationKey, created,
-                                 .OBJC_ASSOCIATION_RETAIN)
-        return created
     }
 
     /// Поднимает слушатель с заранее заданным сессионным ключом.
@@ -125,8 +126,7 @@ extension MyCoderAPIServer {
             }
             guard !reader.isFinished else { return }
             if let error { Self.appendLog("Remote receive error: \(error)") }
-            if let data, !data.isEmpty { reader.buffer.append(data) }
-            let buffer = reader.buffer
+            let buffer = reader.append(data)
             guard buffer.count <= Self.remoteMaxRequestBytes else {
                 self.finish(reader, with: self.remoteError(413, "payload too large"))
                 return
@@ -322,88 +322,110 @@ extension MyCoderAPIServer {
     }
 }
 
-/// Буфер и флаг фазы чтения одного соединения: накапливает байты без
-/// копирования на каждой итерации и гарантирует, что таймаут чтения и
-/// маршрутизация не сработают оба.
-package final class RemoteRequestReader: @unchecked Sendable {
+/// Буфер и флаг фазы чтения одного соединения: гарантирует, что таймаут
+/// чтения и маршрутизация не сработают оба. Буфер и флаг под одним `Mutex`
+/// (книга, п. 4.2): класс `Sendable` без `@unchecked`.
+package final class RemoteRequestReader: Sendable {
+    private struct State: Sendable {
+        var buffer = Data()
+        var finished = false
+    }
+
     package let connection: NWConnection
-    /// Трогается только из callback'ов `receive` — они идут по одному.
-    package var buffer = Data()
-    private let lock = NSLock()
-    private var finished = false
+    private let state = Mutex(State())
 
     package init(connection: NWConnection) { self.connection = connection }
 
-    package var isFinished: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return finished
+    package var isFinished: Bool { state.withLock { $0.finished } }
+
+    /// Накопленные байты запроса.
+    package var buffer: Data { state.withLock { $0.buffer } }
+
+    /// Дописывает очередную порцию из `receive`.
+    ///
+    /// - Input: данные из callback'а `receive` (nil или пустые — ничего не дописывается).
+    /// - Output: весь накопленный буфер после дописывания.
+    /// - What: дописывание и снимок — одна секция, поэтому снимок всегда полный.
+    /// - Dependencies: `Mutex`.
+    package func append(_ data: Data?) -> Data {
+        state.withLock { state in
+            if let data, !data.isEmpty { state.buffer.append(data) }
+            return state.buffer
+        }
     }
 
     /// Закрывает фазу чтения. true — только для первого вызова.
+    ///
+    /// - Input: нет.
+    /// - Output: true для первого вызова, затем false.
+    /// - What: проверка и установка флага — одна секция.
+    /// - Dependencies: `Mutex`.
     package func finishReading() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        guard !finished else { return false }
-        finished = true
-        return true
+        state.withLock { state in
+            guard !state.finished else { return false }
+            state.finished = true
+            return true
+        }
     }
 }
 
-/// Защищённое блокировкой состояние удалённого листнера: активный
-/// листнер, сессионный ключ, защита от повтора и тестовые швы.
-package final class RemoteServerRuntime: @unchecked Sendable {
-    package static var associationKey: UInt8 = 0
-    package static let attachLock = NSLock()
+/// Состояние удалённого листнера под одним `Mutex` (книга, п. 4.2):
+/// активный листнер, сессионный ключ, защита от повтора и тестовые швы.
+package final class RemoteServerRuntime: Sendable {
+    /// Ключ associated object; `&` требует изменяемую переменную, само
+    /// значение никогда не меняется и не читается.
+    nonisolated(unsafe) package static var associationKey: UInt8 = 0
+    /// Сериализует первое создание рантайма для сервера.
+    package static let attachLock = Mutex(())
 
-    private let lock = NSLock()
-    private var listener: NWListener?
-    private var key: Data?
-    private var clockStorage: () -> Date = Date.init
-    private var readTimeoutStorage: TimeInterval = 30
-    private var performerStorage: ((String, [String: Any]) async throws -> [String: Any])?
-    package let replayGuard = RemoteReplayGuard()
+    /// Действие удалённого вызова (DI-шов для тестов).
+    package typealias ActionPerformer = @Sendable (String, [String: Any]) async throws -> [String: Any]
 
-    /// Выполняет замыкание под `NSLock`.
-    ///
-    /// - Input: замыкание без побочных эффектов на саму блокировку.
-    /// - Output: результат замыкания.
-    /// - What: `lock`/`defer unlock` вокруг `body`; замыкание не должно вызывать другие `locked`-методы (блокировка не рекурсивная).
-    /// - Dependencies: `NSLock`.
-    private func locked<T>(_ body: () -> T) -> T {
-        lock.lock(); defer { lock.unlock() }
-        return body()
+    /// Изменяемая часть рантайма; живёт только внутри `Mutex`.
+    private struct State: Sendable {
+        var listener: NWListener?
+        var key: Data?
+        var clock: @Sendable () -> Date = { Date() }
+        var readTimeout: TimeInterval = 30
+        var performer: ActionPerformer?
     }
 
+    private let state = Mutex(State())
+    package let replayGuard = RemoteReplayGuard()
+
+    package init() {}
+
     /// Часы для проверки `ts` (тесты подменяют).
-    package var clock: () -> Date {
-        get { locked { clockStorage } }
-        set { locked { clockStorage = newValue } }
+    package var clock: @Sendable () -> Date {
+        get { state.withLock { $0.clock } }
+        set { state.withLock { $0.clock = newValue } }
     }
 
     /// Предел фазы чтения запроса (от accept до полного тела).
     package var readTimeout: TimeInterval {
-        get { locked { readTimeoutStorage } }
-        set { locked { readTimeoutStorage = newValue } }
+        get { state.withLock { $0.readTimeout } }
+        set { state.withLock { $0.readTimeout = newValue } }
     }
 
     /// DI-шов: тесты считают исполненные действия без `AppState`.
-    package var actionPerformer: ((String, [String: Any]) async throws -> [String: Any])? {
-        get { locked { performerStorage } }
-        set { locked { performerStorage = newValue } }
+    package var actionPerformer: ActionPerformer? {
+        get { state.withLock { $0.performer } }
+        set { state.withLock { $0.performer = newValue } }
     }
 
-    package var sessionKey: Data? { locked { key } }
-    package var isListening: Bool { locked { listener != nil } }
+    package var sessionKey: Data? { state.withLock { $0.key } }
+    package var isListening: Bool { state.withLock { $0.listener != nil } }
     /// Фактический порт активного листнера (при `startRemote(port: 0)` — выданный ОС); nil до `.ready` и без листнера.
-    package var boundPort: UInt16? { locked { listener?.port?.rawValue } }
+    package var boundPort: UInt16? { state.withLock { $0.listener?.port?.rawValue } }
 
     /// Отдаёт ключ сессии, только если листнер сейчас работает.
     ///
     /// - Input: нет.
     /// - Output: 16-байтный ключ или nil, если листнер не поднят.
     /// - What: даёт `startRemote` идемпотентность: повторный старт возвращает действующий ключ и не выдаёт новый, который сервер отверг бы.
-    /// - Dependencies: нет (состояние под блокировкой).
+    /// - Dependencies: `Mutex` состояния.
     package func activeKeyIfListening() -> Data? {
-        locked { listener != nil ? key : nil }
+        state.withLock { $0.listener != nil ? $0.key : nil }
     }
 
     /// Запоминает активный листнер и ключ сессии.
@@ -411,22 +433,27 @@ package final class RemoteServerRuntime: @unchecked Sendable {
     /// - Input: листнер `NWListener` и 16-байтный ключ.
     /// - Output: нет.
     /// - What: атомарно записывает оба значения; прежний листнер не отменяется (это делает вызывающий).
-    /// - Dependencies: нет.
+    /// - Dependencies: `Mutex` состояния.
     package func attach(_ listener: NWListener, key: Data) {
-        locked {
-            self.listener = listener
-            self.key = key
+        state.withLock { state in
+            state.listener = listener
+            state.key = key
         }
     }
 
     /// Сбрасывает только если это всё ещё текущий листнер (старый
     /// `.cancelled` не должен снести только что поднятый новый).
     /// `clearKey: false` — сбой (порт занят): ключ не трогаем.
+    ///
+    /// - Input: листнер-кандидат, сбрасывать ли ключ.
+    /// - Output: нет.
+    /// - What: сравнение и сброс — одна секция.
+    /// - Dependencies: `Mutex` состояния.
     package func detach(_ candidate: NWListener, clearKey: Bool) {
-        locked {
-            guard listener === candidate else { return }
-            listener = nil
-            if clearKey { key = nil }
+        state.withLock { state in
+            guard state.listener === candidate else { return }
+            state.listener = nil
+            if clearKey { state.key = nil }
         }
     }
 
@@ -435,12 +462,12 @@ package final class RemoteServerRuntime: @unchecked Sendable {
     /// - Input: нет.
     /// - Output: прежний `NWListener` или nil, если его не было.
     /// - What: атомарно обнуляет и листнер, и ключ; отмена листнера остаётся на вызывающем (`stopRemote`).
-    /// - Dependencies: нет.
+    /// - Dependencies: `Mutex` состояния.
     package func reset() -> NWListener? {
-        locked {
-            let old = listener
-            listener = nil
-            key = nil
+        state.withLock { state in
+            let old = state.listener
+            state.listener = nil
+            state.key = nil
             return old
         }
     }
@@ -471,25 +498,31 @@ package final class RemoteServerRuntime: @unchecked Sendable {
 /// (2 окна: вызов с `ts` из будущего остаётся валидным до now+2·window),
 /// поэтому забытый nonce уже не пройдёт проверку `ts`. При переполнении
 /// кэш отказывает (fail-closed), а не вытесняет записи.
-package final class RemoteReplayGuard: @unchecked Sendable {
+/// Кэш под `Mutex` (книга, п. 4.2).
+package final class RemoteReplayGuard: Sendable {
     package static let window: TimeInterval = 600
     package static let retention: TimeInterval = 2 * window
 
-    private let lock = NSLock()
-    private var seen: [String: Date] = [:]
+    private let seen = Mutex<[String: Date]>([:])
     private let capacity: Int
 
     package init(capacity: Int = 100_000) { self.capacity = capacity }
 
     /// true — nonce новый и записан; false — повтор или кэш переполнен.
+    ///
+    /// - Input: nonce вызова и текущее время.
+    /// - Output: true — записан, false — повтор или переполнение.
+    /// - What: проверка, чистка просроченных и запись — одна секция.
+    /// - Dependencies: `Mutex`.
     package func register(_ nonce: String, now: Date) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        if let expiry = seen[nonce], expiry > now { return false }
-        if seen.count >= capacity {
-            seen = seen.filter { $0.value > now }
-            guard seen.count < capacity else { return false }
+        seen.withLock { seen in
+            if let expiry = seen[nonce], expiry > now { return false }
+            if seen.count >= capacity {
+                seen = seen.filter { $0.value > now }
+                guard seen.count < capacity else { return false }
+            }
+            seen[nonce] = now.addingTimeInterval(Self.retention)
+            return true
         }
-        seen[nonce] = now.addingTimeInterval(Self.retention)
-        return true
     }
 }

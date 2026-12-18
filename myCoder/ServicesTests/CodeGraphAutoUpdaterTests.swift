@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
@@ -11,11 +12,10 @@ import MyCoderTestSupport
 struct CodeGraphAutoUpdaterTests {
 
     /// Счётчик вызовов с замком: обновление идёт на своей очереди.
-    private final class Calls: @unchecked Sendable {
-        private let lock = NSLock()
-        private var paths: [String] = []
-        func add(_ path: String) { lock.lock(); paths.append(path); lock.unlock() }
-        var all: [String] { lock.lock(); defer { lock.unlock() }; return paths }
+    private final class Calls: Sendable {
+        private let paths = Mutex<[String]>([])
+        func add(_ path: String) { paths.withLock { $0.append(path) } }
+        var all: [String] { paths.withLock { $0 } }
     }
 
     @Test("Пачка изменений даёт один проход графа на проект")
@@ -29,6 +29,20 @@ struct CodeGraphAutoUpdaterTests {
         #expect(calls.all.filter { $0 == "/p/a" }.count == 1)
         #expect(calls.all.filter { $0 == "/p/b" }.count == 1)
         #expect(!calls.all.contains(""))
+    }
+
+    @Test("Книга 4.2: schedule из 500 задач сразу — один проход на проект")
+    func concurrentSchedulesCoalesce() async throws {
+        let calls = Calls()
+        let updater = CodeGraphAutoUpdater(update: { calls.add($0) })
+        await withTaskGroup(of: Void.self) { group in
+            for index in 0..<500 {
+                group.addTask { updater.schedule(projectPath: index.isMultiple(of: 2) ? "/p/x" : "/p/y", delay: 0.3) }
+            }
+        }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        #expect(calls.all.filter { $0 == "/p/x" }.count == 1)
+        #expect(calls.all.filter { $0 == "/p/y" }.count == 1)
     }
 
     @Test("Изменение файла и открытие проекта планируют обновление графа")

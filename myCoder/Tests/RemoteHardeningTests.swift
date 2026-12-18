@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import CryptoKit
 import Network
+import Synchronization
 @testable import myCoder
 @testable import MyCoderUI
 @testable import MyCoderServices
@@ -297,11 +298,10 @@ struct RemoteHardeningTests {
 
     // MARK: - Helpers
 
-    final class Counter: @unchecked Sendable {
-        private let lock = NSLock()
-        private var count = 0
-        var value: Int { lock.lock(); defer { lock.unlock() }; return count }
-        func increment() { lock.lock(); count += 1; lock.unlock() }
+    final class Counter: Sendable {
+        private let count = Mutex(0)
+        var value: Int { count.withLock { $0 } }
+        func increment() { count.withLock { $0 += 1 } }
     }
 
     static func makeCountingServer(delay: TimeInterval = 0)

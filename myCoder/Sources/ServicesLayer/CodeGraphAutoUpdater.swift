@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -7,22 +8,32 @@ import MyCoderStorage
 /// когда файл проекта меняется, встроенный граф кода перечитывает только
 /// изменённые файлы. Изменения собираются в пачку: граф обновляется через
 /// `debounce` секунд после последнего события, а не на каждое сохранение.
-package final class CodeGraphAutoUpdater: @unchecked Sendable {
+///
+/// Книга, п. 4.2: вместо отменяемых `DispatchWorkItem` на очереди каждое
+/// планирование получает номер под `Mutex`; отложенный проход выполняется,
+/// только если его номер для проекта всё ещё последний. Класс `Sendable`
+/// без `@unchecked`.
+package final class CodeGraphAutoUpdater: Sendable {
     package static let shared = CodeGraphAutoUpdater()
     /// Пауза после последнего изменения перед обновлением графа.
     package static let debounce: TimeInterval = 2
 
+    /// Номера планирований; живёт только внутри `Mutex`.
+    private struct Schedule: Sendable {
+        var next: UInt64 = 0
+        var latest: [String: UInt64] = [:]
+    }
+
     private let queue = DispatchQueue(label: "mycoder.codegraph.autoupdate", qos: .utility)
-    /// Отложенный проход по каждому проекту; доступ только на `queue`.
-    private var pending: [String: DispatchWorkItem] = [:]
-    private let update: (String) -> Void
+    private let tickets = Mutex(Schedule())
+    private let update: @Sendable (String) -> Void
 
     /// - Input: функция обновления графа проекта (в тестах — подставная).
     /// - Output: экземпляр.
     /// - What: по умолчанию инкрементальный `CodeIndexService.ensureIndexed`
     ///   по сохранённому файловому индексу; ошибка пишется в лог.
     /// - Dependencies: `CodeIndexService`, `ProjectFileIndexStore`.
-    package init(update: @escaping (String) -> Void = CodeGraphAutoUpdater.updateGraph) {
+    package init(update: @escaping @Sendable (String) -> Void = { CodeGraphAutoUpdater.updateGraph(projectPath: $0) }) {
         self.update = update
     }
 
@@ -30,18 +41,30 @@ package final class CodeGraphAutoUpdater: @unchecked Sendable {
     /// - Output: нет.
     /// - What: откладывает обновление графа; новое событие того же проекта
     ///   сдвигает его, так что пачка изменений даёт один проход.
-    /// - Dependencies: `queue`, `debounce`.
+    /// - Dependencies: `queue`, `tickets` (`Mutex`), `debounce`.
     package func schedule(projectPath: String, delay: TimeInterval = CodeGraphAutoUpdater.debounce) {
         guard !projectPath.isEmpty else { return }
-        queue.async {
-            self.pending[projectPath]?.cancel()
-            let item = DispatchWorkItem { [weak self] in
-                guard let self else { return }
-                self.pending[projectPath] = nil
-                self.update(projectPath)
-            }
-            self.pending[projectPath] = item
-            self.queue.asyncAfter(deadline: .now() + delay, execute: item)
+        let ticket = tickets.withLock { state -> UInt64 in
+            state.next += 1
+            state.latest[projectPath] = state.next
+            return state.next
+        }
+        queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.claim(projectPath: projectPath, ticket: ticket) else { return }
+            self.update(projectPath)
+        }
+    }
+
+    /// - Input: папка проекта и номер отложенного прохода.
+    /// - Output: true — проход последний для проекта и снят с учёта.
+    /// - What: проверка и снятие номера — одна секция, поэтому из пачки
+    ///   событий выполняется ровно один проход.
+    /// - Dependencies: `tickets` (`Mutex`).
+    private func claim(projectPath: String, ticket: UInt64) -> Bool {
+        tickets.withLock { state in
+            guard state.latest[projectPath] == ticket else { return false }
+            state.latest[projectPath] = nil
+            return true
         }
     }
 

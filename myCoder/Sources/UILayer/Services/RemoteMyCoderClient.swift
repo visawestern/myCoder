@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 package enum RemoteClientError: LocalizedError {
     case notConnected
@@ -22,10 +23,10 @@ package enum RemoteClientError: LocalizedError {
 /// по обычному HTTP. Внутри конверта — `ts` и одноразовый `nonce`, поэтому
 /// перехваченный конверт нельзя проиграть повторно.
 ///
-/// Изменяемое состояние (`connection`, `URLSession`) защищено блокировкой:
-/// панель, REST и тесты зовут клиента с разных потоков.
-package final class RemoteMyCoderClient: @unchecked Sendable {
-    package struct Connection {
+/// Изменяемое состояние (`connection`, `URLSession`) лежит под `Mutex`
+/// (книга, п. 4.2): панель, REST и тесты зовут клиента с разных потоков.
+package final class RemoteMyCoderClient: Sendable {
+    package struct Connection: Sendable {
         package let host: String
         package let port: UInt16
         package let token: String
@@ -41,39 +42,34 @@ package final class RemoteMyCoderClient: @unchecked Sendable {
 
     package static let shared = RemoteMyCoderClient()
 
-    private let lock = NSLock()
-    private var connectionStorage: Connection?
-    private var sessionStorage: URLSession?
-    private let makeSession: () -> URLSession
-    /// Часы для `ts` внутри конверта (тесты подменяют).
-    private let clock: () -> Date
+    /// Изменяемая часть клиента; живёт только внутри `Mutex`.
+    private struct State: Sendable {
+        var connection: Connection?
+        var session: URLSession?
+    }
 
-    package init(sessionFactory: @escaping () -> URLSession = {
+    private let state = Mutex(State())
+    private let makeSession: @Sendable () -> URLSession
+    /// Часы для `ts` внутри конверта (тесты подменяют).
+    private let clock: @Sendable () -> Date
+
+    package init(sessionFactory: @escaping @Sendable () -> URLSession = {
         URLSession(configuration: .ephemeral)
-    }, clock: @escaping () -> Date = Date.init) {
+    }, clock: @escaping @Sendable () -> Date = { Date() }) {
         makeSession = sessionFactory
         self.clock = clock
     }
 
-    /// Выполняет замыкание под `NSLock`.
-    ///
-    /// - Input: замыкание без обращения к другим `locked`-методам.
-    /// - Output: результат замыкания.
-    /// - What: защищает `connectionStorage` и `sessionStorage`, к которым ходят панель, REST и тесты из разных потоков; блокировка не рекурсивная.
-    /// - Dependencies: `NSLock`.
-    private func locked<T>(_ body: () -> T) -> T {
-        lock.lock(); defer { lock.unlock() }
-        return body()
-    }
+    package var connection: Connection? { state.withLock { $0.connection } }
 
-    package var connection: Connection? { locked { connectionStorage } }
-
-    /// Текущая сессия; после `disconnect()` создаётся заново.
+    /// Текущая сессия; после `disconnect()` создаётся заново. Проверка и
+    /// создание — одна секция, поэтому две параллельные отправки не получат
+    /// две разные сессии.
     private var urlSession: URLSession {
-        locked {
-            if let sessionStorage { return sessionStorage }
+        state.withLock { state in
+            if let session = state.session { return session }
             let created = makeSession()
-            sessionStorage = created
+            state.session = created
             return created
         }
     }
@@ -83,7 +79,7 @@ package final class RemoteMyCoderClient: @unchecked Sendable {
     /// - Input: хост, порт, токен и 16-байтный ключ сессии.
     /// - Output: JSON с подтверждением.
     /// - What: проверяет длину ключа и создаёт соединение.
-    /// - Dependencies: Foundation.
+    /// - Dependencies: Foundation, `Mutex` состояния.
     package func connect(host: String,
                  port: UInt16 = RemoteMyCoderSession.tlsPort,
                  token: String,
@@ -91,7 +87,8 @@ package final class RemoteMyCoderClient: @unchecked Sendable {
         guard let key = Data(base64Encoded: sessionKey), key.count == 16 else {
             throw RemoteClientError.badResponse("session key must be 16 bytes base64")
         }
-        locked { connectionStorage = Connection(host: host, port: port, token: token, key: key) }
+        let connection = Connection(host: host, port: port, token: token, key: key)
+        state.withLock { $0.connection = connection }
         return ["ok": true, "transport": "aes-128-gcm", "host": host, "port": port]
     }
 
@@ -148,10 +145,10 @@ package final class RemoteMyCoderClient: @unchecked Sendable {
     /// Забывает соединение и отменяет запросы в полёте. Следующий `connect`
     /// получит новую `URLSession` (инвалидированную повторно не используем).
     package func disconnect() {
-        let session: URLSession? = locked {
-            connectionStorage = nil
-            let old = sessionStorage
-            sessionStorage = nil
+        let session: URLSession? = state.withLock { state in
+            state.connection = nil
+            let old = state.session
+            state.session = nil
             return old
         }
         session?.invalidateAndCancel()
