@@ -13,10 +13,10 @@ extension ProjectWebToolExecutor {
     /// Перед запуском команда проходит проверку безопасности внутренней
     /// моделью (аудит A6). Опасная или непроверенная команда возвращает
     /// ошибку и не запускается.
-/// - Input: call
-/// - Output: tool result
-/// - What: launches a sub-agent or the legacy browser session
-/// - Dependencies: subagentLauncher, bridge, WebChatDriver
+    /// - Input: call
+    /// - Output: tool result
+    /// - What: launches a sub-agent or the legacy browser session
+    /// - Dependencies: subagentLauncher, bridge, WebChatDriver
     package func executeTask(call: WebToolCall) async -> String {
         guard let description = call.arguments["description"],
               let prompt = call.arguments["prompt"] else {

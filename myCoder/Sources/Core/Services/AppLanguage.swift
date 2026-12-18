@@ -14,10 +14,10 @@ package enum AppLanguage: String, CaseIterable, Identifiable, Codable {
 
     package var id: String { rawValue }
 
-/// - Input: `stored` — сохранённый rawValue.
-/// - Output: язык; `.english` для неизвестного значения.
-/// - What: безопасно декодирует настройку языка.
-/// - Dependencies: `AppLanguage`.
+    /// - Input: `stored` — сохранённый rawValue.
+    /// - Output: язык; `.english` для неизвестного значения.
+    /// - What: безопасно декодирует настройку языка.
+    /// - Dependencies: `AppLanguage`.
     package static func from(stored: String) -> AppLanguage {
         AppLanguage(rawValue: stored) ?? .english
     }

@@ -3,10 +3,10 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 package enum WebSendCompletionLogic {
-/// - Input: `event` — событие web-чата.
-/// - Output: true, если событие завершает ход.
-/// - What: финальный ответ засчитывается при видимом тексте, честная ошибка — всегда.
-/// - Dependencies: `WebChatEvent`, `ProviderResponseValidationLogic.hasVisibleContent`.
+    /// - Input: `event` — событие web-чата.
+    /// - Output: true, если событие завершает ход.
+    /// - What: финальный ответ засчитывается при видимом тексте, честная ошибка — всегда.
+    /// - Dependencies: `WebChatEvent`, `ProviderResponseValidationLogic.hasVisibleContent`.
     package static func recordsCompletion(for event: WebChatEvent) -> Bool {
         switch event {
         case .final(let text):

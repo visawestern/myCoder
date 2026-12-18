@@ -160,10 +160,10 @@ package struct ExpectedTasksSection: View {
 
     /// Opens the child chat linked to an expected task (it is listed in the
     /// right panel while running).
-/// - Input: child id
-/// - Output: none
-/// - What: opens the child transcript when known
-/// - Dependencies: appState.subagentSessions, sessions
+    /// - Input: child id
+    /// - Output: none
+    /// - What: opens the child transcript when known
+    /// - Dependencies: appState.subagentSessions, sessions
     private func openSubagentChat(_ childID: String) {
         if let child = appState.subagentSessions.first(where: { $0.id == childID })
             ?? appState.sessions.first(where: { $0.id == childID }) {

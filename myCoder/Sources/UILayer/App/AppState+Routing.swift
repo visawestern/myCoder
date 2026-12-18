@@ -81,10 +81,10 @@ extension AppState {
     /// Вход: корень проекта, id чата. Выход: нет (обновляет published-состояние).
     /// Зависимости: `ModelRoutingStore`, `ModelRouteJournalStore`.
     @MainActor
-/// - Input: `projectRoot` — String, `sessionID` — String?
-/// - Output: нет
-/// - What: Loads the routing configuration for a project/chat pair: chat override first, then the project default, then the empty single-model config. Also refreshes the executed-route journal for that chat.
-/// - Dependencies: `ModelRoutingStore`, `ModelRoutingConfiguration`
+    /// - Input: `projectRoot` — String, `sessionID` — String?
+    /// - Output: нет
+    /// - What: Loads the routing configuration for a project/chat pair: chat override first, then the project default, then the empty single-model config. Also refreshes the executed-route journal for that chat.
+    /// - Dependencies: `ModelRoutingStore`, `ModelRoutingConfiguration`
     package func loadModelRouting(projectRoot: String, sessionID: String?) {
         let stored = ModelRoutingStore().configuration(projectRoot: projectRoot, sessionID: sessionID)
         modelRoutingConfiguration = stored ?? ModelRoutingConfiguration()

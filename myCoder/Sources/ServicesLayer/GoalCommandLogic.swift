@@ -26,10 +26,10 @@ package enum GoalCommand: Equatable, Sendable {
 package enum GoalCommandLogic {
 
     /// A line is a goal command only when it starts with `/goal` (case-insensitive).
-/// - Input: `line` — String
-/// - Output: Bool
-/// - What: A line is a goal command only when it starts with `/goal` (case-insensitive).
-/// - Dependencies: нет
+    /// - Input: `line` — String
+    /// - Output: Bool
+    /// - What: A line is a goal command only when it starts with `/goal` (case-insensitive).
+    /// - Dependencies: нет
     package static func isGoalCommand(_ line: String) -> Bool {
         line.trimmingCharacters(in: .whitespaces)
             .lowercased()

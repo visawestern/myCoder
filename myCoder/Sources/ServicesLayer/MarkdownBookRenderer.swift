@@ -131,10 +131,10 @@ package enum MarkdownBookRenderer {
     }
 
     /// HTML-escape text for any element or attribute.
-/// - Input: `text` — String
-/// - Output: String
-/// - What: HTML-escape text for any element or attribute.
-/// - Dependencies: нет
+    /// - Input: `text` — String
+    /// - Output: String
+    /// - What: HTML-escape text for any element or attribute.
+    /// - Dependencies: нет
     package static func escape(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")

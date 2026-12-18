@@ -11,10 +11,10 @@ import MyCoderStorage
 /// identical to a turn that never started without this.
 package enum ContextStateSnapshotLogic {
 
-/// - Input: флаги режимов, стадия, внутренние модели, число файлов, лог, режимы контекста.
-/// - Output: словарь-снимок состояния контекста для UI.
-/// - What: собирает телеметрию сборки контекста в один блок.
-/// - Dependencies: `ContextAssemblyLogLogic.Log`, `InternalModelRef`.
+    /// - Input: флаги режимов, стадия, внутренние модели, число файлов, лог, режимы контекста.
+    /// - Output: словарь-снимок состояния контекста для UI.
+    /// - What: собирает телеметрию сборки контекста в один блок.
+    /// - Dependencies: `ContextAssemblyLogLogic.Log`, `InternalModelRef`.
     package static func block(isPointContextEnabled: Bool,
                       isLocalQueryPlannerEnabled: Bool,
                       isCompiling: Bool,

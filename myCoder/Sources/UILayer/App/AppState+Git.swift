@@ -261,10 +261,10 @@ extension AppState {
 
     /// Publishes the current workspace as a new GitHub repository via `gh`
     /// (shared by the publish wizard and the `/pr` slash command — E08).
-/// - Input: `ghPath` — String, `repoName` — String, `isPublic` — Bool
-/// - Output: нет
-/// - What: Publishes the current workspace as a new GitHub repository via `gh` (shared by the publish wizard and the `/pr` slash command — E08).
-/// - Dependencies: `GitPublishFlowLogic.isValidRepoName`, `Publishing`, `GitHub`, `GitHubCLIService.createRepository`, `Published`, `Failed`
+    /// - Input: `ghPath` — String, `repoName` — String, `isPublic` — Bool
+    /// - Output: нет
+    /// - What: Publishes the current workspace as a new GitHub repository via `gh` (shared by the publish wizard and the `/pr` slash command — E08).
+    /// - Dependencies: `GitPublishFlowLogic.isValidRepoName`, `Publishing`, `GitHub`, `GitHubCLIService.createRepository`, `Published`, `Failed`
     package func publishWorkspaceToGitHub(ghPath: String, repoName: String, isPublic: Bool) async {
         guard let path = selectedWorkspace?.path else { return }
         guard GitPublishFlowLogic.isValidRepoName(repoName) else { return }
@@ -296,10 +296,10 @@ extension AppState {
     /// Creates a pull request for the current branch via `gh pr create`
     /// (Раздел 5 п.16 — real action for `/pr`).
     @discardableResult
-/// - Input: `title` — String, `body` — String
-/// - Output: Bool
-/// - What: Creates a pull request for the current branch via `gh pr create` (Раздел 5 п.16 — real action for `/pr`).
-/// - Dependencies: `GitPublishFlowLogic.ghExecutablePath`, `GitHub`, `CLI`, `Creating`, `GitHubCLIService.createPullRequest`, `Pull`
+    /// - Input: `title` — String, `body` — String
+    /// - Output: Bool
+    /// - What: Creates a pull request for the current branch via `gh pr create` (Раздел 5 п.16 — real action for `/pr`).
+    /// - Dependencies: `GitPublishFlowLogic.ghExecutablePath`, `GitHub`, `CLI`, `Creating`, `GitHubCLIService.createPullRequest`, `Pull`
     package func createGitHubPullRequest(title: String, body: String) async -> Bool {
         guard let path = selectedWorkspace?.path,
               let ghPath = GitPublishFlowLogic.ghExecutablePath() else {

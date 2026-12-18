@@ -19,7 +19,7 @@ package enum ExpectedTaskVerificationLogic {
     /// - Input: the verifier sub-agent's final text.
     /// - Output: pass, fail(reason) or fail(unparsed).
     /// - What: reads the LAST `VERDICT:` marker (earlier mentions may be
-/// - Dependencies: text
+    /// - Dependencies: text
     package static func verdict(from text: String) -> VerificationVerdict {
         // Маркер читаем из ПОСЛЕДНЕЙ строки, содержащей VERDICT:, и первый
         // маркер внутри неё (F-ET-12): верификатор, процитировавший
@@ -44,10 +44,10 @@ package enum ExpectedTaskVerificationLogic {
     }
 
     /// Prompt for the verifier sub-agent: independent check of the claimed result.
-/// - Input: task, result
-/// - Output: prompt
-/// - What: independent check with a machine verdict
-/// - Dependencies: task
+    /// - Input: task, result
+    /// - Output: prompt
+    /// - What: independent check with a machine verdict
+    /// - Dependencies: task
     package static func verificationPrompt(task: ExpectedTask, result: String) -> String {
         """
         Independently verify this task result. Task: \(task.text)

@@ -7,10 +7,10 @@ extension ChatPanelView {
     /// Transport for a parallel worker: the chat's own send route, resolved
     /// through per-role routing when active. Anything that is not a direct
     /// OpenAI-compatible route is an explicit unsupported transport.
-/// - Input: none
-/// - Output: transport
-/// - What: chat route via role resolution, unsupported otherwise
-/// - Dependencies: currentRoute, routedSubagentTransport
+    /// - Input: none
+    /// - Output: transport
+    /// - What: chat route via role resolution, unsupported otherwise
+    /// - Dependencies: currentRoute, routedSubagentTransport
     package func expectedTaskTransport() -> SubagentRunner.Transport {
         let fallback: SubagentRunner.Transport
         switch currentRoute() {
@@ -29,10 +29,10 @@ extension ChatPanelView {
 
     /// Child context for one expected task: same project, read-only tools,
     /// orchestrator directives.
-/// - Input: task
-/// - Output: child context
-/// - What: read-only tools and orchestrator directives
-/// - Dependencies: selectedWorkspace, expectedTaskTransport
+    /// - Input: task
+    /// - Output: child context
+    /// - What: read-only tools and orchestrator directives
+    /// - Dependencies: selectedWorkspace, expectedTaskTransport
     package func expectedTaskContext(for task: ExpectedTask) -> SubagentRunner.Context {
         let workspacePath = appState.selectedWorkspace?.path
         return SubagentRunner.Context(
@@ -49,10 +49,10 @@ extension ChatPanelView {
     }
 
     /// Current snapshot handed to the orchestrator model.
-/// - Input: task
-/// - Output: work snapshot
-/// - What: collects live chat state
-/// - Dependencies: ChatWorkStateService, messageStore, ToolApprovalCenter
+    /// - Input: task
+    /// - Output: work snapshot
+    /// - What: collects live chat state
+    /// - Dependencies: ChatWorkStateService, messageStore, ToolApprovalCenter
     package func expectedTaskSnapshot(for task: ExpectedTask) -> ChatWorkSnapshot {
         // Каждый чат — отдельный контейнер (owner 14.12): снимок целиком
         // сессионный. Глобальный isLoading/цель/ветка чужого чата раньше
@@ -74,10 +74,10 @@ extension ChatPanelView {
 
     /// Asks the orchestrator what to do with a directive sent mid-turn and
     /// applies the answer: parallel dispatch, inline handoff, or keep deferred.
-/// - Input: task
-/// - Output: none
-/// - What: plans, clamps, stores and dispatches or queues the directive
-/// - Dependencies: OrchestratorIntakePlanner, ExpectedTaskStore, ExpectedTaskDispatcher, messageQueue
+    /// - Input: task
+    /// - Output: none
+    /// - What: plans, clamps, stores and dispatches or queues the directive
+    /// - Dependencies: OrchestratorIntakePlanner, ExpectedTaskStore, ExpectedTaskDispatcher, messageQueue
     package func assessExpectedTask(_ task: ExpectedTask) {
         let snapshot = expectedTaskSnapshot(for: task)
         let projectRoot = appState.selectedWorkspace?.path ?? ""
@@ -204,10 +204,10 @@ extension ChatPanelView {
     /// Worktree pipeline for one directive: the task is marked running, the
     /// coordinator edits/verifies/merges in isolation, the card gets the result.
     /// Only reached when `workerWorktreesEnabled` is on (checked at launch).
-/// - Input: task, proposal, repoRoot
-/// - Output: none
-/// - What: runs the worktree pipeline and stores the result
-/// - Dependencies: WorktreeWorkerCoordinator, ExpectedTaskStore
+    /// - Input: task, proposal, repoRoot
+    /// - Output: none
+    /// - What: runs the worktree pipeline and stores the result
+    /// - Dependencies: WorktreeWorkerCoordinator, ExpectedTaskStore
     package func runWorktreeWorker(for task: ExpectedTask, proposal: IntakeProposal, repoRoot: String) {
         let context = expectedTaskContext(for: task)
         Task {
@@ -243,10 +243,10 @@ extension ChatPanelView {
 
     /// Called when a turn finishes: every deferred directive is assessed again
     /// against the now-idle chat, so nothing waits forever.
-/// - Input: none
-/// - Output: none
-/// - What: re-assesses deferred directives at a checkpoint
-/// - Dependencies: messageStore, ExpectedTaskStore, assessExpectedTask
+    /// - Input: none
+    /// - Output: none
+    /// - What: re-assesses deferred directives at a checkpoint
+    /// - Dependencies: messageStore, ExpectedTaskStore, assessExpectedTask
     package func reevaluateDeferredExpectedTasks() {
         let sessionID = messageStore.currentSessionID ?? appState.selectedSession?.id ?? ""
         // P5 (ревью 2026-12-13): ход мог закончиться в другом, невидимом
@@ -327,10 +327,10 @@ extension ChatPanelView {
     }
 
     /// The active goal scoped to this chat/project, if any.
-/// - Input: none
-/// - Output: goal or nil
-/// - What: active goal scoped to this chat
-/// - Dependencies: GoalStore, GoalContextLogic
+    /// - Input: none
+    /// - Output: goal or nil
+    /// - What: active goal scoped to this chat
+    /// - Dependencies: GoalStore, GoalContextLogic
     package func currentActiveGoal() -> UserGoal? {
         let context = GoalContextLogic.context(
             chatID: appState.selectedSession?.id,
@@ -347,10 +347,10 @@ extension ChatPanelView {
     /// active goal's plan: each step is analysed and verified read-only, then
     /// the plan is updated. A no-op outside orchestrator mode or without a
     /// scoped active goal.
-/// - Input: none
-/// - Output: none
-/// - What: orchestrator-only wave dispatch at a checkpoint
-/// - Dependencies: OrchestratorGoalDispatcher, currentActiveGoal
+    /// - Input: none
+    /// - Output: none
+    /// - What: orchestrator-only wave dispatch at a checkpoint
+    /// - Dependencies: OrchestratorGoalDispatcher, currentActiveGoal
     package func runOrchestratorGoalWaveIfNeeded() {
         guard appState.effectiveContextMode == .orchestrator,
               !appState.isLoading,
@@ -370,10 +370,10 @@ extension ChatPanelView {
 
     /// Analyses one plan step with a read-only sub-agent, then verifies the
     /// claim with a second one. `done` requires both signals.
-/// - Input: goal, item
-/// - Output: verified outcome
-/// - What: read-only analysis plus independent verification
-/// - Dependencies: subagentLauncher, GoalStepVerificationLogic
+    /// - Input: goal, item
+    /// - Output: verified outcome
+    /// - What: read-only analysis plus independent verification
+    /// - Dependencies: subagentLauncher, GoalStepVerificationLogic
     package func assessGoalStep(goal: UserGoal,
                         item: UserGoal.PlanItem) async -> OrchestratorGoalDispatcher.Outcome {
         let launcher = subagentLauncher(

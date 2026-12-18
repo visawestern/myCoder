@@ -67,10 +67,10 @@ extension AppState {
         return paths.sorted()
     }
 
-/// - Input: нет.
-/// - Output: нет.
-/// - What: на main actor перезагружает проекты и сессии выбранного проекта, чистит удалённые вкладки.
-/// - Dependencies: `loadProjectsFromDatabase`, `loadSessionsFromDatabase`, `pruneDeletedChatTabs`, `pruneRecentlyClosedTabs`.
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: на main actor перезагружает проекты и сессии выбранного проекта, чистит удалённые вкладки.
+    /// - Dependencies: `loadProjectsFromDatabase`, `loadSessionsFromDatabase`, `pruneDeletedChatTabs`, `pruneRecentlyClosedTabs`.
     private func refreshProjectSessionUI() {
         Task { @MainActor in
             await loadProjectsFromDatabase()

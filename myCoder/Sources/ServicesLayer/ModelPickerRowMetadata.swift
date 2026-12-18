@@ -30,10 +30,10 @@ package enum ModelPickerRowMetadataBuilder {
     /// OpenRouter) hit the UserDefaults once per model. Thousands of UserDefaults
     /// lookups on the main thread froze the dropdown for large catalogs
     /// (user report 2026-11-12).
-/// - Input: `modelIDs` — [String], `providerID` — String, `selectedModel` — String, `effectiveModel` — String, `serverProviders` — [MimoProviderResponse], `isInternal` — (String) -> Bool, `canBeInternalForProvider` — Bool
-/// - Output: [String: ModelPickerRowMetadata]
-/// - What: Builds row metadata for every model of the selected provider.
-/// - Dependencies: `MimoProviderResponse`, `ModelPickerRowMetadata`, `ModelSelectionPresentationLogic.isSelected`, `ModelCapabilityLogic.badges`, `ModelCapabilityLogic.contextWindow`
+    /// - Input: `modelIDs` — [String], `providerID` — String, `selectedModel` — String, `effectiveModel` — String, `serverProviders` — [MimoProviderResponse], `isInternal` — (String) -> Bool, `canBeInternalForProvider` — Bool
+    /// - Output: [String: ModelPickerRowMetadata]
+    /// - What: Builds row metadata for every model of the selected provider.
+    /// - Dependencies: `MimoProviderResponse`, `ModelPickerRowMetadata`, `ModelSelectionPresentationLogic.isSelected`, `ModelCapabilityLogic.badges`, `ModelCapabilityLogic.contextWindow`
     package static func build(
         modelIDs: [String],
         providerID: String,
@@ -76,10 +76,10 @@ package enum ModelPickerRowMetadataBuilder {
     /// representative model id, but never touches credential storage: the
     /// result depends only on provider config presence/enablement, so there is
     /// no UserDefaults/UserDefaults read on dropdown open.
-/// - Input: `providerID` — String, `modelIDs` — [String], `customProviders` — [CustomProvider], `localProviders` — [LocalProviderConfig], `serverProviders` — [MimoProviderResponse]
-/// - Output: Bool
-/// - What: Whether ANY model of the selected provider can be marked internal.
-/// - Dependencies: `CustomProvider`, `LocalProviderConfig`, `MimoProviderResponse`, `ServerProviderCatalogStore.load`
+    /// - Input: `providerID` — String, `modelIDs` — [String], `customProviders` — [CustomProvider], `localProviders` — [LocalProviderConfig], `serverProviders` — [MimoProviderResponse]
+    /// - Output: Bool
+    /// - What: Whether ANY model of the selected provider can be marked internal.
+    /// - Dependencies: `CustomProvider`, `LocalProviderConfig`, `MimoProviderResponse`, `ServerProviderCatalogStore.load`
     package static func canBeInternalForProvider(
         providerID: String,
         modelIDs: [String],

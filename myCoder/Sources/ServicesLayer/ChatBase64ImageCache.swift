@@ -86,10 +86,10 @@ package final class ChatBase64ImageCache {
     }
 
     /// Clear state (tests).
-/// - Input: нет.
-/// - Output: нет.
-/// - What: очищает кэш, порядок и статистику под lock (для тестов).
-/// - Dependencies: `lock`, `cache`, `order`, `ChatBase64ImageStats`.
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: очищает кэш, порядок и статистику под lock (для тестов).
+    /// - Dependencies: `lock`, `cache`, `order`, `ChatBase64ImageStats`.
     package func resetForTesting() {
         lock.lock()
         cache.removeAll()

@@ -5,10 +5,10 @@ import MyCoderStorage
 extension WebModelDiscovery {
     /// Discover the vendor's real effort/thinking levels from the web UI.
     /// Returns nil if the effort dropdown isn't found or fails.
-/// - Input: `bridge` — BrowserAutomationBridge, `effortDropdownSelector` — String, `vendor` — WebChatVendor
-/// - Output: [WebEffort]?
-/// - What: Discover the vendor's real effort/thinking levels from the web UI. Returns nil if the effort dropdown isn't found or fails.
-/// - Dependencies: `BrowserAutomationBridge`, `WebChatVendor`, `WebEffort`, `WebModelListParser.parseEffortLevels`
+    /// - Input: `bridge` — BrowserAutomationBridge, `effortDropdownSelector` — String, `vendor` — WebChatVendor
+    /// - Output: [WebEffort]?
+    /// - What: Discover the vendor's real effort/thinking levels from the web UI. Returns nil if the effort dropdown isn't found or fails.
+    /// - Dependencies: `BrowserAutomationBridge`, `WebChatVendor`, `WebEffort`, `WebModelListParser.parseEffortLevels`
     package static func discoverEffort(using bridge: BrowserAutomationBridge,
                               effortDropdownSelector: String,
                               vendor: WebChatVendor) async -> [WebEffort]? {
@@ -45,10 +45,10 @@ extension WebModelDiscovery {
         return nil
     }
 
-/// - Input: `bridge`; `selector` — CSS-селектор.
-/// - Output: тексты видимых элементов.
-/// - What: через JS отбирает элементы с ненулевым размером и видимым стилем.
-/// - Dependencies: `BrowserAutomationBridge.evaluateJS`, `JSONSerialization`.
+    /// - Input: `bridge`; `selector` — CSS-селектор.
+    /// - Output: тексты видимых элементов.
+    /// - What: через JS отбирает элементы с ненулевым размером и видимым стилем.
+    /// - Dependencies: `BrowserAutomationBridge.evaluateJS`, `JSONSerialization`.
     private static func readVisibleTexts(using bridge: BrowserAutomationBridge, selector: String) async throws -> [String] {
         let selectorJSON = (try? JSONSerialization.data(withJSONObject: [selector]))
             .flatMap { String(data: $0, encoding: .utf8) }
@@ -71,10 +71,10 @@ extension WebModelDiscovery {
     }
 
     /// Discover feature modes (Deep Research, Create Image, etc.) for a vendor.
-/// - Input: `bridge` — BrowserAutomationBridge, `vendor` — WebChatVendor
-/// - Output: [FeatureMode]
-/// - What: Discover feature modes (Deep Research, Create Image, etc.) for a vendor.
-/// - Dependencies: `BrowserAutomationBridge`, `WebChatVendor`, `FeatureMode`
+    /// - Input: `bridge` — BrowserAutomationBridge, `vendor` — WebChatVendor
+    /// - Output: [FeatureMode]
+    /// - What: Discover feature modes (Deep Research, Create Image, etc.) for a vendor.
+    /// - Dependencies: `BrowserAutomationBridge`, `WebChatVendor`, `FeatureMode`
     package static func discoverFeatureModes(using bridge: BrowserAutomationBridge,
                                      vendor: WebChatVendor) async -> [FeatureMode] {
         var modes: [FeatureMode] = []
@@ -90,10 +90,10 @@ extension WebModelDiscovery {
     }
 
     /// Discover Qwen feature modes via mode-select dropdown.
-/// - Input: `bridge` — BrowserAutomationBridge
-/// - Output: [FeatureMode]
-/// - What: Discover Qwen feature modes via mode-select dropdown.
-/// - Dependencies: `BrowserAutomationBridge`, `FeatureMode`
+    /// - Input: `bridge` — BrowserAutomationBridge
+    /// - Output: [FeatureMode]
+    /// - What: Discover Qwen feature modes via mode-select dropdown.
+    /// - Dependencies: `BrowserAutomationBridge`, `FeatureMode`
     private static func discoverQwenFeatureModes(bridge: BrowserAutomationBridge) async -> [FeatureMode] {
         do {
             try await bridge.click(selector: "[class*='mode-select']")
@@ -117,10 +117,10 @@ extension WebModelDiscovery {
     }
 
     /// Discover Kimi feature modes (from sidebar or inline).
-/// - Input: `bridge` — BrowserAutomationBridge
-/// - Output: [FeatureMode]
-/// - What: Discover Kimi feature modes (from sidebar or inline).
-/// - Dependencies: `BrowserAutomationBridge`, `FeatureMode`, `Slides`, `Deep`, `Research`, `Swarm`
+    /// - Input: `bridge` — BrowserAutomationBridge
+    /// - Output: [FeatureMode]
+    /// - What: Discover Kimi feature modes (from sidebar or inline).
+    /// - Dependencies: `BrowserAutomationBridge`, `FeatureMode`, `Slides`, `Deep`, `Research`, `Swarm`
     private static func discoverKimiFeatureModes(bridge: BrowserAutomationBridge) async -> [FeatureMode] {
         do {
             let rawModes = try await bridge.evaluateJS("""
@@ -139,10 +139,10 @@ extension WebModelDiscovery {
     }
 
     /// Discover thinking/effort levels for Qwen.
-/// - Input: `bridge` — BrowserAutomationBridge
-/// - Output: [WebEffort]
-/// - What: Discover thinking/effort levels for Qwen.
-/// - Dependencies: `BrowserAutomationBridge`, `WebEffort`, `WebEffort.fromLabel`
+    /// - Input: `bridge` — BrowserAutomationBridge
+    /// - Output: [WebEffort]
+    /// - What: Discover thinking/effort levels for Qwen.
+    /// - Dependencies: `BrowserAutomationBridge`, `WebEffort`, `WebEffort.fromLabel`
     package static func discoverThinkingLevels(using bridge: BrowserAutomationBridge) async -> [WebEffort] {
         do {
             try await bridge.click(selector: ".qwen-thinking-selector")
@@ -160,10 +160,10 @@ extension WebModelDiscovery {
     }
 
     /// Map a mode name to an icon.
-/// - Input: `name` — String
-/// - Output: String?
-/// - What: Map a mode name to an icon.
-/// - Dependencies: нет
+    /// - Input: `name` — String
+    /// - Output: String?
+    /// - What: Map a mode name to an icon.
+    /// - Dependencies: нет
     private static func iconForMode(_ name: String) -> String? {
         let lower = name.lowercased()
         if lower.contains("image") || lower.contains("img") { return "photo" }

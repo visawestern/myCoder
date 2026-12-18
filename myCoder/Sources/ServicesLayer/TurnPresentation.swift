@@ -144,10 +144,10 @@ package enum InternalContextPlanner {
 
     /// Runs `complete` on a part, retrying on a transient error instead of
     /// just skipping it. `NoModelError` is a setup fact and is not retried.
-/// - Input: `complete` — @escaping @Sendable ([DirectChatMessage]) async throws -> String, `messages` — [DirectChatMessage], `attempts` — Int
-/// - Output: String
-/// - What: Runs `complete` on a part, retrying on a transient error instead of just skipping it. `NoModelError` is a setup fact and is not retried.
-/// - Dependencies: `DirectChatMessage`, `InternalModelRunner`, `NoModelError`
+    /// - Input: `complete` — @escaping @Sendable ([DirectChatMessage]) async throws -> String, `messages` — [DirectChatMessage], `attempts` — Int
+    /// - Output: String
+    /// - What: Runs `complete` on a part, retrying on a transient error instead of just skipping it. `NoModelError` is a setup fact and is not retried.
+    /// - Dependencies: `DirectChatMessage`, `InternalModelRunner`, `NoModelError`
     private static func completeWithRetry(
         _ complete: @escaping @Sendable ([DirectChatMessage]) async throws -> String,
         messages: [DirectChatMessage],

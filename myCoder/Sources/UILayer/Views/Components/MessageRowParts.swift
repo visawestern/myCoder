@@ -537,10 +537,10 @@ package struct SplitToolInspectorView: View {
 
     /// Делит результат по маркеру ATTACHED_IMAGE (последнее вхождение):
     /// текст до маркера + картинка из base64 после него.
-/// - Input: `result` — String
-/// - Output: (text: String, image: NSImage)?
-/// - What: Делит результат по маркеру ATTACHED_IMAGE (последнее вхождение): текст до маркера + картинка из base64 после него.
-/// - Dependencies: `NSImage`, `ATTACHED_IMAGE`, `ProjectWebToolExecutor.parseAttachedImage`
+    /// - Input: `result` — String
+    /// - Output: (text: String, image: NSImage)?
+    /// - What: Делит результат по маркеру ATTACHED_IMAGE (последнее вхождение): текст до маркера + картинка из base64 после него.
+    /// - Dependencies: `NSImage`, `ATTACHED_IMAGE`, `ProjectWebToolExecutor.parseAttachedImage`
     package static func splitAttachedImage(_ result: String) -> (text: String, image: NSImage)? {
         guard let range = result.range(of: "ATTACHED_IMAGE:", options: .backwards) else { return nil }
         let head = String(result[..<range.lowerBound])

@@ -50,10 +50,10 @@ package enum MessageContextSheetLogic {
 
     /// The first non-empty compiled-context part. Empty parts are treated as
     /// absent so an empty placeholder can never shadow a real pack.
-/// - Input: `parts` — [MessagePartContent]
-/// - Output: String?
-/// - What: The first non-empty compiled-context part. Empty parts are treated as absent so an empty placeholder can never shadow a real pack.
-/// - Dependencies: `MessagePartContent`
+    /// - Input: `parts` — [MessagePartContent]
+    /// - Output: String?
+    /// - What: The first non-empty compiled-context part. Empty parts are treated as absent so an empty placeholder can never shadow a real pack.
+    /// - Dependencies: `MessagePartContent`
     package static func compiledContext(in parts: [MessagePartContent]) -> String? {
         for part in parts {
             if case .compiledContext(let text) = part {

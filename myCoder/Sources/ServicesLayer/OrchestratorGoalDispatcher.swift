@@ -33,10 +33,10 @@ package final class OrchestratorGoalDispatcher: ObservableObject {
     private var cancelRequested = false
 
     /// Ask the current cycle to stop after the step in flight.
-/// - Input: none
-/// - Output: none
-/// - What: asks the running cycle to stop after the current step
-/// - Dependencies: cancelRequested
+    /// - Input: none
+    /// - Output: none
+    /// - What: asks the running cycle to stop after the current step
+    /// - Dependencies: cancelRequested
     package func cancel() {
         cancelRequested = true
     }
@@ -47,7 +47,7 @@ package final class OrchestratorGoalDispatcher: ObservableObject {
     /// - Input: goal id, the goal store home, and the caps.
     /// - Output: how many waves were processed.
     /// - What: processes at most `maxWavesPerCycle` waves and
-/// - Dependencies: GoalWaveLogic, GoalStore, runStep, GoalDispatchLimits
+    /// - Dependencies: GoalWaveLogic, GoalStore, runStep, GoalDispatchLimits
     @discardableResult
     package func runNextWave(goalID: UUID,
                      homeDirectory: URL,

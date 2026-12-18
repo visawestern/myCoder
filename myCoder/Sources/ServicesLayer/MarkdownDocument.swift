@@ -299,10 +299,10 @@ package enum MarkdownInlineParser {
     /// Rejected math candidates (literal dollar amounts) leave single
     /// characters as standalone text runs; merging keeps the token stream
     /// equal to the untouched source text.
-/// - Input: `parts` — [MarkdownInlineToken]
-/// - Output: [MarkdownInlineToken]
-/// - What: Rejected math candidates (literal dollar amounts) leave single characters as standalone text runs; merging keeps the token stream equal to the untouched source text.
-/// - Dependencies: `MarkdownInlineToken`
+    /// - Input: `parts` — [MarkdownInlineToken]
+    /// - Output: [MarkdownInlineToken]
+    /// - What: Rejected math candidates (literal dollar amounts) leave single characters as standalone text runs; merging keeps the token stream equal to the untouched source text.
+    /// - Dependencies: `MarkdownInlineToken`
     package static func mergeAdjacentText(_ parts: [MarkdownInlineToken]) -> [MarkdownInlineToken] {
         var merged: [MarkdownInlineToken] = []
         for part in parts {
@@ -336,10 +336,10 @@ package enum MarkdownInlineParser {
     }
 
     /// Replace common LaTeX symbols with their Unicode equivalents.
-/// - Input: `s` — String
-/// - Output: String
-/// - What: Replace common LaTeX symbols with their Unicode equivalents.
-/// - Dependencies: `Rightarrow`, `Leftarrow`
+    /// - Input: `s` — String
+    /// - Output: String
+    /// - What: Replace common LaTeX symbols with their Unicode equivalents.
+    /// - Dependencies: `Rightarrow`, `Leftarrow`
     package static func resolveLaTeXSymbols(_ s: String) -> String {
         let symbols = [
             "\\rightarrow": "→",
@@ -381,10 +381,10 @@ package enum MarkdownInlineParser {
 extension MarkdownDocumentParser {
     /// Detects `$$ … $$` (same line, or spanning lines) and `\[…\]` display
     /// math, consuming the block and returning its raw LaTeX body.
-/// - Input: `lines` — [String], `i` — inout Int
-/// - Output: String?
-/// - What: Detects `$$ … $$` (same line, or spanning lines) and `\[…\]` display math, consuming the block and returning its raw LaTeX body.
-/// - Dependencies: нет
+    /// - Input: `lines` — [String], `i` — inout Int
+    /// - Output: String?
+    /// - What: Detects `$$ … $$` (same line, or spanning lines) and `\[…\]` display math, consuming the block and returning its raw LaTeX body.
+    /// - Dependencies: нет
     package static func mathBlock(_ lines: [String], at i: inout Int) -> String? {
         guard i < lines.count, isMathBlockStart(lines[i]) else { return nil }
         let trimmed = lines[i].trimmingCharacters(in: .whitespaces)

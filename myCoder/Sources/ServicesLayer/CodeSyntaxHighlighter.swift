@@ -25,10 +25,10 @@ package enum CodeSyntaxHighlighter {
 
     /// True for explicit diff/patch blocks and for any block whose lines carry
     /// unified-diff markers — same rule the old SwiftUI renderer used.
-/// - Input: `code` — String, `language` — String
-/// - Output: Bool
-/// - What: True for explicit diff/patch blocks and for any block whose lines carry unified-diff markers — same rule the old SwiftUI renderer used.
-/// - Dependencies: нет
+    /// - Input: `code` — String, `language` — String
+    /// - Output: Bool
+    /// - What: True for explicit diff/patch blocks and for any block whose lines carry unified-diff markers — same rule the old SwiftUI renderer used.
+    /// - Dependencies: нет
     package static func isDiff(code: String, language: String) -> Bool {
         let lower = language.lowercased()
         if lower == "diff" || lower == "patch" { return true }

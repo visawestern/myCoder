@@ -36,10 +36,10 @@ package enum CompletionSoundDecision: Equatable {
 /// (запрос 2026-11-13).
 package enum CompletionSoundLogic {
 
-/// - Input: `context` — итог хода.
-/// - Output: `.play` или `.skip`.
-/// - What: не играет звук при незавершённом ходе, ошибке, остановке, ожидании ввода или активной цели.
-/// - Dependencies: `CompletionTurnContext`, `CompletionSoundDecision`.
+    /// - Input: `context` — итог хода.
+    /// - Output: `.play` или `.skip`.
+    /// - What: не играет звук при незавершённом ходе, ошибке, остановке, ожидании ввода или активной цели.
+    /// - Dependencies: `CompletionTurnContext`, `CompletionSoundDecision`.
     package static func decide(_ context: CompletionTurnContext) -> CompletionSoundDecision {
         if !context.completed || context.awaitingUserInput || context.endedWithError
             || context.stoppedByUser || context.activeGoalRunning {

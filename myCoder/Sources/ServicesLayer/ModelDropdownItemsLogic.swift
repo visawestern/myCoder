@@ -13,10 +13,10 @@ import MyCoderStorage
 /// Providers → Models settings column) → model row. A flat array keeps every
 /// line independently lazy at any depth.
 package enum ModelDropdownItemsLogic {
-/// - Input: группы моделей, id провайдера, раскрытые группы и семейства.
-/// - Output: плоский список элементов дропдауна с заголовками групп.
-/// - What: разворачивает группы в элементы, учитывая раскрытие.
-/// - Dependencies: `ModelGroupingLogic.groupKey`, `ModelDropdownItem`.
+    /// - Input: группы моделей, id провайдера, раскрытые группы и семейства.
+    /// - Output: плоский список элементов дропдауна с заголовками групп.
+    /// - What: разворачивает группы в элементы, учитывая раскрытие.
+    /// - Dependencies: `ModelGroupingLogic.groupKey`, `ModelDropdownItem`.
     package static func items(
         groups: [(prefix: String?, models: [String])],
         providerID: String,

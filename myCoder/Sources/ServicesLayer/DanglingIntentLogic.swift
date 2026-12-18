@@ -156,7 +156,7 @@ package enum DanglingIntentLogic {
     /// Match a first-person work verb, skipping a negated occurrence.
     /// Input: one sentence. Output: true when an un-negated verb is present.
     /// Dependencies: `russianActions`.
-/// - What: ищет глагол действия из `russianActions`, пропуская отрицания.
+    /// - What: ищет глагол действия из `russianActions`, пропуская отрицания.
     private static func containsRussianAction(_ sentence: String) -> Bool {
         let lower = sentence.lowercased()
         let alternation = russianActions.joined(separator: "|")

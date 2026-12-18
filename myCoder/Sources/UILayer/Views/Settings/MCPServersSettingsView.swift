@@ -183,10 +183,10 @@ package struct InstalledMCPRow: View {
     /// Runs a real health probe (HTTP GET or stdio PATH resolution) with
     /// session caching and concurrency limiting. Skips if already cached this
     /// session or if max concurrent checks are running.
-/// - Input: нет
-/// - Output: нет
-/// - What: Runs a real health probe (HTTP GET or stdio PATH resolution) with session caching and concurrency limiting. Skips if already cached this session or if max concurrent checks are running.
-/// - Dependencies: `MCPHealthSession.shared`, `MCPRegistryManager.load`, `MCPHealthCheckLogic.status`, `MCPHealthChecker`, `MCPHealthStatus`
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Runs a real health probe (HTTP GET or stdio PATH resolution) with session caching and concurrency limiting. Skips if already cached this session or if max concurrent checks are running.
+    /// - Dependencies: `MCPHealthSession.shared`, `MCPRegistryManager.load`, `MCPHealthCheckLogic.status`, `MCPHealthChecker`, `MCPHealthStatus`
     private func refreshHealth() async {
         let session = MCPHealthSession.shared
 

@@ -19,10 +19,10 @@ extension AppState {
     /// Выход: `GoalContext` с id чата и его проектом (nil для standalone).
     /// Зависимости: `DatabaseBridge.sessionDirectory`,
     /// `GoalContextLogic.context`.
-/// - Input: `sessionID` — String?
-/// - Output: GoalContext
-/// - What: Scope of a goal for a concrete chat, not just the selected one.
-/// - Dependencies: `GoalContext`, `ContextSessionStatusLogic.key`, `GoalContextLogic.context`
+    /// - Input: `sessionID` — String?
+    /// - Output: GoalContext
+    /// - What: Scope of a goal for a concrete chat, not just the selected one.
+    /// - Dependencies: `GoalContext`, `ContextSessionStatusLogic.key`, `GoalContextLogic.context`
     package func goalContext(for sessionID: String?) -> GoalContext {
         let resolvedID = ContextSessionStatusLogic.key(sessionID).isEmpty
             ? selectedSession?.id
@@ -41,10 +41,10 @@ extension AppState {
     /// visible. The old command discarded both the Bool result and thrown
     /// errors, leaving users unable to tell whether anything happened.
     @MainActor
-/// - Input: нет
-/// - Output: нет
-/// - What: Undo the most recent project-scoped file change and make every outcome visible. The old command discarded both the Bool result and thrown errors, leaving users unable to tell whether anything happened.
-/// - Dependencies: `UndoActionFeedbackLogic.message`, `UndoActionFeedbackLogic.tone`, `UndoActionResult`
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Undo the most recent project-scoped file change and make every outcome visible. The old command discarded both the Bool result and thrown errors, leaving users unable to tell whether anything happened.
+    /// - Dependencies: `UndoActionFeedbackLogic.message`, `UndoActionFeedbackLogic.tone`, `UndoActionResult`
     package func undoLastAction() {
         guard selectedSession != nil else {
             publishShellActionNotice(
@@ -78,10 +78,10 @@ extension AppState {
     }
 
     @MainActor
-/// - Input: `message`; `tone` — тон уведомления.
-/// - Output: нет.
-/// - What: показывает уведомление и через 2.5 с убирает его, если задача не отменена.
-/// - Dependencies: `UndoActionFeedbackTone`, `MainActor.run`, `Task.sleep`.
+    /// - Input: `message`; `tone` — тон уведомления.
+    /// - Output: нет.
+    /// - What: показывает уведомление и через 2.5 с убирает его, если задача не отменена.
+    /// - Dependencies: `UndoActionFeedbackTone`, `MainActor.run`, `Task.sleep`.
     private func publishShellActionNotice(
         _ message: String,
         tone: UndoActionFeedbackTone
@@ -100,10 +100,10 @@ extension AppState {
 
     /// Set the goal on the selected session, persist in-memory and to the DB
     /// so it survives restarts (plan Раздел 5 Блок 1 п.10).
-/// - Input: `goal` — String
-/// - Output: нет
-/// - What: Set the goal on the selected session, persist in-memory and to the DB so it survives restarts (plan Раздел 5 Блок 1 п.10).
-/// - Dependencies: `SessionGoalPersistenceLogic.normalizedGoal`
+    /// - Input: `goal` — String
+    /// - Output: нет
+    /// - What: Set the goal on the selected session, persist in-memory and to the DB so it survives restarts (plan Раздел 5 Блок 1 п.10).
+    /// - Dependencies: `SessionGoalPersistenceLogic.normalizedGoal`
     package func setCurrentSessionGoal(_ goal: String) {
         guard var session = selectedSession else { return }
         let value = SessionGoalPersistenceLogic.normalizedGoal(goal)

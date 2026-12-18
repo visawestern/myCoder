@@ -336,10 +336,10 @@ package struct WorkspaceSidebarSection: View {
 
     /// Select this project and toggle its expansion — used by both the row
     /// name and the leading chevron.
-/// - Input: нет
-/// - Output: нет
-/// - What: Select this project and toggle its expansion — used by both the row name and the leading chevron.
-/// - Dependencies: `SidebarExpansionLogic.nextState`
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Select this project and toggle its expansion — used by both the row name and the leading chevron.
+    /// - Dependencies: `SidebarExpansionLogic.nextState`
     private func toggleExpansion() {
         let alreadySelected = appState.selectedWorkspace?.id == workspace.id
         appState.selectWorkspace(workspace)

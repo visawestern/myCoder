@@ -103,10 +103,10 @@ package enum ModelCallParametersStore {
     }
 
     /// Build the request body fragment for a provider call (only set keys).
-/// - Input: `params` — ModelCallParameters
-/// - Output: [String: Any]
-/// - What: Build the request body fragment for a provider call (only set keys).
-/// - Dependencies: `ModelCallParameters`
+    /// - Input: `params` — ModelCallParameters
+    /// - Output: [String: Any]
+    /// - What: Build the request body fragment for a provider call (only set keys).
+    /// - Dependencies: `ModelCallParameters`
     package static func requestFragment(_ params: ModelCallParameters) -> [String: Any] {
         var body: [String: Any] = [:]
         if let t = params.temperature { body["temperature"] = t }

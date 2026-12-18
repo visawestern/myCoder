@@ -9,10 +9,10 @@ extension MyCoderAPIServer {
     /// verification surface for the context directives (2026-11-03): one curl
     /// proves the stages, the tabs, the system instruction and the harness
     /// questions are actually assembled — no GUI automation needed.
-/// - Input: `body` — String
-/// - Output: String
-/// - What: POST /api/context-preview {"message": "..."} — runs the REAL context pipeline for a message without sending it, and returns exactly what the model would receive, split into the viewer's tabs. This is the live verification surface for the context directives (2026-11-03): one curl proves the stages, the tabs, the system instruction and the harness questions are actually assembled — no GUI automation needed.
-/// - Dependencies: `JSONSerialization.jsonObject`, `ContextPreviewService`, `Request`, `ModelParameterResolver.parameters`, `SendRouteResolver.route`, `LocalProviderLogic.load`
+    /// - Input: `body` — String
+    /// - Output: String
+    /// - What: POST /api/context-preview {"message": "..."} — runs the REAL context pipeline for a message without sending it, and returns exactly what the model would receive, split into the viewer's tabs. This is the live verification surface for the context directives (2026-11-03): one curl proves the stages, the tabs, the system instruction and the harness questions are actually assembled — no GUI automation needed.
+    /// - Dependencies: `JSONSerialization.jsonObject`, `ContextPreviewService`, `Request`, `ModelParameterResolver.parameters`, `SendRouteResolver.route`, `LocalProviderLogic.load`
     package func handleContextPreview(body: String) async -> String {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])

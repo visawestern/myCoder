@@ -34,10 +34,10 @@ package struct SidebarProjectlessChatNode: Identifiable {
 
 /// Namespaced IDs for pinned sidebar rows.
 package enum SidebarPinID {
-/// - Input: id
-/// - Output: pin id
-/// - What: namespaced pin slot
-/// - Dependencies: none
+    /// - Input: id
+    /// - Output: pin id
+    /// - What: namespaced pin slot
+    /// - Dependencies: none
     package static func project(_ id: String) -> String { "project:\(id)" }
     /// - Input: id чата.
     /// - Output: ключ `chat:<id>`.
@@ -142,10 +142,10 @@ package enum SidebarTreeBuilder {
     /// become top-level rows, so an orphan (parent not in the visible list)
     /// simply stays out of the sidebar and remains reachable in the right
     /// panel.
-/// - Input: `children` — [ChatSession]
-/// - Output: [ChatSession]
-/// - What: Sub-agent chats of one parent, most recent first. Children never become top-level rows, so an orphan (parent not in the visible list) simply stays out of the sidebar and remains reachable in the right panel.
-/// - Dependencies: `ChatSession`
+    /// - Input: `children` — [ChatSession]
+    /// - Output: [ChatSession]
+    /// - What: Sub-agent chats of one parent, most recent first. Children never become top-level rows, so an orphan (parent not in the visible list) simply stays out of the sidebar and remains reachable in the right panel.
+    /// - Dependencies: `ChatSession`
     package static func sortedChildren(_ children: [ChatSession]) -> [ChatSession] {
         children.sorted { lhs, rhs in
             if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }

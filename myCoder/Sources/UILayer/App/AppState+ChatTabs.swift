@@ -304,10 +304,10 @@ extension AppState {
         persistRecentlyClosed()
     }
 
-/// - Input: `tabs` — закрытые вкладки.
-/// - Output: нет.
-/// - What: кладёт каждую вкладку в стек «недавно закрытых» в исходном порядке.
-/// - Dependencies: `pushRecentlyClosed(tab)`.
+    /// - Input: `tabs` — закрытые вкладки.
+    /// - Output: нет.
+    /// - What: кладёт каждую вкладку в стек «недавно закрытых» в исходном порядке.
+    /// - Dependencies: `pushRecentlyClosed(tab)`.
     private func pushRecentlyClosed(contentsOf tabs: [ChatTab]) {
         for tab in tabs { pushRecentlyClosed(tab) }
     }

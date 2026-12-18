@@ -4,10 +4,10 @@ import Foundation
 /// budget). Commit and push consult the expected-task gate first.
 extension AppActionRouter {
 
-/// - Input: action, params, appState
-/// - Output: JSON result
-/// - What: dispatches git actions; commit/push consult the expected-task gate
-/// - Dependencies: AppState, CommitGateLogic, GitHubCLIService
+    /// - Input: action, params, appState
+    /// - Output: JSON result
+    /// - What: dispatches git actions; commit/push consult the expected-task gate
+    /// - Dependencies: AppState, CommitGateLogic, GitHubCLIService
     package func gitAction(action: String,
                    params: [String: Any],
                    appState: AppState) async throws -> [String: Any] {

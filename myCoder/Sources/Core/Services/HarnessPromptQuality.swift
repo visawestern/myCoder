@@ -419,10 +419,10 @@ package enum HarnessPromptQuality {
     }
 
     /// Character-budget wrapper kept for existing callers/tests.
-/// - Input: `messages`; `maxCharacters` — бюджет символов.
-/// - Output: промпт структурной сводки.
-/// - What: переводит бюджет символов в токены и делегирует основную версию.
-/// - Dependencies: `ContextUsageLogic.estimateTokens`, `structuralSummaryPrompt(messages:maxTokens:)`.
+    /// - Input: `messages`; `maxCharacters` — бюджет символов.
+    /// - Output: промпт структурной сводки.
+    /// - What: переводит бюджет символов в токены и делегирует основную версию.
+    /// - Dependencies: `ContextUsageLogic.estimateTokens`, `structuralSummaryPrompt(messages:maxTokens:)`.
     package static func structuralSummaryPrompt(messages: [Message],
                                         maxCharacters: Int = 48_000) -> String {
         structuralSummaryPrompt(

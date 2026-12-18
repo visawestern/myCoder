@@ -122,10 +122,10 @@ package enum GoalStore {
 
     /// Update a goal's state and touch `updatedAt`.
     @discardableResult
-/// - Input: `id` — UUID, `state` — UserGoal.State, `homeDirectory` — URL, `fileManager` — FileManager
-/// - Output: Bool
-/// - What: Update a goal's state and touch `updatedAt`.
-/// - Dependencies: `UserGoal`, `State`, `FileManager`
+    /// - Input: `id` — UUID, `state` — UserGoal.State, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: Update a goal's state and touch `updatedAt`.
+    /// - Dependencies: `UserGoal`, `State`, `FileManager`
     package static func setState(id: UUID, state: UserGoal.State, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         try mutate(id: id, homeDirectory: homeDirectory, fileManager: fileManager) {
             $0.state = state
@@ -135,10 +135,10 @@ package enum GoalStore {
     /// Change a goal's title. An empty title or an unknown goal changes
     /// nothing — the caller gets `false` instead of a silent success.
     @discardableResult
-/// - Input: `id` — UUID, `title` — String, `homeDirectory` — URL, `fileManager` — FileManager
-/// - Output: Bool
-/// - What: Change a goal's title. An empty title or an unknown goal changes nothing — the caller gets `false` instead of a silent success.
-/// - Dependencies: `FileManager`, `GoalEditingLogic.normalizedTitle`
+    /// - Input: `id` — UUID, `title` — String, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: Change a goal's title. An empty title or an unknown goal changes nothing — the caller gets `false` instead of a silent success.
+    /// - Dependencies: `FileManager`, `GoalEditingLogic.normalizedTitle`
     package static func updateTitle(id: UUID, title: String, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         guard let normalized = GoalEditingLogic.normalizedTitle(title) else { return false }
         return try mutate(id: id, homeDirectory: homeDirectory, fileManager: fileManager) {
@@ -149,10 +149,10 @@ package enum GoalStore {
     /// Replace a goal's plan (progress marking by the goal runner) and touch
     /// `updatedAt`.
     @discardableResult
-/// - Input: `id` — UUID, `plan` — [UserGoal.PlanItem], `homeDirectory` — URL, `fileManager` — FileManager
-/// - Output: Bool
-/// - What: Replace a goal's plan (progress marking by the goal runner) and touch `updatedAt`.
-/// - Dependencies: `UserGoal`, `PlanItem`, `FileManager`
+    /// - Input: `id` — UUID, `plan` — [UserGoal.PlanItem], `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: Replace a goal's plan (progress marking by the goal runner) and touch `updatedAt`.
+    /// - Dependencies: `UserGoal`, `PlanItem`, `FileManager`
     package static func updatePlan(id: UUID, plan: [UserGoal.PlanItem], homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         try mutate(id: id, homeDirectory: homeDirectory, fileManager: fileManager) {
             $0.plan = plan
@@ -204,10 +204,10 @@ package enum GoalStore {
 
     /// Record why a goal stopped (lastError) and touch `updatedAt`.
     @discardableResult
-/// - Input: `id` — UUID, `error` — String, `homeDirectory` — URL, `fileManager` — FileManager
-/// - Output: Bool
-/// - What: Record why a goal stopped (lastError) and touch `updatedAt`.
-/// - Dependencies: `FileManager`
+    /// - Input: `id` — UUID, `error` — String, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: Record why a goal stopped (lastError) and touch `updatedAt`.
+    /// - Dependencies: `FileManager`
     package static func setLastError(id: UUID, error: String, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         try mutate(id: id, homeDirectory: homeDirectory, fileManager: fileManager) {
             $0.lastError = error.isEmpty ? nil : error

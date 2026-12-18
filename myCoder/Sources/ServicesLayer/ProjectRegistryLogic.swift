@@ -142,10 +142,10 @@ package enum ProjectRegistryLogic {
     }
 
     /// "Orphaned" projects whose path no longer exists on disk (plan Блок 3 п.31).
-/// - Input: `projects` — [ProjectRegistryEntry], `fileManager` — FileManager
-/// - Output: [ProjectRegistryEntry]
-/// - What: "Orphaned" projects whose path no longer exists on disk (plan Блок 3 п.31).
-/// - Dependencies: `ProjectRegistryEntry`, `FileManager`
+    /// - Input: `projects` — [ProjectRegistryEntry], `fileManager` — FileManager
+    /// - Output: [ProjectRegistryEntry]
+    /// - What: "Orphaned" projects whose path no longer exists on disk (plan Блок 3 п.31).
+    /// - Dependencies: `ProjectRegistryEntry`, `FileManager`
     package static func orphaned(_ projects: [ProjectRegistryEntry], fileManager: FileManager = .default) -> [ProjectRegistryEntry] {
         projects.filter { !fileManager.fileExists(atPath: $0.path) }
     }
@@ -227,10 +227,10 @@ package enum ProjectRegistryLogic {
     }
 
     /// Merge two duplicate records for the same canonical path.
-/// - Input: `a` — ProjectRegistryEntry, `b` — ProjectRegistryEntry
-/// - Output: ProjectRegistryEntry
-/// - What: Merge two duplicate records for the same canonical path.
-/// - Dependencies: `ProjectRegistryEntry`
+    /// - Input: `a` — ProjectRegistryEntry, `b` — ProjectRegistryEntry
+    /// - Output: ProjectRegistryEntry
+    /// - What: Merge two duplicate records for the same canonical path.
+    /// - Dependencies: `ProjectRegistryEntry`
     private static func merge(_ a: ProjectRegistryEntry, with b: ProjectRegistryEntry) -> ProjectRegistryEntry {
         let newest = a.lastOpenedAt >= b.lastOpenedAt ? a : b
         let other = a.lastOpenedAt >= b.lastOpenedAt ? b : a

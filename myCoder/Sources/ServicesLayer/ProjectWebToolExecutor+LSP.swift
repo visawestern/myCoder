@@ -16,10 +16,10 @@ extension ProjectWebToolExecutor {
     /// Input: absolute path, display path, written character count.
     /// Output: the usual ok line plus diagnostics when enabled.
     /// Dependencies: `LSPManager`.
-/// - Input: `path` — String, `displayPath` — String, `contentCount` — Int
-/// - Output: String
-/// - What: Result of a successful `write_file`.
-/// - Dependencies: нет
+    /// - Input: `path` — String, `displayPath` — String, `contentCount` — Int
+    /// - Output: String
+    /// - What: Result of a successful `write_file`.
+    /// - Dependencies: нет
     package func fileWriteResult(path: String, displayPath: String, contentCount: Int) async -> String {
         let base = "ok: wrote \(contentCount) chars to \(displayPath)"
         return base + (await diagnosticsSuffix(path: path))
@@ -28,10 +28,10 @@ extension ProjectWebToolExecutor {
     /// Result of a successful `edit_file`.
     /// Input: absolute path + display path. Output: the usual ok line plus
     /// diagnostics when enabled. Dependencies: `LSPManager`.
-/// - Input: `path` — String, `displayPath` — String
-/// - Output: String
-/// - What: Result of a successful `edit_file`. diagnostics when enabled. Dependencies: `LSPManager`.
-/// - Dependencies: нет
+    /// - Input: `path` — String, `displayPath` — String
+    /// - Output: String
+    /// - What: Result of a successful `edit_file`. diagnostics when enabled. Dependencies: `LSPManager`.
+    /// - Dependencies: нет
     package func fileEditResult(path: String, displayPath: String) async -> String {
         "ok: edited \(displayPath)" + (await diagnosticsSuffix(path: path))
     }
@@ -40,10 +40,10 @@ extension ProjectWebToolExecutor {
     /// Input: absolute path. Output: "\n\n<report>" or "" when automatic
     /// diagnostics are off or no server covers the file. Dependencies:
     /// `LSPManager` + the enabled server registry.
-/// - Input: `path` — String
-/// - Output: String
-/// - What: Language-server check appended to a file mutation. diagnostics are off or no server covers the file. Dependencies: `LSPManager` + the enabled server registry.
-/// - Dependencies: `LSPManager.shared`
+    /// - Input: `path` — String
+    /// - Output: String
+    /// - What: Language-server check appended to a file mutation. diagnostics are off or no server covers the file. Dependencies: `LSPManager` + the enabled server registry.
+    /// - Dependencies: `LSPManager.shared`
     private func diagnosticsSuffix(path: String) async -> String {
         guard automaticDiagnostics else { return "" }
         guard let summary = await LSPManager.shared.diagnosticsSummary(
@@ -58,10 +58,10 @@ extension ProjectWebToolExecutor {
     /// Input: a canonicalized `lsp` call (`operation`, `path`, optional
     /// 1-based `line`/`column`). Output: formatted server answer or an
     /// actionable error. Dependencies: `LSPManager`, `url(for:)`.
-/// - Input: `call` — WebToolCall
-/// - Output: String
-/// - What: Execute the `lsp` tool. 1-based `line`/`column`). Output: formatted server answer or an actionable error. Dependencies: `LSPManager`, `url(for:)`.
-/// - Dependencies: `WebToolCall`, `LSPManager.shared`
+    /// - Input: `call` — WebToolCall
+    /// - Output: String
+    /// - What: Execute the `lsp` tool. 1-based `line`/`column`). Output: formatted server answer or an actionable error. Dependencies: `LSPManager`, `url(for:)`.
+    /// - Dependencies: `WebToolCall`, `LSPManager.shared`
     package func lspToolResult(call: WebToolCall) async -> String {
         guard let rawOperation = call.arguments["operation"]?
             .trimmingCharacters(in: .whitespacesAndNewlines), !rawOperation.isEmpty else {

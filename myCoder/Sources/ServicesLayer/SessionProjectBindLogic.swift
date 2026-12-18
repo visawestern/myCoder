@@ -24,10 +24,10 @@ package enum SessionProjectBindLogic {
     /// Output: a copy whose `directory` (and the owning project) is the
     /// normalized project path.
     /// Dependencies: `ChatSession.normalizedPath`.
-/// - Input: `session` — ChatSession, `path` — String
-/// - Output: ChatSession
-/// - What: The session bound to a project folder (same id/title/model/provider).
-/// - Dependencies: `ChatSession`, `ChatSession.normalizedPath`
+    /// - Input: `session` — ChatSession, `path` — String
+    /// - Output: ChatSession
+    /// - What: The session bound to a project folder (same id/title/model/provider).
+    /// - Dependencies: `ChatSession`, `ChatSession.normalizedPath`
     package static func boundSession(_ session: ChatSession, to path: String) -> ChatSession {
         var bound = session
         bound.directory = ChatSession.normalizedPath(path)
@@ -35,10 +35,10 @@ package enum SessionProjectBindLogic {
     }
 
     /// Normalized owning-project id for a path.
-/// - Input: `path` — String
-/// - Output: String
-/// - What: Normalized owning-project id for a path.
-/// - Dependencies: `ChatSession.normalizedPath`
+    /// - Input: `path` — String
+    /// - Output: String
+    /// - What: Normalized owning-project id for a path.
+    /// - Dependencies: `ChatSession.normalizedPath`
     package static func projectID(for path: String) -> String {
         ChatSession.normalizedPath(path)
     }
@@ -48,10 +48,10 @@ package enum SessionProjectBindLogic {
     ///
     /// Input: project path. Output: notice text.
     /// Dependencies: `ChatSession.normalizedPath`.
-/// - Input: `projectPath` — String
-/// - Output: String
-/// - What: The notice the model receives after the binding: it must continue in the project folder, not search files anew.
-/// - Dependencies: `ChatSession.normalizedPath`
+    /// - Input: `projectPath` — String
+    /// - Output: String
+    /// - What: The notice the model receives after the binding: it must continue in the project folder, not search files anew.
+    /// - Dependencies: `ChatSession.normalizedPath`
     package static func modelNotice(projectPath: String) -> String {
         let normalized = ChatSession.normalizedPath(projectPath)
         return "Проект привязан к папке \(normalized). Рабочая папка этого чата изменена на проект. "
@@ -60,10 +60,10 @@ package enum SessionProjectBindLogic {
     }
 
     /// The UI notice shown in the chat after the binding.
-/// - Input: `projectPath` — String
-/// - Output: String
-/// - What: The UI notice shown in the chat after the binding.
-/// - Dependencies: `ChatSession.normalizedPath`
+    /// - Input: `projectPath` — String
+    /// - Output: String
+    /// - What: The UI notice shown in the chat after the binding.
+    /// - Dependencies: `ChatSession.normalizedPath`
     package static func uiNotice(projectPath: String) -> String {
         "Проект привязан: \(ChatSession.normalizedPath(projectPath)). Чат продолжает работать в этом проекте."
     }

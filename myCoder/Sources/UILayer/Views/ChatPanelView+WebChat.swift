@@ -10,10 +10,10 @@ extension ChatPanelView {
     /// real response (plan Раздел 12). The login lives in the persistent
     /// AntiBrowser profile, so no cookie files are restored here.
     @MainActor
-/// - Input: `config` — WebProviderConfig, `text` — String, `assistantID` — String, `chatID` — String, `preparedSystemPrompt` — String?
-/// - Output: нет
-/// - What: Builds `[ACPRequestMessage]` from the user's text, file references and images. Uses ACPMessageBuilder so real image bytes (data URLs) are sent instead of a "[N image(s) attached]" placeholder (plan Раздел 9 Блок 2). Run one turn against a web provider through the AntiBrowser cast + WebChatDriver, presenting events (streaming/tool/captcha/final) into the chat so the message actually reaches the web model and shows a real response (plan Раздел 12). The login lives in the persistent AntiBrowser profile, so no cookie files are restored here.
-/// - Dependencies: `WebProviderConfig`, `WebProviderConnectivity.models`, `WebProviderSelectionLogic.effectiveSelectedModel`, `WebProviderStore.save`, `WebProviderStore.upsert`, `WebProviderStore.load`
+    /// - Input: `config` — WebProviderConfig, `text` — String, `assistantID` — String, `chatID` — String, `preparedSystemPrompt` — String?
+    /// - Output: нет
+    /// - What: Builds `[ACPRequestMessage]` from the user's text, file references and images. Uses ACPMessageBuilder so real image bytes (data URLs) are sent instead of a "[N image(s) attached]" placeholder (plan Раздел 9 Блок 2). Run one turn against a web provider through the AntiBrowser cast + WebChatDriver, presenting events (streaming/tool/captcha/final) into the chat so the message actually reaches the web model and shows a real response (plan Раздел 12). The login lives in the persistent AntiBrowser profile, so no cookie files are restored here.
+    /// - Dependencies: `WebProviderConfig`, `WebProviderConnectivity.models`, `WebProviderSelectionLogic.effectiveSelectedModel`, `WebProviderStore.save`, `WebProviderStore.upsert`, `WebProviderStore.load`
     package func runWebChatTurn(config: WebProviderConfig,
                                 text: String,
                                 assistantID: String,

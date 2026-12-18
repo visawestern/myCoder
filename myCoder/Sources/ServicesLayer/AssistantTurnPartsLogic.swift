@@ -20,10 +20,10 @@ package enum AssistantTurnPartsLogic {
     /// answer. Merging every reasoning block above every call (the previous
     /// behaviour) destroyed the order the user needs to follow the model's
     /// train of thought.
-/// - Input: `timeline` — [MessagePartContent], `answer` — String
-/// - Output: [MessagePartContent]
-/// - What: Direct OpenAI-compatible providers stream one reasoning block per API request, and a single request can execute several tool calls. The turn is therefore a timeline: reasoning of iteration N, then iteration N's calls, then iteration N+1's reasoning, and only at the very end the answer. Merging every reasoning block above every call (the previous behaviour) destroyed the order the user needs to follow the model's train of thought.
-/// - Dependencies: `MessagePartContent`
+    /// - Input: `timeline` — [MessagePartContent], `answer` — String
+    /// - Output: [MessagePartContent]
+    /// - What: Direct OpenAI-compatible providers stream one reasoning block per API request, and a single request can execute several tool calls. The turn is therefore a timeline: reasoning of iteration N, then iteration N's calls, then iteration N+1's reasoning, and only at the very end the answer. Merging every reasoning block above every call (the previous behaviour) destroyed the order the user needs to follow the model's train of thought.
+    /// - Dependencies: `MessagePartContent`
     package static func directTimelineParts(
         timeline: [MessagePartContent],
         answer: String
@@ -36,10 +36,10 @@ package enum AssistantTurnPartsLogic {
     /// Live update while a direct iteration is still streaming: the completed
     /// timeline first (previous reasoning + calls), then the reasoning of the
     /// iteration that is currently arriving, then its answer text.
-/// - Input: `timeline` — [MessagePartContent], `reasoning` — String?, `answer` — String
-/// - Output: [MessagePartContent]
-/// - What: Live update while a direct iteration is still streaming: the completed timeline first (previous reasoning + calls), then the reasoning of the iteration that is currently arriving, then its answer text.
-/// - Dependencies: `MessagePartContent`
+    /// - Input: `timeline` — [MessagePartContent], `reasoning` — String?, `answer` — String
+    /// - Output: [MessagePartContent]
+    /// - What: Live update while a direct iteration is still streaming: the completed timeline first (previous reasoning + calls), then the reasoning of the iteration that is currently arriving, then its answer text.
+    /// - Dependencies: `MessagePartContent`
     package static func directStreamingParts(
         timeline: [MessagePartContent],
         reasoning: String?,
@@ -56,10 +56,10 @@ package enum AssistantTurnPartsLogic {
     /// Direct OpenAI-compatible providers used to merge the whole thinking
     /// channel into one block on top of every call. Kept for the single-shot
     /// path (no tool loop), where there is no timeline to preserve.
-/// - Input: `reasoning` — String?, `toolParts` — [MessagePartContent], `answer` — String
-/// - Output: [MessagePartContent]
-/// - What: Direct OpenAI-compatible providers used to merge the whole thinking channel into one block on top of every call. Kept for the single-shot path (no tool loop), where there is no timeline to preserve.
-/// - Dependencies: `MessagePartContent`
+    /// - Input: `reasoning` — String?, `toolParts` — [MessagePartContent], `answer` — String
+    /// - Output: [MessagePartContent]
+    /// - What: Direct OpenAI-compatible providers used to merge the whole thinking channel into one block on top of every call. Kept for the single-shot path (no tool loop), where there is no timeline to preserve.
+    /// - Dependencies: `MessagePartContent`
     package static func directParts(
         reasoning: String?,
         toolParts: [MessagePartContent],
@@ -140,10 +140,10 @@ package enum AssistantTurnPartsLogic {
         return result
     }
 
-/// - Input: `answer`; `parts` — накопитель частей.
-/// - Output: нет (мутирует `parts`).
-/// - What: не дублирует последнюю текстовую часть и чистит протокольные блоки из ответа.
-/// - Dependencies: `MessagePartContent`, очистка протоколов.
+    /// - Input: `answer`; `parts` — накопитель частей.
+    /// - Output: нет (мутирует `parts`).
+    /// - What: не дублирует последнюю текстовую часть и чистит протокольные блоки из ответа.
+    /// - Dependencies: `MessagePartContent`, очистка протоколов.
     private static func appendAnswer(_ answer: String, to parts: inout [MessagePartContent]) {
         guard !answer.isEmpty else { return }
         // Never duplicate the same answer when a provider already supplied a

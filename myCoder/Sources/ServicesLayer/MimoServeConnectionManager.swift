@@ -198,10 +198,10 @@ package class ServerToLocalMigrationAdapter {
     }
     
     /// Проверить доступен ли tool execution
-/// - Input: нет
-/// - Output: Bool
-/// - What: Проверить доступен ли tool execution
-/// - Dependencies: нет
+    /// - Input: нет
+    /// - Output: Bool
+    /// - What: Проверить доступен ли tool execution
+    /// - Dependencies: нет
     package func isToolExecutionAvailable() async -> Bool {
         do {
             let health = try await client.health()

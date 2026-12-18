@@ -51,10 +51,10 @@ package enum ProjectIconDiscovery {
     ]
 
     /// The URL of the project's icon file, or nil when none is found.
-/// - Input: `projectPath` — String, `fileManager` — FileManager, `names` — [String], `subdirectories` — [String]
-/// - Output: URL?
-/// - What: The URL of the project's icon file, or nil when none is found.
-/// - Dependencies: `FileManager`, `ObjCBool`
+    /// - Input: `projectPath` — String, `fileManager` — FileManager, `names` — [String], `subdirectories` — [String]
+    /// - Output: URL?
+    /// - What: The URL of the project's icon file, or nil when none is found.
+    /// - Dependencies: `FileManager`, `ObjCBool`
     package static func iconURL(
         forProjectAt projectPath: String,
         fileManager: FileManager = .default,
@@ -105,10 +105,10 @@ package enum ProjectIconDiscovery {
 
     /// Иконка Xcode-проекта: `<root>/*.xcassets` или `<root>/<dir>/*.xcassets`
     /// → `AppIcon.appiconset` → самая крупная PNG. Глубже двух уровней не ищем.
-/// - Input: `root` — URL, `fileManager` — FileManager
-/// - Output: URL?
-/// - What: Иконка Xcode-проекта: `<root>/*.xcassets` или `<root>/<dir>/*.xcassets` → `AppIcon.appiconset` → самая крупная PNG. Глубже двух уровней не ищем.
-/// - Dependencies: `FileManager`, `AppIcon.appiconset`
+    /// - Input: `root` — URL, `fileManager` — FileManager
+    /// - Output: URL?
+    /// - What: Иконка Xcode-проекта: `<root>/*.xcassets` или `<root>/<dir>/*.xcassets` → `AppIcon.appiconset` → самая крупная PNG. Глубже двух уровней не ищем.
+    /// - Dependencies: `FileManager`, `AppIcon.appiconset`
     package static func xcodeAppIcon(in root: URL, fileManager: FileManager = .default) -> URL? {
         var catalogs: [URL] = []
         let topLevel = (try? fileManager.contentsOfDirectory(atPath: root.path)) ?? []
@@ -137,10 +137,10 @@ package enum ProjectIconDiscovery {
 
     /// Иконка готового приложения `*.app` в папке: `CFBundleIconFile` из
     /// Info.plist, иначе первый `.icns` в `Contents/Resources`.
-/// - Input: `directory` — URL, `fileManager` — FileManager
-/// - Output: URL?
-/// - What: Иконка готового приложения `*.app` в папке: `CFBundleIconFile` из Info.plist, иначе первый `.icns` в `Contents/Resources`.
-/// - Dependencies: `FileManager`, `Contents`, `Resources`, `NSDictionary`, `Info.plist`, `CFBundleIconFile`
+    /// - Input: `directory` — URL, `fileManager` — FileManager
+    /// - Output: URL?
+    /// - What: Иконка готового приложения `*.app` в папке: `CFBundleIconFile` из Info.plist, иначе первый `.icns` в `Contents/Resources`.
+    /// - Dependencies: `FileManager`, `Contents`, `Resources`, `NSDictionary`, `Info.plist`, `CFBundleIconFile`
     package static func appBundleIcon(in directory: URL, fileManager: FileManager = .default) -> URL? {
         let entries = (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? []
         for bundle in entries.sorted() where bundle.lowercased().hasSuffix(".app") {

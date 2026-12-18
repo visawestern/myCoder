@@ -25,7 +25,7 @@ package enum GoalStepVerificationLogic {
     /// - Input: the worker sub-agent's final text.
     /// - Output: its last self-reported status.
     /// - What: reads the LAST `STATUS:` marker (earlier mentions may be
-/// - Dependencies: text
+    /// - Dependencies: text
     package static func workerStatus(from text: String) -> WorkerStatus {
         // Та же дисциплина строк, что у вердикта (F-GO-9): последняя строка
         // с STATUS:, первый маркер внутри неё, индексы только в своей строке.
@@ -51,7 +51,7 @@ package enum GoalStepVerificationLogic {
     /// - Input: worker and verifier final texts.
     /// - Output: whether the step is done, with a short note.
     /// - What: done only when the worker claims complete AND the verifier
-/// - Dependencies: workerStatus, ExpectedTaskVerificationLogic.verdict
+    /// - Dependencies: workerStatus, ExpectedTaskVerificationLogic.verdict
     package static func decision(workerText: String, verifierText: String) -> Decision {
         switch workerStatus(from: workerText) {
         case .incomplete(let reason):
@@ -69,10 +69,10 @@ package enum GoalStepVerificationLogic {
     }
 
     /// Prompt for the read-only worker that analyses one plan step.
-/// - Input: goal title, step title
-/// - Output: prompt
-/// - What: read-only completion check with a STATUS marker
-/// - Dependencies: none
+    /// - Input: goal title, step title
+    /// - Output: prompt
+    /// - What: read-only completion check with a STATUS marker
+    /// - Dependencies: none
     package static func workerPrompt(goalTitle: String, stepTitle: String) -> String {
         """
         You are analysing one step of a goal in a coding repository.
@@ -88,10 +88,10 @@ package enum GoalStepVerificationLogic {
     }
 
     /// Prompt for the independent verifier of the worker's claim.
-/// - Input: goal title, step title, worker report
-/// - Output: prompt
-/// - What: independent check with a VERDICT marker
-/// - Dependencies: none
+    /// - Input: goal title, step title, worker report
+    /// - Output: prompt
+    /// - What: independent check with a VERDICT marker
+    /// - Dependencies: none
     package static func verifierPrompt(goalTitle: String,
                                stepTitle: String,
                                workerReport: String) -> String {

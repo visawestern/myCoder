@@ -34,10 +34,10 @@ package enum MiMoLogoLoader {
 
     /// SPM resource-bundle file names, in decreasing preference.
     /// Target `myCoder` + product `myCoder` → `myCoder_myCoder.bundle`.
-/// - Input: нет
-/// - Output: [String]
-/// - What: SPM resource-bundle file names, in decreasing preference. Target `myCoder` + product `myCoder` → `myCoder_myCoder.bundle`.
-/// - Dependencies: нет
+    /// - Input: нет
+    /// - Output: [String]
+    /// - What: SPM resource-bundle file names, in decreasing preference. Target `myCoder` + product `myCoder` → `myCoder_myCoder.bundle`.
+    /// - Dependencies: нет
     package static func candidateBundleNames() -> [String] {
         ["myCoder_myCoder.bundle"]
     }

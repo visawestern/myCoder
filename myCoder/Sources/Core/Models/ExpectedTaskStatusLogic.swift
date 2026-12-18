@@ -11,8 +11,8 @@ package enum ExpectedTaskStatusLogic {
 
     /// - Input: any status.
     /// - Output: true for `done`, `failed`, `cancelled`.
-/// - What: checks the terminal set
-/// - Dependencies: terminal
+    /// - What: checks the terminal set
+    /// - Dependencies: terminal
     package static func isTerminal(_ status: ExpectedTask.Status) -> Bool {
         terminal.contains(status)
     }
@@ -20,7 +20,7 @@ package enum ExpectedTaskStatusLogic {
     /// - Input: current and proposed status.
     /// - Output: true when the move is legal.
     /// - What: explicit table; terminal statuses have no outgoing edges.
-/// - Dependencies: isTerminal
+    /// - Dependencies: isTerminal
     package static func canTransition(from: ExpectedTask.Status, to: ExpectedTask.Status) -> Bool {
         if isTerminal(from) { return false }
         switch from {
@@ -45,8 +45,8 @@ package enum ExpectedTaskStatusLogic {
 
     /// - Input: a task and the proposed status.
     /// - Output: true when the task moved; the task is untouched otherwise.
-/// - What: mutates the task when the edge is legal and stamps finishedAt
-/// - Dependencies: canTransition, isTerminal
+    /// - What: mutates the task when the edge is legal and stamps finishedAt
+    /// - Dependencies: canTransition, isTerminal
     @discardableResult
     package static func transition(_ task: inout ExpectedTask, to status: ExpectedTask.Status) -> Bool {
         guard canTransition(from: task.status, to: status) else { return false }

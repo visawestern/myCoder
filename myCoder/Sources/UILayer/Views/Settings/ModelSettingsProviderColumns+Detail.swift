@@ -180,10 +180,10 @@ extension ModelSettingsProviderColumns {
     /// request limit. All default to 0 = unlimited. The API-key pool is NOT
     /// here — it stays visible above the spoiler (see `customProviderFields`
     /// and `CustomProviderFieldOrder`). Live usage is shown below the editor.
-/// - Input: `custom` — CustomProvider
-/// - Output: some View
-/// - What: Quota settings for one custom provider: provider-wide request limit (cross-chat), token quota per minute (e.g. Google ~250k/min) and per-key request limit. All default to 0 = unlimited. The API-key pool is NOT here — it stays visible above the spoiler (see `customProviderFields` and `CustomProviderFieldOrder`). Live usage is shown below the editor.
-/// - Dependencies: `CustomProvider`, `View`, `VStack`, `Text`, `Quotas`, `Color.mimo`
+    /// - Input: `custom` — CustomProvider
+    /// - Output: some View
+    /// - What: Quota settings for one custom provider: provider-wide request limit (cross-chat), token quota per minute (e.g. Google ~250k/min) and per-key request limit. All default to 0 = unlimited. The API-key pool is NOT here — it stays visible above the spoiler (see `customProviderFields` and `CustomProviderFieldOrder`). Live usage is shown below the editor.
+    /// - Dependencies: `CustomProvider`, `View`, `VStack`, `Text`, `Quotas`, `Color.mimo`
     package func quotaFields(_ custom: CustomProvider) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L.t("Quotas"))

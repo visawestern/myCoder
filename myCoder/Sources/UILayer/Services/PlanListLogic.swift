@@ -35,10 +35,10 @@ package enum PlanListLogic {
     ///   - total: all plan steps.
     ///   - rowHeight: fixed row height (injectable for tests).
     /// - Returns: `visibleCount × rowHeight`, 0 when empty.
-/// - Input: `total` — Int, `rowHeight` — CGFloat
-/// - Output: CGFloat
-/// - What: Exact height of the plan viewport.
-/// - Dependencies: `PlanListLogic.rowHeight`
+    /// - Input: `total` — Int, `rowHeight` — CGFloat
+    /// - Output: CGFloat
+    /// - What: Exact height of the plan viewport.
+    /// - Dependencies: `PlanListLogic.rowHeight`
     package static func listHeight(total: Int, rowHeight: CGFloat = PlanListLogic.rowHeight) -> CGFloat {
         CGFloat(visibleCount(total: total)) * rowHeight
     }
@@ -47,10 +47,10 @@ package enum PlanListLogic {
     ///
     /// - Parameter total: all plan steps.
     /// - Returns: true when more than ten rows exist.
-/// - Input: `total` — Int
-/// - Output: Bool
-/// - What: Whether the plan needs its own scrollbar.
-/// - Dependencies: нет
+    /// - Input: `total` — Int
+    /// - Output: Bool
+    /// - What: Whether the plan needs its own scrollbar.
+    /// - Dependencies: нет
     package static func shouldScroll(total: Int) -> Bool {
         total > maxVisibleRows
     }
@@ -66,10 +66,10 @@ package enum PlanListLogic {
     ///
     /// - Parameter steps: ordered plan steps.
     /// - Returns: 0-based index, or nil when the plan is empty.
-/// - Input: `steps` — [TaskStep]
-/// - Output: Int?
-/// - What: Index of the step the list should center on.
-/// - Dependencies: `TaskStep`
+    /// - Input: `steps` — [TaskStep]
+    /// - Output: Int?
+    /// - What: Index of the step the list should center on.
+    /// - Dependencies: `TaskStep`
     package static func currentStepIndex(steps: [TaskStep]) -> Int? {
         if let index = steps.firstIndex(where: { $0.status == .inProgress }) {
             return index
@@ -84,10 +84,10 @@ package enum PlanListLogic {
     ///
     /// - Parameter steps: ordered plan steps.
     /// - Returns: the current step's id, or nil when the plan is empty.
-/// - Input: `steps` — [TaskStep]
-/// - Output: TaskStep.ID?
-/// - What: Stable id of the current step, for `ScrollViewProxy.scrollTo`.
-/// - Dependencies: `TaskStep`, `ID`
+    /// - Input: `steps` — [TaskStep]
+    /// - Output: TaskStep.ID?
+    /// - What: Stable id of the current step, for `ScrollViewProxy.scrollTo`.
+    /// - Dependencies: `TaskStep`, `ID`
     package static func currentStepID(steps: [TaskStep]) -> TaskStep.ID? {
         guard let index = currentStepIndex(steps: steps) else { return nil }
         return steps[index].id

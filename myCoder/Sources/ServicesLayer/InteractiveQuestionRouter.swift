@@ -51,10 +51,10 @@ package enum InteractiveQuestionRouter {
     /// Вход: массив ответов (по одному на вопрос).
     /// Выход: JSON-строка `{"answers": [...]}`.
     /// Зависимости: нет.
-/// - Input: `answers` — [[String]]
-/// - Output: String
-/// - What: Сериализует ответы пользователя в JSON `tool_result`.
-/// - Dependencies: `JSONSerialization.data`
+    /// - Input: `answers` — [[String]]
+    /// - Output: String
+    /// - What: Сериализует ответы пользователя в JSON `tool_result`.
+    /// - Dependencies: `JSONSerialization.data`
     package static func formatResult(_ answers: [[String]]) -> String {
         let payload: [String: Any] = ["answers": answers]
         let data = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data()

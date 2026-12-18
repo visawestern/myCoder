@@ -22,10 +22,10 @@ package enum RawAnswerToggleLogic {
     }
 
     /// Formatted → raw shows a code icon; raw → formatted shows a text icon.
-/// - Input: `isRaw` — Bool
-/// - Output: String
-/// - What: Formatted → raw shows a code icon; raw → formatted shows a text icon.
-/// - Dependencies: нет
+    /// - Input: `isRaw` — Bool
+    /// - Output: String
+    /// - What: Formatted → raw shows a code icon; raw → formatted shows a text icon.
+    /// - Dependencies: нет
     package static func icon(isRaw: Bool) -> String {
         isRaw ? "text.alignleft" : "chevron.left.forwardslash.chevron.right"
     }

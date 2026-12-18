@@ -66,10 +66,10 @@ extension ProjectDatabaseManager {
     /// Update usage columns of an already-stored message. Returns true if a row
     /// was updated. No-op (returns false) when the message id is unknown.
     @discardableResult
-/// - Input: `id` — String, `usage` — UsageCapture
-/// - Output: Bool
-/// - What: Update usage columns of an already-stored message. Returns true if a row was updated. No-op (returns false) when the message id is unknown.
-/// - Dependencies: `UsageCapture`
+    /// - Input: `id` — String, `usage` — UsageCapture
+    /// - Output: Bool
+    /// - What: Update usage columns of an already-stored message. Returns true if a row was updated. No-op (returns false) when the message id is unknown.
+    /// - Dependencies: `UsageCapture`
     package func updateMessageTokens(id: String, usage: UsageCapture) throws -> Bool {
         touch()
         let row = messages.filter(messageId == id)
@@ -89,10 +89,10 @@ extension ProjectDatabaseManager {
 
     /// Recompute and persist `tokens_used` / `cost_usd` for a session from its
     /// assistant messages. Call after any message usage change.
-/// - Input: `id` — String
-/// - Output: нет
-/// - What: Recompute and persist `tokens_used` / `cost_usd` for a session from its assistant messages. Call after any message usage change.
-/// - Dependencies: `SQLiteSafeQuery.rows`
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Recompute and persist `tokens_used` / `cost_usd` for a session from its assistant messages. Call after any message usage change.
+    /// - Dependencies: `SQLiteSafeQuery.rows`
     package func recalculateSessionUsage(id: String) throws {
         var tokens: Int64 = 0
         var cost: Double = 0
@@ -113,10 +113,10 @@ extension ProjectDatabaseManager {
     }
 
     /// Read per-message usage data points for statistics from this project DB.
-/// - Input: нет
-/// - Output: [UsageDataPoint]
-/// - What: Read per-message usage data points for statistics from this project DB.
-/// - Dependencies: `UsageDataPoint`, `SQLiteSafeQuery.rows`, `TimeInterval`
+    /// - Input: нет
+    /// - Output: [UsageDataPoint]
+    /// - What: Read per-message usage data points for statistics from this project DB.
+    /// - Dependencies: `UsageDataPoint`, `SQLiteSafeQuery.rows`, `TimeInterval`
     package func usageDataPoints() throws -> [UsageDataPoint] {
         var points: [UsageDataPoint] = []
         let query = messages.filter(messageRole == "assistant")
@@ -191,10 +191,10 @@ extension ProjectDatabaseManager {
     /// Delete all stored parts of a message: a message is re-saved on every
     /// update, so stale part rows (removed from the in-memory set) must not
     /// survive alongside the fresh insert.
-/// - Input: `messageIdValue` — String
-/// - Output: нет
-/// - What: Delete all stored parts of a message: a message is re-saved on every update, so stale part rows (removed from the in-memory set) must not survive alongside the fresh insert.
-/// - Dependencies: нет
+    /// - Input: `messageIdValue` — String
+    /// - Output: нет
+    /// - What: Delete all stored parts of a message: a message is re-saved on every update, so stale part rows (removed from the in-memory set) must not survive alongside the fresh insert.
+    /// - Dependencies: нет
     package func deleteMessageParts(messageId messageIdValue: String) throws {
         touch()
         try db.run(messageParts.filter(partMessageId == messageIdValue).delete())

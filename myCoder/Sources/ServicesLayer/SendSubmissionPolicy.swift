@@ -37,10 +37,10 @@ package enum SendSubmissionPolicy {
     /// disappears once the composer empties). A vanished send button after a
     /// click is a second, independent submission signal for exactly this
     /// already-in-conversation case; a still-present button proves nothing.
-/// - Input: `beforeURL` — String, `afterURL` — String, `sendButtonExistsAfterClick` — Bool
-/// - Output: Bool
-/// - What: Audit 2026-09-09 (ChatGPT live): sending a message INSIDE an existing conversation (`/c/{id}`) does NOT change the URL — the URL-only check kept "verifying" forever, re-clicked send and finally reported failure although the first click had already submitted (the send button disappears once the composer empties). A vanished send button after a click is a second, independent submission signal for exactly this already-in-conversation case; a still-present button proves nothing.
-/// - Dependencies: нет
+    /// - Input: `beforeURL` — String, `afterURL` — String, `sendButtonExistsAfterClick` — Bool
+    /// - Output: Bool
+    /// - What: Audit 2026-09-09 (ChatGPT live): sending a message INSIDE an existing conversation (`/c/{id}`) does NOT change the URL — the URL-only check kept "verifying" forever, re-clicked send and finally reported failure although the first click had already submitted (the send button disappears once the composer empties). A vanished send button after a click is a second, independent submission signal for exactly this already-in-conversation case; a still-present button proves nothing.
+    /// - Dependencies: нет
     package static func submissionDetected(beforeURL: String,
                                     afterURL: String,
                                     sendButtonExistsAfterClick: Bool) -> Bool {
@@ -57,10 +57,10 @@ package enum SendSubmissionPolicy {
     /// Whether a URL contains a plausible remote chat id (`/chat/` or `/c/`
     /// followed by a segment of at least 8 characters — real ids are UUIDs or
     /// long tokens; short junk like "short" must not count).
-/// - Input: `url` — String
-/// - Output: Bool
-/// - What: Whether a URL contains a plausible remote chat id (`/chat/` or `/c/` followed by a segment of at least 8 characters — real ids are UUIDs or long tokens; short junk like "short" must not count).
-/// - Dependencies: нет
+    /// - Input: `url` — String
+    /// - Output: Bool
+    /// - What: Whether a URL contains a plausible remote chat id (`/chat/` or `/c/` followed by a segment of at least 8 characters — real ids are UUIDs or long tokens; short junk like "short" must not count).
+    /// - Dependencies: нет
     package static func urlHasChatID(_ url: String) -> Bool {
         for pattern in ["/chat/", "/c/"] {
             guard let range = url.range(of: pattern) else { continue }
@@ -86,10 +86,10 @@ package enum SendSubmissionPolicy {
     /// A `nil`/non-Bool evaluation (test fakes return canned values; live
     /// JS errors) counts as ready — the click itself then validates honestly
     /// instead of hanging the turn.
-/// - Input: `bridge` — BrowserAutomationBridge, `sendSelector` — String, `timeoutMs` — Int
-/// - Output: Bool
-/// - What: Wait until the send control is present AND enabled (audit 2026-09-09, Qwen live): typing returns as soon as the text verifies in the DOM, but React commits its state asynchronously — clicking the still- disabled button submits nothing while the composer then clears, which the composer-emptied check misreads as a successful submit and the message is silently lost. Worse (Qwen live, 2000-char preamble): the DOM holds the pasted text while React state is still empty, and React's commit then WIPES the DOM text — a click in that window submits emptiness and the message vanishes without any error. So the button must read enabled on TWO successive polls (~200 ms apart), proving React committed the text, not just rendered a frame of it. A `nil`/non-Bool evaluation (test fakes return canned values; live JS errors) counts as ready — the click itself then validates honestly instead of hanging the turn.
-/// - Dependencies: `BrowserAutomationBridge`, `WebJSString.encode`
+    /// - Input: `bridge` — BrowserAutomationBridge, `sendSelector` — String, `timeoutMs` — Int
+    /// - Output: Bool
+    /// - What: Wait until the send control is present AND enabled (audit 2026-09-09, Qwen live): typing returns as soon as the text verifies in the DOM, but React commits its state asynchronously — clicking the still- disabled button submits nothing while the composer then clears, which the composer-emptied check misreads as a successful submit and the message is silently lost. Worse (Qwen live, 2000-char preamble): the DOM holds the pasted text while React state is still empty, and React's commit then WIPES the DOM text — a click in that window submits emptiness and the message vanishes without any error. So the button must read enabled on TWO successive polls (~200 ms apart), proving React committed the text, not just rendered a frame of it. A `nil`/non-Bool evaluation (test fakes return canned values; live JS errors) counts as ready — the click itself then validates honestly instead of hanging the turn.
+    /// - Dependencies: `BrowserAutomationBridge`, `WebJSString.encode`
     package static func waitForSendEnabled(bridge: BrowserAutomationBridge,
                                    sendSelector: String,
                                    timeoutMs: Int = 5000) async -> Bool {

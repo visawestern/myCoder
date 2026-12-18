@@ -102,10 +102,10 @@ package struct AgentResourceLibraryView: View {
 
     /// Human-readable dependency line (plan Section 4 п.17): "Requires node ≥18;
     /// playwright-mcp not installed" or nil when no declared dependencies exist.
-/// - Input: `results` — [AgentDependencyResolver.CheckResult], `mcpHint` — String?
-/// - Output: String?
-/// - What: Human-readable dependency line (plan Section 4 п.17): "Requires node ≥18; playwright-mcp not installed" or nil when no declared dependencies exist.
-/// - Dependencies: `AgentDependencyResolver`, `CheckResult`, `AppLocalizationKey.locRequires`, `AppLocalizationKey.locDependenciesSatisfied`, `AppLocalizationKey.locDependenciesMissing`
+    /// - Input: `results` — [AgentDependencyResolver.CheckResult], `mcpHint` — String?
+    /// - Output: String?
+    /// - What: Human-readable dependency line (plan Section 4 п.17): "Requires node ≥18; playwright-mcp not installed" or nil when no declared dependencies exist.
+    /// - Dependencies: `AgentDependencyResolver`, `CheckResult`, `AppLocalizationKey.locRequires`, `AppLocalizationKey.locDependenciesSatisfied`, `AppLocalizationKey.locDependenciesMissing`
     private func dependencyHint(for results: [AgentDependencyResolver.CheckResult], mcpHint: String?) -> String? {
         guard !results.isEmpty else { return mcpHint }
         let missing = results.filter { !$0.isSatisfied }

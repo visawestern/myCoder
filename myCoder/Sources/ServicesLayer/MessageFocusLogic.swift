@@ -45,10 +45,10 @@ package enum MessageFocusLogic {
 
     /// Older pages are only worth loading while the target is still missing
     /// and the store says there is more history to fetch.
-/// - Input: `messageID` — String, `messages` — [Message], `hasMoreMessages` — Bool, `attempts` — Int
-/// - Output: Bool
-/// - What: Older pages are only worth loading while the target is still missing and the store says there is more history to fetch.
-/// - Dependencies: `Message`
+    /// - Input: `messageID` — String, `messages` — [Message], `hasMoreMessages` — Bool, `attempts` — Int
+    /// - Output: Bool
+    /// - What: Older pages are only worth loading while the target is still missing and the store says there is more history to fetch.
+    /// - Dependencies: `Message`
     package static func shouldLoadOlderPage(
         messageID: String,
         messages: [Message],

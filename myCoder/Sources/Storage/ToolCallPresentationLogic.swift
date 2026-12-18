@@ -266,10 +266,10 @@ package enum ToolCallPresentationLogic {
     }
 
     /// Display text of one checklist item (first non-empty canonical key).
-/// - Input: `item` — [String: Any]
-/// - Output: String?
-/// - What: Display text of one checklist item (first non-empty canonical key).
-/// - Dependencies: нет
+    /// - Input: `item` — [String: Any]
+    /// - Output: String?
+    /// - What: Display text of one checklist item (first non-empty canonical key).
+    /// - Dependencies: нет
     private static func planItemText(_ item: [String: Any]) -> String? {
         planValue(item, keys: ["content", "title", "text", "description"])
     }

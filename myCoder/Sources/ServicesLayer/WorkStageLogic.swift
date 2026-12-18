@@ -33,7 +33,7 @@ package enum WorkStageLogic {
     /// - Input: tool names in arrival order (oldest first).
     /// - Output: the stage of the newest meaningful call.
     /// - What: scans from the end; git commit/push wins over everything, then
-/// - Dependencies: readingTools, mutatingTools, testTools
+    /// - Dependencies: readingTools, mutatingTools, testTools
     package static func stage(recentToolNames: [String]) -> WorkStage {
         for raw in recentToolNames.reversed() {
             let name = raw.lowercased()

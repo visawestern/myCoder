@@ -120,10 +120,10 @@ package enum ProjectHistoryExporter {
 
     private static let currentSchemaVersion = 1
 
-/// - Input: `db`; `now` — дата экспорта.
-/// - Output: JSON-данные истории.
-/// - What: обходит сессии, сообщения и части и кодирует их в архив.
-/// - Dependencies: `ProjectDatabaseManager`, `JSONEncoder`, `ExportedSession`.
+    /// - Input: `db`; `now` — дата экспорта.
+    /// - Output: JSON-данные истории.
+    /// - What: обходит сессии, сообщения и части и кодирует их в архив.
+    /// - Dependencies: `ProjectDatabaseManager`, `JSONEncoder`, `ExportedSession`.
     package static func export(from db: ProjectDatabaseManager, now: Date = Date()) throws -> Data {
         let sessions = try db.getAllSessions()
         var exportedSessions: [ExportedSession] = []
@@ -204,10 +204,10 @@ package enum ProjectHistoryExporter {
     /// same bundle twice (or importing into a database that already has some
     /// overlapping sessions) never creates duplicates.
     @discardableResult
-/// - Input: `data` — Data, `db` — ProjectDatabaseManager
-/// - Output: ImportSummary
-/// - What: Restores an export bundle into `db`. Upserts by id, so importing the same bundle twice (or importing into a database that already has some overlapping sessions) never creates duplicates.
-/// - Dependencies: `ProjectDatabaseManager`, `ImportSummary`, `JSONDecoder`, `ExportBundle.self`, `ExportError.unsupportedSchemaVersion`
+    /// - Input: `data` — Data, `db` — ProjectDatabaseManager
+    /// - Output: ImportSummary
+    /// - What: Restores an export bundle into `db`. Upserts by id, so importing the same bundle twice (or importing into a database that already has some overlapping sessions) never creates duplicates.
+    /// - Dependencies: `ProjectDatabaseManager`, `ImportSummary`, `JSONDecoder`, `ExportBundle.self`, `ExportError.unsupportedSchemaVersion`
     package static func importBundle(_ data: Data, into db: ProjectDatabaseManager) throws -> ImportSummary {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

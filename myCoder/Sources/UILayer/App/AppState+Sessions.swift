@@ -106,20 +106,20 @@ extension AppState {
 
     /// Switch to the "no project" mode: chats are not tied to a project folder.
     @MainActor
-/// - Input: нет
-/// - Output: нет
-/// - What: Switch to the "no project" mode: chats are not tied to a project folder.
-/// - Dependencies: нет
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Switch to the "no project" mode: chats are not tied to a project folder.
+    /// - Dependencies: нет
     package func selectNoProject() {
         selectWorkspace(standaloneWorkspace)
     }
 
     /// Start a new chat without a project.
     @MainActor
-/// - Input: нет
-/// - Output: нет
-/// - What: Start a new chat without a project.
-/// - Dependencies: нет
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Start a new chat without a project.
+    /// - Dependencies: нет
     package func startProjectlessTask() {
         selectNoProject()
         startNewTask(in: standaloneWorkspace)
@@ -148,10 +148,10 @@ extension AppState {
     /// reports the real `cwd`.
     @MainActor
     @discardableResult
-/// - Input: `workspace` — Workspace, `title` — String
-/// - Output: ChatSession
-/// - What: Create a persisted chat that BELONGS to the open project.
-/// - Dependencies: `Workspace`, `ChatSession`, `ChatTitleLogic.title`, `MyCoderAPIServer.appendLog`
+    /// - Input: `workspace` — Workspace, `title` — String
+    /// - Output: ChatSession
+    /// - What: Create a persisted chat that BELONGS to the open project.
+    /// - Dependencies: `Workspace`, `ChatSession`, `ChatTitleLogic.title`, `MyCoderAPIServer.appendLog`
     package func createProjectSession(in workspace: Workspace, title: String) -> ChatSession {
         let sessionID = UUID().uuidString
         let sessionTitle = ChatTitleLogic.title(for: title, existingTitles: sessions.map(\.title))
@@ -189,10 +189,10 @@ extension AppState {
     /// in-memory list, NOT selected (caller decides).
     @MainActor
     @discardableResult
-/// - Input: `title` — String
-/// - Output: ChatSession
-/// - What: Create a persisted standalone chat: stored in the global database under the reserved `standalone` project key, inserted into the in-memory list, NOT selected (caller decides).
-/// - Dependencies: `ChatSession`, `ChatTitleLogic.title`, `ChatSession.standaloneProjectKey`, `MyCoderAPIServer.appendLog`
+    /// - Input: `title` — String
+    /// - Output: ChatSession
+    /// - What: Create a persisted standalone chat: stored in the global database under the reserved `standalone` project key, inserted into the in-memory list, NOT selected (caller decides).
+    /// - Dependencies: `ChatSession`, `ChatTitleLogic.title`, `ChatSession.standaloneProjectKey`, `MyCoderAPIServer.appendLog`
     package func createStandaloneSession(title: String) -> ChatSession {
         let sessionID = UUID().uuidString
         let sessionTitle = ChatTitleLogic.title(for: title, existingTitles: sessions.map(\.title))
@@ -230,10 +230,10 @@ extension AppState {
     /// the in-memory list stays invisible there until the project is reloaded
     /// — which is why a new chat could not be found in the list.
     @MainActor
-/// - Input: `session` — ChatSession
-/// - Output: нет
-/// - What: Put a chat into the sidebar caches so a freshly created chat shows up right away.
-/// - Dependencies: `ChatSession`
+    /// - Input: `session` — ChatSession
+    /// - Output: нет
+    /// - What: Put a chat into the sidebar caches so a freshly created chat shows up right away.
+    /// - Dependencies: `ChatSession`
     package func registerSessionInSidebar(_ session: ChatSession) {
         if let workspace = workspaces.first(where: { session.belongs(to: $0) }) {
             var projectSessions = sidebarProjectSessions[workspace.id] ?? []
@@ -252,10 +252,10 @@ extension AppState {
     /// renders. Deleting used to touch `sessions` only, leaving the sidebar's
     /// own caches holding rows whose history no longer existed — clicking one
     /// opened an empty chat.
-/// - Input: `id` — String
-/// - Output: нет
-/// - What: Drop a deleted/archived chat from every in-memory list the sidebar renders. Deleting used to touch `sessions` only, leaving the sidebar's own caches holding rows whose history no longer existed — clicking one opened an empty chat.
-/// - Dependencies: `SidebarSessionRemovalLogic.removing`, `SidebarPinID.chat`
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Drop a deleted/archived chat from every in-memory list the sidebar renders. Deleting used to touch `sessions` only, leaving the sidebar's own caches holding rows whose history no longer existed — clicking one opened an empty chat.
+    /// - Dependencies: `SidebarSessionRemovalLogic.removing`, `SidebarPinID.chat`
     package func removeSessionFromInMemoryState(id: String) {
         sessions = SidebarSessionRemovalLogic.removing(id: id, from: sessions)
         sidebarProjectSessions = SidebarSessionRemovalLogic.removing(
@@ -282,10 +282,10 @@ extension AppState {
     /// Resolve a chat for notification/deep-link navigation, materializing it
     /// from a sidebar cache or the database when it is not in `sessions`.
     @MainActor
-/// - Input: `id` — String
-/// - Output: ChatSession?
-/// - What: Resolve a chat for notification/deep-link navigation, materializing it from a sidebar cache or the database when it is not in `sessions`.
-/// - Dependencies: `ChatSession`
+    /// - Input: `id` — String
+    /// - Output: ChatSession?
+    /// - What: Resolve a chat for notification/deep-link navigation, materializing it from a sidebar cache or the database when it is not in `sessions`.
+    /// - Dependencies: `ChatSession`
     package func sessionForNavigation(id: String) -> ChatSession? {
         if let session = sessions.first(where: { $0.id == id }) {
             return session
@@ -299,10 +299,10 @@ extension AppState {
     /// Ask the chat panel to scroll to one concrete message. The token makes
     /// repeated taps on the same notification trigger a fresh scroll.
     @MainActor
-/// - Input: `sessionID` — String, `messageID` — String
-/// - Output: нет
-/// - What: Ask the chat panel to scroll to one concrete message. The token makes repeated taps on the same notification trigger a fresh scroll.
-/// - Dependencies: `MessageFocusRequest`
+    /// - Input: `sessionID` — String, `messageID` — String
+    /// - Output: нет
+    /// - What: Ask the chat panel to scroll to one concrete message. The token makes repeated taps on the same notification trigger a fresh scroll.
+    /// - Dependencies: `MessageFocusRequest`
     package func requestMessageFocus(sessionID: String, messageID: String) {
         messageFocusRequest = MessageFocusRequest(
             sessionID: sessionID,
@@ -312,10 +312,10 @@ extension AppState {
 
     /// Consume a focus request once the chat panel applied it.
     @MainActor
-/// - Input: `id` — UUID
-/// - Output: нет
-/// - What: Consume a focus request once the chat panel applied it.
-/// - Dependencies: нет
+    /// - Input: `id` — UUID
+    /// - Output: нет
+    /// - What: Consume a focus request once the chat panel applied it.
+    /// - Dependencies: нет
     package func clearMessageFocus(id: UUID) {
         guard messageFocusRequest?.id == id else { return }
         messageFocusRequest = nil
@@ -324,10 +324,10 @@ extension AppState {
     /// Merge persisted standalone chats into the in-memory list at startup
     /// (audit 2026-09-08 — they used to vanish after every restart).
     @MainActor
-/// - Input: нет
-/// - Output: нет
-/// - What: Merge persisted standalone chats into the in-memory list at startup (audit 2026-09-08 — they used to vanish after every restart).
-/// - Dependencies: `MyCoderAPIServer.appendLog`
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Merge persisted standalone chats into the in-memory list at startup (audit 2026-09-08 — they used to vanish after every restart).
+    /// - Dependencies: `MyCoderAPIServer.appendLog`
     package func loadStandaloneSessionsIntoState() {
         let stored = databaseBridge.loadStandaloneSessions()
         guard !stored.isEmpty else { return }
@@ -346,10 +346,10 @@ extension AppState {
     /// the standalone store.
     @MainActor
     @discardableResult
-/// - Input: `id` — String
-/// - Output: ChatSession?
-/// - What: Materialize one persisted session into state by id (audit 2026-09-09): API/UI requests arriving during startup (or addressing a chat that was never merged into memory) must resolve to the STORED chat instead of spawning a duplicate. Returns the session when found in memory or in the standalone store.
-/// - Dependencies: `ChatSession`, `MyCoderAPIServer.appendLog`
+    /// - Input: `id` — String
+    /// - Output: ChatSession?
+    /// - What: Materialize one persisted session into state by id (audit 2026-09-09): API/UI requests arriving during startup (or addressing a chat that was never merged into memory) must resolve to the STORED chat instead of spawning a duplicate. Returns the session when found in memory or in the standalone store.
+    /// - Dependencies: `ChatSession`, `MyCoderAPIServer.appendLog`
     package func materializeSessionFromDatabase(id: String) -> ChatSession? {
         if let existing = sessions.first(where: { $0.id == id }) {
             return existing
@@ -379,10 +379,10 @@ extension AppState {
     /// chat when none is selected). Used by spec-node coding, which must not
     /// reuse whatever chat happened to be open.
     @MainActor
-/// - Input: `title` — String
-/// - Output: String?
-/// - What: Always creates a fresh chat in the selected workspace (or a standalone chat when none is selected). Used by spec-node coding, which must not reuse whatever chat happened to be open.
-/// - Dependencies: `ChatTitleLogic.title`, `ChatSession`
+    /// - Input: `title` — String
+    /// - Output: String?
+    /// - What: Always creates a fresh chat in the selected workspace (or a standalone chat when none is selected). Used by spec-node coding, which must not reuse whatever chat happened to be open.
+    /// - Dependencies: `ChatTitleLogic.title`, `ChatSession`
     package func createLocalSessionForSend(title: String) -> String? {
         // Audit 2026-09-08: a chat started with NO workspace selected is a
         // standalone chat — it must persist and stay visible in the sidebar's

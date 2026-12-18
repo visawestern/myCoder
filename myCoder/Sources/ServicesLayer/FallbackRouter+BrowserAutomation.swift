@@ -4,10 +4,10 @@ import MyCoderCore
 import MyCoderStorage
 extension FallbackRouter {
     /// Execute browser automation send
-/// - Input: `message` — String, `bridge` — BrowserAutomationBridge, `config` — WebProviderConfig
-/// - Output: SendAttempt
-/// - What: Execute browser automation send
-/// - Dependencies: `BrowserAutomationBridge`, `WebProviderConfig`, `SendAttempt`, `WebProviderCatalog.loadBundled`, `FallbackRouter`, `NSLocalizedDescriptionKey`
+    /// - Input: `message` — String, `bridge` — BrowserAutomationBridge, `config` — WebProviderConfig
+    /// - Output: SendAttempt
+    /// - What: Execute browser automation send
+    /// - Dependencies: `BrowserAutomationBridge`, `WebProviderConfig`, `SendAttempt`, `WebProviderCatalog.loadBundled`, `FallbackRouter`, `NSLocalizedDescriptionKey`
     package static func executeBrowserAutomation(
         message: String,
         bridge: BrowserAutomationBridge,
@@ -201,10 +201,10 @@ extension FallbackRouter {
     /// "composer emptied" is the universal submit signal. Reads both
     /// textarea values and contenteditable text; tiny/hidden mirrors are
     /// skipped so a stale clone cannot mask the real composer.
-/// - Input: `bridge` — BrowserAutomationBridge, `inputSelector` — String, `submittedText` — String
-/// - Output: Bool
-/// - What: Whether the composer no longer holds the just-submitted text (audit 2026-09-09, Claude live): inside an existing chat the URL never changes and some vendors keep a disabled send button in the DOM, so "composer emptied" is the universal submit signal. Reads both textarea values and contenteditable text; tiny/hidden mirrors are skipped so a stale clone cannot mask the real composer.
-/// - Dependencies: `BrowserAutomationBridge`, `WebJSString.encode`
+    /// - Input: `bridge` — BrowserAutomationBridge, `inputSelector` — String, `submittedText` — String
+    /// - Output: Bool
+    /// - What: Whether the composer no longer holds the just-submitted text (audit 2026-09-09, Claude live): inside an existing chat the URL never changes and some vendors keep a disabled send button in the DOM, so "composer emptied" is the universal submit signal. Reads both textarea values and contenteditable text; tiny/hidden mirrors are skipped so a stale clone cannot mask the real composer.
+    /// - Dependencies: `BrowserAutomationBridge`, `WebJSString.encode`
     package static func composerEmptied(bridge: BrowserAutomationBridge,
                                         inputSelector: String,
                                         submittedText: String) async -> Bool {

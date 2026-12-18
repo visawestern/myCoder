@@ -11,10 +11,10 @@ package struct MessageSendOptions: Equatable {
     /// Builds the serve request body. E06 (Раздел 9 п.49): call parameters
     /// temperature/max_tokens/top_p chosen in the model menu used to be dropped
     /// on the serve path — they are now merged in when customized.
-/// - Input: `parts` — [[String: Any]], `parameters` — ModelCallParameters
-/// - Output: [String: Any]
-/// - What: Builds the serve request body. E06 (Раздел 9 п.49): call parameters temperature/max_tokens/top_p chosen in the model menu used to be dropped on the serve path — they are now merged in when customized.
-/// - Dependencies: `ModelCallParameters`, `ModelCallParametersStore.requestFragment`
+    /// - Input: `parts` — [[String: Any]], `parameters` — ModelCallParameters
+    /// - Output: [String: Any]
+    /// - What: Builds the serve request body. E06 (Раздел 9 п.49): call parameters temperature/max_tokens/top_p chosen in the model menu used to be dropped on the serve path — they are now merged in when customized.
+    /// - Dependencies: `ModelCallParameters`, `ModelCallParametersStore.requestFragment`
     package func requestBody(parts: [[String: Any]], parameters: ModelCallParameters = ModelCallParameters()) -> [String: Any] {
         var body: [String: Any] = [
             "parts": parts,

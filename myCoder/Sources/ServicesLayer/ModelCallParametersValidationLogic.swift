@@ -62,10 +62,10 @@ package enum ModelCallParametersValidationLogic {
     }
 
     /// 0 allowed (unlimited); any non-negative integer accepted.
-/// - Input: `value` — String
-/// - Output: Int?
-/// - What: 0 allowed (unlimited); any non-negative integer accepted.
-/// - Dependencies: нет
+    /// - Input: `value` — String
+    /// - Output: Int?
+    /// - What: 0 allowed (unlimited); any non-negative integer accepted.
+    /// - Dependencies: нет
     private static func tryParseNonNegativeInt(_ value: String) -> Int? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let parsed = Int(trimmed), parsed >= 0 else { return nil }

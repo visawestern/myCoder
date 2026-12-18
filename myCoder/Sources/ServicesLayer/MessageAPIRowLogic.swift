@@ -15,10 +15,10 @@ package enum MessageAPIRowLogic {
     /// The full row for one message. Always carries the base fields; the
     /// context fields appear only when they hold something, so an ordinary
     /// turn does not grow three null keys.
-/// - Input: `msg` — Message
-/// - Output: [String: Any]
-/// - What: The full row for one message. Always carries the base fields; the context fields appear only when they hold something, so an ordinary turn does not grow three null keys.
-/// - Dependencies: `Message`
+    /// - Input: `msg` — Message
+    /// - Output: [String: Any]
+    /// - What: The full row for one message. Always carries the base fields; the context fields appear only when they hold something, so an ordinary turn does not grow three null keys.
+    /// - Dependencies: `Message`
     package static func row(for msg: Message) -> [String: Any] {
         var row: [String: Any] = [
             "id": msg.id,
@@ -52,10 +52,10 @@ package enum MessageAPIRowLogic {
     }
 
     /// The compiled point context carried by a message, if any.
-/// - Input: `parts` — [MessagePartContent]
-/// - Output: String?
-/// - What: The compiled point context carried by a message, if any.
-/// - Dependencies: `MessagePartContent`
+    /// - Input: `parts` — [MessagePartContent]
+    /// - Output: String?
+    /// - What: The compiled point context carried by a message, if any.
+    /// - Dependencies: `MessagePartContent`
     package static func compiledContext(in parts: [MessagePartContent]) -> String? {
         for part in parts {
             if case .compiledContext(let text) = part { return text }

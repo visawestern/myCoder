@@ -11,7 +11,7 @@ import MyCoderStorage
 // defaults, so stale hardcoded lists are never presented as live.
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// Catalog JSON structure for one vendor entry.
+    /// Catalog JSON structure for one vendor entry.
     private struct WebVendorCatalogEntryDTO: Decodable {
         package let id: String
         package let models: [String]?
@@ -105,10 +105,10 @@ package struct WebProviderCatalog {
     }
 
     /// Decodes the catalog, building both the selector map and login URLs.
-/// - Input: `data` — Data
-/// - Output: WebProviderCatalog
-/// - What: Decodes the catalog, building both the selector map and login URLs.
-/// - Dependencies: `WebProviderCatalog`, `JSONDecoder`, `RootDTO.self`, `VendorEntry`
+    /// - Input: `data` — Data
+    /// - Output: WebProviderCatalog
+    /// - What: Decodes the catalog, building both the selector map and login URLs.
+    /// - Dependencies: `WebProviderCatalog`, `JSONDecoder`, `RootDTO.self`, `VendorEntry`
     private static func decode(_ data: Data) throws -> WebProviderCatalog {
         let root = try JSONDecoder().decode(RootDTO.self, from: data)
         let map: [String: VendorEntry] = Dictionary(uniqueKeysWithValues:
@@ -160,20 +160,20 @@ package struct WebProviderCatalog {
 
     /// Catalog model lists (from live site inspection). Empty when a vendor
     /// provides no stable list (e.g. ChatGPT — models change frequently).
-/// - Input: `vendorID` — String
-/// - Output: [String]
-/// - What: Catalog model lists (from live site inspection). Empty when a vendor provides no stable list (e.g. ChatGPT — models change frequently).
-/// - Dependencies: нет
+    /// - Input: `vendorID` — String
+    /// - Output: [String]
+    /// - What: Catalog model lists (from live site inspection). Empty when a vendor provides no stable list (e.g. ChatGPT — models change frequently).
+    /// - Dependencies: нет
     package func models(for vendorID: String) -> [String] {
         entries[vendorID]?.models ?? []
     }
 
     /// Login page URL for a vendor from the catalog; nil falls back to the
     /// vendor's chat URL in the caller.
-/// - Input: `vendorID` — String
-/// - Output: String?
-/// - What: Login page URL for a vendor from the catalog; nil falls back to the vendor's chat URL in the caller.
-/// - Dependencies: нет
+    /// - Input: `vendorID` — String
+    /// - Output: String?
+    /// - What: Login page URL for a vendor from the catalog; nil falls back to the vendor's chat URL in the caller.
+    /// - Dependencies: нет
     package func loginURL(for vendorID: String) -> String? {
         loginURLs[vendorID]
     }

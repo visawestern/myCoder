@@ -313,10 +313,10 @@ package enum ProjectNamespaceTransfer {
         "\"" + name.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 
-/// - Input: `db`; `prefix` — префикс имён.
-/// - Output: суммарный размер страниц по префиксу в байтах.
-/// - What: суммирует pgsize из dbstat по LIKE-шаблону.
-/// - Dependencies: SQLite (`dbstat`), `likePattern(forPrefix:)`.
+    /// - Input: `db`; `prefix` — префикс имён.
+    /// - Output: суммарный размер страниц по префиксу в байтах.
+    /// - What: суммирует pgsize из dbstat по LIKE-шаблону.
+    /// - Dependencies: SQLite (`dbstat`), `likePattern(forPrefix:)`.
     private static func dbstatSize(_ db: Connection, prefix: String) throws -> Int64 {
         let value = try db.scalar("""
             SELECT SUM(pgsize)

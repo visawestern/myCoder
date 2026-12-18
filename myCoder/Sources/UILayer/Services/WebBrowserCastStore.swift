@@ -40,10 +40,10 @@ package enum WebBrowserCastLogic {
     ///
     /// - Parameter castConfig: tab the screencast belongs to.
     /// - Returns: true whenever a tab is known, even if the panel is hidden.
-/// - Input: `castConfig` — WebBrowserPanelConfig?
-/// - Output: Bool
-/// - What: Whether the screenshot loop should be running.
-/// - Dependencies: `WebBrowserPanelConfig`
+    /// - Input: `castConfig` — WebBrowserPanelConfig?
+    /// - Output: Bool
+    /// - What: Whether the screenshot loop should be running.
+    /// - Dependencies: `WebBrowserPanelConfig`
     package static func shouldCast(castConfig: WebBrowserPanelConfig?) -> Bool {
         castConfig != nil
     }
@@ -54,10 +54,10 @@ package enum WebBrowserCastLogic {
     ///   - current: tab of the running controller.
     ///   - requested: tab the caller wants now (nil = stop).
     /// - Returns: true when the controller must be stopped/recreated.
-/// - Input: `current` — WebBrowserPanelConfig?, `requested` — WebBrowserPanelConfig?
-/// - Output: Bool
-/// - What: Whether the store must replace its screencast controller.
-/// - Dependencies: `WebBrowserPanelConfig`
+    /// - Input: `current` — WebBrowserPanelConfig?, `requested` — WebBrowserPanelConfig?
+    /// - Output: Bool
+    /// - What: Whether the store must replace its screencast controller.
+    /// - Dependencies: `WebBrowserPanelConfig`
     package static func needsNewController(
         current: WebBrowserPanelConfig?,
         requested: WebBrowserPanelConfig?
@@ -69,10 +69,10 @@ package enum WebBrowserCastLogic {
     ///
     /// - Parameter width: thumbnail width in points.
     /// - Returns: 16:9 size.
-/// - Input: `width` — CGFloat
-/// - Output: CGSize
-/// - What: PiP thumbnail size for a given sidebar width.
-/// - Dependencies: `CGSize`
+    /// - Input: `width` — CGFloat
+    /// - Output: CGSize
+    /// - What: PiP thumbnail size for a given sidebar width.
+    /// - Dependencies: `CGSize`
     package static func thumbnailSize(width: CGFloat) -> CGSize {
         CGSize(width: width, height: width / thumbnailAspectRatio)
     }
@@ -111,10 +111,10 @@ package enum WebBrowserCastLogic {
     ///
     /// - Parameter config: provider/project/chat identity.
     /// - Returns: the same key the chat bridge uses.
-/// - Input: `config` — WebBrowserPanelConfig
-/// - Output: String
-/// - What: AntiBrowser tab key of a panel config.
-/// - Dependencies: `WebBrowserPanelConfig`, `AntiBrowserTabManager.makeKey`
+    /// - Input: `config` — WebBrowserPanelConfig
+    /// - Output: String
+    /// - What: AntiBrowser tab key of a panel config.
+    /// - Dependencies: `WebBrowserPanelConfig`, `AntiBrowserTabManager.makeKey`
     package static func tabKey(for config: WebBrowserPanelConfig) -> String {
         AntiBrowserTabManager.makeKey(
             providerID: config.providerID,

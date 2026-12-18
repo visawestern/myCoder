@@ -215,10 +215,10 @@ package enum WebPromptChunker {
     /// A single line longer than the budget is hard-cut by CHARACTERS — the
     /// paste budget is a hard vendor limit (Kimi .txt-attachment), and a
     /// mid-word cut is preferable over an over-budget message.
-/// - Input: `segment` — String, `budget` — Int
-/// - Output: [String]
-/// - What: Split an oversized segment on line boundaries only (never mid-line). Byte-aware like `split` (a Cyrillic line counts double in UTF-8). A single line longer than the budget is hard-cut by CHARACTERS — the paste budget is a hard vendor limit (Kimi .txt-attachment), and a mid-word cut is preferable over an over-budget message.
-/// - Dependencies: нет
+    /// - Input: `segment` — String, `budget` — Int
+    /// - Output: [String]
+    /// - What: Split an oversized segment on line boundaries only (never mid-line). Byte-aware like `split` (a Cyrillic line counts double in UTF-8). A single line longer than the budget is hard-cut by CHARACTERS — the paste budget is a hard vendor limit (Kimi .txt-attachment), and a mid-word cut is preferable over an over-budget message.
+    /// - Dependencies: нет
     package static func hardSplitByLines(_ segment: String, budget: Int) -> [String] {
         var result: [String] = []
         var current = ""

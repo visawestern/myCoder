@@ -77,10 +77,10 @@ package enum EngineLocator {
         return AntiBrowserEngineInfo(appURL: appURL, binaryURL: binary, version: version)
     }
 
-/// - Input: `appURL` — путь к .app.
-/// - Output: `CFBundleShortVersionString` или nil.
-/// - What: читает Info.plist и достаёт версию.
-/// - Dependencies: Foundation (`PropertyListSerialization`).
+    /// - Input: `appURL` — путь к .app.
+    /// - Output: `CFBundleShortVersionString` или nil.
+    /// - What: читает Info.plist и достаёт версию.
+    /// - Dependencies: Foundation (`PropertyListSerialization`).
     private static func readBundleVersion(appURL: URL) -> String? {
         let plistURL = appURL.appendingPathComponent("Contents/Info.plist")
         guard let data = try? Data(contentsOf: plistURL),

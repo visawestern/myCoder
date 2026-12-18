@@ -139,10 +139,10 @@ package enum WebToolSchemaValidator {
     /// `lsp` takes one operation out of a closed set; anything else would only
     /// reach the executor and produce a dead-end error, so it is rejected here
     /// with the allowed values in the message.
-/// - Input: `arguments` — аргументы вызова lsp.
-/// - Output: текст ошибки или nil, если operation допустим или отсутствует.
-/// - What: проверяет operation по закрытому множеству `lspOperations`.
-/// - Dependencies: `lspOperations`.
+    /// - Input: `arguments` — аргументы вызова lsp.
+    /// - Output: текст ошибки или nil, если operation допустим или отсутствует.
+    /// - What: проверяет operation по закрытому множеству `lspOperations`.
+    /// - Dependencies: `lspOperations`.
     package static func lspViolation(_ arguments: [String: String]) -> String? {
         guard let raw = arguments["operation"] else { return nil }   // missing → reported above
         let operation = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

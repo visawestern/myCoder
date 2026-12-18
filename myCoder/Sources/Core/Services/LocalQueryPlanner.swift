@@ -383,10 +383,10 @@ package struct LocalQueryPlanner {
     /// Races the model against a sleep; whichever finishes first wins and the
     /// loser is cancelled. A hung local server therefore costs at most
     /// `timeout` seconds and the deterministic plan takes over.
-/// - Input: нет
-/// - Output: нет
-/// - What: Races the model against a sleep; whichever finishes first wins and the loser is cancelled. A hung local server therefore costs at most `timeout` seconds and the deterministic plan takes over.
-/// - Dependencies: `UInt64`, `LocalQueryPlannerError.timedOut`
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Races the model against a sleep; whichever finishes first wins and the loser is cancelled. A hung local server therefore costs at most `timeout` seconds and the deterministic plan takes over.
+    /// - Dependencies: `UInt64`, `LocalQueryPlannerError.timedOut`
     private func withTimeout<T>(_ work: @escaping () async throws -> T) async throws -> T {
         let seconds = max(0.001, timeout)
         return try await withThrowingTaskGroup(of: T.self) { group in

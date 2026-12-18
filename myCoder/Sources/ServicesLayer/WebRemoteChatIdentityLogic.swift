@@ -46,10 +46,10 @@ package enum WebRemoteChatIdentityLogic {
     /// separate `currentURL()` reads raced across a SPA navigation commit —
     /// the gate saw `/c/{uuid}` while the extractor saw `""` and fell back
     /// to a stale sidebar DOM id).
-/// - Input: `urlString` — String
-/// - Output: String?
-/// - What: Extract the conversation id from a vendor URL string (`/chat/{id}`, `/c/{id}`), or nil. Pure counterpart of the driver's URL branch — callers that already approved the URL must derive the id from THAT SAME string instead of re-reading the live URL (audit 2026-09-08: two separate `currentURL()` reads raced across a SPA navigation commit — the gate saw `/c/{uuid}` while the extractor saw `""` and fell back to a stale sidebar DOM id).
-/// - Dependencies: нет
+    /// - Input: `urlString` — String
+    /// - Output: String?
+    /// - What: Extract the conversation id from a vendor URL string (`/chat/{id}`, `/c/{id}`), or nil. Pure counterpart of the driver's URL branch — callers that already approved the URL must derive the id from THAT SAME string instead of re-reading the live URL (audit 2026-09-08: two separate `currentURL()` reads raced across a SPA navigation commit — the gate saw `/c/{uuid}` while the extractor saw `""` and fell back to a stale sidebar DOM id).
+    /// - Dependencies: нет
     package static func chatIDFromURL(_ urlString: String) -> String? {
         guard !urlString.isEmpty else { return nil }
         for pattern in ["/chat/", "/c/"] {

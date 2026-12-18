@@ -18,10 +18,10 @@ package enum MyCoderPaths {
     /// Legacy project registry file. Projects are stored in the global
     /// database now; this path is kept only so the one-time importer can read
     /// an older file and the full-storage reset can clean it up.
-/// - Input: `homeDirectory` — URL
-/// - Output: URL
-/// - What: Legacy project registry file. Projects are stored in the global database now; this path is kept only so the one-time importer can read an older file and the full-storage reset can clean it up.
-/// - Dependencies: нет
+    /// - Input: `homeDirectory` — URL
+    /// - Output: URL
+    /// - What: Legacy project registry file. Projects are stored in the global database now; this path is kept only so the one-time importer can read an older file and the full-storage reset can clean it up.
+    /// - Dependencies: нет
     package static func registryURL(homeDirectory: URL) -> URL {
         appDir(homeDirectory: homeDirectory).appendingPathComponent("projects.json")
     }
@@ -92,19 +92,19 @@ package enum MyCoderPaths {
 
     /// JSON config of installed/enabled language servers (LSP). Mirrors how
     /// `mcp.json` stores MCP servers: id → {command, args, languages, disabled}.
-/// - Input: `homeDirectory` — URL
-/// - Output: URL
-/// - What: JSON config of installed/enabled language servers (LSP). Mirrors how `mcp.json` stores MCP servers: id → {command, args, languages, disabled}.
-/// - Dependencies: нет
+    /// - Input: `homeDirectory` — URL
+    /// - Output: URL
+    /// - What: JSON config of installed/enabled language servers (LSP). Mirrors how `mcp.json` stores MCP servers: id → {command, args, languages, disabled}.
+    /// - Dependencies: нет
     package static func lspConfigURL(homeDirectory: URL) -> URL {
         appDir(homeDirectory: homeDirectory).appendingPathComponent("lsp.json")
     }
 
     /// Persisted goals (ЦЕЛЬ) list: `~/.mycoder/goals.json`.
-/// - Input: `homeDirectory` — URL
-/// - Output: URL
-/// - What: Persisted goals (ЦЕЛЬ) list: `~/.mycoder/goals.json`.
-/// - Dependencies: нет
+    /// - Input: `homeDirectory` — URL
+    /// - Output: URL
+    /// - What: Persisted goals (ЦЕЛЬ) list: `~/.mycoder/goals.json`.
+    /// - Dependencies: нет
     package static func goalsURL(homeDirectory: URL) -> URL {
         appDir(homeDirectory: homeDirectory).appendingPathComponent("goals.json")
     }
@@ -135,10 +135,10 @@ package enum MyCoderPaths {
 
     /// True for the canonical app-data directory, so watchers, indexers and
     /// gitignore logic ignore it.
-/// - Input: `component` — String
-/// - Output: Bool
-/// - What: True for the canonical app-data directory, so watchers, indexers and gitignore logic ignore it.
-/// - Dependencies: нет
+    /// - Input: `component` — String
+    /// - Output: Bool
+    /// - What: True for the canonical app-data directory, so watchers, indexers and gitignore logic ignore it.
+    /// - Dependencies: нет
     package static func isAppDataPathComponent(_ component: String) -> Bool {
         component == appDirName
     }

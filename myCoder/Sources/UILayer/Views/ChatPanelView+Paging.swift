@@ -107,10 +107,10 @@ extension ChatPanelView {
     /// Input: an optional scroll snapshot (nil = read the bridge).
     /// Output: updates `currentUserMessageID` only when it changes.
     /// Dependencies: `chatRowFrames`, `messageStore.navigatorIndex`.
-/// - Input: `snapshot` — ChatScrollBridge.Snapshot?
-/// - Output: нет
-/// - What: The user message the navigator should mark as current: resolved from the persistent row frames against the visible viewport band.
-/// - Dependencies: `ChatScrollBridge`, `Snapshot`, `ChatScrollBridge.shared`, `CGRect`, `UserMessageIndexLogic.entries`, `ChatNavigatorLayoutLogic.resolvedCurrentUserMessageID`
+    /// - Input: `snapshot` — ChatScrollBridge.Snapshot?
+    /// - Output: нет
+    /// - What: The user message the navigator should mark as current: resolved from the persistent row frames against the visible viewport band.
+    /// - Dependencies: `ChatScrollBridge`, `Snapshot`, `ChatScrollBridge.shared`, `CGRect`, `UserMessageIndexLogic.entries`, `ChatNavigatorLayoutLogic.resolvedCurrentUserMessageID`
     package func updateCurrentVisibleUserMessage(snapshot: ChatScrollBridge.Snapshot? = nil) {
         // Идёт переход навигатора: строки по пути к цели не должны мигать
         // активными (C9). Цель уже назначена активной в момент клика.
@@ -148,10 +148,10 @@ extension ChatPanelView {
     /// - Parameters:
     ///   - messageID: target message id.
     ///   - proxy: chat scroll proxy.
-/// - Input: `messageID` — String, `proxy` — ScrollViewProxy
-/// - Output: нет
-/// - What: Jump to a message chosen in the navigator.
-/// - Dependencies: `ScrollViewProxy`
+    /// - Input: `messageID` — String, `proxy` — ScrollViewProxy
+    /// - Output: нет
+    /// - What: Jump to a message chosen in the navigator.
+    /// - Dependencies: `ScrollViewProxy`
     package func jumpToNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy) {
         // S11: клик в навигаторе — уход от низа СРАЗУ, ещё до подгрузки
         // страниц: иначе чанки стрима тянули ленту вниз, пока цель грузится.
@@ -177,10 +177,10 @@ extension ChatPanelView {
     /// - Parameters:
     ///   - messageID: target id.
     ///   - proxy: chat scroll proxy.
-/// - Input: `messageID` — String, `proxy` — ScrollViewProxy
-/// - Output: нет
-/// - What: Scroll to one message without animation and mark it active immediately.
-/// - Dependencies: `ScrollViewProxy`, `DispatchQueue.main`, `ChatScrollBridge.shared`, `ChatNavigatorLayoutLogic.isFrameVisible`
+    /// - Input: `messageID` — String, `proxy` — ScrollViewProxy
+    /// - Output: нет
+    /// - What: Scroll to one message without animation and mark it active immediately.
+    /// - Dependencies: `ScrollViewProxy`, `DispatchQueue.main`, `ChatScrollBridge.shared`, `ChatNavigatorLayoutLogic.isFrameVisible`
     package func revealNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy) {
         currentUserMessageID = messageID
         // Переход — уход от низа: без этого следующий чанк стрима вернул

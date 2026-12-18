@@ -19,10 +19,10 @@ package struct VuexySwitchStyle: ToggleStyle {
         self.labelSpacing = labelSpacing
     }
 
-/// - Input: `configuration` — состояние тумблера и label.
-/// - Output: вью тумблера с подписью.
-/// - What: рисует капсулу с кружком и переключает isOn по нажатию.
-/// - Dependencies: `labelSpacing`, `width`, `height`, `onColor`, `offColor`.
+    /// - Input: `configuration` — состояние тумблера и label.
+    /// - Output: вью тумблера с подписью.
+    /// - What: рисует капсулу с кружком и переключает isOn по нажатию.
+    /// - Dependencies: `labelSpacing`, `width`, `height`, `onColor`, `offColor`.
     package func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: labelSpacing) {
             configuration.label

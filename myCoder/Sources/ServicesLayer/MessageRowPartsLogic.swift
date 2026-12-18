@@ -11,10 +11,10 @@ import MyCoderStorage
 /// this fallback keeps already-persisted messages in the same order by
 /// appending the missing text at the end of their block flow.
 package enum MessageRowPartsLogic {
-/// - Input: `parts` — разобранные части; `content` — сырой текст сообщения.
-/// - Output: части для показа: исходные или с добавленной очищенной текстовой частью.
-/// - What: подставляет очищенный текст, чтобы в поток не попал блок вызова тула.
-/// - Dependencies: `MessagePartContent`, `MessageContentSanitizerLogic`.
+    /// - Input: `parts` — разобранные части; `content` — сырой текст сообщения.
+    /// - Output: части для показа: исходные или с добавленной очищенной текстовой частью.
+    /// - What: подставляет очищенный текст, чтобы в поток не попал блок вызова тула.
+    /// - Dependencies: `MessagePartContent`, `MessageContentSanitizerLogic`.
     package static func displayParts(
         parts: [MessagePartContent],
         content: String

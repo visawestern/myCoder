@@ -5,10 +5,10 @@ import MyCoderStorage
 /// Builds a portable transcript for the sidebar's Share / Export actions.
 /// Pure and stable so both can render identical content.
 package enum SessionTranscriptLogic {
-/// - Input: заголовок, сообщения, дата экспорта.
-/// - Output: markdown-транскрипт чата.
-/// - What: собирает заголовок, дату и сообщения по ролям.
-/// - Dependencies: `Message`, `ISO8601DateFormatter`.
+    /// - Input: заголовок, сообщения, дата экспорта.
+    /// - Output: markdown-транскрипт чата.
+    /// - What: собирает заголовок, дату и сообщения по ролям.
+    /// - Dependencies: `Message`, `ISO8601DateFormatter`.
     package static func markdown(title: String, messages: [Message], exportedAt: Date = Date()) -> String {
         var lines: [String] = ["# \(title)", ""]
         let formatter = ISO8601DateFormatter()
@@ -63,10 +63,10 @@ package enum SessionTranscriptLogic {
     }
 
     /// Filesystem-safe file name for the export panel.
-/// - Input: `title` — String
-/// - Output: String
-/// - What: Filesystem-safe file name for the export panel.
-/// - Dependencies: `CharacterSet.alphanumerics`, `CharacterSet`
+    /// - Input: `title` — String
+    /// - Output: String
+    /// - What: Filesystem-safe file name for the export panel.
+    /// - Dependencies: `CharacterSet.alphanumerics`, `CharacterSet`
     package static func fileName(title: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_ "))
         let cleaned = title.unicodeScalars

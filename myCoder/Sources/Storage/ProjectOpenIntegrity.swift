@@ -39,10 +39,10 @@ package enum ProjectOpenIntegrity {
     /// Выход: `.ok` или `.corrupt(...)`.
     /// Зависимости: `ProjectDatabaseManager.currentDatabaseURL`,
     /// `ProjectDatabaseManager.integrityQuickCheck`.
-/// - Input: `projectPath` — String, `homeDirectory` — URL
-/// - Output: ProjectOpenIntegrityResult
-/// - What: Verifies the single global database at open time. A missing database file is NOT corruption (first open creates it). When the file exists but cannot be opened/validated, `.corrupt` carries the underlying reason.
-/// - Dependencies: `FileManager.default`, `ProjectOpenIntegrityResult`, `ProjectDatabaseManager.currentDatabaseURL`, `SQLite`, `Connection`, `ProjectDatabaseManager.integrityQuickCheck`
+    /// - Input: `projectPath` — String, `homeDirectory` — URL
+    /// - Output: ProjectOpenIntegrityResult
+    /// - What: Verifies the single global database at open time. A missing database file is NOT corruption (first open creates it). When the file exists but cannot be opened/validated, `.corrupt` carries the underlying reason.
+    /// - Dependencies: `FileManager.default`, `ProjectOpenIntegrityResult`, `ProjectDatabaseManager.currentDatabaseURL`, `SQLite`, `Connection`, `ProjectDatabaseManager.integrityQuickCheck`
     package static func checkOnOpen(
         projectPath: String,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
@@ -69,10 +69,10 @@ package enum ProjectOpenIntegrity {
     }
 
     /// On-disk size of `url`, or nil when unreadable.
-/// - Input: `url` — URL
-/// - Output: UInt64?
-/// - What: On-disk size of `url`, or nil when unreadable.
-/// - Dependencies: `UInt64`, `FileManager.default`
+    /// - Input: `url` — URL
+    /// - Output: UInt64?
+    /// - What: On-disk size of `url`, or nil when unreadable.
+    /// - Dependencies: `UInt64`, `FileManager.default`
     private static func fileSize(_ url: URL) -> UInt64? {
         guard let attrs = AppLog.attempt("Read size of \(url.lastPathComponent)", {
             try FileManager.default.attributesOfItem(atPath: url.path)
@@ -82,10 +82,10 @@ package enum ProjectOpenIntegrity {
 
     /// `true` iff the first 16 bytes of `url` equal the SQLite magic header
     /// (`"SQLite format 3\0"`). The cheapest correct corruption signal.
-/// - Input: `url` — URL
-/// - Output: Bool
-/// - What: `true` iff the first 16 bytes of `url` equal the SQLite magic header (`"SQLite format 3\0"`). The cheapest correct corruption signal.
-/// - Dependencies: `FileHandle`, `UInt8`
+    /// - Input: `url` — URL
+    /// - Output: Bool
+    /// - What: `true` iff the first 16 bytes of `url` equal the SQLite magic header (`"SQLite format 3\0"`). The cheapest correct corruption signal.
+    /// - Dependencies: `FileHandle`, `UInt8`
     private static func hasSQLiteMagic(at url: URL) -> Bool {
         guard let handle = AppLog.attempt("Open \(url.lastPathComponent) for header check", {
             try FileHandle(forReadingFrom: url)
@@ -111,10 +111,10 @@ package enum ProjectOpenIntegrity {
     /// Зависимости: `ProjectDatabaseManager.manager(forProjectPath:homeDirectory:)`,
     /// `ProjectNamespaceTransfer.replace`.
     @discardableResult
-/// - Input: `projectPath` — String, `homeDirectory` — URL
-/// - Output: URL?
-/// - What: Restores the newest auto-backup over the (corrupt) data of the project: the project's namespace in the single global database is replaced from the backup file. Drops the pooled connection first so the restored state is read fresh. Returns the backup URL, or nil when no backup exists.
-/// - Dependencies: `FileManager.default`, `ProjectDatabaseManager.evictProject`, `ProjectAutoBackupLogic.listBackups`, `ProjectDatabaseManager.manager`, `ProjectNamespaceTransfer.replace`
+    /// - Input: `projectPath` — String, `homeDirectory` — URL
+    /// - Output: URL?
+    /// - What: Restores the newest auto-backup over the (corrupt) data of the project: the project's namespace in the single global database is replaced from the backup file. Drops the pooled connection first so the restored state is read fresh. Returns the backup URL, or nil when no backup exists.
+    /// - Dependencies: `FileManager.default`, `ProjectDatabaseManager.evictProject`, `ProjectAutoBackupLogic.listBackups`, `ProjectDatabaseManager.manager`, `ProjectNamespaceTransfer.replace`
     package static func restoreLatestBackup(
         projectPath: String,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser

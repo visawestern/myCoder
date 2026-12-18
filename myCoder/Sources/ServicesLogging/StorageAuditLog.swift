@@ -9,19 +9,19 @@ import MyCoderStorage
 package enum StorageAuditLog {
 
     /// The log file location for a home directory.
-/// - Input: `homeDirectory` — URL
-/// - Output: URL
-/// - What: The log file location for a home directory.
-/// - Dependencies: `MyCoderPaths.logFile`
+    /// - Input: `homeDirectory` — URL
+    /// - Output: URL
+    /// - What: The log file location for a home directory.
+    /// - Dependencies: `MyCoderPaths.logFile`
     package static func logURL(homeDirectory: URL) -> URL {
         MyCoderPaths.logFile(name: "storage-audit.log", homeDirectory: homeDirectory)
     }
 
     /// Append one timestamped audit line. Never rewrites existing entries.
-/// - Input: `action` — String, `detail` — String, `homeDirectory` — URL, `fileManager` — FileManager, `now` — Date
-/// - Output: нет
-/// - What: Append one timestamped audit line. Never rewrites existing entries.
-/// - Dependencies: `FileManager`, `ISO8601DateFormatter`, `LogFile.appendThrowing`
+    /// - Input: `action` — String, `detail` — String, `homeDirectory` — URL, `fileManager` — FileManager, `now` — Date
+    /// - Output: нет
+    /// - What: Append one timestamped audit line. Never rewrites existing entries.
+    /// - Dependencies: `FileManager`, `ISO8601DateFormatter`, `LogFile.appendThrowing`
     package static func append(action: String, detail: String, homeDirectory: URL,
                        fileManager: FileManager = .default, now: Date = Date()) throws {
         let url = logURL(homeDirectory: homeDirectory)

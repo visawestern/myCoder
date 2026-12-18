@@ -4,10 +4,10 @@ import AppKit
 extension ChatPanelView {
     /// One turn against a local `opencode serve` instance (OC-3): SSE stream
     /// with a blocking fallback, then persistence of the final text.
-/// - Input: `baseURL` — String, `headers` — [String: String], `providerID` — String, `model` — String, `assistantID` — String, `earlyPreparedSessionID` — String?, `modelText` — String
-/// - Output: нет
-/// - What: One turn against a local `opencode serve` instance (OC-3): SSE stream with a blocking fallback, then persistence of the final text.
-/// - Dependencies: `SendStatusText.waitingForResponse`, `OpenCode`, `OpenCodeServeSessionStore.shared`, `OpenCodeServeClient.retryingTurn`
+    /// - Input: `baseURL` — String, `headers` — [String: String], `providerID` — String, `model` — String, `assistantID` — String, `earlyPreparedSessionID` — String?, `modelText` — String
+    /// - Output: нет
+    /// - What: One turn against a local `opencode serve` instance (OC-3): SSE stream with a blocking fallback, then persistence of the final text.
+    /// - Dependencies: `SendStatusText.waitingForResponse`, `OpenCode`, `OpenCodeServeSessionStore.shared`, `OpenCodeServeClient.retryingTurn`
     package func runOpenCodeServeDirectTurn(
         baseURL: String,
         headers: [String: String],

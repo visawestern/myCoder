@@ -388,10 +388,10 @@ extension ChatPanelView {
         executor: ProjectWebToolExecutor,
         repeatCache: inout ToolCallRepeatCache
     ) async -> [String: String] {
-/// - Input: `item` — подготовленный локальный вызов.
-/// - Output: true, если вызов можно выполнять параллельно.
-/// - What: требует eligibility и отсутствия отказа, ошибки валидации и approval.
-/// - Dependencies: `ParallelToolBatchLogic.isEligible`, `PreparedLocalToolCall`.
+            /// - Input: `item` — подготовленный локальный вызов.
+            /// - Output: true, если вызов можно выполнять параллельно.
+            /// - What: требует eligibility и отсутствия отказа, ошибки валидации и approval.
+            /// - Dependencies: `ParallelToolBatchLogic.isEligible`, `PreparedLocalToolCall`.
             func isParallelItem(_ item: PreparedLocalToolCall) -> Bool {
                 ParallelToolBatchLogic.isEligible(item.call)
                     && item.denialReason == nil

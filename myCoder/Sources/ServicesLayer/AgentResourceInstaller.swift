@@ -130,10 +130,10 @@ package struct AgentResourceInstaller {
     /// are absent are reported back (they cannot be provisioned by the app),
     /// while installable MCP dependencies are installed first, in dependency
     /// order, before the skill itself is written.
-/// - Input: `item` — CatalogSkillItem, `catalog` — AgentResourceCatalogDocument, `bundle` — Bundle, `homeDirectory` — URL
-/// - Output: [String]
-/// - What: One-click dependency install (plan AGR-07): installs the skill plus any declared MCP-server dependencies that are missing. Runtime binaries that are absent are reported back (they cannot be provisioned by the app), while installable MCP dependencies are installed first, in dependency order, before the skill itself is written.
-/// - Dependencies: `CatalogSkillItem`, `AgentResourceCatalogDocument`, `Bundle`, `AgentResourceCatalog.catalogBundle`, `AgentDependencyResolver.resolve`
+    /// - Input: `item` — CatalogSkillItem, `catalog` — AgentResourceCatalogDocument, `bundle` — Bundle, `homeDirectory` — URL
+    /// - Output: [String]
+    /// - What: One-click dependency install (plan AGR-07): installs the skill plus any declared MCP-server dependencies that are missing. Runtime binaries that are absent are reported back (they cannot be provisioned by the app), while installable MCP dependencies are installed first, in dependency order, before the skill itself is written.
+    /// - Dependencies: `CatalogSkillItem`, `AgentResourceCatalogDocument`, `Bundle`, `AgentResourceCatalog.catalogBundle`, `AgentDependencyResolver.resolve`
     package func installSkillWithDependencies(
         _ item: CatalogSkillItem,
         catalog: AgentResourceCatalogDocument,
@@ -245,10 +245,10 @@ package struct AgentResourceInstaller {
 
     /// Re-install an installed skill from the current catalog version, bumping
     /// the registry record's version (plan Раздел 3 Блок 1 п.5/п.7).
-/// - Input: `item` — CatalogSkillItem, `bundle` — Bundle, `homeDirectory` — URL
-/// - Output: нет
-/// - What: Re-install an installed skill from the current catalog version, bumping the registry record's version (plan Раздел 3 Блок 1 п.5/п.7).
-/// - Dependencies: `CatalogSkillItem`, `Bundle`, `AgentResourceCatalog.catalogBundle`, `SkillRegistryManager.updateAvailable`
+    /// - Input: `item` — CatalogSkillItem, `bundle` — Bundle, `homeDirectory` — URL
+    /// - Output: нет
+    /// - What: Re-install an installed skill from the current catalog version, bumping the registry record's version (plan Раздел 3 Блок 1 п.5/п.7).
+    /// - Dependencies: `CatalogSkillItem`, `Bundle`, `AgentResourceCatalog.catalogBundle`, `SkillRegistryManager.updateAvailable`
     package func updateSkill(
         _ item: CatalogSkillItem,
         bundle: Bundle = AgentResourceCatalog.catalogBundle,
@@ -268,10 +268,10 @@ package struct AgentResourceInstaller {
 
     /// Re-write an installed MCP server config from the current catalog version,
     /// bumping the registry record (plan Раздел 4 Блок 1 п.7).
-/// - Input: `item` — CatalogMCPServerItem, `homeDirectory` — URL
-/// - Output: нет
-/// - What: Re-write an installed MCP server config from the current catalog version, bumping the registry record (plan Раздел 4 Блок 1 п.7).
-/// - Dependencies: `CatalogMCPServerItem`, `MCPRegistryManager.updateAvailable`
+    /// - Input: `item` — CatalogMCPServerItem, `homeDirectory` — URL
+    /// - Output: нет
+    /// - What: Re-write an installed MCP server config from the current catalog version, bumping the registry record (plan Раздел 4 Блок 1 п.7).
+    /// - Dependencies: `CatalogMCPServerItem`, `MCPRegistryManager.updateAvailable`
     package func updateMCPServer(_ item: CatalogMCPServerItem, homeDirectory: URL) async throws {
         guard MCPRegistryManager.updateAvailable(
             for: item.id,

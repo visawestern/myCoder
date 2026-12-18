@@ -60,20 +60,20 @@ package enum DirectHistorySelectionLogic {
 package enum TurnNoticeBuilder {
 
     /// The persisted notice for a degraded turn.
-/// - Input: `warning` — String
-/// - Output: Message
-/// - What: The persisted notice for a degraded turn.
-/// - Dependencies: `Message`
+    /// - Input: `warning` — String
+    /// - Output: Message
+    /// - What: The persisted notice for a degraded turn.
+    /// - Dependencies: `Message`
     package static func warningNotice(_ warning: String) -> Message {
         Message(role: .system, content: "⚠️ \(warning)", isFinished: true)
     }
 
     /// Legacy rows saved before the role fix. They are assistant messages
     /// whose body starts with the warning glyph and must not enter history.
-/// - Input: `role` — String, `content` — String
-/// - Output: Bool
-/// - What: Legacy rows saved before the role fix. They are assistant messages whose body starts with the warning glyph and must not enter history.
-/// - Dependencies: нет
+    /// - Input: `role` — String, `content` — String
+    /// - Output: Bool
+    /// - What: Legacy rows saved before the role fix. They are assistant messages whose body starts with the warning glyph and must not enter history.
+    /// - Dependencies: нет
     package static func isLegacyNotice(role: String, content: String) -> Bool {
         role == "assistant" && content.hasPrefix("⚠️")
     }

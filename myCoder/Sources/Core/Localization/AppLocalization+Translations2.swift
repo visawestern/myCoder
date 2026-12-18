@@ -3,10 +3,10 @@ import Foundation
 extension AppLocalization {
     /// Part 2 of the translation table (the table is split so that
     /// every module stays inside the size budget).
-/// - Input: нет
-/// - Output: [String: [String: String]]
-/// - What: Part 2 of the translation table (the table is split so that every module stays inside the size budget).
-/// - Dependencies: `Tokens`, `Tool`, `ON`, `Correcci`, `Correction`, `Ergebnis`
+    /// - Input: нет
+    /// - Output: [String: [String: String]]
+    /// - What: Part 2 of the translation table (the table is split so that every module stays inside the size budget).
+    /// - Dependencies: `Tokens`, `Tool`, `ON`, `Correcci`, `Correction`, `Ergebnis`
     package static func translationsPart2() -> [String: [String: String]] {
         [
         "locPer1KTokens": ["en": "per 1K tokens", "ru": "за 1K токенов", "es": "por 1K tokens", "fr": "par 1K tokens", "de": "pro 1K Tokens", "zh": "每 1K token", "ja": "1Kトークンあたり", "ko": "1K 토큰당", "pt": "por 1K tokens", "ar": "لكل 1K رمز"],

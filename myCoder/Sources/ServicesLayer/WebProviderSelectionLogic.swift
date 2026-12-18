@@ -19,10 +19,10 @@ package enum WebProviderSelectionLogic {
     /// Resolve the model that the composer and browser driver may safely use.
     /// A persisted model can disappear after live discovery; never propagate
     /// that stale identifier when a real discovered replacement exists.
-/// - Input: `config` — WebProviderConfig, `availableModels` — [String]?
-/// - Output: String
-/// - What: Resolve the model that the composer and browser driver may safely use. A persisted model can disappear after live discovery; never propagate that stale identifier when a real discovered replacement exists.
-/// - Dependencies: `WebProviderConfig`
+    /// - Input: `config` — WebProviderConfig, `availableModels` — [String]?
+    /// - Output: String
+    /// - What: Resolve the model that the composer and browser driver may safely use. A persisted model can disappear after live discovery; never propagate that stale identifier when a real discovered replacement exists.
+    /// - Dependencies: `WebProviderConfig`
     package static func effectiveSelectedModel(for config: WebProviderConfig,
                                        availableModels: [String]? = nil) -> String {
         selectedModel(for: config, availableModels: availableModels)

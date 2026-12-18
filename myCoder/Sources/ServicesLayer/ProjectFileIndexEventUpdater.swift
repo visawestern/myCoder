@@ -127,10 +127,10 @@ package enum ProjectFileIndexEventUpdater {
 
     /// Removes an exact record and, when the path was a directory, its whole
     /// subtree. An empty path matches the project root's whole subtree.
-/// - Input: `byPath` — inout [String: FileIndexRecord], `path` — String
-/// - Output: нет
-/// - What: Removes an exact record and, when the path was a directory, its whole subtree. An empty path matches the project root's whole subtree.
-/// - Dependencies: `FileIndexRecord`
+    /// - Input: `byPath` — inout [String: FileIndexRecord], `path` — String
+    /// - Output: нет
+    /// - What: Removes an exact record and, when the path was a directory, its whole subtree. An empty path matches the project root's whole subtree.
+    /// - Dependencies: `FileIndexRecord`
     private static func removeFrom(_ byPath: inout [String: FileIndexRecord], path: String) {
         byPath.removeValue(forKey: path)
         let prefix = path.isEmpty ? "" : path + "/"

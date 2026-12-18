@@ -45,10 +45,10 @@ extension AppState {
 
     /// Chats of one project for the sidebar. The selected project answers
     /// from the in-memory list, other projects from their own database.
-/// - Input: workspace
-/// - Output: that project's chats
-/// - What: selected project answers from memory, others from their DB cache
-/// - Dependencies: sidebarProjectSessions, sessions
+    /// - Input: workspace
+    /// - Output: that project's chats
+    /// - What: selected project answers from memory, others from their DB cache
+    /// - Dependencies: sidebarProjectSessions, sessions
     package func sidebarSessions(for workspace: Workspace) -> [ChatSession] {
         if let cached = sidebarProjectSessions[workspace.id] {
             return cached
@@ -59,10 +59,10 @@ extension AppState {
     /// Load one project's chats for the sidebar (once per project). The same
     /// read also fills the sub-agent children cache, so a chat with children
     /// can show its disclosure immediately.
-/// - Input: workspace, force
-/// - Output: none
-/// - What: one project read fills chats and sub-agent children
-/// - Dependencies: DatabaseBridge.loadSessionTree, sidebarProjectSessions, sidebarChildrenByParentID
+    /// - Input: workspace, force
+    /// - Output: none
+    /// - What: one project read fills chats and sub-agent children
+    /// - Dependencies: DatabaseBridge.loadSessionTree, sidebarProjectSessions, sidebarChildrenByParentID
     @MainActor
     package func loadSidebarSessions(for workspace: Workspace, force: Bool = false) {
         guard force || sidebarProjectSessions[workspace.id] == nil else { return }

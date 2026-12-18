@@ -71,10 +71,10 @@ package enum ChatHistoryBuilder {
     /// Harness-tax C1: outgoing initial-context size in UTF-8 bytes
     /// (system + history + new user text). Text only, mirrors `messages`
     /// minus multimodal parts.
-/// - Input: `systemPrompt` — String?, `priorTurns` — [Turn], `userText` — String
-/// - Output: Int
-/// - What: Harness-tax C1: outgoing initial-context size in UTF-8 bytes (system + history + new user text). Text only, mirrors `messages` minus multimodal parts.
-/// - Dependencies: `Turn`
+    /// - Input: `systemPrompt` — String?, `priorTurns` — [Turn], `userText` — String
+    /// - Output: Int
+    /// - What: Harness-tax C1: outgoing initial-context size in UTF-8 bytes (system + history + new user text). Text only, mirrors `messages` minus multimodal parts.
+    /// - Dependencies: `Turn`
     package static func contextBytes(systemPrompt: String?,
                              priorTurns: [Turn],
                              userText: String) -> Int {

@@ -54,10 +54,10 @@ package enum WebScrapedTextSanitizer {
 
     /// True when the whole (trimmed, lowercased) line is exactly a chrome
     /// label — never matches the label embedded inside real prose.
-/// - Input: `rawLine` — String
-/// - Output: Bool
-/// - What: True when the whole (trimmed, lowercased) line is exactly a chrome label — never matches the label embedded inside real prose.
-/// - Dependencies: нет
+    /// - Input: `rawLine` — String
+    /// - Output: Bool
+    /// - What: True when the whole (trimmed, lowercased) line is exactly a chrome label — never matches the label embedded inside real prose.
+    /// - Dependencies: нет
     private static func isStandaloneChipLine(_ rawLine: String) -> Bool {
         let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !line.isEmpty else { return false }
@@ -72,10 +72,10 @@ package enum WebScrapedTextSanitizer {
     /// and the tool parser runs before/after this on the raw text.
     /// Chip lines are dropped only when they stand alone on their own line;
     /// surrounding blank-line runs are collapsed so removal leaves no gaps.
-/// - Input: `text` — String
-/// - Output: String
-/// - What: Remove vendor code-chrome junk lines from a scraped answer. Fence delimiters (```) are PRESERVED — markdown rendering needs them and the tool parser runs before/after this on the raw text. Chip lines are dropped only when they stand alone on their own line; surrounding blank-line runs are collapsed so removal leaves no gaps.
-/// - Dependencies: нет
+    /// - Input: `text` — String
+    /// - Output: String
+    /// - What: Remove vendor code-chrome junk lines from a scraped answer. Fence delimiters (```) are PRESERVED — markdown rendering needs them and the tool parser runs before/after this on the raw text. Chip lines are dropped only when they stand alone on their own line; surrounding blank-line runs are collapsed so removal leaves no gaps.
+    /// - Dependencies: нет
     package static func stripChromeLines(from text: String) -> String {
         guard !text.isEmpty else { return text }
         var kept: [String] = []
@@ -104,10 +104,10 @@ package enum WebScrapedTextSanitizer {
     /// Sanitize a FINAL model answer: strip chrome lines. Applied after the
     /// tool-call extraction in the driver, so the parser still sees raw
     /// blocks; the user-visible and persisted text stays clean.
-/// - Input: `text` — String
-/// - Output: String
-/// - What: Sanitize a FINAL model answer: strip chrome lines. Applied after the tool-call extraction in the driver, so the parser still sees raw blocks; the user-visible and persisted text stays clean.
-/// - Dependencies: нет
+    /// - Input: `text` — String
+    /// - Output: String
+    /// - What: Sanitize a FINAL model answer: strip chrome lines. Applied after the tool-call extraction in the driver, so the parser still sees raw blocks; the user-visible and persisted text stays clean.
+    /// - Dependencies: нет
     package static func sanitizeAnswer(_ text: String) -> String {
         stripChromeLines(from: text)
     }
@@ -115,10 +115,10 @@ package enum WebScrapedTextSanitizer {
     /// Sanitize a STREAMING snapshot: same rules; safe to apply every poll
     /// because chip lines are idempotently removed and everything else is
     /// preserved byte-for-byte.
-/// - Input: `text` — String
-/// - Output: String
-/// - What: Sanitize a STREAMING snapshot: same rules; safe to apply every poll because chip lines are idempotently removed and everything else is preserved byte-for-byte.
-/// - Dependencies: нет
+    /// - Input: `text` — String
+    /// - Output: String
+    /// - What: Sanitize a STREAMING snapshot: same rules; safe to apply every poll because chip lines are idempotently removed and everything else is preserved byte-for-byte.
+    /// - Dependencies: нет
     package static func sanitizeStreaming(_ text: String) -> String {
         stripChromeLines(from: text)
     }

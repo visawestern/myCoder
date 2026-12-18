@@ -6,10 +6,10 @@ import MyCoderCore
 /// rows of their own.
 extension DatabaseBridge {
 
-/// - Input: projectId
-/// - Output: roots + children by parent
-/// - What: one project read split into a chat tree
-/// - Dependencies: DatabaseManager.getSessionsByProject, sessionTree
+    /// - Input: projectId
+    /// - Output: roots + children by parent
+    /// - What: one project read split into a chat tree
+    /// - Dependencies: DatabaseManager.getSessionsByProject, sessionTree
     package func loadSessionTree(projectId: String)
         -> (roots: [ChatSession], childrenByParentID: [String: [ChatSession]]) {
         let normalizedProjectPath = ChatSession.normalizedPath(projectId)
@@ -27,10 +27,10 @@ extension DatabaseBridge {
     }
 
     /// Same split as `loadSessionTree(projectId:)` for chats without a project.
-/// - Input: none
-/// - Output: roots + children by parent
-/// - What: same split for chats without a project
-/// - Dependencies: DatabaseManager.getAllSessionsAcrossProjects, sessionTree
+    /// - Input: none
+    /// - Output: roots + children by parent
+    /// - What: same split for chats without a project
+    /// - Dependencies: DatabaseManager.getAllSessionsAcrossProjects, sessionTree
     package func loadStandaloneSessionTree()
         -> (roots: [ChatSession], childrenByParentID: [String: [ChatSession]]) {
         let records = AppLog.attempt("Load standalone chat tree") {
@@ -42,10 +42,10 @@ extension DatabaseBridge {
         return sessionTree(from: standalone)
     }
 
-/// - Input: session records
-/// - Output: roots + children by parent
-/// - What: partitions records by parentSessionId
-/// - Dependencies: chatSession
+    /// - Input: session records
+    /// - Output: roots + children by parent
+    /// - What: partitions records by parentSessionId
+    /// - Dependencies: chatSession
     private func sessionTree(from records: [SessionRecord])
         -> (roots: [ChatSession], childrenByParentID: [String: [ChatSession]]) {
         var roots: [ChatSession] = []
@@ -64,10 +64,10 @@ extension DatabaseBridge {
     /// sub-agent children: their transcript has no goal of its own and a
     /// per-row goal query would be wasted work. Internal (not private):
     /// `DatabaseBridge.swift` maps its own session lists with it.
-/// - Input: record, includeGoal, directoryOverride
-/// - Output: ChatSession
-/// - What: maps one database row
-/// - Dependencies: DatabaseManager.getSessionGoal
+    /// - Input: record, includeGoal, directoryOverride
+    /// - Output: ChatSession
+    /// - What: maps one database row
+    /// - Dependencies: DatabaseManager.getSessionGoal
     package func chatSession(from record: SessionRecord, includeGoal: Bool,
                      directoryOverride: String? = nil) -> ChatSession {
         ChatSession(

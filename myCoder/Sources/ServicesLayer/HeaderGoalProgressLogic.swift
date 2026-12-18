@@ -34,10 +34,10 @@ package enum HeaderGoalProgressLogic {
     }
 
     /// Header badge visibility: a session must exist, plus a goal or steps.
-/// - Input: выбранная сессия, текст цели, шаги.
-/// - Output: true, если бейдж в заголовке нужно показать.
-/// - What: требует сессию и непустую цель или шаги.
-/// - Dependencies: `ChatSession`, `TaskStep`.
+    /// - Input: выбранная сессия, текст цели, шаги.
+    /// - Output: true, если бейдж в заголовке нужно показать.
+    /// - What: требует сессию и непустую цель или шаги.
+    /// - Dependencies: `ChatSession`, `TaskStep`.
     package static func shouldShow(selectedSession: ChatSession?, goal: String?, steps: [TaskStep]) -> Bool {
         guard selectedSession != nil else { return false }
         let hasGoal = !(goal?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)

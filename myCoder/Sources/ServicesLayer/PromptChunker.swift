@@ -70,10 +70,10 @@ package enum PromptChunker {
     }
 
     /// The continuation marker: the model must wait for all chunks (D6).
-/// - Input: `index` — Int, `total` — Int
-/// - Output: String
-/// - What: The continuation marker: the model must wait for all chunks (D6).
-/// - Dependencies: нет
+    /// - Input: `index` — Int, `total` — Int
+    /// - Output: String
+    /// - What: The continuation marker: the model must wait for all chunks (D6).
+    /// - Dependencies: нет
     package static func marker(index: Int, total: Int) -> String {
         "[часть \(index)/\(total) — продолжение контекста; дождись всех частей]\n"
     }
@@ -83,10 +83,10 @@ package enum PromptChunker {
     /// Splits the context into header blocks ("## …", "### …") and, when a
     /// block is too big, into line groups. A single line that does not fit is
     /// an error — content is never silently cut.
-/// - Input: `context` — String, `budget` — Int, `model` — String
-/// - Output: [String]
-/// - What: Splits the context into header blocks ("## …", "### …") and, when a block is too big, into line groups. A single line that does not fit is an error — content is never silently cut.
-/// - Dependencies: `LocalCompilerError.promptDoesNotFit`
+    /// - Input: `context` — String, `budget` — Int, `model` — String
+    /// - Output: [String]
+    /// - What: Splits the context into header blocks ("## …", "### …") and, when a block is too big, into line groups. A single line that does not fit is an error — content is never silently cut.
+    /// - Dependencies: `LocalCompilerError.promptDoesNotFit`
     private static func splitPieces(context: String, budget: Int, model: String) throws -> [String] {
         var pieces: [String] = []
         var current: [String] = []

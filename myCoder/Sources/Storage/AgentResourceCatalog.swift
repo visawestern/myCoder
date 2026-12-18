@@ -143,10 +143,10 @@ package enum AgentResourceCatalog {
     /// We probe the preferred bundle, all loaded bundles, and any nested
     /// `.bundle` under their resource dirs, including a resource subdirectory
     /// (`Catalog/` for the catalogs, `PromptArchive/` for the prompt archive).
-/// - Input: `name` — String, `ext` — String, `preferred` — Bundle, `subdirectory` — String
-/// - Output: URL?
-/// - What: Robustly locate a bundled resource. The SPM executable target ships resources in a nested `MyCoder_MyCoder.bundle` (or an injected test module bundle), NOT directly in `Bundle.main` — so searching only `.main` yielded "catalog missing" in the packaged .app (plan Раздел 13 п.9). We probe the preferred bundle, all loaded bundles, and any nested `.bundle` under their resource dirs, including a resource subdirectory (`Catalog/` for the catalogs, `PromptArchive/` for the prompt archive).
-/// - Dependencies: `Bundle`, `Catalog`, `Bundle.allBundles`, `Bundle.allFrameworks`, `FileManager.default`
+    /// - Input: `name` — String, `ext` — String, `preferred` — Bundle, `subdirectory` — String
+    /// - Output: URL?
+    /// - What: Robustly locate a bundled resource. The SPM executable target ships resources in a nested `MyCoder_MyCoder.bundle` (or an injected test module bundle), NOT directly in `Bundle.main` — so searching only `.main` yielded "catalog missing" in the packaged .app (plan Раздел 13 п.9). We probe the preferred bundle, all loaded bundles, and any nested `.bundle` under their resource dirs, including a resource subdirectory (`Catalog/` for the catalogs, `PromptArchive/` for the prompt archive).
+    /// - Dependencies: `Bundle`, `Catalog`, `Bundle.allBundles`, `Bundle.allFrameworks`, `FileManager.default`
     package static func locateResource(named name: String, ext: String, preferred: Bundle,
                                subdirectory: String = "Catalog") -> URL? {
         var candidates: [Bundle] = [preferred, .main]

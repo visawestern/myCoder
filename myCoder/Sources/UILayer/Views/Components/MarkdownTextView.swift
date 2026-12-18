@@ -111,10 +111,10 @@ package struct MarkdownText: View {
 
     /// Whether a code block should be rendered as a unified diff.
     /// Kept on `MarkdownText` because the renderer tests exercise it.
-/// - Input: `code` — String, `language` — String
-/// - Output: Bool
-/// - What: Whether a code block should be rendered as a unified diff. Kept on `MarkdownText` because the renderer tests exercise it.
-/// - Dependencies: `CodeSyntaxHighlighter.isDiff`
+    /// - Input: `code` — String, `language` — String
+    /// - Output: Bool
+    /// - What: Whether a code block should be rendered as a unified diff. Kept on `MarkdownText` because the renderer tests exercise it.
+    /// - Dependencies: `CodeSyntaxHighlighter.isDiff`
     package static func isDiffBlock(_ code: String, language: String) -> Bool {
         CodeSyntaxHighlighter.isDiff(code: code, language: language)
     }

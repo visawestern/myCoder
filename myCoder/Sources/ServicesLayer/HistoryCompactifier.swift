@@ -17,10 +17,10 @@ package enum HistoryCompactifier {
 
     /// The compacted history section body. Empty when there is nothing to
     /// compact (no user/assistant turns).
-/// - Input: `turns` — [ChatHistoryBuilder.Turn]
-/// - Output: String
-/// - What: The compacted history section body. Empty when there is nothing to compact (no user/assistant turns).
-/// - Dependencies: `ChatHistoryBuilder`, `Turn`
+    /// - Input: `turns` — [ChatHistoryBuilder.Turn]
+    /// - Output: String
+    /// - What: The compacted history section body. Empty when there is nothing to compact (no user/assistant turns).
+    /// - Dependencies: `ChatHistoryBuilder`, `Turn`
     package static func compact(_ turns: [ChatHistoryBuilder.Turn]) -> String {
         let cleaned = turns.filter { $0.role == "user" || $0.role == "assistant" }
         guard !cleaned.isEmpty else { return "" }
@@ -114,10 +114,10 @@ package enum HistoryCompactifier {
         }
 
         /// One rendered thesis line: `[статус][ключевость] текст`.
-/// - Input: нет
-/// - Output: String
-/// - What: One rendered thesis line: `[статус][ключевость] текст`.
-/// - Dependencies: нет
+        /// - Input: нет
+        /// - Output: String
+        /// - What: One rendered thesis line: `[статус][ключевость] текст`.
+        /// - Dependencies: нет
         package func render() -> String {
             let keyTag = isKey ? "[ключ.] " : ""
             return "[\(status.rawValue)] \(keyTag)\(text)"
@@ -132,10 +132,10 @@ package enum HistoryCompactifier {
 
     /// Split a message into theses and classify each. A thesis is one
     /// sentence-ish segment.
-/// - Input: `text` — String, `role` — String
-/// - Output: [Thesis]
-/// - What: Split a message into theses and classify each. A thesis is one sentence-ish segment.
-/// - Dependencies: `Thesis`
+    /// - Input: `text` — String, `role` — String
+    /// - Output: [Thesis]
+    /// - What: Split a message into theses and classify each. A thesis is one sentence-ish segment.
+    /// - Dependencies: `Thesis`
     package static func theses(in text: String, role: String) -> [Thesis] {
         let segments = splitSentences(text)
         var result: [Thesis] = []
@@ -155,10 +155,10 @@ package enum HistoryCompactifier {
 
     /// Split into sentences on `.`, `!`, `?` followed by whitespace. Avoid
     /// splitting inside paths ("file.swift", "v1.2") and abbreviations.
-/// - Input: `text` — String
-/// - Output: [String]
-/// - What: Split into sentences on `.`, `!`, `?` followed by whitespace. Avoid splitting inside paths ("file.swift", "v1.2") and abbreviations.
-/// - Dependencies: нет
+    /// - Input: `text` — String
+    /// - Output: [String]
+    /// - What: Split into sentences on `.`, `!`, `?` followed by whitespace. Avoid splitting inside paths ("file.swift", "v1.2") and abbreviations.
+    /// - Dependencies: нет
     package static func splitSentences(_ text: String) -> [String] {
         guard !text.isEmpty else { return [] }
         var result: [String] = []
@@ -282,10 +282,10 @@ package enum HistoryCompactifier {
     /// A thesis is key when it names a file, code identifier, tool, or a
     /// decision — things the next turn must not lose. Everything else
     /// (small talk, clarifications without decisions) is non-key.
-/// - Input: `thesis` — String
-/// - Output: Bool
-/// - What: A thesis is key when it names a file, code identifier, tool, or a decision — things the next turn must not lose. Everything else (small talk, clarifications without decisions) is non-key.
-/// - Dependencies: нет
+    /// - Input: `thesis` — String
+    /// - Output: Bool
+    /// - What: A thesis is key when it names a file, code identifier, tool, or a decision — things the next turn must not lose. Everything else (small talk, clarifications without decisions) is non-key.
+    /// - Dependencies: нет
     package static func isKeyThesis(_ thesis: String) -> Bool {
         let lower = thesis.lowercased()
         if containsPath(thesis) { return true }

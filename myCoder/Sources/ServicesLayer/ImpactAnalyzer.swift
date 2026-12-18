@@ -380,10 +380,10 @@ package enum ImpactAnalyzer {
     /// Edges may outlive a file's active row. A symbol node is current only
     /// when its symbol is in the active set; a file node is current only when
     /// its path is active. Anything else is stale and never becomes evidence.
-/// - Input: `id` — String, `symbolsByID` — [String: CodeSymbol], `activeFiles` — Set<String>
-/// - Output: Bool
-/// - What: Edges may outlive a file's active row. A symbol node is current only when its symbol is in the active set; a file node is current only when its path is active. Anything else is stale and never becomes evidence.
-/// - Dependencies: `CodeSymbol`, `CodeNode.filePath`
+    /// - Input: `id` — String, `symbolsByID` — [String: CodeSymbol], `activeFiles` — Set<String>
+    /// - Output: Bool
+    /// - What: Edges may outlive a file's active row. A symbol node is current only when its symbol is in the active set; a file node is current only when its path is active. Anything else is stale and never becomes evidence.
+    /// - Dependencies: `CodeSymbol`, `CodeNode.filePath`
     private static func isActiveNode(_ id: String,
                                      symbolsByID: [String: CodeSymbol],
                                      activeFiles: Set<String>) -> Bool {

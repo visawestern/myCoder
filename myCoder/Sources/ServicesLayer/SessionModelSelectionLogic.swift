@@ -37,10 +37,10 @@ package enum SessionModelSelectionLogic {
     }
 
     /// A stored model is applied only when the provider still offers it.
-/// - Input: `modelID` — String, `availableModels` — [String]
-/// - Output: String?
-/// - What: A stored model is applied only when the provider still offers it.
-/// - Dependencies: нет
+    /// - Input: `modelID` — String, `availableModels` — [String]
+    /// - Output: String?
+    /// - What: A stored model is applied only when the provider still offers it.
+    /// - Dependencies: нет
     package static func applyableModel(
         _ modelID: String,
         availableModels: [String]

@@ -95,10 +95,10 @@ extension AppActionRouter {
     }
 
     /// Возвращает живой JSON-снапшот удалённого `AppState`.
-/// - Input: `refresh` — Bool
-/// - Output: [String: Any]
-/// - What: Возвращает живой JSON-снапшот удалённого `AppState`.
-/// - Dependencies: `RemoteActionRuntime.controller`, `RemoteActionDisplay.state`
+    /// - Input: `refresh` — Bool
+    /// - Output: [String: Any]
+    /// - What: Возвращает живой JSON-снапшот удалённого `AppState`.
+    /// - Dependencies: `RemoteActionRuntime.controller`, `RemoteActionDisplay.state`
     package func remoteState(refresh: Bool) async throws -> [String: Any] {
         if refresh {
             let snapshot = try await RemoteActionRuntime.controller.state()

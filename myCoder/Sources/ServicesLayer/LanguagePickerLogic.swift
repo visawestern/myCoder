@@ -17,10 +17,10 @@ package enum LanguagePickerLogic {
         package var accessibilityLabel: String { "\(nativeName) language" }
     }
 
-/// - Input: `selected` — текущий язык.
-/// - Output: строки списка языков с флагом выбора.
-/// - What: разворачивает `allLanguages` в модели строк для пикера.
-/// - Dependencies: `allLanguages`, `Row`, `AppLanguage`.
+    /// - Input: `selected` — текущий язык.
+    /// - Output: строки списка языков с флагом выбора.
+    /// - What: разворачивает `allLanguages` в модели строк для пикера.
+    /// - Dependencies: `allLanguages`, `Row`, `AppLanguage`.
     package static func rows(selected: AppLanguage) -> [Row] {
         allLanguages.map {
             Row(language: $0, flag: $0.flag, nativeName: $0.nativeName, isSelected: $0 == selected)
@@ -28,10 +28,10 @@ package enum LanguagePickerLogic {
     }
 
     /// Filter rows by a search query over native name or raw key (plan Блок 4 п.35).
-/// - Input: `rows` — [Row], `query` — String
-/// - Output: [Row]
-/// - What: Filter rows by a search query over native name or raw key (plan Блок 4 п.35).
-/// - Dependencies: `Row`
+    /// - Input: `rows` — [Row], `query` — String
+    /// - Output: [Row]
+    /// - What: Filter rows by a search query over native name or raw key (plan Блок 4 п.35).
+    /// - Dependencies: `Row`
     package static func filter(_ rows: [Row], query: String) -> [Row] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return rows }

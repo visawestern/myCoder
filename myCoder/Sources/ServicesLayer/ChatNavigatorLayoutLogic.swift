@@ -63,10 +63,10 @@ package enum ChatNavigatorLayoutLogic {
     ///   - stored: frames from before the insert.
     ///   - reported: frames from the current pass.
     /// - Returns: vertical delta, or nil when no common row moved.
-/// - Input: `stored` — [String: CGRect], `reported` — [String: CGRect]
-/// - Output: CGFloat?
-/// - What: Detect the prepend shift from any row present in both maps.
-/// - Dependencies: `CGRect`
+    /// - Input: `stored` — [String: CGRect], `reported` — [String: CGRect]
+    /// - Output: CGFloat?
+    /// - What: Detect the prepend shift from any row present in both maps.
+    /// - Dependencies: `CGRect`
     package static func shift(
         from stored: [String: CGRect],
         reported: [String: CGRect]
@@ -96,10 +96,10 @@ package enum ChatNavigatorLayoutLogic {
     ///   - frames: remembered content-space frames (user rows + latest row).
     ///   - entries: session-ordered user messages.
     /// - Returns: id of the active user message, or nil when nothing is known.
-/// - Input: `visibleRect` — CGRect?, `frames` — [String: CGRect], `entries` — [UserMessageIndexEntry]
-/// - Output: String?
-/// - What: Resolve the user message the reader is looking at.
-/// - Dependencies: `CGRect`, `UserMessageIndexEntry`
+    /// - Input: `visibleRect` — CGRect?, `frames` — [String: CGRect], `entries` — [UserMessageIndexEntry]
+    /// - Output: String?
+    /// - What: Resolve the user message the reader is looking at.
+    /// - Dependencies: `CGRect`, `UserMessageIndexEntry`
     package static func currentUserMessageID(
         visibleRect: CGRect?,
         frames: [String: CGRect],

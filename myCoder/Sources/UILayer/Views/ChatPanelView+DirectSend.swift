@@ -2,8 +2,8 @@ import SwiftUI
 import AppKit
 
 extension ChatPanelView {
-/// - Input: текст, файлы, изображения, режим, параметры retry и id сессии/сообщения. Output: нет.
-/// - What: отправляет сообщение напрямую в выбранную модель, учитывая retry-план. Dependencies: `AgentMode`, `SessionBusyRetryLogic.RetryPlan`, `ClipboardImage`, `FileInfo`.
+    /// - Input: текст, файлы, изображения, режим, параметры retry и id сессии/сообщения. Output: нет.
+    /// - What: отправляет сообщение напрямую в выбранную модель, учитывая retry-план. Dependencies: `AgentMode`, `SessionBusyRetryLogic.RetryPlan`, `ClipboardImage`, `FileInfo`.
     package func performDirectSend(
         text: String,
         files: [FileInfo],

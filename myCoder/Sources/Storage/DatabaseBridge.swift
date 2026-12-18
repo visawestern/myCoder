@@ -32,10 +32,10 @@ package final class DatabaseBridge: ObservableObject, Sendable {
     /// mycoder.db`) only. The project folder is never a chat store and is
     /// never read for chats (user directive 2026-10-29: chats must live only
     /// in the program database).
-/// - Input: projectId
-/// - Output: top-level chats
-/// - What: program DB only, sub-agent children filtered out
-/// - Dependencies: DatabaseManager.getSessionsByProject, chatSession
+    /// - Input: projectId
+    /// - Output: top-level chats
+    /// - What: program DB only, sub-agent children filtered out
+    /// - Dependencies: DatabaseManager.getSessionsByProject, chatSession
     package func loadSessions(projectId: String) -> [ChatSession] {
         let normalizedProjectPath = ChatSession.normalizedPath(projectId)
         guard !normalizedProjectPath.isEmpty else { return [] }
@@ -55,10 +55,10 @@ package final class DatabaseBridge: ObservableObject, Sendable {
 
     /// Каталог чата по номеру сессии. Нужен откату: чат может быть не
     /// выбран в интерфейсе, поэтому проект нельзя брать из сайдбара.
-/// - Input: sessionID
-/// - Output: directory or nil
-/// - What: looks the chat up by id
-/// - Dependencies: DatabaseManager.getSessionDirectory
+    /// - Input: sessionID
+    /// - Output: directory or nil
+    /// - What: looks the chat up by id
+    /// - Dependencies: DatabaseManager.getSessionDirectory
     package func sessionDirectory(forSessionID sessionID: String) -> String? {
         AppLog.attempt("Read chat directory \(sessionID)") {
             try db.getSessionDirectory(sessionId: sessionID)

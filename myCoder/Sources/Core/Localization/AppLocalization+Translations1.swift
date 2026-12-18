@@ -3,10 +3,10 @@ import Foundation
 extension AppLocalization {
     /// Part 1 of the translation table (the table is split so that
     /// every module stays inside the size budget).
-/// - Input: нет
-/// - Output: [String: [String: String]]
-/// - What: Part 1 of the translation table (the table is split so that every module stays inside the size budget).
-/// - Dependencies: `Select`, `Seleccionar`, `Ausw`, `Selecionar`, `Remove`, `Eliminar`
+    /// - Input: нет
+    /// - Output: [String: [String: String]]
+    /// - What: Part 1 of the translation table (the table is split so that every module stays inside the size budget).
+    /// - Dependencies: `Select`, `Seleccionar`, `Ausw`, `Selecionar`, `Remove`, `Eliminar`
     package static func translationsPart1() -> [String: [String: String]] {
         [
         "locSelect": ["en": "Select", "ru": "Выбрать", "es": "Seleccionar", "fr": "Sélectionner", "de": "Auswählen", "zh": "选择", "ja": "選択", "ko": "선택", "pt": "Selecionar", "ar": "تحديد"],

@@ -71,10 +71,10 @@ package enum ChatScrollLogic {
 
     /// Trailing space that lets the newest content rest on the reading line.
     /// Input is the viewport height; output is 20% of it (0 for unknown).
-/// - Input: `viewportHeight` — CGFloat
-/// - Output: CGFloat
-/// - What: Trailing space that lets the newest content rest on the reading line.
-/// - Dependencies: нет
+    /// - Input: `viewportHeight` — CGFloat
+    /// - Output: CGFloat
+    /// - What: Trailing space that lets the newest content rest on the reading line.
+    /// - Dependencies: нет
     package static func bottomReadingCushion(viewportHeight: CGFloat) -> CGFloat {
         guard viewportHeight > 0 else { return 0 }
         return viewportHeight * (1 - readingLineRatio)
@@ -91,10 +91,10 @@ package enum ChatScrollLogic {
     /// first chunk. Keeping the two equal makes the reading-line offset the
     /// real bottom offset (owner report 2026-12-03: 36 pt reserve instead of
     /// the required 20%).
-/// - Input: `viewportHeight` — CGFloat
-/// - Output: CGFloat
-/// - What: Total bottom space inside the chat scroll view: exactly the 20% reading cushion, with `bottomContentInset` as the floor for tiny or not-yet measured viewports.
-/// - Dependencies: нет
+    /// - Input: `viewportHeight` — CGFloat
+    /// - Output: CGFloat
+    /// - What: Total bottom space inside the chat scroll view: exactly the 20% reading cushion, with `bottomContentInset` as the floor for tiny or not-yet measured viewports.
+    /// - Dependencies: нет
     package static func bottomContentPadding(viewportHeight: CGFloat) -> CGFloat {
         max(bottomReadingCushion(viewportHeight: viewportHeight), bottomContentInset)
     }
@@ -103,10 +103,10 @@ package enum ChatScrollLogic {
     /// bottom edge (inside it, intersecting it, or within `tolerance` just
     /// below it). Unknown frames report `nil` so callers keep their previous
     /// state instead of jumping.
-/// - Input: `bottomFrame` — CGRect, `viewport` — CGRect, `tolerance` — CGFloat
-/// - Output: Bool?
-/// - What: The bottom sentinel counts as visible when it reaches the viewport's bottom edge (inside it, intersecting it, or within `tolerance` just below it). Unknown frames report `nil` so callers keep their previous state instead of jumping.
-/// - Dependencies: `CGRect`
+    /// - Input: `bottomFrame` — CGRect, `viewport` — CGRect, `tolerance` — CGFloat
+    /// - Output: Bool?
+    /// - What: The bottom sentinel counts as visible when it reaches the viewport's bottom edge (inside it, intersecting it, or within `tolerance` just below it). Unknown frames report `nil` so callers keep their previous state instead of jumping.
+    /// - Dependencies: `CGRect`
     package static func bottomVisibility(
         bottomFrame: CGRect,
         viewport: CGRect,
@@ -137,10 +137,10 @@ package enum ChatScrollLogic {
     /// ternary treated a positive delta as "up", so the upward-reading
     /// protection never engaged and streaming yanked the reader back down
     /// (owner report 2026-12-03).
-/// - Input: `scrollingDeltaY` — CGFloat
-/// - Output: WheelDirection?
-/// - What: Direction of a wheel gesture from AppKit's `scrollingDeltaY`.
-/// - Dependencies: `WheelDirection`
+    /// - Input: `scrollingDeltaY` — CGFloat
+    /// - Output: WheelDirection?
+    /// - What: Direction of a wheel gesture from AppKit's `scrollingDeltaY`.
+    /// - Dependencies: `WheelDirection`
     package static func wheelDirection(scrollingDeltaY: CGFloat) -> WheelDirection? {
         guard abs(scrollingDeltaY) > 0.001 else { return nil }
         return scrollingDeltaY < 0 ? .up : .down
@@ -151,10 +151,10 @@ package enum ChatScrollLogic {
     /// Positive `wheel1` scrolls the content down (offset grows); scrolling up
     /// needs a negative value. The diagnostics API used the opposite sign, so
     /// `direction: "up"` actually scrolled down.
-/// - Input: `direction` — WheelDirection, `pixels` — Int32
-/// - Output: Int32
-/// - What: Signed `CGEvent` wheel value for a requested content direction.
-/// - Dependencies: `WheelDirection`, `Int32`
+    /// - Input: `direction` — WheelDirection, `pixels` — Int32
+    /// - Output: Int32
+    /// - What: Signed `CGEvent` wheel value for a requested content direction.
+    /// - Dependencies: `WheelDirection`, `Int32`
     package static func wheelEventDelta(direction: WheelDirection, pixels: Int32) -> Int32 {
         direction == .up ? -abs(pixels) : abs(pixels)
     }
@@ -201,10 +201,10 @@ package enum ChatScrollLogic {
 
     /// A freshly appended message is a hard reason to follow: the user asked
     /// for the latest state (used to open a chat / switch to it).
-/// - Input: `oldCount` — Int, `newCount` — Int, `oldLastMessageID` — String?, `newLastMessageID` — String?
-/// - Output: Bool
-/// - What: A freshly appended message is a hard reason to follow: the user asked for the latest state (used to open a chat / switch to it).
-/// - Dependencies: нет
+    /// - Input: `oldCount` — Int, `newCount` — Int, `oldLastMessageID` — String?, `newLastMessageID` — String?
+    /// - Output: Bool
+    /// - What: A freshly appended message is a hard reason to follow: the user asked for the latest state (used to open a chat / switch to it).
+    /// - Dependencies: нет
     package static func shouldScrollAfterNewMessage(
         oldCount: Int,
         newCount: Int,

@@ -67,20 +67,20 @@ package enum StuckCursorFix {
     /// True when the deepest view under the pointer is a text surface that
     /// legitimately owns the I-beam: an editable/selectable NSTextView or an
     /// enabled NSTextField.
-/// - Input: `location` — NSPoint?
-/// - Output: Bool
-/// - What: True when the deepest view under the pointer is a text surface that legitimately owns the I-beam: an editable/selectable NSTextView or an enabled NSTextField.
-/// - Dependencies: `NSPoint`
+    /// - Input: `location` — NSPoint?
+    /// - Output: Bool
+    /// - What: True when the deepest view under the pointer is a text surface that legitimately owns the I-beam: an editable/selectable NSTextView or an enabled NSTextField.
+    /// - Dependencies: `NSPoint`
     package static func isOverTextEditingView(at location: NSPoint? = nil) -> Bool {
         textEditingViewUnderPointer(at: location) != nil
     }
 
     /// The deepest text-editing surface under the pointer (window-local
     /// coordinates, e.g. `event.locationInWindow`).
-/// - Input: `location` — NSPoint?
-/// - Output: NSView?
-/// - What: The deepest text-editing surface under the pointer (window-local coordinates, e.g. `event.locationInWindow`).
-/// - Dependencies: `NSPoint`, `NSView`
+    /// - Input: `location` — NSPoint?
+    /// - Output: NSView?
+    /// - What: The deepest text-editing surface under the pointer (window-local coordinates, e.g. `event.locationInWindow`).
+    /// - Dependencies: `NSPoint`, `NSView`
     package static func textEditingViewUnderPointer(at location: NSPoint?) -> NSView? {
         guard let hit = hitViewUnderPointer(at: location) else { return nil }
         return textEditingView(hit: hit)
@@ -108,10 +108,10 @@ package enum StuckCursorFix {
     /// plain buttons without an NSButton, but it does publish the button
     /// accessibility role — use that to show the pointing hand instead of the
     /// arrow after a text view leaves its I-beam behind.
-/// - Input: `location` — NSPoint?
-/// - Output: Bool
-/// - What: True when the pointer sits on an accessible button. SwiftUI renders plain buttons without an NSButton, but it does publish the button accessibility role — use that to show the pointing hand instead of the arrow after a text view leaves its I-beam behind.
-/// - Dependencies: `NSPoint`, `NSView`, `CursorHitLogic.isAction`
+    /// - Input: `location` — NSPoint?
+    /// - Output: Bool
+    /// - What: True when the pointer sits on an accessible button. SwiftUI renders plain buttons without an NSButton, but it does publish the button accessibility role — use that to show the pointing hand instead of the arrow after a text view leaves its I-beam behind.
+    /// - Dependencies: `NSPoint`, `NSView`, `CursorHitLogic.isAction`
     package static func isOverActionView(at location: NSPoint? = nil) -> Bool {
         guard let hit = hitViewUnderPointer(at: location) else { return false }
         var current: NSView? = hit
@@ -236,10 +236,10 @@ package enum CursorDiagnostics {
 
     /// Recursively collect every text-editing surface (NSTextView subclass /
     /// NSTextField) in the hierarchy with its frame in window coordinates.
-/// - Input: `view` — NSView, `window` — NSWindow
-/// - Output: [[String: Any]]
-/// - What: Recursively collect every text-editing surface (NSTextView subclass / NSTextField) in the hierarchy with its frame in window coordinates.
-/// - Dependencies: `NSView`, `NSWindow`, `NSTextView`, `NSTextField`
+    /// - Input: `view` — NSView, `window` — NSWindow
+    /// - Output: [[String: Any]]
+    /// - What: Recursively collect every text-editing surface (NSTextView subclass / NSTextField) in the hierarchy with its frame in window coordinates.
+    /// - Dependencies: `NSView`, `NSWindow`, `NSTextView`, `NSTextField`
     private static func textViews(in view: NSView, window: NSWindow) -> [[String: Any]] {
         var result: [[String: Any]] = []
         if let textView = view as? NSTextView {

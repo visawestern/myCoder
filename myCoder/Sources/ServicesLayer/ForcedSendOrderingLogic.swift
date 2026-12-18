@@ -24,10 +24,10 @@ package enum ForcedSendOrderingLogic {
     /// Stays on the main actor: every step touches view/app state.
     /// Every step is injected so the order is testable without a live view.
     @discardableResult
-/// - Input: `showUserMessage` — @MainActor () async -> String?, `abortPreviousTurn` — @MainActor () async -> Void, `send` — @MainActor (String?) async -> Void
-/// - Output: String?
-/// - What: Runs the sequence in the only correct order and returns the bubble id. Stays on the main actor: every step touches view/app state. Every step is injected so the order is testable without a live view.
-/// - Dependencies: нет
+    /// - Input: `showUserMessage` — @MainActor () async -> String?, `abortPreviousTurn` — @MainActor () async -> Void, `send` — @MainActor (String?) async -> Void
+    /// - Output: String?
+    /// - What: Runs the sequence in the only correct order and returns the bubble id. Stays on the main actor: every step touches view/app state. Every step is injected so the order is testable without a live view.
+    /// - Dependencies: нет
     package static func run(showUserMessage: @MainActor () async -> String?,
                     abortPreviousTurn: @MainActor () async -> Void,
                     send: @MainActor (String?) async -> Void) async -> String? {
@@ -50,10 +50,10 @@ package enum ForcedSendOrderingLogic {
     /// the hung turn (live failure: 306 s instead of 5 s). The wait is
     /// therefore a plain sleep, and the unwinding child is left unstructured
     /// on purpose.
-/// - Input: `task` — Task<Void, Never>?, `grace` — Duration
-/// - Output: нет
-/// - What: Abort one task: request cancellation, then wait for it to unwind with a BOUND. A turn that ignores cancellation (a model request without checkpoints) must never hold the forced send — the wait is raced against `abortGrace`, and the send continues after the grace even if the old turn is still unwinding in the background.
-/// - Dependencies: `Duration`, `UInt64`
+    /// - Input: `task` — Task<Void, Never>?, `grace` — Duration
+    /// - Output: нет
+    /// - What: Abort one task: request cancellation, then wait for it to unwind with a BOUND. A turn that ignores cancellation (a model request without checkpoints) must never hold the forced send — the wait is raced against `abortGrace`, and the send continues after the grace even if the old turn is still unwinding in the background.
+    /// - Dependencies: `Duration`, `UInt64`
     package static func abort(_ task: Task<Void, Never>?, grace: Duration = abortGrace) async {
         guard let task else { return }
         task.cancel()

@@ -14,10 +14,10 @@ extension ChatPanelView {
     ///   - bridge: Browser automation bridge
     ///   - message: Message to send
     /// - Returns: SmartSend result
-/// - Input: `config` — WebProviderConfig, `bridge` — BrowserAutomationBridge, `message` — String
-/// - Output: SmartSendResult
-/// - What: Try SmartSend fallback before standard web chat driver.
-/// - Dependencies: `WebProviderConfig`, `BrowserAutomationBridge`, `SmartSendResult`, `SmartSend.execute`
+    /// - Input: `config` — WebProviderConfig, `bridge` — BrowserAutomationBridge, `message` — String
+    /// - Output: SmartSendResult
+    /// - What: Try SmartSend fallback before standard web chat driver.
+    /// - Dependencies: `WebProviderConfig`, `BrowserAutomationBridge`, `SmartSendResult`, `SmartSend.execute`
     package func trySmartSendFallback(
         config: WebProviderConfig,
         bridge: BrowserAutomationBridge,
@@ -50,10 +50,10 @@ extension ChatPanelView {
     /// to some other conversation (live: ChatGPT bound "WEB:f8f76…" and Kimi
     /// bound a previous chat while the real chat was created after the send).
     /// The id is derived from the SAME url string (no live re-read race).
-/// - Input: `bridge` — BrowserAutomationBridge, `config` — WebProviderConfig
-/// - Output: (id: String, url: String)?
-/// - What: Binding contract: - Existing mapping → navigate to that remote chat (must verify) — later turns continue exactly that conversation. - Fresh chat with a visible remote id → reuse it. - Fresh chat with NO id (audit 2026-09-08, Kimi SPA): return nil and let the caller send first, then bind the id the page gains after the send. Blocking the FIRST send because a URL has no id yet made Kimi unusable; context mixing is impossible on a brand-new conversation. - freshSubmitPending (SmartSend already submitted): NEVER click "New Chat" — the SPA URL may lag behind the submit and wiping the fresh conversation (live: ChatGPT submit verified, then startNewSession navigated home and discarded it). Current remote conversation from the live page URL — the single authoritative source for binding (audit 2026-09-08). Sidebar DOM candidates are NEVER used here: without a matching URL they are links to some other conversation (live: ChatGPT bound "WEB:f8f76…" and Kimi bound a previous chat while the real chat was created after the send). The id is derived from the SAME url string (no live re-read race).
-/// - Dependencies: `BrowserAutomationBridge`, `WebProviderConfig`, `WebRemoteChatIdentityLogic.chatIDFromURL`
+    /// - Input: `bridge` — BrowserAutomationBridge, `config` — WebProviderConfig
+    /// - Output: (id: String, url: String)?
+    /// - What: Binding contract: - Existing mapping → navigate to that remote chat (must verify) — later turns continue exactly that conversation. - Fresh chat with a visible remote id → reuse it. - Fresh chat with NO id (audit 2026-09-08, Kimi SPA): return nil and let the caller send first, then bind the id the page gains after the send. Blocking the FIRST send because a URL has no id yet made Kimi unusable; context mixing is impossible on a brand-new conversation. - freshSubmitPending (SmartSend already submitted): NEVER click "New Chat" — the SPA URL may lag behind the submit and wiping the fresh conversation (live: ChatGPT submit verified, then startNewSession navigated home and discarded it). Current remote conversation from the live page URL — the single authoritative source for binding (audit 2026-09-08). Sidebar DOM candidates are NEVER used here: without a matching URL they are links to some other conversation (live: ChatGPT bound "WEB:f8f76…" and Kimi bound a previous chat while the real chat was created after the send). The id is derived from the SAME url string (no live re-read race).
+    /// - Dependencies: `BrowserAutomationBridge`, `WebProviderConfig`, `WebRemoteChatIdentityLogic.chatIDFromURL`
     package func currentRemoteChat(bridge: BrowserAutomationBridge,
                                    config: WebProviderConfig) async -> (id: String, url: String)? {
         guard let currentURL = try? await bridge.currentURL(),
@@ -167,10 +167,10 @@ extension ChatPanelView {
     /// model/effort catalog probe. Typed injection events are authoritative;
     /// generic errors use conservative keyword matching as a compatibility
     /// fallback for older driver implementations.
-/// - Input: `event` — WebChatEvent
-/// - Output: String?
-/// - What: Returns a refresh reason only for failures that can be fixed by a live model/effort catalog probe. Typed injection events are authoritative; generic errors use conservative keyword matching as a compatibility fallback for older driver implementations.
-/// - Dependencies: `WebChatEvent`
+    /// - Input: `event` — WebChatEvent
+    /// - Output: String?
+    /// - What: Returns a refresh reason only for failures that can be fixed by a live model/effort catalog probe. Typed injection events are authoritative; generic errors use conservative keyword matching as a compatibility fallback for older driver implementations.
+    /// - Dependencies: `WebChatEvent`
     package func webCatalogRefreshReason(for event: WebChatEvent) -> String? {
         switch event {
         case .modelInjectionFailed(let message), .effortInjectionFailed(let message):
@@ -190,10 +190,10 @@ extension ChatPanelView {
     /// fallback. Typed pre-send injection failures use the automatic one-shot
     /// retry path above, so no duplicate prompt is created.
     @MainActor
-/// - Input: `reason` — String, `key` — String, `config` — WebProviderConfig, `projectID` — String, `chatID` — String, `assistantID` — String
-/// - Output: нет
-/// - What: Refreshes the live model catalog once per provider/project/chat turn. Generic string errors use this bounded background refresh as a diagnostic fallback. Typed pre-send injection failures use the automatic one-shot retry path above, so no duplicate prompt is created.
-/// - Dependencies: `WebProviderConfig`, `Model`, `Retry`
+    /// - Input: `reason` — String, `key` — String, `config` — WebProviderConfig, `projectID` — String, `chatID` — String, `assistantID` — String
+    /// - Output: нет
+    /// - What: Refreshes the live model catalog once per provider/project/chat turn. Generic string errors use this bounded background refresh as a diagnostic fallback. Typed pre-send injection failures use the automatic one-shot retry path above, so no duplicate prompt is created.
+    /// - Dependencies: `WebProviderConfig`, `Model`, `Retry`
     package func scheduleWebCatalogRefreshIfNeeded(reason: String,
                                                     key: String,
                                                     config: WebProviderConfig,
@@ -217,10 +217,10 @@ extension ChatPanelView {
 
     /// Appends a status line to the assistant bubble without ending the turn.
     @MainActor
-/// - Input: `assistantID` — String, `line` — String
-/// - Output: нет
-/// - What: Appends a status line to the assistant bubble without ending the turn.
-/// - Dependencies: нет
+    /// - Input: `assistantID` — String, `line` — String
+    /// - Output: нет
+    /// - What: Appends a status line to the assistant bubble without ending the turn.
+    /// - Dependencies: нет
     package func appendWebStatus(to assistantID: String, line: String) {
         messageStore.update(id: assistantID) { m in
             m.content = m.content.isEmpty ? line : "\(m.content)\n\(line)"

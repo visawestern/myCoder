@@ -199,10 +199,10 @@ package enum WebModelListParser {
     /// Explicit effort vocabulary. Unknown labels are rejected rather than
     /// silently mapped to `.medium`; this prevents model names and menu prose
     /// from appearing as a bogus effort control.
-/// - Input: `raw` — String, `vendor` — WebChatVendor
-/// - Output: WebEffort?
-/// - What: Explicit effort vocabulary. Unknown labels are rejected rather than silently mapped to `.medium`; this prevents model names and menu prose from appearing as a bogus effort control.
-/// - Dependencies: `WebChatVendor`, `WebEffort`
+    /// - Input: `raw` — String, `vendor` — WebChatVendor
+    /// - Output: WebEffort?
+    /// - What: Explicit effort vocabulary. Unknown labels are rejected rather than silently mapped to `.medium`; this prevents model names and menu prose from appearing as a bogus effort control.
+    /// - Dependencies: `WebChatVendor`, `WebEffort`
     package static func normalizeEffortLabel(_ raw: String, vendor: WebChatVendor) -> WebEffort? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return nil }

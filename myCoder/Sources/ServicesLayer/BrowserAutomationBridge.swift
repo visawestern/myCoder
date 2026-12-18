@@ -122,10 +122,10 @@ package protocol BrowserAutomationBridge {
     /// - Dependencies: `WebModelDOMItem`, `BrowserAutomationBridge`
     func waitForSelector(selector: String, timeout: Int) async throws
     /// Read model names from a custom dropdown using a vendor-specific selector.
-/// - Input: `modelItemSelector` — String
-/// - Output: [String]
-/// - What: Read model names from a custom dropdown using a vendor-specific selector.
-/// - Dependencies: `WebModelDOMItem`, `BrowserAutomationBridge`
+    /// - Input: `modelItemSelector` — String
+    /// - Output: [String]
+    /// - What: Read model names from a custom dropdown using a vendor-specific selector.
+    /// - Dependencies: `WebModelDOMItem`, `BrowserAutomationBridge`
     func readModelItems(modelItemSelector: String) async throws -> [String]
     /// Read visible, selectable leaf candidates with DOM metadata.
     /// - Input: `modelItemSelector` — String

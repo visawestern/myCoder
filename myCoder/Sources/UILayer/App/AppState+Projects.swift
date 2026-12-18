@@ -71,10 +71,10 @@ extension AppState {
     /// A wizard draft stored in the project database re-opens the wizard when
     /// the project is selected again (including after an app restart). Forced
     /// or completed drafts never block chat.
-/// - Input: `workspace` — Workspace
-/// - Output: нет
-/// - What: A wizard draft stored in the project database re-opens the wizard when the project is selected again (including after an app restart). Forced or completed drafts never block chat.
-/// - Dependencies: `Workspace`, `ChatSession.standaloneProjectKey`, `ChatSession.normalizedPath`, `WizardChatLinkStore.links`
+    /// - Input: `workspace` — Workspace
+    /// - Output: нет
+    /// - What: A wizard draft stored in the project database re-opens the wizard when the project is selected again (including after an app restart). Forced or completed drafts never block chat.
+    /// - Dependencies: `Workspace`, `ChatSession.standaloneProjectKey`, `ChatSession.normalizedPath`, `WizardChatLinkStore.links`
     package func restoreSpecWizardGate(for workspace: Workspace) {
         guard workspace.id != ChatSession.standaloneProjectKey else { return }
         let path = ChatSession.normalizedPath(workspace.path)
@@ -129,10 +129,10 @@ extension AppState {
     /// disappear. Returns nil (and leaves the node pending) on failure.
     @MainActor
     @discardableResult
-/// - Input: `wizard` — SpecWizardSession, `node` — ProjectSpecNode
-/// - Output: ChatSession?
-/// - What: Creates a dedicated chat for the next runnable task, links it to the node, and queues the coder prompt. The prompt is sent by ChatPanelView after the new chat's history has loaded, so it cannot race the load and disappear. Returns nil (and leaves the node pending) on failure.
-/// - Dependencies: `SpecWizardSession`, `ProjectSpecNode`, `ChatSession`, `ChatSession.normalizedPath`, `Project`, `Could`
+    /// - Input: `wizard` — SpecWizardSession, `node` — ProjectSpecNode
+    /// - Output: ChatSession?
+    /// - What: Creates a dedicated chat for the next runnable task, links it to the node, and queues the coder prompt. The prompt is sent by ChatPanelView after the new chat's history has loaded, so it cannot race the load and disappear. Returns nil (and leaves the node pending) on failure.
+    /// - Dependencies: `SpecWizardSession`, `ProjectSpecNode`, `ChatSession`, `ChatSession.normalizedPath`, `Project`, `Could`
     package func startSpecNodeCoding(wizard: SpecWizardSession, node: ProjectSpecNode) -> ChatSession? {
         let path = ChatSession.normalizedPath(wizard.projectPath)
         guard let workspace = workspaces.first(where: {
@@ -174,10 +174,10 @@ extension AppState {
     /// started or its chat no longer exists.
     @MainActor
     @discardableResult
-/// - Input: `wizard` — SpecWizardSession, `nodeID` — String
-/// - Output: ChatSession?
-/// - What: Reopens the chat linked to a task. Returns nil when the task was never started or its chat no longer exists.
-/// - Dependencies: `SpecWizardSession`, `ChatSession`, `Coding`, `ChatSession.normalizedPath`
+    /// - Input: `wizard` — SpecWizardSession, `nodeID` — String
+    /// - Output: ChatSession?
+    /// - What: Reopens the chat linked to a task. Returns nil when the task was never started or its chat no longer exists.
+    /// - Dependencies: `SpecWizardSession`, `ChatSession`, `Coding`, `ChatSession.normalizedPath`
     package func openSpecNodeChat(wizard: SpecWizardSession, nodeID: String) -> ChatSession? {
         guard let link = wizard.nodeSessions(for: nodeID).last else {
             wizard.errorMessage = "Coding chat not found"

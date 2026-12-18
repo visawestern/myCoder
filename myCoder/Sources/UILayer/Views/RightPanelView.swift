@@ -544,10 +544,10 @@ package struct ProgressSection: View {
     /// Center the current plan step after the lazy list has real rows.
     ///
     /// - Parameter proxy: plan list scroll proxy.
-/// - Input: `proxy` — ScrollViewProxy
-/// - Output: нет
-/// - What: Center the current plan step after the lazy list has real rows.
-/// - Dependencies: `ScrollViewProxy`, `DispatchQueue.main`
+    /// - Input: `proxy` — ScrollViewProxy
+    /// - Output: нет
+    /// - What: Center the current plan step after the lazy list has real rows.
+    /// - Dependencies: `ScrollViewProxy`, `DispatchQueue.main`
     private func revealCurrentStep(proxy: ScrollViewProxy) {
         guard let id = currentStepID else { return }
         DispatchQueue.main.async {

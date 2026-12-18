@@ -12,10 +12,10 @@ package enum SpecNodeExecutionLogic {
     /// Only pending nodes are eligible; failed/blocked/skipped nodes require an
     /// explicit retry or a manual status change first. A dependency counts as
     /// satisfied when it is done or deliberately skipped.
-/// - Input: `nodes` — [ProjectSpecNode], `edges` — [ProjectSpecEdge]
-/// - Output: ProjectSpecNode?
-/// - What: Strictly one task at a time: a running task hides every other task. Only pending nodes are eligible; failed/blocked/skipped nodes require an explicit retry or a manual status change first. A dependency counts as satisfied when it is done or deliberately skipped.
-/// - Dependencies: `ProjectSpecNode`, `ProjectSpecEdge`
+    /// - Input: `nodes` — [ProjectSpecNode], `edges` — [ProjectSpecEdge]
+    /// - Output: ProjectSpecNode?
+    /// - What: Strictly one task at a time: a running task hides every other task. Only pending nodes are eligible; failed/blocked/skipped nodes require an explicit retry or a manual status change first. A dependency counts as satisfied when it is done or deliberately skipped.
+    /// - Dependencies: `ProjectSpecNode`, `ProjectSpecEdge`
     package static func nextRunnableNode(nodes: [ProjectSpecNode],
                                  edges: [ProjectSpecEdge]) -> ProjectSpecNode? {
         guard !nodes.contains(where: { $0.status == "running" }) else { return nil }

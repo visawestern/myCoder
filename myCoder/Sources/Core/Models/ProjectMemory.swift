@@ -295,10 +295,10 @@ package enum ProjectMemoryExtraction {
 
     /// A memory may only point at files inside the project; a path from the
     /// text is not trusted (`../`, absolute paths, missing files are dropped).
-/// - Input: `path` — String, `projectPath` — String, `fileManager` — FileManager
-/// - Output: Bool
-/// - What: A memory may only point at files inside the project; a path from the text is not trusted (`../`, absolute paths, missing files are dropped).
-/// - Dependencies: `FileManager`, `ObjCBool`
+    /// - Input: `path` — String, `projectPath` — String, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: A memory may only point at files inside the project; a path from the text is not trusted (`../`, absolute paths, missing files are dropped).
+    /// - Dependencies: `FileManager`, `ObjCBool`
     private static func isSafeProjectPath(_ path: String,
                                           projectPath: String,
                                           fileManager: FileManager) -> Bool {
@@ -322,10 +322,10 @@ package enum ProjectMemoryExtraction {
 /// then id — the same memory list and message always give the same order.
 package enum ProjectMemoryRanker {
 
-/// - Input: `chunks`; `query`; `limit` — максимум результатов.
-/// - Output: до `limit` наиболее релевантных чанков.
-/// - What: планирует запрос и оценивает чанки по терминам и символам, отбрасывая лишнее.
-/// - Dependencies: `ContextQueryPlanner`, `ProjectMemoryChunk`.
+    /// - Input: `chunks`; `query`; `limit` — максимум результатов.
+    /// - Output: до `limit` наиболее релевантных чанков.
+    /// - What: планирует запрос и оценивает чанки по терминам и символам, отбрасывая лишнее.
+    /// - Dependencies: `ContextQueryPlanner`, `ProjectMemoryChunk`.
     package static func rank(_ chunks: [ProjectMemoryChunk],
                      query: String,
                      limit: Int = 5) -> [ProjectMemoryChunk] {

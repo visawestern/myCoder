@@ -146,10 +146,10 @@ package enum ChatExportLogic {
 
     /// Plain text. Variant 1 keeps the historical transcript byte-for-byte;
     /// richer variants add tool calls and optionally their results.
-/// - Input: `messages` — [Message], `includeCalls` — Bool, `includeResults` — Bool
-/// - Output: String
-/// - What: Plain text. Variant 1 keeps the historical transcript byte-for-byte; richer variants add tool calls and optionally their results.
-/// - Dependencies: `Message`, `ChatCopyLogic.transcript`, `Tool`
+    /// - Input: `messages` — [Message], `includeCalls` — Bool, `includeResults` — Bool
+    /// - Output: String
+    /// - What: Plain text. Variant 1 keeps the historical transcript byte-for-byte; richer variants add tool calls and optionally their results.
+    /// - Dependencies: `Message`, `ChatCopyLogic.transcript`, `Tool`
     package static func plainText(messages: [Message],
                           includeCalls: Bool,
                           includeResults: Bool) -> String {
@@ -172,10 +172,10 @@ package enum ChatExportLogic {
     }
 
     /// Markdown with roles, tool calls and results.
-/// - Input: `messages` — [Message], `title` — String, `exportedAt` — Date
-/// - Output: String
-/// - What: Markdown with roles, tool calls and results.
-/// - Dependencies: `Message`, `Tool`
+    /// - Input: `messages` — [Message], `title` — String, `exportedAt` — Date
+    /// - Output: String
+    /// - What: Markdown with roles, tool calls and results.
+    /// - Dependencies: `Message`, `Tool`
     package static func markdown(messages: [Message], title: String,
                          exportedAt: Date = Date()) -> String {
         var lines = ["# \(title)", ""]
@@ -209,10 +209,10 @@ package enum ChatExportLogic {
     /// JSON export. `full` keeps every message field and part (including
     /// reasoning and image bytes); otherwise a compact role/text/tool document
     /// with results is produced.
-/// - Input: `messages` — [Message], `title` — String, `exportedAt` — Date, `full` — Bool
-/// - Output: String
-/// - What: JSON export. `full` keeps every message field and part (including reasoning and image bytes); otherwise a compact role/text/tool document with results is produced.
-/// - Dependencies: `Message`, `ChatExportStreamingLogic.streamingState`, `ChatExportStreamingLogic.finishedState`, `JSONSerialization`, `WritingOptions`, `JSONSerialization.data`
+    /// - Input: `messages` — [Message], `title` — String, `exportedAt` — Date, `full` — Bool
+    /// - Output: String
+    /// - What: JSON export. `full` keeps every message field and part (including reasoning and image bytes); otherwise a compact role/text/tool document with results is produced.
+    /// - Dependencies: `Message`, `ChatExportStreamingLogic.streamingState`, `ChatExportStreamingLogic.finishedState`, `JSONSerialization`, `WritingOptions`, `JSONSerialization.data`
     package static func json(messages: [Message], title: String,
                      exportedAt: Date = Date(), full: Bool) -> String {
         let root: [String: Any]
@@ -261,10 +261,10 @@ package enum ChatExportLogic {
     /// Safe default file name for a save variant.
     /// Input: chat title + variant. Output: a name without path separators,
     /// with the variant's extension. Dependencies: none.
-/// - Input: `title` — String, `variant` — ChatExportVariant
-/// - Output: String
-/// - What: Safe default file name for a save variant. with the variant's extension. Dependencies: none.
-/// - Dependencies: `ChatExportVariant`, `CharacterSet`
+    /// - Input: `title` — String, `variant` — ChatExportVariant
+    /// - Output: String
+    /// - What: Safe default file name for a save variant. with the variant's extension. Dependencies: none.
+    /// - Dependencies: `ChatExportVariant`, `CharacterSet`
     package static func fileName(title: String, variant: ChatExportVariant) -> String {
         let extensionName = variant.fileExtension ?? "txt"
         let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|\n\r\t")

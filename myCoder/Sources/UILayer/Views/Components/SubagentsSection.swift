@@ -75,10 +75,10 @@ package struct SubagentsSection: View {
 
     /// True when the child runs in an isolated worktree (its directory is not
     /// the parent's).
-/// - Input: session
-/// - Output: Bool
-/// - What: directory differs from the parent's
-/// - Dependencies: subagentParentSession, selectedWorkspace
+    /// - Input: session
+    /// - Output: Bool
+    /// - What: directory differs from the parent's
+    /// - Dependencies: subagentParentSession, selectedWorkspace
     private func isWorktreeWorker(_ session: ChatSession) -> Bool {
         let parentDirectory = appState.subagentParentSession?.directory
             ?? appState.selectedWorkspace?.path
@@ -90,10 +90,10 @@ package struct SubagentsSection: View {
     /// Cancel action when the child belongs to a non-terminal expected task.
     /// Cancelling stops the pipeline after its current phase (the worker's
     /// writes stay confined to its worktree, which is then removed).
-/// - Input: session
-/// - Output: cancel closure or nil
-/// - What: only for a non-terminal expected task
-/// - Dependencies: ExpectedTaskStore
+    /// - Input: session
+    /// - Output: cancel closure or nil
+    /// - What: only for a non-terminal expected task
+    /// - Dependencies: ExpectedTaskStore
     private func expectedTaskCancel(for session: ChatSession) -> (() -> Void)? {
         guard let task = ExpectedTaskStore.shared
             .tasks(for: session.parentSessionID ?? "")

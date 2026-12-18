@@ -22,10 +22,10 @@ extension DatabaseManager {
 
     // MARK: - CRUD
 
-/// - Input: task
-/// - Output: none
-/// - What: inserts one row with JSON payloads
-/// - Dependencies: expectedTasks columns, encode helpers
+    /// - Input: task
+    /// - Output: none
+    /// - What: inserts one row with JSON payloads
+    /// - Dependencies: expectedTasks columns, encode helpers
     package func insertExpectedTask(_ task: ExpectedTask) throws {
         guard let db else { return }
         try db.run(expectedTasks.insert(
@@ -48,10 +48,10 @@ extension DatabaseManager {
         ))
     }
 
-/// - Input: task
-/// - Output: none
-/// - What: writes the mutable fields by id
-/// - Dependencies: expectedTasks
+    /// - Input: task
+    /// - Output: none
+    /// - What: writes the mutable fields by id
+    /// - Dependencies: expectedTasks
     package func updateExpectedTask(_ task: ExpectedTask) throws {
         guard let db else { return }
         let row = expectedTasks.filter(expectedTaskId == task.id.uuidString)
@@ -69,19 +69,19 @@ extension DatabaseManager {
         ))
     }
 
-/// - Input: id
-/// - Output: none
-/// - What: removes one row
-/// - Dependencies: expectedTasks
+    /// - Input: id
+    /// - Output: none
+    /// - What: removes one row
+    /// - Dependencies: expectedTasks
     package func deleteExpectedTask(id: UUID) throws {
         guard let db else { return }
         try db.run(expectedTasks.filter(expectedTaskId == id.uuidString).delete())
     }
 
-/// - Input: sessionId
-/// - Output: tasks in creation order
-/// - What: one chat's rows
-/// - Dependencies: expectedTasks, expectedTask(from:)
+    /// - Input: sessionId
+    /// - Output: tasks in creation order
+    /// - What: one chat's rows
+    /// - Dependencies: expectedTasks, expectedTask(from:)
     package func expectedTasks(sessionId: String) throws -> [ExpectedTask] {
         guard let db else { return [] }
         return try db.prepare(
@@ -90,10 +90,10 @@ extension DatabaseManager {
         ).map(expectedTask(from:))
     }
 
-/// - Input: none
-/// - Output: every task
-/// - What: creation order across chats
-/// - Dependencies: expectedTasks, expectedTask(from:)
+    /// - Input: none
+    /// - Output: every task
+    /// - What: creation order across chats
+    /// - Dependencies: expectedTasks, expectedTask(from:)
     package func allExpectedTasks() throws -> [ExpectedTask] {
         guard let db else { return [] }
         return try db.prepare(expectedTasks.order(expectedTaskCreatedAt))
@@ -103,10 +103,10 @@ extension DatabaseManager {
     /// An app quit leaves `assessing|runningParallel|verifying` rows behind;
     /// on the next launch they are `interrupted` until the orchestrator
     /// re-assesses them. One statement, no per-row loop.
-/// - Input: none
-/// - Output: none
-/// - What: assessing/running/verifying become interrupted after a crash
-/// - Dependencies: expectedTasks
+    /// - Input: none
+    /// - Output: none
+    /// - What: assessing/running/verifying become interrupted after a crash
+    /// - Dependencies: expectedTasks
     package func markInFlightExpectedTasksInterrupted() throws {
         guard let db else { return }
         let inFlight = expectedTaskStatus == ExpectedTask.Status.assessing.rawValue
@@ -120,10 +120,10 @@ extension DatabaseManager {
 
     // MARK: - Row mapping
 
-/// - Input: row
-/// - Output: ExpectedTask
-/// - What: decodes enums with fallbacks and JSON payloads
-/// - Dependencies: decode helpers
+    /// - Input: row
+    /// - Output: ExpectedTask
+    /// - What: decodes enums with fallbacks and JSON payloads
+    /// - Dependencies: decode helpers
     private func expectedTask(from row: Row) -> ExpectedTask {
         ExpectedTask(
             id: UUID(uuidString: row[expectedTaskId]) ?? UUID(),
@@ -149,19 +149,19 @@ extension DatabaseManager {
 
     // MARK: - JSON codecs
 
-/// - Input: files
-/// - Output: JSON
-/// - What: FileInfo DTO array
-/// - Dependencies: FileInfoDTO
+    /// - Input: files
+    /// - Output: JSON
+    /// - What: FileInfo DTO array
+    /// - Dependencies: FileInfoDTO
     package static func encodeFiles(_ files: [FileInfo]) -> String {
         let dtos = files.map { FileInfoDTO(name: $0.name, type: $0.type.rawValue, path: $0.path) }
         return encodeJSON(dtos)
     }
 
-/// - Input: JSON
-/// - Output: files
-/// - What: never throws; bad JSON is empty
-/// - Dependencies: FileInfoDTO, FileType
+    /// - Input: JSON
+    /// - Output: files
+    /// - What: never throws; bad JSON is empty
+    /// - Dependencies: FileInfoDTO, FileType
     package static func decodeFiles(_ raw: String) -> [FileInfo] {
         decodeJSON([FileInfoDTO].self, from: raw)?.map {
             FileInfo(name: $0.name,
@@ -170,54 +170,54 @@ extension DatabaseManager {
         } ?? []
     }
 
-/// - Input: images
-/// - Output: JSON
-/// - What: base64 and mime type
-/// - Dependencies: ClipboardImageDTO
+    /// - Input: images
+    /// - Output: JSON
+    /// - What: base64 and mime type
+    /// - Dependencies: ClipboardImageDTO
     package static func encodeImages(_ images: [ClipboardImage]) -> String {
         encodeJSON(images.map { ClipboardImageDTO(base64: $0.base64, mimeType: $0.mimeType) })
     }
 
-/// - Input: JSON
-/// - Output: images
-/// - What: never throws
-/// - Dependencies: ClipboardImageDTO
+    /// - Input: JSON
+    /// - Output: images
+    /// - What: never throws
+    /// - Dependencies: ClipboardImageDTO
     package static func decodeImages(_ raw: String) -> [ClipboardImage] {
         decodeJSON([ClipboardImageDTO].self, from: raw)?.map {
             ClipboardImage(base64: $0.base64, mimeType: $0.mimeType)
         } ?? []
     }
 
-/// - Input: paths
-/// - Output: JSON sorted array
-/// - What: stable order
-/// - Dependencies: JSONEncoder
+    /// - Input: paths
+    /// - Output: JSON sorted array
+    /// - What: stable order
+    /// - Dependencies: JSONEncoder
     package static func encodePaths(_ paths: Set<String>) -> String {
         encodeJSON(paths.sorted())
     }
 
-/// - Input: JSON
-/// - Output: set
-/// - What: bad JSON is empty
-/// - Dependencies: JSONDecoder
+    /// - Input: JSON
+    /// - Output: set
+    /// - What: bad JSON is empty
+    /// - Dependencies: JSONDecoder
     package static func decodePaths(_ raw: String) -> Set<String> {
         Set(decodeJSON([String].self, from: raw) ?? [])
     }
 
-/// - Input: value
-/// - Output: JSON string
-/// - What: falls back to [] on failure
-/// - Dependencies: JSONEncoder
+    /// - Input: value
+    /// - Output: JSON string
+    /// - What: falls back to [] on failure
+    /// - Dependencies: JSONEncoder
     private static func encodeJSON<T: Encodable>(_ value: T) -> String {
         guard let data = AppLog.attempt("Encode expected task field", { try JSONEncoder().encode(value) }),
               let text = String(data: data, encoding: .utf8) else { return "[]" }
         return text
     }
 
-/// - Input: type, raw
-/// - Output: decoded or nil
-/// - What: never throws
-/// - Dependencies: JSONDecoder
+    /// - Input: type, raw
+    /// - Output: decoded or nil
+    /// - What: never throws
+    /// - Dependencies: JSONDecoder
     private static func decodeJSON<T: Decodable>(_ type: T.Type, from raw: String) -> T? {
         guard let data = raw.data(using: .utf8) else { return nil }
         return AppLog.attempt("Decode expected task field \(T.self)") {

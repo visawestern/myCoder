@@ -42,10 +42,10 @@ package enum LSPPointContextLogic {
     /// Output: facts in path order; a file whose server is unavailable or has
     /// nothing to report is skipped silently.
     /// Dependencies: `diagnostics` closure.
-/// - Input: `candidates` — [String], `projectRoot` — String, `limit` — Int, `diagnostics` — (String, String) async -> String?
-/// - Output: [LSPPointFact]
-/// - What: Collect facts for candidate files (bounded count).
-/// - Dependencies: `LSPManager.shared`
+    /// - Input: `candidates` — [String], `projectRoot` — String, `limit` — Int, `diagnostics` — (String, String) async -> String?
+    /// - Output: [LSPPointFact]
+    /// - What: Collect facts for candidate files (bounded count).
+    /// - Dependencies: `LSPManager.shared`
     package static func facts(
         candidates: [String],
         projectRoot: String,
@@ -72,10 +72,10 @@ package enum LSPPointContextLogic {
     /// сервер») or nil when there are no facts (server unavailable or nothing
     /// to report — the pack continues honestly without it).
     /// Dependencies: `ContextSection`.
-/// - Input: `facts` — [LSPPointFact]
-/// - Output: ContextSection?
-/// - What: Build the LSP section for the pack.
-/// - Dependencies: `LSPPointFact`, `ContextSection`, `LSP`
+    /// - Input: `facts` — [LSPPointFact]
+    /// - Output: ContextSection?
+    /// - What: Build the LSP section for the pack.
+    /// - Dependencies: `LSPPointFact`, `ContextSection`, `LSP`
     package static func section(facts: [LSPPointFact]) -> ContextSection? {
         guard !facts.isEmpty else { return nil }
         let body = facts.map { fact -> String in
@@ -88,10 +88,10 @@ package enum LSPPointContextLogic {
     }
 
     /// Whether a probe is worth attempting for these paths (non-empty paths).
-/// - Input: `candidates` — [String]
-/// - Output: Bool
-/// - What: Whether a probe is worth attempting for these paths (non-empty paths).
-/// - Dependencies: нет
+    /// - Input: `candidates` — [String]
+    /// - Output: Bool
+    /// - What: Whether a probe is worth attempting for these paths (non-empty paths).
+    /// - Dependencies: нет
     package static func shouldProbe(candidates: [String]) -> Bool {
         !candidates.isEmpty
     }
@@ -102,10 +102,10 @@ package enum LSPPointContextLogic {
     /// Output: up to `limit` paths, files matching explicit query tokens first,
     /// then records whose language is server-capable, then plain first-N.
     /// Dependencies: none (pure selection over records).
-/// - Input: `records` — [FileIndexRecord], `query` — String, `limit` — Int
-/// - Output: [String]
-/// - What: Select candidate paths for the LSP probe from the project index.
-/// - Dependencies: `FileIndexRecord`
+    /// - Input: `records` — [FileIndexRecord], `query` — String, `limit` — Int
+    /// - Output: [String]
+    /// - What: Select candidate paths for the LSP probe from the project index.
+    /// - Dependencies: `FileIndexRecord`
     package static func candidatePaths(records: [FileIndexRecord],
                                query: String,
                                limit: Int = maxProbedFiles) -> [String] {

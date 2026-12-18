@@ -14,10 +14,10 @@ package actor AsyncSemaphore {
         self.limit = max(1, limit)
     }
 
-/// - Input: none
-/// - Output: none (returns holding a slot)
-/// - What: takes a slot or suspends in FIFO order
-/// - Dependencies: waiters
+    /// - Input: none
+    /// - Output: none (returns holding a slot)
+    /// - What: takes a slot or suspends in FIFO order
+    /// - Dependencies: waiters
     package func acquire() async {
         if used < limit {
             used += 1
@@ -28,10 +28,10 @@ package actor AsyncSemaphore {
         }
     }
 
-/// - Input: none
-/// - Output: none
-/// - What: hands the slot to the next waiter or frees it
-/// - Dependencies: waiters
+    /// - Input: none
+    /// - Output: none
+    /// - What: hands the slot to the next waiter or frees it
+    /// - Dependencies: waiters
     package func release() {
         if let next = waiters.first {
             waiters.removeFirst()

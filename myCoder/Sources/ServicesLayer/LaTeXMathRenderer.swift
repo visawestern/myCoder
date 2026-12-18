@@ -40,10 +40,10 @@ package enum LaTeXMathRenderer {
     /// otherwise `\left` degrades into `\le` → `≤ft`. Each command is stripped
     /// only when it is the complete command (`\left` must not touch
     /// `\leftarrow`), and drops without spaces.
-/// - Input: `s` — String
-/// - Output: String
-/// - What: Delimiters and layout spacing must vanish before symbol mapping runs, otherwise `\left` degrades into `\le` → `≤ft`. Each command is stripped only when it is the complete command (`\left` must not touch `\leftarrow`), and drops without spaces.
-/// - Dependencies: `NSRegularExpression.escapedPattern`, `LaTeXMathRenderer.regexReplace`
+    /// - Input: `s` — String
+    /// - Output: String
+    /// - What: Delimiters and layout spacing must vanish before symbol mapping runs, otherwise `\left` degrades into `\le` → `≤ft`. Each command is stripped only when it is the complete command (`\left` must not touch `\leftarrow`), and drops without spaces.
+    /// - Dependencies: `NSRegularExpression.escapedPattern`, `LaTeXMathRenderer.regexReplace`
     private static func preStripDelimiters(_ s: String) -> String {
         var result = s
         for command in ["displaystyle", "left", "right", "!", ",", ";", "(", ")", "[", "]"] {
@@ -55,20 +55,20 @@ package enum LaTeXMathRenderer {
 
     /// True when a `$…$` candidate is really math, not two independent
     /// dollar amounts in a sentence ("cost $5 and $10 total").
-/// - Input: `inner` — String
-/// - Output: Bool
-/// - What: True when a `$…$` candidate is really math, not two independent dollar amounts in a sentence ("cost $5 and $10 total").
-/// - Dependencies: нет
+    /// - Input: `inner` — String
+    /// - Output: Bool
+    /// - What: True when a `$…$` candidate is really math, not two independent dollar amounts in a sentence ("cost $5 and $10 total").
+    /// - Dependencies: нет
     package static func looksLikeMath(_ inner: String) -> Bool {
         inner.contains(where: { $0 == "\\" })
             || inner.range(of: #"[^\\][\^_]"#, options: .regularExpression) != nil
     }
 
     /// Extracts the body of `\(...\)` or `\[…\]` math delimiters.
-/// - Input: `s` — String
-/// - Output: String?
-/// - What: Extracts the body of `\(...\)` or `\[…\]` math delimiters.
-/// - Dependencies: нет
+    /// - Input: `s` — String
+    /// - Output: String?
+    /// - What: Extracts the body of `\(...\)` or `\[…\]` math delimiters.
+    /// - Dependencies: нет
     package static func delimitedBody(_ s: String) -> String? {
         guard s.hasPrefix("\\(") && s.hasSuffix("\\)") && s.count >= 2 else { return nil }
         return String(s.dropFirst(2).dropLast(2))
@@ -77,10 +77,10 @@ package enum LaTeXMathRenderer {
 
     /// Regex replace that resolves capture groups via `transform`, avoiding
     /// catastrophic re-scanning on content the transform itself created.
-/// - Input: `s` — String, `pattern` — String, `transform` — ([String]) -> String
-/// - Output: String
-/// - What: Regex replace that resolves capture groups via `transform`, avoiding catastrophic re-scanning on content the transform itself created.
-/// - Dependencies: `NSRegularExpression`, `NSNotFound`
+    /// - Input: `s` — String, `pattern` — String, `transform` — ([String]) -> String
+    /// - Output: String
+    /// - What: Regex replace that resolves capture groups via `transform`, avoiding catastrophic re-scanning on content the transform itself created.
+    /// - Dependencies: `NSRegularExpression`, `NSNotFound`
     package static func regexReplace(_ s: String,
                              pattern: String,
                              transform: ([String]) -> String) -> String {

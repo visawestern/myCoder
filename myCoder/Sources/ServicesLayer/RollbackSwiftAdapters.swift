@@ -102,10 +102,10 @@ package enum RollbackUndoLoader {
     }
 
     /// Преобразование проектной записи.
-/// - Input: `record` — ProjectUndoEntryRecord
-/// - Output: RollbackUndoEntryRef?
-/// - What: Преобразование проектной записи.
-/// - Dependencies: `ProjectUndoEntryRecord`, `RollbackUndoEntryRef`
+    /// - Input: `record` — ProjectUndoEntryRecord
+    /// - Output: RollbackUndoEntryRef?
+    /// - What: Преобразование проектной записи.
+    /// - Dependencies: `ProjectUndoEntryRecord`, `RollbackUndoEntryRef`
     package static func ref(from record: ProjectUndoEntryRecord) -> RollbackUndoEntryRef? {
         guard let path = record.targetPath else { return nil }
         return RollbackUndoEntryRef(
@@ -120,10 +120,10 @@ package enum RollbackUndoLoader {
     }
 
     /// Преобразование строки глобальной истории (снапшот).
-/// - Input: `row` — [String: Any], `sessionID` — String
-/// - Output: RollbackUndoEntryRef?
-/// - What: Преобразование строки глобальной истории (снапшот).
-/// - Dependencies: `RollbackUndoEntryRef`
+    /// - Input: `row` — [String: Any], `sessionID` — String
+    /// - Output: RollbackUndoEntryRef?
+    /// - What: Преобразование строки глобальной истории (снапшот).
+    /// - Dependencies: `RollbackUndoEntryRef`
     package static func ref(globalRow row: [String: Any], sessionID: String) -> RollbackUndoEntryRef? {
         guard let snapshotId = row["snapshotId"] as? String,
               let filePath = row["filePath"] as? String,

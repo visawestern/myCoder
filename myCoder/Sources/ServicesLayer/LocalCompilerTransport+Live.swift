@@ -11,10 +11,10 @@ package struct LiveLocalCompilerTransport: LocalCompilerTransporting {
         self.timeout = timeout
     }
 
-/// - Input: `candidate` — локальная модель; `prompt`; `system` — системная инструкция.
-/// - Output: текст ответа модели.
-/// - What: собирает messages и отправляет их через `DirectChatClient` с таймаутом.
-/// - Dependencies: `DirectChatClient`, `URLSessionDirectChatTransport`, `DirectChatMessage`.
+    /// - Input: `candidate` — локальная модель; `prompt`; `system` — системная инструкция.
+    /// - Output: текст ответа модели.
+    /// - What: собирает messages и отправляет их через `DirectChatClient` с таймаутом.
+    /// - Dependencies: `DirectChatClient`, `URLSessionDirectChatTransport`, `DirectChatMessage`.
     package func complete(candidate: LocalModelCandidate, prompt: String, system: String?) async throws -> String {
         var messages: [DirectChatMessage] = []
         if let system, !system.isEmpty {

@@ -86,10 +86,10 @@ extension AppState {
     /// Rename a custom provider's model in place. The new id becomes a manual
     /// entry and the old one is hidden, so a catalog refresh merges cleanly
     /// instead of reverting the rename to the server-side list.
-/// - Input: `providerID` — String, `modelID` — String, `newName` — String
-/// - Output: нет
-/// - What: Rename a custom provider's model in place. The new id becomes a manual entry and the old one is hidden, so a catalog refresh merges cleanly instead of reverting the rename to the server-side list.
-/// - Dependencies: нет
+    /// - Input: `providerID` — String, `modelID` — String, `newName` — String
+    /// - Output: нет
+    /// - What: Rename a custom provider's model in place. The new id becomes a manual entry and the old one is hidden, so a catalog refresh merges cleanly instead of reverting the rename to the server-side list.
+    /// - Dependencies: нет
     package func renameCustomModel(providerID: String, modelID: String, to newName: String) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != modelID else { return }
@@ -117,10 +117,10 @@ extension AppState {
     }
 
     /// Clone a model entry under a new id (manual entry, survives refresh).
-/// - Input: `providerID` — String, `modelID` — String, `newName` — String
-/// - Output: нет
-/// - What: Clone a model entry under a new id (manual entry, survives refresh).
-/// - Dependencies: нет
+    /// - Input: `providerID` — String, `modelID` — String, `newName` — String
+    /// - Output: нет
+    /// - What: Clone a model entry under a new id (manual entry, survives refresh).
+    /// - Dependencies: нет
     package func cloneCustomModel(providerID: String, modelID: String, newName: String) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != modelID else { return }
@@ -136,10 +136,10 @@ extension AppState {
     }
 
     /// Add a fully custom model id that the provider's catalog may not list.
-/// - Input: `providerID` — String, `modelID` — String
-/// - Output: нет
-/// - What: Add a fully custom model id that the provider's catalog may not list.
-/// - Dependencies: нет
+    /// - Input: `providerID` — String, `modelID` — String
+    /// - Output: нет
+    /// - What: Add a fully custom model id that the provider's catalog may not list.
+    /// - Dependencies: нет
     package func addCustomModel(providerID: String, modelID: String) {
         let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -193,10 +193,10 @@ extension AppState {
     /// All state mutations hop to MainActor: @Published writes from a
     /// background task abort the app via AppKit menu assertions (crash
     /// 2026-10-15, `providerModelLoadMessages.modify` off-main).
-/// - Input: `providerID` — String, `fetch` — @escaping (LocalProviderConfig) async -> [String]?
-/// - Output: нет
-/// - What: Background refresh of a local provider's model list (fetch → persist → reconcile selection). Never wipes: failed/empty fetch keeps everything as-is with an honest status message. `fetch` is injectable for tests. All state mutations hop to MainActor: @Published writes from a background task abort the app via AppKit menu assertions (crash 2026-10-15, `providerModelLoadMessages.modify` off-main).
-/// - Dependencies: `LocalProviderConfig`, `LocalProviderLogic.fetchModels`
+    /// - Input: `providerID` — String, `fetch` — @escaping (LocalProviderConfig) async -> [String]?
+    /// - Output: нет
+    /// - What: Background refresh of a local provider's model list (fetch → persist → reconcile selection). Never wipes: failed/empty fetch keeps everything as-is with an honest status message. `fetch` is injectable for tests. All state mutations hop to MainActor: @Published writes from a background task abort the app via AppKit menu assertions (crash 2026-10-15, `providerModelLoadMessages.modify` off-main).
+    /// - Dependencies: `LocalProviderConfig`, `LocalProviderLogic.fetchModels`
     package func refreshLocalModels(
         _ providerID: String,
         fetch: @escaping (LocalProviderConfig) async -> [String]? = { await LocalProviderLogic.fetchModels(for: $0) }

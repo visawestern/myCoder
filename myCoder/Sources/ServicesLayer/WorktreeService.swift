@@ -48,7 +48,7 @@ package enum WorktreeService {
     /// - Input: any text (chat title, task title).
     /// - Output: a git- and filesystem-safe name, never empty.
     /// - What: keeps ASCII letters/digits/`._-`, replaces everything else with
-/// - Dependencies: CharacterSet
+    /// - Dependencies: CharacterSet
     package static func sanitizedName(_ raw: String) -> String {
         var result = ""
         var lastWasDash = false
@@ -70,28 +70,28 @@ package enum WorktreeService {
         return result.isEmpty ? "worker-\(UUID().uuidString.prefix(8))" : result
     }
 
-/// - Input: repoRoot
-/// - Output: directory
-/// - What: inside the repository, gitignored
-/// - Dependencies: worktreesSubdirectory
+    /// - Input: repoRoot
+    /// - Output: directory
+    /// - What: inside the repository, gitignored
+    /// - Dependencies: worktreesSubdirectory
     package static func worktreesDirectory(repoRoot: URL) -> URL {
         repoRoot.appendingPathComponent(worktreesSubdirectory, isDirectory: true)
     }
 
-/// - Input: repoRoot, name
-/// - Output: path
-/// - What: sanitized name under the directory
-/// - Dependencies: sanitizedName, worktreesDirectory
+    /// - Input: repoRoot, name
+    /// - Output: path
+    /// - What: sanitized name under the directory
+    /// - Dependencies: sanitizedName, worktreesDirectory
     package static func worktreePath(repoRoot: URL, name: String) -> URL {
         worktreesDirectory(repoRoot: repoRoot)
             .appendingPathComponent(sanitizedName(name), isDirectory: true)
     }
 
     /// Runner to use: the injected one, or the shared git process runner.
-/// - Input: runner
-/// - Output: git runner
-/// - What: injected or the shared process runner
-/// - Dependencies: GitRepository.run
+    /// - Input: runner
+    /// - Output: git runner
+    /// - What: injected or the shared process runner
+    /// - Dependencies: GitRepository.run
     private static func resolvedRunner(_ runner: GitRunner?) -> GitRunner {
         runner ?? { arguments, directory in
             try GitRepository.run(arguments, in: directory)
@@ -104,7 +104,7 @@ package enum WorktreeService {
     /// - Input: repository root, worker name, optional base branch.
     /// - Output: path of the created worktree.
     /// - What: validates the repo, creates `<repo>/.mycoder/worktrees/<name>`
-/// - Dependencies: resolvedRunner, worktreePath, FileManager
+    /// - Dependencies: resolvedRunner, worktreePath, FileManager
     package static func create(repoRoot: URL,
                        name: String,
                        baseBranch: String? = nil,
@@ -144,8 +144,8 @@ package enum WorktreeService {
 
     /// - Input: repository root.
     /// - Output: every worktree git knows about (the main checkout included).
-/// - What: parses porcelain output
-/// - Dependencies: resolvedRunner, parsePorcelain
+    /// - What: parses porcelain output
+    /// - Dependencies: resolvedRunner, parsePorcelain
     package static func list(repoRoot: URL, runner: GitRunner? = nil) throws -> [WorktreeInfo] {
         let run = resolvedRunner(runner)
         let output: String
@@ -160,18 +160,18 @@ package enum WorktreeService {
 
     /// - Input: porcelain output of `git worktree list`.
     /// - Output: parsed worktrees in git order.
-/// - What: groups lines into worktrees
-/// - Dependencies: WorktreeInfo
+    /// - What: groups lines into worktrees
+    /// - Dependencies: WorktreeInfo
     package static func parsePorcelain(_ output: String) -> [WorktreeInfo] {
         var result: [WorktreeInfo] = []
         var path: String?
         var branch: String?
         var head: String?
 
-/// - Input: none
-/// - Output: none
-/// - What: closes the current worktree block
-/// - Dependencies: path, branch, head
+        /// - Input: none
+        /// - Output: none
+        /// - What: closes the current worktree block
+        /// - Dependencies: path, branch, head
         func flush() {
             if let path {
                 // git may print /var/... while callers hold /private/var/...:
@@ -210,7 +210,7 @@ package enum WorktreeService {
     ///   Then deletes the worker's own `mycoder/<name>` branch: left behind,
     ///   it made the next run of the same task fail on `worktree add -b`
     ///   (audit 2026-12-11, F24). Other branches are never touched.
-/// - Dependencies: resolvedRunner, list
+    /// - Dependencies: resolvedRunner, list
     package static func remove(repoRoot: URL,
                        path: URL,
                        force: Bool = false,
@@ -240,7 +240,7 @@ package enum WorktreeService {
     /// - Input: a worktree path.
     /// - Output: the unified diff of everything the worker changed there.
     /// - What: stages all changes (`add -A`) so new files are included, then
-/// - Dependencies: resolvedRunner
+    /// - Dependencies: resolvedRunner
     package static func patch(worktreePath: URL, runner: GitRunner? = nil) throws -> String {
         let run = resolvedRunner(runner)
         _ = try run(["add", "-A"], worktreePath.path)

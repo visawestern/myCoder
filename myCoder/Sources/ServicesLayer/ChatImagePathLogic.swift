@@ -71,10 +71,10 @@ package enum ChatImagePathLogic {
 
     /// Split text into candidate path tokens (whitespace/newline separated,
     /// trailing punctuation trimmed by the resolver).
-/// - Input: `text` — произвольный текст.
-/// - Output: кандидаты-токены, разделённые пробелами и переводами строк.
-/// - What: режет текст для поиска путей; пунктуацию срезает резолвер.
-/// - Dependencies: Foundation (`components(separatedBy:)`).
+    /// - Input: `text` — произвольный текст.
+    /// - Output: кандидаты-токены, разделённые пробелами и переводами строк.
+    /// - What: режет текст для поиска путей; пунктуацию срезает резолвер.
+    /// - Dependencies: Foundation (`components(separatedBy:)`).
     private static func tokenize(_ text: String) -> [String] {
         text.components(separatedBy: CharacterSet.whitespacesAndNewlines)
     }

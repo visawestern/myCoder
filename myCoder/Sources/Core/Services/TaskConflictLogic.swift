@@ -22,7 +22,7 @@ package enum TaskConflictLogic {
     /// - Input: free text of the directive.
     /// - Output: file-like tokens found in the text (not normalised).
     /// - What: splits on whitespace, strips wrapping punctuation, drops URLs,
-/// - Dependencies: text
+    /// - Dependencies: text
     package static func explicitPaths(in text: String) -> Set<String> {
         var paths: Set<String> = []
         let pieces = text.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == ";" })
@@ -49,7 +49,7 @@ package enum TaskConflictLogic {
     /// - Input: free text of the directive.
     /// - Output: true when the text asks for a change.
     /// - What: case-insensitive marker search; a mutation without named files
-/// - Dependencies: mutationMarkers
+    /// - Dependencies: mutationMarkers
     package static func isMutationIntent(_ text: String) -> Bool {
         let lower = text.lowercased()
         return mutationMarkers.contains { lower.contains($0) }
@@ -57,8 +57,8 @@ package enum TaskConflictLogic {
 
     /// - Input: raw paths and the project root.
     /// - Output: absolute, standardised paths with `..`/`.` resolved.
-/// - What: makes paths absolute and standardised
-/// - Dependencies: projectRoot
+    /// - What: makes paths absolute and standardised
+    /// - Dependencies: projectRoot
     package static func normalize(_ paths: Set<String>, projectRoot: String) -> Set<String> {
         Set(paths.map { path in
             let absolute: String
@@ -75,8 +75,8 @@ package enum TaskConflictLogic {
 
     /// - Input: two already-normalised path sets.
     /// - Output: their intersection.
-/// - What: returns the intersection
-/// - Dependencies: none
+    /// - What: returns the intersection
+    /// - Dependencies: none
     package static func overlap(targets: Set<String>, touched: Set<String>) -> Set<String> {
         targets.intersection(touched)
     }
@@ -88,7 +88,7 @@ package enum TaskConflictLogic {
     /// - Input: normalised target/touched files, whether the directive
     /// - Output: true only when running in parallel cannot corrupt the
     /// - What: mutations need worktree isolation; unknown targets plus a
-/// - Dependencies: overlap
+    /// - Dependencies: overlap
     package static func mayRunInParallel(targets: Set<String>,
                                  touched: Set<String>,
                                  mutationIntent: Bool,

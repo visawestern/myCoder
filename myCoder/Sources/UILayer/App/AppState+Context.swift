@@ -34,10 +34,10 @@ extension AppState {
     /// Вход: `sessionID` — чат, которому принадлежит отправка.
     /// Выход: нет; повторный вызов идемпотентен.
     /// Зависимости: `ContextSessionStatusLogic.key`.
-/// - Input: `sessionID` — String?
-/// - Output: нет
-/// - What: Begin a context-assembly run for one chat.
-/// - Dependencies: `ContextSessionStatusLogic.key`
+    /// - Input: `sessionID` — String?
+    /// - Output: нет
+    /// - What: Begin a context-assembly run for one chat.
+    /// - Dependencies: `ContextSessionStatusLogic.key`
     package func beginContextCompilation(sessionID: String?) {
         let key = ContextSessionStatusLogic.key(sessionID)
         guard !key.isEmpty else { return }
@@ -49,10 +49,10 @@ extension AppState {
     /// Вход: `sessionID` — чат, в котором сборка завершилась.
     /// Выход: нет.
     /// Зависимости: `ContextSessionStatusLogic.key`.
-/// - Input: `sessionID` — String?
-/// - Output: нет
-/// - What: End a context-assembly run for one chat.
-/// - Dependencies: `ContextSessionStatusLogic.key`
+    /// - Input: `sessionID` — String?
+    /// - Output: нет
+    /// - What: End a context-assembly run for one chat.
+    /// - Dependencies: `ContextSessionStatusLogic.key`
     package func endContextCompilation(sessionID: String?) {
         let key = ContextSessionStatusLogic.key(sessionID)
         guard !key.isEmpty else { return }
@@ -64,20 +64,20 @@ extension AppState {
     /// Вход: `line` — текст стадии; `sessionID` — чат сборки.
     /// Выход: нет.
     /// Зависимости: `ContextSessionStatusLogic.key`.
-/// - Input: `line` — String, `sessionID` — String?
-/// - Output: нет
-/// - What: Store the current stage line for one chat.
-/// - Dependencies: `ContextSessionStatusLogic.key`
+    /// - Input: `line` — String, `sessionID` — String?
+    /// - Output: нет
+    /// - What: Store the current stage line for one chat.
+    /// - Dependencies: `ContextSessionStatusLogic.key`
     package func setContextStage(_ line: String, sessionID: String?) {
         let key = ContextSessionStatusLogic.key(sessionID)
         guard !key.isEmpty else { return }
         contextPreparationStages[key] = line
     }
 
-/// - Input: `sessionID`.
-/// - Output: нет.
-/// - What: на main actor берёт каталог и git-сводку сессии и загружает контекст.
-/// - Dependencies: `SessionContextLoader`, `MainActor.run`.
+    /// - Input: `sessionID`.
+    /// - Output: нет.
+    /// - What: на main actor берёт каталог и git-сводку сессии и загружает контекст.
+    /// - Dependencies: `SessionContextLoader`, `MainActor.run`.
     package func loadSessionContext(sessionID: String) async {
         let context = await MainActor.run { () -> (directory: String?, summary: MimoSessionSummary?) in
             let session = self.sessions.first(where: { $0.id == sessionID }) ?? self.selectedSession

@@ -4,10 +4,10 @@ import MyCoderCore
 import MyCoderStorage
 /// Shared planning inputs for real sends and context preview.
 package enum TurnContextPlanningService {
-/// - Input: сообщение, доска, память, записи индекса, прошлые ходы, ledger, фокус-файлы и колбэк модели.
-/// - Output: результат локального планирования запроса.
-/// - What: собирает каталог навыков и свидетельства и строит план запроса.
-/// - Dependencies: `MyCoderPaths`, `TurnEvidence`, `ContextBoard`, `LocalQueryPlanResult`.
+    /// - Input: сообщение, доска, память, записи индекса, прошлые ходы, ledger, фокус-файлы и колбэк модели.
+    /// - Output: результат локального планирования запроса.
+    /// - What: собирает каталог навыков и свидетельства и строит план запроса.
+    /// - Dependencies: `MyCoderPaths`, `TurnEvidence`, `ContextBoard`, `LocalQueryPlanResult`.
     package static func plan(message: String,
                                     board: ContextBoard,
                                     memories: [ProjectMemoryChunk],

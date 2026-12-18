@@ -45,10 +45,10 @@ extension ChatPanelView {
         return ContextBudgetLogic.usage(messages: history, limitTokens: selectedContextLimit)
     }
 
-/// - Input: нет.
-/// - Output: маршрут отправки для текущих провайдера и модели.
-/// - What: собирает параметры из appState и локальных провайдеров и делегирует резолверу.
-/// - Dependencies: `SendRouteResolver`, `LocalProviderLogic`, `appState`.
+    /// - Input: нет.
+    /// - Output: маршрут отправки для текущих провайдера и модели.
+    /// - What: собирает параметры из appState и локальных провайдеров и делегирует резолверу.
+    /// - Dependencies: `SendRouteResolver`, `LocalProviderLogic`, `appState`.
     package func currentRoute() -> SendRoute {
         SendRouteResolver.route(
             selectedProviderID: appState.selectedProviderID,

@@ -20,10 +20,10 @@ package enum SendUserMessageAppendLogic {
         case skip
     }
 
-/// - Input: `hasRetryPlan`; `existingUserMessageID` — id уже сохранённого сообщения.
-/// - Output: `.updateExisting`, `.skip` или `.appendNew`.
-/// - What: приоритет: обновить существующее, пропустить при retry, иначе добавить.
-/// - Dependencies: `Action`.
+    /// - Input: `hasRetryPlan`; `existingUserMessageID` — id уже сохранённого сообщения.
+    /// - Output: `.updateExisting`, `.skip` или `.appendNew`.
+    /// - What: приоритет: обновить существующее, пропустить при retry, иначе добавить.
+    /// - Dependencies: `Action`.
     package static func action(hasRetryPlan: Bool, existingUserMessageID: String?) -> Action {
         if existingUserMessageID != nil { return .updateExisting }
         if hasRetryPlan { return .skip }

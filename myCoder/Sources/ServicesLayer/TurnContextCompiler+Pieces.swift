@@ -70,10 +70,10 @@ extension TurnContextCompiler {
         return "индекс устарел: на диске \(size) Б, в индексе \(candidate.estimatedBytes) Б"
     }
 
-/// - Input: `reference`; `block` — markdown-блок с заголовком `### path:start-end`.
-/// - Output: цитата с путём, строками и символом или nil, если заголовок не разобран.
-/// - What: парсит диапазон строк из первой строки блока.
-/// - Dependencies: `TaskReference`, `ContextCitation`.
+    /// - Input: `reference`; `block` — markdown-блок с заголовком `### path:start-end`.
+    /// - Output: цитата с путём, строками и символом или nil, если заголовок не разобран.
+    /// - What: парсит диапазон строк из первой строки блока.
+    /// - Dependencies: `TaskReference`, `ContextCitation`.
     package static func citation(for reference: TaskReference, block: String) -> ContextCitation? {
         guard let header = block.split(separator: "\n").first else { return nil }
         // Header shape: `### path:start-end[ — symbol]`

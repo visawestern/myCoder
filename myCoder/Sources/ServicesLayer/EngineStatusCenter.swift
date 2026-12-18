@@ -71,7 +71,7 @@ package final class EngineStatusCenter: ObservableObject {
     }
 
     /// Требование `EngineBootstrapping` (мост сам поднимает движок при первом
-/// REST-запросе): поиск + настройки по умолчанию.
+    /// REST-запросе): поиск + настройки по умолчанию.
     /// - Input: нет
     /// - Output: нет
     /// - What: Требование `EngineBootstrapping` (мост сам поднимает движок при первом REST-запросе): поиск + настройки по умолчанию.

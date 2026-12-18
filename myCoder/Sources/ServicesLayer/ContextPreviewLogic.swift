@@ -10,10 +10,10 @@ package enum ContextPreviewLogic {
 
     /// Stable names for the API. `String(describing:)` would leak Swift
     /// spelling; these are part of the contract and are tested.
-/// - Input: `status` — SendContextStatus
-/// - Output: String
-/// - What: Stable names for the API. `String(describing:)` would leak Swift spelling; these are part of the contract and are tested.
-/// - Dependencies: `SendContextStatus`
+    /// - Input: `status` — SendContextStatus
+    /// - Output: String
+    /// - What: Stable names for the API. `String(describing:)` would leak Swift spelling; these are part of the contract and are tested.
+    /// - Dependencies: `SendContextStatus`
     package static func statusName(_ status: SendContextStatus) -> String {
         switch status {
         case .disabled: return "disabled"
@@ -26,10 +26,10 @@ package enum ContextPreviewLogic {
         }
     }
 
-/// - Input: сообщение, подготовка контекста, стадии, системный промпт.
-/// - Output: словарь для превью контекста.
-/// - What: собирает audit-текст, секции и стадии в payload.
-/// - Dependencies: `SendContextPreparation`, `ContextStageLogLogic.Stage`, `TurnPresentation`, `TurnDelivery`.
+    /// - Input: сообщение, подготовка контекста, стадии, системный промпт.
+    /// - Output: словарь для превью контекста.
+    /// - What: собирает audit-текст, секции и стадии в payload.
+    /// - Dependencies: `SendContextPreparation`, `ContextStageLogLogic.Stage`, `TurnPresentation`, `TurnDelivery`.
     package static func payload(message: String,
                         preparation: SendContextPreparation,
                         stages: [ContextStageLogLogic.Stage],

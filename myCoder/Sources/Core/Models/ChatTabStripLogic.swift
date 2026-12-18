@@ -292,7 +292,7 @@ package enum ChatTabStripLogic {
     /// - Input: папка чата и проекты.
     /// - Output: проект чата или nil (чат без проекта).
     /// - Dependencies: `ChatSession.normalizedPath`.
-/// - What: находит проект чата по нормализованному пути; standalone и пустой каталог дают nil.
+    /// - What: находит проект чата по нормализованному пути; standalone и пустой каталог дают nil.
     package static func project(forDirectory directory: String, in workspaces: [Workspace]) -> Workspace? {
         guard directory != ChatSession.standaloneProjectKey, !directory.isEmpty else { return nil }
         let normalized = ChatSession.normalizedPath(directory)

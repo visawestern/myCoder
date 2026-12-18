@@ -180,10 +180,10 @@ package struct TerminalSection: View {
     /// Remove a completed row from the panel. Running tasks are not offered
     /// this action because their agent turn still awaits the result. Input:
     /// task. Output: button view. Depends on `BackgroundCommandCenter.remove`.
-/// - Input: `task` — BackgroundCommandTask
-/// - Output: some View
-/// - What: Remove a completed row from the panel. Running tasks are not offered this action because their agent turn still awaits the result. Input: task. Output: button view. Depends on `BackgroundCommandCenter.remove`.
-/// - Dependencies: `BackgroundCommandTask`, `View`, `Button`, `Image`, `Color.mimo`, `HandCursorButtonStyle`
+    /// - Input: `task` — BackgroundCommandTask
+    /// - Output: some View
+    /// - What: Remove a completed row from the panel. Running tasks are not offered this action because their agent turn still awaits the result. Input: task. Output: button view. Depends on `BackgroundCommandCenter.remove`.
+    /// - Dependencies: `BackgroundCommandTask`, `View`, `Button`, `Image`, `Color.mimo`, `HandCursorButtonStyle`
     private func removeButton(for task: BackgroundCommandTask) -> some View {
         Button(action: { remove(task) }) {
             Image(systemName: "trash")

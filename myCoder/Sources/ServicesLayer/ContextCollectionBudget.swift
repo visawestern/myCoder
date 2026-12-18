@@ -27,10 +27,10 @@ package enum ContextCollectionBudget {
     /// The budget a stage may spend: the lesser of its own limit and what is
     /// left of the shared budget. Zero means the stage must be skipped — the
     /// collection is over, whatever the stage's own limit says.
-/// - Input: `ownLimit` — TimeInterval, `startedAt` — Date, `now` — Date
-/// - Output: TimeInterval
-/// - What: The budget a stage may spend: the lesser of its own limit and what is left of the shared budget. Zero means the stage must be skipped — the collection is over, whatever the stage's own limit says.
-/// - Dependencies: `TimeInterval`
+    /// - Input: `ownLimit` — TimeInterval, `startedAt` — Date, `now` — Date
+    /// - Output: TimeInterval
+    /// - What: The budget a stage may spend: the lesser of its own limit and what is left of the shared budget. Zero means the stage must be skipped — the collection is over, whatever the stage's own limit says.
+    /// - Dependencies: `TimeInterval`
     package static func stageBudget(ownLimit: TimeInterval, startedAt: Date, now: Date = Date()) -> TimeInterval {
         min(ownLimit, remaining(startedAt: startedAt, now: now))
     }

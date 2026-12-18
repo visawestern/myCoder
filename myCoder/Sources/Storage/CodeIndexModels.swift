@@ -187,10 +187,10 @@ package enum CodeIndexExtractor {
     /// A path is a test when the layout or the filename says so. This decides
     /// only whether `tests` edges are emitted; it never hides a file from
     /// search.
-/// - Input: `path` — String
-/// - Output: Bool
-/// - What: A path is a test when the layout or the filename says so. This decides only whether `tests` edges are emitted; it never hides a file from search.
-/// - Dependencies: `Tests`
+    /// - Input: `path` — String
+    /// - Output: Bool
+    /// - What: A path is a test when the layout or the filename says so. This decides only whether `tests` edges are emitted; it never hides a file from search.
+    /// - Dependencies: `Tests`
     package static func isTestPath(_ path: String) -> Bool {
         let components = path.split(separator: "/").map(String.init)
         if components.contains(where: { ["Tests", "tests", "test", "__tests__", "spec"].contains($0) }) {

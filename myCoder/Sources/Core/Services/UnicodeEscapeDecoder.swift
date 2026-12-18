@@ -78,10 +78,10 @@ package enum UnicodeEscapeDecoder {
     }
 
     /// Low surrogate, идущий сразу после high surrogate, и позиция за ним.
-/// - Input: `start` — Int, `scalars` — [Unicode.Scalar]
-/// - Output: (UInt16, Int)?
-/// - What: Low surrogate, идущий сразу после high surrogate, и позиция за ним.
-/// - Dependencies: `Unicode`, `Scalar`, `UInt16`
+    /// - Input: `start` — Int, `scalars` — [Unicode.Scalar]
+    /// - Output: (UInt16, Int)?
+    /// - What: Low surrogate, идущий сразу после high surrogate, и позиция за ним.
+    /// - Dependencies: `Unicode`, `Scalar`, `UInt16`
     private static func lowSurrogate(
         after start: Int,
         in scalars: [Unicode.Scalar]

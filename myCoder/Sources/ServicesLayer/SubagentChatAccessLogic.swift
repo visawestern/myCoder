@@ -12,7 +12,7 @@ package enum SubagentChatAccessLogic {
     /// - Input: one chat.
     /// - Output: true when the chat is a sub-agent child.
     /// - What: ownership is stored on the session itself (`parentSessionID`),
-/// - Dependencies: ChatSession.parentSessionID
+    /// - Dependencies: ChatSession.parentSessionID
     package static func isReadOnly(_ session: ChatSession?) -> Bool {
         guard let session else { return false }
         return session.parentSessionID != nil
@@ -21,7 +21,7 @@ package enum SubagentChatAccessLogic {
     /// - Input: the chat the composer would send into (nil = start screen).
     /// - Output: true when typing/sending is allowed.
     /// - What: the start screen (no chat yet) stays writable.
-/// - Dependencies: isReadOnly
+    /// - Dependencies: isReadOnly
     package static func canCompose(_ session: ChatSession?) -> Bool {
         !isReadOnly(session)
     }

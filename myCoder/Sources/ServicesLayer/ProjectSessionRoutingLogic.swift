@@ -13,10 +13,10 @@ package enum ProjectSessionRoutingLogic {
         }
     }
 
-/// - Input: `projectID`; `selectedPath`; `workspaces` — пути проектов.
-/// - Output: путь проекта из workspace по id, иначе сам path-подобный projectID, иначе nil.
-/// - What: находит каталог проекта для сессии.
-/// - Dependencies: `WorkspacePath`.
+    /// - Input: `projectID`; `selectedPath`; `workspaces` — пути проектов.
+    /// - Output: путь проекта из workspace по id, иначе сам path-подобный projectID, иначе nil.
+    /// - What: находит каталог проекта для сессии.
+    /// - Dependencies: `WorkspacePath`.
     package static func path(
         projectID: String,
         selectedPath: String?,

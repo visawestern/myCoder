@@ -12,16 +12,16 @@ package enum WorktreeWorkerSettingsLogic {
     ///   older build).
     /// - Input: the stored optional setting (nil in settings saved by an
     /// - Output: whether worktree workers are enabled.
-/// - What: nil means off
-/// - Dependencies: defaultEnabled
+    /// - What: nil means off
+    /// - Dependencies: defaultEnabled
     package static func resolved(enabled: Bool?) -> Bool {
         enabled ?? defaultEnabled
     }
 
     /// - Input: the flag, the parallel cap and how many worktree workers run.
     /// - Output: true when one more worker may start.
-/// - What: flag plus a free slot
-/// - Dependencies: resolved
+    /// - What: flag plus a free slot
+    /// - Dependencies: resolved
     package static func canLaunch(enabled: Bool?, maxParallel: Int, runningWorkers: Int) -> Bool {
         resolved(enabled: enabled) && runningWorkers < max(1, maxParallel)
     }

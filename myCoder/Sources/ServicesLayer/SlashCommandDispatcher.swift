@@ -116,10 +116,10 @@ package enum SlashCommandDispatcher {
     /// Раздел 5 п.14/36: `/test` must name the DETECTED test runner instead of
     /// a generic instruction (and leave the text unchanged when none exists —
     /// the model then reports what it finds).
-/// - Input: `instruction` — String, `runner` — String?
-/// - Output: String
-/// - What: Раздел 5 п.14/36: `/test` must name the DETECTED test runner instead of a generic instruction (and leave the text unchanged when none exists — the model then reports what it finds).
-/// - Dependencies: `Run`
+    /// - Input: `instruction` — String, `runner` — String?
+    /// - Output: String
+    /// - What: Раздел 5 п.14/36: `/test` must name the DETECTED test runner instead of a generic instruction (and leave the text unchanged when none exists — the model then reports what it finds).
+    /// - Dependencies: `Run`
     package static func enrichTestInstruction(_ instruction: String, runner: String?) -> String {
         guard instruction.hasPrefix("Run the project's tests") else { return instruction }
         let argument = instruction
@@ -134,10 +134,10 @@ package enum SlashCommandDispatcher {
     }
 
     /// Markdown summary of the current workspace context for `/context`.
-/// - Input: `c` — SlashDispatchContext
-/// - Output: String
-/// - What: Markdown summary of the current workspace context for `/context`.
-/// - Dependencies: `SlashDispatchContext`, `Context`, `Workspace`, `Agent`, `Model`, `Provider`
+    /// - Input: `c` — SlashDispatchContext
+    /// - Output: String
+    /// - What: Markdown summary of the current workspace context for `/context`.
+    /// - Dependencies: `SlashDispatchContext`, `Context`, `Workspace`, `Agent`, `Model`, `Provider`
     package static func contextSummary(_ c: SlashDispatchContext) -> String {
         var lines = ["🧭 **Context**"]
         if let path = c.workspacePath, !path.isEmpty {

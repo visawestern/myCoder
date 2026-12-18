@@ -7,10 +7,10 @@ extension AppState {
     /// The server connection is opt-in: the app never connects to a local
     /// agent on its own, because that agent's provider catalog would show up
     /// as providers the user never added.
-/// - Input: `defaults` — UserDefaults
-/// - Output: Bool
-/// - What: The server connection is opt-in: the app never connects to a local agent on its own, because that agent's provider catalog would show up as providers the user never added.
-/// - Dependencies: `UserDefaults`
+    /// - Input: `defaults` — UserDefaults
+    /// - Output: Bool
+    /// - What: The server connection is opt-in: the app never connects to a local agent on its own, because that agent's provider catalog would show up as providers the user never added.
+    /// - Dependencies: `UserDefaults`
     package static func serverConnectionEnabled(defaults: UserDefaults = .standard) -> Bool {
         defaults.bool(forKey: "com.mycoder.serverConnectionEnabled")
     }

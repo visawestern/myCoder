@@ -57,10 +57,10 @@ extension SpecWizardContent {
 
     /// Every checklist row is also navigation: clicking it reopens that step,
     /// so a restart on a late step can never trap the user there.
-/// - Input: `id` — SpecWizardChecklistLogic.ItemID
-/// - Output: some View
-/// - What: Every checklist row is also navigation: clicking it reopens that step, so a restart on a late step can never trap the user there.
-/// - Dependencies: `SpecWizardChecklistLogic`, `ItemID`, `View`, `SpecWizardChecklistLogic.step`, `SpecWizardChecklistLogic.isNavigable`, `Button`
+    /// - Input: `id` — SpecWizardChecklistLogic.ItemID
+    /// - Output: some View
+    /// - What: Every checklist row is also navigation: clicking it reopens that step, so a restart on a late step can never trap the user there.
+    /// - Dependencies: `SpecWizardChecklistLogic`, `ItemID`, `View`, `SpecWizardChecklistLogic.step`, `SpecWizardChecklistLogic.isNavigable`, `Button`
     package func checklistRow(id: SpecWizardChecklistLogic.ItemID) -> some View {
         let state = checklist.first(where: { $0.id == id })?.state ?? .pending
         let target = SpecWizardChecklistLogic.step(for: id)

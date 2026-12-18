@@ -31,10 +31,10 @@ package enum CandidateRanker {
     /// context and the memory budget.
     package static let maxCandidateFileBytes = 2 * 1024 * 1024
 
-/// - Input: доска, запрос, лимиты числа и байт.
-/// - Output: кандидаты в пределах лимитов.
-/// - What: извлекает термины запроса и отбирает файлы доски по бюджету.
-/// - Dependencies: `ContextBoard`, `queryTerms`, `ContextCandidate`.
+    /// - Input: доска, запрос, лимиты числа и байт.
+    /// - Output: кандидаты в пределах лимитов.
+    /// - What: извлекает термины запроса и отбирает файлы доски по бюджету.
+    /// - Dependencies: `ContextBoard`, `queryTerms`, `ContextCandidate`.
     package static func rank(board: ContextBoard,
                      query: String,
                      limit: Int = 20,
@@ -139,10 +139,10 @@ package enum CandidateRanker {
 
     /// Splits the query into lowercase terms, dropping punctuation and
     /// boilerplate words that would match every file.
-/// - Input: `query` — String
-/// - Output: [String]
-/// - What: Splits the query into lowercase terms, dropping punctuation and boilerplate words that would match every file.
-/// - Dependencies: `CharacterSet.alphanumerics`
+    /// - Input: `query` — String
+    /// - Output: [String]
+    /// - What: Splits the query into lowercase terms, dropping punctuation and boilerplate words that would match every file.
+    /// - Dependencies: `CharacterSet.alphanumerics`
     package static func queryTerms(_ query: String) -> [String] {
         let stopWords: Set<String> = [
             "the", "and", "for", "with", "this", "that", "как", "что", "где",

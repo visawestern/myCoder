@@ -226,10 +226,10 @@ extension ModelSettingsProviderColumns {
     }
 
     /// Ключ UserDefaults для хранения включенности фикса формата tool result
-/// - Input: `modelID` — String
-/// - Output: String
-/// - What: Ключ UserDefaults для хранения включенности фикса формата tool result
-/// - Dependencies: нет
+    /// - Input: `modelID` — String
+    /// - Output: String
+    /// - What: Ключ UserDefaults для хранения включенности фикса формата tool result
+    /// - Dependencies: нет
     package func toolResultFixKey(for modelID: String) -> String {
         "com.mycoder.toolResultFix.\(modelID)"
     }

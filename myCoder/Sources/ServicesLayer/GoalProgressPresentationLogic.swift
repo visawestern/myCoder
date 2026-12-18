@@ -27,7 +27,7 @@ package enum GoalProgressPresentationLogic {
     /// - Input: the goal plan and the wave size.
     /// - Output: progress, or nil for an empty plan.
     /// - What: counts done steps and asks `GoalWaveLogic` for the remaining
-/// - Dependencies: GoalWaveLogic
+    /// - Dependencies: GoalWaveLogic
     package static func progress(plan: [UserGoal.PlanItem],
                          maxItemsPerWave: Int = GoalWaveLogic.defaultMaxItemsPerWave) -> GoalWaveProgress? {
         guard !plan.isEmpty else { return nil }

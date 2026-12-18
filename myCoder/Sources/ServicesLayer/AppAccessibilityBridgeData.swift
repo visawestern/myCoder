@@ -135,10 +135,10 @@ package enum AppAccessibilityBridgeData {
 
     /// Разбор `path` вида `0.1.2` в индексы. Первый индекс обязан быть 0
     /// (корень дерева). Не-int компоненты отбрасываются (как и в мосте).
-/// - Input: `path` — String
-/// - Output: [Int]?
-/// - What: Разбор `path` вида `0.1.2` в индексы. Первый индекс обязан быть 0 (корень дерева). Не-int компоненты отбрасываются (как и в мосте).
-/// - Dependencies: нет
+    /// - Input: `path` — String
+    /// - Output: [Int]?
+    /// - What: Разбор `path` вида `0.1.2` в индексы. Первый индекс обязан быть 0 (корень дерева). Не-int компоненты отбрасываются (как и в мосте).
+    /// - Dependencies: нет
     package static func pathComponents(_ path: String) -> [Int]? {
         let components = path.split(separator: ".").compactMap { Int($0) }
         guard !components.isEmpty, components[0] == 0,

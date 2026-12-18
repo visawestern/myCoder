@@ -35,10 +35,10 @@ package struct GoalWave: Equatable {
 package enum GoalWaveLogic {
 
     package static let defaultMaxItemsPerWave = 5
-/// - Input: plan, limit
-/// - Output: waves of eligible items
-/// - What: skips done/blocked, chunks in order
-/// - Dependencies: GoalWaveItem, GoalWave
+    /// - Input: plan, limit
+    /// - Output: waves of eligible items
+    /// - What: skips done/blocked, chunks in order
+    /// - Dependencies: GoalWaveItem, GoalWave
     package static func waves(for plan: [UserGoal.PlanItem],
                       maxItemsPerWave: Int = defaultMaxItemsPerWave) -> [GoalWave] {
         let limit = max(1, maxItemsPerWave)
@@ -63,8 +63,8 @@ package enum GoalWaveLogic {
     ///   there is nothing to declare done).
     /// - Input: a plan.
     /// - Output: true when every step is done (an empty plan is not finished:
-/// - What: non-empty and every step done
-/// - Dependencies: none
+    /// - What: non-empty and every step done
+    /// - Dependencies: none
     package static func isFinished(_ plan: [UserGoal.PlanItem]) -> Bool {
         !plan.isEmpty && plan.allSatisfy { $0.status == .done }
     }

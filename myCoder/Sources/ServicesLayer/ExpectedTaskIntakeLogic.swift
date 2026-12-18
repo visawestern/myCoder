@@ -9,8 +9,8 @@ package enum ExpectedTaskIntakeLogic {
 
     /// - Input: whether a turn is running and the effective context mode.
     /// - Output: true when the orchestrator should receive the directive.
-/// - What: busy + orchestrator is the only intake path
-/// - Dependencies: ContextMode
+    /// - What: busy + orchestrator is the only intake path
+    /// - Dependencies: ContextMode
     package static func shouldCreateExpectedTask(isLoading: Bool, mode: ContextMode) -> Bool {
         isLoading && mode == .orchestrator
     }
@@ -33,8 +33,8 @@ package struct ExpectedTaskLimits: Equatable {
 
     /// - Input: raw optional settings.
     /// - Output: clamped limits (1…5 parallel, 1…50 per chat, verify on by default).
-/// - What: clamps stored values into supported ranges
-/// - Dependencies: ExpectedTaskLimits
+    /// - What: clamps stored values into supported ranges
+    /// - Dependencies: ExpectedTaskLimits
     package static func resolved(maxParallel: Int?,
                          maxPerChat: Int?,
                          verifyRequired: Bool?) -> ExpectedTaskLimits {

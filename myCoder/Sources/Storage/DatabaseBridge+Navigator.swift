@@ -30,10 +30,10 @@ extension DatabaseBridge {
     ///
     /// - Parameter sessionId: chat session id.
     /// - Returns: numbered entries in display order (empty on DB failure).
-/// - Input: `sessionId` — String
-/// - Output: [UserMessageIndexEntry]
-/// - What: Session-wide navigator index: every user message, not just the loaded page. Built from a lightweight `substr` query so huge pastes are not materialised in memory.
-/// - Dependencies: `UserMessageIndexEntry`, `UserMessageIndexLogic.entries`
+    /// - Input: `sessionId` — String
+    /// - Output: [UserMessageIndexEntry]
+    /// - What: Session-wide navigator index: every user message, not just the loaded page. Built from a lightweight `substr` query so huge pastes are not materialised in memory.
+    /// - Dependencies: `UserMessageIndexEntry`, `UserMessageIndexLogic.entries`
     package func loadNavigatorIndex(sessionId: String) -> [UserMessageIndexEntry] {
         let records = AppLog.attempt("Load navigator index of \(sessionId)") {
             try db.getUserMessageIndex(sessionId: sessionId)
@@ -47,10 +47,10 @@ extension DatabaseBridge {
     ///   - sessionId: chat session id.
     ///   - index: 0-based global position.
     /// - Returns: user-message count before that position.
-/// - Input: `sessionId` — String, `index` — Int
-/// - Output: Int
-/// - What: Number of visible user messages before a global message position.
-/// - Dependencies: нет
+    /// - Input: `sessionId` — String, `index` — Int
+    /// - Output: Int
+    /// - What: Number of visible user messages before a global message position.
+    /// - Dependencies: нет
     package func userMessageCountBefore(sessionId: String, index: Int) -> Int {
         AppLog.attempt("Count user messages before \(index) in \(sessionId)") {
             try db.countUserMessagesBefore(sessionId: sessionId, index: index)
@@ -68,10 +68,10 @@ extension DatabaseBridge {
     ///   - before: rows to include above the target.
     ///   - after: rows to include below the target.
     /// - Returns: the window, or nil when the message does not exist.
-/// - Input: `sessionId` — String, `messageID` — String, `before` — Int, `after` — Int
-/// - Output: MessageWindow?
-/// - What: Load a window centred on one message. Used when the navigator asks for a message that is not in the current feed: the app can jump straight to the first question of a 10k-message chat without paging through every intermediate page.
-/// - Dependencies: `MessageWindow`
+    /// - Input: `sessionId` — String, `messageID` — String, `before` — Int, `after` — Int
+    /// - Output: MessageWindow?
+    /// - What: Load a window centred on one message. Used when the navigator asks for a message that is not in the current feed: the app can jump straight to the first question of a 10k-message chat without paging through every intermediate page.
+    /// - Dependencies: `MessageWindow`
     package func loadMessageWindow(
         sessionId: String,
         messageID: String,
@@ -108,10 +108,10 @@ extension DatabaseBridge {
     ///   - beforeIndex: global position of the current first loaded row.
     ///   - pageSize: maximum rows to fetch.
     /// - Returns: page in display order plus whether even older rows remain.
-/// - Input: `sessionId` — String, `beforeIndex` — Int, `pageSize` — Int
-/// - Output: (messages: [Message], hasMore: Bool)
-/// - What: One page immediately before a global position.
-/// - Dependencies: `Message`
+    /// - Input: `sessionId` — String, `beforeIndex` — Int, `pageSize` — Int
+    /// - Output: (messages: [Message], hasMore: Bool)
+    /// - What: One page immediately before a global position.
+    /// - Dependencies: `Message`
     package func loadOlderPage(
         sessionId: String,
         beforeIndex: Int,
@@ -132,10 +132,10 @@ extension DatabaseBridge {
     ///   - afterIndex: global position one past the current last loaded row.
     ///   - pageSize: maximum rows to fetch.
     /// - Returns: page in display order plus whether even newer rows remain.
-/// - Input: `sessionId` — String, `afterIndex` — Int, `pageSize` — Int
-/// - Output: (messages: [Message], hasMore: Bool)
-/// - What: One page immediately after a global position.
-/// - Dependencies: `Message`
+    /// - Input: `sessionId` — String, `afterIndex` — Int, `pageSize` — Int
+    /// - Output: (messages: [Message], hasMore: Bool)
+    /// - What: One page immediately after a global position.
+    /// - Dependencies: `Message`
     package func loadNewerPage(
         sessionId: String,
         afterIndex: Int,

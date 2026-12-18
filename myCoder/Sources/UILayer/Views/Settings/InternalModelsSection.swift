@@ -222,10 +222,10 @@ package struct InternalModelsSection: View {
 
     /// Категория (префикс) провайдера — уровень 2, те же `groupKey`, что в
     /// селекте композера.
-/// - Input: `key` — String, `prefix` — String?, `count` — Int
-/// - Output: some View
-/// - What: Категория (префикс) провайдера — уровень 2, те же `groupKey`, что в селекте композера.
-/// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Color.mimo`, `Text`
+    /// - Input: `key` — String, `prefix` — String?, `count` — Int
+    /// - Output: some View
+    /// - What: Категория (префикс) провайдера — уровень 2, те же `groupKey`, что в селекте композера.
+    /// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Color.mimo`, `Text`
     private func internalGroupHeader(key: String, prefix: String?, count: Int) -> some View {
         Button {
             withAnimation(.easeInOut(duration: 0.16)) {
@@ -256,10 +256,10 @@ package struct InternalModelsSection: View {
     }
 
     /// Семейство модели внутри категории — уровень 3, те же `familyGroupKey`.
-/// - Input: `key` — String, `family` — String, `count` — Int
-/// - Output: some View
-/// - What: Семейство модели внутри категории — уровень 3, те же `familyGroupKey`.
-/// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Color.mimo`, `Text`
+    /// - Input: `key` — String, `family` — String, `count` — Int
+    /// - Output: some View
+    /// - What: Семейство модели внутри категории — уровень 3, те же `familyGroupKey`.
+    /// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Color.mimo`, `Text`
     private func internalFamilyHeader(key: String, family: String, count: Int) -> some View {
         Button {
             withAnimation(.easeInOut(duration: 0.16)) {
@@ -438,10 +438,10 @@ package struct InternalModelsSection: View {
 extension InternalModelsSection {
     /// Ключ уровня 1 — провайдера. Единая точка правды: её же снимает
     /// `providerHeader`, поэтому заголовок и содержимое не могут разойтись.
-/// - Input: `providerID` — String
-/// - Output: String
-/// - What: Ключ уровня 1 — провайдера. Единая точка правды: её же снимает `providerHeader`, поэтому заголовок и содержимое не могут разойтись.
-/// - Dependencies: нет
+    /// - Input: `providerID` — String
+    /// - Output: String
+    /// - What: Ключ уровня 1 — провайдера. Единая точка правды: её же снимает `providerHeader`, поэтому заголовок и содержимое не могут разойтись.
+    /// - Dependencies: нет
     package static func providerKey(_ providerID: String) -> String {
         "provider::" + providerID
     }

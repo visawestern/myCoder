@@ -216,10 +216,10 @@ package enum TaskLedgerExtraction {
 
     /// A path mentioned by the user is an artifact, but only if it could be a
     /// project-relative file. `..` and absolute paths are not recorded.
-/// - Input: `path` — String
-/// - Output: Bool
-/// - What: A path mentioned by the user is an artifact, but only if it could be a project-relative file. `..` and absolute paths are not recorded.
-/// - Dependencies: нет
+    /// - Input: `path` — String
+    /// - Output: Bool
+    /// - What: A path mentioned by the user is an artifact, but only if it could be a project-relative file. `..` and absolute paths are not recorded.
+    /// - Dependencies: нет
     private static func isConcreteArtifact(_ path: String) -> Bool {
         guard !path.isEmpty, !path.hasPrefix("/") else { return false }
         return !path.split(separator: "/").contains("..")
@@ -232,10 +232,10 @@ package enum TaskLedgerExtraction {
     /// - Purpose: record artifacts the model actually created or updated,
     ///   without treating every inline token (`todo_write`) as a file.
     /// - Depends on: `isConcreteArtifact`; pure and unit-testable.
-/// - Input: `text` — String
-/// - Output: [String]
-/// - What: Inline code spans in an assistant answer that name a concrete file.
-/// - Dependencies: нет
+    /// - Input: `text` — String
+    /// - Output: [String]
+    /// - What: Inline code spans in an assistant answer that name a concrete file.
+    /// - Dependencies: нет
     private static func assistantArtifactPaths(in text: String) -> [String] {
         var paths: [String] = []
         var rest = text[...]
@@ -256,10 +256,10 @@ package enum TaskLedgerExtraction {
 
     /// True when the token has a filename shape: no spaces, not a URL, and a
     /// short alphanumeric extension (`.html`, `.swift`, `.md`, `.json`).
-/// - Input: `path` — String
-/// - Output: Bool
-/// - What: True when the token has a filename shape: no spaces, not a URL, and a short alphanumeric extension (`.html`, `.swift`, `.md`, `.json`).
-/// - Dependencies: нет
+    /// - Input: `path` — String
+    /// - Output: Bool
+    /// - What: True when the token has a filename shape: no spaces, not a URL, and a short alphanumeric extension (`.html`, `.swift`, `.md`, `.json`).
+    /// - Dependencies: нет
     private static func looksLikeFileName(_ path: String) -> Bool {
         guard !path.contains(where: { $0.isWhitespace }), !path.contains("://") else {
             return false

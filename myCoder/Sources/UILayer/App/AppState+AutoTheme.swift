@@ -71,10 +71,10 @@ extension AppState {
         startAutoThemeTimer()
     }
 
-/// - Input: none
-/// - Output: none
-/// - What: keeps exactly one timer task while automatic
-/// - Dependencies: autoThemeTask, applyAutoTheme
+    /// - Input: none
+    /// - Output: none
+    /// - What: keeps exactly one timer task while automatic
+    /// - Dependencies: autoThemeTask, applyAutoTheme
     package func startAutoThemeTimer() {
         autoThemeTask?.cancel()
         autoThemeTask = Task { @MainActor [weak self] in

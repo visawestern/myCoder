@@ -91,10 +91,10 @@ package enum LSPConfigMutationLogic {
     }
 
     /// Add or replace a custom language server spec.
-/// - Input: `data` — Data, `id` — String, `command` — String, `args` — [String], `languages` — [String]
-/// - Output: Data
-/// - What: Add or replace a custom language server spec.
-/// - Dependencies: нет
+    /// - Input: `data` — Data, `id` — String, `command` — String, `args` — [String], `languages` — [String]
+    /// - Output: Data
+    /// - What: Add or replace a custom language server spec.
+    /// - Dependencies: нет
     package static func upsertServer(data: Data, id: String, command: String, args: [String], languages: [String]) throws -> Data {
         var root: [String: Any]
         if data.isEmpty {

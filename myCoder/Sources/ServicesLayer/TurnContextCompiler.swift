@@ -454,10 +454,10 @@ package enum TurnContextCompiler {
     /// One visible line: which model planned the turn, and what it added.
     /// The fallback case names the reason, so a degraded turn is never
     /// presented as a planned one.
-/// - Input: `result` — LocalQueryPlanResult
-/// - Output: String
-/// - What: One visible line: which model planned the turn, and what it added. The fallback case names the reason, so a degraded turn is never presented as a planned one.
-/// - Dependencies: `LocalQueryPlanResult`
+    /// - Input: `result` — LocalQueryPlanResult
+    /// - Output: String
+    /// - What: One visible line: which model planned the turn, and what it added. The fallback case names the reason, so a degraded turn is never presented as a planned one.
+    /// - Dependencies: `LocalQueryPlanResult`
     package static func planTraceText(_ result: LocalQueryPlanResult) -> String {
         switch result.status {
         case .local(let model):

@@ -176,10 +176,10 @@ package struct GoalStatusPanel: View {
     /// Delete the visible goal after the confirmation dialog. Input: none.
     /// Output: none. Depends on GoalStore and the goal-changed notification;
     /// the panel reloads and shows the "no goal" state.
-/// - Input: нет
-/// - Output: нет
-/// - What: Delete the visible goal after the confirmation dialog. Input: none. the panel reloads and shows the "no goal" state.
-/// - Dependencies: `GoalStore.remove`, `NotificationCenter.default`
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Delete the visible goal after the confirmation dialog. Input: none. the panel reloads and shows the "no goal" state.
+    /// - Dependencies: `GoalStore.remove`, `NotificationCenter.default`
     private func deleteGoal() {
         guard let goal else { return }
         _ = try? GoalStore.remove(id: goal.id, homeDirectory: home)

@@ -123,10 +123,10 @@ package enum OpenCodeServeClient {
 
     /// Join all text parts; tool/step parts are skipped (same contract as the
     /// chat UI: only vendor-produced content completes a turn).
-/// - Input: `data` — Data
-/// - Output: String?
-/// - What: Join all text parts; tool/step parts are skipped (same contract as the chat UI: only vendor-produced content completes a turn).
-/// - Dependencies: `JSONSerialization.jsonObject`
+    /// - Input: `data` — Data
+    /// - Output: String?
+    /// - What: Join all text parts; tool/step parts are skipped (same contract as the chat UI: only vendor-produced content completes a turn).
+    /// - Dependencies: `JSONSerialization.jsonObject`
     package static func extractText(from data: Data) -> String? {
         guard let json = AppLog.attempt(
             "Parse serve message reply: \(String(decoding: data.prefix(300), as: UTF8.self))",
@@ -160,10 +160,10 @@ package enum OpenCodeServeClient {
 
     /// Send one turn: create a session unless `sessionID` is given, post the
     /// message, return the model text + the session to reuse.
-/// - Input: `baseURL` — String, `headers` — [String: String], `modelID` — String, `text` — String, `providerID` — String, `sessionID` — String?, `messageID` — String?, `transport` — DirectChatTransport
-/// - Output: SendResult
-/// - What: Send one turn: create a session unless `sessionID` is given, post the message, return the model text + the session to reuse.
-/// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `SendResult`, `Content`, `Type`, `JSONSerialization.data`
+    /// - Input: `baseURL` — String, `headers` — [String: String], `modelID` — String, `text` — String, `providerID` — String, `sessionID` — String?, `messageID` — String?, `transport` — DirectChatTransport
+    /// - Output: SendResult
+    /// - What: Send one turn: create a session unless `sessionID` is given, post the message, return the model text + the session to reuse.
+    /// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `SendResult`, `Content`, `Type`, `JSONSerialization.data`
     package static func send(baseURL: String,
                      headers: [String: String],
                      modelID: String,
@@ -227,10 +227,10 @@ package enum OpenCodeServeClient {
     /// accepted: re-sending would duplicate the user message, so read back
     /// the latest assistant text instead. Returns nil when unavailable —
     /// the caller then falls back to the blocking send.
-/// - Input: `baseURL` — String, `headers` — [String: String], `sessionID` — String, `transport` — DirectChatTransport
-/// - Output: String?
-/// - What: Best-effort recovery when the SSE stream dies after prompt_async was accepted: re-sending would duplicate the user message, so read back the latest assistant text instead. Returns nil when unavailable — the caller then falls back to the blocking send.
-/// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `JSONSerialization.jsonObject`
+    /// - Input: `baseURL` — String, `headers` — [String: String], `sessionID` — String, `transport` — DirectChatTransport
+    /// - Output: String?
+    /// - What: Best-effort recovery when the SSE stream dies after prompt_async was accepted: re-sending would duplicate the user message, so read back the latest assistant text instead. Returns nil when unavailable — the caller then falls back to the blocking send.
+    /// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `JSONSerialization.jsonObject`
     package static func fetchLastAssistantText(baseURL: String,
                                        headers: [String: String],
                                        sessionID: String,
@@ -258,10 +258,10 @@ package enum OpenCodeServeClient {
 
     /// Parse one SSE line from the serve `/event` stream. Returns nil for
     /// comments, heartbeats, and unrelated event types.
-/// - Input: `line` — String
-/// - Output: OpenCodeStreamEvent?
-/// - What: Parse one SSE line from the serve `/event` stream. Returns nil for comments, heartbeats, and unrelated event types.
-/// - Dependencies: `OpenCodeStreamEvent`, `JSONSerialization.jsonObject`
+    /// - Input: `line` — String
+    /// - Output: OpenCodeStreamEvent?
+    /// - What: Parse one SSE line from the serve `/event` stream. Returns nil for comments, heartbeats, and unrelated event types.
+    /// - Dependencies: `OpenCodeStreamEvent`, `JSONSerialization.jsonObject`
     package static func parseStreamEvent(_ line: String) -> OpenCodeStreamEvent? {
         guard line.hasPrefix("data:") else { return nil }
         let json = String(line.dropFirst("data:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -291,10 +291,10 @@ package enum OpenCodeServeClient {
     /// stream. Deltas from other sessions are ignored; a stream that ends
     /// with zero deltas throws `.emptyResponse` so the caller can fall back
     /// to the blocking `send`.
-/// - Input: `baseURL` — String, `headers` — [String: String], `modelID` — String, `text` — String, `providerID` — String, `sessionID` — String?, `messageID` — String?, `transport` — DirectChatTransport, `events` — OpenCodeEventSource
-/// - Output: (String, AsyncThrowingStream<StreamEvent, Error>)
-/// - What: Stream one turn: prompt_async, then text deltas for our session until its `session.idle`. Returns the serve session id plus the live event stream. Deltas from other sessions are ignored; a stream that ends with zero deltas throws `.emptyResponse` so the caller can fall back to the blocking `send`.
-/// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `OpenCodeEventSource`, `URLSessionEventSource`, `AsyncThrowingStream`, `StreamEvent`
+    /// - Input: `baseURL` — String, `headers` — [String: String], `modelID` — String, `text` — String, `providerID` — String, `sessionID` — String?, `messageID` — String?, `transport` — DirectChatTransport, `events` — OpenCodeEventSource
+    /// - Output: (String, AsyncThrowingStream<StreamEvent, Error>)
+    /// - What: Stream one turn: prompt_async, then text deltas for our session until its `session.idle`. Returns the serve session id plus the live event stream. Deltas from other sessions are ignored; a stream that ends with zero deltas throws `.emptyResponse` so the caller can fall back to the blocking `send`.
+    /// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `OpenCodeEventSource`, `URLSessionEventSource`, `AsyncThrowingStream`, `StreamEvent`
     package static func streamSend(baseURL: String,
                            headers: [String: String],
                            modelID: String,

@@ -165,10 +165,10 @@ package final class RemoteMyCoderClient: Sendable {
     // MARK: - Pure helpers
 
     /// 128-битный одноразовый nonce в base64.
-/// - Input: нет
-/// - Output: String
-/// - What: 128-битный одноразовый nonce в base64.
-/// - Dependencies: `UInt8.random`
+    /// - Input: нет
+    /// - Output: String
+    /// - What: 128-битный одноразовый nonce в base64.
+    /// - Dependencies: `UInt8.random`
     package static func makeNonce() -> String {
         Data((0..<16).map { _ in UInt8.random(in: 0...255) }).base64EncodedString()
     }

@@ -54,10 +54,10 @@ extension ChatPanelView {
     /// Validates the turn, resolves its route, creates/selects the chat and
     /// appends the optimistic user bubble. Returns nil after reporting a
     /// rejected send, so the caller never continues with a half-built turn.
-/// - Input: `text` — String, `files` — [FileInfo], `images` — [ClipboardImage], `agentModeOverride` — AgentMode?, `retryPlan` — SessionBusyRetryLogic.RetryPlan?, `existingUserMessageID` — String?, `explicitSessionID` — String?
-/// - Output: DirectSendPreparationResult?
-/// - What: Validates the turn, resolves its route, creates/selects the chat and appends the optimistic user bubble. Returns nil after reporting a rejected send, so the caller never continues with a half-built turn.
-/// - Dependencies: `FileInfo`, `ClipboardImage`, `AgentMode`, `SessionBusyRetryLogic`, `RetryPlan`, `DirectSendPreparationResult`
+    /// - Input: `text` — String, `files` — [FileInfo], `images` — [ClipboardImage], `agentModeOverride` — AgentMode?, `retryPlan` — SessionBusyRetryLogic.RetryPlan?, `existingUserMessageID` — String?, `explicitSessionID` — String?
+    /// - Output: DirectSendPreparationResult?
+    /// - What: Validates the turn, resolves its route, creates/selects the chat and appends the optimistic user bubble. Returns nil after reporting a rejected send, so the caller never continues with a half-built turn.
+    /// - Dependencies: `FileInfo`, `ClipboardImage`, `AgentMode`, `SessionBusyRetryLogic`, `RetryPlan`, `DirectSendPreparationResult`
     package func prepareDirectSendTurn(
         text: String,
         files: [FileInfo],

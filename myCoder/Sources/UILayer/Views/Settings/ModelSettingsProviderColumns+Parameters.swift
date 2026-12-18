@@ -224,10 +224,10 @@ extension ModelSettingsProviderColumns {
 
     /// Разделить modelID на префикс (провайдер) и имя модели
     /// Например "oc/deepseek" → ("oc", "deepseek"), "gpt-4" → (nil, "gpt-4")
-/// - Input: `modelID` — String
-/// - Output: (prefix: String?, name: String)
-/// - What: Разделить modelID на префикс (провайдер) и имя модели Например "oc/deepseek" → ("oc", "deepseek"), "gpt-4" → (nil, "gpt-4")
-/// - Dependencies: `ModelGroupingLogic.splitModelID`
+    /// - Input: `modelID` — String
+    /// - Output: (prefix: String?, name: String)
+    /// - What: Разделить modelID на префикс (провайдер) и имя модели Например "oc/deepseek" → ("oc", "deepseek"), "gpt-4" → (nil, "gpt-4")
+    /// - Dependencies: `ModelGroupingLogic.splitModelID`
     package static func splitModelID(_ modelID: String) -> (prefix: String?, name: String) {
         ModelGroupingLogic.splitModelID(modelID)
     }

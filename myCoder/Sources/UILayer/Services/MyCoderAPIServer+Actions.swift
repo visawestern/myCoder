@@ -16,10 +16,10 @@ extension MyCoderAPIServer {
     /// (NSCursor.current), the mouse position, and the view chain under the
     /// pointer for every visible window. Used to verify cursor behavior in the
     /// running app (e.g. I-beam over the composer) without guessing.
-/// - Input: нет
-/// - Output: String
-/// - What: Read-only diagnostic: reports the CURRENT mouse cursor identity (NSCursor.current), the mouse position, and the view chain under the pointer for every visible window. Used to verify cursor behavior in the running app (e.g. I-beam over the composer) without guessing.
-/// - Dependencies: `CursorDiagnostics.snapshot`
+    /// - Input: нет
+    /// - Output: String
+    /// - What: Read-only diagnostic: reports the CURRENT mouse cursor identity (NSCursor.current), the mouse position, and the view chain under the pointer for every visible window. Used to verify cursor behavior in the running app (e.g. I-beam over the composer) without guessing.
+    /// - Dependencies: `CursorDiagnostics.snapshot`
     package func handleCursorDebug() async -> String {
         let result = await Self.mainRead { CursorDiagnostics.snapshot() }
         return jsonResponse(result)
@@ -189,10 +189,10 @@ extension MyCoderAPIServer {
     /// and reads back the resulting state — all on the main actor. The returned
     /// triple is exactly what `/api/send` must echo to the client.
     @MainActor
-/// - Input: `appState` — AppState, `providerId` — String?, `modelId` — String?, `chatId` — String?, `message` — String
-/// - Output: ResolvedSendTarget
-/// - What: Applies provider/model selection, creates or selects the target session, and reads back the resulting state — all on the main actor. The returned triple is exactly what `/api/send` must echo to the client.
-/// - Dependencies: `AppState`, `ResolvedSendTarget`, `ChatSession`, `SendTargetPlanLogic.plan`, `API`, `Chat`
+    /// - Input: `appState` — AppState, `providerId` — String?, `modelId` — String?, `chatId` — String?, `message` — String
+    /// - Output: ResolvedSendTarget
+    /// - What: Applies provider/model selection, creates or selects the target session, and reads back the resulting state — all on the main actor. The returned triple is exactly what `/api/send` must echo to the client.
+    /// - Dependencies: `AppState`, `ResolvedSendTarget`, `ChatSession`, `SendTargetPlanLogic.plan`, `API`, `Chat`
     package static func resolveSendTargets(appState: AppState,
                                    providerId: String?,
                                    modelId: String?,

@@ -81,10 +81,10 @@ package final class WindowFrameFitter {
     }
 
     /// Применяет `WindowFrameFitLogic.fittedFrame` к окну по всем экранам.
-/// - Input: `window` — NSWindow
-/// - Output: нет
-/// - What: Применяет `WindowFrameFitLogic.fittedFrame` к окну по всем экранам.
-/// - Dependencies: `NSWindow`, `NSScreen.screens`, `WindowFrameFitLogic.fittedFrame`
+    /// - Input: `window` — NSWindow
+    /// - Output: нет
+    /// - What: Применяет `WindowFrameFitLogic.fittedFrame` к окну по всем экранам.
+    /// - Dependencies: `NSWindow`, `NSScreen.screens`, `WindowFrameFitLogic.fittedFrame`
     package func fit(_ window: NSWindow) {
         let visibles = NSScreen.screens.map(\.visibleFrame)
         let fitted = WindowFrameFitLogic.fittedFrame(window.frame, visibles: visibles)

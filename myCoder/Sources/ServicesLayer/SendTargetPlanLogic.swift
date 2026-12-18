@@ -25,10 +25,10 @@ package struct SendTargetPlan: Equatable {
 
 package enum SendTargetPlanLogic {
 
-/// - Input: `chatId`; `selectedWorkspace`; `homeDirectory` для projectless.
-/// - Output: план отправки: standalone, путь workspace, рабочий каталог, переиспользуемый chatId.
-/// - What: решает, создать ли standalone-чат и где выполнять работу.
-/// - Dependencies: `SendTargetPlan`, `ChatSession.standaloneProjectKey`.
+    /// - Input: `chatId`; `selectedWorkspace`; `homeDirectory` для projectless.
+    /// - Output: план отправки: standalone, путь workspace, рабочий каталог, переиспользуемый chatId.
+    /// - What: решает, создать ли standalone-чат и где выполнять работу.
+    /// - Dependencies: `SendTargetPlan`, `ChatSession.standaloneProjectKey`.
     package static func plan(chatId: String?,
                      selectedWorkspace: Workspace?,
                      homeDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path) -> SendTargetPlan {

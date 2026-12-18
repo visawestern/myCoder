@@ -18,18 +18,18 @@ package enum WorktreeDiffVerificationLogic {
 
     /// - Input: a diff and a limit.
     /// - Output: the (possibly cut) text and whether it was cut.
-/// - What: cuts oversized diffs and flags it
-/// - Dependencies: maxDiffLength
+    /// - What: cuts oversized diffs and flags it
+    /// - Dependencies: maxDiffLength
     package static func boundedDiff(_ diff: String, limit: Int = maxDiffLength) -> (text: String, truncated: Bool) {
         guard diff.count > limit else { return (diff, false) }
         return (String(diff.prefix(limit)), true)
     }
 
     /// Prompt for the independent verifier sub-agent.
-/// - Input: task title, diff
-/// - Output: prompt
-/// - What: independent review with a verdict marker
-/// - Dependencies: boundedDiff
+    /// - Input: task title, diff
+    /// - Output: prompt
+    /// - What: independent review with a verdict marker
+    /// - Dependencies: boundedDiff
     package static func verificationPrompt(taskTitle: String, diff: String) -> String {
         let bounded = boundedDiff(diff)
         var lines = [
@@ -48,8 +48,8 @@ package enum WorktreeDiffVerificationLogic {
 
     /// - Input: the verifier's final text.
     /// - Output: approved only on an explicit PASS.
-/// - What: maps a verdict to approve/reject
-/// - Dependencies: ExpectedTaskVerificationLogic.verdict
+    /// - What: maps a verdict to approve/reject
+    /// - Dependencies: ExpectedTaskVerificationLogic.verdict
     package static func decision(from verifierText: String) -> Decision {
         switch ExpectedTaskVerificationLogic.verdict(from: verifierText) {
         case .pass: return .approved

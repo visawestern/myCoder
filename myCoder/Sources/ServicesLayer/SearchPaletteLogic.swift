@@ -17,10 +17,10 @@ package enum SearchPaletteLogic {
     }
     
     /// Search sessions using FTS5, fallback to title match
-/// - Input: `sessions` — [ChatSession], `query` — String
-/// - Output: [ChatSession]
-/// - What: Search sessions using FTS5, fallback to title match
-/// - Dependencies: `ChatSession`
+    /// - Input: `sessions` — [ChatSession], `query` — String
+    /// - Output: [ChatSession]
+    /// - What: Search sessions using FTS5, fallback to title match
+    /// - Dependencies: `ChatSession`
     package static func matchingSessions(_ sessions: [ChatSession], query: String) -> [ChatSession] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return sessions }
@@ -45,10 +45,10 @@ package enum SearchPaletteLogic {
     }
     
     /// Search within a specific session's messages
-/// - Input: `sessionId` — String, `query` — String
-/// - Output: [String]
-/// - What: Search within a specific session's messages
-/// - Dependencies: `SELECT`, `FROM`, `JOIN`, `ON`, `WHERE`, `AND`
+    /// - Input: `sessionId` — String, `query` — String
+    /// - Output: [String]
+    /// - What: Search within a specific session's messages
+    /// - Dependencies: `SELECT`, `FROM`, `JOIN`, `ON`, `WHERE`, `AND`
     package static func searchWithinSession(sessionId: String, query: String) -> [String] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
@@ -74,10 +74,10 @@ package enum SearchPaletteLogic {
     }
     
     /// Escape FTS5 special characters and format as phrase search
-/// - Input: `query` — String
-/// - Output: String
-/// - What: Escape FTS5 special characters and format as phrase search
-/// - Dependencies: нет
+    /// - Input: `query` — String
+    /// - Output: String
+    /// - What: Escape FTS5 special characters and format as phrase search
+    /// - Dependencies: нет
     private static func escapeFTSQuery(_ query: String) -> String {
         // FTS5 special chars: ^, *, +, -, AND, OR, NOT, (, ), ", :
         // Wrap entire query in quotes for phrase matching to avoid operator interpretation
@@ -90,10 +90,10 @@ package enum SearchPaletteLogic {
     }
     
     /// Execute FTS5 search and return matching session IDs
-/// - Input: `query` — String
-/// - Output: [String]
-/// - What: Execute FTS5 search and return matching session IDs
-/// - Dependencies: `SELECT`, `DISTINCT`, `FROM`, `INNER`, `JOIN`, `ON`
+    /// - Input: `query` — String
+    /// - Output: [String]
+    /// - What: Execute FTS5 search and return matching session IDs
+    /// - Dependencies: `SELECT`, `DISTINCT`, `FROM`, `INNER`, `JOIN`, `ON`
     private static func executeFTS5Search(query: String) -> [String] {
         do {
             let escaped = escapeFTSQuery(query)

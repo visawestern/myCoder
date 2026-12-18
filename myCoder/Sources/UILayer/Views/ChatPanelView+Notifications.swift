@@ -301,10 +301,10 @@ extension ChatPanelView {
     /// app (the HTTP API). The banner offers the same actions — this is the
     /// same code path, not a second implementation.
     @MainActor
-/// - Input: `notification` — Notification
-/// - Output: нет
-/// - What: Stop / roll back / repeat the model-switch compaction from outside the app (the HTTP API). The banner offers the same actions — this is the same code path, not a second implementation.
-/// - Dependencies: `Notification`
+    /// - Input: `notification` — Notification
+    /// - Output: нет
+    /// - What: Stop / roll back / repeat the model-switch compaction from outside the app (the HTTP API). The banner offers the same actions — this is the same code path, not a second implementation.
+    /// - Dependencies: `Notification`
     package func handleAPICompactionControl(_ notification: Notification) {
         guard let control = notification.userInfo?["action"] as? String else { return }
         switch control {
@@ -325,10 +325,10 @@ extension ChatPanelView {
     /// outside the app. Only the models the banner offers can be chosen — the
     /// notice is the list of models that hold the context without compaction.
     @MainActor
-/// - Input: `notification` — Notification
-/// - Output: нет
-/// - What: Pick one of the offered alternatives (the banner's model menu) from outside the app. Only the models the banner offers can be chosen — the notice is the list of models that hold the context without compaction.
-/// - Dependencies: `Notification`
+    /// - Input: `notification` — Notification
+    /// - Output: нет
+    /// - What: Pick one of the offered alternatives (the banner's model menu) from outside the app. Only the models the banner offers can be chosen — the notice is the list of models that hold the context without compaction.
+    /// - Dependencies: `Notification`
     package func chooseAlternativeModelFromNotice(_ notification: Notification) {
         guard let providerID = notification.userInfo?["providerID"] as? String,
               let modelID = notification.userInfo?["modelID"] as? String,
@@ -407,10 +407,10 @@ extension ChatPanelView {
     /// write the file. Dependencies: `ChatExportLogic`, `ChatHTMLBook`,
     /// AppState (title + user-visible notice).
     @MainActor
-/// - Input: `variant` — ChatExportVariant
-/// - Output: нет
-/// - What: Copy or save the chat in one of the eight export variants. variants fill the pasteboard, save variants open a real save panel and write the file. Dependencies: `ChatExportLogic`, `ChatHTMLBook`, AppState (title + user-visible notice).
-/// - Dependencies: `ChatExportVariant`, `Chat`, `DatabaseBridge.shared`, `ChatExportLogic.content`, `NotificationCenter.default`, `Nothing`
+    /// - Input: `variant` — ChatExportVariant
+    /// - Output: нет
+    /// - What: Copy or save the chat in one of the eight export variants. variants fill the pasteboard, save variants open a real save panel and write the file. Dependencies: `ChatExportLogic`, `ChatHTMLBook`, AppState (title + user-visible notice).
+    /// - Dependencies: `ChatExportVariant`, `Chat`, `DatabaseBridge.shared`, `ChatExportLogic.content`, `NotificationCenter.default`, `Nothing`
     package func exportChat(variant: ChatExportVariant) {
         let title = appState.selectedSession?.title ?? L.t("Chat")
         // Экспорт должен содержать полные результаты тулов и тяжёлые части
@@ -461,10 +461,10 @@ extension ChatPanelView {
     /// success and failure surface through `shellActionNotice`.
     /// Dependencies: NSSavePanel, UniformTypeIdentifiers.
     @MainActor
-/// - Input: `content` — String, `variant` — ChatExportVariant, `title` — String
-/// - Output: нет
-/// - What: Write one save variant through the system save panel. success and failure surface through `shellActionNotice`.
-/// - Dependencies: `ChatExportVariant`, `NSSavePanel`, `UTType`, `ChatExportLogic.fileName`, `Save`, `SheetModalSupport.panel`
+    /// - Input: `content` — String, `variant` — ChatExportVariant, `title` — String
+    /// - Output: нет
+    /// - What: Write one save variant through the system save panel. success and failure surface through `shellActionNotice`.
+    /// - Dependencies: `ChatExportVariant`, `NSSavePanel`, `UTType`, `ChatExportLogic.fileName`, `Save`, `SheetModalSupport.panel`
     private func saveExport(content: String, variant: ChatExportVariant, title: String) {
         let panel = NSSavePanel()
         if let extensionName = variant.fileExtension,
@@ -496,10 +496,10 @@ extension ChatPanelView {
     /// Sends a queued spec-node prompt exactly once, after the target chat has
     /// loaded and no other request is in flight.
     @MainActor
-/// - Input: нет
-/// - Output: нет
-/// - What: Sends a queued spec-node prompt exactly once, after the target chat has loaded and no other request is in flight.
-/// - Dependencies: `SpecNodePromptFlushLogic.needsHistoryLoad`, `SpecNodePromptFlushLogic.shouldFlush`
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Sends a queued spec-node prompt exactly once, after the target chat has loaded and no other request is in flight.
+    /// - Dependencies: `SpecNodePromptFlushLogic.needsHistoryLoad`, `SpecNodePromptFlushLogic.shouldFlush`
     package func flushPendingSpecNodePrompt() {
         guard let pending = appState.pendingSpecNodePrompt else { return }
         if SpecNodePromptFlushLogic.needsHistoryLoad(

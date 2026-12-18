@@ -197,10 +197,10 @@ extension WebToolProtocolEmulator {
     }
 
     /// Убрать дубликаты вызовов: одинаковые (имя + аргументы) оставляем один раз.
-/// - Input: `calls` — разобранные вызовы.
-/// - Output: вызовы без дублей.
-/// - What: ключ — имя плюс отсортированные аргументы; повтор ключа отбрасывается.
-/// - Dependencies: `WebToolCall`.
+    /// - Input: `calls` — разобранные вызовы.
+    /// - Output: вызовы без дублей.
+    /// - What: ключ — имя плюс отсортированные аргументы; повтор ключа отбрасывается.
+    /// - Dependencies: `WebToolCall`.
     package static func deduplicated(_ calls: [WebToolCall]) -> [WebToolCall] {
         var seen = Set<String>()
         var unique: [WebToolCall] = []

@@ -25,10 +25,10 @@ package enum ChatPasteRoutingLogic {
     }
 
     /// Legacy helper — true when import would succeed right now.
-/// - Input: первый респондер, активность окна и композера, pasteboard.
-/// - Output: true, если вставку нужно перехватить для импорта вложений.
-/// - What: legacy-проверка: предлагать импорт и есть ли вложения в буфере.
-/// - Dependencies: `shouldOfferChatPasteImport`, `PasteboardAttachmentDetector`.
+    /// - Input: первый респондер, активность окна и композера, pasteboard.
+    /// - Output: true, если вставку нужно перехватить для импорта вложений.
+    /// - What: legacy-проверка: предлагать импорт и есть ли вложения в буфере.
+    /// - Dependencies: `shouldOfferChatPasteImport`, `PasteboardAttachmentDetector`.
     package static func shouldInterceptPaste(
         firstResponder: NSResponder?,
         isKeyWindow: Bool,

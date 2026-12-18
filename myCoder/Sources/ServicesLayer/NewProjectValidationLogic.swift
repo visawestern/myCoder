@@ -31,10 +31,10 @@ package enum NewProjectValidationResult: Equatable {
 }
 
 package enum NewProjectValidationLogic {
-/// - Input: имя, путь, проверки существования и типа каталога.
-/// - Output: результат валидации: нормализованные значения или причина отказа.
-/// - What: trim, непустые поля, абсолютный путь, существующий каталог.
-/// - Dependencies: `NewProjectValidationResult`.
+    /// - Input: имя, путь, проверки существования и типа каталога.
+    /// - Output: результат валидации: нормализованные значения или причина отказа.
+    /// - What: trim, непустые поля, абсолютный путь, существующий каталог.
+    /// - Dependencies: `NewProjectValidationResult`.
     package static func validate(
         name: String,
         path: String,

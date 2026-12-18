@@ -112,10 +112,10 @@ package enum GitPublishFlowLogic {
 
     /// Extracts the one-time device code (e.g. "1B2C-D3E4") from
     /// `gh auth login --web` output so it can be shown to the user.
-/// - Input: `output` — String
-/// - Output: String?
-/// - What: Extracts the one-time device code (e.g. "1B2C-D3E4") from `gh auth login --web` output so it can be shown to the user.
-/// - Dependencies: `Z0`
+    /// - Input: `output` — String
+    /// - Output: String?
+    /// - What: Extracts the one-time device code (e.g. "1B2C-D3E4") from `gh auth login --web` output so it can be shown to the user.
+    /// - Dependencies: `Z0`
     package static func oneTimeCode(from output: String) -> String? {
         guard let range = output.range(
             of: #"[A-Z0-9]{4}-[A-Z0-9]{4}"#,

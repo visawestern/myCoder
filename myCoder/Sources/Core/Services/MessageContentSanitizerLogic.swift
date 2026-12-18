@@ -104,10 +104,10 @@ package enum ThinkTagLogic {
     }
 
     /// Thinking chunks joined for the spoiler, or "" when there is none.
-/// - Input: `text` — String
-/// - Output: String
-/// - What: Thinking chunks joined for the spoiler, or "" when there is none.
-/// - Dependencies: нет
+    /// - Input: `text` — String
+    /// - Output: String
+    /// - What: Thinking chunks joined for the spoiler, or "" when there is none.
+    /// - Dependencies: нет
     package static func inlineThinking(in text: String) -> String {
         extract(from: text).thinking.joined(separator: "\n\n")
     }

@@ -9,10 +9,10 @@ package enum MessageRowLayoutLogic {
     package static let userBubbleMaxWidth: CGFloat = 480
     package static let actionBarSpacing: CGFloat = 4
 
-/// - Input: `role` — роль автора сообщения.
-/// - Output: true для сообщений пользователя.
-/// - What: пользовательские строки прижимаются к правому краю.
-/// - Dependencies: `MessageRole`.
+    /// - Input: `role` — роль автора сообщения.
+    /// - Output: true для сообщений пользователя.
+    /// - What: пользовательские строки прижимаются к правому краю.
+    /// - Dependencies: `MessageRole`.
     package static func isTrailing(role: MessageRole) -> Bool {
         role == .user
     }

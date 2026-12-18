@@ -254,10 +254,10 @@ package enum ExtraToolCallFormatParsers {
     }
 
     /// Распарсить JSON-объект `{"k": "v", ...}` в [String: String].
-/// - Input: `json` — String
-/// - Output: [String: String]
-/// - What: Распарсить JSON-объект `{"k": "v", ...}` в [String: String].
-/// - Dependencies: `JSONSerialization.jsonObject`, `NSNumber`, `CFGetTypeID`, `CFBooleanGetTypeID`
+    /// - Input: `json` — String
+    /// - Output: [String: String]
+    /// - What: Распарсить JSON-объект `{"k": "v", ...}` в [String: String].
+    /// - Dependencies: `JSONSerialization.jsonObject`, `NSNumber`, `CFGetTypeID`, `CFBooleanGetTypeID`
     package static func decodeJSONObjectString(_ json: String) -> [String: String] {
         guard let data = json.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {

@@ -57,10 +57,10 @@ package enum ChunkedSendSequencer {
     }
 
     /// One text with every part — for routes that take a single user message.
-/// - Input: `chunks` — [PromptChunk], `strategy` — ChunkSendStrategy
-/// - Output: String
-/// - What: One text with every part — for routes that take a single user message.
-/// - Dependencies: `PromptChunk`, `ChunkSendStrategy`
+    /// - Input: `chunks` — [PromptChunk], `strategy` — ChunkSendStrategy
+    /// - Output: String
+    /// - What: One text with every part — for routes that take a single user message.
+    /// - Dependencies: `PromptChunk`, `ChunkSendStrategy`
     package static func combinedText(for chunks: [PromptChunk], strategy: ChunkSendStrategy) -> String {
         payloads(for: chunks, strategy: strategy).joined(separator: "\n\n")
     }

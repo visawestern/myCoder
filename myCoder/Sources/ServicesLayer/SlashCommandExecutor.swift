@@ -141,10 +141,10 @@ package struct SessionGoal: Codable, Equatable {
 
 package enum SessionGoalLogic {
     /// Apply a `setSessionGoal` action, returning the new goal (or nil to clear).
-/// - Input: `action` — SlashCommandAction, `current` — SessionGoal?
-/// - Output: SessionGoal?
-/// - What: Apply a `setSessionGoal` action, returning the new goal (or nil to clear).
-/// - Dependencies: `SlashCommandAction`, `SessionGoal`
+    /// - Input: `action` — SlashCommandAction, `current` — SessionGoal?
+    /// - Output: SessionGoal?
+    /// - What: Apply a `setSessionGoal` action, returning the new goal (or nil to clear).
+    /// - Dependencies: `SlashCommandAction`, `SessionGoal`
     package static func apply(action: SlashCommandAction, current: SessionGoal?) -> SessionGoal? {
         switch action {
         case .setSessionGoal(let text):
@@ -155,10 +155,10 @@ package enum SessionGoalLogic {
     }
 
     /// TopBar badge label for a goal (truncated) (plan Блок 1 п.9).
-/// - Input: `goal` — SessionGoal?, `maxLength` — Int
-/// - Output: String?
-/// - What: TopBar badge label for a goal (truncated) (plan Блок 1 п.9).
-/// - Dependencies: `SessionGoal`
+    /// - Input: `goal` — SessionGoal?, `maxLength` — Int
+    /// - Output: String?
+    /// - What: TopBar badge label for a goal (truncated) (plan Блок 1 п.9).
+    /// - Dependencies: `SessionGoal`
     package static func badgeLabel(for goal: SessionGoal?, maxLength: Int = 40) -> String? {
         guard let goal = goal, !goal.text.isEmpty else { return nil }
         if goal.text.count <= maxLength { return "🎯 \(goal.text)" }

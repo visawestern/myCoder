@@ -440,10 +440,10 @@ package enum FileType: String, Sendable {
     case markdown = "MD"
     case unknown = "FILE"
     
-/// - Input: `ext` — расширение файла.
-/// - Output: тип файла для известного расширения.
-/// - What: сопоставляет расширение без учёта регистра с `FileType`.
-/// - Dependencies: `FileType`.
+    /// - Input: `ext` — расширение файла.
+    /// - Output: тип файла для известного расширения.
+    /// - What: сопоставляет расширение без учёта регистра с `FileType`.
+    /// - Dependencies: `FileType`.
     package static func from(ext: String) -> FileType {
         switch ext.lowercased() {
         case "swift": return .swift

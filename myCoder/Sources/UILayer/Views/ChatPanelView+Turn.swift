@@ -2,10 +2,10 @@ import SwiftUI
 import AppKit
 
 extension ChatPanelView {
-/// - Input: текст, файлы, изображения, режим, retry-параметры, id и глубина quality gate.
-/// - Output: нет.
-/// - What: готовит и запускает прямой ход отправки сообщения.
-/// - Dependencies: `AgentMode`, `SessionBusyRetryLogic.RetryPlan`, `ClipboardImage`, `FileInfo`.
+    /// - Input: текст, файлы, изображения, режим, retry-параметры, id и глубина quality gate.
+    /// - Output: нет.
+    /// - What: готовит и запускает прямой ход отправки сообщения.
+    /// - Dependencies: `AgentMode`, `SessionBusyRetryLogic.RetryPlan`, `ClipboardImage`, `FileInfo`.
     package func sendDirectly(
         text: String,
         files: [FileInfo],

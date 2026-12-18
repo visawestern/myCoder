@@ -5,10 +5,10 @@ import MyCoderStorage
 package enum SidebarExpansionLogic {
     /// Clicking the current row toggles; selecting a different row always
     /// expands so the user can immediately see its sessions.
-/// - Input: isAlreadySelected, isExpanded
-/// - Output: new expansion
-/// - What: toggle current, expand other
-/// - Dependencies: none
+    /// - Input: isAlreadySelected, isExpanded
+    /// - Output: new expansion
+    /// - What: toggle current, expand other
+    /// - Dependencies: none
     package static func nextState(isAlreadySelected: Bool, isExpanded: Bool) -> Bool {
         isAlreadySelected ? !isExpanded : true
     }
@@ -17,10 +17,10 @@ package enum SidebarExpansionLogic {
     /// схлопывает остальные: раскрытие — пользовательское состояние, а не
     /// «аккордеон с одним открытым». Иначе при каждом переходе между
     /// проектами предыдущий список чатов исчезал.
-/// - Input: workspaceID, selectedID, isExpanded
-/// - Output: Bool
-/// - What: never collapses other sections
-/// - Dependencies: none
+    /// - Input: workspaceID, selectedID, isExpanded
+    /// - Output: Bool
+    /// - What: never collapses other sections
+    /// - Dependencies: none
     package static func stateAfterSelection(workspaceID: String,
                                     selectedID: String?,
                                     isExpanded: Bool) -> Bool {
@@ -33,10 +33,10 @@ package enum SidebarExpansionLogic {
 package enum SidebarChatExpansionStore {
     package static let defaultsKey = MyCoderDefaults.key("expandedSidebarChatIDs")
 
-/// - Input: id
-/// - Output: namespaced key
-/// - What: chat namespace for persistence
-/// - Dependencies: none
+    /// - Input: id
+    /// - Output: namespaced key
+    /// - What: chat namespace for persistence
+    /// - Dependencies: none
     package static func chatKey(_ id: String) -> String { "chat:\(id)" }
 
     /// - Input: `defaults`.

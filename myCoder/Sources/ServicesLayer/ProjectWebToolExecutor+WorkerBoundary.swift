@@ -6,7 +6,7 @@ import MyCoderStorage
 /// size budget). Both read injected state from the executor instance.
 extension ProjectWebToolExecutor {
 
-/// - Input: none
+    /// - Input: none
     /// - Output: the refusal text, or nil when commit/push may run.
     /// - What: commit gate over the injected tasks; без инъекции — дефолт
     ///   по своим задачам из БД (F-MD-6: web-путь раньше обходил гейт молча).
@@ -31,7 +31,7 @@ extension ProjectWebToolExecutor {
     /// - Input: canonical tool and normalized call.
     /// - Output: refusal text, or nil when the call stays inside the worker
     /// - What: file path arguments are checked exactly; a shell command is
-/// - Dependencies: WorkerAccessPolicy, workerWorktreeRoot
+    /// - Dependencies: WorkerAccessPolicy, workerWorktreeRoot
     package func workerBoundaryDenial(tool: WebEmulatedTool, call: WebToolCall) -> String? {
         guard let root = workerWorktreeRoot, !root.isEmpty else { return nil }
         if tool == .runCommand {

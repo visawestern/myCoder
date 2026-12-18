@@ -48,7 +48,7 @@ package enum OrchestratorIntakeLogic {
     /// - Input: the model's proposal, the directive text, the work snapshot,
     /// - Output: a proposal that respects every invariant.
     /// - What: critical text runs only in the main flow; a parallel run needs
-/// - Dependencies: TaskConflictLogic, OrchestratorAutoAnswerLogic, activeStatuses
+    /// - Dependencies: TaskConflictLogic, OrchestratorAutoAnswerLogic, activeStatuses
     package static func clamp(_ proposal: IntakeProposal,
                       taskText: String,
                       snapshot: ChatWorkSnapshot,

@@ -19,10 +19,10 @@ package enum SessionRowActions {
 
     /// Folder to reveal for a session row, or nil when there is nothing
     /// to show (standalone chats live only in the database).
-/// - Input: `session` — чат строки; `workspace` — проект строки.
-/// - Output: папка для показа в Finder или nil, если показывать нечего.
-/// - What: берёт каталог сессии, для standalone — каталог workspace.
-/// - Dependencies: `showInFinderURL(directory:)`, `ChatSession`, `Workspace`.
+    /// - Input: `session` — чат строки; `workspace` — проект строки.
+    /// - Output: папка для показа в Finder или nil, если показывать нечего.
+    /// - What: берёт каталог сессии, для standalone — каталог workspace.
+    /// - Dependencies: `showInFinderURL(directory:)`, `ChatSession`, `Workspace`.
     package static func showInFinderURL(session: ChatSession, workspace: Workspace) -> URL? {
         showInFinderURL(directory: session.directory.isEmpty ? workspace.path : session.directory)
     }

@@ -43,10 +43,10 @@ extension DatabaseManager {
     /// UNLIMITED (E30): the sidebar loads the full project list, and a silent
     /// `LIMIT 100` used to hide every project beyond the 100 most recent with
     /// no indication. Callers that genuinely want a cap pass `limit` explicitly.
-/// - Input: `limit` — Int?
-/// - Output: [ProjectRecord]
-/// - What: All projects, most-recently-opened first. The default is intentionally UNLIMITED (E30): the sidebar loads the full project list, and a silent `LIMIT 100` used to hide every project beyond the 100 most recent with no indication. Callers that genuinely want a cap pass `limit` explicitly.
-/// - Dependencies: `ProjectRecord`, `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`
+    /// - Input: `limit` — Int?
+    /// - Output: [ProjectRecord]
+    /// - What: All projects, most-recently-opened first. The default is intentionally UNLIMITED (E30): the sidebar loads the full project list, and a silent `LIMIT 100` used to hide every project beyond the 100 most recent with no indication. Callers that genuinely want a cap pass `limit` explicitly.
+    /// - Dependencies: `ProjectRecord`, `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`
     package func getAllProjects(limit: Int? = nil) throws -> [ProjectRecord] {
         guard let db = db else { throw DatabaseError.notInitialized }
         
@@ -62,10 +62,10 @@ extension DatabaseManager {
     /// `.mycoder/project.db` (which moves with the folder) still reports
     /// the same stable id even though the registry's remembered path is now
     /// stale.
-/// - Input: `stableId` — String
-/// - Output: ProjectRecord?
-/// - What: Looks up a registry entry by its path-independent `stable_id`. Used to recognize a project that was moved/renamed on disk: its `.mycoder/project.db` (which moves with the folder) still reports the same stable id even though the registry's remembered path is now stale.
-/// - Dependencies: `ProjectRecord`, `DatabaseError.notInitialized`
+    /// - Input: `stableId` — String
+    /// - Output: ProjectRecord?
+    /// - What: Looks up a registry entry by its path-independent `stable_id`. Used to recognize a project that was moved/renamed on disk: its `.mycoder/project.db` (which moves with the folder) still reports the same stable id even though the registry's remembered path is now stale.
+    /// - Dependencies: `ProjectRecord`, `DatabaseError.notInitialized`
     package func findProjectByStableId(_ stableId: String) throws -> ProjectRecord? {
         guard let db = db else { throw DatabaseError.notInitialized }
         guard let row = try db.pluck(projects.filter(projectStableId == stableId)) else { return nil }
@@ -74,10 +74,10 @@ extension DatabaseManager {
 
     /// Single SQL row → record mapping shared by every project query so a new
     /// column can never be silently omitted from one of them.
-/// - Input: `row` — Row
-/// - Output: ProjectRecord
-/// - What: Single SQL row → record mapping shared by every project query so a new column can never be silently omitted from one of them.
-/// - Dependencies: `Row`, `ProjectRecord`, `TimeInterval`
+    /// - Input: `row` — Row
+    /// - Output: ProjectRecord
+    /// - What: Single SQL row → record mapping shared by every project query so a new column can never be silently omitted from one of them.
+    /// - Dependencies: `Row`, `ProjectRecord`, `TimeInterval`
     package func projectRecord(from row: Row) -> ProjectRecord {
         ProjectRecord(
             id: row[projectId],
@@ -101,10 +101,10 @@ extension DatabaseManager {
     /// row's id as well, while preserving `stableId`/`createdAt` so the
     /// project's identity and history provenance survive the move.
     @discardableResult
-/// - Input: `oldId` — String, `newPath` — String, `name` — String
-/// - Output: String
-/// - What: Re-points a registry entry at a new path after the project folder was moved/renamed outside the app. Since `id` is policy-defined to be the normalized path (see storage-reset fix), relinking replaces the row's id as well, while preserving `stableId`/`createdAt` so the project's identity and history provenance survive the move.
-/// - Dependencies: `DatabaseError.notInitialized`, `ChatSession.normalizedPath`
+    /// - Input: `oldId` — String, `newPath` — String, `name` — String
+    /// - Output: String
+    /// - What: Re-points a registry entry at a new path after the project folder was moved/renamed outside the app. Since `id` is policy-defined to be the normalized path (see storage-reset fix), relinking replaces the row's id as well, while preserving `stableId`/`createdAt` so the project's identity and history provenance survive the move.
+    /// - Dependencies: `DatabaseError.notInitialized`, `ChatSession.normalizedPath`
     package func relinkProject(oldId: String, newPath: String, name: String) throws -> String {
         guard let db = db else { throw DatabaseError.notInitialized }
         let normalizedNewPath = ChatSession.normalizedPath(newPath)
@@ -142,10 +142,10 @@ extension DatabaseManager {
     /// is deleted. Used by the Storage panel for archive/restore/forget and by
     /// configuration import. All statements run in one transaction so a failed
     /// write can never leave a half-renamed registry behind.
-/// - Input: `records` — [ProjectRegistryRecord]
-/// - Output: нет
-/// - What: Atomically replace the project registry: rows that are present are updated, missing ids are inserted, and every row absent from the list is deleted. Used by the Storage panel for archive/restore/forget and by configuration import. All statements run in one transaction so a failed write can never leave a half-renamed registry behind.
-/// - Dependencies: `ProjectRegistryRecord`, `DatabaseError.notInitialized`, `SQLiteSafeQuery`
+    /// - Input: `records` — [ProjectRegistryRecord]
+    /// - Output: нет
+    /// - What: Atomically replace the project registry: rows that are present are updated, missing ids are inserted, and every row absent from the list is deleted. Used by the Storage panel for archive/restore/forget and by configuration import. All statements run in one transaction so a failed write can never leave a half-renamed registry behind.
+    /// - Dependencies: `ProjectRegistryRecord`, `DatabaseError.notInitialized`, `SQLiteSafeQuery`
     package func replaceProjectRegistry(_ records: [ProjectRegistryRecord]) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         let now = Int64(Date().timeIntervalSince1970)
@@ -199,10 +199,10 @@ extension DatabaseManager {
     }
     
     /// Updates mutable fields (name, gitRemote, gitBranch) on an existing project.
-/// - Input: `id` — String, `name` — String, `gitRemote` — String?, `gitBranch` — String?
-/// - Output: нет
-/// - What: Updates mutable fields (name, gitRemote, gitBranch) on an existing project.
-/// - Dependencies: `DatabaseError.notInitialized`, `Setter`
+    /// - Input: `id` — String, `name` — String, `gitRemote` — String?, `gitBranch` — String?
+    /// - Output: нет
+    /// - What: Updates mutable fields (name, gitRemote, gitBranch) on an existing project.
+    /// - Dependencies: `DatabaseError.notInitialized`, `Setter`
     package func updateProject(id: String, name: String, gitRemote: String? = nil, gitBranch: String? = nil) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         let project = projects.filter(projectId == id)

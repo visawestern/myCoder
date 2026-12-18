@@ -208,10 +208,10 @@ package enum SendContextPreparationLogic {
     /// Empty when no pack was built, so a plain message stays a plain message.
     /// The audit text (system instruction + context + request) is stored, not
     /// the wire text, so the viewer shows the whole payload the model saw.
-/// - Input: `preparation` — SendContextPreparation
-/// - Output: [MessagePartContent]
-/// - What: The chat part that carries the pack behind the "Контекст" button. Empty when no pack was built, so a plain message stays a plain message. The audit text (system instruction + context + request) is stored, not the wire text, so the viewer shows the whole payload the model saw.
-/// - Dependencies: `SendContextPreparation`, `MessagePartContent`
+    /// - Input: `preparation` — SendContextPreparation
+    /// - Output: [MessagePartContent]
+    /// - What: The chat part that carries the pack behind the "Контекст" button. Empty when no pack was built, so a plain message stays a plain message. The audit text (system instruction + context + request) is stored, not the wire text, so the viewer shows the whole payload the model saw.
+    /// - Dependencies: `SendContextPreparation`, `MessagePartContent`
     package static func contextParts(_ preparation: SendContextPreparation) -> [MessagePartContent] {
         guard let pack = preparation.pack, !pack.auditText.isEmpty else { return [] }
         return [.compiledContext(pack.auditText)]
@@ -220,10 +220,10 @@ package enum SendContextPreparationLogic {
     /// Same as `prepare`, off the main thread: ranking and reading files are
     /// synchronous disk work and must not freeze the composer. The caller owns
     /// the "compiling" state so the UI can show it.
-/// - Input: `message` — String, `records` — [FileIndexRecord], `projectPath` — String, `isEnabled` — Bool, `memories` — [ProjectMemoryChunk], `ledger` — TaskLedger?, `extraWarning` — String?, `localPlan` — LocalQueryPlanResult?, `board` — ContextBoard?, `priorTurns` — [ChatHistoryBuilder.Turn], `isPlanMode` — Bool, `systemPrompt` — String?
-/// - Output: нет
-/// - What: Same as `prepare`, off the main thread: ranking and reading files are synchronous disk work and must not freeze the composer. The caller owns the "compiling" state so the UI can show it.
-/// - Dependencies: `FileIndexRecord`, `ProjectMemoryChunk`, `TaskLedger`, `LocalQueryPlanResult`, `ContextBoard`, `ChatHistoryBuilder`
+    /// - Input: `message` — String, `records` — [FileIndexRecord], `projectPath` — String, `isEnabled` — Bool, `memories` — [ProjectMemoryChunk], `ledger` — TaskLedger?, `extraWarning` — String?, `localPlan` — LocalQueryPlanResult?, `board` — ContextBoard?, `priorTurns` — [ChatHistoryBuilder.Turn], `isPlanMode` — Bool, `systemPrompt` — String?
+    /// - Output: нет
+    /// - What: Same as `prepare`, off the main thread: ranking and reading files are synchronous disk work and must not freeze the composer. The caller owns the "compiling" state so the UI can show it.
+    /// - Dependencies: `FileIndexRecord`, `ProjectMemoryChunk`, `TaskLedger`, `LocalQueryPlanResult`, `ContextBoard`, `ChatHistoryBuilder`
     package static func prepareAsync(message: String,
                             records: [FileIndexRecord],
                             projectPath: String,
@@ -278,10 +278,10 @@ package enum SendContextPreparationLogic {
     /// nothing). Shown in the "Контекст" sheet so the user never sees an
     /// empty window: either the collected pack's contents, or an honest
     /// reason (first turn, project-less chat, no evidence, error, disabled).
-/// - Input: `preparation` — SendContextPreparation
-/// - Output: String
-/// - What: Human-readable summary of what context compilation did (or why it did nothing). Shown in the "Контекст" sheet so the user never sees an empty window: either the collected pack's contents, or an honest reason (first turn, project-less chat, no evidence, error, disabled).
-/// - Dependencies: `SendContextPreparation`, `AttachedFilePromptLogic.sectionTitle`
+    /// - Input: `preparation` — SendContextPreparation
+    /// - Output: String
+    /// - What: Human-readable summary of what context compilation did (or why it did nothing). Shown in the "Контекст" sheet so the user never sees an empty window: either the collected pack's contents, or an honest reason (first turn, project-less chat, no evidence, error, disabled).
+    /// - Dependencies: `SendContextPreparation`, `AttachedFilePromptLogic.sectionTitle`
     package static func summary(_ preparation: SendContextPreparation) -> String {
         switch preparation.status {
         case .compiled:

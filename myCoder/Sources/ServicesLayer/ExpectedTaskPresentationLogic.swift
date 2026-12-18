@@ -6,10 +6,10 @@ import MyCoderStorage
 /// reason. Pure, so the card's states are testable without SwiftUI.
 package enum ExpectedTaskPresentationLogic {
 
-/// - Input: status
-/// - Output: localization key
-/// - What: maps each status to its label
-/// - Dependencies: AppLocalizationKey
+    /// - Input: status
+    /// - Output: localization key
+    /// - What: maps each status to its label
+    /// - Dependencies: AppLocalizationKey
     package static func labelKey(for status: ExpectedTask.Status) -> AppLocalizationKey {
         switch status {
         case .pending: return .locExpectedTaskPending
@@ -25,10 +25,10 @@ package enum ExpectedTaskPresentationLogic {
         }
     }
 
-/// - Input: status
-/// - Output: SF Symbol name
-/// - What: picture for the card
-/// - Dependencies: none
+    /// - Input: status
+    /// - Output: SF Symbol name
+    /// - What: picture for the card
+    /// - Dependencies: none
     package static func icon(for status: ExpectedTask.Status) -> String {
         switch status {
         case .pending: return "clock"
@@ -45,10 +45,10 @@ package enum ExpectedTaskPresentationLogic {
     }
 
     /// Semantic tone name; the view maps it to a palette colour.
-/// - Input: status
-/// - Output: semantic tone name
-/// - What: palette meaning resolved by the view
-/// - Dependencies: none
+    /// - Input: status
+    /// - Output: semantic tone name
+    /// - What: palette meaning resolved by the view
+    /// - Dependencies: none
     package static func tone(for status: ExpectedTask.Status) -> String {
         switch status {
         case .pending, .assessing, .deferred: return "muted"
@@ -61,10 +61,10 @@ package enum ExpectedTaskPresentationLogic {
     }
 
     /// One-line title: first line, capped, never empty.
-/// - Input: task
-/// - Output: one-line title
-/// - What: first non-empty line, capped at 80
-/// - Dependencies: none
+    /// - Input: task
+    /// - Output: one-line title
+    /// - What: first non-empty line, capped at 80
+    /// - Dependencies: none
     package static func title(for task: ExpectedTask) -> String {
         let firstLine = task.text
             .components(separatedBy: .newlines)
@@ -76,10 +76,10 @@ package enum ExpectedTaskPresentationLogic {
     }
 
     /// Reason shown under the title, if any.
-/// - Input: task
-/// - Output: trimmed reason or nil
-/// - What: hides empty reasons
-/// - Dependencies: none
+    /// - Input: task
+    /// - Output: trimmed reason or nil
+    /// - What: hides empty reasons
+    /// - Dependencies: none
     package static func reasonText(for task: ExpectedTask) -> String? {
         guard let reason = task.reason?.trimmingCharacters(in: .whitespacesAndNewlines),
               !reason.isEmpty else { return nil }
@@ -87,10 +87,10 @@ package enum ExpectedTaskPresentationLogic {
     }
 
     /// Files worth showing on the card: conflicts first, then targets.
-/// - Input: task
-/// - Output: compact file list or nil
-/// - What: conflicts first, then targets, +N suffix
-/// - Dependencies: none
+    /// - Input: task
+    /// - Output: compact file list or nil
+    /// - What: conflicts first, then targets, +N suffix
+    /// - Dependencies: none
     package static func filesText(for task: ExpectedTask) -> String? {
         let files = task.conflictFiles.isEmpty
             ? task.targetFiles.sorted()
@@ -101,10 +101,10 @@ package enum ExpectedTaskPresentationLogic {
     }
 
     /// A task is actionable (cancel / open) until it is terminal.
-/// - Input: task
-/// - Output: Bool
-/// - What: non-terminal tasks can still be cancelled
-/// - Dependencies: ExpectedTask.isTerminal
+    /// - Input: task
+    /// - Output: Bool
+    /// - What: non-terminal tasks can still be cancelled
+    /// - Dependencies: ExpectedTask.isTerminal
     package static func isActionable(_ task: ExpectedTask) -> Bool {
         !task.isTerminal
     }

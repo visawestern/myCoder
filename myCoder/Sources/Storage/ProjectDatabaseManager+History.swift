@@ -75,10 +75,10 @@ extension ProjectDatabaseManager {
 
     /// Номер сообщения из метаданных undo-записи. Старые записи метаданных не
     /// имеют — для них возвращается nil, и откат использует время.
-/// - Input: `raw` — String?
-/// - Output: String?
-/// - What: Номер сообщения из метаданных undo-записи. Старые записи метаданных не имеют — для них возвращается nil, и откат использует время.
-/// - Dependencies: `JSONSerialization.jsonObject`
+    /// - Input: `raw` — String?
+    /// - Output: String?
+    /// - What: Номер сообщения из метаданных undo-записи. Старые записи метаданных не имеют — для них возвращается nil, и откат использует время.
+    /// - Dependencies: `JSONSerialization.jsonObject`
     package static func undoMessageId(fromMetadata raw: String?) -> String? {
         guard let raw,
               let data = raw.data(using: .utf8),
@@ -92,10 +92,10 @@ extension ProjectDatabaseManager {
 
     /// Returns undo entries newest-first, matching how a rollback list is
     /// presented to the user (most recent action on top).
-/// - Input: `sessionIdValue` — String, `onlyUsable` — Bool
-/// - Output: [ProjectUndoEntryRecord]
-/// - What: Returns undo entries newest-first, matching how a rollback list is presented to the user (most recent action on top).
-/// - Dependencies: `ProjectUndoEntryRecord`, `SQLiteSafeQuery.rows`, `TimeInterval`
+    /// - Input: `sessionIdValue` — String, `onlyUsable` — Bool
+    /// - Output: [ProjectUndoEntryRecord]
+    /// - What: Returns undo entries newest-first, matching how a rollback list is presented to the user (most recent action on top).
+    /// - Dependencies: `ProjectUndoEntryRecord`, `SQLiteSafeQuery.rows`, `TimeInterval`
     package func getUndoStack(sessionId sessionIdValue: String, onlyUsable: Bool = false) throws -> [ProjectUndoEntryRecord] {
         touch()
         var query = undoStack.filter(undoSessionId == sessionIdValue)
@@ -119,10 +119,10 @@ extension ProjectDatabaseManager {
     /// Marks a specific undo entry as consumed (soft delete), independent of
     /// every other entry — this is what makes point-in-time (not just
     /// "undo everything") rollback possible.
-/// - Input: `id` — String
-/// - Output: нет
-/// - What: Marks a specific undo entry as consumed (soft delete), independent of every other entry — this is what makes point-in-time (not just "undo everything") rollback possible.
-/// - Dependencies: нет
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Marks a specific undo entry as consumed (soft delete), independent of every other entry — this is what makes point-in-time (not just "undo everything") rollback possible.
+    /// - Dependencies: нет
     package func markUndoEntryUsed(id: String) throws {
         touch()
         let row = undoStack.filter(undoId == id)

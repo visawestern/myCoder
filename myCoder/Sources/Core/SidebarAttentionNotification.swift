@@ -5,10 +5,10 @@ import Foundation
 package enum SidebarAttentionNotification {
     package static let changed = Notification.Name("myCoderAttentionChanged")
 
-/// - Input: нет.
-/// - Output: нет.
-/// - What: рассылает `changed`, чтобы сайдбар пересчитал индикаторы внимания.
-/// - Dependencies: `NotificationCenter.default`, `changed`.
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: рассылает `changed`, чтобы сайдбар пересчитал индикаторы внимания.
+    /// - Dependencies: `NotificationCenter.default`, `changed`.
     package static func post() {
         NotificationCenter.default.post(name: changed, object: nil)
     }

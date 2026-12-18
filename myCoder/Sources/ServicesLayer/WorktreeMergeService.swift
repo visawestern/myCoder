@@ -45,10 +45,10 @@ package actor WorktreeMergeService {
 
     /// Production dependencies: real git and the project's detected test
     /// runner (no runner → the merge is reported as unchecked, never "green").
-/// - Input: none
-/// - Output: dependencies
-/// - What: real git plus the detected test runner
-/// - Dependencies: GitRepository, TestRunnerDetector, ProjectShellRunner
+    /// - Input: none
+    /// - Output: dependencies
+    /// - What: real git plus the detected test runner
+    /// - Dependencies: GitRepository, TestRunnerDetector, ProjectShellRunner
     package static func productionDependencies() -> Dependencies {
         Dependencies(
             runGit: { arguments, directory in
@@ -75,7 +75,7 @@ package actor WorktreeMergeService {
     /// - Input: the worker's worktree and the main checkout.
     /// - Output: the merge outcome.
     /// - What: stages everything in the worktree, takes the diff against
-/// - Dependencies: runGit, runTests, patch file
+    /// - Dependencies: runGit, runTests, patch file
     package func merge(worktree: URL, into repoRoot: URL) async -> WorktreeMergeResult {
         // git writes the patch straight to the file: the runner trims its
         // output, which cut trailing blank context lines and made `git apply`
@@ -125,10 +125,10 @@ package actor WorktreeMergeService {
         }
     }
 
-/// - Input: error
-/// - Output: message
-/// - What: prefers the localized description
-/// - Dependencies: NSError
+    /// - Input: error
+    /// - Output: message
+    /// - What: prefers the localized description
+    /// - Dependencies: NSError
     private func errorText(_ error: Error) -> String {
         if let localized = (error as? LocalizedError)?.errorDescription, !localized.isEmpty {
             return localized

@@ -47,10 +47,10 @@ package enum WebVendorErrorPlaceholderLogic {
     ]
 
     /// True when the element's class marks it as a vendor error placeholder.
-/// - Input: `classAttribute` — String
-/// - Output: Bool
-/// - What: True when the element's class marks it as a vendor error placeholder.
-/// - Dependencies: нет
+    /// - Input: `classAttribute` — String
+    /// - Output: Bool
+    /// - What: True when the element's class marks it as a vendor error placeholder.
+    /// - Dependencies: нет
     package static func isErrorElement(classAttribute: String) -> Bool {
         let lower = classAttribute.lowercased()
         return errorClassFragments.contains { lower.contains($0) }
@@ -58,10 +58,10 @@ package enum WebVendorErrorPlaceholderLogic {
 
     /// True when the text is a vendor error placeholder rather than a model
     /// answer. Short safety: degenerate texts (< 4 chars) never match.
-/// - Input: `text` — String
-/// - Output: Bool
-/// - What: True when the text is a vendor error placeholder rather than a model answer. Short safety: degenerate texts (< 4 chars) never match.
-/// - Dependencies: нет
+    /// - Input: `text` — String
+    /// - Output: Bool
+    /// - What: True when the text is a vendor error placeholder rather than a model answer. Short safety: degenerate texts (< 4 chars) never match.
+    /// - Dependencies: нет
     package static func isErrorPlaceholder(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 4 else { return false }
@@ -71,10 +71,10 @@ package enum WebVendorErrorPlaceholderLogic {
 
     /// True when the text may be presented as a genuine model answer:
     /// non-empty AND not a vendor error placeholder.
-/// - Input: `text` — String
-/// - Output: Bool
-/// - What: True when the text may be presented as a genuine model answer: non-empty AND not a vendor error placeholder.
-/// - Dependencies: нет
+    /// - Input: `text` — String
+    /// - Output: Bool
+    /// - What: True when the text may be presented as a genuine model answer: non-empty AND not a vendor error placeholder.
+    /// - Dependencies: нет
     package static func isGenuineAnswer(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }

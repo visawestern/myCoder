@@ -10,10 +10,10 @@ import MyCoderStorage
 /// and inserted a `"[N image(s) attached]"` text placeholder (Блок 1 п.2 bug).
 package enum ACPMessageBuilder {
     /// Build a single user message with text + file names + real image data URLs.
-/// - Input: `text` — String, `fileNames` — [String], `images` — [(mimeType: String, base64: String)]
-/// - Output: ACPRequestMessage
-/// - What: Build a single user message with text + file names + real image data URLs.
-/// - Dependencies: `ACPRequestMessage`, `ACPContentPart`
+    /// - Input: `text` — String, `fileNames` — [String], `images` — [(mimeType: String, base64: String)]
+    /// - Output: ACPRequestMessage
+    /// - What: Build a single user message with text + file names + real image data URLs.
+    /// - Dependencies: `ACPRequestMessage`, `ACPContentPart`
     package static func buildUserMessage(text: String,
                                  fileNames: [String],
                                  images: [(mimeType: String, base64: String)]) -> ACPRequestMessage {
@@ -45,10 +45,10 @@ package enum ACPMessageBuilder {
     }
 
     /// Convenience: build from typed arrays matching the app's attachment types.
-/// - Input: `text` — String, `files` — [String], `imageBase64ByMime` — [(String, String)]
-/// - Output: ACPRequestMessage
-/// - What: Convenience: build from typed arrays matching the app's attachment types.
-/// - Dependencies: `ACPRequestMessage`
+    /// - Input: `text` — String, `files` — [String], `imageBase64ByMime` — [(String, String)]
+    /// - Output: ACPRequestMessage
+    /// - What: Convenience: build from typed arrays matching the app's attachment types.
+    /// - Dependencies: `ACPRequestMessage`
     package static func buildUserMessage(text: String, files: [String], imageBase64ByMime: [(String, String)]) -> ACPRequestMessage {
         buildUserMessage(text: text, fileNames: files,
                          images: imageBase64ByMime.map { (mimeType: $0.0, base64: $0.1) })

@@ -51,7 +51,7 @@ package enum ChatWorkStateService {
     /// - Input: the chat id, whether a turn runs, its messages, approvals,
     /// - Output: the snapshot.
     /// - What: derives the recent tool sequence and the files the running
-/// - Dependencies: WorkStageLogic, toolCalls, touchedFiles
+    /// - Dependencies: WorkStageLogic, toolCalls, touchedFiles
     package static func snapshot(sessionID: String,
                          isLoading: Bool,
                          messages: [Message],
@@ -100,10 +100,10 @@ package enum ChatWorkStateService {
     }
 
     /// All tool calls of the transcript in arrival order.
-/// - Input: messages
-/// - Output: ordered tool calls
-/// - What: flattens tool-call parts of the transcript
-/// - Dependencies: MessagePartContent
+    /// - Input: messages
+    /// - Output: ordered tool calls
+    /// - What: flattens tool-call parts of the transcript
+    /// - Dependencies: MessagePartContent
     package static func toolCalls(in messages: [Message]) -> [Call] {
         var calls: [Call] = []
         for message in messages {
@@ -118,10 +118,10 @@ package enum ChatWorkStateService {
 
     /// Files mutated by this turn's calls. Only tools known to change files
     /// count; a read of a file is not a touch.
-/// - Input: calls
-/// - Output: mutated paths
-/// - What: keeps only mutating tools with a decodable path argument
-/// - Dependencies: WorkStageLogic.mutatingTools, pathArgumentKeys, arguments
+    /// - Input: calls
+    /// - Output: mutated paths
+    /// - What: keeps only mutating tools with a decodable path argument
+    /// - Dependencies: WorkStageLogic.mutatingTools, pathArgumentKeys, arguments
     package static func touchedFiles(in calls: [Call]) -> Set<String> {
         var paths: Set<String> = []
         for call in calls {
@@ -139,11 +139,11 @@ package enum ChatWorkStateService {
     }
 
     /// Files the chat worked with (read or changed), most recent first.
-/// - Input: messages of the chat
-/// - Output: path arguments of reading/mutating tool calls, newest first, unique
-/// - What: the next turn most likely needs the files the previous turns
-///   touched; `ContextFocusFiles` turns them into index paths
-/// - Dependencies: toolCalls, WorkStageLogic tool sets, pathArgumentKeys
+    /// - Input: messages of the chat
+    /// - Output: path arguments of reading/mutating tool calls, newest first, unique
+    /// - What: the next turn most likely needs the files the previous turns
+    ///   touched; `ContextFocusFiles` turns them into index paths
+    /// - Dependencies: toolCalls, WorkStageLogic tool sets, pathArgumentKeys
     package static func recentFiles(in messages: [Message], limit: Int) -> [String] {
         guard limit > 0 else { return [] }
         let relevant = WorkStageLogic.mutatingTools.union(["read_file", "read_symbol"])
@@ -165,10 +165,10 @@ package enum ChatWorkStateService {
 
     /// Tool arguments are a JSON object string; a truncated payload yields nil
     /// instead of a made-up dictionary.
-/// - Input: raw JSON string
-/// - Output: string-valued dictionary or nil
-/// - What: decodes tool arguments without inventing values
-/// - Dependencies: JSONSerialization
+    /// - Input: raw JSON string
+    /// - Output: string-valued dictionary or nil
+    /// - What: decodes tool arguments without inventing values
+    /// - Dependencies: JSONSerialization
     package static func arguments(from raw: String) -> [String: String]? {
         guard let data = raw.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

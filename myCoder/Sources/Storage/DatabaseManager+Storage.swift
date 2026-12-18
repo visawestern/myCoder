@@ -73,10 +73,10 @@ extension DatabaseManager {
     // MARK: - Storage Management
     
     /// Archive sessions not updated in more than `days` days
-/// - Input: `days` — Int
-/// - Output: нет
-/// - What: Archive sessions not updated in more than `days` days
-/// - Dependencies: `DatabaseError.notInitialized`
+    /// - Input: `days` — Int
+    /// - Output: нет
+    /// - What: Archive sessions not updated in more than `days` days
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func archiveSessionsOlderThan(days: Int) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         let cutoff = Int64(Date().timeIntervalSince1970) - Int64(max(0, days) * 86400)
@@ -85,10 +85,10 @@ extension DatabaseManager {
     }
     
     /// Unarchive a session
-/// - Input: `id` — String
-/// - Output: нет
-/// - What: Unarchive a session
-/// - Dependencies: `DatabaseError.notInitialized`, `UPDATE`, `SET`, `WHERE`, `AND`, `IS`
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Unarchive a session
+    /// - Dependencies: `DatabaseError.notInitialized`, `UPDATE`, `SET`, `WHERE`, `AND`, `IS`
     package func unarchiveSession(id: String) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         // Only an actually archived session changes state. Touching
@@ -110,10 +110,10 @@ extension DatabaseManager {
     /// (F-R5-1): every session goes through `deleteSession(id:)`, which
     /// removes messages, parts, tool calls, file changes, undo rows,
     /// expected tasks and routes explicitly.
-/// - Input: нет
-/// - Output: Int
-/// - What: Hard delete all archived sessions and their dependents. Foreign keys are OFF by SQLite default, so declared schema cascades never fire (F-R5-1): every session goes through `deleteSession(id:)`, which removes messages, parts, tool calls, file changes, undo rows, expected tasks and routes explicitly.
-/// - Dependencies: `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`
+    /// - Input: нет
+    /// - Output: Int
+    /// - What: Hard delete all archived sessions and their dependents. Foreign keys are OFF by SQLite default, so declared schema cascades never fire (F-R5-1): every session goes through `deleteSession(id:)`, which removes messages, parts, tool calls, file changes, undo rows, expected tasks and routes explicitly.
+    /// - Dependencies: `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`
     package func deleteArchivedSessions() throws -> Int {
         guard let db = db else { throw DatabaseError.notInitialized }
         let archivedIDs = try SQLiteSafeQuery.rows(
@@ -128,10 +128,10 @@ extension DatabaseManager {
     /// SQLite default, so dependents are removed explicitly (schema FKs alone
     /// leave orphaned messages/parts behind).
     @discardableResult
-/// - Input: `id` — String
-/// - Output: Bool
-/// - What: Hard delete one session and its messages. Foreign keys are OFF by SQLite default, so dependents are removed explicitly (schema FKs alone leave orphaned messages/parts behind).
-/// - Dependencies: `DatabaseError.notInitialized`
+    /// - Input: `id` — String
+    /// - Output: Bool
+    /// - What: Hard delete one session and its messages. Foreign keys are OFF by SQLite default, so dependents are removed explicitly (schema FKs alone leave orphaned messages/parts behind).
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func deleteSession(id: String) throws -> Bool {
         guard let db = db else { throw DatabaseError.notInitialized }
         // Один атомарный шаг: сбой посреди удаления больше не оставляет
@@ -184,10 +184,10 @@ extension DatabaseManager {
     
     /// Hard delete sessions older than N days, with all dependents (see
     /// `deleteArchivedSessions` — FK cascades are inert with foreign_keys OFF).
-/// - Input: `days` — Int
-/// - Output: Int
-/// - What: Hard delete sessions older than N days, with all dependents (see `deleteArchivedSessions` — FK cascades are inert with foreign_keys OFF).
-/// - Dependencies: `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`
+    /// - Input: `days` — Int
+    /// - Output: Int
+    /// - What: Hard delete sessions older than N days, with all dependents (see `deleteArchivedSessions` — FK cascades are inert with foreign_keys OFF).
+    /// - Dependencies: `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`
     package func deleteSessionsOlderThan(days: Int) throws -> Int {
         guard let db = db else { throw DatabaseError.notInitialized }
         let cutoff = Int64(Date().timeIntervalSince1970) - Int64(max(0, days) * 86400)
@@ -200,10 +200,10 @@ extension DatabaseManager {
     }
     
     /// Count messages in the database
-/// - Input: нет
-/// - Output: Int
-/// - What: Count messages in the database
-/// - Dependencies: `DatabaseError.notInitialized`
+    /// - Input: нет
+    /// - Output: Int
+    /// - What: Count messages in the database
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func messageCount() throws -> Int {
         guard let db = db else { throw DatabaseError.notInitialized }
         return try db.scalar(messages.count)
@@ -211,10 +211,10 @@ extension DatabaseManager {
 
     /// Count messages of one session. Used for tail-paging the history
     /// (newest-N initial load + older pages) without fetching everything.
-/// - Input: `sessionIdValue` — String
-/// - Output: Int
-/// - What: Count messages of one session. Used for tail-paging the history (newest-N initial load + older pages) without fetching everything.
-/// - Dependencies: `DatabaseError.notInitialized`
+    /// - Input: `sessionIdValue` — String
+    /// - Output: Int
+    /// - What: Count messages of one session. Used for tail-paging the history (newest-N initial load + older pages) without fetching everything.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func countMessages(sessionId sessionIdValue: String) throws -> Int {
         guard let db = db else { throw DatabaseError.notInitialized }
         return try db.scalar(messages.filter(messageSessionId == sessionIdValue).count)
@@ -222,10 +222,10 @@ extension DatabaseManager {
 
     /// User messages that carry visible text — the unit the chat navigator
     /// numbers across the whole session.
-/// - Input: `sessionIdValue` — String
-/// - Output: Int
-/// - What: User messages that carry visible text — the unit the chat navigator numbers across the whole session.
-/// - Dependencies: `DatabaseError.notInitialized`
+    /// - Input: `sessionIdValue` — String
+    /// - Output: Int
+    /// - What: User messages that carry visible text — the unit the chat navigator numbers across the whole session.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func countUserMessages(sessionId sessionIdValue: String) throws -> Int {
         guard let db = db else { throw DatabaseError.notInitialized }
         let query = messages.filter(
@@ -240,10 +240,10 @@ extension DatabaseManager {
     /// Блок 2 п.13-14). Uses the existing model_id/provider_id/prompt_tokens/
     /// completion_tokens/cost_usd columns. costUSD is nil only when the
     /// provider reported no cost (local).
-/// - Input: нет
-/// - Output: [UsageDataPoint]
-/// - What: Read real per-message usage data points for statistics (plan Раздел 10 Блок 2 п.13-14). Uses the existing model_id/provider_id/prompt_tokens/ completion_tokens/cost_usd columns. costUSD is nil only when the provider reported no cost (local).
-/// - Dependencies: `UsageDataPoint`, `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`, `TimeInterval`
+    /// - Input: нет
+    /// - Output: [UsageDataPoint]
+    /// - What: Read real per-message usage data points for statistics (plan Раздел 10 Блок 2 п.13-14). Uses the existing model_id/provider_id/prompt_tokens/ completion_tokens/cost_usd columns. costUSD is nil only when the provider reported no cost (local).
+    /// - Dependencies: `UsageDataPoint`, `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`, `TimeInterval`
     package func usageDataPoints() throws -> [UsageDataPoint] {
         guard let db = db else { throw DatabaseError.notInitialized }
         var points: [UsageDataPoint] = []
@@ -264,10 +264,10 @@ extension DatabaseManager {
     }
     
     /// Count sessions per project
-/// - Input: нет
-/// - Output: [(projectId: String, active: Int, archived: Int)]
-/// - What: Count sessions per project
-/// - Dependencies: `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`, `SELECT`, `COUNT`, `FROM`, `WHERE`
+    /// - Input: нет
+    /// - Output: [(projectId: String, active: Int, archived: Int)]
+    /// - What: Count sessions per project
+    /// - Dependencies: `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`, `SELECT`, `COUNT`, `FROM`, `WHERE`
     package func sessionCountsByProject() throws -> [(projectId: String, active: Int, archived: Int)] {
         guard let db = db else { throw DatabaseError.notInitialized }
         var results: [(String, Int, Int)] = []
@@ -291,10 +291,10 @@ extension DatabaseManager {
     }
     
     /// Total database file size in bytes
-/// - Input: нет
-/// - Output: UInt64
-/// - What: Total database file size in bytes
-/// - Dependencies: `UInt64`, `FileManager.default`
+    /// - Input: нет
+    /// - Output: UInt64
+    /// - What: Total database file size in bytes
+    /// - Dependencies: `UInt64`, `FileManager.default`
     package func databaseFileSize() -> UInt64 {
         guard !isInMemory else { return 0 }
         let path = dbPath

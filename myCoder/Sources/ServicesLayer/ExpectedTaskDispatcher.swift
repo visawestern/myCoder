@@ -48,10 +48,10 @@ package final class ExpectedTaskDispatcher: ObservableObject {
     }
 
     /// Production worker: a real child chat in the database.
-/// - Input: description, prompt, context
-/// - Output: child id, text, failed
-/// - What: production child chat
-/// - Dependencies: SubagentRunner
+    /// - Input: description, prompt, context
+    /// - Output: child id, text, failed
+    /// - What: production child chat
+    /// - Dependencies: SubagentRunner
     package static func defaultWorker(description: String,
                               prompt: String,
                               context: SubagentRunner.Context) async
@@ -68,10 +68,10 @@ package final class ExpectedTaskDispatcher: ObservableObject {
     /// flight, a cancelled one still finishing included (audit 2026-12-11,
     /// F46): `cancel` drops the handle at once, so `running` alone could
     /// look empty while a permit was still held.
-/// - Input: limits
-/// - Output: none
-/// - What: rebuilds the semaphore only when idle
-/// - Dependencies: AsyncSemaphore, limits
+    /// - Input: limits
+    /// - Output: none
+    /// - What: rebuilds the semaphore only when idle
+    /// - Dependencies: AsyncSemaphore, limits
     package func applyLimits(_ limits: ExpectedTaskLimits) {
         self.limits = limits
         guard inFlight == 0 else { return }
@@ -80,10 +80,10 @@ package final class ExpectedTaskDispatcher: ObservableObject {
 
     /// Start a task in the background. The semaphore caps how many run at
     /// once; the returned handle lets tests await (or cancel) it.
-/// - Input: taskID, sessionID, context, prompt
-/// - Output: task handle or nil
-/// - What: starts under the parallel and per-chat caps
-/// - Dependencies: semaphore, store, limits
+    /// - Input: taskID, sessionID, context, prompt
+    /// - Output: task handle or nil
+    /// - What: starts under the parallel and per-chat caps
+    /// - Dependencies: semaphore, store, limits
     @discardableResult
     package func enqueue(taskID: UUID,
                  sessionID: String,
@@ -115,10 +115,10 @@ package final class ExpectedTaskDispatcher: ObservableObject {
 
     /// Cancel a task: the in-flight child is cancelled and the task becomes
     /// terminal, so a late result can never overwrite it.
-/// - Input: taskID, sessionID
-/// - Output: none
-/// - What: cancels the handle and marks the task terminal
-/// - Dependencies: store.cancel
+    /// - Input: taskID, sessionID
+    /// - Output: none
+    /// - What: cancels the handle and marks the task terminal
+    /// - Dependencies: store.cancel
     package func cancel(taskID: UUID, sessionID: String) {
         running[taskID]?.cancel()
         running[taskID] = nil
@@ -141,10 +141,10 @@ package final class ExpectedTaskDispatcher: ObservableObject {
 
     // MARK: - One task
 
-/// - Input: taskID, sessionID, context, prompt
-/// - Output: none
-/// - What: worker then verifier, updating the task
-/// - Dependencies: worker, store, ExpectedTaskVerificationLogic
+    /// - Input: taskID, sessionID, context, prompt
+    /// - Output: none
+    /// - What: worker then verifier, updating the task
+    /// - Dependencies: worker, store, ExpectedTaskVerificationLogic
     private func run(taskID: UUID,
                      sessionID: String,
                      context: SubagentRunner.Context,

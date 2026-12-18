@@ -185,10 +185,10 @@ package enum DirectChatStreamer {
         var continuationFailures = 0
         // После частичного ответа повторяем только недостающую часть.
         // Ошибки квоты и авторизации по-прежнему обрабатывает ротация.
-/// - Input: `error` — ошибка продолжения.
-/// - Output: нет; бросает исходную ошибку, если продолжение невозможно.
-/// - What: при транзиентной ошибке и остатке продолжений делает retry с джиттером.
-/// - Dependencies: `ModelRotationLogic`, `RequestRetryPolicy`, `continuationCount`.
+        /// - Input: `error` — ошибка продолжения.
+        /// - Output: нет; бросает исходную ошибку, если продолжение невозможно.
+        /// - What: при транзиентной ошибке и остатке продолжений делает retry с джиттером.
+        /// - Dependencies: `ModelRotationLogic`, `RequestRetryPolicy`, `continuationCount`.
         func retryContinuation(_ error: Error) async throws {
             try Task.checkCancellation()
             guard continuationCount > 0, ModelRotationLogic.classify(error) == .transient else {

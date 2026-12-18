@@ -19,8 +19,8 @@ package enum OrchestratorIntakePlanner {
     ///   optional model completer.
     /// - Input: the new task, the running chat snapshot, the UI language,
     /// - Output: a clamped proposal.
-/// - What: asks the model, parses, clamps
-/// - Dependencies: promptMessages, parse, OrchestratorIntakeLogic
+    /// - What: asks the model, parses, clamps
+    /// - Dependencies: promptMessages, parse, OrchestratorIntakeLogic
     package static func assess(task: ExpectedTask,
                        snapshot: ChatWorkSnapshot,
                        language: AppLanguage,
@@ -63,10 +63,10 @@ package enum OrchestratorIntakePlanner {
 
     // MARK: - Prompt
 
-/// - Input: task, snapshot, language
-/// - Output: chat messages
-/// - What: assembles the request
-/// - Dependencies: systemPrompt, userContent
+    /// - Input: task, snapshot, language
+    /// - Output: chat messages
+    /// - What: assembles the request
+    /// - Dependencies: systemPrompt, userContent
     package static func promptMessages(task: ExpectedTask,
                                snapshot: ChatWorkSnapshot,
                                language: AppLanguage,
@@ -76,10 +76,10 @@ package enum OrchestratorIntakePlanner {
                                                               pointContextSummary: pointContextSummary))]
     }
 
-/// - Input: language
-/// - Output: instruction
-/// - What: JSON contract for the dispatcher
-/// - Dependencies: none
+    /// - Input: language
+    /// - Output: instruction
+    /// - What: JSON contract for the dispatcher
+    /// - Dependencies: none
     package static func systemPrompt(language: AppLanguage) -> String {
         if language == .russian {
             return "Ты — диспетчер оркестратора myCoder. Тебе дают новую директиву пользователя и снимок текущей работы чата. "
@@ -95,10 +95,10 @@ package enum OrchestratorIntakePlanner {
             + "\"parallelPrompt\":\"...\",\"verifyPrompt\":\"...\",\"gateCommit\":true,\"deferTrigger\":\"after_main_turn\"}"
     }
 
-/// - Input: task, snapshot
-/// - Output: text
-/// - What: directive plus compact work state
-/// - Dependencies: ChatWorkSnapshot
+    /// - Input: task, snapshot
+    /// - Output: text
+    /// - What: directive plus compact work state
+    /// - Dependencies: ChatWorkSnapshot
     package static func userContent(task: ExpectedTask, snapshot: ChatWorkSnapshot,
                             pointContextSummary: String? = nil) -> String {
         var lines: [String] = ["New directive:", task.text, "", "Running chat snapshot:"]
@@ -138,7 +138,7 @@ package enum OrchestratorIntakePlanner {
     /// - Input: raw model answer (JSON possibly wrapped in prose).
     /// - Output: the proposal, or nil when nothing usable was found.
     /// - What: reads the first balanced JSON object; unknown disposition maps
-/// - Dependencies: WebToolProtocolEmulator.balancedJSONObject, mapDisposition
+    /// - Dependencies: WebToolProtocolEmulator.balancedJSONObject, mapDisposition
     package static func parse(_ text: String) -> IntakeProposal? {
         guard let start = text.firstIndex(of: "{"),
               let (object, _) = WebToolProtocolEmulator.balancedJSONObject(in: text, from: start),
@@ -173,8 +173,8 @@ package enum OrchestratorIntakePlanner {
 
     /// - Input: raw disposition string from the model.
     /// - Output: a known disposition; anything unknown defers.
-/// - What: maps known aliases, unknown defers
-/// - Dependencies: none
+    /// - What: maps known aliases, unknown defers
+    /// - Dependencies: none
     package static func mapDisposition(_ raw: String?) -> ExpectedTask.Disposition {
         switch (raw ?? "").lowercased().replacingOccurrences(of: "-", with: "_") {
         case "parallel": return .parallel

@@ -83,10 +83,10 @@ package enum MarkdownCodeSegmentLogic {
     /// selectable markdown renderer. Prewarming these (and not the raw
     /// message with its fenced code blocks) is what makes a prewarmed entry
     /// actually hit when the row appears.
-/// - Input: `text` — String
-/// - Output: [String]
-/// - What: Prose pieces of one message, exactly as the chat hands them to the selectable markdown renderer. Prewarming these (and not the raw message with its fenced code blocks) is what makes a prewarmed entry actually hit when the row appears.
-/// - Dependencies: нет
+    /// - Input: `text` — String
+    /// - Output: [String]
+    /// - What: Prose pieces of one message, exactly as the chat hands them to the selectable markdown renderer. Prewarming these (and not the raw message with its fenced code blocks) is what makes a prewarmed entry actually hit when the row appears.
+    /// - Dependencies: нет
     package static func proseTexts(from text: String) -> [String] {
         segments(from: text).compactMap { segment in
             guard case .prose(let prose) = segment else { return nil }

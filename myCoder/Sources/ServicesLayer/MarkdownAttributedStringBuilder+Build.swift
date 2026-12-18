@@ -4,10 +4,10 @@ import AppKit
 import MyCoderCore
 import MyCoderStorage
 extension MarkdownAttributedStringBuilder {
-/// - Input: `text`; `fontSize`; `textColor`; `projectRoot`; `codeSettings`; `isLightInterface`.
-/// - Output: атрибутированная строка разметки.
-/// - What: парсит markdown на блоки и собирает строку: заголовки, параграфы, списки, код, таблицы, математика.
-/// - Dependencies: `MarkdownDocumentParser`, `InterfacePalette`, `CodeSyntaxHighlighter`, `LaTeXMathRenderer`, `appendInline`, `appendTable`.
+    /// - Input: `text`; `fontSize`; `textColor`; `projectRoot`; `codeSettings`; `isLightInterface`.
+    /// - Output: атрибутированная строка разметки.
+    /// - What: парсит markdown на блоки и собирает строку: заголовки, параграфы, списки, код, таблицы, математика.
+    /// - Dependencies: `MarkdownDocumentParser`, `InterfacePalette`, `CodeSyntaxHighlighter`, `LaTeXMathRenderer`, `appendInline`, `appendTable`.
     package static func build(
         text: String,
         fontSize: CGFloat,
@@ -142,10 +142,10 @@ extension MarkdownAttributedStringBuilder {
         return result
     }
 
-/// - Input: `content`; `result`; шрифт, цвет, code-шрифт, brand; `projectRoot`.
-/// - Output: нет (дописывает в `result`).
-/// - What: обходит inline-части и добавляет текст, жирный, курсив, код и ссылки.
-/// - Dependencies: `MarkdownInlineParser`, `appendTextWithFilePaths`, `ChatFileOpenLogic`, `ChatFileLinkLogic`, `MarkdownLinkLogic`.
+    /// - Input: `content`; `result`; шрифт, цвет, code-шрифт, brand; `projectRoot`.
+    /// - Output: нет (дописывает в `result`).
+    /// - What: обходит inline-части и добавляет текст, жирный, курсив, код и ссылки.
+    /// - Dependencies: `MarkdownInlineParser`, `appendTextWithFilePaths`, `ChatFileOpenLogic`, `ChatFileLinkLogic`, `MarkdownLinkLogic`.
     private static func appendInline(
         _ content: String,
         to result: NSMutableAttributedString,
@@ -239,10 +239,10 @@ extension MarkdownAttributedStringBuilder {
     /// `.chatFilePath` so a click opens the "Open with / Reveal in Finder"
     /// menu. Resolved paths are visually underlined in the brand color so the
     /// click target is visible (user request 2026-11-13: "как на ссылку").
-/// - Input: `value`; `result`; шрифт, цвет, brand; `projectRoot`.
-/// - Output: нет (дописывает в `result`).
-/// - What: находит в тексте пути файлов и делает их кликабельными.
-/// - Dependencies: `ChatFileOpenLogic`, `ChatFileLinkLogic`.
+    /// - Input: `value`; `result`; шрифт, цвет, brand; `projectRoot`.
+    /// - Output: нет (дописывает в `result`).
+    /// - What: находит в тексте пути файлов и делает их кликабельными.
+    /// - Dependencies: `ChatFileOpenLogic`, `ChatFileLinkLogic`.
     private static func appendTextWithFilePaths(
         _ value: String,
         to result: NSMutableAttributedString,
@@ -330,10 +330,10 @@ extension MarkdownAttributedStringBuilder {
         }
     }
 
-/// - Input: `rows`; `result`; `font`, `color`, `muted`.
-/// - Output: нет (дописывает в `result`).
-/// - What: рисует markdown-таблицу моноширинным текстом с выравниванием колонок.
-/// - Dependencies: нет.
+    /// - Input: `rows`; `result`; `font`, `color`, `muted`.
+    /// - Output: нет (дописывает в `result`).
+    /// - What: рисует markdown-таблицу моноширинным текстом с выравниванием колонок.
+    /// - Dependencies: нет.
     private static func appendTable(
         _ rows: [[String]],
         to result: NSMutableAttributedString,
@@ -371,10 +371,10 @@ extension MarkdownAttributedStringBuilder {
     }
 
     /// Height of the laid-out text for a given width.
-/// - Input: `textView`; `width` — ширина раскладки.
-/// - Output: высота текста, минимум 1.
-/// - What: задаёт ширину контейнера и меряет высоту, не трогая кадр вьюхи.
-/// - Dependencies: AppKit (`NSTextView`, layout manager).
+    /// - Input: `textView`; `width` — ширина раскладки.
+    /// - Output: высота текста, минимум 1.
+    /// - What: задаёт ширину контейнера и меряет высоту, не трогая кадр вьюхи.
+    /// - Dependencies: AppKit (`NSTextView`, layout manager).
     package static func measuredHeight(for textView: NSTextView, width: CGFloat) -> CGFloat {
         guard width > 0,
               let container = textView.textContainer,

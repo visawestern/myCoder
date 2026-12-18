@@ -74,10 +74,10 @@ package final class ProjectUndoManager {
     /// Rolls back the most recent still-usable action for `sessionId`
     /// (parity with the legacy "Undo Last File Change" menu command).
     @discardableResult
-/// - Input: `sessionId` — String
-/// - Output: Bool
-/// - What: Rolls back the most recent still-usable action for `sessionId` (parity with the legacy "Undo Last File Change" menu command).
-/// - Dependencies: нет
+    /// - Input: `sessionId` — String
+    /// - Output: Bool
+    /// - What: Rolls back the most recent still-usable action for `sessionId` (parity with the legacy "Undo Last File Change" menu command).
+    /// - Dependencies: нет
     package func undoMostRecent(sessionId: String) throws -> Bool {
         guard let entry = try db.getUndoStack(sessionId: sessionId, onlyUsable: true).first else {
             return false
@@ -113,10 +113,10 @@ package final class ProjectUndoManager {
 
     /// Откат записи чеклиста: предыдущие элементы из снимка данных
     /// возвращаются в таблицы todo той же сессии.
-/// - Input: `entry` — ProjectUndoEntryRecord, `snapshotId` — String
-/// - Output: нет
-/// - What: Откат записи чеклиста: предыдущие элементы из снимка данных возвращаются в таблицы todo той же сессии.
-/// - Dependencies: `ProjectUndoEntryRecord`, `JSONSerialization.jsonObject`, `ProjectTodoStore.saveItems`
+    /// - Input: `entry` — ProjectUndoEntryRecord, `snapshotId` — String
+    /// - Output: нет
+    /// - What: Откат записи чеклиста: предыдущие элементы из снимка данных возвращаются в таблицы todo той же сессии.
+    /// - Dependencies: `ProjectUndoEntryRecord`, `JSONSerialization.jsonObject`, `ProjectTodoStore.saveItems`
     private func undoTodoEntry(_ entry: ProjectUndoEntryRecord, snapshotId: String) throws {
         let data = try snapshotManager.restoreData(snapshotId: snapshotId)
         let items: [[String: Any]]
@@ -139,10 +139,10 @@ package final class ProjectUndoManager {
     /// Rolls back exactly one specific action, regardless of how many newer
     /// actions have happened since — this is the point-in-time rollback the
     /// legacy "undo everything" stack could not do.
-/// - Input: `id` — String
-/// - Output: нет
-/// - What: Rolls back exactly one specific action, regardless of how many newer actions have happened since — this is the point-in-time rollback the legacy "undo everything" stack could not do.
-/// - Dependencies: `ProjectUndoError.entryNotFound`, `ProjectUndoError.entryAlreadyUsed`, `ProjectUndoError.missingSnapshot`
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Rolls back exactly one specific action, regardless of how many newer actions have happened since — this is the point-in-time rollback the legacy "undo everything" stack could not do.
+    /// - Dependencies: `ProjectUndoError.entryNotFound`, `ProjectUndoError.entryAlreadyUsed`, `ProjectUndoError.missingSnapshot`
     package func undoEntry(id: String) throws {
         guard let entry = try db.getUndoEntry(id: id) else {
             throw ProjectUndoError.entryNotFound
@@ -161,10 +161,10 @@ package final class ProjectUndoManager {
         try db.markUndoEntryUsed(id: id)
     }
 
-/// - Input: `sessionId`.
-/// - Output: записи стека undo сессии.
-/// - What: читает стек из базы.
-/// - Dependencies: `db.getUndoStack`.
+    /// - Input: `sessionId`.
+    /// - Output: записи стека undo сессии.
+    /// - What: читает стек из базы.
+    /// - Dependencies: `db.getUndoStack`.
     package func history(sessionId: String) throws -> [ProjectUndoEntryRecord] {
         try db.getUndoStack(sessionId: sessionId)
     }

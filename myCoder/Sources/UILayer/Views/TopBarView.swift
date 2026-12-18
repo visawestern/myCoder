@@ -210,10 +210,10 @@ package struct TopBarView: View {
     /// Ask the chat panel to copy or save this chat in the chosen variant.
     /// Input: menu variant. Output: none (the panel handles pasteboard/file).
     /// Dependencies: the `.exportChat` notification.
-/// - Input: `variant` — ChatExportVariant
-/// - Output: нет
-/// - What: Ask the chat panel to copy or save this chat in the chosen variant.
-/// - Dependencies: `ChatExportVariant`, `NotificationCenter.default`
+    /// - Input: `variant` — ChatExportVariant
+    /// - Output: нет
+    /// - What: Ask the chat panel to copy or save this chat in the chosen variant.
+    /// - Dependencies: `ChatExportVariant`, `NotificationCenter.default`
     private func exportChat(_ variant: ChatExportVariant) {
         NotificationCenter.default.post(
             name: .exportChat,

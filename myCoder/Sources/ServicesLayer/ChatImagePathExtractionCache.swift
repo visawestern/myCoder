@@ -123,10 +123,10 @@ package final class ChatImagePathExtractionCache {
     }
 
     /// Clear state (tests).
-/// - Input: нет.
-/// - Output: нет.
-/// - What: очищает кэш, порядок и статистику под lock (для тестов).
-/// - Dependencies: `lock`, `cache`, `order`, `ChatImagePathExtractionStats`.
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: очищает кэш, порядок и статистику под lock (для тестов).
+    /// - Dependencies: `lock`, `cache`, `order`, `ChatImagePathExtractionStats`.
     package func resetForTesting() {
         lock.lock()
         cache.removeAll()

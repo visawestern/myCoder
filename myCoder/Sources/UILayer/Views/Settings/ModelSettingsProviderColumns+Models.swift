@@ -179,10 +179,10 @@ extension ModelSettingsProviderColumns {
 
     /// Header of a model family (e.g. "codegemma · 2 models"). Clicking it
     /// folds the family away so long lists stay readable.
-/// - Input: `family` — String, `count` — Int
-/// - Output: some View
-/// - What: Header of a model family (e.g. "codegemma · 2 models"). Clicking it folds the family away so long lists stay readable.
-/// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Color.mimo`, `Text`
+    /// - Input: `family` — String, `count` — Int
+    /// - Output: some View
+    /// - What: Header of a model family (e.g. "codegemma · 2 models"). Clicking it folds the family away so long lists stay readable.
+    /// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Color.mimo`, `Text`
     package func modelFamilyHeader(family: String, count: Int) -> some View {
         let isCollapsed = collapsedModelFamilies.contains(family)
         return Button {

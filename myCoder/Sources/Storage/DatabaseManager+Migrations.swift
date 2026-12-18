@@ -249,10 +249,10 @@ extension DatabaseManager {
     }
     
     /// Reset database (for testing)
-/// - Input: нет
-/// - Output: нет
-/// - What: Reset database (for testing)
-/// - Dependencies: `DatabaseError.notInitialized`, `DROP`, `TABLE`, `IF`, `EXISTS`
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Reset database (for testing)
+    /// - Dependencies: `DatabaseError.notInitialized`, `DROP`, `TABLE`, `IF`, `EXISTS`
     package func reset() throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         
@@ -288,10 +288,10 @@ extension DatabaseManager {
     /// because SQLite.swift force-unwraps step errors during iteration, that
     /// used to crash the process with SIGILL). After `disconnectForReset`, the
     /// file can be removed cleanly and `reopenAfterReset` builds a fresh one.
-/// - Input: нет
-/// - Output: нет
-/// - What: Close the live connection and drop it, so the on-disk file is no longer held by an open handle. Part of the "clear app cache" reset — deleting a DB file underneath an open connection orphans the inode and makes every later statement fail with "attempt to write a readonly database" (and, because SQLite.swift force-unwraps step errors during iteration, that used to crash the process with SIGILL). After `disconnectForReset`, the file can be removed cleanly and `reopenAfterReset` builds a fresh one.
-/// - Dependencies: нет
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Close the live connection and drop it, so the on-disk file is no longer held by an open handle. Part of the "clear app cache" reset — deleting a DB file underneath an open connection orphans the inode and makes every later statement fail with "attempt to write a readonly database" (and, because SQLite.swift force-unwraps step errors during iteration, that used to crash the process with SIGILL). After `disconnectForReset`, the file can be removed cleanly and `reopenAfterReset` builds a fresh one.
+    /// - Dependencies: нет
     package func disconnectForReset() {
         // SQLite.swift's `Connection` closes the handle in `deinit`, so
         // releasing the strong reference is the supported way to close it.
@@ -300,10 +300,10 @@ extension DatabaseManager {
 
     /// Reopen the database after a reset (creates a brand-new empty file at
     /// `dbPath`). No-op-safe when the connection is already gone.
-/// - Input: нет
-/// - Output: нет
-/// - What: Reopen the database after a reset (creates a brand-new empty file at `dbPath`). No-op-safe when the connection is already gone.
-/// - Dependencies: нет
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Reopen the database after a reset (creates a brand-new empty file at `dbPath`). No-op-safe when the connection is already gone.
+    /// - Dependencies: нет
     package func reopenAfterReset() {
         lifecycleLock.withLock {
             guard db == nil else { return }
@@ -316,10 +316,10 @@ extension DatabaseManager {
     /// database. This is the honest implementation of "clear app cache" — the
     /// file on disk is really gone and a clean one is recreated, instead of
     /// dropping tables into an unlinked inode.
-/// - Input: нет
-/// - Output: нет
-/// - What: Full wipe: close the connection, delete the database file and its SQLite sidecars (`-journal`, `-wal`, `-shm`), then reopen a fresh empty database. This is the honest implementation of "clear app cache" — the file on disk is really gone and a clean one is recreated, instead of dropping tables into an unlinked inode.
-/// - Dependencies: `FileManager.default`, `DatabaseError.notInitialized`
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Full wipe: close the connection, delete the database file and its SQLite sidecars (`-journal`, `-wal`, `-shm`), then reopen a fresh empty database. This is the honest implementation of "clear app cache" — the file on disk is really gone and a clean one is recreated, instead of dropping tables into an unlinked inode.
+    /// - Dependencies: `FileManager.default`, `DatabaseError.notInitialized`
     package func wipeAndReopen() throws {
         disconnectForReset()
         for suffix in ["", "-journal", "-wal", "-shm"] {

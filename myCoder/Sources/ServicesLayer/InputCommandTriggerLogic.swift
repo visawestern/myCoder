@@ -34,10 +34,10 @@ package enum InputCommandTriggerLogic {
     /// `cursorPosition`, else nil. A trigger is valid when the symbol sits at
     /// the start of the string or immediately after a whitespace character, so
     /// that mid-word text (e.g. `user@example.com`) does not fire.
-/// - Input: `text` — String, `cursorPosition` — Int
-/// - Output: TriggerContext?
-/// - What: Returns a trigger context if `text` contains a valid trigger at/around `cursorPosition`, else nil. A trigger is valid when the symbol sits at the start of the string or immediately after a whitespace character, so that mid-word text (e.g. `user@example.com`) does not fire.
-/// - Dependencies: `TriggerContext`
+    /// - Input: `text` — String, `cursorPosition` — Int
+    /// - Output: TriggerContext?
+    /// - What: Returns a trigger context if `text` contains a valid trigger at/around `cursorPosition`, else nil. A trigger is valid when the symbol sits at the start of the string or immediately after a whitespace character, so that mid-word text (e.g. `user@example.com`) does not fire.
+    /// - Dependencies: `TriggerContext`
     package static func detectTrigger(text: String, cursorPosition: Int) -> TriggerContext? {
         guard cursorPosition > 0, cursorPosition <= text.count else { return nil }
         let chars = Array(text)
@@ -67,10 +67,10 @@ package enum InputCommandTriggerLogic {
     /// True when the trigger should remain open for the given new text/cursor,
     /// i.e. the trigger symbol still exists and no whitespace/enter broke the
     /// word. Convenience for cancel-on-space logic.
-/// - Input: `context` — TriggerContext, `text` — String, `cursorPosition` — Int
-/// - Output: Bool
-/// - What: True when the trigger should remain open for the given new text/cursor, i.e. the trigger symbol still exists and no whitespace/enter broke the word. Convenience for cancel-on-space logic.
-/// - Dependencies: `TriggerContext`
+    /// - Input: `context` — TriggerContext, `text` — String, `cursorPosition` — Int
+    /// - Output: Bool
+    /// - What: True when the trigger should remain open for the given new text/cursor, i.e. the trigger symbol still exists and no whitespace/enter broke the word. Convenience for cancel-on-space logic.
+    /// - Dependencies: `TriggerContext`
     package static func shouldDismiss(after context: TriggerContext, text: String, cursorPosition: Int) -> Bool {
         guard cursorPosition > 0, cursorPosition <= text.count else { return true }
         let chars = Array(text)
@@ -128,10 +128,10 @@ package struct CommandDropdownItem: Identifiable, Equatable {
 package enum CommandDropdownFilter {
     /// Returns items whose title or subtitle prefix-matches or fuzzy-matches
     /// the filter (case-insensitive). Prefix matches rank above fuzzy matches.
-/// - Input: `items` — [CommandDropdownItem], `query` — String
-/// - Output: [CommandDropdownItem]
-/// - What: Returns items whose title or subtitle prefix-matches or fuzzy-matches the filter (case-insensitive). Prefix matches rank above fuzzy matches.
-/// - Dependencies: `CommandDropdownItem`
+    /// - Input: `items` — [CommandDropdownItem], `query` — String
+    /// - Output: [CommandDropdownItem]
+    /// - What: Returns items whose title or subtitle prefix-matches or fuzzy-matches the filter (case-insensitive). Prefix matches rank above fuzzy matches.
+    /// - Dependencies: `CommandDropdownItem`
     package static func filter(_ items: [CommandDropdownItem], query: String) -> [CommandDropdownItem] {
         let q = query.lowercased()
         guard !q.isEmpty else { return items }
@@ -150,10 +150,10 @@ package enum CommandDropdownFilter {
 
     /// Simple subsequence fuzzy match: every char of `needle` appears in `haystack`
     /// in order (case handled by caller lowercasing both sides).
-/// - Input: `needle` — String, `haystack` — String
-/// - Output: Bool
-/// - What: Simple subsequence fuzzy match: every char of `needle` appears in `haystack` in order (case handled by caller lowercasing both sides).
-/// - Dependencies: нет
+    /// - Input: `needle` — String, `haystack` — String
+    /// - Output: Bool
+    /// - What: Simple subsequence fuzzy match: every char of `needle` appears in `haystack` in order (case handled by caller lowercasing both sides).
+    /// - Dependencies: нет
     package static func fuzzyMatch(_ needle: String, in haystack: String) -> Bool {
         guard !needle.isEmpty else { return true }
         var needleIterator = needle.makeIterator()

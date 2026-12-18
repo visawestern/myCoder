@@ -162,10 +162,10 @@ package enum CodeGraphBuilder {
 
     /// Project-relative import resolution. `..` never escapes the project: a
     /// path that tries is treated as unresolved instead of linking outside it.
-/// - Input: `module` — String, `path` — String, `projectPaths` — Set<String>
-/// - Output: (String?, CodeEdgeConfidence)
-/// - What: Project-relative import resolution. `..` never escapes the project: a path that tries is treated as unresolved instead of linking outside it.
-/// - Dependencies: `CodeEdgeConfidence`
+    /// - Input: `module` — String, `path` — String, `projectPaths` — Set<String>
+    /// - Output: (String?, CodeEdgeConfidence)
+    /// - What: Project-relative import resolution. `..` never escapes the project: a path that tries is treated as unresolved instead of linking outside it.
+    /// - Dependencies: `CodeEdgeConfidence`
     package static func resolveImport(_ module: String,
                               from path: String,
                               projectPaths: Set<String>) -> (String?, CodeEdgeConfidence) {
@@ -207,10 +207,10 @@ package enum CodeGraphBuilder {
 
     /// Normalizes `a/./b/../c` to `a/c`, and refuses to return a path that
     /// climbs above the project root.
-/// - Input: `path` — String
-/// - Output: String?
-/// - What: Normalizes `a/./b/../c` to `a/c`, and refuses to return a path that climbs above the project root.
-/// - Dependencies: нет
+    /// - Input: `path` — String
+    /// - Output: String?
+    /// - What: Normalizes `a/./b/../c` to `a/c`, and refuses to return a path that climbs above the project root.
+    /// - Dependencies: нет
     package static func normalizeProjectPath(_ path: String) -> String? {
         var stack: [String] = []
         for component in path.split(separator: "/") {

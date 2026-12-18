@@ -16,10 +16,10 @@ package struct LocalCompilerPrompt: Equatable {
 /// Builds the prompt for the local context compiler.
 package enum LocalCompilerPromptBuilder {
 
-/// - Input: запрос пользователя, доска контекста, нода плана или nil.
-/// - Output: промпт для локального компилятора.
-/// - What: добавляет запрос, контекст доски и ноду плана с критериями приёмки.
-/// - Dependencies: `ContextBoard`, `PlanTodoItem`, `LocalCompilerPrompt`.
+    /// - Input: запрос пользователя, доска контекста, нода плана или nil.
+    /// - Output: промпт для локального компилятора.
+    /// - What: добавляет запрос, контекст доски и ноду плана с критериями приёмки.
+    /// - Dependencies: `ContextBoard`, `PlanTodoItem`, `LocalCompilerPrompt`.
     package static func build(userRequest: String,
                       board: ContextBoard,
                       planNode: PlanTodoItem?) -> LocalCompilerPrompt {

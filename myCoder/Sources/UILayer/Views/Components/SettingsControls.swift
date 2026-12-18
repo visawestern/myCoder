@@ -202,10 +202,10 @@ package struct SettingsCardEmptyState: View {
 extension View {
     /// Stretches a settings card to fill the row height so side-by-side cards
     /// stay equal-height with no dead gaps.
-/// - Input: нет
-/// - Output: some View
-/// - What: Stretches a settings card to fill the row height so side-by-side cards stay equal-height with no dead gaps.
-/// - Dependencies: `View`
+    /// - Input: нет
+    /// - Output: some View
+    /// - What: Stretches a settings card to fill the row height so side-by-side cards stay equal-height with no dead gaps.
+    /// - Dependencies: `View`
     package func settingsCardFrame() -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }

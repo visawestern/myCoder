@@ -189,10 +189,10 @@ package enum ModelSwitchCompactionLogic {
     }
 
     /// Phase of the notice after a compaction attempt.
-/// - Input: `outcome` — ConversationCompactionOutcome
-/// - Output: ModelSwitchCompactionNotice.Phase
-/// - What: Phase of the notice after a compaction attempt.
-/// - Dependencies: `ConversationCompactionOutcome`, `ModelSwitchCompactionNotice`, `Phase`
+    /// - Input: `outcome` — ConversationCompactionOutcome
+    /// - Output: ModelSwitchCompactionNotice.Phase
+    /// - What: Phase of the notice after a compaction attempt.
+    /// - Dependencies: `ConversationCompactionOutcome`, `ModelSwitchCompactionNotice`, `Phase`
     package static func phase(for outcome: ConversationCompactionOutcome) -> ModelSwitchCompactionNotice.Phase {
         switch outcome {
         case .compacted: return .compacted

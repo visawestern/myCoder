@@ -77,10 +77,10 @@ extension DatabaseManager {
     /// arrives only after the initial insert, at stream finish). Returns true if
     /// a row was updated, false if no message with that id exists.
     @discardableResult
-/// - Input: `id` — String, `usage` — UsageCapture
-/// - Output: Bool
-/// - What: Update the usage columns of an already-stored message (e.g. when usage arrives only after the initial insert, at stream finish). Returns true if a row was updated, false if no message with that id exists.
-/// - Dependencies: `UsageCapture`, `DatabaseError.notInitialized`
+    /// - Input: `id` — String, `usage` — UsageCapture
+    /// - Output: Bool
+    /// - What: Update the usage columns of an already-stored message (e.g. when usage arrives only after the initial insert, at stream finish). Returns true if a row was updated, false if no message with that id exists.
+    /// - Dependencies: `UsageCapture`, `DatabaseError.notInitialized`
     package func updateMessageTokens(id: String, usage: UsageCapture) throws -> Bool {
         guard let db = db else { throw DatabaseError.notInitialized }
         let row = messages.filter(messageId == id)
@@ -100,10 +100,10 @@ extension DatabaseManager {
 
     /// Recompute and persist `tokens_used` / `cost_usd` for a session from the
     /// usage of its assistant messages. Call after any message usage change.
-/// - Input: `id` — String
-/// - Output: нет
-/// - What: Recompute and persist `tokens_used` / `cost_usd` for a session from the usage of its assistant messages. Call after any message usage change.
-/// - Dependencies: `SQLiteSafeQuery.rows`, `AppLog.append`
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Recompute and persist `tokens_used` / `cost_usd` for a session from the usage of its assistant messages. Call after any message usage change.
+    /// - Dependencies: `SQLiteSafeQuery.rows`, `AppLog.append`
     package func recalculateSessionUsage(id: String) throws {
         guard let db = db else { return }
         var tokens: Int64 = 0
@@ -206,10 +206,10 @@ extension DatabaseManager {
     /// Delete all stored parts of a message: a message is re-saved on every
     /// update, so stale part rows (removed from the in-memory set) must not
     /// survive alongside the fresh insert.
-/// - Input: `messageId` — String
-/// - Output: нет
-/// - What: Delete all stored parts of a message: a message is re-saved on every update, so stale part rows (removed from the in-memory set) must not survive alongside the fresh insert.
-/// - Dependencies: `DatabaseError.notInitialized`
+    /// - Input: `messageId` — String
+    /// - Output: нет
+    /// - What: Delete all stored parts of a message: a message is re-saved on every update, so stale part rows (removed from the in-memory set) must not survive alongside the fresh insert.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func deleteMessageParts(messageId: String) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         try db.run(messageParts.filter(partMessageId == messageId).delete())
@@ -217,10 +217,10 @@ extension DatabaseManager {
 
     /// Delete one message row and its parts from the global store. Used when
     /// a message is moved into the owning project database.
-/// - Input: `id` — String
-/// - Output: нет
-/// - What: Delete one message row and its parts from the global store. Used when a message is moved into the owning project database.
-/// - Dependencies: `DatabaseError.notInitialized`
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Delete one message row and its parts from the global store. Used when a message is moved into the owning project database.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func deleteMessage(id: String) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         try db.run(messageParts.filter(partMessageId == id).delete())
@@ -310,10 +310,10 @@ extension DatabaseManager {
     ///   - sessionIdValue: chat session id.
     ///   - prefixLength: stored character budget (must exceed the preview).
     /// - Returns: rows in the same total order as history paging.
-/// - Input: `sessionIdValue` — String, `prefixLength` — Int
-/// - Output: [UserMessageIndexRecord]
-/// - What: Lightweight index of every user message in a session: id + only the first `prefixLength` characters. A megabyte paste is never read just to draw a 100-character navigator tooltip. The truncation flag measures only `prefixLength + 1` characters: `length(content)` walked every character of every user message on each chat open (owner 2026-12-13).
-/// - Dependencies: `UserMessageIndexLogic.storedPrefixLength`, `UserMessageIndexRecord`, `DatabaseError.notInitialized`, `SELECT`, `FROM`, `WHERE`
+    /// - Input: `sessionIdValue` — String, `prefixLength` — Int
+    /// - Output: [UserMessageIndexRecord]
+    /// - What: Lightweight index of every user message in a session: id + only the first `prefixLength` characters. A megabyte paste is never read just to draw a 100-character navigator tooltip. The truncation flag measures only `prefixLength + 1` characters: `length(content)` walked every character of every user message on each chat open (owner 2026-12-13).
+    /// - Dependencies: `UserMessageIndexLogic.storedPrefixLength`, `UserMessageIndexRecord`, `DatabaseError.notInitialized`, `SELECT`, `FROM`, `WHERE`
     package func getUserMessageIndex(
         sessionId sessionIdValue: String,
         prefixLength: Int = UserMessageIndexLogic.storedPrefixLength
@@ -349,10 +349,10 @@ extension DatabaseManager {
     ///   - sessionIdValue: chat session id.
     ///   - index: 0-based position in display order.
     /// - Returns: user-message count before that position.
-/// - Input: `sessionIdValue` — String, `index` — Int
-/// - Output: Int
-/// - What: How many user messages with visible text precede `index` in the session's total order. Used to number the navigator when a middle window is loaded instead of the tail.
-/// - Dependencies: `DatabaseError.notInitialized`, `SELECT`, `COUNT`, `FROM`, `WHERE`, `ORDER`
+    /// - Input: `sessionIdValue` — String, `index` — Int
+    /// - Output: Int
+    /// - What: How many user messages with visible text precede `index` in the session's total order. Used to number the navigator when a middle window is loaded instead of the tail.
+    /// - Dependencies: `DatabaseError.notInitialized`, `SELECT`, `COUNT`, `FROM`, `WHERE`, `ORDER`
     package func countUserMessagesBefore(
         sessionId sessionIdValue: String,
         index: Int
@@ -377,10 +377,10 @@ extension DatabaseManager {
     ///   - sessionIdValue: chat session id.
     ///   - messageID: target message id.
     /// - Returns: position in the `created_at, rowid` total order.
-/// - Input: `sessionIdValue` — String, `messageID` — String
-/// - Output: Int?
-/// - What: 0-based display position of one message, or nil when it does not exist.
-/// - Dependencies: `DatabaseError.notInitialized`, `SELECT`, `COUNT`, `FROM`, `WHERE`, `AND`
+    /// - Input: `sessionIdValue` — String, `messageID` — String
+    /// - Output: Int?
+    /// - What: 0-based display position of one message, or nil when it does not exist.
+    /// - Dependencies: `DatabaseError.notInitialized`, `SELECT`, `COUNT`, `FROM`, `WHERE`, `AND`
     package func messagePosition(
         sessionId sessionIdValue: String,
         messageID: String

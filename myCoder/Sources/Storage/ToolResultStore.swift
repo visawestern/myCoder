@@ -114,10 +114,10 @@ package final class ToolResultStore {
 /// `ToolResultStore`, `DatabaseManager.getToolResults`.
 @MainActor
 package enum ToolResultLoader {
-/// - Input: `steps` — шаги вызовов.
-/// - Output: результат вызова по id.
-/// - What: берёт ключи, сначала память, недостающее из базы с прогревом кэша.
-/// - Dependencies: `ToolCallRequestLogic`, `ToolResultHydrationLogic`, `DatabaseManager`, `ToolResultStore.shared`.
+    /// - Input: `steps` — шаги вызовов.
+    /// - Output: результат вызова по id.
+    /// - What: берёт ключи, сначала память, недостающее из базы с прогревом кэша.
+    /// - Dependencies: `ToolCallRequestLogic`, `ToolResultHydrationLogic`, `DatabaseManager`, `ToolResultStore.shared`.
     package static func load(for steps: [ToolCallInspectorStep]) -> [String: String] {
         let keys = ToolCallRequestLogic.keysToLoad(steps)
         guard !keys.isEmpty else { return [:] }

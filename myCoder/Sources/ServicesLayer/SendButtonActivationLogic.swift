@@ -15,10 +15,10 @@ package enum SendButtonActivationLogic {
     }
 
     /// A queued message may be forced out while the current turn runs.
-/// - Input: `canSend` — Bool, `isLoading` — Bool
-/// - Output: Bool
-/// - What: A queued message may be forced out while the current turn runs.
-/// - Dependencies: нет
+    /// - Input: `canSend` — Bool, `isLoading` — Bool
+    /// - Output: Bool
+    /// - What: A queued message may be forced out while the current turn runs.
+    /// - Dependencies: нет
     package static func canInvokeQueue(canSend: Bool, isLoading: Bool) -> Bool {
         canSend || isLoading
     }

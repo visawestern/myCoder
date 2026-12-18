@@ -56,10 +56,10 @@ extension AppState {
     /// Event-driven incremental re-index: FSEvents reported files/directories
     /// that changed; update only those in the stored index and persist the
     /// result. Runs off the main actor (disk I/O + hashing).
-/// - Input: `paths` — [String], `generation` — UInt64
-/// - Output: нет
-/// - What: Event-driven incremental re-index: FSEvents reported files/directories that changed; update only those in the stored index and persist the result. Runs off the main actor (disk I/O + hashing).
-/// - Dependencies: `UInt64`, `StreamDiagnostics.isEnabled`, `StreamDiagnostics.log`, `REINDEX`, `ProjectFileIndexStore.load`, `ProjectFileIndexEventUpdater.apply`
+    /// - Input: `paths` — [String], `generation` — UInt64
+    /// - Output: нет
+    /// - What: Event-driven incremental re-index: FSEvents reported files/directories that changed; update only those in the stored index and persist the result. Runs off the main actor (disk I/O + hashing).
+    /// - Dependencies: `UInt64`, `StreamDiagnostics.isEnabled`, `StreamDiagnostics.log`, `REINDEX`, `ProjectFileIndexStore.load`, `ProjectFileIndexEventUpdater.apply`
     private func reindexProjectFileChanges(paths: [String], generation: UInt64) {
         let path = selectedWorkspace?.path ?? ""
         guard !path.isEmpty, !paths.isEmpty else { return }

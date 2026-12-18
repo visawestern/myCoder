@@ -75,10 +75,10 @@ package enum OrchestratorAutoAnswerLogic {
 
     /// Lowercased text with collapsed whitespace, so matching does not depend
     /// on capitalisation or line breaks.
-/// - Input: text
-/// - Output: normalized text
-/// - What: lowercase and collapsed whitespace
-/// - Dependencies: none
+    /// - Input: text
+    /// - Output: normalized text
+    /// - What: lowercase and collapsed whitespace
+    /// - Dependencies: none
     package static func normalizedText(_ text: String) -> String {
         text.lowercased()
             .replacingOccurrences(of: "\u{00A0}", with: " ")

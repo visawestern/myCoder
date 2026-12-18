@@ -129,10 +129,10 @@ extension NetworkInterceptor {
     // MARK: - Private Helpers
 
     /// Build a body template by replacing message content with placeholder
-/// - Input: `body` — String?
-/// - Output: String
-/// - What: Build a body template by replacing message content with placeholder
-/// - Dependencies: `JSONSerialization.jsonObject`, `JSONSerialization.data`
+    /// - Input: `body` — String?
+    /// - Output: String
+    /// - What: Build a body template by replacing message content with placeholder
+    /// - Dependencies: `JSONSerialization.jsonObject`, `JSONSerialization.data`
     package static func buildBodyTemplate(body: String?) -> String {
         guard let body = body else {
             return "{\"message\": \"{{message}}\"}"

@@ -8,10 +8,10 @@ extension WebChatDriver {
     /// dropdowns are present, clicks them and selects the matching option.
     /// Returns false when a requested model/effort could not be confirmed. The
     /// caller must abort before typing so a recovery retry cannot duplicate text.
-/// - Input: `emit` — (WebChatEvent) -> Void
-/// - Output: Bool
-/// - What: Inject the currently selected model and effort into the web UI before sending a message. Reads the vendor selectors from the catalog; if the dropdowns are present, clicks them and selects the matching option. Returns false when a requested model/effort could not be confirmed. The caller must abort before typing so a recovery retry cannot duplicate text.
-/// - Dependencies: `WebChatEvent`, `WebProviderCatalog.loadBundled`, `No`, `SendSubmissionPolicy.maxMatchRetries`, `SendSubmissionPolicy.matchRetryDelayMs`, `WebChatSurfaceLogic.isProductDetour`
+    /// - Input: `emit` — (WebChatEvent) -> Void
+    /// - Output: Bool
+    /// - What: Inject the currently selected model and effort into the web UI before sending a message. Reads the vendor selectors from the catalog; if the dropdowns are present, clicks them and selects the matching option. Returns false when a requested model/effort could not be confirmed. The caller must abort before typing so a recovery retry cannot duplicate text.
+    /// - Dependencies: `WebChatEvent`, `WebProviderCatalog.loadBundled`, `No`, `SendSubmissionPolicy.maxMatchRetries`, `SendSubmissionPolicy.matchRetryDelayMs`, `WebChatSurfaceLogic.isProductDetour`
     package func injectModelAndEffort(emit: (WebChatEvent) -> Void) async -> Bool {
         // Round 30b: let post-submission navigation settle first.
         await waitForPageURLStability()
@@ -242,10 +242,10 @@ extension WebChatDriver {
         return injectionSucceeded
     }
 
-/// - Input: `parameters`; `profile` — какие ключи принимает модель.
-/// - Output: нет.
-/// - What: если параметры кастомизированы, шлёт их в страницу JS-скриптом.
-/// - Dependencies: `ModelCallParametersStore.requestFragment`, `WebModelParameterProfile`, `JSONSerialization`.
+    /// - Input: `parameters`; `profile` — какие ключи принимает модель.
+    /// - Output: нет.
+    /// - What: если параметры кастомизированы, шлёт их в страницу JS-скриптом.
+    /// - Dependencies: `ModelCallParametersStore.requestFragment`, `WebModelParameterProfile`, `JSONSerialization`.
     package func injectParameters(_ parameters: ModelCallParameters,
                                   profile: WebModelParameterProfile) async {
         guard parameters.isCustomized, !profile.availableKeys.isEmpty else { return }

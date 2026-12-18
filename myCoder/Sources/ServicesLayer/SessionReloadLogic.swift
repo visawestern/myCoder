@@ -16,10 +16,10 @@ package enum SessionReloadLogic {
     /// under the newly selected title. Background turns make that condition
     /// invalid: the in-flight turn belongs to another session and has its own
     /// feed.
-/// - Input: `hasCachedMessages` — есть ли уже загруженная лента сессии.
-/// - Output: true, если историю нужно перечитать с сервера/базы.
-/// - What: не перечитывает уже загруженный чат, чтобы не потерять стримящиеся чанки.
-/// - Dependencies: нет.
+    /// - Input: `hasCachedMessages` — есть ли уже загруженная лента сессии.
+    /// - Output: true, если историю нужно перечитать с сервера/базы.
+    /// - What: не перечитывает уже загруженный чат, чтобы не потерять стримящиеся чанки.
+    /// - Dependencies: нет.
     package static func shouldReloadMessages(hasCachedMessages: Bool) -> Bool {
         !hasCachedMessages
     }

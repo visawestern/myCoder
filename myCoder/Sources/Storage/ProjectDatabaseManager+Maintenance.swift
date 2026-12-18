@@ -20,10 +20,10 @@ extension ProjectDatabaseManager {
     /// or a description of the corruption otherwise (plan Раздел 8 п.48).
     /// Uses the raw SQLite C API: the SQLite.swift wrapper doesn't surface
     /// PRAGMA result rows, and quick_check returns no rows on a fresh DB.
-/// - Input: нет
-/// - Output: String?
-/// - What: `PRAGMA integrity_quick_check` — returns nil when the database is intact, or a description of the corruption otherwise (plan Раздел 8 п.48). Uses the raw SQLite C API: the SQLite.swift wrapper doesn't surface PRAGMA result rows, and quick_check returns no rows on a fresh DB.
-/// - Dependencies: нет
+    /// - Input: нет
+    /// - Output: String?
+    /// - What: `PRAGMA integrity_quick_check` — returns nil when the database is intact, or a description of the corruption otherwise (plan Раздел 8 п.48). Uses the raw SQLite C API: the SQLite.swift wrapper doesn't surface PRAGMA result rows, and quick_check returns no rows on a fresh DB.
+    /// - Dependencies: нет
     package func integrityCheck() throws -> String? {
         try Self.integrityQuickCheck(on: db)
     }
@@ -35,10 +35,10 @@ extension ProjectDatabaseManager {
     /// file, masking the corruption — a data-loss bug). A fresh read-only
     /// connection validates the on-disk file as-is, deterministically and
     /// independently of the connection-pool state.
-/// - Input: `connection` — Connection
-/// - Output: String?
-/// - What: Read-only `PRAGMA integrity_quick_check` against a bare connection. Used by `ProjectOpenIntegrity.checkOnOpen` so the open-time corruption probe never routes through `openConnection` (which runs `createSchema()` + `PRAGMA journal_mode=WAL` and would re-initialize a corrupt/garbage file, masking the corruption — a data-loss bug). A fresh read-only connection validates the on-disk file as-is, deterministically and independently of the connection-pool state.
-/// - Dependencies: `Connection`, `UnsafeMutableRawPointer`, `Unmanaged.passRetained`, `NSMutableString`, `PRAGMA`, `Unmanaged`
+    /// - Input: `connection` — Connection
+    /// - Output: String?
+    /// - What: Read-only `PRAGMA integrity_quick_check` against a bare connection. Used by `ProjectOpenIntegrity.checkOnOpen` so the open-time corruption probe never routes through `openConnection` (which runs `createSchema()` + `PRAGMA journal_mode=WAL` and would re-initialize a corrupt/garbage file, masking the corruption — a data-loss bug). A fresh read-only connection validates the on-disk file as-is, deterministically and independently of the connection-pool state.
+    /// - Dependencies: `Connection`, `UnsafeMutableRawPointer`, `Unmanaged.passRetained`, `NSMutableString`, `PRAGMA`, `Unmanaged`
     package static func integrityQuickCheck(on connection: Connection) throws -> String? {
         let handle = connection.handle
         let context = UnsafeMutableRawPointer(Unmanaged.passRetained(NSMutableString()).toOpaque())
@@ -96,10 +96,10 @@ extension ProjectDatabaseManager {
 
     /// Count messages of one session. Used for tail-paging the history
     /// (newest-N initial load + older pages) without fetching everything.
-/// - Input: `sessionIdValue` — String
-/// - Output: Int
-/// - What: Count messages of one session. Used for tail-paging the history (newest-N initial load + older pages) without fetching everything.
-/// - Dependencies: нет
+    /// - Input: `sessionIdValue` — String
+    /// - Output: Int
+    /// - What: Count messages of one session. Used for tail-paging the history (newest-N initial load + older pages) without fetching everything.
+    /// - Dependencies: нет
     package func countMessages(sessionId sessionIdValue: String) throws -> Int {
         touch()
         return try db.scalar(messages.filter(messageSessionId == sessionIdValue).count)
@@ -108,10 +108,10 @@ extension ProjectDatabaseManager {
     /// User messages that carry visible text. The chat navigator numbers the
     /// user's own messages, and the numbering must span the whole session —
     /// not only the page that is currently loaded.
-/// - Input: `sessionIdValue` — String
-/// - Output: Int
-/// - What: User messages that carry visible text. The chat navigator numbers the user's own messages, and the numbering must span the whole session — not only the page that is currently loaded.
-/// - Dependencies: нет
+    /// - Input: `sessionIdValue` — String
+    /// - Output: Int
+    /// - What: User messages that carry visible text. The chat navigator numbers the user's own messages, and the numbering must span the whole session — not only the page that is currently loaded.
+    /// - Dependencies: нет
     package func countUserMessages(sessionId sessionIdValue: String) throws -> Int {
         touch()
         let query = messages.filter(

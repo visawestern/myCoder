@@ -68,10 +68,10 @@ package enum SkillRegistryManager {
     // MARK: - Mutations
 
     /// Upsert a record (create or update by id).
-/// - Input: `record` — InstalledSkillRecord, `homeDirectory` — URL, `fileManager` — FileManager
-/// - Output: нет
-/// - What: Upsert a record (create or update by id).
-/// - Dependencies: `InstalledSkillRecord`, `FileManager`
+    /// - Input: `record` — InstalledSkillRecord, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: нет
+    /// - What: Upsert a record (create or update by id).
+    /// - Dependencies: `InstalledSkillRecord`, `FileManager`
     package static func upsert(_ record: InstalledSkillRecord, homeDirectory: URL, fileManager: FileManager = .default) throws {
         var records = load(homeDirectory: homeDirectory, fileManager: fileManager)
         if let idx = records.firstIndex(where: { $0.id == record.id }) {
@@ -84,10 +84,10 @@ package enum SkillRegistryManager {
 
     /// Toggle enabled state for a skill (plan Блок 1 п.4).
     @discardableResult
-/// - Input: `id` — String, `enabled` — Bool, `homeDirectory` — URL, `fileManager` — FileManager
-/// - Output: Bool
-/// - What: Toggle enabled state for a skill (plan Блок 1 п.4).
-/// - Dependencies: `FileManager`
+    /// - Input: `id` — String, `enabled` — Bool, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: Toggle enabled state for a skill (plan Блок 1 п.4).
+    /// - Dependencies: `FileManager`
     package static func setEnabled(id: String, enabled: Bool, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         var records = load(homeDirectory: homeDirectory, fileManager: fileManager)
         guard let idx = records.firstIndex(where: { $0.id == id }) else { return false }
@@ -98,10 +98,10 @@ package enum SkillRegistryManager {
 
     /// Remove a record (plan Блок 1 п.6).
     @discardableResult
-/// - Input: `id` — String, `homeDirectory` — URL, `fileManager` — FileManager
-/// - Output: Bool
-/// - What: Remove a record (plan Блок 1 п.6).
-/// - Dependencies: `FileManager`
+    /// - Input: `id` — String, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: Remove a record (plan Блок 1 п.6).
+    /// - Dependencies: `FileManager`
     package static func remove(id: String, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         var records = load(homeDirectory: homeDirectory, fileManager: fileManager)
         guard let idx = records.firstIndex(where: { $0.id == id }) else { return false }
@@ -111,10 +111,10 @@ package enum SkillRegistryManager {
     }
 
     /// Check if an update is available by comparing installed version vs catalog (plan Блок 1 п.7).
-/// - Input: `id` — String, `catalogVersion` — String, `homeDirectory` — URL, `fileManager` — FileManager
-/// - Output: Bool
-/// - What: Check if an update is available by comparing installed version vs catalog (plan Блок 1 п.7).
-/// - Dependencies: `FileManager`
+    /// - Input: `id` — String, `catalogVersion` — String, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: Check if an update is available by comparing installed version vs catalog (plan Блок 1 п.7).
+    /// - Dependencies: `FileManager`
     package static func updateAvailable(for id: String, catalogVersion: String, homeDirectory: URL, fileManager: FileManager = .default) -> Bool {
         let records = load(homeDirectory: homeDirectory, fileManager: fileManager)
         guard let record = records.first(where: { $0.id == id }) else { return false }
@@ -244,10 +244,10 @@ package enum MCPRegistryManager {
     /// (E11). `status` is the outcome of an actual probe, so the Settings dot
     /// reflects health rather than the enabled preference.
     @discardableResult
-/// - Input: `id` — String, `status` — Bool, `homeDirectory` — URL, `fileManager` — FileManager
-/// - Output: Bool
-/// - What: Persists the liveness result of the most recent real health check (E11). `status` is the outcome of an actual probe, so the Settings dot reflects health rather than the enabled preference.
-/// - Dependencies: `FileManager`
+    /// - Input: `id` — String, `status` — Bool, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: Persists the liveness result of the most recent real health check (E11). `status` is the outcome of an actual probe, so the Settings dot reflects health rather than the enabled preference.
+    /// - Dependencies: `FileManager`
     package static func updateHealthStatus(id: String, status: Bool, homeDirectory: URL, fileManager: FileManager = .default) throws -> Bool {
         var records = load(homeDirectory: homeDirectory, fileManager: fileManager)
         guard let idx = records.firstIndex(where: { $0.id == id }) else { return false }
@@ -258,10 +258,10 @@ package enum MCPRegistryManager {
 
     /// Whether a catalog version differs from the installed one (plan Раздел 4
     /// Блок 1 п.7) — surfaces the "Update" action in the library UI.
-/// - Input: `id` — String, `catalogVersion` — String, `homeDirectory` — URL, `fileManager` — FileManager
-/// - Output: Bool
-/// - What: Whether a catalog version differs from the installed one (plan Раздел 4 Блок 1 п.7) — surfaces the "Update" action in the library UI.
-/// - Dependencies: `FileManager`
+    /// - Input: `id` — String, `catalogVersion` — String, `homeDirectory` — URL, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: Whether a catalog version differs from the installed one (plan Раздел 4 Блок 1 п.7) — surfaces the "Update" action in the library UI.
+    /// - Dependencies: `FileManager`
     package static func updateAvailable(for id: String, catalogVersion: String, homeDirectory: URL, fileManager: FileManager = .default) -> Bool {
         let records = load(homeDirectory: homeDirectory, fileManager: fileManager)
         guard let record = records.first(where: { $0.id == id }) else { return false }

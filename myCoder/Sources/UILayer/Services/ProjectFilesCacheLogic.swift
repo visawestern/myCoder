@@ -35,10 +35,10 @@ package enum ProjectFilesCacheLogic {
 
     /// File names to offer for `@` mentions from a cached state for the given
     /// project (empty if the cache is for a different project).
-/// - Input: `cache` — ProjectFilesCacheState?, `currentPath` — String
-/// - Output: [String]
-/// - What: File names to offer for `@` mentions from a cached state for the given project (empty if the cache is for a different project).
-/// - Dependencies: `ProjectFilesCacheState`
+    /// - Input: `cache` — ProjectFilesCacheState?, `currentPath` — String
+    /// - Output: [String]
+    /// - What: File names to offer for `@` mentions from a cached state for the given project (empty if the cache is for a different project).
+    /// - Dependencies: `ProjectFilesCacheState`
     package static func fileNames(cache: ProjectFilesCacheState?, currentPath: String) -> [String] {
         guard let cache = cache, cache.projectPath == currentPath else { return [] }
         return cache.fileNames

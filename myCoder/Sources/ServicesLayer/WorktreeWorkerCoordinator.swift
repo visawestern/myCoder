@@ -41,10 +41,10 @@ package final class WorktreeWorkerCoordinator {
     /// Last merge started per repository root; the next one waits for it.
     private var mergeChains: [String: Task<WorktreeMergeResult, Never>] = [:]
 
-/// - Input: none
-/// - Output: dependencies
-/// - What: real git, sub-agents and the merge service
-/// - Dependencies: WorktreeService, SubagentRunner, WorktreeMergeService, ExpectedTaskStore
+    /// - Input: none
+    /// - Output: dependencies
+    /// - What: real git, sub-agents and the merge service
+    /// - Dependencies: WorktreeService, SubagentRunner, WorktreeMergeService, ExpectedTaskStore
     package static func productionDependencies() -> Dependencies {
         Dependencies(
             createWorktree: { repoRoot, name in
@@ -81,7 +81,7 @@ package final class WorktreeWorkerCoordinator {
     /// - Input: the task, the repository root, the parent context and the
     /// - Output: the pipeline outcome.
     /// - What: create worktree → worker (write tools, bounded to the
-/// - Dependencies: dependencies, WorktreeDiffVerificationLogic
+    /// - Dependencies: dependencies, WorktreeDiffVerificationLogic
     package func run(task: ExpectedTask,
              repoRoot: URL,
              context: SubagentRunner.Context,

@@ -25,18 +25,18 @@ extension AppState {
 
     /// Invalidate the connectivity cache (call after login/logout/session
     /// capture so the UI reflects the new state immediately).
-/// - Input: нет
-/// - Output: нет
-/// - What: Invalidate the connectivity cache (call after login/logout/session capture so the UI reflects the new state immediately).
-/// - Dependencies: нет
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Invalidate the connectivity cache (call after login/logout/session capture so the UI reflects the new state immediately).
+    /// - Dependencies: нет
     package func invalidateProviderConnectedCache() {
         providerConnectedCache = nil
     }
 
-/// - Input: нет (читает `selectedProviderID` и `defaults`).
-/// - Output: true, если выбранный провайдер подключён или включён локально.
-/// - What: проверяет web-подключение по id и локальную доступность провайдера.
-/// - Dependencies: `WebProviderConnectivity`, `WebProviderStore`, `LocalProviderLogic`.
+    /// - Input: нет (читает `selectedProviderID` и `defaults`).
+    /// - Output: true, если выбранный провайдер подключён или включён локально.
+    /// - What: проверяет web-подключение по id и локальную доступность провайдера.
+    /// - Dependencies: `WebProviderConnectivity`, `WebProviderStore`, `LocalProviderLogic`.
     private func computeSelectedProviderConnected() -> Bool {
         let webConnected: Bool?
         if let webID = WebProviderConnectivity.configID(fromOptionID: selectedProviderID),

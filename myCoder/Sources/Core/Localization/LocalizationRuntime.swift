@@ -418,10 +418,10 @@ package enum LocalizationRuntime {
     }
 
     /// Explicit-language variant for pure formatters and isolated tests.
-/// - Input: `key` — String, `language` — AppLanguage
-/// - Output: String
-/// - What: Explicit-language variant for pure formatters and isolated tests.
-/// - Dependencies: `AppLanguage`
+    /// - Input: `key` — String, `language` — AppLanguage
+    /// - Output: String
+    /// - What: Explicit-language variant for pure formatters and isolated tests.
+    /// - Dependencies: `AppLanguage`
     package static func t(_ key: String, language: AppLanguage) -> String {
         cachedTranslation(key, language: language) {
             resolveLocalized(key, language: language)

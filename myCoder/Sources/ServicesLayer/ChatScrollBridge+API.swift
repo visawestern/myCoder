@@ -6,10 +6,10 @@ import MyCoderCore
 import MyCoderStorage
 extension ChatScrollBridge {
     /// JSON state for `/api/scroll` (GET) and the `chat.scrollState` action.
-/// - Input: `includeSamples` — Bool, `sampleLimit` — Int
-/// - Output: [String: Any]
-/// - What: JSON state for `/api/scroll` (GET) and the `chat.scrollState` action.
-/// - Dependencies: `Snapshot`
+    /// - Input: `includeSamples` — Bool, `sampleLimit` — Int
+    /// - Output: [String: Any]
+    /// - What: JSON state for `/api/scroll` (GET) and the `chat.scrollState` action.
+    /// - Dependencies: `Snapshot`
     package func state(includeSamples: Bool = false, sampleLimit: Int = 60) -> [String: Any] {
         if includeSamples || scrollView == nil {
             ensureMonitoring()
@@ -93,10 +93,10 @@ extension ChatScrollBridge {
 
     /// Scroll by a pixel delta (positive = down / later content).
     @discardableResult
-/// - Input: `pixels` — CGFloat, `source` — String
-/// - Output: [String: Any]
-/// - What: Scroll by a pixel delta (positive = down / later content).
-/// - Dependencies: `ChatScrollMath.targetOffset`
+    /// - Input: `pixels` — CGFloat, `source` — String
+    /// - Output: [String: Any]
+    /// - What: Scroll by a pixel delta (positive = down / later content).
+    /// - Dependencies: `ChatScrollMath.targetOffset`
     package func scrollBy(pixels: CGFloat, source: String = "api") -> [String: Any] {
         guard let scrollView = resolvedScrollView() else {
             return ["ok": false, "error": "no chat scroll view found (is a chat visible with messages?)"]
@@ -134,10 +134,10 @@ extension ChatScrollBridge {
     /// Jump to a SwiftUI row id (message anchor). Uses the ScrollViewReader
     /// registered by ChatPanelView; the offset itself is not addressable by id.
     @discardableResult
-/// - Input: `id` — String, `anchor` — UnitPoint
-/// - Output: [String: Any]
-/// - What: Jump to a SwiftUI row id (message anchor). Uses the ScrollViewReader registered by ChatPanelView; the offset itself is not addressable by id.
-/// - Dependencies: `UnitPoint`, `GET`
+    /// - Input: `id` — String, `anchor` — UnitPoint
+    /// - Output: [String: Any]
+    /// - What: Jump to a SwiftUI row id (message anchor). Uses the ScrollViewReader registered by ChatPanelView; the offset itself is not addressable by id.
+    /// - Dependencies: `UnitPoint`, `GET`
     package func scroll(toAnchor id: String, anchor: UnitPoint = .top) -> [String: Any] {
         guard let anchorJumper else {
             return ["ok": false, "error": "anchor jumper is not registered (no chat on screen)"]
@@ -167,10 +167,10 @@ extension ChatScrollBridge {
     /// Events are posted asynchronously; the method returns immediately. Read
     /// `GET /api/scroll` afterwards to see how far the offset actually moved.
     @discardableResult
-/// - Input: `pixels` — Int32, `times` — Int, `intervalMilliseconds` — Int, `direction` — String
-/// - Output: [String: Any]
-/// - What: Post real scroll-wheel events at the centre of the chat scroll view. This is the reproduction path for "the wheel stops / jumps": the events go through AppKit's normal hit-testing and NSScrollView handling, not through a direct offset write.
-/// - Dependencies: `Int32`, `NSScreen.main`, `CGPoint`, `ChatScrollLogic`, `WheelDirection`, `ChatScrollLogic.wheelEventDelta`
+    /// - Input: `pixels` — Int32, `times` — Int, `intervalMilliseconds` — Int, `direction` — String
+    /// - Output: [String: Any]
+    /// - What: Post real scroll-wheel events at the centre of the chat scroll view. This is the reproduction path for "the wheel stops / jumps": the events go through AppKit's normal hit-testing and NSScrollView handling, not through a direct offset write.
+    /// - Dependencies: `Int32`, `NSScreen.main`, `CGPoint`, `ChatScrollLogic`, `WheelDirection`, `ChatScrollLogic.wheelEventDelta`
     package func postWheel(
         pixels: Int32,
         times: Int,

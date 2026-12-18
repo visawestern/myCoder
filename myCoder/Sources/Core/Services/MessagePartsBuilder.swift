@@ -118,10 +118,10 @@ package enum MessagePartsBuilder {
     }
 
     /// Builds local message parts for the chat transcript UI.
-/// - Input: `text` — String, `images` — [ClipboardImage]
-/// - Output: [MessagePartContent]
-/// - What: Builds local message parts for the chat transcript UI.
-/// - Dependencies: `ClipboardImage`, `MessagePartContent`
+    /// - Input: `text` — String, `images` — [ClipboardImage]
+    /// - Output: [MessagePartContent]
+    /// - What: Builds local message parts for the chat transcript UI.
+    /// - Dependencies: `ClipboardImage`, `MessagePartContent`
     package static func displayParts(text: String, images: [ClipboardImage]) -> [MessagePartContent] {
         var parts: [MessagePartContent] = []
         if !text.isEmpty {

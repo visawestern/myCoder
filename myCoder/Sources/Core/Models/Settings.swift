@@ -101,10 +101,10 @@ package struct AppSettings: Codable, Equatable {
 
     /// Load from an injected defaults domain (tests use a dedicated suite so
     /// parallel test runs never race on the shared `.standard` domain).
-/// - Input: `defaults` — UserDefaults
-/// - Output: AppSettings
-/// - What: Load from an injected defaults domain (tests use a dedicated suite so parallel test runs never race on the shared `.standard` domain).
-/// - Dependencies: `UserDefaults`, `AppSettings`, `JSONDecoder`, `AppSettings.self`
+    /// - Input: `defaults` — UserDefaults
+    /// - Output: AppSettings
+    /// - What: Load from an injected defaults domain (tests use a dedicated suite so parallel test runs never race on the shared `.standard` domain).
+    /// - Dependencies: `UserDefaults`, `AppSettings`, `JSONDecoder`, `AppSettings.self`
     package static func load(from defaults: UserDefaults) -> AppSettings {
         guard let data = defaults.data(forKey: userDefaultsKey) else { return AppSettings() }
         guard let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else {
@@ -125,10 +125,10 @@ package struct AppSettings: Codable, Equatable {
     }
 
     /// Save to an injected defaults domain (see load(from:)).
-/// - Input: `defaults` — UserDefaults
-/// - Output: нет
-/// - What: Save to an injected defaults domain (see load(from:)).
-/// - Dependencies: `UserDefaults`, `JSONEncoder`
+    /// - Input: `defaults` — UserDefaults
+    /// - Output: нет
+    /// - What: Save to an injected defaults domain (see load(from:)).
+    /// - Dependencies: `UserDefaults`, `JSONEncoder`
     package func save(to defaults: UserDefaults) {
         if let data = try? JSONEncoder().encode(self) {
             defaults.set(data, forKey: Self.userDefaultsKey)
