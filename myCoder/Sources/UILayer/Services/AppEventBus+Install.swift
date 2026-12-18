@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import MyCoderCore
 import MyCoderStorage
@@ -12,26 +13,27 @@ extension AppEventBus {
     /// - Dependencies: Combine, `GoalStore`, NotificationCenter.
     @MainActor
     package func install(appState: AppState) {
-        lock.lock()
-        let already = !cancellables.isEmpty
-        lock.unlock()
-        guard !already else { return }
-        questionTracker.last = appState.pendingQuestionRequest
-        loadingTracker.last = appState.isLoading
+        guard !isInstalled else { return }
+        seedWatch(question: appState.pendingQuestionRequest, loading: appState.isLoading)
 
+        var subscriptions: [AnyCancellable] = []
         appState.$pendingQuestionRequest
             .receive(on: DispatchQueue.main)
             .sink { [weak self] request in self?.questionChanged(request) }
-            .store(in: &cancellables)
+            .store(in: &subscriptions)
         appState.$isLoading
             .receive(on: DispatchQueue.main)
             .sink { [weak self] loading in self?.loadingChanged(loading) }
-            .store(in: &cancellables)
+            .store(in: &subscriptions)
 
-        goalObserver = NotificationCenter.default.addObserver(
+        let observer = NotificationCenter.default.addObserver(
             forName: Notification.Name("myCoderGoalStoreChanged"), object: nil, queue: nil
         ) { [weak self] _ in
             self?.publishGoalChanged()
+        }
+        if !adoptSubscriptions(subscriptions, goalObserver: observer) {
+            subscriptions.forEach { $0.cancel() }
+            NotificationCenter.default.removeObserver(observer)
         }
     }
 }

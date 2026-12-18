@@ -32,6 +32,7 @@
 - 4.2 (часть): ещё 27 классов вне UILayer переведены с `@unchecked Sendable` и NSLock на `Sendable` с `Mutex` (провайдеры, MCP, браузер, цели, удаление проекта, ротация прокси, кулдауны моделей и др.); NSLock в Core и ServicesLayer 56 → 29. Каждое чтение-изменение-запись — одна секция `withLock`. Тесты: MutexConversionStressTests (1 000 параллельных операций на тип), конкурентные проверки SecretRedactor и LogFile.
 - Книга 4.2: удалённый канал (RemoteMyCoderClient, RemoteRequestReader, RemoteServerRuntime, RemoteReplayGuard) и CodeGraphAutoUpdater переведены на Mutex без @unchecked; тесты одновременного доступа в Tests/RemoteConcurrencyTests и ServicesTests/CodeGraphAutoUpdaterTests.
 - Книга 4.2: Message, его части и ответы mimo-сервера стали Sendable; MessageHistoryBridging требует Sendable — PreparedOlderPage без @unchecked, обёртки OlderPageBridgeBox и OlderPageTransfer удалены.
+- Книга 4.2: AppEventBus — буфер, ожидающие, трекеры переходов и подписки под Mutex, класс Sendable без @unchecked; исправлена потеря события, пришедшего между проверкой буфера и постановкой long-poll в ожидание (ждал до таймаута). Тесты в ServicesTests/AppEventBusConcurrencyTests.
 
 #### Книга улучшений (2026-12-17)
 

@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -12,12 +13,10 @@ import MyCoderStorage
 /// действиями `toolApproval.resolve` / `question.answer` / `goal.*`.
 /// Потокобезопасна: публикация возможна с любого потока, читатели ждут на
 /// продолжениях без блокировки потоков.
-/// `@unchecked Sendable`: разделяемое состояние либо под `lock`
-/// (`buffer`/`nextSeq`/`waiters`, у каждого waiter свой лок), либо
-/// трогается только на главном акторе (`cancellables`/`goalObserver` в
-/// `install`, трекеры — через sink на main). Это и требуется
-/// NotificationCenter-наблюдателю с любого потока.
-package final class AppEventBus: @unchecked Sendable {
+/// Книга, п. 4.2: всё изменяемое состояние — буфер, счётчик, ожидающие,
+/// трекеры переходов и подписки — лежит под `Mutex`, поэтому класс
+/// `Sendable` без `@unchecked` (раньше — `NSLock` и обещание в комментарии).
+package final class AppEventBus: Sendable {
 
     package static let shared = AppEventBus()
 
@@ -40,35 +39,56 @@ package final class AppEventBus: @unchecked Sendable {
         }
     }
 
-    private final class WaiterBox {
-        package let seq: Int64
-        package var continuation: CheckedContinuation<[Event], Never>?
-        package var resumed = false
-        package let lock = NSLock()
+    /// Один ожидающий long-poll запрос. Продолжение под своим `Mutex`:
+    /// забрать его можно ровно один раз (событие и таймаут не возобновят дважды).
+    private final class WaiterBox: Sendable {
+        let seq: Int64
+        private let slot = Mutex<CheckedContinuation<[Event], Never>?>(nil)
 
         /// - Input: `seq` — после какого номера ждёт клиент.
         /// - Output: нет — хранит seq ожидания.
         /// - What: бокс одного ожидающего long-poll запроса.
         /// - Dependencies: нет.
-        package init(seq: Int64) { self.seq = seq }
+        init(seq: Int64) { self.seq = seq }
+
+        /// - Input: продолжение ожидающего запроса.
+        /// - Output: нет.
+        /// - What: кладёт продолжение в бокс до регистрации в шине.
+        /// - Dependencies: `Mutex`.
+        func arm(_ continuation: CheckedContinuation<[Event], Never>) {
+            slot.withLock { $0 = continuation }
+        }
+
+        /// - Input: нет.
+        /// - Output: продолжение при первом вызове, затем nil.
+        /// - What: чтение и обнуление — одна секция.
+        /// - Dependencies: `Mutex`.
+        func take() -> CheckedContinuation<[Event], Never>? {
+            slot.withLock { slot in
+                let taken = slot
+                slot = nil
+                return taken
+            }
+        }
     }
 
-    package final class QuestionTracker {
-        package var last: PendingQuestionRequest?
+    /// Буфер событий и ожидающие; живут только внутри `Mutex`.
+    private struct Core {
+        var buffer: [Event] = []
+        var nextSeq: Int64 = 1
+        var waiters: [WaiterBox] = []
     }
 
-    package final class LoadingTracker {
-        package var last = false
+    /// Последние увиденные значения для diff-публикаций и подписки `install`.
+    private struct Watch {
+        var question: PendingQuestionRequest?
+        var loading = false
+        var subscriptions: [AnyCancellable] = []
+        var goalObserver: NSObjectProtocol?
     }
 
-    package let lock = NSLock()
-    private var buffer: [Event] = []
-    private var nextSeq: Int64 = 1
-    private var waiters: [WaiterBox] = []
-    package var cancellables: [AnyCancellable] = []
-    package var goalObserver: NSObjectProtocol?
-    package let questionTracker = QuestionTracker()
-    package let loadingTracker = LoadingTracker()
+    private let core = Mutex(Core())
+    private let watch = Mutex(Watch())
 
     /// - Input: нет.
     /// - Output: нет — пустая шина.
@@ -79,53 +99,58 @@ package final class AppEventBus: @unchecked Sendable {
     /// - Input: нет.
     /// - Output: seq последнего опубликованного события (0 — событий ещё нет).
     /// - What: точка входа для long-poll клиента (`since` следующего запроса).
-    /// - Dependencies: нет.
+    /// - Dependencies: `Mutex`.
     package var lastSeq: Int64 {
-        lock.lock(); defer { lock.unlock() }
-        return nextSeq - 1
+        core.withLock { $0.nextSeq - 1 }
     }
 
     /// - Input: `type` — имя события; `payload` — JSON-совместимые данные.
     /// - Output: нет — событие добавлено в буфер, ожидающие разбужены.
-    /// - What: seq назначается монотонно под локом; буфер обрезан до
-    ///   `bufferCapacity` с головы.
-    /// - Dependencies: нет.
+    /// - What: seq назначается монотонно в одной секции с записью в буфер;
+    ///   буфер обрезан до `bufferCapacity` с головы; ожидающие будятся вне секции.
+    /// - Dependencies: `Mutex`.
     package func publish(_ type: String, payload: [String: Any]) {
-        let event: Event
-        let toWake: [WaiterBox]
-        lock.lock()
-        event = Event(seq: nextSeq, time: Date().timeIntervalSince1970, type: type, payload: payload)
-        nextSeq += 1
-        buffer.append(event)
-        if buffer.count > Self.bufferCapacity {
-            buffer.removeFirst(buffer.count - Self.bufferCapacity)
+        let toWake: [WaiterBox] = core.withLock { core in
+            core.buffer.append(Event(seq: core.nextSeq, time: Date().timeIntervalSince1970,
+                                     type: type, payload: payload))
+            core.nextSeq += 1
+            if core.buffer.count > Self.bufferCapacity {
+                core.buffer.removeFirst(core.buffer.count - Self.bufferCapacity)
+            }
+            return core.waiters
         }
-        toWake = waiters
-        lock.unlock()
         for waiter in toWake { finish(waiter) }
     }
 
-    /// - Input: `seq` — клиентodown номер, после которого нужны события.
+    /// - Input: `seq` — клиентский номер, после которого нужны события.
     /// - Output: события с большим seq в порядке публикации.
     /// - What: синхронный срез буфера (без ожидания).
-    /// - Dependencies: нет.
+    /// - Dependencies: `Mutex`.
     package func buffered(after seq: Int64) -> [Event] {
-        lock.lock(); defer { lock.unlock() }
-        return bufferedLocked(after: seq)
+        core.withLock { $0.buffer.filter { $0.seq > seq } }
     }
 
     /// - Input: `seq` — после какого номера читать; `waitTimeout` — сколько ждать.
     /// - Output: события после `seq` (возможно пустой список по таймауту).
     /// - What: если события уже есть — сразу; иначе suspend до следующей
-    ///   публикации или таймаута. Блокировки потоков нет: ожидание на продолжении.
-    /// - Dependencies: нет.
+    ///   публикации или таймаута. Проверка буфера и постановка в очередь
+    ///   ожидающих — одна секция: событие, пришедшее между ними, не теряется.
+    /// - Dependencies: `Mutex`, `WaiterBox`.
     package func events(after seq: Int64, waitTimeout: TimeInterval) async -> [Event] {
         let ready = buffered(after: seq)
         guard ready.isEmpty, waitTimeout > 0 else { return ready }
         let box = WaiterBox(seq: seq)
         return await withCheckedContinuation { (continuation: CheckedContinuation<[Event], Never>) in
-            box.lock.lock(); box.continuation = continuation; box.lock.unlock()
-            lock.lock(); waiters.append(box); lock.unlock()
+            box.arm(continuation)
+            let arrived = core.withLock { core -> Bool in
+                if core.buffer.contains(where: { $0.seq > seq }) { return true }
+                core.waiters.append(box)
+                return false
+            }
+            if arrived {
+                finish(box)
+                return
+            }
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(max(0, waitTimeout) * 1_000_000_000))
                 self?.finish(box)
@@ -133,29 +158,71 @@ package final class AppEventBus: @unchecked Sendable {
         }
     }
 
+    /// - Input: подписки и наблюдатель уведомлений, собранные `install`.
+    /// - Output: true — приняты; false — шина уже подписана (вызывающий их отменяет).
+    /// - What: проверка «ещё не подписана» и запись — одна секция.
+    /// - Dependencies: `Mutex`.
+    package func adoptSubscriptions(_ subscriptions: [AnyCancellable],
+                                    goalObserver: NSObjectProtocol) -> Bool {
+        watch.withLock { watch in
+            guard watch.subscriptions.isEmpty else { return false }
+            watch.subscriptions = subscriptions
+            watch.goalObserver = goalObserver
+            return true
+        }
+    }
+
+    /// - Input: нет.
+    /// - Output: true, если `install` уже подписал шину.
+    /// - What: быстрый выход для повторного `install`.
+    /// - Dependencies: `Mutex`.
+    package var isInstalled: Bool {
+        watch.withLock { !$0.subscriptions.isEmpty }
+    }
+
+    /// - Input: начальные значения вопроса и флага генерации.
+    /// - Output: нет.
+    /// - What: задаёт точку отсчёта diff-публикаций (без события).
+    /// - Dependencies: `Mutex`.
+    package func seedWatch(question: PendingQuestionRequest?, loading: Bool) {
+        watch.withLock { watch in
+            watch.question = question
+            watch.loading = loading
+        }
+    }
 
     /// - Input: `request` — новое значение pending-вопроса.
     /// - Output: нет — публикует pending/resolved при переходе.
-    /// - What: diff против последнего виденного значения трекера.
-    /// - Dependencies: `AppEventPayloads.questionPayload`.
+    /// - What: diff против последнего виденного значения; сравнение и запись —
+    ///   одна секция, публикация — вне её.
+    /// - Dependencies: `AppEventPayloads.questionPayload`, `Mutex`.
     package func questionChanged(_ request: PendingQuestionRequest?) {
-        let previous = questionTracker.last
-        guard previous != request else { return }
-        questionTracker.last = request
+        let previous: PendingQuestionRequest?? = watch.withLock { watch in
+            guard watch.question != request else { return .none }
+            let old = watch.question
+            watch.question = request
+            return .some(old)
+        }
+        guard case .some(let old) = previous else { return }
         if let request {
             publish("question.pending", payload: AppEventPayloads.questionPayload(request))
-        } else if let previous {
-            publish("question.resolved", payload: ["requestId": previous.requestID, "sessionId": previous.sessionID])
+        } else if let old {
+            publish("question.resolved", payload: ["requestId": old.requestID, "sessionId": old.sessionID])
         }
     }
 
     /// - Input: `loading` — новое значение флага генерации.
     /// - Output: нет — публикует started/stopped при переходе.
-    /// - What: diff против последнего виденного значения трекера.
-    /// - Dependencies: нет.
+    /// - What: diff против последнего виденного значения; сравнение и запись —
+    ///   одна секция.
+    /// - Dependencies: `Mutex`.
     package func loadingChanged(_ loading: Bool) {
-        guard loadingTracker.last != loading else { return }
-        loadingTracker.last = loading
+        let changed = watch.withLock { watch -> Bool in
+            guard watch.loading != loading else { return false }
+            watch.loading = loading
+            return true
+        }
+        guard changed else { return }
         publish(loading ? "generation.started" : "generation.stopped", payload: ["isLoading": loading])
     }
 
@@ -170,32 +237,16 @@ package final class AppEventBus: @unchecked Sendable {
         publish("goal.changed", payload: payload)
     }
 
-    /// - Input: `seq`.
-    /// - Output: срез буфера после seq (вызывается под локом).
-    /// - What: фильтр по seq без копирования лишнего при пустом результате.
-    /// - Dependencies: нет.
-    private func bufferedLocked(after seq: Int64) -> [Event] {
-        buffer.filter { $0.seq > seq }
-    }
-
     /// - Input: `box` — ожидающий запрос.
     /// - Output: нет — продолжение возобновлено ровно один раз.
     /// - What: снимает waiter из списка и отдаёт ему актуальный срез буфера.
-    /// - Dependencies: нет.
+    /// - Dependencies: `Mutex`, `WaiterBox.take`.
     private func finish(_ box: WaiterBox) {
-        lock.lock()
-        waiters.removeAll { $0 === box }
-        let slice = bufferedLocked(after: box.seq)
-        lock.unlock()
-        box.lock.lock()
-        guard !box.resumed, let continuation = box.continuation else {
-            box.lock.unlock()
-            return
+        let slice = core.withLock { core -> [Event] in
+            core.waiters.removeAll { $0 === box }
+            return core.buffer.filter { $0.seq > box.seq }
         }
-        box.resumed = true
-        box.continuation = nil
-        box.lock.unlock()
-        continuation.resume(returning: slice)
+        box.take()?.resume(returning: slice)
     }
 }
 
