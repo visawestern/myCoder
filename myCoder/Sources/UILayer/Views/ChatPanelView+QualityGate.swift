@@ -2,6 +2,25 @@ import SwiftUI
 import AppKit
 
 extension ChatPanelView {
+    /// - Input: сессия оцениваемого ответа.
+    /// - Output: политика повторов для проверки качества и оценки цели.
+    /// - What: связывает кнопку немедленного повтора и обратный отсчёт с исходным чатом.
+    /// - Dependencies: RetryNowSignal, publishProviderRetry.
+    package func reviewRetries(sessionID: String?) -> InternalReviewRetries {
+        InternalReviewRetries(retryNow: retryNowSignal) { notice in
+            await self.publishProviderRetry(notice, sessionID: sessionID)
+        }
+    }
+
+    /// - Input: сессия проверки.
+    /// - Output: нет.
+    /// - What: снимает статус ожидания, если новый ход ещё не начался.
+    /// - Dependencies: GenerationLogStore.
+    package func clearReviewStatus(sessionID: String?) {
+        guard let sessionID, !appState.isStreaming else { return }
+        GenerationLogStore.shared.setStatus(sessionID: sessionID, nil)
+    }
+
     /// The post-turn devil's-advocate review. Honest by construction: an
     /// unfinished turn, a finished plan, a missing internal model or an
     /// unparsable verdict all SKIP the gate instead of inventing a score.
@@ -84,15 +103,20 @@ extension ChatPanelView {
             toolEvidence: turn.toolEvidence,
             alreadyDone: turn.alreadyDone,
             acceptance: turn.acceptance,
-            previousScore: QualityGateRoundStore.previousScore(sessionID: sessionID, depth: depth)
+            previousScore: QualityGateRoundStore.previousScore(sessionID: sessionID, depth: depth),
+            retries: reviewRetries(sessionID: sessionID)
         )
+        clearReviewStatus(sessionID: sessionID)
+        guard !Task.isCancelled else { return true }
         // Локальная модель молчала все повторы: честно пишем в чат
         // пользователю (не модели) — оценки не было, работа не оценивалась.
         if outcome.localModelUnavailable {
             await MainActor.run {
+                let note = AnswerQualityGate.localModelUnavailableNote()
+                GenerationLogStore.shared.log(sessionID: sessionID, note)
                 messageStore.append(
                     Message(id: UUID().uuidString, role: .system,
-                            content: AnswerQualityGate.localModelUnavailableNote(),
+                            content: note,
                             isStreaming: false),
                     to: sessionID
                 )

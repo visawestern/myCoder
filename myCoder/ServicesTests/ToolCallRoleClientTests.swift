@@ -46,6 +46,8 @@ struct ToolCallRoleClientTests {
         #expect(ToolCallRoleClient.parseCall(from: Data(unknown.utf8)) == nil)
         let text = #"{"choices":[{"message":{"content":"hello"}}]}"#
         #expect(ToolCallRoleClient.parseCall(from: Data(text.utf8)) == nil)
+        let cut = #"{"choices":[{"message":{"tool_calls":[{"function":{"name":"write_file","arguments":"{\"path\":\"x\""}}]}}]}"#
+        #expect(ToolCallRoleClient.parseCall(from: Data(cut.utf8)) == nil)
     }
 
     @Test("The prompt carries the request and the announcement")

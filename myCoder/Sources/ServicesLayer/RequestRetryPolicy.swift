@@ -69,24 +69,46 @@ package enum RequestRetryPolicy {
 
     /// Пауза, которую можно прервать кнопкой «Повторить сейчас» (п. 1.2).
     ///
-    /// - Input: пауза, сигнал (nil — обычный сон) и функция сна (в тестах no-op).
-    /// - Output: ничего; возвращается досрочно, если сигнал сработал.
-    /// - What: спит шагами по 0.5 с, проверяя сигнал; отмена пробрасывается.
-    /// - Dependencies: `defaultSleep`.
+    /// - Input: длительность, сигнал, часы и обработчик остатка паузы.
+    /// - Output: true только при ручном запросе повтора.
+    /// - What: проверяет кнопку каждые 0,5 с и обновляет статус каждые 5 с.
+    ///   Без подписчиков сохраняет один вызов часов на всю паузу.
+    /// - Dependencies: RetryNowSignal, Task.checkCancellation.
+    @discardableResult
     package static func sleep(_ delay: TimeInterval,
                               retryNow: RetryNowSignal?,
-                              sleep: @Sendable (TimeInterval) async throws -> Void = defaultSleep) async throws {
-        guard let retryNow else {
-            try await sleep(delay)
-            return
-        }
-        var remaining = max(0, delay)
+                              sleep: @Sendable (TimeInterval) async throws -> Void = defaultSleep,
+                              onCountdown: ((TimeInterval) async -> Void)? = nil) async throws -> Bool {
+        var remaining = min(maxDelaySeconds, max(0, delay))
         while remaining > 0 {
-            if retryNow.consume() { return }
-            let step = min(0.5, remaining)
-            try await sleep(step)
-            remaining -= step
+            var interval = onCountdown == nil ? remaining : min(5, remaining)
+            remaining -= interval
+            while interval > 0 {
+                try Task.checkCancellation()
+                if retryNow?.consume() == true { return true }
+                let step = retryNow == nil ? interval : min(0.5, interval)
+                try await sleep(step)
+                interval -= step
+            }
+            try Task.checkCancellation()
+            if remaining > 0 { await onCountdown?(remaining) }
         }
+        return retryNow?.consume() ?? false
+    }
+
+    /// - Input: уведомление, сигнал ручного повтора, часы, получатель статуса.
+    /// - Output: завершение ожидания или отмена.
+    /// - What: передаёт первую строку и последующий обратный отсчёт.
+    /// - Dependencies: sleep, RetryNotice.
+    package static func wait(_ notice: RetryNotice, retryNow: RetryNowSignal?,
+                             sleep: @Sendable (TimeInterval) async throws -> Void = defaultSleep,
+                             onStatus: ((RetryNotice) async -> Void)?) async throws {
+        let update: ((TimeInterval) async -> Void)? = onStatus.map { publish in
+            { remaining in await publish(notice.countdown(remaining: remaining)) }
+        }
+        try Task.checkCancellation()
+        await onStatus?(notice)
+        try await self.sleep(notice.delaySeconds, retryNow: retryNow, sleep: sleep, onCountdown: update)
     }
 
     /// Выполняет `operation`, повторяя её после любой ошибки, кроме отмены.
@@ -103,6 +125,7 @@ package enum RequestRetryPolicy {
                                sleep: @Sendable (TimeInterval) async throws -> Void = defaultSleep,
                                jitter: @Sendable () -> Double = defaultJitter,
                                onRetry: ((RetryNotice) async -> Void)? = nil,
+                               onStatus: ((RetryNotice) async -> Void)? = nil,
                                operation: () async throws -> T) async throws -> T {
         var attempt = 0
         while true {
@@ -114,11 +137,10 @@ package enum RequestRetryPolicy {
                 guard shouldRetry(error, attempt: attempt, maxAttempts: attempts) else { throw error }
                 attempt += 1
                 let delay = jittered(delayBeforeRetry(attempt: attempt), unit: jitter())
-                await onRetry?(RetryNotice(nextAttempt: attempt + 1, maxAttempts: attempts,
-                                           delaySeconds: delay, error: error))
-                // try (не try?): отмена во время паузы пробрасывается наружу,
-                // а не глотается с последующим лишним запросом к провайдеру.
-                try await RequestRetryPolicy.sleep(delay, retryNow: retryNow, sleep: sleep)
+                let notice = RetryNotice(nextAttempt: attempt + 1, maxAttempts: attempts,
+                                         delaySeconds: delay, error: error)
+                await onRetry?(notice)
+                try await wait(notice, retryNow: retryNow, sleep: sleep, onStatus: onStatus)
             }
         }
     }
@@ -130,12 +152,25 @@ package struct RetryNotice {
     package let nextAttempt: Int
     /// Потолок попыток; nil — повторы без потолка (так в работе).
     package let maxAttempts: Int?
-    package let delaySeconds: TimeInterval
+    package private(set) var delaySeconds: TimeInterval
+    package private(set) var isCountdown = false
     package let error: Error
     /// Когда, по словам провайдера, сбросится лимит (только справка).
     package let claimedReset: Date?
     /// Момент, от которого считается заявленный сброс.
-    package let now: Date
+    package private(set) var now: Date
+
+    /// - Input: сколько секунд осталось до следующей попытки.
+    /// - Output: обновлённая строка без изменения заявленного момента сброса.
+    /// - What: изменяет только время отображения, сохраняя номер запроса.
+    /// - Dependencies: Date.
+    package func countdown(remaining: TimeInterval) -> RetryNotice {
+        var copy = self
+        copy.delaySeconds = remaining
+        copy.now = now.addingTimeInterval(delaySeconds - remaining)
+        copy.isCountdown = true
+        return copy
+    }
 
     package init(nextAttempt: Int, maxAttempts: Int?, delaySeconds: TimeInterval, error: Error,
                  now: Date = Date()) {

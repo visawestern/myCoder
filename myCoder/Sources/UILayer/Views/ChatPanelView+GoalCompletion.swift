@@ -33,12 +33,16 @@ extension ChatPanelView {
         }
         guard let turn else { return true }
 
-        guard let report = await GoalCompletionAssessor().assess(
+        let report = await GoalCompletionAssessor().assess(
             goal: fresh,
             lastAssistantText: turn.answer,
             toolEvidence: turn.evidence,
-            language: appState.appLanguage
-        ) else {
+            language: appState.appLanguage,
+            retries: reviewRetries(sessionID: sessionID)
+        )
+        clearReviewStatus(sessionID: sessionID)
+        guard !Task.isCancelled else { return false }
+        guard let report else {
             // Оценщик не ответил или ответ не разобран: НЕ закрываем цель как
             // выполненную без оценки (F-GO-5) — пауза с честной причиной
             // в сторе И в чате (пользователю, не модели).
@@ -47,9 +51,9 @@ extension ChatPanelView {
                 id: fresh.id,
                 error: GoalCompletionReportLogic.assessmentUnavailableText(),
                 homeDirectory: home)
-            await postCompletionReport(
-                GoalCompletionReportLogic.assessmentPausedNote(),
-                sessionID: sessionID)
+            let note = GoalCompletionReportLogic.assessmentPausedNote()
+            if let sessionID { GenerationLogStore.shared.log(sessionID: sessionID, note) }
+            await postCompletionReport(note, sessionID: sessionID)
             GoalService.notifyChanged()
             projectGoalPlanToChat(goalID: fresh.id, home: home)
             return false

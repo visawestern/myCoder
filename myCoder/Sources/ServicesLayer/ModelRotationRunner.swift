@@ -116,13 +116,14 @@ package struct ModelRotationRunner {
     /// checked again in 5 minutes; when no model is free, waits for the
     /// nearest check. Never ends by itself.
     ///
-    /// - Input: колбэк событий, сама операция над моделью.
+    /// - Input: события, необязательное обновление статуса каждые 5 с и операция над моделью.
     /// - Output: результат и модель, на которой он получен.
     /// - What: каждый раз берёт первую свободную модель списка — так
     ///   приоритетная возвращается через ≤ 5 минут после восстановления.
     ///   Цикл прекращает только отмена задачи («Стоп», выход из программы).
     /// - Dependencies: `ModelRotationLogic`, `ModelCooldownStore`, `RequestRetryPolicy`.
     package func run<T>(onEvent: (RotationEvent) -> Void,
+                onCountdown: ((RotationEvent) -> Void)? = nil,
                 operation: (RotationTarget) async throws -> T) async throws -> (value: T, target: RotationTarget) {
         guard !targets.isEmpty else { throw DirectChatError.transport("model rotation: empty model list") }
         var failures: [String: Int] = [:]
@@ -135,8 +136,17 @@ package struct ModelRotationRunner {
                 let earliest = targets.compactMap { store.cooldown(for: $0.key, now: time) }.min()
                     ?? time.addingTimeInterval(ModelRotationLogic.recheckInterval)
                 let wait = min(max(earliest.timeIntervalSince(time), 1), ModelRotationLogic.recheckInterval)
-                onEvent(.waiting(until: time.addingTimeInterval(wait)))
-                try await RequestRetryPolicy.sleep(wait, retryNow: retryNow, sleep: sleep)
+                let waiting = RotationEvent.waiting(until: time.addingTimeInterval(wait))
+                onEvent(waiting)
+                let retryRequested = try await RequestRetryPolicy.sleep(
+                    wait, retryNow: retryNow, sleep: sleep,
+                    onCountdown: onCountdown.map { emit in { _ in emit(waiting) } })
+                if retryRequested, let primary = targets.first {
+                    try Task.checkCancellation()
+                    // Без досрочной проверки цикл сразу вернулся бы в ожидание.
+                    // Сроки остальных моделей и их сведения о квоте сохраняются.
+                    store.setCooldown(primary.key, until: now())
+                }
                 continue
             }
             if let previous = current, previous != target {
@@ -147,7 +157,8 @@ package struct ModelRotationRunner {
                 return (try await operation(target), target)
             } catch {
                 if error is CancellationError || Task.isCancelled { throw error }
-                reason = try await handle(error, target: target, failures: &failures, onEvent: onEvent)
+                reason = try await handle(error, target: target, failures: &failures,
+                                          onEvent: onEvent, onCountdown: onCountdown)
             }
         }
     }
@@ -164,7 +175,8 @@ package struct ModelRotationRunner {
     private func handle(_ error: Error,
                         target: RotationTarget,
                         failures: inout [String: Int],
-                        onEvent: (RotationEvent) -> Void) async throws -> RotationSwitchReason {
+                        onEvent: (RotationEvent) -> Void,
+                        onCountdown: ((RotationEvent) -> Void)?) async throws -> RotationSwitchReason {
         let time = now()
         let kind = ModelRotationLogic.classify(error, now: time)
         switch kind {
@@ -183,8 +195,14 @@ package struct ModelRotationRunner {
             let retry = count < ModelRotationLogic.transientRetries * 2 && (advice.map { $0 == .retry } ?? deterministicRetry)
             if retry {
                 let delay = RequestRetryPolicy.jittered(RequestRetryPolicy.delayBeforeRetry(attempt: count), unit: jitter())
-                onEvent(.retrying(target: target, attempt: count + 1, delay: delay, error: ChatConsoleLog.shortError(error)))
-                try await RequestRetryPolicy.sleep(delay, retryNow: retryNow, sleep: sleep)
+                let message = ChatConsoleLog.shortError(error)
+                let retry: (TimeInterval) -> RotationEvent = { remaining in
+                    .retrying(target: target, attempt: count + 1, delay: remaining, error: message)
+                }
+                onEvent(retry(delay))
+                try await RequestRetryPolicy.sleep(
+                    delay, retryNow: retryNow, sleep: sleep,
+                    onCountdown: onCountdown.map { emit in { remaining in emit(retry(remaining)) } })
                 return .failing
             }
             rest(target, time: time, claimedReset: nil, failures: &failures)

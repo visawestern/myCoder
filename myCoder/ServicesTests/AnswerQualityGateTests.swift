@@ -235,7 +235,7 @@ struct AnswerQualityGateTests {
         let counter = CallCounter()
         let outcome = await AnswerQualityGateRunner.evaluate(
             request: "запрос", answer: "ответ", planItems: openPlan,
-            noStopOrdered: true
+            noStopOrdered: true, retries: InternalReviewRetries(sleep: { _ in })
         ) { _ in
             await counter.bump()
             if await counter.value < 4 {
@@ -246,6 +246,37 @@ struct AnswerQualityGateTests {
         #expect(await counter.value == 4)
         #expect(outcome.verdict?.score == 87)
         #expect(!outcome.localModelUnavailable)
+    }
+
+    @Test("20 отказов 503 не расходуют попытки разбора и не оставляют гейт без статуса")
+    func reviewSurvivesTwentyOutages() async {
+        var notices: [RetryNotice] = []
+        let retries = InternalReviewRetries(sleep: { seconds in
+            #expect(seconds > 0 && seconds <= 5)
+        }, onStatus: { notices.append($0) })
+        var prompts: [String] = []
+        let outcome = await AnswerQualityGateRunner.evaluate(
+            request: "запрос", answer: "ответ", planItems: openPlan,
+            noStopOrdered: true, retries: retries
+        ) { messages in
+            prompts.append(messages.first?.content ?? "")
+            switch prompts.count {
+            case 1...20: throw DirectChatError.http(status: 503, body: "overloaded")
+            case 21...29: return "не JSON"
+            default: return lowVerdictJSON
+            }
+        }
+        #expect(outcome.verdict?.score == 87)
+        #expect(!outcome.localModelUnavailable)
+        #expect(prompts.count == 30)
+        #expect(Set(prompts.prefix(21)).count == 1)
+        #expect(Set(prompts.suffix(9)).count == 1)
+        #expect(prompts.last != prompts.first)
+        #expect(prompts.last?.contains("valid JSON") == true)
+        let waits = notices.filter { !$0.isCountdown }
+        #expect(waits.map(\.nextAttempt) == Array(2...21))
+        #expect(waits.allSatisfy { $0.delaySeconds <= 300 })
+        #expect(notices.contains { $0.isCountdown })
     }
 
     @Test("10 пустых ответов локальной модели — честный флаг недоступности, не оценка")

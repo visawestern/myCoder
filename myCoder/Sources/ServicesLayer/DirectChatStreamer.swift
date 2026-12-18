@@ -87,12 +87,23 @@ package enum DirectChatStreamer {
     /// result is the complete answer for the turn.
     ///
     /// Поведение при обрывах (книга, п. 1.1 и 1.3): обрыв `finish_reason ==
-    /// length` без вызова инструмента продолжается запросом «continue exactly
+    /// length` в тексте и открытом блоке tool продолжается запросом «continue exactly
     /// where you stopped» (не больше `maxContinuations`); закрытый сокет без
     /// `[DONE]`/`finish_reason` переподключается по политике бесконечных
     /// повторов п. 1.2 и дописывает ответ. Тишина открытого сокета не рвёт
     /// ход: растёт строка «нет данных mm:ss», после `silenceMinutes` минут
     /// показывается карточка, а ход прекращает только «Стоп».
+    ///
+    /// - Input: адрес и ключ провайдера, модель, сообщения, параметры вызова,
+    ///   таймаут и интервал обновления, лимит продолжений и минут тишины,
+    ///   инструменты, сигналы переподключения и ручного повтора, квоты,
+    ///   сессия и подписчики UI.
+    /// - Output: полный результат хода: текст, причина завершения,
+    ///   использование и число продолжений.
+    /// - What: стримит ответ, склеивает продолжения по лимиту вывода,
+    ///   переподключается при обрыве и не рвёт ход по тишине.
+    /// - Dependencies: `RequestRetryPolicy`, `StreamContinuationLogic`,
+    ///   `QuotaGate`, `DirectChatStreamTransport`.
     package static func stream(
         baseURL: String,
         apiKey: String?,
@@ -105,6 +116,7 @@ package enum DirectChatStreamer {
         silenceMinutes: Int = 10,
         tools: [[String: Any]]? = nil,
         reconnectSignal: StreamReconnectSignal? = nil,
+        retryNow: RetryNowSignal? = nil,
         retrySleep: @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep,
         quotaGate: QuotaGate? = QuotaGate.shared,
         quotaProviders: [CustomProvider] = CustomProviderCatalogStore.load(),
@@ -115,6 +127,7 @@ package enum DirectChatStreamer {
         onSilence: (@MainActor (String?) -> Void)? = nil,
         onSilenceCard: (@MainActor (String) -> Void)? = nil,
         onConsole: (@MainActor (String) -> Void)? = nil,
+        onOutputLimitWarning: (@MainActor () -> Void)? = nil,
         onUpdate: @escaping @MainActor (DirectChatStreamUpdate) -> Void
     ) async throws -> DirectChatResult {
         let url = baseURL.hasSuffix("/") ? "\(baseURL)chat/completions" : "\(baseURL)/chat/completions"
@@ -166,10 +179,27 @@ package enum DirectChatStreamer {
         var combinedReasoning = ""
         var combinedUsage: UsageCapture?
         var allRawEvents: [String] = []
-        var lastFinishReason: String?
+        var lastFragment = ""
         var continuationCount = 0
         var reconnectCount = 0
-        var receivedAnything = false
+        var continuationFailures = 0
+        // После частичного ответа повторяем только недостающую часть.
+        // Ошибки квоты и авторизации по-прежнему обрабатывает ротация.
+        func retryContinuation(_ error: Error) async throws {
+            try Task.checkCancellation()
+            guard continuationCount > 0, ModelRotationLogic.classify(error) == .transient else {
+                throw error
+            }
+            continuationFailures += 1
+            let delay = RequestRetryPolicy.jittered(
+                RequestRetryPolicy.delayBeforeRetry(attempt: continuationFailures),
+                unit: RequestRetryPolicy.defaultJitter())
+            let notice = RetryNotice(nextAttempt: continuationFailures + 1, maxAttempts: nil,
+                                     delaySeconds: delay, error: error)
+            try await RequestRetryPolicy.wait(notice, retryNow: retryNow, sleep: retrySleep) { tick in
+                await MainActor.run { onNotice?(tick.text) }
+            }
+        }
         /// База для продолжений: исходные сообщения или урезанная история.
         var baseMessages = messages
         var currentMessages = messages
@@ -180,6 +210,7 @@ package enum DirectChatStreamer {
         var combinedToolCalls: [NativeToolCall] = []
 
         while true {
+            try Task.checkCancellation()
             var request = URLRequest(url: requestURL)
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -205,7 +236,8 @@ package enum DirectChatStreamer {
                 (bytes, response) = try await activeSession.bytes(for: request)
             } catch let error as URLError where error.code != .cancelled {
                 if let proxy { ModelProxyRotation.shared.markFailed(proxy) }
-                throw error
+                try await retryContinuation(error)
+                continue
             }
             guard let http = response as? HTTPURLResponse else {
                 throw DirectChatError.transport("No response from \(url)")
@@ -232,9 +264,9 @@ package enum DirectChatStreamer {
                 if let reset = ModelRotationLogic.retryAfterHeader(headers) {
                     text += "\n\(ModelRotationLogic.retryAfterMarker) \(reset)]"
                 }
-                // Провайдер не принял tools: откат на текстовую эмуляцию в
-                // этом же ходе, с честной строкой в консоли (книга, п. 2.1).
-                if http.statusCode == 400, activeTools != nil {
+                // При ошибке размера запроса сохраняем tools и сразу уменьшаем лимит.
+                let oversized = ModelRotationLogic.isOversizedRequest(text)
+                if http.statusCode == 400, activeTools != nil, !oversized {
                     activeTools = nil
                     let note = L.t("Provider rejected native tools (HTTP 400): falling back to text tool emulation")
                     StreamDiagnostics.log("[TOOLS] " + note)
@@ -243,7 +275,7 @@ package enum DirectChatStreamer {
                 }
                 // Неверный сам запрос: чиним тело (меньше max_tokens, короче
                 // история) и повторяем исправленное, а не то же самое.
-                if ModelRotationLogic.isOversizedRequest(text) {
+                if oversized {
                     if let reduced = ModelRotationLogic.reducedMaxTokens(activeParameters) {
                         activeParameters = reduced
                         let note = L.t("Request too big for the provider: retrying with max output tokens %@",
@@ -263,7 +295,8 @@ package enum DirectChatStreamer {
                         continue
                     }
                 }
-                throw DirectChatError.http(status: http.statusCode, body: text)
+                try await retryContinuation(DirectChatError.http(status: http.statusCode, body: text))
+                continue
             }
 
             // One network attempt: the reader consumes SSE lines while the
@@ -307,39 +340,34 @@ package enum DirectChatStreamer {
             await MainActor.run { onSilence?(nil) }
 
             // A provider that ignored `stream: true` sent one JSON body.
-            if !box.sawDataLine, let fallback = box.fallbackResult(contextBytes: contextBytes) {
-                return fallback
-            }
-            guard !box.isEmpty else {
+            let fallback = box.sawDataLine ? nil : box.fallbackResult(contextBytes: attemptContextBytes)
+            guard fallback != nil || !box.isEmpty else {
                 // The provider reported an error inside the stream: surface its
                 // text (retryable like a gateway failure) instead of "empty".
                 if let streamError = box.streamError {
-                    throw DirectChatError.http(status: 503, body: streamError)
+                    try await retryContinuation(DirectChatError.http(status: 503, body: streamError))
+                } else {
+                    try await retryContinuation(box.sawDataLine ? DirectChatError.emptyResponse : .decode)
                 }
-                if box.sawDataLine {
-                    throw DirectChatError.emptyResponse
-                }
-                throw DirectChatError.decode
+                continue
             }
 
-            let part = box.result()
+            continuationFailures = 0
+            let part = fallback ?? box.result()
             allRawEvents.append(contentsOf: part.rawEvents)
             combinedUsage = part.usage ?? combinedUsage
             if !part.toolCalls.isEmpty { combinedToolCalls = part.toolCalls }
-            if receivedAnything {
+            let previousBytes = combinedContent.utf8.count
+            let repeated = !lastFragment.isEmpty && part.content.utf8.elementsEqual(lastFragment.utf8)
+            if !repeated {
                 combinedContent = StreamContinuationLogic.stitch(existing: combinedContent, continuation: part.content)
                 if let reasoning = part.reasoning, !reasoning.isEmpty {
                     combinedReasoning = StreamContinuationLogic.stitch(existing: combinedReasoning, continuation: reasoning)
                 }
-            } else {
-                combinedContent = part.content
-                combinedReasoning = part.reasoning ?? ""
             }
-            if !part.content.isEmpty { receivedAnything = true }
-            lastFinishReason = part.finishReason ?? lastFinishReason
 
             // EOF без [DONE] и без finish_reason = прерванный стрим.
-            let terminal = box.sawDone || box.finishReason != nil
+            let terminal = fallback != nil || box.sawDone || box.finishReason != nil
             if !terminal {
                 reconnectCount += 1
                 let reason = StreamSilenceLogic.endReason(
@@ -363,22 +391,35 @@ package enum DirectChatStreamer {
                     let delay = RequestRetryPolicy.jittered(
                         RequestRetryPolicy.delayBeforeRetry(attempt: reconnectCount),
                         unit: Double.random(in: -1...1))
-                    let notice = L.t("Connection dropped without [DONE] — reconnecting in %@ s (attempt %@)",
-                                     String(Int(delay)), String(reconnectCount))
-                    StreamDiagnostics.log("[RECONNECT] " + notice)
-                    await MainActor.run { onNotice?(notice) }
-                    try await retrySleep(delay)
+                    let attempt = reconnectCount
+                    let report: (TimeInterval) async -> Void = { remaining in
+                        let notice = L.t("Connection dropped without [DONE] — reconnecting in %@ s (attempt %@)",
+                                         String(Int(remaining.rounded(.up))), String(attempt))
+                        StreamDiagnostics.log("[RECONNECT] " + notice)
+                        await MainActor.run { onNotice?(notice) }
+                    }
+                    await report(delay)
+                    try await RequestRetryPolicy.sleep(delay, retryNow: retryNow, sleep: retrySleep, onCountdown: report)
                 }
                 continue
             }
 
-            if StreamContinuationLogic.shouldContinue(
+            let cut = StreamContinuationLogic.isCutByOutputLimit(finishReason: part.finishReason)
+            if cut && continuationCount == 1 {
+                await MainActor.run { onOutputLimitWarning?() }
+            }
+            let byteCount = combinedContent.utf8.count
+            if byteCount > previousBytes, combinedToolCalls.isEmpty,
+               StreamContinuationLogic.shouldContinue(
                 finishReason: part.finishReason,
-                response: part.content,
+                response: combinedContent,
                 continuationCount: continuationCount,
                 maxContinuations: maxContinuations
             ) {
                 continuationCount += 1
+                lastFragment = part.content
+                let line = "finish=\(part.finishReason ?? "length") continuation=\(continuationCount) bytes=\(byteCount)"
+                await MainActor.run { onConsole?(line) }
                 let notice = StreamContinuationLogic.noticeText(
                     continuation: continuationCount, characters: combinedContent.count)
                 if StreamDiagnostics.isEnabled {
@@ -391,6 +432,11 @@ package enum DirectChatStreamer {
             }
 
             // Always deliver the final state, even if the throttle skipped it.
+            if cut || continuationCount > 0 {
+                let stop = cut && previousBytes == byteCount ? " no-progress" : ""
+                let line = "finish=\(part.finishReason ?? "DONE") continuations=\(continuationCount) bytes=\(byteCount)\(stop)"
+                await MainActor.run { onConsole?(line) }
+            }
             let final = DirectChatStreamUpdate(
                 content: combinedContent,
                 reasoning: combinedReasoning,
@@ -410,7 +456,7 @@ package enum DirectChatStreamer {
                 reasoning: combinedReasoning.isEmpty ? nil : combinedReasoning,
                 usage: combinedUsage,
                 rawEvents: allRawEvents,
-                finishReason: lastFinishReason,
+                finishReason: part.finishReason,
                 toolCalls: combinedToolCalls,
                 continuationsUsed: continuationCount
             )

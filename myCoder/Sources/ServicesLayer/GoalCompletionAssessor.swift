@@ -29,7 +29,7 @@ package struct GoalCompletionAssessor {
             try await InternalModelRunner.complete(messages: [
                 DirectChatMessage(role: "system", content: system),
                 DirectChatMessage(role: "user", content: user),
-            ])
+            ], rounds: 1)
         }
     }
 
@@ -41,7 +41,8 @@ package struct GoalCompletionAssessor {
     package func assess(goal: UserGoal,
                 lastAssistantText: String,
                 toolEvidence: String,
-                language: AppLanguage) async -> GoalCompletionReport? {
+                language: AppLanguage,
+                retries: InternalReviewRetries = InternalReviewRetries()) async -> GoalCompletionReport? {
         let messages = Self.promptMessages(
             goal: goal,
             lastAssistantText: lastAssistantText,
@@ -51,10 +52,9 @@ package struct GoalCompletionAssessor {
         guard messages.count == 2,
               let system = messages.first?.content,
               let user = messages.last?.content else { return nil }
-        // Директива владельца 2026-12-11: ошибка/пустой ответ локальной
-        // модели — до 10 повторов; nil только после исчерпания попыток.
-        guard let raw = await InternalModelRunner.retrying(
-            operation: { try await complete(system, user) },
+        guard let raw = await retries.review(
+            prompt: system,
+            complete: { try await complete($0, user) },
             accept: { GoalCompletionReportLogic.parse($0) != nil }) else { return nil }
         return GoalCompletionReportLogic.parse(raw)
     }

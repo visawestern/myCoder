@@ -35,7 +35,16 @@ extension ChatPanelView {
             // Non-streaming send via ACP client (E06: parameters must
             // actually reach the ACP model, they used to be dropped).
             // Empty responses are transient: retry before surfacing.
-            let response = try await RequestRetryPolicy.withRetries {
+            let retrySessionID = messageStore.currentSessionID
+            let response = try await ACPClient.retryingCompletion(
+                retryNow: retryNowSignal,
+                onStatus: { notice in
+                    self.publishProviderRetry(notice, sessionID: retrySessionID)
+                },
+                onCountdown: { notice in
+                    self.publishProviderRetry(notice, sessionID: retrySessionID)
+                }
+            ) {
                 try await acpClient.sendChatCompletion(
                     messages: acpMessages,
                     model: appState.selectedModel,

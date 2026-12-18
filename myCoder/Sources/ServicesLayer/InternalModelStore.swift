@@ -318,7 +318,7 @@ package enum InternalModelRunner {
 
     /// Потолок ПОДРЯД идущих непригодных ответов внутренней модели (директива
     /// владельца 2026-12-11): пустой или непарсящийся ответ — повод переспросить
-    /// с тем же запросом; сдаёмся только после этого числа. Ошибки провайдера
+    /// с напоминанием формата. После этого числа пропускаем оценку. Ошибки провайдера
     /// (сеть, 5xx, лимит) сюда не входят: они повторяются бесконечно по
     /// политике п. 1.2 с паузой до 5 минут, пока не нажмут «Стоп».
     package static let maxCompletionAttempts = 10
@@ -336,38 +336,58 @@ package enum InternalModelRunner {
     /// - Dependencies: `RequestRetryPolicy`.
     package static func retrying(maxAttempts: Int = maxCompletionAttempts,
                          sleep: @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep,
+                         retryNow: RetryNowSignal? = nil,
+                         onStatus: ((RetryNotice) async -> Void)? = nil,
                          operation: () async throws -> String,
                          accept: (String) -> Bool) async -> String? {
-        var unusable = 0
-        var providerFailures = 0
-        while true {
-            // Отмена вызывающего — стоп (F-LLM-12): без этого после Stop
-            // цикл долбил бы модель ещё девять раз в отменённой задаче.
-            if Task.isCancelled { return nil }
+        for _ in 0..<max(1, maxAttempts) {
             do {
-                let text = try await operation()
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   accept(text) {
-                    return text
+                let answer: String? = try await RequestRetryPolicy.withRetries(
+                    retryNow: retryNow, sleep: sleep, onStatus: onStatus
+                ) {
+                    do { return try await operation() }
+                    catch is NoModelError { return nil } // Ошибку конфигурации повтор не исправит.
                 }
-                // Ответ пришёл, но непригоден: переспросить, после N подряд — честный nil.
-                unusable += 1
-                if unusable >= maxAttempts { return nil }
+                guard !Task.isCancelled, let answer else { return nil }
+                if !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   accept(answer) { return answer }
             } catch {
-                if error is CancellationError { return nil }
-                // Нет настроенной внутренней модели: ждать нечего, повтор
-                // не поможет (ошибка конфигурации, а не провайдера).
-                if error is NoModelError { return nil }
-                providerFailures += 1
-                let delay = RequestRetryPolicy.jittered(
-                    RequestRetryPolicy.delayBeforeRetry(attempt: providerFailures),
-                    unit: Double.random(in: -1...1))
-                do {
-                    try await sleep(delay)
-                } catch {
-                    return nil
-                }
+                // withRetries пробрасывает отмену запроса или ожидания.
+                return nil
             }
         }
+        return nil
+    }
+}
+
+/// Для двух проверок после хода. Ошибки сети не расходуют бюджет ответов с неверным форматом.
+package struct InternalReviewRetries {
+    package init(sleep: @escaping @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep,
+                 retryNow: RetryNowSignal? = nil,
+                 onStatus: ((RetryNotice) async -> Void)? = nil) {
+        self.sleep = sleep
+        self.retryNow = retryNow
+        self.onStatus = onStatus
+    }
+
+    package let sleep: @Sendable (TimeInterval) async throws -> Void
+    package let retryNow: RetryNowSignal?
+    package let onStatus: ((RetryNotice) async -> Void)?
+
+    /// - Input: исходная инструкция, вызов модели и проверка формата.
+    /// - Output: пригодный ответ или nil при отмене, отсутствии модели и после десяти отказов разбора.
+    /// - What: после ошибки формата добавляет одно напоминание, не накапливая копии в контексте.
+    /// - Dependencies: InternalModelRunner.retrying.
+    package func review(prompt: String,
+                        complete: (String) async throws -> String,
+                        accept: (String) -> Bool) async -> String? {
+        var current = prompt
+        return await InternalModelRunner.retrying(
+            sleep: sleep, retryNow: retryNow, onStatus: onStatus,
+            operation: {
+                let answer = try await complete(current)
+                current = prompt + "\n\nReturn only valid JSON matching the required schema, without Markdown or extra text."
+                return answer
+            }, accept: accept)
     }
 }

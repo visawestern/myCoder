@@ -124,21 +124,45 @@ package struct WebChatDriver {
                 AppLog.append("🔀 [WebChatDriver] turn-start kimiQuota: switchToFastModel → \(switched)")
                 if switched {
                     kimiSwitchedAtStart = true
-                } else {
-                    emit(.error("Failed to switch Kimi to Быстрый model. Check the subscription or quota."))
-                    return
                 }
+                // Не сдаёмся (директива 16.12, книга п. 1.2): проверка ниже
+                // подождёт и повторит попытку, ход прекращает только «Стоп».
             }
             // Check session state before touching any model/effort controls. A
             // logged-out or captcha page must produce its actionable interruption
             // event rather than a misleading injection failure.
-            if let interruption = try await checkInterruptions(emit: emit, limitStability: limitStability) {
+            // Check session state before touching any model/effort controls. A
+            // logged-out or captcha page must produce its actionable interruption
+            // event rather than a misleading injection failure.
+            // Лимит и перегрузка Kimi не завершают ход (директива 16.12):
+            // ждём с растущей паузой и проверяем снова до «Стоп».
+            var startWaits = 0
+            while true {
+                guard let interruption = try await checkInterruptions(
+                    emit: emit, limitStability: limitStability) else { break }
                 if case .captchaDetected = interruption {
                     emit(interruption)
                     try await waitForCaptchaResolution(emit: emit)
+                } else if case .kimiOverloaded = interruption {
+                    let pause = RequestRetryPolicy.jittered(
+                        RequestRetryPolicy.delayBeforeRetry(attempt: startWaits + 1),
+                        unit: Double.random(in: -1...1))
+                    startWaits += 1
+                    emit(.streaming("Kimi is overloaded — waiting \(Int(pause.rounded()))s before retrying…"))
+                    await dismissOverloadModal()
+                    await bridge.wait(ms: Int(pause * 1000))
+                    limitStability.consecutive = 0
+                } else if case .kimiQuotaExhausted = interruption {
+                    let pause = RequestRetryPolicy.jittered(
+                        RequestRetryPolicy.delayBeforeRetry(attempt: startWaits + 1),
+                        unit: Double.random(in: -1...1))
+                    startWaits += 1
+                    emit(.streaming("Kimi quota is exhausted — checking again in \(Int(pause.rounded()))s…"))
+                    await bridge.wait(ms: Int(pause * 1000))
+                    limitStability.consecutive = 0
                 } else {
                     emit(interruption)
-                   StreamDiagnostics.log("🔄 [WebChatDriver] runTurn interrupted", channel: .agent)
+                    StreamDiagnostics.log("🔄 [WebChatDriver] runTurn interrupted", channel: .agent)
                     return
                 }
             }
@@ -203,10 +227,15 @@ package struct WebChatDriver {
 
             var iteration = 0
             // Consecutive vendor error placeholders on this turn (audit
-            // 2026-09-09): more than one regenerate nudge never helped live
-            // — it only burns the iteration budget. Reset on any genuine
-            // response below.
+            // 2026-09-09): счётчик задаёт растущую паузу повторной просьбы
+            // перегенерировать (директива 16.12, книга п. 1.2). Reset on any
+            // genuine response below.
             var consecutiveEmptyResponses = 0
+            // Директива 16.12 (книга, п. 1.2): лимит, перегрузка и пустой
+            // ответ временные. Пауза растёт до 5 минут, ход прекращает
+            // только «Стоп».
+            var quotaWaits = 0
+            var overloadWaits = 0
             // A model refusal ("tools unavailable", "no context") is re-
             // anchored exactly once per turn; a repeated refusal is accepted
             // honestly instead of looping nudges forever.
@@ -231,13 +260,17 @@ package struct WebChatDriver {
                         // Transient overload (audit 2026-09-11, user evidence:
                         // the "Слишком много людей" fullscreen modal): the
                         // vendor is BUSY, not quota-blocked — dismiss the
-                        // modal, WAIT, and retry the SAME session. Bounded
-                        // retries; after the last wait the turn fails
-                        // honestly instead of looping forever.
-                        emit(.streaming("Kimi is overloaded — dismissed the notice, waiting \(WebChatDriver.overloadWaitSeconds)s before retrying…"))
+                        // modal, WAIT, and retry the SAME session. Директива
+                        // 16.12 (книга, п. 1.2): пауза растёт до 5 минут,
+                        // ход прекращает только «Стоп».
+                        let pause = RequestRetryPolicy.jittered(
+                            RequestRetryPolicy.delayBeforeRetry(attempt: overloadWaits + 1),
+                            unit: Double.random(in: -1...1))
+                        overloadWaits += 1
+                        emit(.streaming("Kimi is overloaded — dismissed the notice, waiting \(Int(pause.rounded()))s before retrying…"))
                         await dismissOverloadModal()
-                        await bridge.wait(ms: WebChatDriver.overloadWaitSeconds * 1000)
-                        AppLog.append("⏳ [WebChatDriver] kimiOverloaded: waited \(WebChatDriver.overloadWaitSeconds)s, retrying")
+                        await bridge.wait(ms: Int(pause * 1000))
+                        AppLog.append("⏳ [WebChatDriver] kimiOverloaded: waited \(Int(pause))s, retrying")
                         limitStability.consecutive = 0
                         continue
                     } else if case .kimiQuotaExhausted = interruption {
@@ -245,28 +278,34 @@ package struct WebChatDriver {
                         // model and restart the session. Only once per turn.
                         // The turn's request is re-sent on the fresh session —
                         // the seed alone carries no task.
-                        if kimiSwitchAttempted {
-                            emit(.error("Kimi quota limit persists after switching to Быстрый. Check the subscription or start a new chat."))
-                            return
+                        if !kimiSwitchAttempted {
+                            kimiSwitchAttempted = true
+                            emit(.streaming("Kimi \(config.selectedModel) quota exhausted — switching to Быстрый…"))
+                            let switched = await switchToFastModel(emit: emit)
+                            AppLog.append("🔀 [WebChatDriver] kimiQuota: switchToFastModel → \(switched)")
+                            if switched {
+                                responseBaseline = try await restartSessionWithSummary(
+                                    lastResponse: "",
+                                    summary: nil,
+                                    emit: emit,
+                                    restartCount: restartCount.count,
+                                    pendingMessage: userMessage
+                                )
+                                lastSentText = userMessage
+                                restartCount.count += 1
+                                continue
+                            }
                         }
-                        kimiSwitchAttempted = true
-                        emit(.streaming("Kimi \(config.selectedModel) quota exhausted — switching to Быстрый…"))
-                        let switched = await switchToFastModel(emit: emit)
-                        AppLog.append("🔀 [WebChatDriver] kimiQuota: switchToFastModel → \(switched)")
-                        if switched {
-                            responseBaseline = try await restartSessionWithSummary(
-                                lastResponse: "",
-                                summary: nil,
-                                emit: emit,
-                                restartCount: restartCount.count,
-                                pendingMessage: userMessage
-                            )
-                            lastSentText = userMessage
-                            restartCount.count += 1
-                            continue
-                        }
-                        emit(.error("Failed to switch Kimi to Быстрый model. Check the subscription or quota."))
-                        return
+                        // Директива 16.12 (книга, п. 1.2): квота временная.
+                        // Ждём и перепроверяем; ход прекращает только «Стоп».
+                        let pause = RequestRetryPolicy.jittered(
+                            RequestRetryPolicy.delayBeforeRetry(attempt: quotaWaits + 1),
+                            unit: Double.random(in: -1...1))
+                        quotaWaits += 1
+                        emit(.streaming("Kimi quota is still exhausted — checking again in \(Int(pause.rounded()))s…"))
+                        await bridge.wait(ms: Int(pause * 1000))
+                        limitStability.consecutive = 0
+                        continue
                     } else {
                         emit(interruption)
                         return
@@ -328,18 +367,21 @@ package struct WebChatDriver {
                 // same turn) stop with an honest error instead of burning
                 // the whole iteration budget on retries.
                 if WebVendorErrorPlaceholderLogic.isErrorPlaceholder(response) {
-                    if consecutiveEmptyResponses >= 1 {
-                        emit(.error("The provider failed to generate a response twice in a row on this turn (empty/error placeholder). Retry the send later."))
-                        return
-                    }
+                    // Пустой ответ вендора временный (директива 16.12, книга
+                    // п. 1.2): просим перегенерировать ещё раз с растущей
+                    // паузой до 5 минут; ход прекращает только «Стоп».
+                    // Итерация не тратится: это повтор того же шага.
                     consecutiveEmptyResponses += 1
-                    emit(.streaming("The provider failed to generate a response; asking it to regenerate…"))
+                    let pause = RequestRetryPolicy.jittered(
+                        RequestRetryPolicy.delayBeforeRetry(attempt: consecutiveEmptyResponses),
+                        unit: Double.random(in: -1...1))
+                    emit(.streaming("The provider failed to generate a response; asking it to regenerate in \(Int(pause.rounded())) s…"))
+                    await bridge.wait(ms: Int(pause * 1000))
                     responseBaseline = try await sendPossiblyChunked(
                         "Your previous response did not render. Please regenerate it now — same content, complete.",
                         emit: emit
                     )
                     lastSentText = "Please regenerate your previous response."
-                    iteration += 1
                     continue
                 }
                 consecutiveEmptyResponses = 0
@@ -453,10 +495,11 @@ package struct WebChatDriver {
                 let parsed = WebToolProtocolEmulator.parseToolCallsWithIssues(from: response, modelID: config.selectedModel, providerID: config.vendor.id)
                 let calls = repairedCalls ?? parsed.calls
                 let issues = repairedCalls == nil ? parsed.issues : []
+                let unclosedObject = IncompleteToolCallLogic.hasUnclosedObject(in: response)
                 // Harness-tax C3: stop BEFORE re-executing a call the model
                 // already repeated twice — each repeat re-sends the whole
                 // context for zero new information.
-                for call in calls where call.arguments["__mycoder_truncated"] == nil {
+                for call in calls where !unclosedObject && call.arguments["__mycoder_truncated"] == nil {
                     if idleDetector.observe(call) {
                         AppLog.append("🛑 [WebChatDriver] idle loop: '\(call.name)' repeated 3x, stopping")
                         emit(.idleLoopStopped(tool: call.name))
@@ -483,7 +526,7 @@ package struct WebChatDriver {
                     // ("call {"name": "list_dir", "arguments") is NOT executed
                     // — the model must re-emit the complete block, otherwise
                     // garbage arguments run against the project.
-                    if call.arguments["__mycoder_truncated"] == "1" {
+                    if unclosedObject || call.arguments["__mycoder_truncated"] == "1" {
                         let msg = "Your tool call was cut off mid-JSON before it reached the host. Re-emit the COMPLETE block in the exact taught form (```tool fenced JSON with name and args) and wait for its result."
                         resultsBlock += WebToolProtocolEmulator.formatToolResult(name: call.name, result: msg) + "\n"
                         emit(.toolResult(name: call.name, result: msg))

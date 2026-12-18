@@ -173,9 +173,31 @@ package actor TurnEngine {
                     await onEvent(.notice(text))
                 case .console(let line):
                     await onEvent(.console(line))
+                case .outputLimitWarning:
+                    await onEvent(.outputLimitWarning)
                 case .rawEvents(let events):
                     await onEvent(.rawEvents(events))
                 }
+            }
+            // У старого прокси [DONE] приходит даже посреди объекта. Отклоняем
+            // всю группу до одобрения, чтобы переиздание не повторило часть действий.
+            if !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason),
+               calls.contains(where: IncompleteToolCallLogic.hasInvalidArguments)
+                || (finishReason == nil && IncompleteToolCallLogic.hasUnclosedObject(in: text)) {
+                await onEvent(.console("Incomplete tool JSON. No calls executed."))
+                guard iterations < maxIterations, malformedFeedbackCount < 2 else {
+                    await onEvent(.finished(finishReason: "incomplete tool JSON"))
+                    return
+                }
+                malformedFeedbackCount += 1
+                previousWasMalformedFeedback = true
+                if !text.isEmpty {
+                    conversation.append(DirectChatMessage(role: "assistant", content: text))
+                }
+                conversation.append(DirectChatMessage(
+                    role: "user",
+                    content: "Your tool call JSON was incomplete. Nothing was executed. Re-emit the COMPLETE call with valid arguments."))
+                continue
             }
             if calls.isEmpty {
                 // Обрыв лимитом без вызова: просим продолжить, ход не кончается
@@ -307,6 +329,10 @@ package actor TurnEngine {
                     }
                 }
                 finishedCalls.append((item.call, item.callID, result))
+                if item.verdict == .allow, item.call.name == WebEmulatedTool.writeFile.rawValue,
+                   result.hasPrefix("ok: wrote "), let content = item.toolCall.arguments["content"] {
+                    await onEvent(.console("write_file bytes=\(content.utf8.count)"))
+                }
                 await onEvent(.toolFinished(tool: item.call.name, callID: item.callID, result: result))
             }
             // История для модели: нативный протокол или текстовый блок

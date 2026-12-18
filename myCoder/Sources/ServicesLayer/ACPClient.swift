@@ -78,7 +78,40 @@ package final class ACPClient {
         
         return try decoder.decode(ACPChatResponse.self, from: data)
     }
-    
+
+    // MARK: - Retrying Chat Completion
+
+    /// - Input: сигнал «Повторить сейчас», часы и джиттер (подменяются в
+    ///   тестах), подписчики статуса повтора и обратного отсчёта, операция.
+    /// - Output: первый ответ с видимым содержимым.
+    /// - What: пустой или пробельный ответ (HTTP 200) — временный сбой:
+    ///   повторяется по общей политике (книга, п. 1.2) до отмены.
+    ///   `onStatus` получает строку повтора один раз перед паузой,
+    ///   `onCountdown` — обновление не реже раза в 5 секунд.
+    /// - Dependencies: `RequestRetryPolicy`, `ProviderResponseValidationLogic`.
+    package static func retryingCompletion(
+        retryNow: RetryNowSignal? = nil,
+        sleep: @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep,
+        jitter: @Sendable () -> Double = RequestRetryPolicy.defaultJitter,
+        onStatus: ((RetryNotice) async -> Void)? = nil,
+        onCountdown: ((RetryNotice) async -> Void)? = nil,
+        operation: @escaping () async throws -> ACPChatResponse
+    ) async throws -> ACPChatResponse {
+        try await RequestRetryPolicy.withRetries(
+            retryNow: retryNow, sleep: sleep, jitter: jitter, onRetry: onStatus,
+            onStatus: onCountdown.map { publish in
+                { notice in if notice.isCountdown { await publish(notice) } }
+            }
+        ) {
+            let response = try await operation()
+            let text = response.choices.first?.message.content ?? ""
+            guard ProviderResponseValidationLogic.hasVisibleContent(text) else {
+                throw ACPError.emptyResponse
+            }
+            return response
+        }
+    }
+
     // MARK: - Streaming Chat Completions
     
     /// Sends a streaming chat completion request via SSE

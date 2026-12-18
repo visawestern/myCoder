@@ -17,7 +17,8 @@ package enum ToolCallRoleClient {
     /// - What: битый блок вызова или объявленное действие без вызова.
     /// - Dependencies: `WebToolProtocolEmulator`, `DanglingIntentLogic`.
     package static func shouldAsk(response: String) -> Bool {
-        WebToolProtocolEmulator.malformedToolBlockFeedback(from: response) != nil
+        guard !IncompleteToolCallLogic.hasUnclosedObject(in: response) else { return false }
+        return WebToolProtocolEmulator.malformedToolBlockFeedback(from: response) != nil
             || DanglingIntentLogic.announcesAction(response)
     }
 
@@ -98,15 +99,15 @@ package enum ToolCallRoleClient {
               let function = calls.first?["function"] as? [String: Any],
               let name = function["name"] as? String,
               WebEmulatedTool(rawValue: name) != nil else { return nil }
+        guard let raw = function["arguments"] as? String,
+              let object = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+              object["__mycoder_truncated"] == nil else { return nil }
         var arguments: [String: String] = [:]
-        if let raw = function["arguments"] as? String,
-           let object = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] {
-            for (key, value) in object {
-                if let text = value as? String { arguments[key] = text }
-                else if let number = value as? NSNumber { arguments[key] = number.stringValue }
-                else if let nested = try? JSONSerialization.data(withJSONObject: value),
-                        let text = String(data: nested, encoding: .utf8) { arguments[key] = text }
-            }
+        for (key, value) in object {
+            if let text = value as? String { arguments[key] = text }
+            else if let number = value as? NSNumber { arguments[key] = number.stringValue }
+            else if let nested = try? JSONSerialization.data(withJSONObject: value),
+                    let text = String(data: nested, encoding: .utf8) { arguments[key] = text }
         }
         return WebToolCall(name: name, arguments: arguments)
     }

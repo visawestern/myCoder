@@ -27,14 +27,15 @@ struct GoalCompletionAssessorTests {
         #expect(report?.items[1].defects == ["нет краевых тестов"])
     }
 
-    @Test("a model failure yields nil, never an invented report")
+    @Test("cancelling the wait after a provider failure yields no invented report")
     func modelFailure() async {
         let assessor = GoalCompletionAssessor { _, _ in
             throw NSError(domain: "test", code: 1)
         }
         let report = await assessor.assess(
             goal: goal(), lastAssistantText: "done", toolEvidence: "",
-            language: .english)
+            language: .english,
+            retries: InternalReviewRetries(sleep: { _ in throw CancellationError() }))
         #expect(report == nil)
     }
 
@@ -81,23 +82,26 @@ struct GoalCompletionAssessorTests {
         }
         let report = await assessor.assess(
             goal: goal(), lastAssistantText: "done", toolEvidence: "",
-            language: .english)
+            language: .english, retries: InternalReviewRetries(sleep: { _ in }))
         #expect(await counter.value == 4)
         #expect(report?.items.map(\.quality) == [97, 80])
     }
 
     @Test("ten unusable answers yield nil after exactly ten attempts")
     func assessExhaustsTenAttempts() async {
-        let counter = CallCounter()
-        let assessor = GoalCompletionAssessor { _, _ in
-            await counter.bump()
+        var prompts: [String] = []
+        let assessor = GoalCompletionAssessor { system, _ in
+            prompts.append(system)
             return "not json at all"
         }
         let report = await assessor.assess(
             goal: goal(), lastAssistantText: "done", toolEvidence: "",
             language: .english)
         #expect(report == nil)
-        #expect(await counter.value == 10)
+        #expect(prompts.count == 10)
+        #expect(prompts.last != prompts.first)
+        #expect(prompts.last?.contains("valid JSON") == true)
+        #expect(Set(prompts.dropFirst()).count == 1)
     }
 
     @Test("the completion gate fails closed when assessment is unavailable (F-GO-5)")

@@ -181,6 +181,47 @@ struct TurnEngineBadProviderTests {
         }
     }
 
+    @Test("[DONE] без finish_reason: обрыв JSON не доходит до исполнителя", arguments: [
+        "openString", "missingBrace", "bareWrite", "native"
+    ])
+    func rejectsIncompleteCallWithoutFinishReason(_ variant: String) async throws {
+        let host = host()
+        let root = try root()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let partial = #"{"name":"write_file","args":{"path":"broken.txt","content":"partial"#
+        let response: Data
+        switch variant {
+        case "openString":
+            response = sse(["```tool\n" + partial])
+        case "missingBrace":
+            response = sse(["```tool\n" + partial + "\"}\n```"])
+        case "bareWrite":
+            response = sse([partial + "\"\n}"])
+        default:
+            let function = ["name": "write_file", "arguments": #"{"path":"broken.txt","content":"partial"#]
+            let delta = ["tool_calls": [["index": 0, "id": "call_1", "function": function] as [String: Any]]]
+            let data = try JSONSerialization.data(withJSONObject: ["choices": [["delta": delta]]])
+            response = Data(("data: " + String(decoding: data, as: UTF8.self) + "\n\ndata: [DONE]\n\n").utf8)
+        }
+        FakeProvider.register(host: host, responses: [
+            (200, response),
+            (200, sse([toolBlock("write_file", path: "complete.txt", content: "complete")])),
+            (200, sse(["done"], finish: "stop"))
+        ])
+        let engine = TurnEngine(
+            transport: DirectChatStreamTransport(baseURL: "http://\(host)/v1", apiKey: nil, session: fakeSession()),
+            executor: ProjectWebToolExecutor(projectRoot: root.path, accessLevel: .fullAccess),
+            approvals: AllowAll())
+        let collector = EventCollector()
+        try await engine.run(TurnRequest(messages: [], model: "m"), maxIterations: 4) { collector.add($0) }
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("broken.txt").path))
+        let written = try String(contentsOf: root.appendingPathComponent("complete.txt"), encoding: .utf8)
+        #expect(written == "complete")
+        let starts = collector.events.filter { if case .toolStarted = $0 { return true } else { return false } }
+        #expect(starts.count == 1)
+        #expect(FakeProvider.count(host: host) == 3)
+    }
+
     @Test("Нативный tool_calls исполняется движком и пишет файл")
     func nativeToolCall() async throws {
         let host = host()

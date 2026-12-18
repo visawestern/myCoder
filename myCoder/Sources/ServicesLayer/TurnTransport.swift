@@ -52,6 +52,8 @@ package enum TransportEvent: Equatable, Sendable {
     case notice(String)
     /// Строка только в консоль (диагностика стрима), без заметки в сообщении.
     case console(String)
+    /// Два последовательных обрыва в рамках одного собираемого ответа.
+    case outputLimitWarning
     /// Сырые ответы провайдера (кнопка «Сырой ответ»).
     case rawEvents([String])
 }

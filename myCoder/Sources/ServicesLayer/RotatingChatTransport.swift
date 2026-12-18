@@ -80,7 +80,7 @@ package final class RotatingChatTransport: ChatTransport {
         guard targets.count > 1 else {
             let target = targets.first ?? RotationTarget(
                 providerID: "", baseURL: "", apiKey: nil, model: request.model)
-            return try await RequestRetryPolicy.withRetries(retryNow: retryNow, onRetry: { notice in
+            return try await RequestRetryPolicy.withRetries(retryNow: retryNow, onStatus: { notice in
                 continuation.yield(.notice("⚠︎ " + notice.text))
             }) {
                 do {
@@ -99,12 +99,13 @@ package final class RotatingChatTransport: ChatTransport {
         runner.retryNow = retryNow
         runner.reduceRequest = { [fixes] target in fixes.reduce(model: target.model) }
         runner.advisor = advisor
-        let outcome = try await runner.run(onEvent: { event in
+        let report: (RotationEvent) -> Void = { event in
             continuation.yield(.notice(Self.note(for: event)))
             if case .switched(let from, let to, let reason) = event {
                 self.onSwitch?(from, to, reason)
             }
-        }, operation: { target in
+        }
+        let outcome = try await runner.run(onEvent: report, onCountdown: report, operation: { target in
             try await self.attempt(target: target, request: request, continuation: continuation)
         })
         return outcome.value
@@ -131,12 +132,14 @@ package final class RotatingChatTransport: ChatTransport {
                 silenceMinutes: silenceMinutes,
                 tools: request.tools,
                 reconnectSignal: reconnectSignal,
+                retryNow: retryNow,
                 onQuotaWait: { message in continuation.yield(.notice(message)) },
                 session: session,
                 onNotice: { notice in continuation.yield(.notice(notice)) },
                 onSilence: onSilence,
                 onSilenceCard: onSilenceCard,
                 onConsole: { line in continuation.yield(.console(line)) },
+                onOutputLimitWarning: { continuation.yield(.outputLimitWarning) },
                 onUpdate: { update in
                     continuation.yield(.text(update.content))
                     if update.reasoning.count > lastReasoning {
@@ -204,7 +207,8 @@ package final class RotatingChatTransport: ChatTransport {
         case .waiting(let until):
             let formatter = DateFormatter()
             formatter.timeStyle = .medium
-            return L.t("All models are unavailable, next check at %@", formatter.string(from: until))
+            let remaining = ModelRotationLogic.humanDuration(until.timeIntervalSince(now))
+            return L.t("All models are unavailable, next check at %@", formatter.string(from: until)) + " (\(remaining))"
         case .claimedReset(let target, let at):
             return L.t("Model %@: provider says the limit resets in %@ (not used, checking every 5 min)",
                        target.model, ModelRotationLogic.humanDuration(at.timeIntervalSince(now)))

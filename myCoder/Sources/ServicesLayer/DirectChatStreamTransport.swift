@@ -33,6 +33,9 @@ package struct DirectChatStreamTransport: ChatTransport {
                         parameters: request.parameters,
                         tools: request.tools,
                         session: session,
+                        onNotice: { continuation.yield(.notice($0)) },
+                        onConsole: { continuation.yield(.console($0)) },
+                        onOutputLimitWarning: { continuation.yield(.outputLimitWarning) },
                         onUpdate: { update in
                             continuation.yield(.text(update.content))
                             if update.reasoning.count > lastReasoningLength {

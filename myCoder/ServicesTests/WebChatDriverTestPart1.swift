@@ -526,22 +526,23 @@ struct WebChatDriverTests {
         #expect(exec.executed.isEmpty)
     }
 
-    @Test("два error placeholder подряд — честная ошибка без лишних вызовов")
-    func repeatedErrorPlaceholderStopsHonestly() async throws {
+    @Test("повторные error placeholder не завершают ход: просьба перегенерировать продолжается")
+    func repeatedErrorPlaceholderKeepsRetrying() async throws {
         let bridge = FakeBridge(responses: [
             "The current content is empty, please regenerate.",
-            "Something went wrong, please regenerate."
+            "Something went wrong, please regenerate.",
+            "The answer is 42."
         ])
         let driver = makeDriver(bridge: bridge, executor: RecordingExecutor())
 
         var events: [WebChatEvent] = []
         await driver.runTurn(userMessage: "hi", isFirstMessage: false) { events.append($0) }
 
-        #expect(events.contains { event in
-            if case .error(let text) = event { return text.contains("twice in a row") }
-            return false
-        })
-        #expect(bridge.logicalTyped.count == 2)
+        // Директива 16.12 (книга, п. 1.2): пустой ответ вендора временный,
+        // ход прекращает только «Стоп» — ошибки и сдачи тут больше нет.
+        #expect(!events.contains { if case .error = $0 { return true }; return false })
+        #expect(events.contains(.final("The answer is 42.")))
+        #expect(bridge.logicalTyped.count == 3)
     }
 
     @Test("tool refusal — re-anchor один раз, затем final")

@@ -438,8 +438,9 @@ package enum AnswerQualityGateRunner {
                          alreadyDone: String = "",
                          acceptance: [String] = [],
                          previousScore: Int? = nil,
+                         retries: InternalReviewRetries = InternalReviewRetries(),
                          complete: ([DirectChatMessage]) async throws -> String = { messages in
-                             try await InternalModelRunner.complete(messages: messages)
+                             try await InternalModelRunner.complete(messages: messages, rounds: 1)
                          }) async -> Outcome {
         // A finished plan has nothing to demand: no model call is spent. In
         // orchestrator mode an EMPTY plan is not "finished" — the request
@@ -453,11 +454,13 @@ package enum AnswerQualityGateRunner {
         let messages = AnswerQualityGate.verdictPrompt(
             request: request, answer: answer, planText: planText, toolEvidence: toolEvidence,
             acceptance: acceptance)
-        // Директива владельца 2026-12-11: ошибка/пустой ответ локальной
-        // модели повторяется до 10 раз; сдаёмся только потом — с честным
-        // флагом для чата, а не с выдуманной оценкой и не молча.
-        guard let raw = await InternalModelRunner.retrying(
-            operation: { try await complete(messages) },
+        guard let raw = await retries.review(
+            prompt: messages[0].content,
+            complete: { instruction in
+                var request = messages
+                request[0] = DirectChatMessage(role: "system", content: instruction)
+                return try await complete(request)
+            },
             accept: { AnswerQualityGate.parseVerdict(from: $0) != nil }) else {
             return Outcome(
                 decision: .accept(reason: "внутренняя модель не дала пригодного ответа за \(InternalModelRunner.maxCompletionAttempts) попыток подряд — гейт пропущен"),

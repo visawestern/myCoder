@@ -271,6 +271,78 @@ struct DirectChatStreamerTransportTests {
         #expect(second.contains("2048"))
     }
 
+    @Test("stream: отказы 400 и 503 по лимиту уменьшают max_tokens сразу и сохраняют нативные tools")
+    func streamReducesMaxTokensWithoutDroppingTools() async throws {
+        let host = uniqueHost()
+        FakeSSEProtocol.registerSequence(host: host, responses: [
+            Scenario(status: 400, body: Data("No eligible deployment".utf8)),
+            Scenario(status: 503, body: Data("max_tokens exceeds maximum context length".utf8)),
+            Scenario(status: 200, body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n".utf8)),
+        ])
+        var notices: [String] = []
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: [message("hi")],
+            parameters: ModelCallParameters(maxTokens: 4096),
+            tools: [["type": "function", "function": ["name": "read_file"]]],
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            session: fakeSession(), onNotice: { notices.append($0) }, onUpdate: { _ in })
+        #expect(result.content == "ok")
+        #expect(FakeSSEProtocol.requestCount(host: host) == 3)
+        for (index, expectedLimit) in [4096, 2048, 1024].enumerated() {
+            let body = try #require(FakeSSEProtocol.body(host: host, at: index))
+            let request = try #require(try JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
+            #expect(request["max_tokens"] as? Int == expectedLimit)
+            #expect(body.contains("read_file"))
+        }
+        #expect(notices.count == 2)
+        #expect(notices.first?.contains("2048") == true)
+        #expect(notices.last?.contains("1024") == true)
+    }
+
+    @Test("После обрыва лимитом повторяется только запрос продолжения, [DONE] сбрасывает length")
+    func retriesOnlyContinuation() async throws {
+        let host = uniqueHost()
+        let start = #"data: {"choices":[{"delta":{"content":"Hello wor"},"finish_reason":"length"}]}"#
+        let end = #"data: {"choices":[{"delta":{"content":"world!"}}]}"#
+        FakeSSEProtocol.registerSequence(host: host, responses: [
+            Scenario(status: 200, body: Data((start + "\n\ndata: [DONE]\n\n").utf8)),
+            Scenario(status: 503, body: Data("temporarily unavailable".utf8)),
+            Scenario(status: 200, body: Data((end + "\n\ndata: [DONE]\n\n").utf8)),
+        ])
+        var lines: [String] = []
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: [message("hi")],
+            retrySleep: { _ in }, quotaGate: nil, quotaProviders: [],
+            session: fakeSession(), onConsole: { lines.append($0) }, onUpdate: { _ in })
+        #expect(result.content == "Hello world!")
+        #expect(result.finishReason == nil)
+        #expect(result.continuationsUsed == 1)
+        #expect(FakeSSEProtocol.requestCount(host: host) == 3)
+        for index in 1...2 {
+            let body = try #require(FakeSSEProtocol.body(host: host, at: index))
+            #expect(body.contains("Hello wor"))
+            #expect(body.contains(StreamContinuationLogic.continuationPrompt))
+        }
+        #expect(lines.filter { $0.contains("continuation=") }.count == 1)
+    }
+
+    @Test("Дословный повтор не расходует все 64 продолжения")
+    func repeatedContinuationStops() async throws {
+        let host = uniqueHost()
+        let text = #"data: {"choices":[{"delta":{"content":"same fragment"},"finish_reason":"length"}]}"#
+        FakeSSEProtocol.register(host: host, status: 200, body: Data((text + "\n\ndata: [DONE]\n\n").utf8))
+        var lines: [String] = []
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "http://\(host)/v1", apiKey: nil, model: "m", messages: [message("hi")],
+            quotaGate: nil, quotaProviders: [], session: fakeSession(),
+            onConsole: { lines.append($0) }, onUpdate: { _ in })
+        #expect(result.content == "same fragment")
+        #expect(result.finishReason == "length")
+        #expect(result.continuationsUsed == 1)
+        #expect(FakeSSEProtocol.requestCount(host: host) == 2)
+        #expect(lines.contains { $0.contains("no-progress") })
+    }
+
     @Test("stream: нативные tool_calls склеиваются из кусков аргументов")
     func streamNativeToolCalls() async throws {
         let host = uniqueHost()

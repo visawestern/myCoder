@@ -69,6 +69,7 @@ package enum WebToolCallRepairLogic {
     /// - What: the only case where the internal model is worth asking.
     /// - Dependencies: `WebToolProtocolEmulator`, `looksLikeToolCallAttempt`.
     package static func needsRepair(_ responseText: String) -> Bool {
+        guard !IncompleteToolCallLogic.hasUnclosedObject(in: responseText) else { return false }
         // Stage 1 already succeeded — never invoke the model.
         guard WebToolProtocolEmulator.parseToolCalls(from: responseText).isEmpty else { return false }
         // Plain prose must never trigger a model repair call.
@@ -92,7 +93,9 @@ package enum WebToolCallRepairLogic {
         }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .noCalls }
+        guard !IncompleteToolCallLogic.hasUnclosedObject(in: trimmed) else { return .noCalls }
         let repaired = WebToolProtocolEmulator.parseToolCalls(from: trimmed)
+        guard !repaired.contains(where: { $0.arguments["__mycoder_truncated"] != nil }) else { return .noCalls }
         return repaired.isEmpty ? .noCalls : .repaired(repaired)
     }
 

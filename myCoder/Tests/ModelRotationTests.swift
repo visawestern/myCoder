@@ -131,6 +131,65 @@ struct ModelRotationTests {
         #expect(events.contains(.waiting(until: now.addingTimeInterval(5 * 60))))
     }
 
+    @Test("429 и 503 в ротации: видимый статус каждые пять секунд без сдвига срока проверки")
+    func countdownAdvancesOnBothWaitPaths() async throws {
+        let clock = Clock(start: now)
+        var calls: [String] = []
+        var times: [TimeInterval] = []
+        var delays: [TimeInterval] = []
+        var waiting: [String] = []
+        let record: (RotationEvent) -> Void = { event in
+            switch event {
+            case .retrying(_, _, let remaining, _):
+                delays.append(remaining)
+            case .waiting(let deadline):
+                #expect(deadline == clock.start.addingTimeInterval(300))
+                waiting.append(RotatingChatTransport.note(for: event, now: clock.now))
+            default:
+                return
+            }
+            times.append(clock.now.timeIntervalSince(clock.start))
+        }
+        let rotation = runner([a, b], store: ModelCooldownStore(), clock: clock)
+        let result = try await rotation.run(onEvent: record, onCountdown: record) { target in
+            calls.append(target.model)
+            switch calls.count {
+            case 1, 4: throw DirectChatError.http(status: 429, body: "[retry-after: 86400]")
+            case 2, 3: throw DirectChatError.http(status: 503, body: "busy")
+            default: return "ok"
+            }
+        }
+        #expect(result.target == a)
+        #expect(calls == ["a", "b", "b", "b", "a"])
+        #expect(delays == [5, 10, 5])
+        #expect(times == (0..<60).map { TimeInterval($0 * 5) })
+        #expect(Set(waiting).count == 57)
+        #expect(clock.now.timeIntervalSince(now) == 300)
+    }
+
+    @Test("Повторить сейчас после пяти секунд общего ожидания проверяет приоритетную модель")
+    func retryNowInterruptsAllModelsCooldown() async throws {
+        let store = ModelCooldownStore()
+        let clock = Clock(start: now)
+        let signal = RetryNowSignal()
+        var rotation = runner([a, b], store: store, clock: clock)
+        rotation.retryNow = signal
+        var calls: [String] = []
+        let result = try await rotation.run(onEvent: { _ in }, onCountdown: { _ in
+            if clock.now == clock.start.addingTimeInterval(5) { signal.request() }
+        }) { target in
+            calls.append(target.model)
+            if calls.count <= 2 { throw DirectChatError.http(status: 429, body: "quota") }
+            return "ok"
+        }
+        #expect(result.target == a)
+        #expect(calls == ["a", "b", "a"])
+        #expect(clock.now.timeIntervalSince(now) == 5)
+        #expect(store.cooldown(for: a.key, now: clock.now) == nil)
+        #expect(store.cooldown(for: b.key, now: clock.now) != nil)
+        #expect(!signal.consume())
+    }
+
     @Test("A refusing model (401/404) is checked again in 5 minutes, not dropped for the turn")
     func brokenIsRechecked() async throws {
         let store = ModelCooldownStore()

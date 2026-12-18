@@ -104,6 +104,24 @@ package enum OpenCodeServeClient {
         return text.isEmpty ? nil : text
     }
 
+    /// - Input: адрес и JSON-заголовки, известная сессия, текст и транспорт.
+    /// - Output: повторно используемый идентификатор сессии.
+    /// - What: создаёт сессию один раз до повторов отправки сообщения.
+    /// - Dependencies: sessionURL, extractSessionID.
+    static func resolveSession(baseURL: String, headers: [String: String], sessionID: String?,
+                               text: String, transport: DirectChatTransport) async throws -> String {
+        if let sessionID, !sessionID.isEmpty { return sessionID }
+        let body = try JSONSerialization.data(withJSONObject: ["title": String(text.prefix(60))])
+        guard let (status, data) = await transport.post(url: sessionURL(baseURL: baseURL), headers: headers, body: body) else {
+            throw OpenCodeServeError.transport("No response from \(baseURL)")
+        }
+        guard status != 401 else { throw OpenCodeServeError.unauthorized }
+        guard (200..<300).contains(status), let id = extractSessionID(from: data) else {
+            throw OpenCodeServeError.http(status: status, body: String(data: data, encoding: .utf8) ?? "")
+        }
+        return id
+    }
+
     /// Send one turn: create a session unless `sessionID` is given, post the
     /// message, return the model text + the session to reuse.
     package static func send(baseURL: String,
@@ -112,25 +130,17 @@ package enum OpenCodeServeClient {
                      text: String,
                      providerID: String = "opencode",
                      sessionID: String? = nil,
+                     messageID: String? = nil,
                      transport: DirectChatTransport = URLSessionDirectChatTransport()) async throws -> SendResult {
         // The serve API speaks JSON; transports leave Content-Type unset.
         var jsonHeaders = headers
         jsonHeaders["Content-Type"] = "application/json"
-        let sid: String
-        if let sessionID, !sessionID.isEmpty {
-            sid = sessionID
-        } else {
-            let body = try JSONSerialization.data(withJSONObject: ["title": String(text.prefix(60))])
-            guard let (status, data) = await transport.post(url: sessionURL(baseURL: baseURL), headers: jsonHeaders, body: body) else {
-                throw OpenCodeServeError.transport("No response from \(baseURL)")
-            }
-            guard status != 401 else { throw OpenCodeServeError.unauthorized }
-            guard (200..<300).contains(status), let id = extractSessionID(from: data) else {
-                throw OpenCodeServeError.http(status: status, body: String(data: data, encoding: .utf8) ?? "")
-            }
-            sid = id
-        }
-        let msgBody = try JSONSerialization.data(withJSONObject: messageBody(modelID: modelID, text: text, providerID: providerID))
+        let sid = try await resolveSession(baseURL: baseURL, headers: jsonHeaders,
+                                           sessionID: sessionID, text: text, transport: transport)
+        try Task.checkCancellation()
+        var message = messageBody(modelID: modelID, text: text, providerID: providerID)
+        message["messageID"] = messageID
+        let msgBody = try JSONSerialization.data(withJSONObject: message)
         guard let (status, data) = await transport.post(url: messageURL(baseURL: baseURL, sessionID: sid), headers: jsonHeaders, body: msgBody) else {
             throw OpenCodeServeError.transport("No response from \(baseURL)")
         }
@@ -221,25 +231,17 @@ package enum OpenCodeServeClient {
                            text: String,
                            providerID: String = "opencode",
                            sessionID: String? = nil,
+                           messageID: String? = nil,
                            transport: DirectChatTransport = URLSessionDirectChatTransport(),
                            events: OpenCodeEventSource = URLSessionEventSource()) async throws -> (String, AsyncThrowingStream<StreamEvent, Error>) {
         var jsonHeaders = headers
         jsonHeaders["Content-Type"] = "application/json"
-        let sid: String
-        if let sessionID, !sessionID.isEmpty {
-            sid = sessionID
-        } else {
-            let body = try JSONSerialization.data(withJSONObject: ["title": String(text.prefix(60))])
-            guard let (status, data) = await transport.post(url: sessionURL(baseURL: baseURL), headers: jsonHeaders, body: body) else {
-                throw OpenCodeServeError.transport("No response from \(baseURL)")
-            }
-            guard status != 401 else { throw OpenCodeServeError.unauthorized }
-            guard (200..<300).contains(status), let id = extractSessionID(from: data) else {
-                throw OpenCodeServeError.http(status: status, body: String(data: data, encoding: .utf8) ?? "")
-            }
-            sid = id
-        }
-        let msgBody = try JSONSerialization.data(withJSONObject: messageBody(modelID: modelID, text: text, providerID: providerID))
+        let sid = try await resolveSession(baseURL: baseURL, headers: jsonHeaders,
+                                           sessionID: sessionID, text: text, transport: transport)
+        try Task.checkCancellation()
+        var message = messageBody(modelID: modelID, text: text, providerID: providerID)
+        message["messageID"] = messageID
+        let msgBody = try JSONSerialization.data(withJSONObject: message)
         guard let (status, data) = await transport.post(url: promptAsyncURL(baseURL: baseURL, sessionID: sid), headers: jsonHeaders, body: msgBody) else {
             throw OpenCodeServeError.transport("No response from \(baseURL)")
         }
@@ -248,7 +250,7 @@ package enum OpenCodeServeClient {
             throw OpenCodeServeError.http(status: status, body: String(data: data, encoding: .utf8) ?? "")
         }
         let stream = AsyncThrowingStream<StreamEvent, Error> { continuation in
-            Task {
+            let task = Task {
                 do {
                     var emitted = 0
                     for try await line in events.lines(url: eventURL(baseURL: baseURL), headers: headers) {
@@ -265,7 +267,8 @@ package enum OpenCodeServeClient {
                             continue
                         }
                     }
-                    if emitted == 0 {
+                    // В режиме восстановления неполный EOF не равен session.idle.
+                    if emitted == 0 || messageID != nil {
                         continuation.finish(throwing: OpenCodeServeError.emptyResponse)
                     } else {
                         continuation.finish()
@@ -274,6 +277,7 @@ package enum OpenCodeServeClient {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
         return (sid, stream)
     }
@@ -310,7 +314,7 @@ package struct URLSessionEventSource: OpenCodeEventSource {
     package init() {}
     package func lines(url: String, headers: [String: String]) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
                     guard let requestURL = URL(string: url) else {
                         throw OpenCodeServeError.transport("Bad event URL: \(url)")
@@ -332,6 +336,7 @@ package struct URLSessionEventSource: OpenCodeEventSource {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 }

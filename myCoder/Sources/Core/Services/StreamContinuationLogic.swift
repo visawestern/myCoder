@@ -3,14 +3,12 @@ import Foundation
 /// Правила авто-продолжения ответа, оборванного лимитом вывода провайдера
 /// (книга улучшений, п. 1.1).
 ///
-/// Если провайдер вернул `finish_reason: length` и в ответе нет попытки
-/// вызова инструмента, хост сам просит модель продолжить с места обрыва и
-/// склеивает части. Число продолжений на один ответ ограничено; после
-/// исчерпания лимита ход не обрывается, а пользователь видит подсказку
-/// поднять лимит.
+/// Продолжения формируют один ответ. Текстовый вызов инструмента разрешено
+/// разбирать только после сборки всего ответа без обрыва лимитом.
 package enum StreamContinuationLogic {
-    /// Сколько продолжений подряд допускается на один ответ.
-    package static let defaultMaxContinuations = 3
+    /// Запас на 30 КиБ при небольшом лимите и многобайтных данных.
+    /// Верхняя граница страхует от бесконечного роста контекста.
+    package static let defaultMaxContinuations = 64
     /// Текст запроса продолжения (язык протокола — английский).
     package static let continuationPrompt = "Continue exactly where you stopped. Do not repeat text already written and do not add any preamble."
 
@@ -27,9 +25,9 @@ package enum StreamContinuationLogic {
 
     /// - Input: причина финиша, текущий текст, число уже сделанных продолжений.
     /// - Output: true — нужно запросить продолжение.
-    /// - What: только обрыв лимитом без попытки вызова инструмента и при
-    ///   непустом тексте; не больше `maxContinuations` продолжений.
-    /// - Dependencies: `isCutByOutputLimit`, `looksLikeToolCallAttempt`.
+    /// - What: продолжаем обычный текст и открытый блок tool. Закрытый
+    ///   блок с обрывом и другие протоколы требуют повторного вызова.
+    /// - Dependencies: `isCutByOutputLimit`, `hasOpenToolBlock`.
     package static func shouldContinue(finishReason: String?,
                                        response: String,
                                        continuationCount: Int,
@@ -37,7 +35,19 @@ package enum StreamContinuationLogic {
         guard isCutByOutputLimit(finishReason: finishReason) else { return false }
         guard !response.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         guard continuationCount < maxContinuations else { return false }
-        return !looksLikeToolCallAttempt(response)
+        return hasOpenToolBlock(response) || !looksLikeToolCallAttempt(response)
+    }
+
+    /// - Input: накопленный текст ответа.
+    /// - Output: открыт ли последний блок вызова.
+    /// - What: различает оборванный JSON и законченный вызов перед обрывом.
+    /// - Dependencies: Foundation.
+    package static func hasOpenToolBlock(_ text: String) -> Bool {
+        guard let start = text.range(of: "```tool", options: [.backwards, .caseInsensitive]) else {
+            return false
+        }
+        let tail = text[start.upperBound...]
+        return !tail.contains("\n```")
     }
 
     private static let toolCallMarkers = [
@@ -63,6 +73,9 @@ package enum StreamContinuationLogic {
     package static func stitch(existing: String, continuation: String) -> String {
         guard !existing.isEmpty else { return continuation }
         guard !continuation.isEmpty else { return existing }
+        // Внутри аргумента файла совпадающие пробелы, кавычки и другие
+        // байты на стыке могут быть частью данных. Сохраняем их дословно.
+        if hasOpenToolBlock(existing) { return existing + continuation }
         let maxOverlap = min(500, existing.count, continuation.count)
         guard maxOverlap > 0 else { return existing + continuation }
         let existingChars = Array(existing)

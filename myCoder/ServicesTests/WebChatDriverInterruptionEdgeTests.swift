@@ -17,10 +17,11 @@ struct WebChatDriverInterruptionEdgeTests {
     )
 
     private func driver(_ bridge: WebChatDriverTests.FakeBridge,
+                        executor: WebChatDriverTests.RecordingExecutor? = nil,
                         vendor: WebChatVendor = .kimi, model: String = "K3", access: AccessLevel = .askBeforeChanges) -> WebChatDriver {
         var result = WebChatDriver(
             bridge: bridge,
-            executor: WebChatDriverTests.RecordingExecutor(),
+            executor: executor ?? WebChatDriverTests.RecordingExecutor(),
             selectors: selectors,
             config: WebProviderConfig(vendor: vendor, selectedModel: model, toolCallDelayMs: 0, acknowledgedToS: true),
             projectRoot: "/proj",
@@ -114,13 +115,15 @@ struct WebChatDriverInterruptionEdgeTests {
         #expect(events.contains(.final("done")))
     }
 
-    @Test("runTurn: обрезанный tool-call не исполняется, модель получает честный re-emit")
-    func truncatedCallIsNotExecuted() async {
-        let truncated = #"call {"name": "list_dir", "arguments"#
+    @Test("runTurn: обрезанный tool-call не исполняется, модель получает честный re-emit", arguments: [
+        #"call {"name": "list_dir", "arguments"#,
+        "```tool\n" + #"{"name":"write_file","args":{"path":"broken.txt","content":"cut"}"# + "\n```"
+    ])
+    func truncatedCallIsNotExecuted(_ truncated: String) async {
         let bridge = WebChatDriverTests.FakeBridge(responses: [truncated, "done"])
         let exec = WebChatDriverTests.RecordingExecutor()
         var events: [WebChatEvent] = []
-        await driver(bridge).runTurn(userMessage: "список", isFirstMessage: false) {
+        await driver(bridge, executor: exec, access: .fullAccess).runTurn(userMessage: "список", isFirstMessage: false) {
             events.append($0)
         }
         #expect(exec.executed.isEmpty)
@@ -129,6 +132,22 @@ struct WebChatDriverInterruptionEdgeTests {
             return false
         })
         #expect(events.contains(.final("done")))
+    }
+
+    @Test("runTurn: пустой ответ вендора не завершает ход, просьба перегенерировать повторяется")
+    func emptyPlaceholderKeepsRetrying() async {
+        let placeholder = "The current content is empty, please regenerate."
+        let bridge = WebChatDriverTests.FakeBridge(responses: [placeholder, placeholder, placeholder, "done"])
+        var events: [WebChatEvent] = []
+        await driver(bridge).runTurn(userMessage: "привет", isFirstMessage: false) {
+            events.append($0)
+        }
+        #expect(!events.contains {
+            if case .error = $0 { return true }
+            return false
+        })
+        #expect(events.contains(.final("done")))
+        #expect(bridge.logicalTyped.filter { $0.contains("regenerate") }.count == 3)
     }
 
     @Test("runTurn skipSend: уже отправленное сообщение не дублируется")

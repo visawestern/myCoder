@@ -73,6 +73,29 @@ struct ToolCallRepairTraceTests {
         #expect(lines.first?.contains("output limit") == true)
     }
 
+    @Test("No finish_reason: neither model invents missing file content for an unfinished JSON block")
+    func unfinishedJSONWithoutFinishIsNeverRepaired() async {
+        let response = "```tool\n" + #"{"input":"write_file","params":{"path":"test","content":"cut"# + "\n```"
+        var called = false
+        let outcome = await WebToolCallRepairLogic.tracedRepair(
+            responseText: response, finishReason: nil, context: context(sink: LineSink())
+        ) { _ in
+            called = true
+            return ""
+        }
+        #expect(!called)
+        #expect(outcome.calls.isEmpty)
+        #expect(!ToolCallRoleClient.shouldAsk(response: response))
+    }
+
+    @Test("A repair model cannot return a write with an unfinished JSON object")
+    func unfinishedRepairOutputIsRejected() async {
+        let repaired = await WebToolCallRepairLogic.tryRepair(responseText: brokenBlock) { _ in
+            "```tool\n" + #"{"name":"write_file","args":{"path":"test","content":"cut"}"# + "\n```"
+        }
+        #expect(repaired == nil)
+    }
+
     @Test("max_tokens is the same cut: the Tool calls role is not called either")
     func roleRepairSkippedOnOutputLimit() async {
         let sink = LineSink()
