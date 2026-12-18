@@ -44,7 +44,7 @@ table.metrics td,table.metrics th{padding:9px 10px;border-bottom:1px solid var(-
 .tag{font-size:11px;border-radius:5px;padding:1px 7px;border:1px solid}.tag.fact{color:var(--ok);border-color:var(--ok)}.tag.hyp{color:var(--p1);border-color:var(--p1)}
 .item{background:var(--paper);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:12px;padding:18px 20px;margin:18px 0;transition:opacity .2s}
 .item[data-prio=P0]{border-left-color:var(--p0)}.item[data-prio=P1]{border-left-color:var(--p1)}.item[data-prio=P2]{border-left-color:var(--p2)}.item[data-prio=P3]{border-left-color:var(--p3)}
-.item.is-done{opacity:.55}.item.is-done h3{text-decoration:line-through}
+.item.is-done{border-style:dashed}.item.is-done h3{text-decoration:line-through}
 .item header{display:flex;gap:12px;align-items:flex-start}.meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted)}
 .iid{font-weight:750;color:var(--ink);font-size:13px}
 .review{margin:14px 0;padding:12px 16px;border-left:3px solid currentColor;background:color-mix(in srgb,currentColor 5%,transparent);border-radius:6px}
@@ -68,6 +68,18 @@ tr.is-done td:nth-child(5){text-decoration:line-through;color:var(--muted)}
 main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.phase ul{columns:1}
 .menu-btn{display:block;position:fixed;top:12px;left:12px;z-index:6;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:6px 10px;font:inherit}}
 @media print{nav#toc,.menu-btn{display:none}main{margin:0;padding:0;max-width:none}.item{break-inside:avoid}}
+
+.audit-summary,.audit-proof{border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:12px 15px;margin:12px 0}
+.audit-summary a{color:var(--accent);text-underline-offset:.14em}.audit-summary h2{margin:0 0 4px}.audit-summary p,.audit-proof p{margin:5px 0}.audit-history{margin:10px 0;color:var(--muted)}
+.audit-proof strong{font-size:14px;color:var(--ink)}.audit-proof .audit-note{color:var(--muted);font-size:12px}
+.audit-status,.audit-count{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:1px 7px;line-height:1.6;margin:0 3px 2px 0}
+.audit-status{font-size:12px;font-weight:650}.audit-proof[data-outcome=met]{border-left:4px solid var(--ok)}.audit-proof[data-outcome=partial]{border-left:4px solid var(--p1)}
+.audit-proof[data-outcome=untested]{border-left:4px solid var(--p2)}.audit-proof[data-outcome=open]{border-left:4px solid var(--p3)}
+.audit-counts{display:flex;flex-wrap:wrap;gap:4px}.audit-count{font-size:13px}.audit-static{font-size:12px;font-weight:650}
+@media print{.audit-proof,.audit-summary{break-inside:avoid}.audit-history{display:none}}
+
+.audit-table-scroll{max-width:100%;overflow-x:auto}
+@media(max-width:900px){.item,.item .htext,.item .blk,.two>div{min-width:0;overflow-wrap:anywhere}.grid,.two{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -75,8 +87,8 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
 <nav id="toc" aria-label="Оглавление">
   <div class="toc-head">
     <div class="t">myCoder · план улучшений</div>
-    <div class="s">18.12.2026 · коммит 13d3cd8 · 43 пункта</div>
-    <div class="prog"><i id="pbar"></i></div><div class="progt" id="ptext"></div>
+    <div class="s">18.12.2026 · сверка 4bb3e47 · 43 пункта</div>
+    <div class="audit-static">Подтверждено: 4/43</div><div class="prog"><i id="pbar"></i></div><div class="progt" id="ptext"></div>
     <input id="q" type="search" placeholder="Поиск по пунктам…" aria-label="Поиск по пунктам">
     <div class="flt" role="group" aria-label="Фильтр по приоритету">
       <button class="on" data-p="all">все</button><button data-p="P0">P0</button><button data-p="P1">P1</button><button data-p="P2">P2</button><button data-p="P3">P3</button>
@@ -87,14 +99,15 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
 <main>
 
 <section id="intro" class="chapter">
-  <div class="kicker">Повторный аудит · 18.12.2026 · коммит 13d3cd8</div>
-  <h1>myCoder: что бы я исправил для «супер-проекта»</h1>
-  <p class="lead">План-чеклист без правок кода. Каждый пункт: проблема, доказательства из кода/логов/живой
-  сессии, почему это важно, шаги исправления, тесты «как сломать», критерий готовности и зависимости.
-  Отметки чекбоксов сохраняются в этом браузере (localStorage), прогресс считается сверху.</p>
-  <p><b>По итогам проверки кода оставлено 6 отметок из 43.</b> Снято 26 отметок. Открыты 37 пунктов, в том числе те, где результат ещё нужно подтвердить запуском. Сборка и тесты при аудите не запускались. Отметки этой редакции сохраняются отдельно от прежних.</p>
-  <p id="checked-report">После исправлений в файле отмечено <b>17 из 43</b>. В карточках исправленных пунктов приведены результаты повторной проверки.</p>
-  <p>В каждой карточке сначала приведены выводы от 18.12 и способ проверки. Исходное описание, цифры и план от 16.12 сохранены ниже для сравнения. Отчёты от 17.12 отражают прежнюю оценку.</p>
+  <div class="kicker">Сверка кода · 18.12.2026 · <code>4bb3e47</code></div>
+  <h1>myCoder: что сделано и что осталось</h1>
+  <p class="lead">В книге 43 критерия приёмки. Статус показывает, что удалось подтвердить на конкретной версии кода. Если проверку не запускали, это не значит, что функция сломана.</p>
+  <div class="audit-summary" aria-labelledby="audit-heading"><h2 id="audit-heading">Проверенный результат</h2>
+  <p id="checked-report" data-audit-count="4"><strong>Подтверждено 4 из 43 критериев на <code>4bb3e47</code>.</strong></p>
+  <p class="audit-counts"><span class="audit-count">Подтверждено: <b>4</b></span> <span class="audit-count">Частично: <b>15</b></span> <span class="audit-count">Нужна проверка: <b>12</b></span> <span class="audit-count">Открыто: <b>12</b></span></p><p>Полной зелёной сборки нет: <a href="https://github.com/visawestern/myCoder/actions/runs/50290029778">запуск GitHub Actions</a> остановился на сборке интерфейса. Отдельно прошли 29 тестов Core и Storage; на Mac обычный swift test остановился при компиляции тестового макроса. Тесты одной части не подтверждают готовность приложения.</p>
+  <p><a href="swift-acceptance-brief.md">ТЗ, метод подсчёта и результаты на исходной ревизии</a> · <a href="#checklist">Все 43 статуса</a></p></div>
+  <details class="audit-history"><summary>Откуда взялась прежняя оценка 14/43</summary>
+  <p>При первой сверке на 13d3cd8 в книге оставили 6 из 43 флажков и сняли 26; сборку и тесты тогда не запускали. После исправлений число флажков выросло до 14 из 43. Это историческая запись: наборы, где нет результата на новой ревизии, не считаются повторно проверенными. Технические заметки прежних раундов сохранены ниже каждого текущего статуса. Личные отметки в этом браузере меняют только ваш список, а не опубликованный результат.</p></details>
   <div class="cards">
     <div class="card"><div class="big">43</div>пунктов</div>
     <div class="card p0"><div class="big">6</div>P0 — сейчас</div>
@@ -102,14 +115,14 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
     <div class="card p2"><div class="big">16</div>P2 — плановые</div>
     <div class="card p3"><div class="big">4</div>P3 — развитие</div>
   </div>
-  <h2>Главная мысль</h2>
+  <h2>Исходная оценка проекта · 16.12.2026</h2>
   <p>Продукт богатый по функциям (337 фич в реестре), но агентный движок размазан по SwiftUI-вью и восьми путям
   хода, протоколы провайдеров не типизированы, а ошибки глотаются. Поэтому инцидент 15.12 (обрезка ответа на
   1024 токенах, тихие повторы, «вечная генерация» без соединения) был невидим и пользователю, и тестам.
   План идёт от «остановить кровотечение» (фаза 0) к одному проверяемому движку (фаза 2) и фундаменту
   качества — CI, Swift 6, быстрые поведенческие тесты (фаза 3).</p>
   <h2>Исходные метрики · 16.12.2026 · fa9af76</h2>
-  <table class="metrics"><tr><th>Исходники (Sources)</th><td><b>926 файлов · ≈154 тыс. строк</b><div class='muted'>Core 21.6k · Storage 12.0k · ServicesLayer 67.4k · UILayer 53.1k · AppEntry 0.3k</div></td></tr><tr><th>Тесты</th><td><b>≈1 000 файлов · ≈133 тыс. строк · 7 897 @Test</b><div class='muted'>последовательный <code>swift test</code> &gt; 30 мин; 2 нагрузочных таймаута (448 с и 728 с)</div></td></tr><tr><th>Файлы у лимита 600 строк</th><td><b>49 файлов &gt; 500 строк, 25 — от 569 до 600</b><div class='muted'>правило соблюдается «утрамбовкой», а не декомпозицией</div></td></tr><tr><th>ChatPanelView</th><td><b>37 файлов-расширений · ≈10 000 строк</b><div class='muted'>в них живёт агентный цикл, транспорт, одобрения</div></td></tr><tr><th>AppState</th><td><b>32 файла · ≈5 700 строк · 104 @Published</b><div class='muted'>любое изменение будит всех подписчиков</div></td></tr><tr><th>Нетипизированный JSON</th><td><b>618 × <code>[String: Any]</code></b><div class='muted'>337 в ServicesLayer: протоколы провайдеров без Codable</div></td></tr><tr><th>Проглоченные ошибки</th><td><b>986 × <code>try?</code></b><div class='muted'>515 в ServicesLayer, 200 в UILayer</div></td></tr><tr><th>Синхронизация вручную</th><td><b>85 NSLock · 48 DispatchQueue · 38 Task.detached · 42 @unchecked Sendable</b><div class='muted'>пакет собирается в режиме Swift 5 (tools 5.9): строгая конкурентность выключена</div></td></tr><tr><th>Синглтоны</th><td><b>50 × <code>static let shared</code></b><div class='muted'>мешают тестам и изоляции чатов</div></td></tr><tr><th>Долг линтера</th><td><b>3 704 нарушения function-contract в 662 файлах</b><div class='muted'>зафиксированы baseline, уменьшаются только вручную</div></td></tr><tr><th>Тесты «по исходникам»</th><td><b>77 файлов · 181 вызов <code>RepoRoot.sourceText</code></b><div class='muted'>проверяют текст кода, а не поведение</div></td></tr><tr><th>Мусор тестов в системе</th><td><b>355 доменов <code>com.mycoder.tests.*</code> в ~/Library/Preferences</b><div class='muted'>тесты пишут в настоящие UserDefaults</div></td></tr><tr><th>Логи и диск</th><td><b>api-server.log 175 МБ · 3 бэкапа миграций БД 68 МБ</b><div class='muted'>ротации и политики хранения нет</div></td></tr><tr><th>CI</th><td><b>нет <code>.github/workflows</code></b><div class='muted'>lint/тесты/сборка проверяются только руками</div></td></tr><tr><th>Реестр фич</th><td><b>337 фич: 258 PASS · 51 PARTIAL · 14 IMPLEMENTED · 6 PLANNED · 5 FUTURE</b><div class='muted'>docs/FEATURE_SPREADSHEET.csv</div></td></tr></table>
+  <div class="audit-table-scroll" tabindex="0" role="region" aria-label="Таблица с горизонтальной прокруткой"><table class="metrics"><tr><th>Исходники (Sources)</th><td><b>926 файлов · ≈154 тыс. строк</b><div class='muted'>Core 21.6k · Storage 12.0k · ServicesLayer 67.4k · UILayer 53.1k · AppEntry 0.3k</div></td></tr><tr><th>Тесты</th><td><b>≈1 000 файлов · ≈133 тыс. строк · 7 897 @Test</b><div class='muted'>последовательный <code>swift test</code> &gt; 30 мин; 2 нагрузочных таймаута (448 с и 728 с)</div></td></tr><tr><th>Файлы у лимита 600 строк</th><td><b>49 файлов &gt; 500 строк, 25 — от 569 до 600</b><div class='muted'>правило соблюдается «утрамбовкой», а не декомпозицией</div></td></tr><tr><th>ChatPanelView</th><td><b>37 файлов-расширений · ≈10 000 строк</b><div class='muted'>в них живёт агентный цикл, транспорт, одобрения</div></td></tr><tr><th>AppState</th><td><b>32 файла · ≈5 700 строк · 104 @Published</b><div class='muted'>любое изменение будит всех подписчиков</div></td></tr><tr><th>Нетипизированный JSON</th><td><b>618 × <code>[String: Any]</code></b><div class='muted'>337 в ServicesLayer: протоколы провайдеров без Codable</div></td></tr><tr><th>Проглоченные ошибки</th><td><b>986 × <code>try?</code></b><div class='muted'>515 в ServicesLayer, 200 в UILayer</div></td></tr><tr><th>Синхронизация вручную</th><td><b>85 NSLock · 48 DispatchQueue · 38 Task.detached · 42 @unchecked Sendable</b><div class='muted'>пакет собирается в режиме Swift 5 (tools 5.9): строгая конкурентность выключена</div></td></tr><tr><th>Синглтоны</th><td><b>50 × <code>static let shared</code></b><div class='muted'>мешают тестам и изоляции чатов</div></td></tr><tr><th>Долг линтера</th><td><b>3 704 нарушения function-contract в 662 файлах</b><div class='muted'>зафиксированы baseline, уменьшаются только вручную</div></td></tr><tr><th>Тесты «по исходникам»</th><td><b>77 файлов · 181 вызов <code>RepoRoot.sourceText</code></b><div class='muted'>проверяют текст кода, а не поведение</div></td></tr><tr><th>Мусор тестов в системе</th><td><b>355 доменов <code>com.mycoder.tests.*</code> в ~/Library/Preferences</b><div class='muted'>тесты пишут в настоящие UserDefaults</div></td></tr><tr><th>Логи и диск</th><td><b>api-server.log 175 МБ · 3 бэкапа миграций БД 68 МБ</b><div class='muted'>ротации и политики хранения нет</div></td></tr><tr><th>CI</th><td><b>нет <code>.github/workflows</code></b><div class='muted'>lint/тесты/сборка проверяются только руками</div></td></tr><tr><th>Реестр фич</th><td><b>337 фич: 258 PASS · 51 PARTIAL · 14 IMPLEMENTED · 6 PLANNED · 5 FUTURE</b><div class='muted'>docs/FEATURE_SPREADSHEET.csv</div></td></tr></table></div>
   <div class="two">
     <div><h3>Приоритеты</h3><table class="legend"><tr><td><span class='pill P0'>P0</span></td><td>Ломает работу пользователя сейчас — первым делом</td></tr><tr><td><span class='pill P1'>P1</span></td><td>Системный дефект/риск — в ближайшую итерацию</td></tr><tr><td><span class='pill P2'>P2</span></td><td>Качество и скорость разработки — плановая работа</td></tr><tr><td><span class='pill P3'>P3</span></td><td>Полировка и развитие</td></tr></table></div>
     <div><h3>Оценка трудоёмкости</h3><table class="legend"><tr><td><b>S</b></td><td>≤ 0.5 дня</td></tr><tr><td><b>M</b></td><td>1–2 дня</td></tr><tr><td><b>L</b></td><td>3–5 дней</td></tr><tr><td><b>XL</b></td><td>&gt; недели</td></tr></table>
@@ -124,14 +137,14 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   <p>Прекращать повторы к модели автоматически — нет (директива 16.12): повторы останавливают только «Стоп» или выход из программы, интервал растёт до потолка 5 минут. Заявленному провайдером времени сброса лимита не доверяем — лимитированная модель проверяется каждые 5 минут (пп. 1.2, 1.8).</p>
   <h2>Разница проверок: эталон 1.1 (АСТРА) против моих</h2>
   <p>Прежде чем закрывать 1.2, разобран эталон АСТРЫ — <code>OutputLimitLargeFileTests</code> (142 строки) — и сравнён с моими проверками прошлых раундов. Дальше все пункты закрываются по эталону.</p>
-  <table class="cl">
+  <div class="audit-table-scroll" tabindex="0" role="region" aria-label="Таблица с горизонтальной прокруткой"><table class="cl">
     <tr><th></th><th>АСТРА · 1.1</th><th>Мои проверки до этого</th></tr>
     <tr><td>Что доказано</td><td>Наблюдаемый результат снаружи: файл на диске 30 720 байт, SHA-256 <code>75c5e3a2…</code>, 9 продолжений, <code>max_tokens=1024</code> в каждом запросе, ровно одно предупреждение.</td><td>Обычно механизм: «X теперь вызывается», «наборы Y зелёные». Артефакт — имя теста, а не измеренный результат.</td></tr>
     <tr><td>Герметичность</td><td>Локальный SSE-двойник (URLProtocol) плюс реальный исполнитель инструмента и файл; явно написано «внешний провайдер не вызывался».</td><td>Обычно не оговорено, вызывается ли что-то внешнее; прогон может зависеть от окружения.</td></tr>
     <tr><td>Отказные сценарии</td><td>Матрица: 503 на продолжение, 400/503 на большой лимит (4096→2048→1024 без потери tools), обрыв без <code>finish_reason</code>, дословный повтор, предел 64.</td><td>Happy path и один граничный случай; отказы провайдера скриптуются редко.</td></tr>
     <tr><td>Повторяемость</td><td>Рецепт «как проверить повторно»: ограничить модель, запросить файл 30 КБ с известной суммой, сверить байты и журнал.</td><td>«Прогнать тесты N» без точных чисел и без рецепта для человека.</td></tr>
     <tr><td>Слабое место</td><td>Тяжёлая настройка, 142 строки инфраструктуры, много внутренних швов в одном тесте.</td><td>Быстро и близко к юниту, но зелёный тест может доказывать только «вызов произошёл», а не «пользователь увидел верный результат».</td></tr>
-  </table>
+  </table></div>
   <p>Что переносится на остальные пункты: точные артефакты (числа, суммы, счётчики), матрица отказов, явная герметичность и рецепт повторной проверки.</p>
 </section>
 
@@ -142,7 +155,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i1-1" data-item="1.1" data-prio="P0">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.1" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.1" aria-label="Моя отметка для пункта 1.1 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.1</span><span class="pill P0">P0</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -150,6 +163,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Лимит вывода провайдера по умолчанию (1024 токена) режет каждый ответ</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="untested" data-audit-id="1.1"><strong>Текущая сверка:</strong> <span class="audit-status">Нужна проверка</span><p>OutputLimitLargeFileTests + отчёт прежней редакции: 30 720 байт, контрольная сумма и девять продолжений. Для принятия новой ревизии повторить с реальным исполнителем на временном файле.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Проверено 18.12 · Выполнено</strong>
       <p>18.12.2026 · 128 тестов Swift Testing в 15 наборах прошли. OutputLimitLargeFileTests через локальный SSE-двойник и ProjectWebToolExecutor проверил max_tokens=1024, 9 продолжений, одно предупреждение, единственную запись 30 720 байт и SHA-256 75c5e3a2dda8949280d284ff407c0ee41b1123526eec299fbf41e50995a5ac59. Проверены строки finish=length, continuations=9 и bytes=30720, обрыв без finish_reason, повтор продолжения при 503 и снижение лимита 4096 → 2048 → 1024 без потери tools при 400/503. Для растущего ответа предел 64 продолжения, дословный повтор останавливает сборку. Внешний провайдер не вызывался.</p>
@@ -168,7 +182,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-2" data-item="1.2" data-prio="P0">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.2" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.2" aria-label="Моя отметка для пункта 1.2 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.2</span><span class="pill P0">P0</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -176,6 +190,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Повторы и лимиты: никогда не сдаваться, но действовать по ответу провайдера</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="untested" data-audit-id="1.2"><strong>Текущая сверка:</strong> <span class="audit-status">Нужна проверка</span><p>RequestRetryPolicy и WebChatDriverRetryTests существуют. Для всех путей подтвердить потолок 300 с, отмену и отсутствие самопроизвольного завершения. Не засчитывать старые непроверенные отметки.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Проверить все пути повторов и обновление обратного отсчёта каждые 5 секунд. Устранить расхождения между путями.</p>
@@ -198,7 +213,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-3" data-item="1.3" data-prio="P0">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.3" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.3" aria-label="Моя отметка для пункта 1.3 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.3</span><span class="pill P0">P0</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -206,6 +221,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Стрим, который замолчал, висит вечно — «Генерация...» без соединения</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="1.3"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>Оригинальный StreamSilenceTests прошёл в составе 24 тестов трёх Core-наборов на 4bb3e47, но для приёмки всех путей нужны также результаты имитации соединения в DirectChatStreamerSilenceTests.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Разделить тишину живого соединения и потерю сокета. Проверить, что ожидание решения по карточке не блокирует восстановление оборванного потока.</p>
@@ -229,7 +245,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-4" data-item="1.4" data-prio="P0">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.4"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.4" aria-label="Моя отметка для пункта 1.4 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.4</span><span class="pill P0">P0</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -237,6 +253,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Пользователь просил субагента и ревьюера, а инструмента <code>task</code> в ходе нет</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="1.4"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>Изменён TurnToolContract; TurnToolContractTests сериализует запрос, сверяет имена и правила. Прохождение тестов и охват всех путей не следуют из самих исходников.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Расширить проверку HarnessDecisionLogic с task на все упоминания инструментов в правилах итогового запроса.</p>
@@ -256,7 +273,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-5" data-item="1.5" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.5" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.5" aria-label="Моя отметка для пункта 1.5 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.5</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -264,6 +281,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Пункты плана закрываются без доказательств</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="1.5"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>PlanEvidenceLedger и PlanWorkEvidenceTests проверяют привязку действия к пункту и запрет повторного зачёта; принять после проверки фактических статусов и записей консоли.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Связать доказательство с конкретным пунктом плана и результатом действия. PlanEvidenceLedger сейчас проверяет время вызова и при отсутствии in_progress берёт всю сессию.</p>
@@ -283,7 +301,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-6" data-item="1.6" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.6"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.6" aria-label="Моя отметка для пункта 1.6 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.6</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -291,6 +309,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Контекст ссылается на файлы, которых нет в проекте</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="1.6"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>PointContextIndexLogic, TurnContextCompiler и ContextDiskReconciliationTests закрывают протухший дисковый индекс. Полный путь формирования промпта после восстановления сессии требует отдельной проверки.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Проверить все источники путей после фильтра TurnContextCompiler, включая сохранённый индекс и восстановленную сессию. Удалять устаревшие ссылки из автоматически добавляемого контекста.</p>
@@ -310,7 +329,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-7" data-item="1.7" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.7"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.7" aria-label="Моя отметка для пункта 1.7 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.7</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -318,6 +337,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Системный промпт перегружен и противоречив</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="untested" data-audit-id="1.7"><strong>Текущая сверка:</strong> <span class="audit-status">Нужна проверка</span><p>TurnDeliveryPromptBudgetTests не является сравнительным замером одного запроса одинаковым токенизатором до/после. Не доказано требуемое 3×.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Измерить сокращение системного промпта относительно исходной версии одинаковым токенизатором и проверить согласованность правил после сокращения.</p>
@@ -337,7 +357,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i1-8" data-item="1.8" data-prio="P0">
     <header>
-      <label class="chk"><input type="checkbox" data-id="1.8" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="1.8" aria-label="Моя отметка для пункта 1.8 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">1.8</span><span class="pill P0">P0</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -345,6 +365,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Цепочка замены моделей при лимитах — порядок задаёт пользователь, проверка каждые 5 минут</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="untested" data-audit-id="1.8"><strong>Текущая сверка:</strong> <span class="audit-status">Нужна проверка</span><p>RotatingChatTransport и RotatingChatTransportTests изменены. Проверить возврат к приоритетной модели по виртуальным часам, путь в деле и отсутствие дублирования.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Проверить возврат к приоритетной модели при длительном запросе на резервной. Разделить время проверки доступности и момент смены модели, исключить повтор уже выполненных действий.</p>
@@ -372,7 +393,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i2-1" data-item="2.1" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="2.1"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="2.1" aria-label="Моя отметка для пункта 2.1 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">2.1</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -380,6 +401,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Нативный function calling вместо текстовой эмуляции, где провайдер его поддерживает</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="2.1"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>ChatPanelView+DirectOpenAI подаёт nativeTools из контракта; это не доказывает отсутствие текстового ремонта на всех поддерживаемых транспортах.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Проверить все транспорты с поддержкой tools и исключить вызов текстового ремонта для нативных ответов.</p>
@@ -399,7 +421,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i2-2" data-item="2.2" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="2.2"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="2.2" aria-label="Моя отметка для пункта 2.2 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">2.2</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость XL · > недели</span>
@@ -407,6 +429,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Восемь путей хода — один баг чинится в восьми местах</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="2.2"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>TurnEngine и ChatTurnAdapters существуют наряду с ChatPanelView+ToolLoop и ChatPanelView+EngineTurn. Один общий жизненный цикл для всех путей не доказан.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Перенести повторы, продолжения, подтверждения, вызовы инструментов и завершение всех путей в общий TurnEngine. Оставить в адаптерах только преобразование протокола.</p>
@@ -425,7 +448,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i2-3" data-item="2.3" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="2.3"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="2.3" aria-label="Моя отметка для пункта 2.3 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">2.3</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -433,6 +456,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Контракт инструментов хода собирается неявно</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="2.3"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>TurnToolContract.consoleLines и announceContract в ChatPanelView+DirectSend. Не показана правильная строка для каждого пользовательского маршрута; строгий лимит длины надо проверять отдельно.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Собирать схемы nativeTurnTools и строку консоли из одного набора TurnDelivery с учётом режима, профиля и бюджета.</p>
@@ -452,7 +476,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i2-4" data-item="2.4" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="2.4"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="2.4" aria-label="Моя отметка для пункта 2.4 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">2.4</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -460,6 +484,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Ремонт вызовов внутренней моделью — скрытые задержки</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="2.4"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>ToolCallRepairTrace и ToolCallRepairTraceTests присутствуют. Нет сверки полного времени пользовательского хода с суммой стадий, включая отмену и ожидание.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Сверить трассировку ToolCallRepairTrace с полной длительностью хода, включая очередь, таймауты, отмену и повторный ремонт.</p>
@@ -485,7 +510,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i3-1" data-item="3.1" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="3.1"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="3.1" aria-label="Моя отметка для пункта 3.1 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">3.1</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость XL · > недели</span>
@@ -493,6 +518,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Агентный цикл живёт внутри SwiftUI-вью</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="open" data-audit-id="3.1"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>В ChatPanelView+ToolLoop и ChatPanelView+EngineTurn остаются операции исполнения. Критерий отсутствия исполнения в UILayer не выполнен.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Убрать исполнение инструментов из ChatPanelView+EngineTurn и ChatPanelView+ToolLoop. Передавать решения пользователя движку через события.</p>
@@ -512,7 +538,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i3-2" data-item="3.2" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="3.2"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="3.2" aria-label="Моя отметка для пункта 3.2 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">3.2</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -520,6 +546,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>AppState — god-объект на 104 @Published</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="open" data-audit-id="3.2"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>В 33 файлах AppState*.swift 6 486 строк, 105 @Published; 9 файлов длиннее 300 строк.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>В 33 файлах AppState 5 763 строки, 105 полей @Published и 8 файлов длиннее 300 строк. Выделить Layout, Providers, Session, Settings и Goals, назначить каждому полю одного владельца и сузить подписки представлений.</p>
@@ -538,7 +565,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i3-3" data-item="3.3" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="3.3"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="3.3" aria-label="Моя отметка для пункта 3.3 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">3.3</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -546,6 +573,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Нетипизированные протоколы провайдеров (<code>[String: Any]</code> × 618)</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="open" data-audit-id="3.3"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>643 написания [String: Any] по всему Sources сами по себе не доказывают нарушения. В MCPRuntime+Live.swift протокол callTool(name:arguments:) уже принимает словарь на уровне вызова (строка 19); типизация не заканчивается на границе сериализации.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Разобрать 636 совпадений [String: Any] в Sources. В первую очередь типизировать TurnRequest.tools и ответы адаптеров, оставив словари только на границе JSON.</p>
@@ -564,7 +592,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i3-4" data-item="3.4" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="3.4"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="3.4" aria-label="Моя отметка для пункта 3.4 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">3.4</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -572,6 +600,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>50 синглтонов <code>static let shared</code></h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="open" data-audit-id="3.4"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>54 объявления static let shared против цели ≤10.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Сократить 54 объявления static let shared до 10 или меньше. Передавать сервисы через зависимости, для оставшихся глобальных объектов описать срок жизни и причину общего доступа.</p>
@@ -590,7 +619,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i3-5" data-item="3.5" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="3.5"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="3.5" aria-label="Моя отметка для пункта 3.5 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">3.5</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -598,6 +627,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Правило «≤ 600 строк» соблюдается утрамбовкой</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="open" data-audit-id="3.5"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>16 Swift-файлов в Sources имеют 570–600 строк включительно, а требуется ноль.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Разделить по ответственности 21 файл длиной 570–600 строк. Сохранить читаемые функции и комментарии. Добавить проверку против уплотнения кода.</p>
@@ -622,7 +652,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i4-1" data-item="4.1" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="4.1"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="4.1" aria-label="Моя отметка для пункта 4.1 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">4.1</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость XL · > недели</span>
@@ -630,6 +660,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Строгая конкурентность выключена: пакет в режиме Swift 5</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="open" data-audit-id="4.1"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>Package.swift содержит лишь два явных -strict-concurrency=complete. Это не режим Swift 6 на всех целях.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>В Package.swift строгая проверка включена только для двух целей. Перевести остальные цели на полную проверку и режим языка Swift 6, устранить предупреждения.</p>
@@ -649,7 +680,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i4-2" data-item="4.2" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="4.2" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="4.2" aria-label="Моя отметка для пункта 4.2 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">4.2</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -657,6 +688,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>42 <code>@unchecked Sendable</code> и 85 ручных NSLock</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="4.2"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>Три оставшихся исключения: DeadlineTimer, DatabaseManager, StdioMCPSession. Количественный порог выполнен; нет нового отчёта TSan для всех трёх.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Разобрать 34 объявления @unchecked Sendable и 56 созданий NSLock(). Сократить исключения до пяти, обосновать каждое и покрыть тестом.</p>
@@ -683,7 +715,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i4-3" data-item="4.3" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="4.3" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="4.3" aria-label="Моя отметка для пункта 4.3 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">4.3</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -691,6 +723,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Состояние генерации размазано по нескольким флагам</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="4.3"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>AppState+Generation.swift:12,22 централизует обновления, но напрямую присваивает isStreaming и отдельно обновляет TurnPhaseCenter. Message также имеет контролируемое обновление. Отдельные состояния не стали одной вычисляемой проекцией. Эти присваивания — не то же самое, что инициализация одноимённого поля. Оригинальный TurnPhaseMachineTests прошёл в составе 24 тестов трёх Core-наборов.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось проверить</strong>
       <p>Изменений по статической проверке не требуется. Для регрессии проверить восстановление после аварийного завершения и все переходы TurnPhaseMachine.</p>
@@ -716,7 +749,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i5-1" data-item="5.1" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="5.1"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="5.1" aria-label="Моя отметка для пункта 5.1 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">5.1</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -724,6 +757,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>986 <code>try?</code> — ошибки исчезают молча</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="open" data-audit-id="5.1"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>В Storage 14 употреблений try? вне целиком закомментированных строк. Есть пояснённые попытки, но буквальная цель «в Storage — 0» не достигнута.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Разобрать 117 вхождений try? в Storage. Возвращать ошибки вызывающему коду или явно обрабатывать допустимое отсутствие данных. Ограничение 1014 по проекту не проверяет этот результат.</p>
@@ -743,7 +777,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i5-2" data-item="5.2" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="5.2" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="5.2" aria-label="Моя отметка для пункта 5.2 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">5.2</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -751,6 +785,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>api-server.log растёт без предела (175 МБ)</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="5.2"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>LogBudgetTests реально прошёл на 4bb3e47: пять писателей одновременно соблюдают общий бюджет, проверены перезапуск, архивы и переполненный одиночный журнал. Это часть 24 тестов трёх Core-наборов. Охват всех путей фактического копирования в журналы проверяется отдельно.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Ввести общий бюджет 50 МБ для журналов и архивов. Сейчас LogFile ограничивает каждое семейство отдельно. Учесть независимые записи AppLog, StorageAuditLog и DirectChatStreamer.</p>
@@ -772,7 +807,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i5-3" data-item="5.3" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="5.3" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="5.3" aria-label="Моя отметка для пункта 5.3 (не меняет статус сверки)" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">5.3</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -780,6 +815,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Диагностика пишет в /tmp и включается флаг-файлом</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="met" data-audit-id="5.3"><strong>Текущая сверка:</strong> <span class="audit-status">Подтверждено</span><p>В 1 023 .swift-файлах myCoder/Sources поиск /tmp/ дал 0 строк вне целиком закомментированных; два примера в комментариях ProjectRegistryLogic не исполняются. Это проверка буквального критерия фиксированных путей в Swift, не наблюдение за файловой системой.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось проверить</strong>
       <p>Правок по аудиту не требуется. Проверять новые диагностические каналы на зависимость от фиксированных путей и файлов-флагов.</p>
@@ -799,7 +835,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i5-4" data-item="5.4" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="5.4" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="5.4" aria-label="Моя отметка для пункта 5.4 (не меняет статус сверки)" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">5.4</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -807,6 +843,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Бэкапы миграций БД лежат вечно (68 МБ)</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="met" data-audit-id="5.4"><strong>Текущая сверка:</strong> <span class="audit-status">Подтверждено</span><p>MigrationBackupRetentionLogicTests: 5/5. В модели времени старые копии возрастом 40 и 60 дней исключены, 5-дневная остаётся, единственная 90-дневная тоже сохраняется. Временная директория проверена с подставной операцией удаления, включая отказ; системная Корзина не использовалась. DatabaseManager+Migrations вызывает prune при запуске миграций дисковой БД.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось проверить</strong>
       <p>Правок по аудиту не требуется. При изменении миграций сохранять последнюю пригодную копию и проверять границу 30 дней.</p>
@@ -826,7 +863,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i5-5" data-item="5.5" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="5.5" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="5.5" aria-label="Моя отметка для пункта 5.5 (не меняет статус сверки)" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">5.5</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -834,6 +871,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3><code>print(</code> вместо логгера (61 место)</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="met" data-audit-id="5.5"><strong>Текущая сверка:</strong> <span class="audit-status">Подтверждено</span><p>Статический критерий «0 print в Sources»: нет вызовов свободной print в 1 023 производственных Swift-файлах по оговорённой проверке. Не относится к утилите линтера или тестовым файлам.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось проверить</strong>
       <p>Правок по аудиту не требуется. Сохранить проверку новых вызовов print в производственном коде.</p>
@@ -859,7 +897,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i6-1" data-item="6.1" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="6.1"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="6.1" aria-label="Моя отметка для пункта 6.1 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">6.1</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -867,6 +905,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Полный прогон тестов &gt; 30 минут и нагрузочные таймауты</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="untested" data-audit-id="6.1"><strong>Текущая сверка:</strong> <span class="audit-status">Нужна проверка</span><p>Десять последовательных чистых полных прогонов на одной ревизии не подтверждены. Один выборочный запуск не засчитывать.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Подтвердить стабильность полной серии. Для каждого таймаута записать набор тестов, нагрузку, длительность и причину. Устранить зависимость от порядка запуска.</p>
@@ -885,7 +924,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i6-2" data-item="6.2" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="6.2"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="6.2" aria-label="Моя отметка для пункта 6.2 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">6.2</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -893,6 +932,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>181 проверка «по исходникам» вместо поведения</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="open" data-audit-id="6.2"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>176 употреблений RepoRoot.sourceText( в каталогах тестов против целевых ≤20.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Заменить проверки текста поведенческими тестами. SourceTextRatchetTests допускает 184 вызова, цель — максимум 20 архитектурных проверок.</p>
@@ -912,7 +952,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i6-3" data-item="6.3" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="6.3"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="6.3" aria-label="Моя отметка для пункта 6.3 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">6.3</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -920,6 +960,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Тесты засоряют систему: 355 доменов UserDefaults</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="untested" data-audit-id="6.3"><strong>Текущая сверка:</strong> <span class="audit-status">Нужна проверка</span><p>Есть TestDefaults; парного измерения до и после полного прогона в чистом профиле нет. Не читать личные домены пользователя.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Подтвердить очистку доменов TestDefaults при обычном запуске, параллельной работе и ошибке теста. Проверить обходы общего помощника.</p>
@@ -939,7 +980,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i6-4" data-item="6.4" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="6.4"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="6.4" aria-label="Моя отметка для пункта 6.4 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">6.4</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -947,6 +988,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Нет end-to-end теста агентного цикла с «плохим» провайдером</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="6.4"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>TurnEngineBadProviderTests описывает обрыв, ограничение ответа и 429; сверить заявленные уровни теста и сценарий зависания, включая итоговый файл и статус.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Добавить в TurnEngineBadProviderTests сценарий stallAfter и полный сценарий инцидента 15.12 с обрезкой, зависанием и восстановлением.</p>
@@ -966,7 +1008,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i6-5" data-item="6.5" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="6.5"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="6.5" aria-label="Моя отметка для пункта 6.5 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">6.5</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -974,6 +1016,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Покрытие изменённых строк не измеряется</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="open" data-audit-id="6.5"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>В ci.yml diff-coverage только pull_request; для прямого push 4bb3e47 на GitHub шаг skipped. Отсутствующий отчёт не доказывает нулевое покрытие.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Включить diff-coverage для каждого коммита main. Сейчас шаг CI выполняется только для PR. Указать базу сравнения для прямого push и нескольких коммитов.</p>
@@ -993,7 +1036,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i6-6" data-item="6.6" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="6.6" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="6.6" aria-label="Моя отметка для пункта 6.6 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">6.6</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -1001,6 +1044,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Тесты API и удалённого доступа делили порты между процессами</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="untested" data-audit-id="6.6"><strong>Текущая сверка:</strong> <span class="audit-status">Нужна проверка</span><p>TestPortLiteralGuardTests и тесты API/Remote присутствуют. Успех независимых соединений, выделения и освобождения портов не выводится из их названий.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Проверить оставшиеся фиксированные порты клиентов и ручных тестов. Передавать клиенту порт, который ОС выделила серверу, кроме явного теста занятости.</p>
@@ -1027,7 +1071,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i7-1" data-item="7.1" data-prio="P0">
     <header>
-      <label class="chk"><input type="checkbox" data-id="7.1" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="7.1" aria-label="Моя отметка для пункта 7.1 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">7.1</span><span class="pill P0">P0</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -1035,6 +1079,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Во время записи файла пользователь не видит, что генерируется</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="open" data-audit-id="7.1"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>StreamingToolProgress, StreamingToolCallCardLogic, StreamingToolCardView и тесты существуют. Разбор/отображение частичного UTF-8, нативный и текстовый пути, две одновременные записи и фактическая видимость карточки — раздельные проверки. Исходный StreamingJSONFields отдельно прошёл 6/6 синтетических проверок, включая кириллицу, неполную суррогатную пару и экранирование; непосредственно окно этот опыт не проверяет. Найден дефект в скомпилированном MyCoderCore: обычный пример Markdown с inline-маркером внутри содержимого note.md превращает валидную карточку в nil; контрольный текст даёт write_file, note.md и 21 байт.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Подключить предварительный просмотр и признак обрезки к карточке. Отображать путь и размер до завершения аргументов и для нативных вызовов.</p>
@@ -1054,7 +1099,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i7-2" data-item="7.2" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="7.2" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="7.2" aria-label="Моя отметка для пункта 7.2 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">7.2</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -1062,6 +1107,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Консоль чата — следующий шаг</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="untested" data-audit-id="7.2"><strong>Текущая сверка:</strong> <span class="audit-status">Нужна проверка</span><p>ChatConsoleLog и ChatConsolePanelTests не заменяют перезапуск приложения с двумя искусственными чатами. Не читать реальные сессии пользователя.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось проверить</strong>
       <p>Правок по чтению кода не требуется. Подтвердить восстановление истории из файла после полного закрытия приложения.</p>
@@ -1080,7 +1126,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i7-3" data-item="7.3" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="7.3"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="7.3" aria-label="Моя отметка для пункта 7.3 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">7.3</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -1088,6 +1134,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Нет индикатора квоты/здоровья провайдера</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="7.3"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>Существуют ProviderHealthStore, ProviderHealthLogicTests и ProviderHealthDot. Не проверена цепочка от последнего ответа выбранного провайдера до видимого индикатора.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Связать результат с идентификатором провайдера на момент отправки. Проверить обращения к текущему selectedProviderID в EngineTurn и DirectOpenAI.</p>
@@ -1107,7 +1154,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i7-4" data-item="7.4" data-prio="P3">
     <header>
-      <label class="chk"><input type="checkbox" data-id="7.4"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="7.4" aria-label="Моя отметка для пункта 7.4 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">7.4</span><span class="pill P3">P3</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -1115,6 +1162,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Созданные файлы не выдаются «для скачивания»</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="untested" data-audit-id="7.4"><strong>Текущая сверка:</strong> <span class="audit-status">Нужна проверка</span><p>Не подтверждена выдача каждого созданного файла в один клик из чата. Проверять от записи тестового файла до открываемой ссылки, не только создание на диске.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Расширить TurnArtifactsLogic за пределы write, append и edit_file. Обрабатывать пути с пробелами и подтверждённые результаты других инструментов, включая shell.</p>
@@ -1134,7 +1182,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i7-5" data-item="7.5" data-prio="P3">
     <header>
-      <label class="chk"><input type="checkbox" data-id="7.5" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="7.5" aria-label="Моя отметка для пункта 7.5 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">7.5</span><span class="pill P3">P3</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -1142,6 +1190,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Экспорт чата хранит промежуточное состояние</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="untested" data-audit-id="7.5"><strong>Текущая сверка:</strong> <span class="audit-status">Нужна проверка</span><p>ChatExportLogic и ChatExportStreamingTests проверяются для текущих изменений; нужен разобранный экспорт во время и после текстового/нативного вызова и отмены.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось проверить</strong>
       <p>Правок по статической проверке не требуется. Зафиксировать экспорт во время текстового и нативного вызова, после завершения и после отмены.</p>
@@ -1167,7 +1216,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i8-1" data-item="8.1" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="8.1" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="8.1" aria-label="Моя отметка для пункта 8.1 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">8.1</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -1175,6 +1224,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Маскирование секретов во всех выводах</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="8.1"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>Изменены SecretRedactor, ChatExportLogic и SecretExportTests. Проверять исключительно синтетическими строками. Один выходной канал не доказывает покрытие всех.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Проверить маскирование после сериализации JSON, включая экранированные значения. Сверить охват консоли, файловых журналов, команд и экспорта.</p>
@@ -1194,7 +1244,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i8-2" data-item="8.2" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="8.2"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="8.2" aria-label="Моя отметка для пункта 8.2 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">8.2</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -1202,6 +1252,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Вывод инструментов — недоверенный ввод для модели</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="partial" data-audit-id="8.2"><strong>Текущая сверка:</strong> <span class="audit-status">Частично</span><p>UntrustedToolOutput и UntrustedToolOutputGateTests существуют. Эти имена сами по себе не доказывают полное применение проверок границ доверия.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Распространить обязательное одобрение на чтение файлов вне проекта. Сейчас UntrustedToolOutput.taintsTurn только помечает такой вывод и включает защиту для сетевых источников и MCP.</p>
@@ -1221,7 +1272,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i8-3" data-item="8.3" data-prio="P3">
     <header>
-      <label class="chk"><input type="checkbox" data-id="8.3"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="8.3" aria-label="Моя отметка для пункта 8.3 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">8.3</span><span class="pill P3">P3</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -1229,6 +1280,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Локальный API (порт 8766): проверить защиту от DNS-rebinding</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="untested" data-audit-id="8.3"><strong>Текущая сверка:</strong> <span class="audit-status">Нужна проверка</span><p>MyCoderAPIServerRebindingTests присутствует. Нет результата на целевой ревизии. Не засчитывать по наличию файла.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Сверить разрешённые Host и Origin с правилами локального API. Обосновать или сузить исключения для собственного Origin, IPv6 loopback и Host без порта.</p>
@@ -1254,7 +1306,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   
   <article class="item" id="i9-1" data-item="9.1" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="9.1"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="9.1" aria-label="Моя отметка для пункта 9.1 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">9.1</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -1262,6 +1314,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>README и ТЗ устарели</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="untested" data-audit-id="9.1"><strong>Текущая сверка:</strong> <span class="audit-status">Нужна проверка</span><p>Есть docs/project-facts.json и генератор. Согласованность README, спецификации и рабочих команд на одной релизной ревизии не подтверждена.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Сверить README и ТЗ с одной релизной ревизией. Пересчитать показатели генератором и проверить версии инструментов, команды и заявленные возможности.</p>
@@ -1281,7 +1334,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i9-2" data-item="9.2" data-prio="P1">
     <header>
-      <label class="chk"><input type="checkbox" data-id="9.2"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="9.2" aria-label="Моя отметка для пункта 9.2 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">9.2</span><span class="pill P1">P1</span>
           <span class="eff">трудоёмкость M · 1–2 дня</span>
@@ -1289,6 +1342,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Нет CI</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="open" data-audit-id="9.2"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>GitHub Actions 50290029778: сборка 4bb3e47 завершилась failure; шаг тестов в этом CI не запускался. Отдельно на Mac завершение swift test с кодом 1 из-за #expect на строке 108. Защита main не проверялась и не менялась.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Подтвердить обязательность CI для main и охват прямых push. Наличие файла workflow само по себе не подтверждает прохождение проверок.</p>
@@ -1308,7 +1362,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i9-3" data-item="9.3" data-prio="P2">
     <header>
-      <label class="chk"><input type="checkbox" data-id="9.3" checked><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="9.3" aria-label="Моя отметка для пункта 9.3 (не меняет статус сверки)" checked><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">9.3</span><span class="pill P2">P2</span>
           <span class="eff">трудоёмкость L · 3–5 дней</span>
@@ -1316,6 +1370,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Долг линтера 3 704 нарушения — нужен ратчет со сроками</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="met" data-audit-id="9.3"><strong>Текущая сверка:</strong> <span class="audit-status">Подтверждено</span><p>Порог карточки &lt;1 000: собранный из этой ревизии mycoder-lint --all нашёл ровно 1 function-contract, TurnToolContract.swift:111. Сохранённый baseline 0. Числовая цель выполнена, но более строгая проверка «ноль новых» на исходной базе не пройдена.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Снизить function-contract с 3 650 до 999 или меньше за квартал. Проверить, что недельное ограничение реально снижается, а достижение ровно 1 000 не закрывает задачу.</p>
@@ -1339,7 +1394,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
   </article>
   <article class="item" id="i9-4" data-item="9.4" data-prio="P3">
     <header>
-      <label class="chk"><input type="checkbox" data-id="9.4"><span></span></label>
+      <label class="chk"><input type="checkbox" data-id="9.4" aria-label="Моя отметка для пункта 9.4 (не меняет статус сверки)"><span></span></label>
       <div class="htext">
         <div class="meta"><span class="iid">9.4</span><span class="pill P3">P3</span>
           <span class="eff">трудоёмкость S · ≤ 0.5 дня</span>
@@ -1347,6 +1402,7 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
         <h3>Разрастание docs/ и бинарники инструментов в git</h3>
       </div>
     </header>
+    <div class="audit-proof" data-outcome="open" data-audit-id="9.4"><strong>Текущая сверка:</strong> <span class="audit-status">Открыто</span><p>git ls-tree -r 7a2e4f1 подтверждает .repowise/sessions/sessions.db в истории. Из текущего дерева база исключена. Переписывание истории не входит в эту проверку.</p><span class="audit-note">Снимок 4bb3e47. Ниже — исторические заметки и исходный критерий.</span></div>
     <div class="review">
       <strong>Аудит 18.12 · Что осталось сделать</strong>
       <p>Проверить актуальность корня docs и оставшиеся бинарники в истории. База удалена из текущего дерева, но присутствует в 7a2e4f1. Отдельно согласовать решение по истории до любых необратимых действий.</p>
@@ -1377,8 +1433,8 @@ main{margin-left:0;padding:60px 18px 80px}.grid,.two{grid-template-columns:1fr}.
 <section id="checklist" class="chapter">
   <div class="kicker">Глава 11</div>
   <h2 class="ch">Сводный чек-лист</h2>
-  <table class="cl"><thead><tr><th></th><th>№</th><th>Приор.</th><th>Объём</th><th>Пункт</th><th>Начато</th></tr></thead>
-  <tbody><tr data-item="1.1"><td><label class="chk sm"><input type="checkbox" data-id="1.1" checked><span></span></label></td><td><a href="#i1-1">1.1</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Лимит вывода провайдера по умолчанию (1024 токена) режет каждый ответ</td><td>готово</td></tr><tr data-item="1.2"><td><label class="chk sm"><input type="checkbox" data-id="1.2" checked><span></span></label></td><td><a href="#i1-2">1.2</a></td><td><span class="pill P0">P0</span></td><td>L</td><td>Повторы и лимиты: никогда не сдаваться, но действовать по ответу провайдера</td><td>готово</td></tr><tr data-item="1.3"><td><label class="chk sm"><input type="checkbox" data-id="1.3" checked><span></span></label></td><td><a href="#i1-3">1.3</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Стрим, который замолчал, висит вечно — «Генерация...» без соединения</td><td>готово</td></tr><tr data-item="1.4"><td><label class="chk sm"><input type="checkbox" data-id="1.4"><span></span></label></td><td><a href="#i1-4">1.4</a></td><td><span class="pill P0">P0</span></td><td>L</td><td>Пользователь просил субагента и ревьюера, а инструмента <code>task</code> в ходе нет</td><td>готово</td></tr><tr data-item="1.5"><td><label class="chk sm"><input type="checkbox" data-id="1.5"><span></span></label></td><td><a href="#i1-5">1.5</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Пункты плана закрываются без доказательств</td><td>готово</td></tr><tr data-item="1.6"><td><label class="chk sm"><input type="checkbox" data-id="1.6"><span></span></label></td><td><a href="#i1-6">1.6</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Контекст ссылается на файлы, которых нет в проекте</td><td>готово</td></tr><tr data-item="1.7"><td><label class="chk sm"><input type="checkbox" data-id="1.7"><span></span></label></td><td><a href="#i1-7">1.7</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>Системный промпт перегружен и противоречив</td><td>готово</td></tr><tr data-item="1.8"><td><label class="chk sm"><input type="checkbox" data-id="1.8" checked><span></span></label></td><td><a href="#i1-8">1.8</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Цепочка замены моделей при лимитах — порядок задаёт пользователь, проверка каждые 5 минут</td><td>готово</td></tr><tr data-item="2.1"><td><label class="chk sm"><input type="checkbox" data-id="2.1"><span></span></label></td><td><a href="#i2-1">2.1</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>Нативный function calling вместо текстовой эмуляции, где провайдер его поддерживает</td><td>готово</td></tr><tr data-item="2.2"><td><label class="chk sm"><input type="checkbox" data-id="2.2"><span></span></label></td><td><a href="#i2-2">2.2</a></td><td><span class="pill P1">P1</span></td><td>XL</td><td>Восемь путей хода — один баг чинится в восьми местах</td><td>—</td></tr><tr data-item="2.3"><td><label class="chk sm"><input type="checkbox" data-id="2.3"><span></span></label></td><td><a href="#i2-3">2.3</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Контракт инструментов хода собирается неявно</td><td>готово</td></tr><tr data-item="2.4"><td><label class="chk sm"><input type="checkbox" data-id="2.4"><span></span></label></td><td><a href="#i2-4">2.4</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Ремонт вызовов внутренней моделью — скрытые задержки</td><td>готово</td></tr><tr data-item="3.1"><td><label class="chk sm"><input type="checkbox" data-id="3.1"><span></span></label></td><td><a href="#i3-1">3.1</a></td><td><span class="pill P1">P1</span></td><td>XL</td><td>Агентный цикл живёт внутри SwiftUI-вью</td><td>начато</td></tr><tr data-item="3.2"><td><label class="chk sm"><input type="checkbox" data-id="3.2"><span></span></label></td><td><a href="#i3-2">3.2</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>AppState — god-объект на 104 @Published</td><td>—</td></tr><tr data-item="3.3"><td><label class="chk sm"><input type="checkbox" data-id="3.3"><span></span></label></td><td><a href="#i3-3">3.3</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>Нетипизированные протоколы провайдеров (<code>[String: Any]</code> × 618)</td><td>—</td></tr><tr data-item="3.4"><td><label class="chk sm"><input type="checkbox" data-id="3.4"><span></span></label></td><td><a href="#i3-4">3.4</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>50 синглтонов <code>static let shared</code></td><td>—</td></tr><tr data-item="3.5"><td><label class="chk sm"><input type="checkbox" data-id="3.5"><span></span></label></td><td><a href="#i3-5">3.5</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>Правило «≤ 600 строк» соблюдается утрамбовкой</td><td>—</td></tr><tr data-item="4.1"><td><label class="chk sm"><input type="checkbox" data-id="4.1"><span></span></label></td><td><a href="#i4-1">4.1</a></td><td><span class="pill P1">P1</span></td><td>XL</td><td>Строгая конкурентность выключена: пакет в режиме Swift 5</td><td>начато</td></tr><tr data-item="4.2"><td><label class="chk sm"><input type="checkbox" data-id="4.2" checked><span></span></label></td><td><a href="#i4-2">4.2</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>42 <code>@unchecked Sendable</code> и 85 ручных NSLock</td><td>готово</td></tr><tr data-item="4.3"><td><label class="chk sm"><input type="checkbox" data-id="4.3" checked><span></span></label></td><td><a href="#i4-3">4.3</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Состояние генерации размазано по нескольким флагам</td><td>готово</td></tr><tr data-item="5.1"><td><label class="chk sm"><input type="checkbox" data-id="5.1"><span></span></label></td><td><a href="#i5-1">5.1</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>986 <code>try?</code> — ошибки исчезают молча</td><td>начато</td></tr><tr data-item="5.2"><td><label class="chk sm"><input type="checkbox" data-id="5.2" checked><span></span></label></td><td><a href="#i5-2">5.2</a></td><td><span class="pill P1">P1</span></td><td>S</td><td>api-server.log растёт без предела (175 МБ)</td><td>готово</td></tr><tr data-item="5.3"><td><label class="chk sm"><input type="checkbox" data-id="5.3" checked><span></span></label></td><td><a href="#i5-3">5.3</a></td><td><span class="pill P2">P2</span></td><td>S</td><td>Диагностика пишет в /tmp и включается флаг-файлом</td><td>готово</td></tr><tr data-item="5.4"><td><label class="chk sm"><input type="checkbox" data-id="5.4" checked><span></span></label></td><td><a href="#i5-4">5.4</a></td><td><span class="pill P2">P2</span></td><td>S</td><td>Бэкапы миграций БД лежат вечно (68 МБ)</td><td>готово</td></tr><tr data-item="5.5"><td><label class="chk sm"><input type="checkbox" data-id="5.5" checked><span></span></label></td><td><a href="#i5-5">5.5</a></td><td><span class="pill P2">P2</span></td><td>S</td><td><code>print(</code> вместо логгера (61 место)</td><td>готово</td></tr><tr data-item="6.1"><td><label class="chk sm"><input type="checkbox" data-id="6.1"><span></span></label></td><td><a href="#i6-1">6.1</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>Полный прогон тестов &gt; 30 минут и нагрузочные таймауты</td><td>—</td></tr><tr data-item="6.2"><td><label class="chk sm"><input type="checkbox" data-id="6.2"><span></span></label></td><td><a href="#i6-2">6.2</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>181 проверка «по исходникам» вместо поведения</td><td>начато</td></tr><tr data-item="6.3"><td><label class="chk sm"><input type="checkbox" data-id="6.3"><span></span></label></td><td><a href="#i6-3">6.3</a></td><td><span class="pill P2">P2</span></td><td>S</td><td>Тесты засоряют систему: 355 доменов UserDefaults</td><td>готово</td></tr><tr data-item="6.4"><td><label class="chk sm"><input type="checkbox" data-id="6.4"><span></span></label></td><td><a href="#i6-4">6.4</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Нет end-to-end теста агентного цикла с «плохим» провайдером</td><td>готово</td></tr><tr data-item="6.5"><td><label class="chk sm"><input type="checkbox" data-id="6.5"><span></span></label></td><td><a href="#i6-5">6.5</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Покрытие изменённых строк не измеряется</td><td>готово</td></tr><tr data-item="6.6"><td><label class="chk sm"><input type="checkbox" data-id="6.6" checked><span></span></label></td><td><a href="#i6-6">6.6</a></td><td><span class="pill P1">P1</span></td><td>S</td><td>Тесты API и удалённого доступа делили порты между процессами</td><td>готово</td></tr><tr data-item="7.1"><td><label class="chk sm"><input type="checkbox" data-id="7.1"><span></span></label></td><td><a href="#i7-1">7.1</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Во время записи файла пользователь не видит, что генерируется</td><td>готово</td></tr><tr data-item="7.2"><td><label class="chk sm"><input type="checkbox" data-id="7.2" checked><span></span></label></td><td><a href="#i7-2">7.2</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Консоль чата — следующий шаг</td><td>готово</td></tr><tr data-item="7.3"><td><label class="chk sm"><input type="checkbox" data-id="7.3"><span></span></label></td><td><a href="#i7-3">7.3</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Нет индикатора квоты/здоровья провайдера</td><td>готово</td></tr><tr data-item="7.4"><td><label class="chk sm"><input type="checkbox" data-id="7.4"><span></span></label></td><td><a href="#i7-4">7.4</a></td><td><span class="pill P3">P3</span></td><td>M</td><td>Созданные файлы не выдаются «для скачивания»</td><td>готово</td></tr><tr data-item="7.5"><td><label class="chk sm"><input type="checkbox" data-id="7.5" checked><span></span></label></td><td><a href="#i7-5">7.5</a></td><td><span class="pill P3">P3</span></td><td>S</td><td>Экспорт чата хранит промежуточное состояние</td><td>готово</td></tr><tr data-item="8.1"><td><label class="chk sm"><input type="checkbox" data-id="8.1"><span></span></label></td><td><a href="#i8-1">8.1</a></td><td><span class="pill P1">P1</span></td><td>S</td><td>Маскирование секретов во всех выводах</td><td>готово</td></tr><tr data-item="8.2"><td><label class="chk sm"><input type="checkbox" data-id="8.2"><span></span></label></td><td><a href="#i8-2">8.2</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Вывод инструментов — недоверенный ввод для модели</td><td>готово</td></tr><tr data-item="8.3"><td><label class="chk sm"><input type="checkbox" data-id="8.3"><span></span></label></td><td><a href="#i8-3">8.3</a></td><td><span class="pill P3">P3</span></td><td>S</td><td>Локальный API (порт 8766): проверить защиту от DNS-rebinding</td><td>готово</td></tr><tr data-item="9.1"><td><label class="chk sm"><input type="checkbox" data-id="9.1"><span></span></label></td><td><a href="#i9-1">9.1</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>README и ТЗ устарели</td><td>готово</td></tr><tr data-item="9.2"><td><label class="chk sm"><input type="checkbox" data-id="9.2"><span></span></label></td><td><a href="#i9-2">9.2</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Нет CI</td><td>готово</td></tr><tr data-item="9.3"><td><label class="chk sm"><input type="checkbox" data-id="9.3" checked><span></span></label></td><td><a href="#i9-3">9.3</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>Долг линтера 3 704 нарушения — нужен ратчет со сроками</td><td>готово</td></tr><tr data-item="9.4"><td><label class="chk sm"><input type="checkbox" data-id="9.4"><span></span></label></td><td><a href="#i9-4">9.4</a></td><td><span class="pill P3">P3</span></td><td>S</td><td>Разрастание docs/ и бинарники инструментов в git</td><td>готово</td></tr></tbody></table>
+  <div class="audit-table-scroll" tabindex="0" role="region" aria-label="Таблица с горизонтальной прокруткой"><table class="cl"><thead><tr><th></th><th>№</th><th>Приор.</th><th>Объём</th><th>Пункт</th><th>Статус сверки</th></tr></thead>
+  <tbody><tr data-item="1.1"><td><label class="chk sm"><input type="checkbox" data-id="1.1" aria-label="Моя отметка для пункта 1.1 (не меняет статус сверки)"><span></span></label></td><td><a href="#i1-1">1.1</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Лимит вывода провайдера по умолчанию (1024 токена) режет каждый ответ</td><td><span class="audit-status">Нужна проверка</span></td></tr><tr data-item="1.2"><td><label class="chk sm"><input type="checkbox" data-id="1.2" aria-label="Моя отметка для пункта 1.2 (не меняет статус сверки)"><span></span></label></td><td><a href="#i1-2">1.2</a></td><td><span class="pill P0">P0</span></td><td>L</td><td>Повторы и лимиты: никогда не сдаваться, но действовать по ответу провайдера</td><td><span class="audit-status">Нужна проверка</span></td></tr><tr data-item="1.3"><td><label class="chk sm"><input type="checkbox" data-id="1.3" aria-label="Моя отметка для пункта 1.3 (не меняет статус сверки)"><span></span></label></td><td><a href="#i1-3">1.3</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Стрим, который замолчал, висит вечно — «Генерация...» без соединения</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="1.4"><td><label class="chk sm"><input type="checkbox" data-id="1.4" aria-label="Моя отметка для пункта 1.4 (не меняет статус сверки)"><span></span></label></td><td><a href="#i1-4">1.4</a></td><td><span class="pill P0">P0</span></td><td>L</td><td>Пользователь просил субагента и ревьюера, а инструмента <code>task</code> в ходе нет</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="1.5"><td><label class="chk sm"><input type="checkbox" data-id="1.5" aria-label="Моя отметка для пункта 1.5 (не меняет статус сверки)"><span></span></label></td><td><a href="#i1-5">1.5</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Пункты плана закрываются без доказательств</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="1.6"><td><label class="chk sm"><input type="checkbox" data-id="1.6" aria-label="Моя отметка для пункта 1.6 (не меняет статус сверки)"><span></span></label></td><td><a href="#i1-6">1.6</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Контекст ссылается на файлы, которых нет в проекте</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="1.7"><td><label class="chk sm"><input type="checkbox" data-id="1.7" aria-label="Моя отметка для пункта 1.7 (не меняет статус сверки)"><span></span></label></td><td><a href="#i1-7">1.7</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>Системный промпт перегружен и противоречив</td><td><span class="audit-status">Нужна проверка</span></td></tr><tr data-item="1.8"><td><label class="chk sm"><input type="checkbox" data-id="1.8" aria-label="Моя отметка для пункта 1.8 (не меняет статус сверки)"><span></span></label></td><td><a href="#i1-8">1.8</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Цепочка замены моделей при лимитах — порядок задаёт пользователь, проверка каждые 5 минут</td><td><span class="audit-status">Нужна проверка</span></td></tr><tr data-item="2.1"><td><label class="chk sm"><input type="checkbox" data-id="2.1" aria-label="Моя отметка для пункта 2.1 (не меняет статус сверки)"><span></span></label></td><td><a href="#i2-1">2.1</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>Нативный function calling вместо текстовой эмуляции, где провайдер его поддерживает</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="2.2"><td><label class="chk sm"><input type="checkbox" data-id="2.2" aria-label="Моя отметка для пункта 2.2 (не меняет статус сверки)"><span></span></label></td><td><a href="#i2-2">2.2</a></td><td><span class="pill P1">P1</span></td><td>XL</td><td>Восемь путей хода — один баг чинится в восьми местах</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="2.3"><td><label class="chk sm"><input type="checkbox" data-id="2.3" aria-label="Моя отметка для пункта 2.3 (не меняет статус сверки)"><span></span></label></td><td><a href="#i2-3">2.3</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Контракт инструментов хода собирается неявно</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="2.4"><td><label class="chk sm"><input type="checkbox" data-id="2.4" aria-label="Моя отметка для пункта 2.4 (не меняет статус сверки)"><span></span></label></td><td><a href="#i2-4">2.4</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Ремонт вызовов внутренней моделью — скрытые задержки</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="3.1"><td><label class="chk sm"><input type="checkbox" data-id="3.1" aria-label="Моя отметка для пункта 3.1 (не меняет статус сверки)"><span></span></label></td><td><a href="#i3-1">3.1</a></td><td><span class="pill P1">P1</span></td><td>XL</td><td>Агентный цикл живёт внутри SwiftUI-вью</td><td><span class="audit-status">Открыто</span></td></tr><tr data-item="3.2"><td><label class="chk sm"><input type="checkbox" data-id="3.2" aria-label="Моя отметка для пункта 3.2 (не меняет статус сверки)"><span></span></label></td><td><a href="#i3-2">3.2</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>AppState — god-объект на 104 @Published</td><td><span class="audit-status">Открыто</span></td></tr><tr data-item="3.3"><td><label class="chk sm"><input type="checkbox" data-id="3.3" aria-label="Моя отметка для пункта 3.3 (не меняет статус сверки)"><span></span></label></td><td><a href="#i3-3">3.3</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>Нетипизированные протоколы провайдеров (<code>[String: Any]</code> × 618)</td><td><span class="audit-status">Открыто</span></td></tr><tr data-item="3.4"><td><label class="chk sm"><input type="checkbox" data-id="3.4" aria-label="Моя отметка для пункта 3.4 (не меняет статус сверки)"><span></span></label></td><td><a href="#i3-4">3.4</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>50 синглтонов <code>static let shared</code></td><td><span class="audit-status">Открыто</span></td></tr><tr data-item="3.5"><td><label class="chk sm"><input type="checkbox" data-id="3.5" aria-label="Моя отметка для пункта 3.5 (не меняет статус сверки)"><span></span></label></td><td><a href="#i3-5">3.5</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>Правило «≤ 600 строк» соблюдается утрамбовкой</td><td><span class="audit-status">Открыто</span></td></tr><tr data-item="4.1"><td><label class="chk sm"><input type="checkbox" data-id="4.1" aria-label="Моя отметка для пункта 4.1 (не меняет статус сверки)"><span></span></label></td><td><a href="#i4-1">4.1</a></td><td><span class="pill P1">P1</span></td><td>XL</td><td>Строгая конкурентность выключена: пакет в режиме Swift 5</td><td><span class="audit-status">Открыто</span></td></tr><tr data-item="4.2"><td><label class="chk sm"><input type="checkbox" data-id="4.2" aria-label="Моя отметка для пункта 4.2 (не меняет статус сверки)"><span></span></label></td><td><a href="#i4-2">4.2</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>42 <code>@unchecked Sendable</code> и 85 ручных NSLock</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="4.3"><td><label class="chk sm"><input type="checkbox" data-id="4.3" aria-label="Моя отметка для пункта 4.3 (не меняет статус сверки)"><span></span></label></td><td><a href="#i4-3">4.3</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Состояние генерации размазано по нескольким флагам</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="5.1"><td><label class="chk sm"><input type="checkbox" data-id="5.1" aria-label="Моя отметка для пункта 5.1 (не меняет статус сверки)"><span></span></label></td><td><a href="#i5-1">5.1</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>986 <code>try?</code> — ошибки исчезают молча</td><td><span class="audit-status">Открыто</span></td></tr><tr data-item="5.2"><td><label class="chk sm"><input type="checkbox" data-id="5.2" aria-label="Моя отметка для пункта 5.2 (не меняет статус сверки)"><span></span></label></td><td><a href="#i5-2">5.2</a></td><td><span class="pill P1">P1</span></td><td>S</td><td>api-server.log растёт без предела (175 МБ)</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="5.3"><td><label class="chk sm"><input type="checkbox" data-id="5.3" aria-label="Моя отметка для пункта 5.3 (не меняет статус сверки)" checked><span></span></label></td><td><a href="#i5-3">5.3</a></td><td><span class="pill P2">P2</span></td><td>S</td><td>Диагностика пишет в /tmp и включается флаг-файлом</td><td><span class="audit-status">Подтверждено</span></td></tr><tr data-item="5.4"><td><label class="chk sm"><input type="checkbox" data-id="5.4" aria-label="Моя отметка для пункта 5.4 (не меняет статус сверки)" checked><span></span></label></td><td><a href="#i5-4">5.4</a></td><td><span class="pill P2">P2</span></td><td>S</td><td>Бэкапы миграций БД лежат вечно (68 МБ)</td><td><span class="audit-status">Подтверждено</span></td></tr><tr data-item="5.5"><td><label class="chk sm"><input type="checkbox" data-id="5.5" aria-label="Моя отметка для пункта 5.5 (не меняет статус сверки)" checked><span></span></label></td><td><a href="#i5-5">5.5</a></td><td><span class="pill P2">P2</span></td><td>S</td><td><code>print(</code> вместо логгера (61 место)</td><td><span class="audit-status">Подтверждено</span></td></tr><tr data-item="6.1"><td><label class="chk sm"><input type="checkbox" data-id="6.1" aria-label="Моя отметка для пункта 6.1 (не меняет статус сверки)"><span></span></label></td><td><a href="#i6-1">6.1</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>Полный прогон тестов &gt; 30 минут и нагрузочные таймауты</td><td><span class="audit-status">Нужна проверка</span></td></tr><tr data-item="6.2"><td><label class="chk sm"><input type="checkbox" data-id="6.2" aria-label="Моя отметка для пункта 6.2 (не меняет статус сверки)"><span></span></label></td><td><a href="#i6-2">6.2</a></td><td><span class="pill P1">P1</span></td><td>L</td><td>181 проверка «по исходникам» вместо поведения</td><td><span class="audit-status">Открыто</span></td></tr><tr data-item="6.3"><td><label class="chk sm"><input type="checkbox" data-id="6.3" aria-label="Моя отметка для пункта 6.3 (не меняет статус сверки)"><span></span></label></td><td><a href="#i6-3">6.3</a></td><td><span class="pill P2">P2</span></td><td>S</td><td>Тесты засоряют систему: 355 доменов UserDefaults</td><td><span class="audit-status">Нужна проверка</span></td></tr><tr data-item="6.4"><td><label class="chk sm"><input type="checkbox" data-id="6.4" aria-label="Моя отметка для пункта 6.4 (не меняет статус сверки)"><span></span></label></td><td><a href="#i6-4">6.4</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Нет end-to-end теста агентного цикла с «плохим» провайдером</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="6.5"><td><label class="chk sm"><input type="checkbox" data-id="6.5" aria-label="Моя отметка для пункта 6.5 (не меняет статус сверки)"><span></span></label></td><td><a href="#i6-5">6.5</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Покрытие изменённых строк не измеряется</td><td><span class="audit-status">Открыто</span></td></tr><tr data-item="6.6"><td><label class="chk sm"><input type="checkbox" data-id="6.6" aria-label="Моя отметка для пункта 6.6 (не меняет статус сверки)"><span></span></label></td><td><a href="#i6-6">6.6</a></td><td><span class="pill P1">P1</span></td><td>S</td><td>Тесты API и удалённого доступа делили порты между процессами</td><td><span class="audit-status">Нужна проверка</span></td></tr><tr data-item="7.1"><td><label class="chk sm"><input type="checkbox" data-id="7.1" aria-label="Моя отметка для пункта 7.1 (не меняет статус сверки)"><span></span></label></td><td><a href="#i7-1">7.1</a></td><td><span class="pill P0">P0</span></td><td>M</td><td>Во время записи файла пользователь не видит, что генерируется</td><td><span class="audit-status">Открыто</span></td></tr><tr data-item="7.2"><td><label class="chk sm"><input type="checkbox" data-id="7.2" aria-label="Моя отметка для пункта 7.2 (не меняет статус сверки)"><span></span></label></td><td><a href="#i7-2">7.2</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Консоль чата — следующий шаг</td><td><span class="audit-status">Нужна проверка</span></td></tr><tr data-item="7.3"><td><label class="chk sm"><input type="checkbox" data-id="7.3" aria-label="Моя отметка для пункта 7.3 (не меняет статус сверки)"><span></span></label></td><td><a href="#i7-3">7.3</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Нет индикатора квоты/здоровья провайдера</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="7.4"><td><label class="chk sm"><input type="checkbox" data-id="7.4" aria-label="Моя отметка для пункта 7.4 (не меняет статус сверки)"><span></span></label></td><td><a href="#i7-4">7.4</a></td><td><span class="pill P3">P3</span></td><td>M</td><td>Созданные файлы не выдаются «для скачивания»</td><td><span class="audit-status">Нужна проверка</span></td></tr><tr data-item="7.5"><td><label class="chk sm"><input type="checkbox" data-id="7.5" aria-label="Моя отметка для пункта 7.5 (не меняет статус сверки)"><span></span></label></td><td><a href="#i7-5">7.5</a></td><td><span class="pill P3">P3</span></td><td>S</td><td>Экспорт чата хранит промежуточное состояние</td><td><span class="audit-status">Нужна проверка</span></td></tr><tr data-item="8.1"><td><label class="chk sm"><input type="checkbox" data-id="8.1" aria-label="Моя отметка для пункта 8.1 (не меняет статус сверки)"><span></span></label></td><td><a href="#i8-1">8.1</a></td><td><span class="pill P1">P1</span></td><td>S</td><td>Маскирование секретов во всех выводах</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="8.2"><td><label class="chk sm"><input type="checkbox" data-id="8.2" aria-label="Моя отметка для пункта 8.2 (не меняет статус сверки)"><span></span></label></td><td><a href="#i8-2">8.2</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>Вывод инструментов — недоверенный ввод для модели</td><td><span class="audit-status">Частично</span></td></tr><tr data-item="8.3"><td><label class="chk sm"><input type="checkbox" data-id="8.3" aria-label="Моя отметка для пункта 8.3 (не меняет статус сверки)"><span></span></label></td><td><a href="#i8-3">8.3</a></td><td><span class="pill P3">P3</span></td><td>S</td><td>Локальный API (порт 8766): проверить защиту от DNS-rebinding</td><td><span class="audit-status">Нужна проверка</span></td></tr><tr data-item="9.1"><td><label class="chk sm"><input type="checkbox" data-id="9.1" aria-label="Моя отметка для пункта 9.1 (не меняет статус сверки)"><span></span></label></td><td><a href="#i9-1">9.1</a></td><td><span class="pill P2">P2</span></td><td>M</td><td>README и ТЗ устарели</td><td><span class="audit-status">Нужна проверка</span></td></tr><tr data-item="9.2"><td><label class="chk sm"><input type="checkbox" data-id="9.2" aria-label="Моя отметка для пункта 9.2 (не меняет статус сверки)"><span></span></label></td><td><a href="#i9-2">9.2</a></td><td><span class="pill P1">P1</span></td><td>M</td><td>Нет CI</td><td><span class="audit-status">Открыто</span></td></tr><tr data-item="9.3"><td><label class="chk sm"><input type="checkbox" data-id="9.3" aria-label="Моя отметка для пункта 9.3 (не меняет статус сверки)" checked><span></span></label></td><td><a href="#i9-3">9.3</a></td><td><span class="pill P2">P2</span></td><td>L</td><td>Долг линтера 3 704 нарушения — нужен ратчет со сроками</td><td><span class="audit-status">Подтверждено</span></td></tr><tr data-item="9.4"><td><label class="chk sm"><input type="checkbox" data-id="9.4" aria-label="Моя отметка для пункта 9.4 (не меняет статус сверки)"><span></span></label></td><td><a href="#i9-4">9.4</a></td><td><span class="pill P3">P3</span></td><td>S</td><td>Разрастание docs/ и бинарники инструментов в git</td><td><span class="audit-status">Открыто</span></td></tr></tbody></table></div>
 </section>
 </main>
 <script>
@@ -1393,7 +1449,7 @@ function paint(){
   document.querySelectorAll('[data-item]').forEach(el=>el.classList.toggle('is-done',doneIds.has(el.dataset.item)));
   const n=doneIds.size;
   document.getElementById('pbar').style.width=(total?100*n/total:0)+'%';
-  document.getElementById('ptext').textContent='Отмечено '+n+' из '+total;
+  document.getElementById('ptext').textContent='Личные отметки: '+n+' из '+total;
 }
 boxes.forEach(b=>b.addEventListener('change',()=>{state[b.dataset.id]=b.checked;
   try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){} paint();}));
