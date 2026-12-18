@@ -84,7 +84,7 @@ struct WebChatDriverRetryTests {
             #expect(pause.map(\.at) == stride(from: start, to: start + delay, by: 5).map { $0 })
             #expect(pause.map(\.remaining) == stride(from: delay, to: 0, by: -5).map { $0 })
             #expect(pause.first?.isCountdown == false)
-            #expect(pause.dropFirst().allSatisfy(\.isCountdown))
+            #expect(pause.dropFirst().allSatisfy { $0.isCountdown })
             start += delay
         }
         #expect(resumes.withLock { $0 } == delays.indices.map { delays[...$0].reduce(0, +) })

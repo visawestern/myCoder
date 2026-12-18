@@ -1,6 +1,6 @@
 import SwiftUI
 
-extension RightPanelView {
+extension ProgressSection {
 
     /// - Input: шаг и флаг полного текста.
     /// - Output: строка прогресса с иконкой и заголовком.
