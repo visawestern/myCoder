@@ -154,9 +154,7 @@ extension DirectChatStreamer {
                 return
             }
             if Task.isCancelled { return }
-            let snapshot = StreamSilenceLogic.snapshot(
-                lastByte: box.lastActivity, lastProgress: box.lastProgress,
-                now: watch.clock.now(), silenceMinutes: watch.minutes)
+            let snapshot = box.silenceSnapshot(at: watch.clock.now(), minutes: watch.minutes)
             if snapshot.statusText != lastStatus {
                 lastStatus = snapshot.statusText
                 let text = lastStatus

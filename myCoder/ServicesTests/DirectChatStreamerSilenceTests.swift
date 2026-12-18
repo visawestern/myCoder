@@ -41,11 +41,22 @@ struct DirectChatStreamerSilenceTests {
         private static let scripts = Mutex<[String: [[Step]]]>([:])
         private static let counts = Mutex<[String: Int]>([:])
         private static let bodies = Mutex<[String: [String]]>([:])
+        private static let missedWaits = Mutex<[String: [Int]]>([:])
         private let stopped = Mutex(false)
 
         static func register(host: String, responses: [[Step]]) {
             scripts.withLock { $0[host] = responses }
             counts.withLock { $0[host] = 0 }
+        }
+
+        /// Проверяем в контексте текущего теста, не в фоновой очереди фейка.
+        /// Иначе молчаливый таймаут может отпустить следующий чанк раньше проверки.
+        static func finish(host: String) {
+            let missed = missedWaits.withLock { $0.removeValue(forKey: host) ?? [] }
+            #expect(missed.isEmpty, "Не дождались подтверждения на шагах: \(missed)")
+            scripts.withLock { _ = $0.removeValue(forKey: host) }
+            counts.withLock { _ = $0.removeValue(forKey: host) }
+            bodies.withLock { _ = $0.removeValue(forKey: host) }
         }
 
         static func requestCount(host: String) -> Int {
@@ -107,13 +118,16 @@ struct DirectChatStreamerSilenceTests {
             let respond = {
                 guard !responded, let url = self.request.url else { return }
                 responded = true
-                let response = HTTPURLResponse(url: url, statusCode: 200,
-                                               httpVersion: "HTTP/1.1", headerFields: nil)
+                // Как и у настоящего SSE: URLSession должен выдавать короткие
+                // события до EOF, а не ждать данных для определения типа.
+                let response = HTTPURLResponse(
+                    url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                    headerFields: ["Content-Type": "text/event-stream"])
                 if let response {
                     self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 }
             }
-            for step in steps {
+            for (index, step) in steps.enumerated() {
                 if isStopped { return }
                 switch step {
                 case .send(let text):
@@ -125,6 +139,9 @@ struct DirectChatStreamerSilenceTests {
                     let deadline = Date().addingTimeInterval(10)
                     while !condition(), !isStopped, Date() < deadline {
                         Thread.sleep(forTimeInterval: 0.002)
+                    }
+                    if !isStopped, !condition(), let host = request.url?.host {
+                        Self.missedWaits.withLock { $0[host, default: []].append(index) }
                     }
                 case .fail(let code):
                     client?.urlProtocol(self, didFailWithError: URLError(code))
@@ -207,9 +224,77 @@ struct DirectChatStreamerSilenceTests {
         #expect(!box.reconnectRequested)
     }
 
+    @Test("Заголовки HTTP после тишины — ещё не SSE-пинг")
+    func responseHeadersAreNotAKeepAlive() async throws {
+        let time = SendableBox(Date(timeIntervalSince1970: 1_000_000))
+        let box = StreamAttemptBox(now: { time.value })
+        func sample() async throws -> ([String], Int) {
+            let ticked = SendableBox(false)
+            let statuses = SendableBox<[String]>([])
+            let cards = SendableBox(0)
+            let clock = StreamSilenceClock(now: { time.value }, tick: {
+                if ticked.update({ old in let previous = old; old = true; return previous }) {
+                    throw CancellationError()
+                }
+            })
+            let watch = StreamSilenceWatch(
+                minutes: 1, clock: clock, reconnectSignal: nil,
+                onSilence: { if let text = $0 { statuses.mutate { $0.append(text) } } },
+                onSilenceCard: { _ in cards.mutate { $0 += 1 } })
+            try await DirectChatStreamer.watchSilence(box: box, watch: watch)
+            return (statuses.value, cards.value)
+        }
+        time.mutate { $0.addTimeInterval(660) }
+        let (before, prompts) = try await sample()
+        #expect(before.count == 1)
+        #expect(prompts == 1)
+        box.markResponded()
+        let (headers, _) = try await sample()
+        #expect(headers.isEmpty)
+        _ = box.ingest(": ping", contextBytes: 0)
+        let (ping, _) = try await sample()
+        #expect(ping.first?.contains("keep-alive") == true)
+        _ = box.ingest(chunk("A"), contextBytes: 0)
+        let (text, _) = try await sample()
+        #expect(text.isEmpty)
+    }
+
+    @Test("Незаконченный data: после HTTP-заголовков не означает keep-alive")
+    func unfinishedFirstEventAfterSilence() async throws {
+        let host = uniqueHost()
+        defer { ScriptedSSEProtocol.finish(host: host) }
+        let time = SendableBox(Date(timeIntervalSince1970: 1_000_000))
+        let statuses = SendableBox<[String?]>([])
+        let cards = SendableBox(0)
+        let duringPrefix = SendableBox<[String?]>([])
+        let rest = String(chunk("AB").dropFirst("data: ".count))
+        ScriptedSSEProtocol.register(host: host, responses: [[
+            advance(time, by: 11 * 60), .waitUntil { cards.value == 1 },
+            .send("data: "),
+            // Дождаться отклика сторожа, пока провайдер ещё НЕ закончил
+            // первую строку SSE. На ошибочной версии здесь виден keep-alive.
+            .waitUntil { statuses.value.count >= 2 },
+            .run { duringPrefix.set(statuses.value) },
+            .send(rest + "data: [DONE]\n\n")
+        ]])
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "http://\(host)/v1", apiKey: nil, model: "m",
+            messages: [DirectChatMessage(role: "user", content: "hi")],
+            silenceClock: virtualClock(time, ticks: SendableBox(0)), retrySleep: { _ in },
+            quotaGate: nil, quotaProviders: [], session: session(),
+            onSilence: { text in statuses.mutate { $0.append(text) } },
+            onSilenceCard: { _ in cards.mutate { $0 += 1 } }, onUpdate: { _ in })
+        #expect(duringPrefix.value.last == .some(nil))
+        #expect(!duringPrefix.value.contains { $0?.contains("keep-alive") == true })
+        #expect(cards.value == 1)
+        #expect(ScriptedSSEProtocol.requestCount(host: host) == 1)
+        #expect(result.content == "AB")
+    }
+
     @Test("Пинги без текста через сеть: статус «модель молчит», без переподключения")
     func pingWithoutTextKeepsStreamOpen() async throws {
         let host = uniqueHost()
+        defer { ScriptedSSEProtocol.finish(host: host) }
         let time = SendableBox(Date(timeIntervalSince1970: 1_000_000))
         let ticks = SendableBox(0)
         let mark = SendableBox(0)
@@ -253,6 +338,7 @@ struct DirectChatStreamerSilenceTests {
     @Test("Полная тишина без единого байта: статус и карточка, ход продолжается")
     func totalSilenceShowsStatusAndCardWithoutEndingTurn() async throws {
         let host = uniqueHost()
+        defer { ScriptedSSEProtocol.finish(host: host) }
         let time = SendableBox(Date(timeIntervalSince1970: 1_000_000))
         let ticks = SendableBox(0)
         let statuses = SendableBox<[String?]>([])
@@ -285,6 +371,7 @@ struct DirectChatStreamerSilenceTests {
     @Test("Обрыв без [DONE] и недоступный сервер: статус, повторы на месте, ответ дописывается")
     func lostSocketReconnectsAndResumes() async throws {
         let host = uniqueHost()
+        defer { ScriptedSSEProtocol.finish(host: host) }
         let updates = SendableBox<[String]>([])
         let notices = SendableBox<[String]>([])
         let console = SendableBox<[String]>([])
@@ -329,6 +416,7 @@ struct DirectChatStreamerSilenceTests {
     @Test("Обрыв при открытой карточке тишины: переподключение без решения по карточке")
     func cutWhileSilenceCardPendingReconnects() async throws {
         let host = uniqueHost()
+        defer { ScriptedSSEProtocol.finish(host: host) }
         let time = SendableBox(Date(timeIntervalSince1970: 1_000_000))
         let ticks = SendableBox(0)
         let mark = SendableBox(0)
@@ -379,6 +467,7 @@ struct DirectChatStreamerSilenceTests {
     @Test("«Стоп» во время паузы переподключения прерывает ожидание")
     func stopDuringReconnectPause() async throws {
         let host = uniqueHost()
+        defer { ScriptedSSEProtocol.finish(host: host) }
         let notices = SendableBox<[String]>([])
         let outcome = SendableBox<String>("running")
         // EOF без [DONE] — дальше пауза переподключения (~5 с настоящего сна).
@@ -425,6 +514,7 @@ struct DirectChatStreamerSilenceTests {
         let file = root.appendingPathComponent("aquarium.html")
         let time = SendableBox(Date(timeIntervalSince1970: 1_000_000))
         let host = uniqueHost()
+        defer { ScriptedSSEProtocol.finish(host: host) }
         let events = SendableBox<[TurnEvent]>([])
         let early = SendableBox(false)
         let prefix = "```tool\n" + #"{"name":"write_file","args":{"path":"aquarium.html","content":"start"#

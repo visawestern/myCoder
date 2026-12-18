@@ -30,6 +30,7 @@ package final class StreamAttemptBox: Sendable {
         var prompted = false
         var reconnect = false
         var responded = false
+        var receivedLine = false
         var httpFailure: StreamHTTPFailure?
     }
 
@@ -56,6 +57,7 @@ package final class StreamAttemptBox: Sendable {
         let moment = now()
         return state.withLock { state in
             state.activity = moment
+            state.receivedLine = true
             let update = state.accumulator.ingest(line, contextBytes: contextBytes)
             if update != nil { state.progress = moment }
             return update
@@ -70,12 +72,17 @@ package final class StreamAttemptBox: Sendable {
         state.withLock { $0.activity }
     }
 
-    /// - Input: нет.
-    /// - Output: момент последнего прогресса модели.
-    /// - What: читает время прогресса под замком.
-    /// - Dependencies: `Mutex`.
-    var lastProgress: Date {
-        state.withLock { $0.progress }
+    /// - Input: момент наблюдения и порог карточки в минутах.
+    /// - Output: согласованный снимок часов одной попытки.
+    /// - What: HTTP-заголовки подтверждают соединение, но до первой полной
+    ///   строки SSE ещё нет оснований называть активность keep-alive.
+    /// - Dependencies: StreamSilenceLogic, Mutex.
+    func silenceSnapshot(at moment: Date, minutes: Int) -> StreamSilenceSnapshot {
+        state.withLock { state in
+            StreamSilenceLogic.snapshot(
+                lastByte: state.activity, lastProgress: state.receivedLine ? state.progress : nil,
+                now: moment, silenceMinutes: minutes)
+        }
     }
 
     /// - Input: нет.
