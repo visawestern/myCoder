@@ -245,7 +245,7 @@ extension ChatPanelView {
                 messageStore.update(id: state.assistantID) { msg in
                     msg.content = L.t(RoutedToolTurnLogic.textOnlyNote)
                     msg.isFinished = true
-                    msg.isStreaming = false
+                    msg.setStreaming(false)
                 }
             }
             return false
@@ -397,7 +397,7 @@ extension ChatPanelView {
                 msg.parts.removeAll { if case .routeInfo = $0 { return true } else { return false } }
                 if !chips.isEmpty { msg.parts.append(.routeInfo(chips: chips)) }
                 msg.isFinished = true
-                msg.isStreaming = false
+                msg.setStreaming(false)
             }
             appState.isLoading = false
             appState.endGeneration(sessionID: input.sendSessionID)

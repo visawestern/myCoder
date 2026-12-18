@@ -49,7 +49,7 @@ extension ChatPanelView {
             messageStore.update(id: assistantID) { m in
                 m.content = error.localizedDescription
                 m.isFinished = true
-                m.isStreaming = false
+                m.setStreaming(false)
             }
             finishWebTurn()
             return
@@ -111,7 +111,7 @@ extension ChatPanelView {
             messageStore.update(id: assistantID) { m in
                 m.content = "Could not open \(effectiveConfig.chatURL): \(error.localizedDescription). Check that the site is reachable and you are logged in."
                 m.isFinished = true
-                m.isStreaming = false
+                m.setStreaming(false)
             }
             finishWebTurn()
             return
@@ -224,7 +224,7 @@ extension ChatPanelView {
             messageStore.update(id: assistantID) { m in
                 m.content = "Web chat was not sent: \(error.localizedDescription)"
                 m.isFinished = true
-                m.isStreaming = false
+                m.setStreaming(false)
             }
             finishWebTurn()
             return
@@ -314,7 +314,7 @@ extension ChatPanelView {
                     let toolParts = toolPartsBox.parts
                     self.messageStore.update(id: assistantID) { m in
                         m.content = merged
-                        m.isStreaming = true
+                        m.setStreaming(true)
                         if !toolParts.isEmpty {
                             m.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
                                 from: m.parts,
@@ -341,7 +341,7 @@ extension ChatPanelView {
                             from: m.parts,
                             into: toolParts
                         )
-                        m.isStreaming = true
+                        m.setStreaming(true)
                     }
                 case .toolResult(let name, let result):
                     toolPartsBox.completeLast(name: name, result: result)
@@ -351,7 +351,7 @@ extension ChatPanelView {
                             from: m.parts,
                             into: toolParts
                         )
-                        m.isStreaming = true
+                        m.setStreaming(true)
                     }
                 case .approvalRequest(let request):
                     // Interactive Allow/Deny card: the driver is blocked in
@@ -368,7 +368,7 @@ extension ChatPanelView {
                         m.pendingApprovalTool = request.tool
                         m.pendingApprovalMessage = request.message
                         m.pendingApprovalIsDestructive = request.isDestructive
-                        m.isStreaming = true
+                        m.setStreaming(true)
                     }
                 default:
                     switch WebChatTurnMutation.mutation(for: presentation) {
@@ -378,7 +378,7 @@ extension ChatPanelView {
                         // 2026-09-11: nothing produced may be erased).
                         let merged = textAccumulator.absorbFinal(t)
                         self.messageStore.update(id: assistantID) { m in
-                            m.content = merged; m.isFinished = finished; m.isStreaming = streaming
+                            m.content = merged; m.isFinished = finished; m.setStreaming(streaming)
                             // Keep the tool spoilers: parts survive the
                             // final answer instead of being wiped.
                             if !toolPartsBox.parts.isEmpty {
@@ -392,7 +392,7 @@ extension ChatPanelView {
                     case .appendStatus(let line):
                         self.messageStore.update(id: assistantID) { m in
                             m.content = m.content.isEmpty ? line : "\(m.content)\n\(line)"
-                            m.isStreaming = false
+                            m.setStreaming(false)
                             if !toolPartsBox.parts.isEmpty {
                                 m.parts = MessageResponseMergeLogic.preservingContextAssemblyParts(
                                     from: m.parts,
@@ -465,7 +465,7 @@ extension ChatPanelView {
                                             detail: approvalMessage)
             messageStore.update(id: assistantID) { message in
                 message.isFinished = true
-                message.isStreaming = false
+                message.setStreaming(false)
             }
             finishWebTurn()
             return

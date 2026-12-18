@@ -200,7 +200,7 @@ extension ChatPanelView {
     package func appendWebStatus(to assistantID: String, line: String) {
         messageStore.update(id: assistantID) { m in
             m.content = m.content.isEmpty ? line : "\(m.content)\n\(line)"
-            m.isStreaming = false
+            m.setStreaming(false)
         }
     }
 

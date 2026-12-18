@@ -110,7 +110,7 @@ struct MessageStoreLoadHistoryTests {
         #expect(store.streamingSessionIDs.contains(sid))
 
         // Дельты и финал долетают до него через update (раньше молча терялись).
-        store.update(id: streamID) { $0.content += "more"; $0.isFinished = true; $0.isStreaming = false }
+        store.update(id: streamID) { $0.content += "more"; $0.isFinished = true; $0.setStreaming(false) }
         store.streamingWriter.flushAll()
         let tail = DatabaseBridge.shared.loadMessageTail(sessionId: sid, take: 5)
         #expect(tail.last?.id == streamID)

@@ -70,7 +70,7 @@ extension ChatPanelView {
             messageStore.update(id: assistantID) { message in
                 message.content = ""
                 message.isFinished = false
-                message.isStreaming = true
+                message.setStreaming(true)
                 if let contextAssemblyReport {
                     MessageResponseMergeLogic.upsertContextAssemblyPart(
                         &message.parts,

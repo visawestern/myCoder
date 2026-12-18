@@ -405,7 +405,7 @@ struct MessageRowWidthRenderTests {
         for step in 0..<allParts.count {
             var message = assistant(realReportText())
             message.parts = Array(allParts.prefix(step + 1))
-            message.isStreaming = step < allParts.count - 1
+            message.setStreaming(step < allParts.count - 1)
             message.isFinished = !message.isStreaming
             model.message = message
             host.layoutSubtreeIfNeeded()

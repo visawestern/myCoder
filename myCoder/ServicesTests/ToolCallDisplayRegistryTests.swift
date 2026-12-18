@@ -174,7 +174,7 @@ struct ToolCallDisplayRegistryTests {
         #expect(!MessageDisplayLogic.shouldDisplay(bareThinking))
 
         // «Только размышления» во время стрима — показывается.
-        let streaming = assistant { $0.reasoning = "думаю"; $0.isStreaming = true }
+        let streaming = assistant { $0.reasoning = "думаю"; $0.setStreaming(true) }
         #expect(MessageDisplayLogic.shouldDisplay(streaming))
 
         // «Только размышления» с маркером шага — показывается.
@@ -196,7 +196,7 @@ struct ToolCallDisplayRegistryTests {
         // Избыточная оболочка: тот же id, стриминг без ответа, за ним
         // следует содержательный ответ — оболочка скрывается.
         let shellID = "dup-\(UUID().uuidString.prefix(6))"
-        let shell = assistant(id: shellID) { $0.isStreaming = true }
+        let shell = assistant(id: shellID) { $0.setStreaming(true) }
         let substantive = assistant(id: shellID) { $0.content = "ответ" }
         #expect(!MessageDisplayLogic.shouldDisplay(shell, in: [shell, substantive]))
 
@@ -204,7 +204,7 @@ struct ToolCallDisplayRegistryTests {
         #expect(MessageDisplayLogic.shouldDisplay(shell, in: [shell]))
 
         // Обычное стримящееся сообщение с видимым ответом — не оболочка.
-        let streaming = assistant { $0.content = "ответ"; $0.isStreaming = true }
+        let streaming = assistant { $0.content = "ответ"; $0.setStreaming(true) }
         #expect(MessageDisplayLogic.shouldDisplay(streaming, in: [streaming, substantive]))
         #expect(MessageDisplayLogic.shouldDisplay(streaming, in: []))
     }

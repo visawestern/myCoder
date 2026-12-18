@@ -393,7 +393,7 @@ package class MessageStore: ObservableObject {
     package func setFinished(id: String) {
         update(id: id) { msg in
             msg.isFinished = true
-            msg.isStreaming = false
+            msg.setStreaming(false)
         }
     }
 

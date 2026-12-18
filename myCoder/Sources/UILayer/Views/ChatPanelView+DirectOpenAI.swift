@@ -215,7 +215,7 @@ extension ChatPanelView {
                     msg.reasoningStartedAt = engineState.reasoningStartedAt
                     msg.reasoningEndedAt = reasoning == nil ? nil : Date()
                     msg.isFinished = true
-                    msg.isStreaming = false
+                    msg.setStreaming(false)
                 }
                 self.currentAssistantMessageID = nil
                 // Успешный ответ прямой модели — звук завершения, если нет
@@ -248,7 +248,7 @@ extension ChatPanelView {
                     }
                     self.messageStore.update(id: assistantID) { msg in
                         msg.isFinished = true
-                        msg.isStreaming = false
+                        msg.setStreaming(false)
                         // Самый полный текст из content/частей/стрима/finalText,
                         // очищенный от сырого протокола (P0).
                         let kept = MessageResponseMergeLogic.stoppedDisplayText(
@@ -267,7 +267,7 @@ extension ChatPanelView {
                     self.messageStore.update(id: assistantID) { msg in
                         msg.content = "Local model error: \(error.localizedDescription)"
                         msg.isFinished = true
-                        msg.isStreaming = false
+                        msg.setStreaming(false)
                     }
                 }
                 self.currentAssistantMessageID = nil

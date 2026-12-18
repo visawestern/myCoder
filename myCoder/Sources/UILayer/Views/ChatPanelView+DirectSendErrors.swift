@@ -22,7 +22,7 @@ extension ChatPanelView {
                 await MainActor.run {
                     self.messageStore.update(id: assistantID) { msg in
                         msg.content = retryCount < 3 ? "Session busy, aborting and retrying..." : "Session busy after \(retryCount + 1) attempts, giving up."
-                        msg.isStreaming = true
+                        msg.setStreaming(true)
                     }
                     self.appState.notificationService.sessionBusy()
                 }
@@ -90,7 +90,7 @@ extension ChatPanelView {
                 self.messageStore.update(id: assistantID) { msg in
                     msg.content = userFacingError
                     msg.isFinished = true
-                    msg.isStreaming = false
+                    msg.setStreaming(false)
                 }
                 self.appState.scheduleGitRefresh(sessionID: sendSessionID)
             }

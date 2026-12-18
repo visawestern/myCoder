@@ -38,7 +38,7 @@ extension ChatPanelView {
                     await MainActor.run {
                         self.messageStore.update(id: assistantID) { msg in
                             msg.content = snapshot
-                            msg.isStreaming = true
+                            msg.setStreaming(true)
                         }
                     }
                 }
@@ -77,7 +77,7 @@ extension ChatPanelView {
                 self.messageStore.update(id: assistantID) { msg in
                     msg.content = finalText
                     msg.isFinished = true
-                    msg.isStreaming = false
+                    msg.setStreaming(false)
                 }
                 self.currentAssistantMessageID = nil
                 // Успешный ответ opencode serve — звук завершения, если нет

@@ -62,7 +62,7 @@ extension ChatPanelView {
             let streamedText = streamingText
             messageStore.update(id: id) { msg in
                 msg.isFinished = true
-                msg.isStreaming = false
+                msg.setStreaming(false)
                 // Остановка не должна терять прозу, которая успела
                 // настримиться в буфер/части при пустом content (P0).
                 let kept = MessageResponseMergeLogic.stoppedDisplayText(

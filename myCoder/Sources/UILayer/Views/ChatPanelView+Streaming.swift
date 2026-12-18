@@ -33,7 +33,7 @@ extension ChatPanelView {
                     appState.beginGeneration(sessionID: messageStore.currentSessionID)
                     if let assistantID = currentAssistantMessageID {
                         messageStore.update(id: assistantID) { msg in
-                            msg.isStreaming = true
+                            msg.setStreaming(true)
                             msg.isFinished = false
                         }
                     }
@@ -45,7 +45,7 @@ extension ChatPanelView {
                     if let assistantID = currentAssistantMessageID {
                         messageStore.update(id: assistantID) { msg in
                             msg.content = "Question reply failed: \(error.localizedDescription)"
-                            msg.isStreaming = false
+                            msg.setStreaming(false)
                             msg.isFinished = true
                         }
                     }
@@ -145,7 +145,7 @@ extension ChatPanelView {
                 pauseForPendingQuestion()
                 if let assistantID = currentAssistantMessageID {
                     messageStore.update(id: assistantID) { msg in
-                        msg.isStreaming = false
+                        msg.setStreaming(false)
                         msg.isFinished = false
                     }
                 }
@@ -182,7 +182,7 @@ extension ChatPanelView {
                         callID: parsed.callID
                     )
                     if PlanQuestionLogic.isQuestionTool(parsed.toolName), parsed.isPending, !parsed.questions.isEmpty {
-                        msg.isStreaming = false
+                        msg.setStreaming(false)
                         msg.isFinished = false
                         self.pauseForPendingQuestion()
                     }
@@ -212,7 +212,7 @@ extension ChatPanelView {
                         + " callID=\(part["callID"] as? String ?? part["id"] as? String ?? "-")", nil)
                     PlanQuestionLogic.upsertToolCall(&msg.parts, name: toolName, args: input, result: result, callID: part["callID"] as? String ?? part["id"] as? String)
                     if PlanQuestionLogic.isQuestionTool(toolName), result == nil {
-                        msg.isStreaming = false
+                        msg.setStreaming(false)
                         msg.isFinished = false
                         self.pauseForPendingQuestion()
                     }
@@ -342,7 +342,7 @@ extension ChatPanelView {
             messageStore.update(id: assistantID) { msg in
                 msg.content = ProviderResponseValidationLogic.emptyCompletionMessage
                 msg.isFinished = true
-                msg.isStreaming = false
+                msg.setStreaming(false)
             }
         } else if streamingText.isEmpty {
             messageStore.update(id: assistantID) { msg in

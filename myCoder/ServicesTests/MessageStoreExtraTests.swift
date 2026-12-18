@@ -120,7 +120,7 @@ struct MessageStoreExtraTests {
         store.append(msg(id: "s-b", streaming: false), to: "s2")
         #expect(store.streamingSessionIDs == ["s1"])
         // После завершения стриминга id исчезает.
-        store.update(id: "s-a") { $0.isStreaming = false }
+        store.update(id: "s-a") { $0.setStreaming(false) }
         #expect(store.streamingSessionIDs.isEmpty)
     }
 

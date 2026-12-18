@@ -66,7 +66,7 @@ extension ChatPanelView {
                     msg.reasoning = reasoningText ?? ""
                     msg.usage = acpUsage
                     msg.isFinished = true
-                    msg.isStreaming = false
+                    msg.setStreaming(false)
                 }
                 self.currentAssistantMessageID = nil
                 // No session for ACP — task complete is still useful

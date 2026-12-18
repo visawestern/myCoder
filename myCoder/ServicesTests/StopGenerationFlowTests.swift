@@ -162,7 +162,7 @@ struct StopGenerationFlowTests {
         // Simulate stop
         messageStore.update(id: assistantID) { msg in
             msg.isFinished = true
-            msg.isStreaming = false
+            msg.setStreaming(false)
         }
         
         let updated = messageStore.messages.first { $0.id == assistantID }
@@ -187,7 +187,7 @@ struct StopGenerationFlowTests {
         for id in ids {
             messageStore.update(id: id) { msg in
                 msg.isFinished = true
-                msg.isStreaming = false
+                msg.setStreaming(false)
             }
         }
         
@@ -213,7 +213,7 @@ struct StopGenerationFlowTests {
         // Simulate stop — should set content to "Generation stopped"
         messageStore.update(id: assistantID) { msg in
             msg.isFinished = true
-            msg.isStreaming = false
+            msg.setStreaming(false)
             if msg.content.isEmpty {
                 msg.content = "Generation stopped"
             }
@@ -239,7 +239,7 @@ struct StopGenerationFlowTests {
         // Simulate stop — should NOT overwrite non-empty content
         messageStore.update(id: assistantID) { msg in
             msg.isFinished = true
-            msg.isStreaming = false
+            msg.setStreaming(false)
             if msg.content.isEmpty {
                 msg.content = "Generation stopped"
             }
@@ -419,7 +419,7 @@ struct StopGenerationFlowTests {
         // Stop only affects assistant message
         messageStore.update(id: assistantMsgID) { msg in
             msg.isFinished = true
-            msg.isStreaming = false
+            msg.setStreaming(false)
         }
         
         let userMsg = messageStore.messages.first { $0.id == userMsgID }

@@ -137,7 +137,7 @@ package struct Message: Identifiable {
     package let timestamp: Date
     package var agentName: String?
     package var toolCalls: [ToolCall]?
-    package var isStreaming: Bool
+    package private(set) var isStreaming: Bool
     package var action: MessageAction?
     package var files: [FileInfo]?
     package var command: String?
@@ -201,6 +201,14 @@ package struct Message: Identifiable {
         guard let startedAt = reasoningStartedAt else { return nil }
         let end = reasoningEndedAt ?? Date()
         return end.timeIntervalSince(startedAt)
+    }
+
+    /// - Input: новое значение флага стрима.
+    /// - Output: нет.
+    /// - What: единственная точка записи `isStreaming` у сообщения (книга, п. 4.3).
+    /// - Dependencies: нет.
+    package mutating func setStreaming(_ value: Bool) {
+        isStreaming = value
     }
 
     package init(id: String = UUID().uuidString, serverID: String? = nil, role: MessageRole, content: String, agentName: String? = nil, toolCalls: [ToolCall]? = nil, isStreaming: Bool = false, action: MessageAction? = nil, files: [FileInfo]? = nil, command: String? = nil, tokensAdded: Int? = nil, tokensRemoved: Int? = nil, parts: [MessagePartContent] = [], reasoning: String = "", reasoningSegments: [String] = [], isFinished: Bool = false, reasoningStartedAt: Date? = nil, reasoningEndedAt: Date? = nil, attachedImages: [ClipboardImage]? = nil, usage: UsageCapture? = nil, pendingApprovalID: String? = nil, pendingApprovalTool: String? = nil, pendingApprovalMessage: String? = nil, pendingApprovalIsDestructive: Bool = false, pendingApprovals: [PendingToolApproval] = [], sendInfo: MessageSendInfo? = nil, rawResponses: [String]? = nil, contextSummary: String? = nil, toolResultMeta: [String: ToolResultMeta] = [:], timestamp: Date = Date()) {

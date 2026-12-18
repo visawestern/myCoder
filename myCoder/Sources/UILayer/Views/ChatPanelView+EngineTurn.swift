@@ -152,7 +152,7 @@ extension ChatPanelView {
                     answer: text)
                 if let liveCard { parts.append(.orchestratorNote(liveCard.headline)) }
                 msg.parts = mergedDisplayParts(existing: msg.parts, into: parts)
-                msg.isStreaming = true
+                msg.setStreaming(true)
             }
             if let liveCard {
                 let kilobytes = liveCard.bytes / 4096

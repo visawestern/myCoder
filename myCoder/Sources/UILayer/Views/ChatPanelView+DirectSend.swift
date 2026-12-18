@@ -299,7 +299,7 @@ extension ChatPanelView {
                 messageStore.update(id: assistantID) { msg in
                     msg.content = routeError
                     msg.isFinished = true
-                    msg.isStreaming = false
+                    msg.setStreaming(false)
                 }
                 currentAssistantMessageID = nil
             }
@@ -355,7 +355,7 @@ extension ChatPanelView {
                         self.messageStore.update(id: assistantID) { msg in
                             msg.content = missing ?? "The web provider is no longer configured."
                             msg.isFinished = true
-                            msg.isStreaming = false
+                            msg.setStreaming(false)
                         }
                         self.currentAssistantMessageID = nil
                     }
@@ -557,7 +557,7 @@ extension ChatPanelView {
                             into: merged.parts
                         )
                         msg.isFinished = !waitingForQuestion
-                        msg.isStreaming = waitingForQuestion
+                        msg.setStreaming(waitingForQuestion)
                     }
                     self.syncExecutionSteps(from: merged.parts, sessionID: sessionID)
                 }

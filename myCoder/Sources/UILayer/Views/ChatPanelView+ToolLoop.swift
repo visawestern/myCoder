@@ -172,7 +172,7 @@ extension ChatPanelView {
         messageStore.update(id: assistantID) { msg in
             let existing = Set(msg.pendingApprovals.map(\.id))
             msg.pendingApprovals.append(contentsOf: approvals.filter { !existing.contains($0.id) })
-            msg.isStreaming = true
+            msg.setStreaming(true)
         }
         MyCoderAPIServer.appendLog(
             "⏸ queued local tool approvals: " + approvals.map { "\($0.tool) id=\($0.id)" }.joined(separator: ", ")
@@ -251,7 +251,7 @@ extension ChatPanelView {
         let approved = await ToolApprovalCenter.shared.awaitVerdict(id: approval.id)
         messageStore.update(id: assistantID) { msg in
             msg.pendingApprovals.removeAll { $0.id == approval.id }
-            msg.isStreaming = true
+            msg.setStreaming(true)
         }
         appState.notificationService.remove(approval.id)
         MyCoderAPIServer.appendLog(
@@ -323,7 +323,7 @@ extension ChatPanelView {
         messageStore.update(id: assistantID) { msg in
             msg.parts = mergedDisplayParts(existing: msg.parts, into: parts)
             if let content { msg.content = content }
-            msg.isStreaming = true
+            msg.setStreaming(true)
         }
     }
 

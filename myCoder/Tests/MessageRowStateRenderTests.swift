@@ -138,7 +138,7 @@ struct MessageRowStateRenderTests {
     func streamingRow() {
         let streaming = assistant { message in
             message.content = "Печатаю"
-            message.isStreaming = true
+            message.setStreaming(true)
         }
         ViewSmokeHarness.renderStandalone(
             MessageRow(message: streaming, projectRoot: "/tmp"))

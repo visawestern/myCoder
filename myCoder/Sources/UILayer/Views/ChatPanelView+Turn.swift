@@ -527,7 +527,7 @@ extension ChatPanelView {
                 }
                 msg.parts = routeParts
                 msg.isFinished = true
-                msg.isStreaming = false
+                msg.setStreaming(false)
             }
             currentAssistantMessageID = nil
         }
