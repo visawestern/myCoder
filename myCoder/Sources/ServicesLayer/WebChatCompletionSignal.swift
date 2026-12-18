@@ -1,27 +1,33 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
-/// Одноместный флаг завершения хода: состояние под NSLock, @unchecked только из-за non-Sendable сырого состояния внутри.
-package final class WebChatCompletionSignal: @unchecked Sendable {
+/// Одноместный флаг завершения хода: состояние под `Mutex`, без `@unchecked`.
+package final class WebChatCompletionSignal: Sendable {
 
     package init() {}
 
-    private let lock = NSLock()
-    private var didComplete = false
+    private let didComplete = Mutex(false)
 
+    /// - Input: событие web-чата.
+    /// - Output: нет.
+    /// - What: ставит флаг, если событие означает завершение.
+    /// - Dependencies: `WebSendCompletionLogic`, `Mutex`.
     package func recordIfCompleted(_ event: WebChatEvent) {
         guard WebSendCompletionLogic.recordsCompletion(for: event) else { return }
-        lock.lock()
-        didComplete = true
-        lock.unlock()
+        didComplete.withLock { $0 = true }
     }
 
+    /// - Input: нет.
+    /// - Output: был ли флаг (сбрасывается).
+    /// - What: одноразовое чтение.
+    /// - Dependencies: `Mutex`.
     package func take() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        let value = didComplete
-        didComplete = false
-        return value
+        didComplete.withLock { value in
+            let current = value
+            value = false
+            return current
+        }
     }
 }

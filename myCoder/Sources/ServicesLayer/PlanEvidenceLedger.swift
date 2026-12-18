@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -7,7 +8,7 @@ import MyCoderStorage
 /// Хост записывает каждый релевантный вызов инструмента и момент перевода
 /// пункта в in_progress; чеклист принимает completed только при наличии
 /// вызова после этого момента. Ключ — id сессии, записи ограничены по числу.
-package final class PlanEvidenceLedger: @unchecked Sendable {
+package final class PlanEvidenceLedger: Sendable {
     package static let shared = PlanEvidenceLedger()
     /// Сколько последних вызовов хранится на сессию.
     package static let maxCallsPerSession = 500
@@ -17,88 +18,94 @@ package final class PlanEvidenceLedger: @unchecked Sendable {
         "ask_user", "skill",
     ]
 
-    private struct Call {
+    private struct Call: Sendable {
         let tool: String
         let at: Date
         let hasScreenshot: Bool
     }
 
-    private let lock = NSLock()
-    private var calls: [String: [Call]] = [:]
-    private var inProgressAt: [String: [String: Date]] = [:]
-    private var sessionStart: [String: Date] = [:]
+    /// Всё изменяемое состояние под одним `Mutex` (книга, п. 4.2).
+    private struct State: Sendable {
+        var calls: [String: [Call]] = [:]
+        var inProgressAt: [String: [String: Date]] = [:]
+        var sessionStart: [String: Date] = [:]
+    }
+
+    private let state = Mutex(State())
 
     package init() {}
 
     /// - Input: id сессии, инструмент, был ли скриншот, время.
     /// - Output: нет.
     /// - What: копит последние вызовы и заводит начало сессии.
-    /// - Dependencies: `NSLock`.
+    /// - Dependencies: `Mutex`.
     package func record(sessionID: String, tool: String, hasScreenshot: Bool = false, now: Date = Date()) {
         guard !sessionID.isEmpty else { return }
-        lock.lock(); defer { lock.unlock() }
-        if sessionStart[sessionID] == nil { sessionStart[sessionID] = now }
-        var list = calls[sessionID] ?? []
-        list.append(Call(tool: tool, at: now, hasScreenshot: hasScreenshot))
-        if list.count > Self.maxCallsPerSession {
-            list.removeFirst(list.count - Self.maxCallsPerSession)
+        state.withLock { state in
+            if state.sessionStart[sessionID] == nil { state.sessionStart[sessionID] = now }
+            var list = state.calls[sessionID] ?? []
+            list.append(Call(tool: tool, at: now, hasScreenshot: hasScreenshot))
+            if list.count > Self.maxCallsPerSession {
+                list.removeFirst(list.count - Self.maxCallsPerSession)
+            }
+            state.calls[sessionID] = list
         }
-        calls[sessionID] = list
     }
 
     /// - Input: id сессии, id пункта, время.
     /// - Output: нет.
     /// - What: окно доказательств начинается заново.
-    /// - Dependencies: `NSLock`.
+    /// - Dependencies: `Mutex`.
     package func markInProgress(sessionID: String, todoID: String, now: Date = Date()) {
         guard !sessionID.isEmpty, !todoID.isEmpty else { return }
-        lock.lock(); defer { lock.unlock() }
-        inProgressAt[sessionID, default: [:]][todoID] = now
+        state.withLock { $0.inProgressAt[sessionID, default: [:]][todoID] = now }
     }
 
     /// - Input: id сессии, id пункта, время.
     /// - Output: нет.
     /// - What: сбрасывает окно, когда пункт вернулся в pending.
-    /// - Dependencies: `NSLock`.
+    /// - Dependencies: `Mutex`.
     package func clearInProgress(sessionID: String, todoID: String) {
-        lock.lock(); defer { lock.unlock() }
-        inProgressAt[sessionID]?[todoID] = nil
+        state.withLock { $0.inProgressAt[sessionID]?[todoID] = nil }
     }
 
     /// - Input: id сессии, id пункта.
     /// - Output: был ли релевантный вызов после начала окна пункта.
     /// - What: окно — с in_progress, иначе с начала сессии.
-    /// - Dependencies: `NSLock`.
+    /// - Dependencies: `Mutex`.
     package func hasEvidence(sessionID: String, todoID: String) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        let since = inProgressAt[sessionID]?[todoID] ?? sessionStart[sessionID] ?? .distantPast
-        return (calls[sessionID] ?? []).contains { $0.at >= since }
+        state.withLock { state in
+            let since = state.inProgressAt[sessionID]?[todoID] ?? state.sessionStart[sessionID] ?? .distantPast
+            return (state.calls[sessionID] ?? []).contains { $0.at >= since }
+        }
     }
 
     /// - Input: id сессии, id пункта.
     /// - Output: был ли `browser_fetch` со скриншотом после начала окна.
     /// - What: для пункта «Browser verification».
-    /// - Dependencies: `NSLock`.
+    /// - Dependencies: `Mutex`.
     package func hasBrowserScreenshot(sessionID: String, todoID: String) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        let since = inProgressAt[sessionID]?[todoID] ?? sessionStart[sessionID] ?? .distantPast
-        return (calls[sessionID] ?? []).contains { $0.tool == "browser_fetch" && $0.hasScreenshot && $0.at >= since }
+        state.withLock { state in
+            let since = state.inProgressAt[sessionID]?[todoID] ?? state.sessionStart[sessionID] ?? .distantPast
+            return (state.calls[sessionID] ?? []).contains {
+                $0.tool == "browser_fetch" && $0.hasScreenshot && $0.at >= since
+            }
+        }
     }
 
     /// - Input: id сессии (nil — все).
     /// - Output: нет.
     /// - What: забыть записи (тесты или новый чат).
-    /// - Dependencies: `NSLock`.
+    /// - Dependencies: `Mutex`.
     package func reset(sessionID: String? = nil) {
-        lock.lock(); defer { lock.unlock() }
-        if let sessionID {
-            calls[sessionID] = nil
-            inProgressAt[sessionID] = nil
-            sessionStart[sessionID] = nil
-        } else {
-            calls.removeAll()
-            inProgressAt.removeAll()
-            sessionStart.removeAll()
+        state.withLock { state in
+            if let sessionID {
+                state.calls[sessionID] = nil
+                state.inProgressAt[sessionID] = nil
+                state.sessionStart[sessionID] = nil
+            } else {
+                state = State()
+            }
         }
     }
 }

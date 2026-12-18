@@ -1,26 +1,34 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
-/// Одноместное сообщение одобрения: состояние под NSLock (Phase 4.3).
-package final class WebChatApprovalSignal: @unchecked Sendable {
+/// Одноместное сообщение одобрения: состояние под `Mutex`, без `@unchecked`.
+package final class WebChatApprovalSignal: Sendable {
 
     package init() {}
 
-    private let lock = NSLock()
-    private var message: String?
+    private let message = Mutex<String?>(nil)
 
+    /// - Input: текст одобрения.
+    /// - Output: нет.
+    /// - What: сохраняет ПЕРВОЕ сообщение, повторы игнорирует.
+    /// - Dependencies: `Mutex`.
     package func record(_ value: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        if message == nil { message = value }
+        message.withLock { current in
+            if current == nil { current = value }
+        }
     }
 
+    /// - Input: нет.
+    /// - Output: сохранённое сообщение (сбрасывается) или nil.
+    /// - What: одноразовое чтение.
+    /// - Dependencies: `Mutex`.
     package func take() -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        let value = message
-        message = nil
-        return value
+        message.withLock { current in
+            let value = current
+            current = nil
+            return value
+        }
     }
 }
