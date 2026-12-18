@@ -86,7 +86,10 @@ struct RemoteConcurrencyTests {
     }
 
     /// Ридер на несоединённом `NWConnection`: сетевой ввод не нужен.
+    ///
+    /// Соединение не запускается, поэтому порт ему не нужен — `.any` вместо
+    /// номера (книга, п. 6.6: номеров портов в тестах нет).
     static func makeReader() -> RemoteRequestReader {
-        RemoteRequestReader(connection: NWConnection(host: "127.0.0.1", port: 9, using: .tcp))
+        RemoteRequestReader(connection: NWConnection(host: "127.0.0.1", port: .any, using: .tcp))
     }
 }

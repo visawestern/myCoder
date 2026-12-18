@@ -174,7 +174,10 @@ struct RemoteHardeningTests {
 
     @Test("R2: занятый порт — листнер сбрасывается, следующий старт работает")
     func failedListenerCanBeRestarted() async throws {
-        // Порт выдаёт ОС и держит свой сокет — номер уникален для процесса.
+        // Исключение п. 6.6 (тест занятости): единственное место, где сервер
+        // стартует на ненулевом порту. Номер не фиксированный — его выдала ОС
+        // сокету-блокировщику, прочитан через getsockname; список исключений
+        // закрыт в TestPortLiteralGuardTests.
         let blocker = try Self.occupyPort(0)
         let port = try Self.localPort(of: blocker)
         let server = MyCoderAPIServer()
@@ -250,7 +253,8 @@ struct RemoteHardeningTests {
             for index in 0..<200 {
                 group.addTask {
                     if index % 2 == 0 {
-                        _ = try? await client.connect(host: "10.0.0.\(index % 250)", port: 1,
+                        // `connect` сети не трогает; порт штатный, номер не нужен.
+                        _ = try? await client.connect(host: "10.0.0.\(index % 250)",
                                                       token: "t", sessionKey: key)
                         RemoteActionDisplay.state = ["i": index]
                         RemoteActionDisplay.screenshot = Data([UInt8(index % 256)])

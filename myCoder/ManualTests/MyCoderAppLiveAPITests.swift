@@ -2,14 +2,19 @@ import Testing
 import Foundation
 @testable import myCoder
 
-/// Живые read-only запросы к РЕАЛЬНОМУ myCoder API на 127.0.0.1:8766.
+/// Живые read-only запросы к РЕАЛЬНОМУ myCoder API на 127.0.0.1.
 /// Включается только явно: `MYCODER_LIVE_TESTS=1 swift test --filter MyCoderAppLiveAPITests`.
 /// Приложением должно быть запущено (open myCoder.app). Не шлём POST /api/send
 /// и /api/action — они изменили бы состояние живого чата.
-@Suite("MyCoder API live (реальное приложение :8766)",
+///
+/// Порт клиент берёт тем же правилом, что и сервер приложения
+/// (`MyCoderAPIServer.configuredPort`: штатный порт или `MYCODER_API_PORT`),
+/// а не повторяет номер литералом (книга, п. 6.6): второй экземпляр
+/// myCoder с другим портом проверяется той же командой с этой переменной.
+@Suite("MyCoder API live (реальное приложение, штатный порт)",
        .enabled(if: ManualTestGate.isEnabled && ProcessInfo.processInfo.environment["MYCODER_LIVE_TESTS"] == "1"))
 struct MyCoderAppLiveAPITests {
-    private let base = "http://127.0.0.1:8766"
+    private let base = "http://127.0.0.1:\(MyCoderAPIServer.configuredPort())"
     /// Токен API (аудит C4): `MYCODER_API_TOKEN` или `~/.mycoder/api-token`.
     private let token: String = (try? MyCoderAPIToken.loadOrCreate()) ?? ""
 

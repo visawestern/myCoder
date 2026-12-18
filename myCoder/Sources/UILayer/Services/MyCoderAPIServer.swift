@@ -101,33 +101,52 @@ package final class MyCoderAPIServer {
     /// 2026-11-04). Повторный вызов — no-op.
     /// - Input: нет
     /// - Output: нет
-    /// - What: Останавливает listener. Вызывается при выходе из приложения, чтобы последний запрос не ушёл в мост, который сейчас умрёт (живой прогон 2026-11-04). Повторный вызов — no-op.
-    /// - Dependencies: `MyCoderAPIServer.stop`
+    /// - What: Отменяет REST- и удалённый listener, забывает сессионные ключи и сбрасывает фактический порт: после остановки `boundPort()` снова nil, а не номер, который ОС уже может выдать другому процессу (книга, п. 6.6). Порт сбрасывается на `queue` — там же его пишет обработчик `.ready`; уже стоящий в очереди `.ready` исполняется раньше сброса. Нельзя вызывать с самой `queue` (deadlock).
+    /// - Dependencies: `NWListener.cancel`, `queue`, `MyCoderAPIServer.appendLog`.
     package func stop() {
         listener?.cancel()
         listener = nil
         remoteListener?.cancel()
         remoteListener = nil
         remoteSessionKeys.removeAll()
+        queue.sync { port = 0 }
         Self.appendLog("MyCoderAPIServer.stop() called")
     }
 
     /// Фактический порт слушателя REST API.
     ///
     /// - Input: нет.
-    /// - Output: порт после `.ready` (при `start(port: 0)` — выданный ОС); nil, пока слушатель не поднят.
+    /// - Output: порт после `.ready` (при `start(port: 0)` — выданный ОС); nil, пока слушатель не поднят и после `stop()`.
     /// - What: читает `port` на `queue` — там же его пишет обработчик `.ready`, поэтому без гонки. Нельзя вызывать с самой `queue` (deadlock).
     /// - Dependencies: `queue`.
     package func boundPort() -> UInt16? {
         queue.sync { port > 0 ? UInt16(port) : nil }
     }
 
+    /// Порт, на котором REST API будет слушать.
+    ///
+    /// - Input: `requested` — порт вызывающего (по умолчанию `fixedPort` = 8766); `environment` — переменные окружения процесса.
+    /// - Output: для штатного `fixedPort` — `MYCODER_API_PORT`, если это целое число 1…65535; во всех остальных случаях — `requested`.
+    /// - What: одна точка выбора порта для `start(port:)` и для ручных тестов, которые ходят в живое приложение: клиент берёт тот же номер, что и сервер, а не повторяет литерал (книга, п. 6.6). Переменная заменяет только штатный порт: явный порт вызывающего, в том числе 0 у тестов (порт выдаёт ОС), она не перебивает — иначе экспортированная переменная снова свела бы параллельные тесты на один номер. Нечисловое, нулевое или слишком большое значение игнорируется.
+    /// - Dependencies: нет.
+    package static func configuredPort(
+        requested: UInt16 = MyCoderAPIServer.fixedPort,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> UInt16 {
+        // Второй экземпляр приложения поднимает REST на другом порту, чтобы
+        // проверять удалённое соединение двумя живыми окнами myCoder.
+        guard requested == fixedPort,
+              let raw = environment["MYCODER_API_PORT"],
+              let envPort = UInt16(raw), envPort > 0 else { return requested }
+        return envPort
+    }
+
     /// Запускает локальный HTTP-листнер REST API на 127.0.0.1.
     ///
-    /// - Input: `endpointPort` — порт по умолчанию (`fixedPort` = 8766); его переопределяет env `MYCODER_API_PORT`.
+    /// - Input: `endpointPort` — порт по умолчанию (`fixedPort` = 8766); его переопределяет env `MYCODER_API_PORT` (см. `configuredPort`).
     /// - Output: нет (запускает `NWListener`, пишет статус в лог).
     /// - What: повторный вызов при живом listener — no-op. Если `apiToken` не задан, грузит его из `apiTokenProvider` (env `MYCODER_API_TOKEN` или `~/.mycoder/api-token`, 0600); nil-токен означает 401 на все запросы. Привязка только к loopback IPv4, чтобы API не был доступен из LAN. Новые соединения передаёт в `handleConnection`.
-    /// - Dependencies: `NWListener`/`NWParameters`, `MyCoderAPIToken`, `ProcessInfo.environment`, очередь `queue`, `MyCoderAPIServer.appendLog`.
+    /// - Dependencies: `NWListener`/`NWParameters`, `MyCoderAPIToken`, `configuredPort`, очередь `queue`, `MyCoderAPIServer.appendLog`.
     package func start(port endpointPort: UInt16 = MyCoderAPIServer.fixedPort) {
         Self.appendLog("MyCoderAPIServer.start() called")
         guard listener == nil else { return }
@@ -136,13 +155,7 @@ package final class MyCoderAPIServer {
             apiToken = apiTokenProvider()
             Self.appendLog("API token file: \(MyCoderAPIToken.fileURL(homeDirectory: FileManager.default.homeDirectoryForCurrentUser).path)")
         }
-        // Второй экземпляр приложения поднимает REST на другом порту, чтобы
-        // проверять удалённое соединение двумя живыми окнами myCoder.
-        var listenPort = endpointPort
-        if let raw = ProcessInfo.processInfo.environment["MYCODER_API_PORT"],
-           let envPort = UInt16(raw), envPort > 0 {
-            listenPort = envPort
-        }
+        let listenPort = Self.configuredPort(requested: endpointPort)
         do {
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true

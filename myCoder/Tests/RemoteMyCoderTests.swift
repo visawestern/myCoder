@@ -24,24 +24,27 @@ struct RemoteMyCoderTests {
     }
 
     @Test func connectAcceptsOnly16ByteKey() async throws {
+        // `connect` только запоминает адрес и ключ, сети не трогает. Порт не
+        // передаём: проверяем штатное значение, а не повторяем его литерал
+        // (книга, п. 6.6 — номеров портов в тестах нет).
         let client = RemoteMyCoderClient()
         await #expect(throws: (any Error).self) {
-            try await client.connect(host: "127.0.0.1", port: 8767,
-                                     token: "t", sessionKey: "YWJj")
+            try await client.connect(host: "127.0.0.1", token: "t", sessionKey: "YWJj")
         }
         let key = RemoteCipher.makeSessionKey().base64EncodedString()
-        let result = try await client.connect(host: "10.0.0.2", port: 8767,
-                                              token: "t", sessionKey: key)
+        let result = try await client.connect(host: "10.0.0.2", token: "t", sessionKey: key)
         #expect(result["ok"] as? Bool == true)
         #expect(client.connection?.host == "10.0.0.2")
+        #expect(client.connection?.port == RemoteMyCoderSession.tlsPort)
         #expect(client.connection?.key.count == 16)
     }
 
     @Test func sealedCallUsesHTTPAndCarriesTokenInside() throws {
+        let port = RemoteMyCoderSession.tlsPort
         let request = try RemoteMyCoderClient.makeRequest(
-            host: "192.168.1.7", port: 8767, path: "/api/remote/call",
+            host: "192.168.1.7", port: port, path: "/api/remote/call",
             body: Data("v1.a.b".utf8))
-        #expect(request.url?.absoluteString == "http://192.168.1.7:8767/api/remote/call")
+        #expect(request.url?.absoluteString == "http://192.168.1.7:\(port)/api/remote/call")
         #expect(request.httpMethod == "POST")
         #expect(request.value(forHTTPHeaderField: "X-MyCoder-Token") == nil)
         #expect(request.httpBody == Data("v1.a.b".utf8))
@@ -51,11 +54,11 @@ struct RemoteMyCoderTests {
         // F-R6-7: опечатка в поле хоста раньше роняла приложение force-unwrap'ом.
         #expect(throws: (any Error).self) {
             try RemoteMyCoderClient.makeRequest(
-                host: "bad host", port: 8767, path: "/x", body: Data())
+                host: "bad host", port: RemoteMyCoderSession.tlsPort, path: "/x", body: Data())
         }
         #expect(throws: (any Error).self) {
             try RemoteMyCoderClient.makeRequest(
-                host: "[::1", port: 8767, path: "/x", body: Data())
+                host: "[::1", port: RemoteMyCoderSession.tlsPort, path: "/x", body: Data())
         }
     }
 
@@ -69,11 +72,13 @@ struct RemoteMyCoderTests {
         let router = AppActionRouter.shared
         let key = RemoteCipher.makeSessionKey().base64EncodedString()
 
+        // Без "port" в параметрах роутер берёт штатный порт удалённого доступа.
         let connected = try await router.perform(action: "remote.connect", params: [
-            "host": "10.0.0.2", "port": 8767, "token": "secret", "sessionKey": key
+            "host": "10.0.0.2", "token": "secret", "sessionKey": key
         ], appState: state)
         #expect(connected["ok"] as? Bool == true)
         #expect(fake.host == "10.0.0.2")
+        #expect(fake.port == RemoteMyCoderSession.tlsPort)
         #expect(fake.sessionKey == key)
 
         let invoked = try await router.perform(action: "remote.invoke", params: [
@@ -123,6 +128,7 @@ struct RemoteMyCoderTests {
 
 private final class FakeRemoteController: RemoteControlling {
     var host: String?
+    var port: UInt16?
     var sessionKey: String?
     var actions: [String] = []
     var lastParams: [String: Any] = [:]
@@ -131,6 +137,7 @@ private final class FakeRemoteController: RemoteControlling {
 
     func connect(host: String, port: UInt16, token: String, sessionKey: String) async throws -> [String: Any] {
         self.host = host
+        self.port = port
         self.sessionKey = sessionKey
         return ["ok": true, "sessionId": "fake-session"]
     }

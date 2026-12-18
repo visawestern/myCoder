@@ -52,8 +52,10 @@ struct MyCoderAPIServerRebindingTests {
             #expect(MyCoderAPIServer.checkRequestOrigin(header: Self.header("Host: \(host)"), serverPort: port) == .foreignHost,
                     "Host: \(host)")
         }
-        // Слушатель ещё без порта: явный порт не может совпасть.
-        #expect(MyCoderAPIServer.checkRequestOrigin(header: Self.header("Host: 127.0.0.1:8766"), serverPort: 0) == .foreignHost)
+        // Слушатель ещё без порта: явный порт, даже штатный, не может совпасть.
+        let production = MyCoderAPIServer.fixedPort
+        #expect(MyCoderAPIServer.checkRequestOrigin(
+            header: Self.header("Host: 127.0.0.1:\(production)"), serverPort: 0) == .foreignHost)
     }
 
     @Test("Host: нет, пустой или повторён → malformedHost")
