@@ -47,6 +47,8 @@ struct TurnToolContractTests {
             #expect(names.contains("git_commit"))
             #expect(names.contains("browser_fetch"))
         case "plan":
+            #expect(names.contains("task_create"))
+            #expect(prompt.contains("- task_create args: \(WebEmulatedTool.taskCreate.argumentSchema)"))
             #expect(!names.contains("task"))
             #expect(!names.contains("git_commit"))
             #expect(names.contains("write_file"))
@@ -79,6 +81,21 @@ struct TurnToolContractTests {
         let instruction = "Call `\(tool.rawValue)` now."
         #expect(HarnessDecisionLogic.missingTools(requiredBy: [instruction], tools: []) == [tool])
         #expect(HarnessDecisionLogic.missingTools(requiredBy: [instruction], tools: [tool]).isEmpty)
+    }
+
+    @Test("Описание аргумента не требует делегирования, но настоящая ссылка остаётся видна")
+    func argumentDescriptionIsNotAToolReference() {
+        let doc = #"- task_create args: {"content":"<task text>","status":"<optional>"}"#
+        let allowed: [WebEmulatedTool] = [.taskCreate]
+        let localized = "Пример аргумента: <task описание>. Строка не просит ничего выполнить."
+        #expect(HarnessDecisionLogic.missingTools(requiredBy: [localized], tools: allowed).isEmpty)
+        #expect(HarnessDecisionLogic.missingTools(requiredBy: [doc], tools: allowed).isEmpty)
+        for reference in ["Call task", "Вызови task", "`task`", "<task>", "<task/>",
+                          #"<task mode="review">"#, #"<task id='x' />"#] {
+            let mixed = "Документация: " + doc + ". " + reference
+            #expect(HarnessDecisionLogic.missingTools(requiredBy: [mixed], tools: allowed) == [.task])
+        }
+        #expect(HarnessDecisionLogic.missingTools(requiredBy: ["Call task_create"], tools: []) == [.taskCreate])
     }
 
     @Test("Имена MCP совпадают с нативными схемами, а режим plan запрещает неизвестные инструменты")

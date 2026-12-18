@@ -210,8 +210,10 @@ package enum HarnessDecisionLogic {
         return ordered(referenced.subtracting(tools))
     }
 
+    // В примере JSON «<task text>» описывает аргумент, а не имя тулзы.
+    // Угловая форма — ссылка только перед концом тега или атрибутом с «=».
     private static let namedTool = try! NSRegularExpression(
-        pattern: #"(?:[`"<]|\b(?:use|call|invoke|via|with|используй|вызови|через)\s+)(task|grep|glob|skill|lsp)\b"#)
+        pattern: #"(?:[`"]|<(?=[a-z]+(?:[ \t]*/?>|[ \t]+[a-z_:][a-z0-9_:.-]*[ \t]*=))|\b(?:use|call|invoke|via|with|используй|вызови|через)\s+)(task|grep|glob|skill|lsp)\b"#)
 
     /// Добавить недостающие инструменты, сохранив канонический порядок.
     ///
