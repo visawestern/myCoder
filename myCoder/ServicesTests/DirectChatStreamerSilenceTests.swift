@@ -23,9 +23,10 @@ import MyCoderTestSupport
 struct DirectChatStreamerSilenceTests {
 
     /// Шаг сценария фейкового сервера.
-    private enum Step: Sendable {
+    enum Step: Sendable {
         /// Отдать байты (заголовки ответа уходят перед первой отдачей).
         case send(String)
+        case sendBytes(Data)
         /// Выполнить действие теста (например, сдвинуть виртуальные часы).
         case run(@Sendable () -> Void)
         /// Подождать условия (не дольше 10 с настоящего времени).
@@ -37,7 +38,7 @@ struct DirectChatStreamerSilenceTests {
     /// Фейк провайдера: каждый запрос к хосту получает следующий сценарий
     /// (последний повторяется). Сценарий играется в фоновой очереди, чтобы
     /// поток `URLProtocol` не блокировался ожиданием.
-    private final class ScriptedSSEProtocol: URLProtocol {
+    final class ScriptedSSEProtocol: URLProtocol {
         private static let scripts = Mutex<[String: [[Step]]]>([:])
         private static let counts = Mutex<[String: Int]>([:])
         private static let bodies = Mutex<[String: [String]]>([:])
@@ -133,6 +134,9 @@ struct DirectChatStreamerSilenceTests {
                 case .send(let text):
                     respond()
                     client?.urlProtocol(self, didLoad: Data(text.utf8))
+                case .sendBytes(let bytes):
+                    respond()
+                    client?.urlProtocol(self, didLoad: bytes)
                 case .run(let action):
                     action()
                 case .waitUntil(let condition):
@@ -156,23 +160,23 @@ struct DirectChatStreamerSilenceTests {
 
     // MARK: - Helpers
 
-    private func session() -> URLSession {
+    func session() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ScriptedSSEProtocol.self]
         return URLSession(configuration: config)
     }
 
-    private func uniqueHost() -> String {
+    func uniqueHost() -> String {
         "\(UUID().uuidString.replacingOccurrences(of: "-", with: "")).silence.mycoder.test"
     }
 
-    private func chunk(_ text: String) -> String {
+    func chunk(_ text: String) -> String {
         "data: {\"choices\":[{\"delta\":{\"content\":\"\(text)\"}}]}\n\n"
     }
 
     /// Виртуальные часы сторожа: время двигает только сценарий, шаг
     /// сторожа — 2 мс настоящего времени, счётчик шагов виден тесту.
-    private func virtualClock(_ time: SendableBox<Date>, ticks: SendableBox<Int>) -> StreamSilenceClock {
+    func virtualClock(_ time: SendableBox<Date>, ticks: SendableBox<Int>) -> StreamSilenceClock {
         StreamSilenceClock(
             now: { time.value },
             tick: {

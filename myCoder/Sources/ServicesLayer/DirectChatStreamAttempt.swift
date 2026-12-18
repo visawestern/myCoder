@@ -31,6 +31,9 @@ package final class StreamAttemptBox: Sendable {
         var reconnect = false
         var responded = false
         var receivedLine = false
+        weak var networkTask: URLSessionDataTask?
+        var sampledBytes: Int64 = 0
+        var bytesAtLine: Int64 = 0
         var httpFailure: StreamHTTPFailure?
     }
 
@@ -58,6 +61,9 @@ package final class StreamAttemptBox: Sendable {
         return state.withLock { state in
             state.activity = moment
             state.receivedLine = true
+            // Снимок на границе строки, не на каждом байте потока.
+            state.bytesAtLine = state.networkTask?.countOfBytesReceived ?? 0
+            state.sampledBytes = max(state.sampledBytes, state.bytesAtLine)
             let update = state.accumulator.ingest(line, contextBytes: contextBytes)
             if update != nil { state.progress = moment }
             return update
@@ -65,7 +71,7 @@ package final class StreamAttemptBox: Sendable {
     }
 
     /// - Input: нет.
-    /// - Output: момент последней принятой строки.
+    /// - Output: время последней замеченной активности соединения.
     /// - What: читает время активности под замком.
     /// - Dependencies: `Mutex`.
     var lastActivity: Date {
@@ -75,24 +81,33 @@ package final class StreamAttemptBox: Sendable {
     /// - Input: момент наблюдения и порог карточки в минутах.
     /// - Output: согласованный снимок часов одной попытки.
     /// - What: HTTP-заголовки подтверждают соединение, но до первой полной
-    ///   строки SSE ещё нет оснований называть активность keep-alive.
+    ///   строки SSE или пока ползут её фрагменты ещё нет оснований утверждать keep-alive.
     /// - Dependencies: StreamSilenceLogic, Mutex.
     func silenceSnapshot(at moment: Date, minutes: Int) -> StreamSilenceSnapshot {
         state.withLock { state in
-            StreamSilenceLogic.snapshot(
-                lastByte: state.activity, lastProgress: state.receivedLine ? state.progress : nil,
+            let received = state.networkTask?.countOfBytesReceived ?? 0
+            if received > state.sampledBytes {
+                state.sampledBytes = received
+                state.activity = max(state.activity, moment)
+            }
+            // Байты после последней строки — не готовое событие модели и не
+            // доказательство keep-alive. Настоящие часы прогресса не сдвигаем.
+            let waitingForLine = !state.receivedLine || received > state.bytesAtLine
+            return StreamSilenceLogic.snapshot(
+                lastByte: state.activity, lastProgress: waitingForLine ? nil : state.progress,
                 now: moment, silenceMinutes: minutes)
         }
     }
 
-    /// - Input: нет.
+    /// - Input: задача потока (если получена от URLSession).
     /// - Output: нет.
-    /// - What: отмечает, что пришли заголовки ответа — сокет открыт, и сам
-    ///   приход заголовков считается байтом.
+    /// - What: заголовки подтверждают соединение; системный счётчик задачи
+    ///   позволяет сторожу замечать и фрагменты до первой или следующей строки.
     /// - Dependencies: `Mutex`.
-    func markResponded() {
+    func markResponded(task: URLSessionDataTask? = nil) {
         let moment = now()
         state.withLock { state in
+            state.networkTask = task
             state.responded = true
             state.activity = moment
         }

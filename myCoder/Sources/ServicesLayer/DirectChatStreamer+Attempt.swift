@@ -71,7 +71,7 @@ extension DirectChatStreamer {
         guard let http = response as? HTTPURLResponse else {
             throw DirectChatError.transport("No response from \(input.request.url?.absoluteString ?? "")")
         }
-        box.markResponded()
+        box.markResponded(task: bytes.task)
         guard (200..<300).contains(http.statusCode) else {
             var errorData = Data()
             for try await byte in bytes {
