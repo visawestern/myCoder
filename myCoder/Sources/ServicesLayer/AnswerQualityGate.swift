@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -8,26 +9,23 @@ import MyCoderStorage
 /// order with their next message. A persisted eternal auto-continue that
 /// survives restarts would be a foot-gun, not a feature.
 package enum NoStopOrderStore {
-    private static let lock = NSLock()
-    private static var orders: Set<String> = []
+    /// Приказы по сессиям под `Mutex` (книга, п. 4.2).
+    private static let orders = Mutex<Set<String>>([])
 
     /// - Input: sessionID чата.
     /// - Output: none (in-memory множество приказов).
     /// - What: помечает сессию приказом «не останавливайся».
-    /// - Dependencies: `lock`, `orders`.
+    /// - Dependencies: `orders`.
     package static func setOrdered(sessionID: String) {
-        lock.lock(); defer { lock.unlock() }
-        orders.insert(sessionID)
+        orders.withLock { _ = $0.insert(sessionID) }
     }
 
     package static func isOrdered(sessionID: String) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return orders.contains(sessionID)
+        orders.withLock { $0.contains(sessionID) }
     }
 
     package static func clear(sessionID: String) {
-        lock.lock(); defer { lock.unlock() }
-        orders.remove(sessionID)
+        orders.withLock { _ = $0.remove(sessionID) }
     }
 }
 
@@ -35,26 +33,26 @@ package enum NoStopOrderStore {
 /// поднял оценку, останавливает цикл (иначе три одинаковых круга жгли токены
 /// удалённой модели). В памяти: относится к одной цепочке авто-продолжений.
 package enum QualityGateRoundStore {
-    private static let lock = NSLock()
-    private static var scores: [String: Int] = [:]
+    /// Оценки по сессиям под `Mutex` (книга, п. 4.2).
+    private static let scores = Mutex<[String: Int]>([:])
 
     /// - Input: sessionID; глубина авто-продолжения (0 — ход человека).
     /// - Output: оценка прошлого раунда этой цепочки или nil.
     /// - What: на ходе человека цепочка начинается заново.
-    /// - Dependencies: `lock`, `scores`.
+    /// - Dependencies: `scores`.
     package static func previousScore(sessionID: String, depth: Int) -> Int? {
-        lock.lock(); defer { lock.unlock() }
-        if depth == 0 { scores[sessionID] = nil }
-        return scores[sessionID]
+        scores.withLock { scores in
+            if depth == 0 { scores[sessionID] = nil }
+            return scores[sessionID]
+        }
     }
 
     /// - Input: оценка раунда; sessionID.
     /// - Output: нет (запись в памяти).
     /// - What: запоминает оценку для сравнения со следующим раундом.
-    /// - Dependencies: `lock`, `scores`.
+    /// - Dependencies: `scores`.
     package static func record(score: Int, sessionID: String) {
-        lock.lock(); defer { lock.unlock() }
-        scores[sessionID] = score
+        scores.withLock { $0[sessionID] = score }
     }
 }
 

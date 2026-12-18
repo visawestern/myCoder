@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -43,64 +44,93 @@ package enum FallbackRouter {
     /// UserDefaults key for circuit breaker state
     private static let circuitBreakerKey = "SmartSendCircuitBreaker"
 
-    /// Whether to persist state (disabled during tests)
-    nonisolated(unsafe) private static var persistState = true
+    /// Состояние circuit breaker: счётчики подряд идущих сбоев, время
+    /// последнего сбоя и флаг сохранения в UserDefaults. Всё под одним
+    /// `Mutex` (F-LLM-1, книга п. 4.2): конкурентные отправки из разных
+    /// чатов раньше гонялись на словарях; `nonisolated(unsafe)` и `NSLock` убраны.
+    private struct Circuit {
+        /// Whether to persist state (disabled during tests).
+        var persist = true
+        /// Track consecutive failures per method.
+        var failureCounts: [String: Int] = [:]
+        /// Time of the last failure per method.
+        var lastFailureTimes: [String: Date] = [:]
 
-    /// Track consecutive failures per method
-    nonisolated(unsafe) private static var failureCounts: [String: Int] = [:]
-    nonisolated(unsafe) private static var lastFailureTimes: [String: Date] = [:]
+        /// Load circuit breaker state from UserDefaults (merge, don't replace).
+        /// - Input: none.
+        /// - Output: none (сливает сохранённое состояние в словари).
+        /// - What: загрузка персистентного состояния circuit breaker.
+        /// - Dependencies: `persist`, UserDefaults.
+        mutating func loadPersisted() {
+            guard persist else { return }
+            guard let data = UserDefaults.standard.data(forKey: FallbackRouter.circuitBreakerKey),
+                  let state = try? JSONDecoder().decode([String: CircuitBreakerState].self, from: data) else {
+                return
+            }
+            for (method, state) in state where failureCounts[method] == nil {
+                // Only update if not already set in memory
+                failureCounts[method] = state.failureCount
+                lastFailureTimes[method] = state.lastFailureTime
+            }
+        }
 
-    /// Сериализация ВСЕХ доступов к словарям выше и persistState (F-LLM-1):
-    /// конкурентные отправки из разных чатов гонялись на Dictionary без
-    /// блокировки (потерянные обновления вплоть до краша). nonisolated(unsafe)
-    /// остаётся только как компиляторный шов; фактическую безопасность даёт lock.
-    private static let circuitLock = NSLock()
+        /// Save circuit breaker state to UserDefaults.
+        /// - Input: none.
+        /// - Output: none (пишет словари в UserDefaults).
+        /// - What: сохранение персистентного состояния circuit breaker.
+        /// - Dependencies: `persist`, UserDefaults.
+        func savePersisted() {
+            guard persist else { return }
+            var state: [String: CircuitBreakerState] = [:]
+            for (method, count) in failureCounts {
+                state[method] = CircuitBreakerState(
+                    failureCount: count,
+                    lastFailureTime: lastFailureTimes[method]
+                )
+            }
+            if let data = try? JSONEncoder().encode(state) {
+                UserDefaults.standard.set(data, forKey: FallbackRouter.circuitBreakerKey)
+            }
+        }
+
+        /// - Input: имя метода; сбрасывать ли истёкший счётчик.
+        /// - Output: true, если цепь разомкнута (метод пропускается).
+        /// - What: порог и кулдаун; по истечении кулдауна счётчик обнуляется.
+        /// - Dependencies: `circuitBreakerThreshold`, `circuitBreakerCooldown`.
+        mutating func isOpen(method: String) -> (open: Bool, reset: Bool) {
+            guard let count = failureCounts[method],
+                  let lastFailure = lastFailureTimes[method],
+                  count >= FallbackRouter.circuitBreakerThreshold else {
+                return (false, false)
+            }
+            if Date().timeIntervalSince(lastFailure) < FallbackRouter.circuitBreakerCooldown {
+                return (true, false)
+            }
+            // Cooldown expired, reset
+            failureCounts[method] = 0
+            return (false, true)
+        }
+
+        /// - Input: имя метода и исход попытки.
+        /// - Output: нет.
+        /// - What: успех обнуляет счётчик, сбой увеличивает и ставит время.
+        /// - Dependencies: нет.
+        mutating func record(method: String, success: Bool) {
+            if success {
+                failureCounts[method] = 0
+            } else {
+                failureCounts[method] = (failureCounts[method] ?? 0) + 1
+                lastFailureTimes[method] = Date()
+            }
+        }
+    }
+
+    private static let circuit = Mutex(Circuit())
 
     /// Logger for diagnostics
     package static let logger = FallbackRouterLogger()
 
     // MARK: - Persistence
-
-    /// Load circuit breaker state from UserDefaults (merge, don't replace).
-    /// Вызывать только под `circuitLock`.
-    /// - Input: none.
-    /// - Output: none (сливает сохранённое состояние в словари).
-    /// - What: загрузка персистентного состояния circuit breaker.
-    /// - Dependencies: `persistState`, `circuitLock` (вызывающий держит).
-    private static func loadStateLocked() {
-        guard persistState else { return }
-        guard let data = UserDefaults.standard.data(forKey: circuitBreakerKey),
-              let state = try? JSONDecoder().decode([String: CircuitBreakerState].self, from: data) else {
-            return
-        }
-        for (method, state) in state {
-            // Only update if not already set in memory
-            if failureCounts[method] == nil {
-                failureCounts[method] = state.failureCount
-                lastFailureTimes[method] = state.lastFailureTime
-            }
-        }
-    }
-
-    /// Save circuit breaker state to UserDefaults.
-    /// Вызывать только под `circuitLock`.
-    /// - Input: none.
-    /// - Output: none (пишет словари в UserDefaults).
-    /// - What: сохранение персистентного состояния circuit breaker.
-    /// - Dependencies: `persistState`, `circuitLock` (вызывающий держит).
-    private static func saveStateLocked() {
-        guard persistState else { return }
-        var state: [String: CircuitBreakerState] = [:]
-        for (method, count) in failureCounts {
-            state[method] = CircuitBreakerState(
-                failureCount: count,
-                lastFailureTime: lastFailureTimes[method]
-            )
-        }
-        if let data = try? JSONEncoder().encode(state) {
-            UserDefaults.standard.set(data, forKey: circuitBreakerKey)
-        }
-    }
 
     /// Circuit breaker state for persistence
     private struct CircuitBreakerState: Codable {
@@ -405,112 +435,73 @@ package enum FallbackRouter {
 
     // MARK: - Circuit Breaker
 
-    /// Check if circuit is open (method should be skipped)
+    /// Check if circuit is open (method should be skipped).
+    /// - Input: имя метода.
+    /// - Output: true — метод пропускается.
+    /// - What: подмешивает сохранённое состояние, проверяет порог; сброс по
+    ///   кулдауну сохраняется. Всё — одна секция.
+    /// - Dependencies: `circuit`.
     private static func isCircuitOpen(method: String) -> Bool {
-        circuitLock.lock()
-        defer { circuitLock.unlock() }
-        loadStateLocked()
-        guard let count = failureCounts[method],
-              let lastFailure = lastFailureTimes[method] else {
-            return false
+        circuit.withLock { circuit in
+            circuit.loadPersisted()
+            let verdict = circuit.isOpen(method: method)
+            if verdict.reset { circuit.savePersisted() }
+            return verdict.open
         }
-        if count >= circuitBreakerThreshold {
-            let elapsed = Date().timeIntervalSince(lastFailure)
-            if elapsed < circuitBreakerCooldown {
-                return true
-            } else {
-                // Cooldown expired, reset
-                failureCounts[method] = 0
-                saveStateLocked()
-                return false
-            }
-        }
-        return false
     }
 
-    /// Record attempt result for circuit breaker
+    /// Record attempt result for circuit breaker.
+    /// - Input: имя метода и исход.
+    /// - Output: нет.
+    /// - What: подмешать сохранённое, записать исход, сохранить — одна секция.
+    /// - Dependencies: `circuit`.
     private static func recordAttempt(method: String, success: Bool) {
-        circuitLock.lock()
-        defer { circuitLock.unlock() }
-        loadStateLocked()
-        if success {
-            failureCounts[method] = 0
-        } else {
-            failureCounts[method] = (failureCounts[method] ?? 0) + 1
-            lastFailureTimes[method] = Date()
+        circuit.withLock { circuit in
+            circuit.loadPersisted()
+            circuit.record(method: method, success: success)
+            circuit.savePersisted()
         }
-        saveStateLocked()
     }
 
     // MARK: - Testing Helpers
 
     /// Reset circuit breaker state for a method (testing only)
     package static func resetCircuitBreaker(method: String) {
-        circuitLock.lock()
-        defer { circuitLock.unlock() }
-        UserDefaults.standard.removeObject(forKey: circuitBreakerKey)
-        failureCounts[method] = nil
-        lastFailureTimes[method] = nil
+        circuit.withLock { circuit in
+            UserDefaults.standard.removeObject(forKey: circuitBreakerKey)
+            circuit.failureCounts[method] = nil
+            circuit.lastFailureTimes[method] = nil
+        }
     }
 
     /// Disable persistence for tests
     package static func disablePersistenceForTesting() {
-        circuitLock.lock()
-        defer { circuitLock.unlock() }
-        persistState = false
+        circuit.withLock { $0.persist = false }
     }
 
     /// Re-enable persistence after tests
     package static func enablePersistenceForTesting() {
-        circuitLock.lock()
-        defer { circuitLock.unlock() }
-        persistState = true
+        circuit.withLock { $0.persist = true }
     }
 
     /// Check if circuit is open (testing only) - reads from in-memory state only
     package static func isCircuitOpenForTesting(method: String) -> Bool {
-        circuitLock.lock()
-        defer { circuitLock.unlock() }
-        guard let count = failureCounts[method],
-              let lastFailure = lastFailureTimes[method] else {
-            return false
-        }
-        if count >= circuitBreakerThreshold {
-            let elapsed = Date().timeIntervalSince(lastFailure)
-            if elapsed < circuitBreakerCooldown {
-                return true
-            } else {
-                failureCounts[method] = 0
-                return false
-            }
-        }
-        return false
+        circuit.withLock { $0.isOpen(method: method).open }
     }
 
     /// Record attempt for testing - writes to in-memory state only
     package static func recordAttemptForTesting(method: String, success: Bool) {
-        circuitLock.lock()
-        defer { circuitLock.unlock() }
-        if success {
-            failureCounts[method] = 0
-        } else {
-            failureCounts[method] = (failureCounts[method] ?? 0) + 1
-            lastFailureTimes[method] = Date()
-        }
+        circuit.withLock { $0.record(method: method, success: success) }
     }
 
     /// Set last failure time for testing - writes to in-memory state only
     package static func setLastFailureTimeForTesting(method: String, time: Date) {
-        circuitLock.lock()
-        defer { circuitLock.unlock() }
-        lastFailureTimes[method] = time
+        circuit.withLock { $0.lastFailureTimes[method] = time }
     }
 
     /// Current consecutive-failure count (testing only, F-LLM-1).
     package static func failureCountForTesting(method: String) -> Int {
-        circuitLock.lock()
-        defer { circuitLock.unlock() }
-        return failureCounts[method] ?? 0
+        circuit.withLock { $0.failureCounts[method] ?? 0 }
     }
 }
 

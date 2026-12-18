@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -11,12 +12,12 @@ import MyCoderStorage
 /// никаких дебаунсов и отменённых тасков, каждая версия пишется целиком.
 /// Одинаковые подряд снапшоты (восстановление, повторные onChange) очередь
 /// не плодят — дедуп по последнему сохранённому значению на сессию.
-package final class ChatDraftWriter {
+package final class ChatDraftWriter: Sendable {
 
     package static let shared = ChatDraftWriter()
 
     /// Снапшот одной сессии: нормализованный текст + JSON вложений.
-    package struct Snapshot: Equatable {
+    package struct Snapshot: Equatable, Sendable {
         package let text: String?
         package let attachmentsJSON: String?
 
@@ -27,8 +28,8 @@ package final class ChatDraftWriter {
     }
 
     private let queue = DispatchQueue(label: "com.mycoder.chat-draft-writer", qos: .utility)
-    private let lock = NSLock()
-    private var lastSaved: [String: Snapshot] = [:]
+    /// Последний записанный снапшот по сессиям; под `Mutex` (книга, п. 4.2).
+    private let lastSaved = Mutex<[String: Snapshot]>([:])
 
     private init() {}
 
@@ -49,9 +50,7 @@ package final class ChatDraftWriter {
     ///   в этой сессии снова записалось, а не съелось дедупом.
     /// - Dependencies: `DatabaseManager.setSessionDraft`.
     package func clear(sessionID: String) {
-        lock.lock()
-        lastSaved[sessionID] = Snapshot(text: nil, attachmentsJSON: nil)
-        lock.unlock()
+        lastSaved.withLock { $0[sessionID] = Snapshot(text: nil, attachmentsJSON: nil) }
         queue.async {
             try? DatabaseManager.shared.setSessionDraft(
                 sessionId: sessionID, text: nil, attachmentsJSON: nil)
@@ -73,9 +72,7 @@ package final class ChatDraftWriter {
     ///   сразу после восстановления текста в композере.
     /// - Dependencies: нет (только кэш).
     package func prime(sessionID: String, snapshot: Snapshot) {
-        lock.lock()
-        lastSaved[sessionID] = snapshot
-        lock.unlock()
+        lastSaved.withLock { $0[sessionID] = snapshot }
     }
 
     /// - Input: `text` — сырой текст; `images`/`files` — текущие вложения.
@@ -89,14 +86,15 @@ package final class ChatDraftWriter {
 
     /// - Input: `sessionID` и новый снапшот.
     /// - Output: нет — ставит запись в очередь, только если снапшот изменился.
-    /// - What: сверка с кэшем под локом; сама запись — на последовательной
+    /// - What: сверка с кэшем и запись в него — одна секция `Mutex`; сама запись — на последовательной
     ///   очереди, поэтому порядок версий одной сессии сохраняется.
     /// - Dependencies: `DatabaseManager.setSessionDraft`.
     private func enqueueIfChanged(sessionID: String, snapshot: Snapshot) {
-        lock.lock()
-        let changed = lastSaved[sessionID] != snapshot
-        if changed { lastSaved[sessionID] = snapshot }
-        lock.unlock()
+        let changed = lastSaved.withLock { saved -> Bool in
+            guard saved[sessionID] != snapshot else { return false }
+            saved[sessionID] = snapshot
+            return true
+        }
         guard changed else { return }
         queue.async {
             try? DatabaseManager.shared.setSessionDraft(

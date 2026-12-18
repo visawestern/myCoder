@@ -34,6 +34,7 @@
 - Книга 4.2: Message, его части и ответы mimo-сервера стали Sendable; MessageHistoryBridging требует Sendable — PreparedOlderPage без @unchecked, обёртки OlderPageBridgeBox и OlderPageTransfer удалены.
 - Книга 4.2: AppEventBus — буфер, ожидающие, трекеры переходов и подписки под Mutex, класс Sendable без @unchecked; исправлена потеря события, пришедшего между проверкой буфера и постановкой long-poll в ожидание (ждал до таймаута). Тесты в ServicesTests/AppEventBusConcurrencyTests.
 - Книга 4.2: в Sources осталось три @unchecked Sendable — DatabaseBridge, DeadlineTimer, StdioMCPSession; у каждого в doc-комментарии причина (SQLite-связь не Sendable; ожидание с таймаутом и сигналом, которого нет у Mutex) и свой тест под нагрузкой. Закрытый список проверяет Tests/UncheckedSendableRatchetTests. Добавлены стресс-тесты «Как проверить»: 1 000 параллельных операций для GenerationLogStore, ChatConsoleFileSink и QuotaGate. Буфер StdioMCPSession на Mutex, мёртвое поле cancellables у DatabaseBridge удалено.
+- Книга 4.2: NoStopOrderStore, QualityGateRoundStore, кэш WebProviderConfig, circuit breaker FallbackRouter (без nonisolated(unsafe)) и ChatDraftWriter переведены на Mutex
 
 #### Книга улучшений (2026-12-17)
 

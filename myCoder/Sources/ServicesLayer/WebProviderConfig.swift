@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -294,26 +295,22 @@ package enum WebProviderStore {
     /// explicit `defaults` suites (unit tests) always read through. `save()`
     /// invalidates, so writes are visible immediately.
     private static let cacheTTL: TimeInterval = 2
-    private static let cacheLock = NSLock()
-    private static var cachedStandard: (at: Date, value: [WebProviderConfig])?
+    /// Кэш стандартного домена под `Mutex` (книга, п. 4.2).
+    private static let cachedStandard = Mutex<(at: Date, value: [WebProviderConfig])?>(nil)
 
     package static func save(_ providers: [WebProviderConfig], defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(providers) {
             defaults.set(data, forKey: storageKey)
         }
         if defaults == UserDefaults.standard {
-            cacheLock.lock()
-            cachedStandard = nil
-            cacheLock.unlock()
+            cachedStandard.withLock { $0 = nil }
         }
         NotificationCenter.default.post(name: .providersChanged, object: nil)
     }
 
     package static func load(defaults: UserDefaults = .standard) -> [WebProviderConfig] {
         if defaults == UserDefaults.standard {
-            cacheLock.lock()
-            let hit = cachedStandard
-            cacheLock.unlock()
+            let hit = cachedStandard.withLock { $0 }
             if let hit, Date().timeIntervalSince(hit.at) < cacheTTL {
                 return hit.value
             }
@@ -327,9 +324,7 @@ package enum WebProviderStore {
             defaults.set(sanitizedData, forKey: storageKey)
         }
         if defaults == UserDefaults.standard {
-            cacheLock.lock()
-            cachedStandard = (at: Date(), value: sanitized)
-            cacheLock.unlock()
+            cachedStandard.withLock { $0 = (at: Date(), value: sanitized) }
         }
         return sanitized
     }
