@@ -30,8 +30,9 @@ jobs:
       - name: Build without warnings
         run: |
           set -o pipefail
-          swift build --disable-sandbox 2>&1 | tee build.log
-          if grep -E "warning:|error:" build.log; then
+          build_log="$RUNNER_TEMP/mycoder-build.log"
+          swift build --disable-sandbox 2>&1 | tee "$build_log"
+          if grep -E "warning:|error:" "$build_log"; then
             echo "::error::Сборка с предупреждениями или ошибками"
             exit 1
           fi
