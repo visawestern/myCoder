@@ -63,8 +63,8 @@ package enum StreamingToolCallCardLogic {
                              truncatedByLimit: Bool = false) -> StreamingToolCard? {
         guard let fence = lastOpenFence(in: partial) else { return nil }
         let block = String(partial[fence...].dropFirst("```tool".count)
-            .drop(while: { $0 == "\n" || $0 == "\r" }))
-        let firstLine = block.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+            .drop(while: \.isWhitespace))
+        let firstLine = block.split(maxSplits: 1, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
             .first.map(String.init) ?? ""
         let name = toolName(in: firstLine, block: block)
         guard !name.isEmpty else { return nil }
@@ -102,25 +102,47 @@ package enum StreamingToolCallCardLogic {
 
     /// - Input: накопленный текст ответа.
     /// - Output: позиция последнего открытого блока ```tool или nil.
-    /// - What: блок считается закрытым, если после него есть строка с ```.
-    /// - Dependencies: нет.
+    /// - What: смотрит только на начало строк; примеры внутри обычных Markdown-блоков
+    ///   пропускаются до отдельной закрывающей строки соответствующей длины.
+    /// - Dependencies: isIndent.
     package static func lastOpenFence(in text: String) -> String.Index? {
-        var searchStart = text.startIndex
-        var lastOpen: String.Index?
-        while let range = text.range(of: #"```tool(?=\s|$)"#, options: .regularExpression,
-                                     range: searchStart..<text.endIndex) {
-            lastOpen = range.lowerBound
-            searchStart = range.upperBound
+        let bytes = text.utf8
+        var start = bytes.startIndex
+        var fence: (marker: UInt8, width: Int)?
+        var toolStart: String.Index?
+        while start < bytes.endIndex {
+            let end = bytes[start...].firstIndex(of: 0x0A) ?? bytes.endIndex
+            var line = bytes[start..<end]
+            start = end == bytes.endIndex ? end : bytes.index(after: end)
+            if line.last == 0x0D { line = line.dropLast() } // CRLF
+            let body = line.drop(while: isIndent)
+            guard let marker = body.first, marker == 0x60 || marker == 0x7E else { continue }
+            let run = body.prefix(while: { $0 == marker })
+            guard run.count >= 3 else { continue }
+            let info = body[run.endIndex...]
+            if let active = fence {
+                if marker == active.marker, run.count >= active.width, info.allSatisfy(isIndent) {
+                    fence = nil
+                    toolStart = nil
+                }
+            } else {
+                let tool = marker == 0x60 && run.count == 3 && info.starts(with: "tool".utf8)
+                    && (info.dropFirst(4).first.map(isIndent) ?? true)
+                // Строка с парными маркерами (```пример```) — это код в тексте, не заголовок.
+                if !tool && marker == 0x60 && info.contains(marker) { continue }
+                fence = (marker, run.count)
+                toolStart = tool ? body.startIndex : nil
+            }
         }
-        guard let open = lastOpen else { return nil }
-        // Блок закрыт, если после него есть строка, начинающаяся с ```.
-        // Экранированные ``` внутри содержимого файла (маркдаун в JSON-строке)
-        // строками не являются и блок не закрывают.
-        let after = text[open...].dropFirst("```tool".count)
-        let closed = after.split(separator: "\n", omittingEmptySubsequences: false)
-            .dropFirst()
-            .contains { $0.trimmingCharacters(in: .whitespaces).hasPrefix("```") }
-        return closed ? nil : open
+        return toolStart
+    }
+
+    /// - Input: байт UTF-8.
+    /// - Output: true для пробела и табуляции.
+    /// - What: отделяет отступ или горизонтальный разделитель от содержимого строки.
+    /// - Dependencies: нет.
+    private static func isIndent(_ byte: UInt8) -> Bool {
+        byte == 0x20 || byte == 0x09
     }
 
     /// - Input: первая строка блока и весь блок.
@@ -132,7 +154,7 @@ package enum StreamingToolCallCardLogic {
             return jsonName
         }
         let trimmed = firstLine.trimmingCharacters(in: .whitespaces)
-        if let first = trimmed.split(separator: " ").first {
+        if let first = trimmed.split(whereSeparator: \.isWhitespace).first {
             let candidate = String(first).trimmingCharacters(in: CharacterSet(charactersIn: "{\"',"))
             return candidate
         }
