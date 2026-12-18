@@ -8,7 +8,7 @@ extension ChatPanelView {
     /// - Dependencies: RetryNowSignal, publishProviderRetry.
     package func reviewRetries(sessionID: String?) -> InternalReviewRetries {
         InternalReviewRetries(retryNow: retryNowSignal) { notice in
-            await self.publishProviderRetry(notice, sessionID: sessionID)
+            self.publishProviderRetry(notice, sessionID: sessionID)
         }
     }
 

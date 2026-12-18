@@ -108,6 +108,10 @@ package struct TurnToolContract: Sendable {
     /// - Dependencies: WebEmulatedTool.allCases.
     package var consoleLines: [String] {
         var lines = ["контракт: \(names.count) инструментов, исключены: \(exclusions.count)"]
+        /// - Input: префикс группы и её упорядоченные имена инструментов.
+        /// - Output: дописывает непустые строки группы в lines.
+        /// - What: переносит очередное имя на новую строку перед лимитом 400 знаков.
+        /// - Dependencies: буфер lines из consoleLines.
         func append(_ label: String, _ names: [String]) {
             var line = label
             for name in names {
