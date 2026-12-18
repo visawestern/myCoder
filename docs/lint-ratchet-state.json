@@ -1,10 +1,10 @@
 {
   "recordedAt": "2026-12-18",
   "totals": {
-    "function-contract": 196,
-    "unchecked-sendable": 1
+    "function-contract": 0,
+    "unchecked-sendable": 0
   },
   "weeklyQuota": 200,
-  "targetFunctionContract": 1000,
+  "targetFunctionContract": 0,
   "projectedTargetDate": "2026-12-18"
 }

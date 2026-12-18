@@ -305,8 +305,10 @@ extension DatabaseManager {
 /// - What: Reopen the database after a reset (creates a brand-new empty file at `dbPath`). No-op-safe when the connection is already gone.
 /// - Dependencies: нет
     package func reopenAfterReset() {
-        guard db == nil else { return }
-        initialize()
+        lifecycleLock.withLock {
+            guard db == nil else { return }
+            initialize()
+        }
     }
 
     /// Full wipe: close the connection, delete the database file and its SQLite

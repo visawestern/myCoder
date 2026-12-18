@@ -4,11 +4,10 @@ import Testing
 @testable import MyCoderCore
 @testable import MyCoderStorage
 
-/// Книга, п. 4.2: `DatabaseBridge` — одно из трёх оставшихся исключений
-/// `@unchecked Sendable` (мост над `DatabaseManager`, чья SQLite-связь не
-/// `Sendable` и сериализуется его собственной очередью). Тест пишет и читает
-/// историю одного чата из многих потоков сразу.
-@Suite("DatabaseBridge — исключение @unchecked (book 4.2)", .serialized, .timeLimit(.minutes(1)))
+/// Книга, п. 4.2: `DatabaseBridge` теперь проверяемо `Sendable` (все поля
+/// `let`), а исключение `@unchecked` перенесено в `DatabaseManager`. Тест
+/// пишет и читает историю одного чата из многих потоков сразу.
+@Suite("DatabaseBridge — общий мост из многих потоков (book 4.2)", .serialized, .timeLimit(.minutes(1)))
 struct DatabaseBridgeConcurrencyTests {
 
     @Test("200 записей и чтений из разных потоков: ни одна запись не потеряна")

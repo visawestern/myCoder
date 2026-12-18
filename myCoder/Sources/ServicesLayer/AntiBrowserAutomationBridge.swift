@@ -1,20 +1,6 @@
 import Foundation
-
 import MyCoderCore
 import MyCoderStorage
-/// Ленивый старт движка: мосты запрашивают его через этот протокол, чтобы
-/// юнит-тесты могли подменить реальный EngineStatusCenter фейком.
-@MainActor
-package protocol EngineBootstrapping: Sendable {
-    var isReady: Bool { get }
-    /// - Input: none.
-    /// - Output: none; throws when the engine cannot start.
-    /// - What: запуск движка браузера (идемпотентно при готовности).
-    /// - Dependencies: none.
-    func start() async
-}
-
-extension EngineStatusCenter: EngineBootstrapping {}
 
 /// `BrowserAutomationBridge` implementation driving the AntiBrowser fork
 /// **исключительно через его REST API** (порт 5390): действия — `/act/*`
@@ -65,13 +51,21 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
 
     // MARK: - Ошибки
 
-    private func error(_ code: Int, _ message: String) -> NSError {
+    /// - Input: код и текст ошибки.
+    /// - Output: `NSError` домена `AntiBrowserBridge`.
+    /// - What: единый вид ошибок моста.
+    /// - Dependencies: нет.
+    func error(_ code: Int, _ message: String) -> NSError {
         NSError(domain: "AntiBrowserBridge", code: code,
                 userInfo: [NSLocalizedDescriptionKey: message])
     }
 
     // MARK: - Токен
 
+    /// - Input: каталог профиля движка или nil.
+    /// - Output: токен API из `Local State` или пустая строка.
+    /// - What: читает `antibrowser.agent_api.token`; без профиля и при ошибке — пусто.
+    /// - Dependencies: `JSONSerialization`.
     private static func readToken(profileDir: URL?) -> String {
         guard let profileDir else { return "" }
         let statePath = profileDir.appendingPathComponent("Local State")
@@ -91,6 +85,10 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         "http://127.0.0.1:\(apiPort)"
     }
 
+    /// - Input: путь ручки, тело JSON и метод HTTP.
+    /// - Output: ответ движка словарём; бросает ошибку 10 без ответа и отказ API на статус не 200.
+    /// - What: один HTTP-запрос к локальному API с токеном в заголовке.
+    /// - Dependencies: `URLSession`, `apiBase`, `apiToken`, `apiError`.
     private func request(_ path: String,
                          body: [String: Any]?,
                          method: String = "POST") async throws -> [String: Any] {
@@ -140,7 +138,7 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     ///   перечитывается из профиля: перезапущенный движок пишет в `Local
     ///   State` новый, а живой мост держал старый и получал отказ вечно.
     /// - Dependencies: `ensureEngineStartedIfNeeded`, `request`, `readToken`.
-    private func post(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
+    func post(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
         await ensureEngineStartedIfNeeded()
         do {
             return try await request(path, body: body)
@@ -219,7 +217,7 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     ///   на последнем адресе и запрос повторяется один раз. Раньше каст после
     ///   перезапуска движка получал `no_tab` на каждый кадр и оставался пустым.
     /// - Dependencies: `post`, `ensureTab`.
-    private func page(_ name: String, _ extra: [String: Any] = [:]) async throws -> [String: Any] {
+    func page(_ name: String, _ extra: [String: Any] = [:]) async throws -> [String: Any] {
         var body: [String: Any] = ["tab_key": tabKey]
         for (k, v) in extra { body[k] = v }
         do {
@@ -234,6 +232,10 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
     /// Значение `result` из /page/evaluate.
     // Internal (не private): extension в AntiBrowserAutomationBridge+Reads.swift
     // вызывает его же для readText/fingerprint.
+    /// - Input: текст скрипта JavaScript.
+    /// - Output: значение `result` из ответа; бросает ошибку 5, если скрипт упал.
+    /// - What: `/page/evaluate` во вкладке чата.
+    /// - Dependencies: `page`.
     package func evaluate(_ script: String) async throws -> Any? {
         let result = try await page("evaluate", ["script": script])
         if let errorValue = result["error"] {
@@ -269,6 +271,10 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
 
     // MARK: - BrowserAutomationBridge
 
+    /// - Input: адрес страницы.
+    /// - Output: нет; бросает ошибку 13, если переход не удался или документ не готов за 15 с.
+    /// - What: переходит во вкладке, запоминает адрес и ждёт `readyState == complete`.
+    /// - Dependencies: `ensureTab`, `page`.
     package func navigate(to url: String) async throws {
         try await ensureTab(url: url)
         let result = try await page("navigate", ["url": url])
@@ -306,6 +312,10 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         _ = try await post("/act/key", ["key": key])
     }
 
+    /// - Input: текст, селектор поля, флаг человеко-подобного ввода и флаг Enter.
+    /// - Output: нет; бросает ошибку 14, если текст не дошёл до поля за три попытки.
+    /// - What: кликает в центр поля, печатает и сверяет текст, при нужде жмёт Enter.
+    /// - Dependencies: `rect(of:)`, `post`, `verifyText`.
     package func typeText(_ text: String, into selector: String, humanized: Bool, pressEnter: Bool) async throws {
         let point = try await rect(of: selector)
         _ = try await post("/act/click", ["x": point.x, "y": point.y])
@@ -331,6 +341,10 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         }
     }
 
+    /// - Input: ожидаемый текст и селектор поля.
+    /// - Output: true, если значение поля содержит текст.
+    /// - What: читает `value` у textarea и `innerText` у остальных элементов.
+    /// - Dependencies: `evaluate`, `WebJSString`.
     private func verifyText(_ text: String, in selector: String) async throws -> Bool {
         let script = """
         (() => {
@@ -343,6 +357,10 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         return (try await evaluate(script) as? Bool) ?? false
     }
 
+    /// - Input: CSS-селектор.
+    /// - Output: нет; бросает ошибку 12 для отсутствующего и 16 для отключённого элемента.
+    /// - What: клик в центр видимого элемента через `/act/click`.
+    /// - Dependencies: `evaluate`, `post`.
     package func click(selector: String) async throws {
         let script = """
         (() => {
@@ -371,6 +389,10 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         }
     }
 
+    /// - Input: селектор и текст.
+    /// - Output: true, если элемент нашёлся и клик отправлен.
+    /// - What: ищет точное совпадение текста, затем вхождение, и кликает в центр.
+    /// - Dependencies: `evaluate`, `post`.
     @discardableResult
     package func clickByText(selector: String, text: String) async throws -> Bool {
         let script = """
@@ -392,6 +414,11 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         return true
     }
 
+    /// - Input: селектор и текст.
+    /// - Output: true, если элемент нашёлся и клик отправлен.
+    /// - What: среди видимых элементов берёт точное совпадение текста или самый короткий
+    ///   текст с этим началом; пробелы нормализуются.
+    /// - Dependencies: `evaluate`, `post`.
     @discardableResult
     package func clickVisibleTextExact(selector: String, text: String) async throws -> Bool {
         let script = """
@@ -420,170 +447,5 @@ package final class AntiBrowserAutomationBridge: BrowserAutomationBridge {
         }
         _ = try await post("/act/click", ["x": x, "y": y])
         return true
-    }
-
-    package func exists(selector: String) async throws -> Bool {
-        let script = """
-        (() => { const el = document.querySelector(\(WebJSString.encode(selector))); return !!el && el.getClientRects().length > 0; })()
-        """
-        return (try await evaluate(script) as? Bool) ?? false
-    }
-
-    package func pageText() async throws -> String {
-        let result = try await page("text")
-        return (result["text"] as? String) ?? ""
-    }
-
-    package func currentURL() async throws -> String {
-        let result = try await page("state")
-        return (result["url"] as? String) ?? ""
-    }
-
-    package func cookies() async throws -> [BrowserCookie] {
-        let result = try await post("/cookies/get", ["tab_key": tabKey])
-        guard let cookies = result["cookies"] as? [[String: Any]] else { return [] }
-        return cookies.compactMap { c in
-            guard let name = c["name"] as? String,
-                  let value = c["value"] as? String else { return nil }
-            return BrowserCookie(
-                name: name,
-                value: value,
-                domain: c["domain"] as? String ?? "",
-                path: c["path"] as? String ?? "/",
-                expiresEpoch: c["expires"] as? Double,
-                httpOnly: c["httpOnly"] as? Bool ?? false,
-                secure: c["secure"] as? Bool ?? false)
-        }
-    }
-
-    package func setCookies(_ cookies: [BrowserCookie]) async throws {
-        let list = cookies.map { c -> [String: Any] in
-            var d: [String: Any] = [
-                "name": c.name,
-                "value": c.value,
-                "domain": c.domain,
-                "path": c.path,
-                "httpOnly": c.httpOnly,
-                "secure": c.secure,
-            ]
-            if let expires = c.expiresEpoch { d["expires"] = expires }
-            return d
-        }
-        _ = try await post("/cookies/set", ["tab_key": tabKey, "cookies": list])
-    }
-
-    package func setLocalStorage(_ values: [String: String]) async throws {
-        _ = try await page("local-storage", ["values": values])
-    }
-
-    package func screenshot(selector: String?) async throws -> Data {
-        if let selector {
-            let script = """
-            (() => {
-              const el = document.querySelector(\(WebJSString.encode(selector)));
-              if (!el) return null;
-              const r = el.getBoundingClientRect();
-              if (r.width <= 0 || r.height <= 0) return null;
-              return {x: r.left, y: r.top, width: r.width, height: r.height};
-            })()
-            """
-            _ = try await evaluate(script)
-            // Полноэкранный снимок; обрезка по селектору выполняется дальше
-            // в SceencastController при необходимости. (Скриншоты по клипу
-            // в браузере: см. /page/screenshot.)
-        }
-        return try await screenshotFrame().data
-    }
-
-    /// Скриншот + CSS-размер viewport. Картинка приходит в физических
-    /// пикселях (Retina 2×), а /act/click принимает CSS-пиксели — касту нужен
-    /// этот размер, иначе клики уходят мимо элементов.
-    /// - Input: нет
-    /// - Output: (data: Data, cssSize: CGSize?)
-    /// - What: Скриншот + CSS-размер viewport. Картинка приходит в физических пикселях (Retina 2×), а /act/click принимает CSS-пиксели — касту нужен этот размер, иначе клики уходят мимо элементов.
-    /// - Dependencies: `CGSize`
-    package func screenshotFrame() async throws -> (data: Data, cssSize: CGSize?) {
-        let result = try await page("screenshot")
-        guard let base64 = result["data"] as? String,
-              let data = Data(base64Encoded: base64) else {
-            throw error(20, "Скриншот не удался")
-        }
-        var cssSize: CGSize?
-        if let width = result["css_width"] as? Double,
-           let height = result["css_height"] as? Double,
-           width > 0, height > 0 {
-            cssSize = CGSize(width: width, height: height)
-        }
-        return (data, cssSize)
-    }
-
-    package func stopGeneration() async throws {
-        let script = """
-        (() => {
-          const sels = ['[data-testid="stop-button"]',
-                        'button[aria-label*="stop" i]',
-                        'button[aria-label*="остановить" i]',
-                        'button[class*="stop"]'];
-          for (const s of sels) {
-            const b = [...document.querySelectorAll(s)].find(el => el.getClientRects().length > 0);
-            if (b) {
-              const r = b.getBoundingClientRect();
-              return {x: r.left + r.width / 2, y: r.top + r.height / 2};
-            }
-          }
-          return null;
-        })()
-        """
-        if let point = try await evaluate(script) as? [String: Any],
-           let x = point["x"] as? Double,
-           let y = point["y"] as? Double {
-            _ = try await post("/act/click", ["x": x, "y": y])
-            try await Task.sleep(nanoseconds: 150_000_000)
-        }
-        _ = try await post("/act/key", ["key": "Escape"])
-    }
-
-    package func wait(ms: Int) async {
-        try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
-    }
-
-    package func evaluateJS(_ script: String) async throws -> Any? {
-        try await evaluate(script)
-    }
-
-    package func attachImageToComposer(data: Data, mime: String) async throws -> Bool {
-        let b64 = data.base64EncodedString()
-        let script = """
-        (async () => {
-          const bytes = Uint8Array.from(atob(\(WebJSString.encode(b64))), c => c.charCodeAt(0));
-          const file = new File([bytes], 'attachment.png', {type: \(WebJSString.encode(mime))});
-          const dt = new DataTransfer();
-          dt.items.add(file);
-          const targets = [...document.querySelectorAll('div[contenteditable="true"], textarea')]
-            .filter(el => el.getClientRects().length > 0);
-          if (!targets.length) return false;
-          const target = targets[0];
-          target.focus();
-          target.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}));
-          return true;
-        })()
-        """
-        return (try await evaluate(script) as? Bool) ?? false
-    }
-
-    // MARK: - Управление кастом (дополнительно к протоколу)
-
-    package func clickAt(x: Double, y: Double) async throws {
-        _ = try await post("/act/click", ["x": x, "y": y])
-    }
-
-    package func scrollBy(dx: Double, dy: Double) async throws {
-        _ = try await post("/act/scroll", ["dx": dx, "dy": dy])
-    }
-
-    package func typeTextAt(_ text: String, x: Double, y: Double) async throws {
-        _ = try await post("/act/click", ["x": x, "y": y])
-        try await Task.sleep(nanoseconds: 200_000_000)
-        _ = try await post("/act/type", ["text": text])
     }
 }

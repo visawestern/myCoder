@@ -30,6 +30,20 @@ struct LintRatchetStateTests {
         }
     }
 
+    /// - Input: `scripts/lint-baseline.json`.
+    /// - Output: тест падает, если в baseline есть хоть одно нарушение.
+    /// - What: 2026-12-18 долг обнулён; новое нарушение чинится сразу, а не
+    ///   откладывается в baseline (`--update-baseline` нужен только для
+    ///   осознанного исключения с записью в книге).
+    /// - Dependencies: `baselineTotals()`.
+    @Test("Baseline линтера пуст: долга нет")
+    func baselineIsEmpty() throws {
+        let baseline = try baselineTotals()
+        for (rule, total) in baseline {
+            #expect(total == 0, "\(rule): \(total) нарушений в baseline — исправь их, а не копи")
+        }
+    }
+
     @Test("Политика ратчета задаёт квоту, цель и прогноз")
     func policyIsSet() throws {
         let state = try recordedState()

@@ -1,0 +1,168 @@
+import SwiftUI
+
+/// Жизненный цикл панели чата: выбор и загрузка сессии, профиль прогрева
+/// markdown и подписки при появлении. Вынесено из ChatPanelView+Scroll.swift:
+/// к прокрутке эти обработчики не относятся.
+extension ChatPanelView {
+    /// - Input: id выбранной сессии или nil.
+    /// - Output: нет; панель показывает выбранный чат (из памяти или из базы) или
+    ///   отсоединена, маршрутизация и прогрев настроены под него.
+    /// - What: без выбора ленты не очищаются — фоновый ответ продолжает писать в свою.
+    /// - Dependencies: `messageStore.detach`, `parkQueuedEditIfLeaving`, `reloadModelRouting`,
+    ///   `prepareMarkdownPrewarmProfile`, `SessionReloadLogic`, `loadSessionMessages`,
+    ///   `appState.showPanelForChatIfPooled`.
+    package func handleSelectedSessionChange(_ newSessionID: String?) {
+        guard let sessionID = newSessionID else {
+            // Detach, do not clear: a model turn started in another chat keeps
+            // streaming into its own feed and must survive "no chat selected".
+            messageStore.detach()
+            parkQueuedEditIfLeaving(for: nil)
+            messageText = ""
+            attachmentStore.clear()
+            stashedComposerDraft = nil
+            restoreStashedDraftAfterSend = false
+            composerHoldsQueuedMessage = false
+            // M1: no chat selected → the composer shows the project default
+            // routing and an empty journal, not the previous chat's state.
+            reloadModelRouting()
+            return
+        }
+        // M1: routing configuration and executed-route journal are per chat.
+        reloadModelRouting()
+        prepareMarkdownPrewarmProfile()
+        if SessionReloadLogic.shouldReloadMessages(
+            hasCachedMessages: messageStore.hasLoadedMessages(sessionID: sessionID)
+        ) {
+            loadSessionMessages(sessionID: sessionID)
+        } else {
+            // The chat is already in memory: show it immediately. Re-reading it
+            // from the database would replace chunks of a turn that is still
+            // streaming into this chat.
+            messageStore.currentSessionID = sessionID
+        }
+        // User directive 2026-09-09: moving to another chat/project surfaces
+        // THAT chat's pooled webview ("another tab of the same site") when one
+        // exists; otherwise the panel keeps showing whatever it showed.
+        let projectID = appState.selectedWorkspace?.id
+            ?? appState.selectedWorkspace?.path ?? "global"
+        appState.showPanelForChatIfPooled(projectID: projectID, chatID: sessionID)
+    }
+
+    /// Prewarming only pays off when it uses exactly the render profile of the
+    /// visible rows (scaled font, theme, code settings). A fixed 14 pt / stale
+    /// theme produced entries the renderer never asked for, so it looked like
+    /// a cache but every row still rebuilt.
+    /// - Input: нет.
+    /// - Output: нет; профиль прогрева markdown в хранилище совпадает с профилем строк.
+    /// - What: шрифт, тема и настройки кода берутся те же, что у видимых строк.
+    /// - Dependencies: `InterfaceTypography.scaled`, `CodeDisplaySettings`, `appState.settings`.
+    package func prepareMarkdownPrewarmProfile() {
+        messageStore.markdownPrewarmProjectRoot = appState.toolWorkingDirectory
+        messageStore.markdownPrewarmFontSize = InterfaceTypography.scaled(
+            14,
+            scale: appState.settings.zoom.fontScale
+        )
+        messageStore.markdownPrewarmTextColor = Color.mimo.textPrimary
+        messageStore.markdownPrewarmCodeSettings = CodeDisplaySettings(settings: appState.settings)
+        messageStore.markdownPrewarmIsLightInterface = Color.mimo.isLightTheme
+    }
+
+    /// - Input: id загруженной сессии или nil.
+    /// - Output: нет; карточки подтверждений возвращены, отложенный промпт узла спеки
+    ///   отправлен.
+    /// - What: вызывается после загрузки истории чата.
+    /// - Dependencies: `reattachPendingApprovals`, `flushPendingSpecNodePrompt`.
+    package func handleLoadedSessionChange(_ sessionID: String?) {
+        if let sessionID {
+            reattachPendingApprovals(sessionID: sessionID)
+        }
+        flushPendingSpecNodePrompt()
+    }
+
+    /// - Input: нет.
+    /// - Output: нет; подключены вставка, обработчики очереди сообщений и заметок
+    ///   диспетчера задач, загружен выбранный чат.
+    /// - What: обработчик очереди отказывает в чужом чате субагента и ставит
+    ///   отправку в `currentTask`, чтобы Стоп отменял и её.
+    /// - Dependencies: `ChatPasteCoordinator`, `messageQueue`, `ExpectedTaskDispatcher`,
+    ///   `ExpectedTaskStore`, `sendDirectly`, `loadSessionMessages`,
+    ///   `reloadModelRouting`, `syncBackgroundActivity`.
+    package func handleViewAppear() {
+        ChatPasteCoordinator.shared.register(store: attachmentStore) { text in
+            if messageText.isEmpty {
+                messageText = text
+            } else {
+                messageText += text
+            }
+        }
+        messageQueue.setOnDiscard { queued in
+            settleQueuedDirective(queued, as: .cancelled)
+        }
+        messageQueue.setOnProcess { queued in
+            let target = queued.sessionID.flatMap { id in
+                appState.sessions.first { $0.id == id }
+            } ?? appState.selectedSession
+            guard SubagentChatAccessLogic.canCompose(target) else {
+                appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
+                messageQueue.enqueue(
+                    text: queued.text,
+                    files: queued.files,
+                    images: queued.images,
+                    type: queued.type,
+                    sessionID: queued.sessionID,
+                    expectedTaskID: queued.expectedTaskID
+                )
+                return
+            }
+            // F-ET-5: inline-директива фактически отправляется — задача
+            // завершена (queuedInline → done), а не висит вечно.
+            if let taskID = queued.expectedTaskID, let taskSessionID = queued.sessionID {
+                ExpectedTaskStore.shared.update(id: taskID, sessionID: taskSessionID) { stored in
+                    _ = ExpectedTaskStatusLogic.transition(&stored, to: .done)
+                }
+            }
+            // Tracked in `currentTask` so Stop cancels a queued turn too
+            // (audit 2026-12-11, F11).
+            self.currentTask = Task {
+                await self.sendDirectly(
+                    text: queued.text,
+                    files: queued.files,
+                    images: queued.images,
+                    agentModeOverride: queued.type.toAgentMode,
+                    sessionID: queued.sessionID
+                )
+            }
+        }
+        // Notes about dispatched parallel tasks are ordinary persisted
+        // messages: the user sees them immediately and the model gets them on
+        // its next call (the in-flight turn's context is never mutated).
+        let store = messageStore
+        ExpectedTaskDispatcher.shared.noteSink = { sessionID, text in
+            let message = Message(role: .assistant, content: text,
+                                  agentName: "orchestrator", isFinished: true)
+            DatabaseBridge.shared.saveMessage(message, sessionId: sessionID)
+            if store.currentSessionID == sessionID {
+                store.append(message, to: sessionID)
+            }
+        }
+        // Orchestrator intake limits come from Settings; applied when idle.
+        ExpectedTaskDispatcher.shared.applyLimits(ExpectedTaskLimits.resolved(
+            maxParallel: appState.settings.expectedTaskMaxParallel,
+            maxPerChat: appState.settings.expectedTaskMaxPerChat,
+            verifyRequired: appState.settings.expectedTaskVerifyRequired
+        ))
+        if let sessionID = appState.selectedSession?.id {
+            previousSessionID = sessionID
+            prepareMarkdownPrewarmProfile()
+            loadSessionMessages(sessionID: sessionID)
+        }
+        // M1: the panel can appear with a chat already selected (launch,
+        // window reopen) — load that chat's routing config and journal.
+        reloadModelRouting()
+        // The model that is selected when the panel appears is the baseline
+        // for the next switch: the notice names the model the chat came from.
+        lastSelectedModel = appState.effectiveSelectedModel()
+        flushPendingSpecNodePrompt()
+        syncBackgroundActivity()
+    }
+}

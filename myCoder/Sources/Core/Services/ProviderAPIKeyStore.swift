@@ -8,7 +8,7 @@ import Foundation
 /// (~/Library/Preferences, права только у пользователя). Их видят процессы,
 /// запущенные под тем же пользователем, и резервные копии этого каталога.
 /// Переход на Keychain — отдельное решение владельца, не молчаливая правка.
-package final class ProviderAPIKeyStore {
+package final class ProviderAPIKeyStore: Sendable {
     package static let shared = ProviderAPIKeyStore()
     
     private let defaults = UserDefaults.standard

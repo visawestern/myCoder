@@ -25,8 +25,8 @@ struct MessageQueueTests {
 
     @Test("inline expected tasks complete on process and requeue after relaunch (F-ET-5)")
     func inlineTaskLifecycleWiring() throws {
-        let scroll = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
-        #expect(scroll.contains("expectedTaskID"))
+        let lifecycle = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Lifecycle.swift")
+        #expect(lifecycle.contains("expectedTaskID"))
         let expected = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+ExpectedTasks.swift")
         #expect(expected.contains("queuedInline"))
         #expect(expected.contains("expectedTaskID: task.id"))
@@ -61,8 +61,8 @@ struct MessageQueueTests {
         let send = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Send.swift")
         #expect(send.contains("settleQueuedDirective(queued, as: .done)"))
         #expect(send.contains("settleQueuedDirective(queued, as: .cancelled)"))
-        let scroll = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
-        #expect(scroll.contains("messageQueue.setOnDiscard"))
+        let lifecycle = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Lifecycle.swift")
+        #expect(lifecycle.contains("messageQueue.setOnDiscard"))
         // Задача закрывается ДО Stop: Stop переоценивает очередь директив.
         let force = send.components(separatedBy: "func forceSendQueued").last ?? ""
         let settle = force.range(of: "settleQueuedDirective")

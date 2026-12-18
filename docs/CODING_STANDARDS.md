@@ -93,14 +93,15 @@ Baseline (`scripts/lint-baseline.json`) запрещает рост долга, 
 план его уменьшения. Ратчет задаёт:
 
 - `docs/lint-ratchet-state.json` — записанные итоги, недельная квота (−200
-  нарушений) и прогноз даты цели (`function-contract` < 1 000);
+  нарушений) и цель. С 2026-12-18 долг обнулён: baseline пуст, цель 0, так
+  что любое новое нарушение исправляется в том же коммите;
 - `python3 scripts/lint_ratchet.py` — отчёт, `--update` после уменьшения
   долга, `--check` в CI: падает, если baseline вырос;
 - `python3 scripts/contract_skeleton.py <файл>` — каркас
   `/// - Input/Output/What/Dependencies` для функций без полного контракта
   (What и Dependencies дописываются руками).
 
-Тест `LintRatchetStateTests` проверяет, что текущий baseline не больше
+Тест `LintRatchetStateTests` проверяет, что baseline пуст, что он не больше
 записанного в ратчет и что политика (квота, цель, прогноз) заполнена.
 
 ## Связь с harness

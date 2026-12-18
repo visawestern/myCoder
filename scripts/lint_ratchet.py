@@ -18,12 +18,20 @@ ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "scripts" / "lint-baseline.json"
 STATE = ROOT / "docs" / "lint-ratchet-state.json"
 WEEKLY_QUOTA = 200
-TARGET_FUNCTION_CONTRACT = 1000
+# Цель 9.3 достигнута 2026-12-18: долг обнулён, baseline пуст. Цель 0 значит,
+# что любое новое нарушение — это рост долга, а не «запас до тысячи».
+TARGET_FUNCTION_CONTRACT = 0
+# Правила с долгом, который вёлся в baseline. Они остаются в state с нулём,
+# чтобы `--check` и LintRatchetStateTests видели рост и после обнуления.
+TRACKED_RULES = ("function-contract", "unchecked-sendable")
 
 
 def totals():
     rules = json.loads(BASELINE.read_text())["rules"]
-    return {rule: sum(entries.values()) for rule, entries in rules.items()}
+    current = {rule: 0 for rule in TRACKED_RULES}
+    for rule, entries in rules.items():
+        current[rule] = sum(entries.values())
+    return current
 
 
 def load_state():

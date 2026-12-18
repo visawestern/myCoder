@@ -19,6 +19,13 @@ extension ChatPanelView {
     /// обновляем только изменившиеся производные значения — иначе каждое
     /// колесо перестраивало бы весь чат (прежние GeometryReader-preferences
     /// делали именно это).
+    /// - Input: снимок прокрутки из AppKit-наблюдателя и proxy ленты.
+    /// - Output: нет; обновлены высота вьюпорта, latch следования за низом и текущее
+    ///   сообщение навигатора, при сползании раскладки лента прижата к низу.
+    /// - What: latch гасит только жест пользователя вверх; окно прыжка к низу
+    ///   держит его включённым, пока пользователь не крутит сам.
+    /// - Dependencies: `ChatScrollLogic.followingTail`, `shouldRepinAfterLayoutDrift`,
+    ///   `ChatScrollBridge`, `updateCurrentVisibleUserMessage`, `maybeLoadOlderPage`.
     package func applyScrollSnapshot(_ snapshot: ChatScrollBridge.Snapshot,
                                      proxy: ScrollViewProxy) {
         guard snapshot.viewportHeight > 0 else { return }
@@ -125,6 +132,13 @@ extension ChatPanelView {
     /// сообщение обновляются СРАЗУ, до анимации, а прошлый offset забыт
     /// (lastScrollOffsetY := текущий), чтобы транзитные снапшоты не
     /// разрешили «текущим» промежуточные сообщения по пути вниз.
+    /// - Input: нет.
+    /// - Output: нет; latch включён, прошлый offset забыт, активным стало последнее
+    ///   сообщение пользователя.
+    /// - What: сбрасывает заморозки, жест до нажатия и якоря подгрузки, чтобы ничто
+    ///   не вернуло ленту назад.
+    /// - Dependencies: `ChatScrollBridge.currentSnapshot`, `disarmPrependAnchors`,
+    ///   `messageStore.navigatorIndex`.
     package func activateTailFollow() {
         isChatBottomVisible = true
         messageStore.isPinnedToBottom = true
@@ -307,6 +321,13 @@ extension ChatPanelView {
     /// the diagnostics API (`wheelEventsObserved`) and marks a user gesture
     /// when the pointer is over the feed. Only a user gesture may turn the
     /// tail-follow latch off (C1, 2026-12-12); layout shifts no longer do.
+    /// - Input: нет.
+    /// - Output: нет; установлен локальный монитор колеса и клавиш прокрутки (повторно
+    ///   не ставится).
+    /// - What: отмечает жест пользователя над лентой и просит старую страницу в
+    ///   короткой ленте.
+    /// - Dependencies: `NSEvent.addLocalMonitorForEvents`, `ChatScrollBridge.noteWheelEvent`,
+    ///   `noteKeyEvent`, `loadOlderOnWheelIfNeeded`.
     package func installScrollWheelMonitor() {
         guard scrollEventMonitor == nil else { return }
         scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .keyDown]) { event in
@@ -328,6 +349,10 @@ extension ChatPanelView {
         ChatScrollBridge.shared.noteScrollMonitorInstalled()
     }
 
+    /// - Input: нет.
+    /// - Output: нет; монитор снят и забыт.
+    /// - What: парный вызов к установке, при закрытии панели.
+    /// - Dependencies: `NSEvent.removeMonitor`.
     package func removeScrollWheelMonitor() {
         if let monitor = scrollEventMonitor {
             NSEvent.removeMonitor(monitor)
@@ -337,6 +362,13 @@ extension ChatPanelView {
 
     /// Keeps the visible message and the persisted draft in sync with the
     /// session the chat is now showing.
+    /// - Input: id сессии, которую теперь показывает чат, и proxy ленты.
+    /// - Output: нет; состояние прокрутки прошлого чата сброшено, лента уходит к низу,
+    ///   загружен черновик новой сессии.
+    /// - What: срабатывает только при реальной смене сессии; спойлеры и кадры строк
+    ///   прошлого чата не переносятся.
+    /// - Dependencies: `ChatScrollLogic.shouldScrollOnSessionChange`, `ChatSpoilerStore`,
+    ///   `jumpToTail`, `loadDraft`.
     package func handleSessionChange(_ newID: String?, proxy: ScrollViewProxy) {
         guard ChatScrollLogic.shouldScrollOnSessionChange(
             oldSessionID: scrolledSessionID,
@@ -366,6 +398,10 @@ extension ChatPanelView {
         loadDraft(for: newID)
     }
 
+    /// - Input: proxy ленты.
+    /// - Output: нет; при первом показе сессии лента уходит к низу.
+    /// - What: тот же переход, что при смене сессии, без сброса состояния.
+    /// - Dependencies: `ChatScrollLogic.shouldScrollOnSessionChange`, `jumpToTail`.
     package func scrollToBottomOnAppear(proxy: ScrollViewProxy) {
         guard ChatScrollLogic.shouldScrollOnSessionChange(
             oldSessionID: scrolledSessionID,
@@ -383,6 +419,11 @@ extension ChatPanelView {
     /// Applies a pending "show this message" request once its chat is loaded.
     /// The target may sit before the loaded tail; in that case older pages are
     /// fetched first instead of silently doing nothing.
+    /// - Input: proxy ленты.
+    /// - Output: нет; запрос фокуса выполнен, отложен до догрузки страниц или снят с
+    ///   сообщением, что вызова в истории нет.
+    /// - What: ждёт загрузки нужного чата; цель вне ленты догружается.
+    /// - Dependencies: `MessageFocusLogic`, `revealFocusedMessage`, `loadOlderPagesForFocus`.
     package func applyPendingMessageFocus(proxy: ScrollViewProxy) {
         guard let request = appState.messageFocusRequest else { return }
         guard MessageFocusLogic.applies(request, to: messageStore.currentSessionID) else { return }
@@ -401,6 +442,11 @@ extension ChatPanelView {
         loadOlderPagesForFocus(request, proxy: proxy)
     }
 
+    /// - Input: запрос фокуса и proxy ленты.
+    /// - Output: нет; запрос снят, следование за низом выключено, сообщение
+    ///   подсвечено на 2,6 с и прокручено в центр.
+    /// - What: прокрутка повторяется трижды, пока LazyVStack раскладывает строку.
+    /// - Dependencies: `releaseTailFollow`, `MessageFocusLogic.isLoaded`.
     package func revealFocusedMessage(_ request: MessageFocusRequest, proxy: ScrollViewProxy) {
         appState.clearMessageFocus(id: request.id)
         releaseTailFollow()
@@ -430,6 +476,10 @@ extension ChatPanelView {
 
     /// Фокус на сообщение, которого нет в ленте: лента — окно (W1), поэтому
     /// она догружается страницами до цели; не нашлось — честный отказ.
+    /// - Input: запрос фокуса и proxy ленты.
+    /// - Output: нет; запущена одна задача догрузки до цели, затем показ или отказ.
+    /// - What: второй запрос, пока идёт догрузка, игнорируется.
+    /// - Dependencies: `seekMessage`, `MessageFocusLogic`, `revealFocusedMessage`.
     package func loadOlderPagesForFocus(_ request: MessageFocusRequest, proxy: ScrollViewProxy) {
         guard focusLoadingTask == nil else { return }
         // S11: подгрузка до цели — уже уход от низа; стрим не тянет вниз.
@@ -448,143 +498,5 @@ extension ChatPanelView {
             }
             revealFocusedMessage(request, proxy: proxy)
         }
-    }
-
-    package func handleSelectedSessionChange(_ newSessionID: String?) {
-        guard let sessionID = newSessionID else {
-            // Detach, do not clear: a model turn started in another chat keeps
-            // streaming into its own feed and must survive "no chat selected".
-            messageStore.detach()
-            parkQueuedEditIfLeaving(for: nil)
-            messageText = ""
-            attachmentStore.clear()
-            stashedComposerDraft = nil
-            restoreStashedDraftAfterSend = false
-            composerHoldsQueuedMessage = false
-            // M1: no chat selected → the composer shows the project default
-            // routing and an empty journal, not the previous chat's state.
-            reloadModelRouting()
-            return
-        }
-        // M1: routing configuration and executed-route journal are per chat.
-        reloadModelRouting()
-        prepareMarkdownPrewarmProfile()
-        if SessionReloadLogic.shouldReloadMessages(
-            hasCachedMessages: messageStore.hasLoadedMessages(sessionID: sessionID)
-        ) {
-            loadSessionMessages(sessionID: sessionID)
-        } else {
-            // The chat is already in memory: show it immediately. Re-reading it
-            // from the database would replace chunks of a turn that is still
-            // streaming into this chat.
-            messageStore.currentSessionID = sessionID
-        }
-        // User directive 2026-09-09: moving to another chat/project surfaces
-        // THAT chat's pooled webview ("another tab of the same site") when one
-        // exists; otherwise the panel keeps showing whatever it showed.
-        let projectID = appState.selectedWorkspace?.id
-            ?? appState.selectedWorkspace?.path ?? "global"
-        appState.showPanelForChatIfPooled(projectID: projectID, chatID: sessionID)
-    }
-
-    /// Prewarming only pays off when it uses exactly the render profile of the
-    /// visible rows (scaled font, theme, code settings). A fixed 14 pt / stale
-    /// theme produced entries the renderer never asked for, so it looked like
-    /// a cache but every row still rebuilt.
-    package func prepareMarkdownPrewarmProfile() {
-        messageStore.markdownPrewarmProjectRoot = appState.toolWorkingDirectory
-        messageStore.markdownPrewarmFontSize = InterfaceTypography.scaled(
-            14,
-            scale: appState.settings.zoom.fontScale
-        )
-        messageStore.markdownPrewarmTextColor = Color.mimo.textPrimary
-        messageStore.markdownPrewarmCodeSettings = CodeDisplaySettings(settings: appState.settings)
-        messageStore.markdownPrewarmIsLightInterface = Color.mimo.isLightTheme
-    }
-
-    package func handleLoadedSessionChange(_ sessionID: String?) {
-        if let sessionID {
-            reattachPendingApprovals(sessionID: sessionID)
-        }
-        flushPendingSpecNodePrompt()
-    }
-
-    package func handleViewAppear() {
-        ChatPasteCoordinator.shared.register(store: attachmentStore) { text in
-            if messageText.isEmpty {
-                messageText = text
-            } else {
-                messageText += text
-            }
-        }
-        messageQueue.setOnDiscard { queued in
-            settleQueuedDirective(queued, as: .cancelled)
-        }
-        messageQueue.setOnProcess { queued in
-            let target = queued.sessionID.flatMap { id in
-                appState.sessions.first { $0.id == id }
-            } ?? appState.selectedSession
-            guard SubagentChatAccessLogic.canCompose(target) else {
-                appState.shellActionNotice = L.t(AppLocalizationKey.locSubagentChatReadOnly)
-                messageQueue.enqueue(
-                    text: queued.text,
-                    files: queued.files,
-                    images: queued.images,
-                    type: queued.type,
-                    sessionID: queued.sessionID,
-                    expectedTaskID: queued.expectedTaskID
-                )
-                return
-            }
-            // F-ET-5: inline-директива фактически отправляется — задача
-            // завершена (queuedInline → done), а не висит вечно.
-            if let taskID = queued.expectedTaskID, let taskSessionID = queued.sessionID {
-                ExpectedTaskStore.shared.update(id: taskID, sessionID: taskSessionID) { stored in
-                    _ = ExpectedTaskStatusLogic.transition(&stored, to: .done)
-                }
-            }
-            // Tracked in `currentTask` so Stop cancels a queued turn too
-            // (audit 2026-12-11, F11).
-            self.currentTask = Task {
-                await self.sendDirectly(
-                    text: queued.text,
-                    files: queued.files,
-                    images: queued.images,
-                    agentModeOverride: queued.type.toAgentMode,
-                    sessionID: queued.sessionID
-                )
-            }
-        }
-        // Notes about dispatched parallel tasks are ordinary persisted
-        // messages: the user sees them immediately and the model gets them on
-        // its next call (the in-flight turn's context is never mutated).
-        let store = messageStore
-        ExpectedTaskDispatcher.shared.noteSink = { sessionID, text in
-            let message = Message(role: .assistant, content: text,
-                                  agentName: "orchestrator", isFinished: true)
-            DatabaseBridge.shared.saveMessage(message, sessionId: sessionID)
-            if store.currentSessionID == sessionID {
-                store.append(message, to: sessionID)
-            }
-        }
-        // Orchestrator intake limits come from Settings; applied when idle.
-        ExpectedTaskDispatcher.shared.applyLimits(ExpectedTaskLimits.resolved(
-            maxParallel: appState.settings.expectedTaskMaxParallel,
-            maxPerChat: appState.settings.expectedTaskMaxPerChat,
-            verifyRequired: appState.settings.expectedTaskVerifyRequired
-        ))
-        if let sessionID = appState.selectedSession?.id {
-            previousSessionID = sessionID
-            prepareMarkdownPrewarmProfile()
-            loadSessionMessages(sessionID: sessionID)
-        }
-        // M1: the panel can appear with a chat already selected (launch,
-        // window reopen) — load that chat's routing config and journal.
-        reloadModelRouting()
-        // The model that is selected when the panel appears is the baseline
-        // for the next switch: the notice names the model the chat came from.
-        lastSelectedModel = appState.effectiveSelectedModel()
-        flushPendingSpecNodePrompt()
-        syncBackgroundActivity()
     }
 }

@@ -1,50 +1,6 @@
 import Foundation
-import Synchronization
-import Darwin
-
 import MyCoderCore
 import MyCoderStorage
-/// Tracks live language-server PIDs so app termination can stop them
-/// synchronously. `Process` does not kill children when the app exits, and an
-/// orphaned SourceKit-LSP would keep indexing in the background.
-/// Набор pid под `Mutex` (книга, п. 4.2): класс `Sendable` без `@unchecked`.
-package final class LSPProcessRegistry: Sendable {
-    package static let shared = LSPProcessRegistry()
-    private let pids = Mutex<Set<pid_t>>([])
-
-    /// - Input: pid запущенного сервера.
-    /// - Output: нет.
-    /// - What: добавляет pid в набор под замком.
-    /// - Dependencies: `Mutex`.
-    package func register(_ pid: pid_t) {
-        pids.withLock { _ = $0.insert(pid) }
-    }
-
-    /// - Input: pid завершённого сервера.
-    /// - Output: нет.
-    /// - What: убирает pid из набора под замком.
-    /// - Dependencies: `Mutex`.
-    package func unregister(_ pid: pid_t) {
-        pids.withLock { _ = $0.remove(pid) }
-    }
-
-    /// Send SIGTERM to every tracked server and forget them. Called from the
-    /// app delegate's synchronous shutdown path.
-    /// - Input: нет.
-    /// - Output: нет.
-    /// - What: снимок и очистка набора — одна операция `withLock`; сигналы шлются вне замка.
-    /// - Dependencies: `Mutex`, `kill`.
-    package func terminateAll() {
-        let snapshot = pids.withLock { pids in
-            let current = pids
-            pids.removeAll()
-            return current
-        }
-        for pid in snapshot {
-            kill(pid, SIGTERM)
-        }
-    }
-}
 
 /// One live language-server process speaking LSP over stdio.
 ///
@@ -56,43 +12,6 @@ package final class LSPProcessRegistry: Sendable {
 /// `initialized`; `shutdown()` asks the server to exit and terminates it.
 /// Every request has a timeout so a wedged server can never hang a chat turn.
 package actor LSPClient {
-
-    /// Everything needed to launch one server for one project root.
-    package struct Configuration: Sendable {
-        package let serverID: String
-        package let executable: String
-        package let arguments: [String]
-        package let projectRoot: String
-        package var requestTimeout: TimeInterval = 15
-        package var diagnosticsTimeout: TimeInterval = 30
-
-        package init(serverID: String, executable: String, arguments: [String], projectRoot: String, requestTimeout: TimeInterval = 15, diagnosticsTimeout: TimeInterval = 30) {
-            self.serverID = serverID
-            self.executable = executable
-            self.arguments = arguments
-            self.projectRoot = projectRoot
-            self.requestTimeout = requestTimeout
-            self.diagnosticsTimeout = diagnosticsTimeout
-        }
-
-    }
-
-    /// Outcome of a diagnostics request: the report plus whether the server
-    /// actually answered inside the timeout.
-    package struct DiagnosticsReport: Sendable {
-        package let serverID: String
-        package let path: String
-        package let diagnostics: [LSPDiagnostic]
-        package let timedOut: Bool
-
-        package init(serverID: String, path: String, diagnostics: [LSPDiagnostic], timedOut: Bool) {
-            self.serverID = serverID
-            self.path = path
-            self.diagnostics = diagnostics
-            self.timedOut = timedOut
-        }
-
-    }
 
     private struct OpenedDocument {
         package var version: Int
@@ -124,8 +43,10 @@ package actor LSPClient {
     // MARK: - Lifecycle
 
     /// Launch the server and complete the LSP handshake.
-    /// Input: none (configuration is captured at init). Output: none.
-    /// Dependencies: Process, the server binary, `initialize` below.
+    /// - Input: нет; настройки сервера заданы при создании клиента.
+    /// - Output: нет; бросает `executableNotFound`, `launchFailed` или ошибку рукопожатия.
+    /// - What: запускает процесс, подключает каналы, регистрирует pid и проводит `initialize`.
+    /// - Dependencies: `Process`, `LSPProcessRegistry`, `initialize()`, `shutdown()`.
     package func start() async throws {
         guard process == nil else { return }
         guard FileManager.default.isExecutableFile(atPath: configuration.executable) else {
@@ -188,6 +109,10 @@ package actor LSPClient {
 
     /// `initialize` + `initialized`. Kept separate so a failed handshake
     /// always tears the process down through the same path.
+    /// - Input: нет.
+    /// - Output: нет; бросает ошибку запроса `initialize`.
+    /// - What: отправляет `initialize` с возможностями клиента, затем `initialized`.
+    /// - Dependencies: `request`, `notify`, `LSPDocumentURI`.
     private func initialize() async throws {
         let rootURI = LSPDocumentURI.make(path: configuration.projectRoot)
         let params: [String: Any] = [
@@ -225,6 +150,10 @@ package actor LSPClient {
     }
 
     /// Ask the server to exit, then terminate it. Idempotent.
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: просит сервер завершиться, гасит процесс, снимает каналы и отклоняет ждущие запросы.
+    /// - Dependencies: `request`, `notify`, `LSPProcessRegistry`, `failAllPending`.
     package func shutdown() async {
         guard !isStopping else { return }
         isStopping = true
@@ -291,8 +220,10 @@ package actor LSPClient {
     // MARK: - Diagnostics
 
     /// Wait for the server's next `publishDiagnostics` for this file.
-    /// Input: absolute path + timeout. Output: report with `timedOut` set when
-    /// no publish arrived. Dependencies: `openDocument`, notifications.
+    /// - Input: абсолютный путь файла и необязательный таймаут.
+    /// - Output: отчёт с диагностикой; `timedOut`, если публикации не было.
+    /// - What: открывает документ и ждёт `publishDiagnostics`; свежий отчёт отдаёт сразу.
+    /// - Dependencies: `openDocument`, `diagnosticWaiters`, `expireDiagnostics`.
     package func diagnostics(forPath path: String, timeout: TimeInterval? = nil) async -> DiagnosticsReport {
         let uri = LSPDocumentURI.make(path: path)
         do {
@@ -317,6 +248,10 @@ package actor LSPClient {
 
     // MARK: - Navigation requests
 
+    /// - Input: путь, строка и столбец (с единицы).
+    /// - Output: текст со списком мест определения.
+    /// - What: запрос `textDocument/definition`.
+    /// - Dependencies: `openDocument`, `request`, `LSPResultFormatting.locations`.
     package func definition(path: String, line: Int, column: Int) async throws -> String {
         try openDocument(path: path)
         let result = try await request(
@@ -327,6 +262,10 @@ package actor LSPClient {
         return LSPResultFormatting.locations(result, kind: "definition")
     }
 
+    /// - Input: путь, строка и столбец (с единицы).
+    /// - Output: текст со списком ссылок, включая само объявление.
+    /// - What: запрос `textDocument/references`.
+    /// - Dependencies: `openDocument`, `request`, `LSPResultFormatting.locations`.
     package func references(path: String, line: Int, column: Int) async throws -> String {
         try openDocument(path: path)
         var params = textDocumentPosition(path: path, line: line, column: column)
@@ -339,6 +278,10 @@ package actor LSPClient {
         return LSPResultFormatting.locations(result, kind: "reference")
     }
 
+    /// - Input: путь, строка и столбец (с единицы).
+    /// - Output: текст подсказки сервера.
+    /// - What: запрос `textDocument/hover`.
+    /// - Dependencies: `openDocument`, `request`, `LSPResultFormatting.hover`.
     package func hover(path: String, line: Int, column: Int) async throws -> String {
         try openDocument(path: path)
         let result = try await request(
@@ -349,6 +292,10 @@ package actor LSPClient {
         return LSPResultFormatting.hover(result)
     }
 
+    /// - Input: путь, строка, столбец (с единицы) и предел числа вариантов.
+    /// - Output: текст со списком вариантов автодополнения.
+    /// - What: запрос `textDocument/completion`.
+    /// - Dependencies: `openDocument`, `request`, `LSPResultFormatting.completions`.
     package func completion(path: String, line: Int, column: Int, limit: Int = 30) async throws -> String {
         try openDocument(path: path)
         let result = try await request(
@@ -360,6 +307,10 @@ package actor LSPClient {
     }
 
     /// Build the `TextDocumentPositionParams` object for a 1-based position.
+    /// - Input: путь, строка и столбец (с единицы).
+    /// - Output: параметры `TextDocumentPositionParams` с позицией в UTF-16.
+    /// - What: переводит позицию пользователя в позицию LSP по тексту файла.
+    /// - Dependencies: `LSPPositionLogic`, `LSPDocumentURI`.
     private func textDocumentPosition(path: String, line: Int, column: Int) -> [String: Any] {
         let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
         let position = LSPPositionLogic.position(line: line, column: column, in: text)
@@ -371,6 +322,10 @@ package actor LSPClient {
 
     // MARK: - Transport
 
+    /// - Input: метод и параметры уведомления.
+    /// - Output: нет.
+    /// - What: пишет уведомление JSON-RPC без id; без запущенного сервера молчит.
+    /// - Dependencies: `stdinHandle`, `LSPMessageCodec`.
     private func notify(method: String, params: Any) {
         guard let stdin = stdinHandle else { return }
         let payload: [String: Any] = ["jsonrpc": "2.0", "method": method, "params": params]
@@ -378,6 +333,11 @@ package actor LSPClient {
         try? stdin.write(contentsOf: LSPMessageCodec.frame(json: data))
     }
 
+    /// - Input: метод, параметры и таймаут.
+    /// - Output: поле `result` ответа; бросает `notRunning`, `encodingFailed`,
+    ///   `writeFailed`, `timeout` или `serverError`.
+    /// - What: пишет запрос с новым id и ждёт ответ до таймаута.
+    /// - Dependencies: `pending`, `LSPMessageCodec`, `expireRequest`.
     private func request(method: String, params: Any, timeout: TimeInterval) async throws -> Any {
         guard let stdin = stdinHandle else { throw LSPClientError.notRunning }
         let id = nextRequestID
@@ -407,11 +367,19 @@ package actor LSPClient {
         }
     }
 
+    /// - Input: id запроса и его метод.
+    /// - Output: нет.
+    /// - What: по таймауту отклоняет запрос, если ответ ещё не пришёл.
+    /// - Dependencies: `pending`.
     private func expireRequest(id: Int, method: String) {
         guard let continuation = pending.removeValue(forKey: id) else { return }
         continuation.resume(throwing: LSPClientError.timeout(method))
     }
 
+    /// - Input: очередной кусок stdout.
+    /// - Output: нет.
+    /// - What: склеивает буфер и разбирает все целые сообщения по порядку.
+    /// - Dependencies: `LSPMessageCodec.decode`, `handle`.
     private func consume(_ data: Data) {
         readBuffer.append(data)
         let decoded = LSPMessageCodec.decode(buffer: readBuffer)
@@ -421,6 +389,10 @@ package actor LSPClient {
         }
     }
 
+    /// - Input: тело одного сообщения JSON-RPC.
+    /// - Output: нет.
+    /// - What: раздаёт сообщение: запрос сервера, уведомление или ответ на наш запрос.
+    /// - Dependencies: `respondToServerRequest`, `handleNotification`, `pending`.
     private func handle(_ message: Data) {
         guard let object = (try? JSONSerialization.jsonObject(with: message)) as? [String: Any] else {
             return
@@ -447,17 +419,29 @@ package actor LSPClient {
     /// create`, `workspace/configuration`, `client/registerCapability`).
     /// Leaving them unanswered stalls the server, so every one gets a valid
     /// reply: an empty array for configuration, null for everything else.
+    /// - Input: id и метод запроса сервера.
+    /// - Output: нет.
+    /// - What: отвечает пустым массивом на configuration, null на остальное.
+    /// - Dependencies: `notifyRaw`.
     private func respondToServerRequest(id: Any, method: String) {
         let result: Any = method == "workspace/configuration" ? [] : NSNull()
         notifyRaw(["jsonrpc": "2.0", "id": id, "result": result])
     }
 
+    /// - Input: готовый объект JSON-RPC.
+    /// - Output: нет.
+    /// - What: сериализует и пишет объект в stdin сервера; ошибки записи молча пропускает.
+    /// - Dependencies: `stdinHandle`, `LSPMessageCodec`.
     private func notifyRaw(_ payload: [String: Any]) {
         guard let stdin = stdinHandle,
               let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
         try? stdin.write(contentsOf: LSPMessageCodec.frame(json: data))
     }
 
+    /// - Input: метод и параметры уведомления сервера.
+    /// - Output: нет.
+    /// - What: сохраняет диагностику из `publishDiagnostics` и будит ждущих по этому файлу.
+    /// - Dependencies: `decodeDiagnostics`, `diagnosticsByURI`, `diagnosticWaiters`.
     private func handleNotification(method: String, params: [String: Any]) {
         guard method == "textDocument/publishDiagnostics",
               let uri = params["uri"] as? String else { return }
@@ -472,6 +456,10 @@ package actor LSPClient {
         }
     }
 
+    /// - Input: поле `diagnostics` уведомления.
+    /// - Output: список диагностик; непонятный ввод — пустой список.
+    /// - What: перекодирует JSON в `LSPDiagnostic`.
+    /// - Dependencies: `JSONSerialization`, `JSONDecoder`.
     private func decodeDiagnostics(_ value: Any?) -> [LSPDiagnostic] {
         guard let value,
               JSONSerialization.isValidJSONObject(value),
@@ -479,6 +467,10 @@ package actor LSPClient {
         return (try? JSONDecoder().decode([LSPDiagnostic].self, from: data)) ?? []
     }
 
+    /// - Input: URI и путь файла.
+    /// - Output: нет.
+    /// - What: по таймауту отдаёт ждущим последнюю известную диагностику с `timedOut`.
+    /// - Dependencies: `diagnosticWaiters`, `diagnosticsByURI`.
     private func expireDiagnostics(uri: String, path: String) {
         guard let waiters = diagnosticWaiters.removeValue(forKey: uri) else { return }
         let report = DiagnosticsReport(serverID: configuration.serverID, path: path,
@@ -488,6 +480,10 @@ package actor LSPClient {
         }
     }
 
+    /// - Input: кусок stderr.
+    /// - Output: нет.
+    /// - What: держит последние 4 КБ stderr для текста ошибки при падении сервера.
+    /// - Dependencies: `stderrTail`.
     private func rememberStderr(_ data: Data) {
         stderrTail.append(data)
         if stderrTail.count > 4096 {
@@ -530,6 +526,10 @@ package actor LSPClient {
     /// - Dependencies: `process`, `isStopping`.
     package var isRunning: Bool { process != nil && !isStopping }
 
+    /// - Input: ошибка, которой отклонить запросы.
+    /// - Output: нет.
+    /// - What: отклоняет все ждущие запросы и отдаёт ждущим диагностику с `timedOut`.
+    /// - Dependencies: `pending`, `diagnosticWaiters`.
     private func failAllPending(with error: LSPClientError) {
         let continuations = pending.values
         pending.removeAll()
@@ -547,6 +547,10 @@ package actor LSPClient {
 
     /// PATH fallback so `xcrun`/wrappers can find sibling tools even when the
     /// app was launched from Finder with a minimal environment.
+    /// - Input: текущий PATH или nil.
+    /// - Output: PATH с системными каталогами в конце.
+    /// - What: запасной PATH для запуска из Finder с урезанным окружением.
+    /// - Dependencies: нет.
     private static func searchPath(_ existing: String?) -> String {
         let defaults = "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin"
         guard let existing, !existing.isEmpty else { return defaults }
@@ -557,32 +561,3 @@ package actor LSPClient {
     }
 
 }
-
-// MARK: - Errors
-
-package enum LSPClientError: LocalizedError, Equatable {
-    case executableNotFound(String)
-    case launchFailed(String)
-    case notRunning
-    case encodingFailed(String)
-    case writeFailed
-    case timeout(String)
-    case serverError(String)
-    case unsupportedLanguage(String)
-    case documentReadFailed(String)
-
-    package var errorDescription: String? {
-        switch self {
-        case .executableNotFound(let path): return "language server executable not found: \(path)"
-        case .launchFailed(let reason): return "language server failed to launch: \(reason)"
-        case .notRunning: return "language server is not running"
-        case .encodingFailed(let method): return "could not encode \(method) params"
-        case .writeFailed: return "could not write to the language server"
-        case .timeout(let method): return "language server timed out on \(method)"
-        case .serverError(let message): return "language server error: \(message)"
-        case .unsupportedLanguage(let path): return "no LSP language for \(path)"
-        case .documentReadFailed(let path): return "cannot read \(path)"
-        }
-    }
-}
-

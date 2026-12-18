@@ -379,3 +379,62 @@ package struct SourceLineMap {
 /// Resolution rules, in order: one candidate → exact; several candidates with
 /// exactly one in the calling file → exact; several with no same-file winner →
 /// heuristic to the first by path/line; none → unresolved.
+
+/// One row of `<prefix>_code_files`: what the index currently believes about a file.
+package struct CodeIndexFileState: Equatable, Sendable {
+    package let path: String
+    package let language: String
+    package let hash: String
+    package let size: Int
+    package let mtime: Double
+    package let isStale: Bool
+
+    package init(path: String, language: String, hash: String, size: Int, mtime: Double, isStale: Bool) {
+        self.path = path
+        self.language = language
+        self.hash = hash
+        self.size = size
+        self.mtime = mtime
+        self.isStale = isStale
+    }
+}
+
+package struct CodeIndexCounts: Equatable, Sendable {
+    package let files: Int
+    package let staleFiles: Int
+    package let symbols: Int
+    package let edges: Int
+
+    package init(files: Int, staleFiles: Int, symbols: Int, edges: Int) {
+        self.files = files
+        self.staleFiles = staleFiles
+        self.symbols = symbols
+        self.edges = edges
+    }
+}
+
+package enum CodeIndexError: LocalizedError {
+    case noProject
+    case databaseUnavailable
+    case corruptRow(String)
+    case missingSymbol(String)
+    case staleFile(String)
+    case unreadableFile(String)
+
+    package var errorDescription: String? {
+        switch self {
+        case .noProject:
+            return "The code index needs a project path"
+        case .databaseUnavailable:
+            return "The main myCoder database is unavailable"
+        case .corruptRow(let path):
+            return "The code index row for \(path) is corrupt; re-index the project"
+        case .missingSymbol(let id):
+            return "No indexed symbol matches \(id)"
+        case .staleFile(let path):
+            return "\(path) changed or disappeared after indexing; search again before reading it"
+        case .unreadableFile(let path):
+            return "\(path) is not readable UTF-8 text"
+        }
+    }
+}

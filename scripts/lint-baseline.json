@@ -1,21 +1,6 @@
 {
   "rules" : {
-    "function-contract" : {
-      "myCoder\/Sources\/Core\/Services\/ToolProtocolStripping.swift" : 15,
-      "myCoder\/Sources\/ServicesLayer\/AntiBrowserAutomationBridge.swift" : 24,
-      "myCoder\/Sources\/ServicesLayer\/ContextAssemblyLogLogic.swift" : 11,
-      "myCoder\/Sources\/ServicesLayer\/LSPClient.swift" : 25,
-      "myCoder\/Sources\/ServicesLayer\/MessageStore.swift" : 14,
-      "myCoder\/Sources\/ServicesLayer\/SmartElementFinder.swift" : 6,
-      "myCoder\/Sources\/ServicesLayer\/SpecWizardSession.swift" : 18,
-      "myCoder\/Sources\/Storage\/CodeIndexStore.swift" : 26,
-      "myCoder\/Sources\/Storage\/DatabaseBridge.swift" : 24,
-      "myCoder\/Sources\/Storage\/ProjectSpecStore.swift" : 20,
-      "myCoder\/Sources\/UILayer\/Views\/ChatPanelView+Scroll.swift" : 13
-    },
-    "unchecked-sendable" : {
-      "myCoder\/Sources\/Storage\/DatabaseBridge.swift" : 1
-    }
+
   },
   "version" : 1
 }

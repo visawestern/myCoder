@@ -4,13 +4,41 @@ import MyCoderCore
 
 /// Централизованный менеджер SQLite базы данных для MiMo
 /// Использует SQLite.swift для type-safe queries
-package class DatabaseManager {
+///
+/// Книга, п. 4.2 — одно из трёх оставшихся исключений `@unchecked Sendable`.
+/// Менеджер работает из разных потоков (главный актор, фоновые задачи
+/// сабагентов, HTTP-хендлеры API-сервера). Типы SQLite.swift (`Connection`,
+/// `Table`, `Expression`) не помечены `Sendable`, поэтому проверку компилятора
+/// получить нельзя. Безопасность держится на двух вещах:
+/// - ссылку на связь (`db`) читают и меняют только под `connectionLock`:
+///   сброс кэша (`disconnectForReset`) и повторное открытие идут параллельно
+///   с запросами других потоков;
+/// - сами запросы сериализует `Connection`: у SQLite.swift своя
+///   последовательная очередь на каждую связь.
+/// Колонки (`Table`, `Expression`) — неизменяемые `let`.
+/// Тест: `StorageTests/DatabaseManagerConcurrencyTests`.
+package final class DatabaseManager: @unchecked Sendable {
     package static let shared = DatabaseManager()
     
     /// Current schema version — increment when tables change
     package static let schemaVersion: Int = 10
-    
-    package var db: Connection?
+
+    /// Охраняет `connectionStorage`: без замка чтение `db` в одном потоке и
+    /// `db = nil` при сбросе кэша в другом — гонка данных за ссылку.
+    private let connectionLock = NSLock()
+    private var connectionStorage: Connection?
+    /// Делает «проверить, что связи нет, и открыть» одним шагом: два
+    /// одновременных `reopenAfterReset` иначе открыли бы две связи.
+    /// Отдельный от `connectionLock`, потому что `initialize` сам читает `db`.
+    let lifecycleLock = NSLock()
+
+    /// Текущая связь с базой; `nil` до открытия и после `disconnectForReset`.
+    /// Чтение и запись атомарны (`connectionLock`), каждый вызов берёт
+    /// снимок ссылки и дальше работает с ним.
+    package var db: Connection? {
+        get { connectionLock.withLock { connectionStorage } }
+        set { connectionLock.withLock { connectionStorage = newValue } }
+    }
     package let dbPath: String
     package let isInMemory: Bool
     package let queue = DispatchQueue(label: "com.mimo.database", qos: .userInitiated)
@@ -242,8 +270,9 @@ package class DatabaseManager {
     ///   `ensureLatestSchemaColumns`, `createIndexes`, `createFTS5Index`.
     package func initialize() {
         do {
-            db = try Connection(dbPath)
-            db?.busyTimeout = 30.0
+            let connection = try Connection(dbPath)
+            connection.busyTimeout = 30.0
+            db = connection
         } catch {
            AppLog.append("❌ DatabaseManager open error: \(error)")
             return

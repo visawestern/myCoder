@@ -3,65 +3,6 @@ import Synchronization
 import SQLite
 import MyCoderCore
 
-/// One row of `<prefix>_code_files`: what the index currently believes about a file.
-package struct CodeIndexFileState: Equatable, Sendable {
-    package let path: String
-    package let language: String
-    package let hash: String
-    package let size: Int
-    package let mtime: Double
-    package let isStale: Bool
-
-    package init(path: String, language: String, hash: String, size: Int, mtime: Double, isStale: Bool) {
-        self.path = path
-        self.language = language
-        self.hash = hash
-        self.size = size
-        self.mtime = mtime
-        self.isStale = isStale
-    }
-}
-
-package struct CodeIndexCounts: Equatable, Sendable {
-    package let files: Int
-    package let staleFiles: Int
-    package let symbols: Int
-    package let edges: Int
-
-    package init(files: Int, staleFiles: Int, symbols: Int, edges: Int) {
-        self.files = files
-        self.staleFiles = staleFiles
-        self.symbols = symbols
-        self.edges = edges
-    }
-}
-
-package enum CodeIndexError: LocalizedError {
-    case noProject
-    case databaseUnavailable
-    case corruptRow(String)
-    case missingSymbol(String)
-    case staleFile(String)
-    case unreadableFile(String)
-
-    package var errorDescription: String? {
-        switch self {
-        case .noProject:
-            return "The code index needs a project path"
-        case .databaseUnavailable:
-            return "The main myCoder database is unavailable"
-        case .corruptRow(let path):
-            return "The code index row for \(path) is corrupt; re-index the project"
-        case .missingSymbol(let id):
-            return "No indexed symbol matches \(id)"
-        case .staleFile(let path):
-            return "\(path) changed or disappeared after indexing; search again before reading it"
-        case .unreadableFile(let path):
-            return "\(path) is not readable UTF-8 text"
-        }
-    }
-}
-
 /// The code graph lives in the project's namespace inside the SINGLE global
 /// database (`~/.mycoder/mycoder.db`), never in `<project>/.mycoder/`.
 ///
@@ -83,6 +24,10 @@ package struct CodeIndexStore {
     private var symbolsTable: String { "\(tablePrefix)_code_symbols" }
     private var edgesTable: String { "\(tablePrefix)_code_edges" }
 
+    /// - Input: `projectPath` — путь проекта.
+    /// - Output: хранилище индекса над БД проекта; бросает `noProject` на пустой путь.
+    /// - What: открывает БД проекта и создаёт схему индекса, если её нет.
+    /// - Dependencies: `ProjectDatabaseManager`, `createSchema`.
     package static func open(projectPath: String) throws -> CodeIndexStore {
         guard !projectPath.isEmpty else { throw CodeIndexError.noProject }
         let manager = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
@@ -95,6 +40,10 @@ package struct CodeIndexStore {
     /// columns/tables on the next open instead of requiring a migration.
     /// Повторные open() в том же соединении DDL не гоняют: кэш по соединению
     /// (после reopen соединения ключ другой).
+    /// - Input: нет.
+    /// - Output: нет; бросает ошибку SQL при неудачном DDL.
+    /// - What: создаёт таблицы индекса один раз на соединение и префикс.
+    /// - Dependencies: `ensuredSchemaKeys`, `createSchemaUnlocked`.
     package func createSchema() throws {
         let schemaKey = "\(ObjectIdentifier(db))|\(tablePrefix)"
         if Self.ensuredSchemaKeys.withLock({ $0.contains(schemaKey) }) { return }
@@ -154,6 +103,10 @@ package struct CodeIndexStore {
 
     // MARK: - Files
 
+    /// - Input: нет.
+    /// - Output: состояние каждого проиндексированного файла по пути.
+    /// - What: читает таблицу файлов; строки с битыми полями пропускает.
+    /// - Dependencies: `filesTable`, `SQLiteSafeQuery`, `intValue`, `doubleValue`.
     package func fileStates() throws -> [String: CodeIndexFileState] {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
             "SELECT path, language, hash, size, mtime, status FROM \(filesTable)"
@@ -178,6 +131,10 @@ package struct CodeIndexStore {
         return result
     }
 
+    /// - Input: `path` — путь файла в индексе.
+    /// - Output: состояние файла или nil, если строки нет.
+    /// - What: одна строка таблицы файлов по пути.
+    /// - Dependencies: `filesTable`, `SQLiteSafeQuery`.
     package func fileState(path: String) throws -> CodeIndexFileState? {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
             "SELECT path, language, hash, size, mtime, status FROM \(filesTable) WHERE path = ? LIMIT 1",
@@ -201,6 +158,10 @@ package struct CodeIndexStore {
 
     /// Replaces one file's symbols and extraction in a single transaction, so
     /// a crash can never leave a half-written file row.
+    /// - Input: разбор файла, его хэш, размер и mtime.
+    /// - Output: нет; бросает ошибку SQL или `corruptRow`, если JSON не собрался.
+    /// - What: заменяет символы и строку файла одной транзакцией.
+    /// - Dependencies: `JSONEncoder`, `filesTable`, `symbolsTable`.
     package func write(_ extraction: CodeFileExtraction,
                hash: String,
                size: Int,
@@ -244,6 +205,10 @@ package struct CodeIndexStore {
     /// Marks files whose content is gone or unreadable. Rows stay so a stale
     /// symbol id still resolves to a row and can answer "this file changed"
     /// instead of "unknown symbol".
+    /// - Input: `paths` — пути исчезнувших или нечитаемых файлов.
+    /// - Output: нет.
+    /// - What: ставит файлам статус stale одной транзакцией; строки остаются.
+    /// - Dependencies: `filesTable`.
     package func markStale(paths: [String]) throws {
         guard !paths.isEmpty else { return }
         try db.transaction {
@@ -273,10 +238,18 @@ package struct CodeIndexStore {
 
     /// A file whose content hash is unchanged but whose mtime moved is not
     /// re-parsed; only its timestamp is refreshed.
+    /// - Input: путь файла и новый mtime.
+    /// - Output: нет.
+    /// - What: обновляет время файла без повторного разбора.
+    /// - Dependencies: `filesTable`.
     package func touch(path: String, mtime: Double) throws {
         try db.run("UPDATE \(filesTable) SET mtime = ?, status = 'active' WHERE path = ?", [mtime, path])
     }
 
+    /// - Input: нет.
+    /// - Output: разборы всех активных файлов, отсортированные по пути.
+    /// - What: декодирует сохранённый JSON; битая строка — ошибка `corruptRow`.
+    /// - Dependencies: `filesTable`, `JSONDecoder`.
     package func allActiveExtractions() throws -> [CodeFileExtraction] {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
             "SELECT path, extraction_json FROM \(filesTable) WHERE status = 'active' ORDER BY path"
@@ -298,6 +271,10 @@ package struct CodeIndexStore {
 
     // MARK: - Symbols
 
+    /// - Input: `path` — путь файла.
+    /// - Output: символы файла по строке начала и имени.
+    /// - What: выборка из таблицы символов.
+    /// - Dependencies: `symbolsTable`, `decodeSymbol`.
     package func symbols(path: String) throws -> [CodeSymbol] {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
             """
@@ -311,6 +288,10 @@ package struct CodeIndexStore {
 
     /// Symbols of files that are not stale — the same set `allActiveExtractions`
     /// would yield, without decoding every extraction JSON.
+    /// - Input: нет.
+    /// - Output: символы всех активных файлов.
+    /// - What: один JOIN вместо декодирования JSON каждого файла.
+    /// - Dependencies: `symbolsTable`, `filesTable`, `decodeSymbol`.
     package func allActiveSymbols() throws -> [CodeSymbol] {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
             """
@@ -327,6 +308,10 @@ package struct CodeIndexStore {
     /// Every persisted edge (unresolved edges are never stored). Reusing the
     /// persisted graph keeps read-only impact analysis from rebuilding it on
     /// each turn; the rebuild stays in `ensureIndexed`, where writes happen.
+    /// - Input: нет.
+    /// - Output: все сохранённые рёбра графа.
+    /// - What: читает таблицу рёбер; неизвестные виды и уверенность пропускает.
+    /// - Dependencies: `edgesTable`, `CodeEdgeKind`, `CodeEdgeConfidence`.
     package func allEdges() throws -> [CodeEdge] {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
             "SELECT from_id, to_id, kind, confidence FROM \(edgesTable) ORDER BY from_id, to_id, kind"
@@ -342,6 +327,10 @@ package struct CodeIndexStore {
         }
     }
 
+    /// - Input: `id` — идентификатор символа.
+    /// - Output: символ или nil.
+    /// - What: одна строка таблицы символов.
+    /// - Dependencies: `symbolsTable`, `decodeSymbol`.
     package func symbol(id: String) throws -> CodeSymbol? {
         let rows = try SQLiteSafeQuery.rows(db.prepare(
             "SELECT path, name, kind, start_line, end_line FROM \(symbolsTable) WHERE id = ? LIMIT 1",
@@ -351,6 +340,10 @@ package struct CodeIndexStore {
     }
 
     /// Batch lookup for graph neighbors: one query instead of one per edge.
+    /// - Input: `ids` — идентификаторы символов.
+    /// - Output: найденные символы по id; пустой ввод — пустой словарь.
+    /// - What: один запрос IN вместо запроса на каждое ребро.
+    /// - Dependencies: `symbolsTable`.
     package func symbols(ids: [String]) throws -> [String: CodeSymbol] {
         guard !ids.isEmpty else { return [:] }
         let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
@@ -382,6 +375,10 @@ package struct CodeIndexStore {
 
     /// The symbol row plus the file state it was indexed from, in one call, so
     /// `read_symbol` can check the hash before returning a single line.
+    /// - Input: `id` — идентификатор символа.
+    /// - Output: символ и состояние его файла или nil.
+    /// - What: связка для `read_symbol`, чтобы сверить хэш файла.
+    /// - Dependencies: `symbol(id:)`, `fileState(path:)`.
     package func fileStateForSymbol(id: String) throws -> (CodeSymbol, CodeIndexFileState)? {
         guard let symbol = try symbol(id: id),
               let state = try fileState(path: symbol.path) else { return nil }
@@ -390,6 +387,10 @@ package struct CodeIndexStore {
 
     /// Name search over active files. SQL narrows the candidates; ranking is
     /// done in Swift so it stays deterministic and testable.
+    /// - Input: строка запроса и лимит.
+    /// - Output: до `limit` символов по убыванию оценки.
+    /// - What: SQL сужает кандидатов по каждому слову, ранжирует `CodeIndexQuery.score`.
+    /// - Dependencies: `CodeIndexQuery`, `escapeLike`, `symbolsTable`, `filesTable`.
     package func search(query: String, limit: Int = 8) throws -> [CodeSymbol] {
         let terms = CodeIndexQuery.terms(query)
         guard !terms.isEmpty, limit > 0 else { return [] }
@@ -430,6 +431,10 @@ package struct CodeIndexStore {
     /// Edges touching any of the ids. Unresolved edges are not persisted, and
     /// the flag is kept explicit so a caller cannot accidentally opt into
     /// placeholders that do not exist.
+    /// - Input: идентификаторы символов и флаг неразрешённых рёбер.
+    /// - Output: рёбра, касающиеся любого из id.
+    /// - What: выборка рёбер в обе стороны.
+    /// - Dependencies: `edgesTable`.
     package func edges(touching ids: [String], includeUnresolved: Bool = false) throws -> [CodeEdge] {
         guard !ids.isEmpty else { return [] }
         let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
@@ -452,6 +457,10 @@ package struct CodeIndexStore {
         }
     }
 
+    /// - Input: `edges` — новый полный граф.
+    /// - Output: нет.
+    /// - What: заменяет все рёбра одной транзакцией.
+    /// - Dependencies: `edgesTable`.
     package func replaceEdges(_ edges: [CodeEdge]) throws {
         try db.transaction {
             try db.run("DELETE FROM \(edgesTable)")
@@ -469,6 +478,10 @@ package struct CodeIndexStore {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: число файлов, устаревших файлов, символов и рёбер.
+    /// - What: четыре COUNT для статуса индекса.
+    /// - Dependencies: `scalarInt`.
     package func counts() throws -> CodeIndexCounts {
         let files = try scalarInt("SELECT COUNT(*) FROM \(filesTable)")
         let stale = try scalarInt("SELECT COUNT(*) FROM \(filesTable) WHERE status = 'stale'")
@@ -479,11 +492,19 @@ package struct CodeIndexStore {
 
     // MARK: - Helpers
 
+    /// - Input: SQL с одним числовым столбцом.
+    /// - Output: значение первой строки или 0.
+    /// - What: скалярный запрос.
+    /// - Dependencies: `SQLiteSafeQuery`, `intValue`.
     private func scalarInt(_ sql: String) throws -> Int {
         let rows = try SQLiteSafeQuery.rows(db.prepare(sql))
         return rows.first.flatMap { intValue($0.first ?? nil) } ?? 0
     }
 
+    /// - Input: строка таблицы символов (path, name, kind, start, end).
+    /// - Output: символ или nil при неполной строке.
+    /// - What: разбор строки результата.
+    /// - Dependencies: `intValue`.
     private func decodeSymbol(_ row: [Binding?]) -> CodeSymbol? {
         guard row.count >= 5,
               let path = row[0] as? String,
@@ -494,6 +515,10 @@ package struct CodeIndexStore {
         return CodeSymbol(path: path, name: name, kind: kind, startLine: start, endLine: end)
     }
 
+    /// - Input: значение SQLite.
+    /// - Output: целое или nil.
+    /// - What: принимает Int64, Int и Double.
+    /// - Dependencies: нет.
     private func intValue(_ value: Binding?) -> Int? {
         if let value = value as? Int64 { return Int(value) }
         if let value = value as? Int { return value }
@@ -501,6 +526,10 @@ package struct CodeIndexStore {
         return nil
     }
 
+    /// - Input: значение SQLite.
+    /// - Output: Double или nil.
+    /// - What: принимает Double, Int64 и Int.
+    /// - Dependencies: нет.
     private func doubleValue(_ value: Binding?) -> Double? {
         if let value = value as? Double { return value }
         if let value = value as? Int64 { return Double(value) }
@@ -509,61 +538,14 @@ package struct CodeIndexStore {
     }
 
     /// Escapes SQL LIKE wildcards so a query for `a_b` cannot match `axb`.
+    /// - Input: строка поиска.
+    /// - Output: строка с экранированными `\`, `%` и `_`.
+    /// - What: экранирование для LIKE … ESCAPE.
+    /// - Dependencies: нет.
     private func escapeLike(_ value: String) -> String {
         value
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "%", with: "\\%")
             .replacingOccurrences(of: "_", with: "\\_")
-    }
-}
-
-/// Query tokenization and ranking for `code_search`. Kept separate from the
-/// store so the ranking can be tested without a database.
-package enum CodeIndexQuery {
-
-    package static let stopWords: Set<String> = [
-        "the", "and", "for", "with", "this", "that", "where", "what", "how",
-        "как", "что", "где", "для", "или", "это", "все", "мне", "надо", "нужно"
-    ]
-
-    package static func terms(_ query: String) -> [String] {
-        var result: [String] = []
-        var seen = Set<String>()
-        var current = ""
-        for scalar in query.lowercased().unicodeScalars {
-            if CharacterSet.alphanumerics.contains(scalar) || scalar == "_" {
-                current.unicodeScalars.append(scalar)
-            } else if !current.isEmpty {
-                append(current, to: &result, seen: &seen)
-                current = ""
-            }
-        }
-        append(current, to: &result, seen: &seen)
-        return result
-    }
-
-    private static func append(_ value: String, to result: inout [String], seen: inout Set<String>) {
-        guard value.count >= 2, !stopWords.contains(value), seen.insert(value).inserted else { return }
-        result.append(value)
-    }
-
-    /// Exact name > name prefix > name contains > path contains. Matched terms
-    /// add up, so a query covering both a symbol and its file wins.
-    package static func score(_ symbol: CodeSymbol, terms: [String]) -> Int {
-        let name = symbol.name.lowercased()
-        let path = symbol.path.lowercased()
-        var score = 0
-        for term in terms {
-            if name == term { score += 8 }
-            else if name.hasPrefix(term) { score += 5 }
-            else if name.contains(term) { score += 3 }
-            else if path.contains(term) { score += 1 }
-        }
-        switch symbol.kind {
-        case "type": score += 2
-        case "func": score += 1
-        default: break
-        }
-        return score
     }
 }

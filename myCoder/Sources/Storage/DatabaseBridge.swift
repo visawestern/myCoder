@@ -6,24 +6,19 @@ import SQLite
 /// Bridge-слой для интеграции DatabaseManager с существующим AppState
 /// Автоматическая синхронизация между памятью и БД
 ///
-/// Потокобезопасность: мост — тонкая обёртка над менеджером SQLite и уже
-/// используется из разных потоков (main actor приложения, фоновые задачи
-/// сабагентов, HTTP-хендлеры API-сервера). Конformance помечен `@unchecked`,
-/// чтобы мост можно было передавать за пределы главного актора без
-/// изменения этого, уже существующего, поведения.
-///
-/// Книга, п. 4.2 — одно из трёх оставшихся исключений `@unchecked Sendable`.
-/// Своего изменяемого состояния у моста нет: все поля `let`. Причина
-/// исключения — `DatabaseManager`: его SQLite-связь (`Connection` из
-/// SQLite.swift) не `Sendable`, а доступ к ней сериализует собственная
-/// очередь менеджера и транзакции. Перевод менеджера на `Sendable` — отдельная
-/// работа по хранилищу, не правка моста.
+/// Потокобезопасность: мост — тонкая обёртка над менеджером SQLite и
+/// используется из разных потоков (главный актор приложения, фоновые задачи
+/// сабагентов, HTTP-хендлеры API-сервера). Своего изменяемого состояния у него
+/// нет: все поля `let` и `Sendable`, поэтому соответствие `Sendable` проверяет
+/// компилятор. Исключение `@unchecked` живёт там, где лежит не-`Sendable`
+/// состояние, — в `DatabaseManager` (книга, п. 4.2).
 /// Тест: `StorageTests/DatabaseBridgeConcurrencyTests`.
-package class DatabaseBridge: ObservableObject, @unchecked Sendable {
+package final class DatabaseBridge: ObservableObject, Sendable {
     package static let shared = DatabaseBridge()
     
     package let db: DatabaseManager
-    private let apiKeyStore = ProviderAPIKeyStore.shared
+    /// Ключи провайдеров (UserDefaults); видно в модуле для `DatabaseBridge+Keys`.
+    let apiKeyStore = ProviderAPIKeyStore.shared
 
     /// DI-шов: изолированный home для тестов per-project БД. Дефолт — реальный
     /// home (прод-поведение не меняется). `let`, а не `var`: у общего
@@ -73,6 +68,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     /// Create a sub-agent chat owned by `parentID` in the program database.
     /// The child is marked "running" and is excluded from the sidebar by the
     /// parent filter — it surfaces in the right panel instead.
+    /// - Input: id родительского чата, ключ проекта, каталог и заголовок.
+    /// - Output: новый чат сабагента со статусом running; ошибка вставки идёт в лог.
+    /// - What: создаёт строку чата-ребёнка в базе программы.
+    /// - Dependencies: `DatabaseManager.insertSession`, `ChatSession`.
     package func createSubagentSession(
         parentSessionID: String,
         projectKey: String,
@@ -152,12 +151,20 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// - Input: id чата.
+    /// - Output: ожидаемые задачи чата или пустой список при ошибке.
+    /// - What: чтение из базы программы.
+    /// - Dependencies: `DatabaseManager.expectedTasks`, `AppLog.attempt`.
     package func expectedTasks(sessionId: String) -> [ExpectedTask] {
         AppLog.attempt("Load expected tasks of \(sessionId)") {
             try db.expectedTasks(sessionId: sessionId)
         } ?? []
     }
 
+    /// - Input: нет.
+    /// - Output: ожидаемые задачи всех чатов или пустой список при ошибке.
+    /// - What: чтение из базы программы.
+    /// - Dependencies: `DatabaseManager.allExpectedTasks`, `AppLog.attempt`.
     package func allExpectedTasks() -> [ExpectedTask] {
         AppLog.attempt("Load all expected tasks") { try db.allExpectedTasks() } ?? []
     }
@@ -177,6 +184,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     }
 
     /// Sub-agent chats of `parentID` from the program database.
+    /// - Input: id родителя и ключ проекта.
+    /// - Output: чаты сабагентов этого родителя.
+    /// - What: переводит строки базы в `ChatSession`.
+    /// - Dependencies: `DatabaseManager.childSessions`.
     package func loadChildSessions(parentID: String, projectKey: String) -> [ChatSession] {
         let records = AppLog.attempt("Load sub-agent chats of \(parentID)") {
             try db.childSessions(parentId: parentID)
@@ -203,6 +214,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     /// database (audit 2026-09-08). Messages for these sessions already
     /// route through the global store (`isTemporarySession`), so loading the
     /// session rows is enough to restore them across restarts.
+    /// - Input: нет.
+    /// - Output: неархивные чаты без проекта, кроме сабагентов.
+    /// - What: восстанавливает такие чаты после перезапуска.
+    /// - Dependencies: `DatabaseManager.getAllSessionsAcrossProjects`, `chatSession(from:)`.
     package func loadStandaloneSessions() -> [ChatSession] {
         let records = AppLog.attempt("Load standalone chats") {
             try db.getAllSessionsAcrossProjects()
@@ -219,6 +234,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     /// existing id keeps its row and only the mutable metadata is refreshed).
     /// Project chats are keyed by the normalized project path, standalone
     /// chats by the reserved `standalone` key. No project folder is written.
+    /// - Input: id, проект, заголовок, каталог, ветка, режим агента, модель и провайдер.
+    /// - Output: нет; ошибка базы идёт в лог.
+    /// - What: вставляет строку чата; у существующего id обновляет заголовок и модель.
+    /// - Dependencies: `DatabaseManager.insertSession`, `updateSessionTitle`, `updateSessionModel`.
     package func createSession(
         id: String,
         projectId: String,
@@ -267,10 +286,11 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     
     /// Persist the chat's plan steps so they survive an app restart.
     ///
-    /// Вход: `id` — чат; `steps` — шаги правой панели.
-    /// Выход: нет; ошибка базы логируется, чат продолжает работать.
-    /// Зависимости: `DatabaseManager.setSessionSteps`,
-    /// `SessionStepsPersistenceLogic.encode`.
+    /// - Input: `id` — чат; `steps` — шаги правой панели.
+    /// - Output: нет; ошибка базы логируется, чат продолжает работать.
+    /// - What: кодирует шаги в JSON и пишет в строку чата.
+    /// - Dependencies: `DatabaseManager.setSessionSteps`,
+    ///   `SessionStepsPersistenceLogic.encode`.
     package func setSessionSteps(sessionId id: String, steps: [TaskStep]) {
         do {
             try db.setSessionSteps(
@@ -284,9 +304,11 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
 
     /// Read the chat's persisted plan steps.
     ///
-    /// Вход: `sessionID` — чат. Выход: шаги или пустой список.
-    /// Зависимости: `DatabaseManager.getSessionSteps`,
-    /// `SessionStepsPersistenceLogic.decode`.
+    /// - Input: `sessionID` — чат.
+    /// - Output: шаги или пустой список.
+    /// - What: читает JSON шагов из строки чата и декодирует его.
+    /// - Dependencies: `DatabaseManager.getSessionSteps`,
+    ///   `SessionStepsPersistenceLogic.decode`.
     package func sessionSteps(forSessionID sessionID: String) -> [TaskStep] {
         SessionStepsPersistenceLogic.decode(
             AppLog.attempt("Read plan steps of \(sessionID)") {
@@ -296,6 +318,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     }
 
     /// Persist a session goal in the program database.
+    /// - Input: id чата и цель (nil — снять).
+    /// - Output: нет; ошибка базы идёт в лог.
+    /// - What: сохраняет цель чата.
+    /// - Dependencies: `DatabaseManager.setSessionGoal`.
     package func setSessionGoal(sessionId id: String, goal: String?) {
         do {
             try db.setSessionGoal(sessionId: id, goal: goal)
@@ -306,6 +332,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
 
     /// Persist the model and provider a chat uses.
     /// Returns true only when a row actually changed.
+    /// - Input: id чата, модель и провайдер.
+    /// - Output: true, если строка изменилась.
+    /// - What: сохраняет выбор модели чата.
+    /// - Dependencies: `DatabaseManager.updateSessionModel`.
     @discardableResult
     package func setSessionModel(sessionId id: String, modelID: String?, providerID: String?) -> Bool {
         do {
@@ -319,6 +349,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     /// Persist a chat's working directory and branch (a new tab chat inherits
     /// them from its parent). The owning project is not changed.
     /// Returns true only when a row actually changed.
+    /// - Input: id чата, каталог и ветка.
+    /// - Output: true, если строка изменилась.
+    /// - What: меняет рабочую копию чата, проект не трогает.
+    /// - Dependencies: `DatabaseManager.sessions` и его колонки.
     @discardableResult
     package func setSessionWorkingCopy(sessionId id: String, directory: String, branch: String?) -> Bool {
         guard let connection = db.db else { return false }
@@ -337,6 +371,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     /// the session row (project_id, directory) and the session route so the
     /// chat keeps its history, model and provider but now belongs to the
     /// project folder. Returns true only when the row changed.
+    /// - Input: id чата, путь проекта и каталог.
+    /// - Output: true, если строка изменилась.
+    /// - What: переносит чат без проекта в проект: строку чата и маршрут.
+    /// - Dependencies: `DatabaseManager.updateSessionProject`, `DatabaseManager.setSessionRoute`.
     @discardableResult
     package func bindSessionToProject(sessionId id: String, projectId: String, directory: String) -> Bool {
         let normalized = ChatSession.normalizedPath(projectId)
@@ -356,6 +394,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
 
     /// Rename a session in the program database.
     /// Returns true only when a row actually changed.
+    /// - Input: id чата и новый заголовок.
+    /// - Output: true, если строка изменилась.
+    /// - What: переименование в базе программы.
+    /// - Dependencies: `DatabaseManager.updateSessionTitle`.
     @discardableResult
     package func renameSession(id: String, title: String) -> Bool {
         do {
@@ -369,6 +411,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     /// True when the program database still holds this session. Sidebar rows
     /// use it to detect a chat that was deleted outside the UI instead of
     /// opening a permanently empty chat.
+    /// - Input: id чата.
+    /// - Output: true, если чат есть; ошибка базы читается как «нет».
+    /// - What: проверка для строк сайдбара.
+    /// - Dependencies: `DatabaseManager.hasSession`.
     package func sessionExists(id: String) -> Bool {
         AppLog.attempt("Check chat \(id) exists") { try db.hasSession(id: id) } ?? false
     }
@@ -385,6 +431,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     }
 
     /// Hard-delete a session (messages cascade) from the program database.
+    /// - Input: id чата.
+    /// - Output: true, если чат удалён.
+    /// - What: удаляет чат, сообщения уходят каскадом.
+    /// - Dependencies: `DatabaseManager.deleteSession`.
     @discardableResult
     package func deleteSession(id: String) -> Bool {
         do {
@@ -396,6 +446,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     }
 
     /// Archive a session in the program database.
+    /// - Input: id чата.
+    /// - Output: true, если чат помечен архивным.
+    /// - What: архивирует чат в базе программы.
+    /// - Dependencies: `DatabaseManager.archiveSession`.
     @discardableResult
     package func archiveSession(id: String) -> Bool {
         do {
@@ -426,6 +480,10 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     ) throws -> Void
 
     /// Сохранить сообщение в базе данных программы.
+    /// - Input: сообщение и id чата.
+    /// - Output: нет; ошибка базы идёт в лог.
+    /// - What: одной транзакцией обновляет сообщение и заменяет все его части.
+    /// - Dependencies: `DatabaseManager.inTransaction`, `insertMessage`, `saveMessagePart`.
     package func saveMessage(_ message: Message, sessionId: String) {
         AppLog.debug("💾 saveMessage: id=\(message.id), session=\(sessionId)")
         do {
@@ -460,136 +518,6 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
         }
     }
 
-    // MARK: - Provider & API Key Management
-    
-    /// Миграция провайдеров в БД + API keys в UserDefaults
-    package func migrateProvidersToSecureStorage(providers: [CustomProvider]) {
-        for provider in providers {
-            // Save API key to UserDefaults
-            let apiKey = provider.apiKey
-            if !apiKey.isEmpty {
-                do {
-                    try apiKeyStore.saveAPIKey(apiKey, for: provider.id)
-                   AppLog.append("✅ Migrated API key for provider: \(provider.id)")
-                } catch {
-                   AppLog.append("❌ Failed to migrate API key for \(provider.id): \(error)")
-                }
-            }
-            
-            // Save provider metadata to DB (future implementation)
-            // Provider table insert here
-        }
-    }
-    
-    /// Получить API key провайдера из UserDefaults
-    package func getProviderAPIKey(providerId: String) -> String? {
-        guard apiKeyStore.hasAPIKey(for: providerId) else { return nil }
-        do {
-            return try apiKeyStore.getAPIKey(for: providerId)
-        } catch {
-           AppLog.append("⚠️ Failed to read API key for provider \(providerId): \(error)")
-            return nil
-        }
-    }
-    
-    /// Проверить наличие API key
-    package func hasProviderAPIKey(providerId: String) -> Bool {
-        apiKeyStore.hasAPIKey(for: providerId)
-    }
-    
-    /// Сохранить новый API key
-    package func saveProviderAPIKey(providerId: String, apiKey: String) {
-        do {
-            try apiKeyStore.saveAPIKey(apiKey, for: providerId)
-        } catch {
-           AppLog.append("❌ Failed to save API key: \(error)")
-        }
-    }
-    
-    /// Удалить API key провайдера
-    package func deleteProviderAPIKey(providerId: String) {
-        do {
-            try apiKeyStore.deleteAPIKey(for: providerId)
-        } catch {
-           AppLog.append("❌ Failed to delete API key: \(error)")
-        }
-    }
-    
-    // MARK: - Full-Text Search
-    
-    /// Поиск сообщений через FTS5
-    package func searchMessages(query: String) -> [String] {
-        do {
-            return try db.searchMessages(query: query, limit: 50)
-        } catch {
-           AppLog.append("❌ Search failed: \(error)")
-            return []
-        }
-    }
-    
-    // MARK: - Maintenance
-    
-    /// Выполнить maintenance если нужно (vacuum раз в неделю)
-    package func performMaintenanceIfNeeded() {
-        db.performMaintenanceIfNeeded()
-    }
-    
-    // MARK: - Helper Methods
-    
-    /// Преобразует роль сообщения в строку для БД.
-    ///
-    /// - Input: role — MessageRole.
-    /// - Output: String — user, assistant или system.
-    /// - What: Прямое сопоставление case → строка.
-    /// - Dependencies: MessageRole
-    package func roleToString(_ role: MessageRole) -> String {
-        switch role {
-        case .user: return "user"
-        case .assistant: return "assistant"
-        case .system: return "system"
-        }
-    }
-    
-    /// Преобразует строку из БД в роль сообщения.
-    ///
-    /// - Input: string — сохранённое значение роли.
-    /// - Output: MessageRole — соответствующая роль; неизвестная строка трактуется как .user.
-    /// - What: switch по строкам user/assistant/system с запасным вариантом .user.
-    /// - Dependencies: MessageRole
-    package func stringToRole(_ string: String) -> MessageRole {
-        switch string {
-        case "user": return .user
-        case "assistant": return .assistant
-        case "system": return .system
-        default: return .user
-        }
-    }
-
-    /// Декодирует JSON с параметрами отправки сообщения.
-    ///
-    /// - Input: json — JSON-строка или nil.
-    /// - Output: MessageSendInfo? — nil при nil, неверной кодировке или ошибке декодирования.
-    /// - What: Переводит строку в UTF-8 Data и декодирует через JSONDecoder.
-    /// - Dependencies: MessageSendInfo, JSONDecoder
-    package static func decodeSendInfo(_ json: String?) -> MessageSendInfo? {
-        guard let json, let data = json.data(using: .utf8) else { return nil }
-        return AppLog.attempt("Decode message send info") {
-            try JSONDecoder().decode(MessageSendInfo.self, from: data)
-        }
-    }
-
-    /// Кодирует параметры отправки сообщения в JSON-строку.
-    ///
-    /// - Input: info — MessageSendInfo или nil.
-    /// - Output: String? — JSON или nil при nil/ошибке кодирования.
-    /// - What: Кодирует через JSONEncoder и превращает Data в UTF-8 строку.
-    /// - Dependencies: MessageSendInfo, JSONEncoder
-    package static func encodeSendInfo(_ info: MessageSendInfo?) -> String? {
-        guard let info,
-              let data = AppLog.attempt("Encode message send info", { try JSONEncoder().encode(info) })
-        else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
     package init(db: DatabaseManager = .shared, projectHomeDirectory: URL? = nil) {
         self.db = db
         self.projectHomeDirectory = projectHomeDirectory

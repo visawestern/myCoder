@@ -10,7 +10,7 @@ struct UncheckedSendableRatchetTests {
 
     /// Разрешённые исключения: тип → файл его теста (от корня репозитория).
     static let allowed: [String: String] = [
-        "DatabaseBridge": "myCoder/StorageTests/DatabaseBridgeConcurrencyTests.swift",
+        "DatabaseManager": "myCoder/StorageTests/DatabaseManagerConcurrencyTests.swift",
         "DeadlineTimer": "myCoder/ServicesExecutionTests/DeadlineTimerConcurrencyTests.swift",
         "StdioMCPSession": "myCoder/ServicesTests/StdioMCPSessionConcurrencyTests.swift"
     ]

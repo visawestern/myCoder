@@ -38,6 +38,7 @@
 - Книга 4.2: отметка в книге — 3 исключения @unchecked Sendable с тестами, NSLock 56 → 14
 - Влита ветка зачистки линтера (function-contract 3 650 → 196), исправлены 9 ошибок сборки из неё; прогресс 1.2, 1.3, 9.3 в книге
 - Исправлена ещё одна ошибка сборки из ветки зачистки: approvalCard перенесён в MessageRowView+Parts как private, а вызывается из MessageRowView
+- Линтер без долга (п. 9.3): baseline пуст — 196 недостающих контрактов функций дописаны, большие файлы разделены по смыслу (DatabaseBridge, CodeIndexStore, LSPClient, AntiBrowserAutomationBridge, ProjectSpecStore, SpecWizardSession, ToolProtocolStripping, MessageStore, ChatPanelView+Scroll, ContextAssemblyLogLogic, SmartElementFinder), все ≤ 600 строк. Исключение @unchecked Sendable перенесено с DatabaseBridge на DatabaseManager: соединение под NSLock, повторное открытие атомарно, новый стресс-тест DatabaseManagerConcurrencyTests. Ратчет: цель 0, тест на пустой baseline.
 
 #### Книга улучшений (2026-12-17)
 

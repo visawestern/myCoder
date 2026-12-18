@@ -232,12 +232,20 @@ package class MessageStore: ObservableObject {
     // MARK: - Cross-session access
 
     /// Messages of any loaded session, whether or not it is on screen.
+    /// - Input: id сессии (nil — лента без сессии).
+    /// - Output: сообщения загруженной ленты этой сессии или пустой массив.
+    /// - What: чтение без побочных эффектов, лента может быть не на экране.
+    /// - Dependencies: `feeds`.
     package func messages(in sessionID: String?) -> [Message] {
         feeds[sessionID ?? ""]?.messages ?? []
     }
 
     /// One message by id across every loaded session. A running turn must use
     /// this instead of the visible feed: the user may have switched chats.
+    /// - Input: id сообщения.
+    /// - Output: сообщение из любой загруженной ленты или nil.
+    /// - What: перебор всех лент; видимая лента для этого не годится.
+    /// - Dependencies: `feeds`.
     package func message(id: String) -> Message? {
         for feed in feeds.values {
             if let message = feed.messages.first(where: { $0.id == id }) {
@@ -250,6 +258,10 @@ package class MessageStore: ObservableObject {
     /// Session that owns a message. Streaming callbacks identify their turn by
     /// message id and must resolve the chat from it, because the visible feed
     /// may be a different conversation.
+    /// - Input: id сообщения.
+    /// - Output: id сессии, в ленте которой оно лежит, или nil.
+    /// - What: по нему стриминговые колбэки находят свой чат.
+    /// - Dependencies: `feeds`.
     package func sessionID(owningMessageID: String) -> String? {
         feeds.first(where: { $0.value.messages.contains { $0.id == owningMessageID } })?.key
     }
@@ -257,18 +269,33 @@ package class MessageStore: ObservableObject {
     /// Whether the session already has a loaded feed (cached, not necessarily
     /// shown). Selecting such a chat must not re-read and replace its history:
     /// a background stream may be ahead of the last database write.
+    /// - Input: id сессии.
+    /// - Output: true, если у сессии уже есть непустая лента в памяти.
+    /// - What: защищает фоновый стрим от перечитывания истории из базы.
+    /// - Dependencies: `feeds`.
     package func hasLoadedMessages(sessionID: String) -> Bool {
         !(feeds[sessionID]?.messages.isEmpty ?? true)
     }
 
     // MARK: - Mutation
 
+    /// - Input: сообщение.
+    /// - Output: нет; сообщение в ленте текущей сессии и в базе.
+    /// - What: короткая форма для видимого чата.
+    /// - Dependencies: `append(_:to:)`, `currentSessionID`.
     package func append(_ message: Message) {
         append(message, to: currentSessionID)
     }
 
     /// Append to a specific session. Streaming routes capture their session
     /// before the first await and always write there.
+    /// - Input: сообщение и id сессии, захваченный до первого await.
+    /// - Output: нет; лента сессии растёт, сообщение сохранено в базе (кроме ленты без
+    ///   сессии, о чём пишется в лог).
+    /// - What: пустой ленте ставит глобальный индекс первой строки, обновляет индекс
+    ///   навигатора для сообщений пользователя и обрезает голову ленты.
+    /// - Dependencies: `ChatHistoryWindowLogic`, `UserMessageIndexLogic.appending`,
+    ///   `prune(_:)`, `dbBridge.saveMessage`, `refreshStreamingSessions`.
     package func append(_ message: Message, to sessionID: String?) {
         let key = sessionID ?? ""
         // S11: фоновый чат не на экране — его строки не перерисовывают
@@ -310,6 +337,13 @@ package class MessageStore: ObservableObject {
         refreshStreamingSessions()
     }
 
+    /// - Input: id сообщения и замыкание правки.
+    /// - Output: нет; сообщение изменено в своей ленте (или в отложенных стримах после
+    ///   прыжка навигатора), запись в базу поставлена в очередь.
+    /// - What: ищет с конца видимой ленты; видимую панель перерисовывает не чаще
+    ///   кадра во время стрима, фоновые чаты её не трогают.
+    /// - Dependencies: `locateFeedMessage(id:)`, `publishChange(coalescing:)`,
+    ///   `streamingWriter.note`, `refreshStreamingSessions`.
     package func update(id: String, mutate: (inout Message) -> Void) {
         // S1: стримящееся сообщение почти всегда последнее в видимой ленте —
         // ищем с конца и сначала там, а не перебором всех лент на каждый чанк.
@@ -343,15 +377,17 @@ package class MessageStore: ObservableObject {
         refreshStreamingSessions()
     }
 
-    /// Reattaches in-memory approval cards after a session switch. Pending
-    /// approvals live in `ToolApprovalCenter`, not the database, so a history
-    /// reload must merge them back into the matching assistant message.
     /// Remove a message from the feed AND from the database.
     ///
     /// Used to roll back a compaction: the summary is only an appended
     /// message, so removing it restores the full model-bound history. The
     /// original turns were never dropped from the feed — only from the
     /// model's view — which is what makes the rollback exact.
+    /// - Input: id сообщения.
+    /// - Output: true, если сообщение нашлось и удалено из ленты и базы.
+    /// - What: отменяет его отложенную запись, чтобы она не вернула удалённое.
+    /// - Dependencies: `UserMessageIndexLogic.removing`, `streamingWriter.cancel`,
+    ///   `dbBridge.deleteMessage`, `refreshStreamingSessions`.
     @discardableResult
     package func remove(id: String) -> Bool {
         guard let key = feeds.first(where: { $0.value.messages.contains { $0.id == id } })?.key,
@@ -377,6 +413,14 @@ package class MessageStore: ObservableObject {
         return true
     }
 
+    /// Reattaches in-memory approval cards after a session switch. Pending
+    /// approvals live in `ToolApprovalCenter`, not the database, so a history
+    /// reload must merge them back into the matching assistant message.
+    /// - Input: карточки ожидающих подтверждений по id ответа ассистента.
+    /// - Output: нет; у сообщений видимой ленты обновлены `pendingApprovals`.
+    /// - What: правка идёт через локальную копию ленты (иначе нарушение
+    ///   эксклюзивного доступа к словарю).
+    /// - Dependencies: `feeds`, `visibleKey`.
     package func setPendingApprovals(_ approvalsByAssistant: [String: [PendingToolApproval]]) {
         guard !messages.isEmpty else { return }
         objectWillChange.send()
@@ -390,6 +434,10 @@ package class MessageStore: ObservableObject {
         feeds[visibleKey] = feed
     }
 
+    /// - Input: id сообщения.
+    /// - Output: нет; сообщение помечено законченным и не стримящимся.
+    /// - What: финал ответа модели.
+    /// - Dependencies: `update(id:mutate:)`.
     package func setFinished(id: String) {
         update(id: id) { msg in
             msg.isFinished = true
@@ -400,6 +448,10 @@ package class MessageStore: ObservableObject {
     /// Drop every loaded conversation. Used by tests and by a full reset; the
     /// panel itself calls `detach()` when no chat is selected so background
     /// turns keep their feeds.
+    /// - Input: нет.
+    /// - Output: нет; все ленты и выбор сессии сброшены.
+    /// - What: сначала дописывает отложенные записи в базу.
+    /// - Dependencies: `streamingWriter.flushAll`.
     package func clear() {
         streamingWriter.flushAll()
         objectWillChange.send()
@@ -412,6 +464,10 @@ package class MessageStore: ObservableObject {
 
     /// Stop showing a chat without discarding any feed. A turn that is still
     /// streaming into one of those feeds keeps running.
+    /// - Input: нет.
+    /// - Output: нет; панель не показывает чат, ленты остаются в памяти.
+    /// - What: идущий в фоне ответ продолжает писать в свою ленту.
+    /// - Dependencies: `streamingWriter.flushAll`.
     package func detach() {
         streamingWriter.flushAll()
         currentSessionID = nil
@@ -419,99 +475,11 @@ package class MessageStore: ObservableObject {
         loadedSessionID = nil
     }
 
-    // MARK: - Window pruning (W1, owner 2026-12-12)
-
-    /// Hysteresis pruning: the feed may grow `pruneBuffer` messages past
-    /// `maxVisible` before old rows are dropped in one batch. This keeps
-    /// appends cheap and only trims the visible chat when it is pinned to
-    /// the bottom, where removed rows are far off-screen. Background feeds
-    /// are never on screen, so they can always be trimmed.
-    ///
-    /// - Input: none (the visible feed).
-    /// - Output: none; the visible feed may lose its oldest rows.
-    /// - What: trims the visible chat once it is pinned to the bottom.
-    /// - Dependencies: `prune(_:)`.
-    package func pruneIfNeeded() {
-        prune(visibleKey)
-    }
-
-    /// Trim one feed's head back to `maxVisible`.
-    ///
-    /// - Input: feed key (session id).
-    /// - Output: none; the feed keeps its newest `maxVisible` rows.
-    /// - What: dropped history stays reachable through upward paging
-    ///   (`hasMoreMessages`, `windowStart`). A middle window (navigator jump)
-    ///   and a head that still holds a running stream are left alone.
-    /// - Dependencies: `UserMessageNavigatorLogic.userMessageCount`.
-    package func prune(_ key: String) {
-        guard var feed = feeds[key], !feed.hasNewerMessages else { return }
-        guard feed.messages.count > maxVisible + pruneBuffer else { return }
-        if key == visibleKey && !isPinnedToBottom { return }
-
-        let dropCount = feed.messages.count - maxVisible
-        let dropped = feed.messages.prefix(dropCount)
-        guard !dropped.contains(where: \.isStreaming) else { return }
-        if let start = feed.windowStart {
-            // A windowed feed remembers its global position, so dropping rows
-            // from the top just moves the window forward.
-            feed.windowStart = start + dropCount
-        }
-        feed.olderUserMessageCount += UserMessageNavigatorLogic.userMessageCount(Array(dropped))
-        feed.messages.removeFirst(dropCount)
-        feed.hasMoreMessages = true
-        // Server paging asks for "the newest N"; N restarts from what is left.
-        feed.historyLimit = feed.messages.count
-        if key == visibleKey { objectWillChange.send() }
-        feeds[key] = feed
-    }
-
-    /// Find a message in the feeds, visible feed first, searching from the end.
-    ///
-    /// - Input: message id.
-    /// - Output: feed key and index, or nil.
-    /// - What: S1 — a streamed chunk updates the last row of the visible
-    ///   chat; scanning every feed front to back on every chunk was O(all
-    ///   messages) per token.
-    /// - Dependencies: `feeds`, `visibleKey`.
-    package func locateFeedMessage(id: String) -> (String, Int)? {
-        if let index = feeds[visibleKey]?.messages.lastIndex(where: { $0.id == id }) {
-            return (visibleKey, index)
-        }
-        for (key, feed) in feeds where key != visibleKey {
-            if let index = feed.messages.lastIndex(where: { $0.id == id }) {
-                return (key, index)
-            }
-        }
-        return nil
-    }
-
-    /// Publish a change, at most once per frame while a reply streams.
-    ///
-    /// - Input: `coalescing` — true for a delta of a streaming message.
-    /// - Output: none; `objectWillChange` fires now or once more next frame.
-    /// - What: S2 — tokens arrive dozens of times a second; re-rendering the
-    ///   chat for each one starved the main thread and the stream stuttered.
-    ///   Every other change publishes immediately.
-    /// - Dependencies: `ChatWindowLogic.shouldPublishStreamingNow`.
-    package func publishChange(coalescing: Bool) {
-        let now = ProcessInfo.processInfo.systemUptime
-        guard coalescing,
-              !ChatWindowLogic.shouldPublishStreamingNow(lastPublish: lastStreamingPublishAt, now: now) else {
-            lastStreamingPublishAt = now
-            objectWillChange.send()
-            return
-        }
-        guard !isStreamingPublishScheduled else { return }
-        isStreamingPublishScheduled = true
-        let delay = max(0, ChatWindowLogic.streamingPublishInterval - (now - lastStreamingPublishAt))
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self else { return }
-            self.isStreamingPublishScheduled = false
-            self.lastStreamingPublishAt = ProcessInfo.processInfo.systemUptime
-            self.objectWillChange.send()
-        }
-    }
-
+    /// - Input: нет.
+    /// - Output: нет; `streamingSessionIDs` равен множеству сессий с идущим стримом.
+    /// - What: учитывает и стримы, отложенные прыжком навигатора; публикует только
+    ///   при изменении.
+    /// - Dependencies: `feeds`.
     package func refreshStreamingSessions() {
         var ids: Set<String> = []
         for (key, feed) in feeds where !key.isEmpty {
@@ -539,6 +507,12 @@ package class MessageStore: ObservableObject {
     /// code blocks and images have their own views. Prewarming the raw message
     /// text would therefore build entries no row ever asks for, so the same
     /// split is applied here.
+    /// - Input: сообщения для прогрева (по умолчанию — видимая лента).
+    /// - Output: нет; запущена фоновая задача прогрева, предыдущая отменена.
+    /// - What: греет только прозу последних восьми законченных сообщений, затем
+    ///   строки рендера.
+    /// - Dependencies: `MarkdownMediaSegmentLogic.proseTexts`,
+    ///   `MarkdownAttributedStringBuilder.prewarm`, `scheduleRenderedPrewarm`.
     package func scheduleMarkdownPrewarm(for messages: [Message]? = nil) {
         // Полная история больше не режется пагинатором, поэтому prewarm
         // греет только видимый хвост (чат открывается у низа): остальные

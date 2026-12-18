@@ -20,16 +20,16 @@ package final class SpecWizardSession: ObservableObject {
     @Published package private(set) var latestRevision: ProjectSpecRevision?
     @Published package var nodes: [ProjectSpecNode] = []
     @Published package private(set) var isLoading = false
-    @Published package private(set) var lastSavedAt: Date?
+    @Published package internal(set) var lastSavedAt: Date?
     @Published package var errorMessage: String?
 
     package let projectPath: String
     package var projectName: String
 
-    private let database: ProjectDatabaseManager
+    let database: ProjectDatabaseManager
     package let store: ProjectSpecStore
     private let planner: SpecPlannerService
-    private let providerID: String?
+    let providerID: String?
     private let routeProvider: (String, String?) -> SpecPlannerRoute?
     private let languageProvider: () -> AppLanguage
     package let projectID: String
@@ -65,12 +65,20 @@ package final class SpecWizardSession: ObservableObject {
 
     // MARK: - Loaded state
 
+    /// - Input: база проекта.
+    /// - Output: сохранённый черновик мастера или nil.
+    /// - What: читает JSON черновика из метаданных проекта.
+    /// - Dependencies: `ProjectDatabaseManager.metadataValue`, `JSONDecoder`.
     private static func loadDraft(from database: ProjectDatabaseManager) -> SpecWizardDraft? {
         guard let raw = try? database.metadataValue(forKey: "spec_wizard_draft"),
               let data = raw.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(SpecWizardDraft.self, from: data)
     }
 
+    /// - Input: нет.
+    /// - Output: нет; заполняет реплики, вопрос, ревизию ТЗ и узлы.
+    /// - What: восстанавливает состояние мастера из базы при открытии.
+    /// - Dependencies: `store`, `decodeLastQuestion`.
     private func loadPersistedState() {
         if let stored = try? store.turns(projectID: projectID) {
             turns = stored.map { SpecPlannerTurn(role: $0.role, content: $0.content) }
@@ -88,6 +96,10 @@ package final class SpecWizardSession: ObservableObject {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет; выставляет текущий вопрос или итог интервью.
+    /// - What: разбирает последнюю реплику планировщика; done — итог, иначе карточка вопроса.
+    /// - Dependencies: `turns`, `SpecInterviewQuestion`.
     private func decodeLastQuestion() {
         guard let lastPlannerTurn = turns.last(where: { $0.role == "planner" }),
               let data = lastPlannerTurn.content.data(using: .utf8),
@@ -108,109 +120,16 @@ package final class SpecWizardSession: ObservableObject {
         }
     }
 
-    // MARK: - Draft persistence
-
-    /// Writes the small gate draft, the settings row and the five checklist
-    /// rows in one pass. Returns false and surfaces the error on the view.
-    @discardableResult
-    package func saveDraft() -> Bool {
-        var storedDraft = draft
-        storedDraft.updatedAt = Date().timeIntervalSince1970
-        let now = Int64(Date().timeIntervalSince1970)
-        let plannerProviderID = draft.plannerProviderID.isEmpty
-            ? providerID
-            : draft.plannerProviderID
-        let coderProviderID = draft.coderProviderID.isEmpty
-            ? providerID
-            : draft.coderProviderID
-        do {
-            let existing = try store.settings(projectID: projectID)
-            var settings = ProjectSpecSettings(
-                projectID: projectID,
-                plannerProviderID: plannerProviderID,
-                plannerModelID: draft.plannerModel,
-                coderProviderID: coderProviderID,
-                coderModelID: draft.coderModel,
-                status: draft.status.rawValue,
-                currentStep: draft.visibleStep.rawValue,
-                briefGoal: draft.goal,
-                briefStack: draft.stack,
-                briefConstraints: draft.constraints,
-                createdAt: existing?.createdAt ?? now,
-                updatedAt: now,
-                completedAt: draft.status == .draft ? nil : (existing?.completedAt ?? now)
-            )
-            settings.status = draft.status.rawValue
-            try store.saveSettings(settings)
-            try store.replaceChecklist(projectID: projectID, items: checklistItems(now: now))
-
-            let data = try JSONEncoder().encode(storedDraft)
-            guard let raw = String(data: data, encoding: .utf8) else {
-                errorMessage = "Could not save the setup draft"
-                return false
-            }
-            try database.setMetadataValue(raw, forKey: "spec_wizard_draft")
-            lastSavedAt = Date()
-            return true
-        } catch {
-            errorMessage = error.localizedDescription
-            return false
-        }
-    }
-
-    private func checklistItems(now: Int64) -> [ProjectSpecChecklistItem] {
-        let titles: [SpecWizardChecklistLogic.ItemID: String] = [
-            .models: "Planning and coding models",
-            .brief: "Project description",
-            .interview: "Project questions",
-            .specification: "Technical specification",
-            .decomposition: "Task breakdown"
-        ]
-        return SpecWizardChecklistLogic.items(for: draft).enumerated().map { index, item in
-            ProjectSpecChecklistItem(
-                id: "\(projectID):\(item.id.rawValue)",
-                projectID: projectID,
-                itemKey: item.id.rawValue,
-                title: titles[item.id] ?? item.id.rawValue,
-                state: checklistState(item.state),
-                detail: nil,
-                sortOrder: Int64(index),
-                updatedAt: now
-            )
-        }
-    }
-
-    private func checklistState(_ state: SpecWizardChecklistLogic.ItemState) -> String {
-        switch state {
-        case .done: return "done"
-        case .pending: return "pending"
-        case .upcoming: return "upcoming"
-        }
-    }
-
-    package func appendHistory(action: String,
-                               entityType: String,
-                               entityID: String,
-                               payloadJSON: String? = nil) {
-        let entry = ProjectSpecHistoryEntry(
-            id: UUID().uuidString,
-            projectID: projectID,
-            entityType: entityType,
-            entityID: entityID,
-            action: action,
-            payloadJSON: payloadJSON,
-            actor: "user",
-            createdAt: Int64(Date().timeIntervalSince1970)
-        )
-        try? store.appendHistory(entry)
-    }
-
     // MARK: - Navigation
 
     /// Opens a wizard step. Any phase the data has already unlocked can be
     /// reopened — that is how the user gets back to models/stack after a
     /// restart. The furthest reached step is never skipped, and the position
     /// is written to the project database before the view shows it.
+    /// - Input: шаг мастера.
+    /// - Output: true, если шаг открыт и позиция сохранена.
+    /// - What: открывает уже доступный шаг; при ошибке сохранения возвращает прежний.
+    /// - Dependencies: `saveDraft`, `appendHistory`.
     @discardableResult
     package func go(to step: SpecWizardStep) -> Bool {
         guard !isLoading else { return false }
@@ -241,6 +160,10 @@ package final class SpecWizardSession: ObservableObject {
     ///
     /// The answer only reaches the transcript together with the planner's
     /// reply: a failed turn stores nothing, so retrying cannot duplicate it.
+    /// - Input: ответ пользователя или пустая строка для первого вопроса.
+    /// - Output: true, если планировщик ответил и обе реплики сохранены.
+    /// - What: один ход интервью; при ошибке в истории ничего не остаётся.
+    /// - Dependencies: `route(for:)`, `nextQuestion`, `ProjectSpecStore.appendTurn`, `saveDraft`.
     @discardableResult
     package func submitAnswer(_ answer: String) async -> Bool {
         guard !isLoading else { return false }
@@ -310,6 +233,10 @@ package final class SpecWizardSession: ObservableObject {
 
     /// Starts the interview on first entry. A restart with stored turns never
     /// asks the first question twice.
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: задаёт первый вопрос, если интервью ещё не начато и открыт его шаг.
+    /// - Dependencies: `submitAnswer`.
     package func startInterviewIfNeeded() async {
         guard turns.isEmpty, !draft.interviewComplete, draft.visibleStep == .interview else { return }
         await submitAnswer("")
@@ -319,6 +246,10 @@ package final class SpecWizardSession: ObservableObject {
     /// re-checks how well the task is understood and either asks the next
     /// question or returns an updated summary. A failed request restores the
     /// completed state so the summary does not vanish.
+    /// - Input: уточнение пользователя.
+    /// - Output: true, если планировщик принял уточнение.
+    /// - What: снова открывает завершённое интервью; при ошибке возвращает итог.
+    /// - Dependencies: `submitAnswer`, `saveDraft`.
     @discardableResult
     package func clarify(_ text: String) async -> Bool {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -350,6 +281,10 @@ package final class SpecWizardSession: ObservableObject {
     /// A planner that keeps answering `done` while uncertain is sent back a
     /// bounded number of times, then its answer is accepted (the user can
     /// still Clarify) — the loop can never spin forever.
+    /// - Input: маршрут планировщика и реплики.
+    /// - Output: следующий вопрос или итог; бросает ошибку запроса.
+    /// - What: принимает done только при малой неуверенности, повторы ограничены.
+    /// - Dependencies: `SpecPlannerService.nextInterviewQuestion`, `SpecInterviewLogic`.
     private func nextQuestion(route: SpecPlannerRoute,
                               turns: [SpecPlannerTurn]) async throws -> SpecInterviewQuestion {
         var question = try await planner.nextInterviewQuestion(
@@ -377,6 +312,11 @@ package final class SpecWizardSession: ObservableObject {
 
     // MARK: - Specification
 
+    /// - Input: нет.
+    /// - Output: нет; ошибка показывается в `errorMessage`.
+    /// - What: пишет ТЗ планировщиком и сохраняет новую ревизию.
+    /// - Dependencies: `SpecPlannerService.generateSpecification`, `ProjectSpecStore.appendRevision`,
+    ///   `appendHistory`, `saveDraft`.
     package func generateSpecification() async {
         guard !isLoading else { return }
         guard draft.interviewComplete else {
@@ -426,6 +366,10 @@ package final class SpecWizardSession: ObservableObject {
 
     /// Local edits create a new immutable revision rather than mutating the
     /// one the decomposition was built from.
+    /// - Input: текст ТЗ после правки.
+    /// - Output: нет; пустой текст или ошибка базы попадают в `errorMessage`.
+    /// - What: сохраняет правку как новую ревизию, старая не меняется.
+    /// - Dependencies: `ProjectSpecStore.appendRevision`, `appendHistory`, `saveDraft`.
     package func saveSpecificationEdits(_ markdown: String) {
         let clean = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else {
@@ -459,6 +403,10 @@ package final class SpecWizardSession: ObservableObject {
 
     // MARK: - Tasks
 
+    /// - Input: нет.
+    /// - Output: нет; ошибка показывается в `errorMessage`.
+    /// - What: строит декомпозицию последней ревизии и сохраняет узлы и рёбра.
+    /// - Dependencies: `SpecPlannerService.generateDecomposition`, `ProjectSpecStore.insertDecomposition`.
     package func generateDecomposition() async {
         guard !isLoading else { return }
         guard let revision = latestRevision, draft.specVersion > 0 else {
@@ -532,6 +480,10 @@ package final class SpecWizardSession: ObservableObject {
         }
     }
 
+    /// - Input: узел декомпозиции.
+    /// - Output: узлы, от которых он зависит.
+    /// - What: читает рёбра последней ревизии.
+    /// - Dependencies: `ProjectSpecStore.edges`.
     package func dependencies(of node: ProjectSpecNode) -> [ProjectSpecNode] {
         guard let revision = latestRevision,
               let storedEdges = try? store.edges(revisionID: revision.id) else { return [] }
@@ -541,6 +493,10 @@ package final class SpecWizardSession: ObservableObject {
 
     // MARK: - Finish
 
+    /// - Input: флаг принудительного завершения.
+    /// - Output: true, если мастер завершён и черновик сохранён.
+    /// - What: без флага требует готовых ТЗ и декомпозиции.
+    /// - Dependencies: `SpecWizardChecklistLogic.canFinish`, `saveDraft`, `appendHistory`.
     @discardableResult
     package func finishWizard(forced: Bool) -> Bool {
         if !forced {
@@ -566,6 +522,10 @@ package final class SpecWizardSession: ObservableObject {
 
     // MARK: - Routing
 
+    /// - Input: модель планировщика.
+    /// - Output: маршрут запроса или nil с текстом ошибки.
+    /// - What: выбирает провайдера для модели планировщика.
+    /// - Dependencies: `routeProvider`.
     private func route(for model: String) -> SpecPlannerRoute? {
         guard !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             errorMessage = "Choose a planning model"

@@ -2,11 +2,6 @@ import Foundation
 import SQLite
 import MyCoderCore
 
-// MARK: - Records
-
-
-// MARK: - Store
-
 private let ssProjectID = Expression<String>("project_id")
 private let ssPlannerProviderID = Expression<String?>("planner_provider_id")
 private let ssPlannerModelID = Expression<String?>("planner_model_id")
@@ -79,22 +74,6 @@ private let seToNodeID = Expression<String>("to_node_id")
 private let seKind = Expression<String>("kind")
 private let seCreatedAt = Expression<Int64>("created_at")
 
-private let shID = Expression<String>("id")
-private let shProjectID = Expression<String>("project_id")
-private let shEntityType = Expression<String>("entity_type")
-private let shEntityID = Expression<String>("entity_id")
-private let shAction = Expression<String>("action")
-private let shPayload = Expression<String?>("payload")
-private let shActor = Expression<String>("actor")
-private let shCreatedAt = Expression<Int64>("created_at")
-
-private let snsID = Expression<String>("id")
-private let snsProjectID = Expression<String>("project_id")
-private let snsNodeID = Expression<String>("node_id")
-private let snsSessionID = Expression<String>("session_id")
-private let snsState = Expression<String>("state")
-private let snsCreatedAt = Expression<Int64>("created_at")
-private let snsUpdatedAt = Expression<Int64>("updated_at")
 
 /// CRUD boundary for the spec wizard tables. The store never updates a TZ
 /// revision or deletes history: those are append-only by contract. The only
@@ -102,9 +81,10 @@ private let snsUpdatedAt = Expression<Int64>("updated_at")
 /// All tables live in the project's namespace inside the single global
 /// database (директива 2026-11-14).
 package final class ProjectSpecStore {
-    private let db: Connection
+    /// Связь с общей базой; видна в модуле для `ProjectSpecStore+History`.
+    let db: Connection
     /// Префикс пространства имён проекта (`ProjectTableNamespace.tablePrefix`).
-    private let prefix: String
+    let prefix: String
 
     package init(db: Connection, prefix: String) {
         self.db = db
@@ -118,11 +98,13 @@ package final class ProjectSpecStore {
     private var specRequirements: Table { Table("\(prefix)_spec_requirements") }
     private var specNodes: Table { Table("\(prefix)_spec_nodes") }
     private var specEdges: Table { Table("\(prefix)_spec_edges") }
-    private var specHistory: Table { Table("\(prefix)_spec_history") }
-    private var specNodeSessions: Table { Table("\(prefix)_spec_node_sessions") }
 
     // MARK: Settings
 
+    /// - Input: настройки мастера ТЗ проекта.
+    /// - Output: нет; бросает ошибку SQL.
+    /// - What: вставляет или заменяет строку настроек проекта.
+    /// - Dependencies: `specSettings`, колонки `ss*`.
     package func saveSettings(_ value: ProjectSpecSettings) throws {
         try db.run(specSettings.insert(or: .replace,
             ssProjectID <- value.projectID,
@@ -141,6 +123,10 @@ package final class ProjectSpecStore {
         ))
     }
 
+    /// - Input: id проекта.
+    /// - Output: настройки или nil, если мастер ещё не запускали.
+    /// - What: одна строка настроек.
+    /// - Dependencies: `specSettings`, колонки `ss*`.
     package func settings(projectID: String) throws -> ProjectSpecSettings? {
         guard let row = try db.pluck(specSettings.filter(ssProjectID == projectID)) else {
             return nil
@@ -164,6 +150,10 @@ package final class ProjectSpecStore {
 
     // MARK: Checklist
 
+    /// - Input: id проекта и новый чек-лист.
+    /// - Output: нет; бросает ошибку SQL.
+    /// - What: заменяет весь чек-лист проекта одной транзакцией.
+    /// - Dependencies: `specChecklist`, колонки `ci*`.
     package func replaceChecklist(projectID: String, items: [ProjectSpecChecklistItem]) throws {
         try db.transaction {
             try db.run(specChecklist.filter(ciProjectID == projectID).delete())
@@ -182,6 +172,10 @@ package final class ProjectSpecStore {
         }
     }
 
+    /// - Input: id проекта.
+    /// - Output: пункты чек-листа по порядку и ключу.
+    /// - What: чтение чек-листа.
+    /// - Dependencies: `specChecklist`, `SQLiteSafeQuery`.
     package func checklist(projectID: String) throws -> [ProjectSpecChecklistItem] {
         let query = specChecklist
             .filter(ciProjectID == projectID)
@@ -202,6 +196,10 @@ package final class ProjectSpecStore {
 
     // MARK: Interview turns
 
+    /// - Input: id проекта, роль, текст, JSON вариантов ответа и время.
+    /// - Output: сохранённая реплика со следующим номером.
+    /// - What: дописывает реплику интервью; номер — максимум по проекту плюс один.
+    /// - Dependencies: `specTurns`, колонки `st*`.
     @discardableResult
     package func appendTurn(projectID: String,
                     role: String,
@@ -232,6 +230,10 @@ package final class ProjectSpecStore {
         return turn
     }
 
+    /// - Input: id проекта.
+    /// - Output: реплики интервью по номеру.
+    /// - What: чтение истории интервью.
+    /// - Dependencies: `specTurns`, `SQLiteSafeQuery`.
     package func turns(projectID: String) throws -> [ProjectSpecTurn] {
         let query = specTurns
             .filter(stProjectID == projectID)
@@ -290,6 +292,10 @@ package final class ProjectSpecStore {
         return revision
     }
 
+    /// - Input: id проекта.
+    /// - Output: ревизии ТЗ по возрастанию версии.
+    /// - What: чтение ревизий.
+    /// - Dependencies: `specRevisions`, `SQLiteSafeQuery`.
     package func revisions(projectID: String) throws -> [ProjectSpecRevision] {
         let query = specRevisions
             .filter(srProjectID == projectID)
@@ -308,12 +314,20 @@ package final class ProjectSpecStore {
         }
     }
 
+    /// - Input: id проекта.
+    /// - Output: последняя ревизия ТЗ или nil.
+    /// - What: берёт последнюю из `revisions(projectID:)`.
+    /// - Dependencies: `revisions(projectID:)`.
     package func latestRevision(projectID: String) throws -> ProjectSpecRevision? {
         try revisions(projectID: projectID).last
     }
 
     // MARK: Requirements
 
+    /// - Input: требования одной ревизии.
+    /// - Output: нет; бросает ошибку SQL.
+    /// - What: вставляет требования одной транзакцией.
+    /// - Dependencies: `specRequirements`, колонки `sreq*`.
     package func insertRequirements(_ requirements: [ProjectSpecRequirement]) throws {
         try db.transaction {
             for requirement in requirements {
@@ -334,6 +348,10 @@ package final class ProjectSpecStore {
         }
     }
 
+    /// - Input: id ревизии.
+    /// - Output: требования ревизии по внешнему ключу.
+    /// - What: чтение требований.
+    /// - Dependencies: `specRequirements`, `SQLiteSafeQuery`.
     package func requirements(revisionID: String) throws -> [ProjectSpecRequirement] {
         let query = specRequirements
             .filter(sreqRevisionID == revisionID)
@@ -357,6 +375,10 @@ package final class ProjectSpecStore {
 
     // MARK: Decomposition
 
+    /// - Input: узлы и рёбра декомпозиции.
+    /// - Output: нет; бросает `unknownNode`, если ребро ссылается на чужой узел.
+    /// - What: проверяет рёбра и вставляет узлы и рёбра одной транзакцией.
+    /// - Dependencies: `specNodes`, `specEdges`, `ProjectSpecStoreError`.
     package func insertDecomposition(nodes: [ProjectSpecNode], edges: [ProjectSpecEdge]) throws {
         let nodeIDs = Set(nodes.map(\.id))
         for edge in edges {
@@ -397,6 +419,10 @@ package final class ProjectSpecStore {
         }
     }
 
+    /// - Input: id ревизии.
+    /// - Output: узлы ревизии по порядку и внешнему ключу.
+    /// - What: чтение узлов декомпозиции.
+    /// - Dependencies: `specNodes`, `decodeStringArray`.
     package func nodes(revisionID: String) throws -> [ProjectSpecNode] {
         let query = specNodes
             .filter(snRevisionID == revisionID)
@@ -419,6 +445,10 @@ package final class ProjectSpecStore {
         }
     }
 
+    /// - Input: id ревизии.
+    /// - Output: рёбра между узлами этой ревизии.
+    /// - What: берёт рёбра проекта и оставляет те, у которых оба конца в ревизии.
+    /// - Dependencies: `nodes(revisionID:)`, `specEdges`.
     package func edges(revisionID: String) throws -> [ProjectSpecEdge] {
         let nodes = try nodes(revisionID: revisionID)
         guard let projectID = nodes.first?.projectID else { return [] }
@@ -472,6 +502,10 @@ package final class ProjectSpecStore {
         return SpecDecomposition(nodes: mapped)
     }
 
+    /// - Input: JSON-массив строк или nil.
+    /// - Output: строки или пустой список при ошибке.
+    /// - What: разбор критериев приёмки; сбой разбора идёт в лог.
+    /// - Dependencies: `JSONDecoder`, `AppLog.attempt`.
     private static func decodeStringArray(_ json: String?) -> [String] {
         guard let json, let data = json.data(using: .utf8),
               let values = AppLog.attempt("Decode spec string list", {
@@ -495,6 +529,10 @@ package final class ProjectSpecStore {
         return SpecNodeExecutionLogic.nextRunnableNode(nodes: nodes, edges: edges)
     }
 
+    /// - Input: id узла, новый статус и время.
+    /// - Output: true, если строка изменилась.
+    /// - What: единственное изменяемое поле узла — статус.
+    /// - Dependencies: `specNodes`.
     @discardableResult
     package func updateNodeStatus(nodeID: String, status: String, updatedAt: Int64) throws -> Bool {
         let changes = try db.run(
@@ -504,89 +542,5 @@ package final class ProjectSpecStore {
             )
         )
         return changes > 0
-    }
-
-    // MARK: History and node sessions
-
-    package func appendHistory(_ entry: ProjectSpecHistoryEntry) throws {
-        try db.run(specHistory.insert(
-            shID <- entry.id,
-            shProjectID <- entry.projectID,
-            shEntityType <- entry.entityType,
-            shEntityID <- entry.entityID,
-            shAction <- entry.action,
-            shPayload <- entry.payloadJSON,
-            shActor <- entry.actor,
-            shCreatedAt <- entry.createdAt
-        ))
-    }
-
-    package func history(projectID: String) throws -> [ProjectSpecHistoryEntry] {
-        let query = specHistory
-            .filter(shProjectID == projectID)
-            .order(shCreatedAt, shID)
-        return try SQLiteSafeQuery.rows(db.prepareRowIterator(query)).map { row in
-            ProjectSpecHistoryEntry(
-                id: row[shID],
-                projectID: row[shProjectID],
-                entityType: row[shEntityType],
-                entityID: row[shEntityID],
-                action: row[shAction],
-                payloadJSON: row[shPayload],
-                actor: row[shActor],
-                createdAt: row[shCreatedAt]
-            )
-        }
-    }
-
-    package func linkNodeSession(_ link: ProjectSpecNodeSession) throws {
-        if let existing = try db.pluck(
-            specNodeSessions.filter(snsNodeID == link.nodeID && snsSessionID == link.sessionID)
-        ) {
-            try db.run(specNodeSessions.filter(snsID == existing[snsID]).update(
-                snsState <- link.state,
-                snsUpdatedAt <- link.updatedAt
-            ))
-        } else {
-            try db.run(specNodeSessions.insert(
-                snsID <- link.id,
-                snsProjectID <- link.projectID,
-                snsNodeID <- link.nodeID,
-                snsSessionID <- link.sessionID,
-                snsState <- link.state,
-                snsCreatedAt <- link.createdAt,
-                snsUpdatedAt <- link.updatedAt
-            ))
-        }
-    }
-
-    @discardableResult
-    package func updateNodeSessionState(nodeID: String,
-                                sessionID: String,
-                                state: String,
-                                updatedAt: Int64) throws -> Bool {
-        let changes = try db.run(
-            specNodeSessions
-                .filter(snsNodeID == nodeID && snsSessionID == sessionID)
-                .update(snsState <- state, snsUpdatedAt <- updatedAt)
-        )
-        return changes > 0
-    }
-
-    package func nodeSessions(nodeID: String) throws -> [ProjectSpecNodeSession] {
-        let query = specNodeSessions
-            .filter(snsNodeID == nodeID)
-            .order(snsCreatedAt, snsID)
-        return try SQLiteSafeQuery.rows(db.prepareRowIterator(query)).map { row in
-            ProjectSpecNodeSession(
-                id: row[snsID],
-                projectID: row[snsProjectID],
-                nodeID: row[snsNodeID],
-                sessionID: row[snsSessionID],
-                state: row[snsState],
-                createdAt: row[snsCreatedAt],
-                updatedAt: row[snsUpdatedAt]
-            )
-        }
     }
 }
