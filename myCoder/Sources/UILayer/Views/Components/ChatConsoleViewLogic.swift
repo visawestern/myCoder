@@ -56,6 +56,42 @@ package enum ChatConsoleViewLogic {
         }
     }
 
+    /// Тон статус-строки консоли.
+    package enum StatusTone: Equatable {
+        case ok, waiting, error, idle
+    }
+
+    /// Готовая статус-строка: текст и тон.
+    package struct StatusLine: Equatable {
+        package let text: String
+        package let tone: StatusTone
+
+        package init(text: String, tone: StatusTone) {
+            self.text = text
+            self.tone = tone
+        }
+    }
+
+    /// - Input: подпись фазы хода, текст повтора/ошибки, идёт ли стрим,
+    ///   ждёт ли ход одобрения.
+    /// - Output: текст и тон статус-строки.
+    /// - What: приоритет у ошибки/повтора (янтарный), затем фаза (зелёная;
+    ///   ожидание одобрения — янтарное), затем Running/Idle.
+    /// - Dependencies: нет.
+    package static func statusLine(phase: String?,
+                                   retryStatus: String?,
+                                   isStreaming: Bool,
+                                   isAwaitingApproval: Bool) -> StatusLine {
+        if let retryStatus, !retryStatus.isEmpty {
+            return StatusLine(text: retryStatus, tone: .waiting)
+        }
+        if let phase, !phase.isEmpty {
+            return StatusLine(text: phase, tone: isAwaitingApproval ? .waiting : .ok)
+        }
+        return StatusLine(text: isStreaming ? L.t("Running…") : L.t("Idle"),
+                          tone: isStreaming ? .ok : .idle)
+    }
+
     /// - Input: записи сессии, текст фильтра `grep>` и выбранные чипы.
     /// - Output: записи в исходном порядке.
     /// - What: без выбранных чипов — все виды; с чипами — только строки

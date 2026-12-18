@@ -76,4 +76,23 @@ struct ChatConsoleViewLogicTests {
         #expect(history.first == .marker(.previousRun))
         #expect(history.filter { if case .marker = $0 { return true } else { return false } }.count == 1)
     }
+
+    @Test("Статус-строка: ошибка важнее фазы, фаза важнее простоя")
+    func statusLinePriority() {
+        let retry = ChatConsoleViewLogic.statusLine(
+            phase: "streaming…", retryStatus: "⚠︎ HTTP 429",
+            isStreaming: true, isAwaitingApproval: false)
+        #expect(retry == ChatConsoleViewLogic.StatusLine(text: "⚠︎ HTTP 429", tone: .waiting))
+        let phase = ChatConsoleViewLogic.statusLine(
+            phase: "streaming…", retryStatus: nil,
+            isStreaming: true, isAwaitingApproval: false)
+        #expect(phase.tone == .ok)
+        let approval = ChatConsoleViewLogic.statusLine(
+            phase: "waiting for approval: x", retryStatus: nil,
+            isStreaming: true, isAwaitingApproval: true)
+        #expect(approval.tone == .waiting, "ожидание одобрения не «работа идёт»")
+        let idle = ChatConsoleViewLogic.statusLine(
+            phase: nil, retryStatus: nil, isStreaming: false, isAwaitingApproval: false)
+        #expect(idle.tone == .idle)
+    }
 }

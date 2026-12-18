@@ -54,6 +54,19 @@ package struct ChatConsolePanel: View {
     private static let cyan = Color(red: 0.35, green: 0.95, blue: 0.95)
 
     private var sessionID: String { appState.selectedSession?.id ?? "" }
+
+    /// - Input: тон статуса.
+    /// - Output: цвет консоли.
+    /// - What: ok зелёный, waiting янтарный, error красный, idle тусклый.
+    /// - Dependencies: палитра консоли.
+    private func color(for tone: ChatConsoleViewLogic.StatusTone) -> Color {
+        switch tone {
+        case .ok: return Self.green
+        case .waiting: return Self.amber
+        case .error: return Self.red
+        case .idle: return Self.dim
+        }
+    }
     /// Подпись фазы хода (nil у терминальных фаз и без данных).
     private var phaseLabel: String? { phases.label(for: sessionID) }
     private var allEntries: [GenerationLogEntry] { store.entries(sessionID: sessionID) }
@@ -220,15 +233,20 @@ package struct ChatConsolePanel: View {
     }
 
     private var statusLine: some View {
-        HStack(spacing: 4) {
-            // Одно состояние хода (книга, п. 4.3): фаза движка, затем текст
-            // повтора, затем прежняя строка простоя.
-            Text(phaseLabel ?? store.status(sessionID: sessionID)
-                ?? (appState.isStreaming ? L.t("Running…") : L.t("Idle")))
+        // Одно состояние хода (книга, п. 4.3): приоритет текста и тон решает
+        // чистая логика, покрытая тестами.
+        let status = ChatConsoleViewLogic.statusLine(
+            phase: phaseLabel,
+            retryStatus: store.status(sessionID: sessionID),
+            isStreaming: appState.isStreaming,
+            isAwaitingApproval: {
+                if case .awaitingApproval = phases.phase(for: sessionID) { return true }
+                return false
+            }())
+        return HStack(spacing: 4) {
+            Text(status.text)
                 .interfaceFont(size: 11, design: .monospaced)
-                .foregroundColor(phaseLabel != nil
-                    ? Self.green
-                    : (store.status(sessionID: sessionID) == nil ? Self.dim : Self.amber))
+                .foregroundColor(color(for: status.tone))
                 .lineLimit(2)
             Text("█")
                 .interfaceFont(size: 11, design: .monospaced)

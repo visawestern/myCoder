@@ -56,7 +56,8 @@ extension ChatPanelView {
         }
 
         appState.isLoading = false
-        appState.endGeneration(sessionID: messageStore.currentSessionID)
+        // Фаза закрывается у остановленного хода, а не у открытого чата.
+        appState.endGeneration(sessionID: turnSessionID ?? messageStore.currentSessionID)
         
         if let id = currentAssistantMessageID {
             let streamedText = streamingText

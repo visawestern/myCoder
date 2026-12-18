@@ -15,10 +15,12 @@ extension AppState {
         if let workspace {
             selectWorkspace(workspace)
         }
+        // Фазу закрываем у сессии, которую покидаем (после nil её уже нет).
+        let leavingSessionID = selectedSession?.id
         selectedSession = nil
         selectedTask = nil
         isLoading = false
-        endGeneration(sessionID: selectedSession?.id)
+        endGeneration(sessionID: leavingSessionID)
         currentSteps = []
         vcsChanges = []
         sessionGitTotals = SessionGitTotals(additions: 0, deletions: 0)
