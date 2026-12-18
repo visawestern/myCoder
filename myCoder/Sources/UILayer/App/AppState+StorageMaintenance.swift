@@ -8,7 +8,7 @@ extension AppState {
     /// - What: best-effort обслуживание хранилища: ошибка идёт в лог, а не
     ///   исчезает (книга 5.1).
     /// - Dependencies: `AppLog`.
-    package func bestEffortStorage(_ what: String, _ operation: () throws -> Void) {
+    private func bestEffortStorage(_ what: String, _ operation: () throws -> Void) {
         do {
             try operation()
         } catch {
@@ -102,7 +102,7 @@ extension AppState {
             guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory) else { continue }
             let deleted = (try? projectDB.deleteArchivedSessions()) ?? 0
             count += deleted
-            if deleted > 0 { _ = try? projectDB.vacuum() }
+            if deleted > 0 { bestEffortStorage("project vacuum") { try projectDB.vacuum() } }
         }
         if count > 0 { bestEffortStorage("vacuum") { try databaseBridge.db.vacuum() } }
         if count > 0 { refreshProjectSessionUI() }
@@ -121,7 +121,7 @@ extension AppState {
             guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path, homeDirectory: homeDirectory) else { continue }
             let deleted = (try? projectDB.deleteSessionsOlderThan(days: days)) ?? 0
             count += deleted
-            if deleted > 0 { _ = try? projectDB.vacuum() }
+            if deleted > 0 { bestEffortStorage("project vacuum") { try projectDB.vacuum() } }
         }
         if count > 0 { bestEffortStorage("vacuum") { try databaseBridge.db.vacuum() } }
         if count > 0 { refreshProjectSessionUI() }
@@ -228,7 +228,7 @@ extension AppState {
         bestEffortStorage("vacuum") { try databaseBridge.db.vacuum() }
         for path in projectPathsForMaintenance {
             guard let projectDB = try? ProjectDatabaseManager.manager(forProjectPath: path) else { continue }
-            _ = try? projectDB.vacuum()
+            bestEffortStorage("project vacuum") { try projectDB.vacuum() }
         }
     }
 

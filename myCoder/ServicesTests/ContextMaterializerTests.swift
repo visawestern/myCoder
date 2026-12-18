@@ -334,4 +334,27 @@ struct ContextMaterializerTests {
             _ = try PromptChunker.chunk(context: context, limitBytes: 500)
         }
     }
+
+    @Test("Записанный символ уже не в тех строках — ошибка, а не чужой срез")
+    func staleSymbolAtRecordedLinesFails() throws {
+        let root = try makeProject()
+        defer { try? FileManager.default.removeItem(at: root) }
+        // Файл существует и размер тот же, но по записанным строкам символа
+        // `load` давно нет: молча отдавать строки 10-12 нельзя.
+        let stale = TaskReference(path: "Sample.swift", symbol: "load",
+                                  startLine: 10, endLine: 12, why: nil)
+        #expect(throws: LocalCompilerError.self) {
+            _ = try ContextMaterializer.block(for: stale, projectRoot: root.path)
+        }
+    }
+
+    @Test("Символ есть в запрошенных строках — срез отдаётся")
+    func matchingSymbolAtRecordedLinesRenders() throws {
+        let root = try makeProject()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fresh = TaskReference(path: "Sample.swift", symbol: "line",
+                                  startLine: 10, endLine: 12, why: nil)
+        let block = try ContextMaterializer.block(for: fresh, projectRoot: root.path)
+        #expect(block.contains("line 10"))
+    }
 }

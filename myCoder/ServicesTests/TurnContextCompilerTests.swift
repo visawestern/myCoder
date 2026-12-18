@@ -220,10 +220,16 @@ struct TurnContextCompilerTests {
     func staleSymbolFallsBackToWholeFile() throws {
         let root = try makeProject()
         defer { try? FileManager.default.removeItem(at: root) }
+        // Большой файл: только тогда ссылка точная (символ/строки) и её можно
+        // проверить на устаревание; маленький читался бы целиком.
+        let url = root.appendingPathComponent("UserStore.swift")
+        let filler = String(repeating: "// filler line for a precise reference\n", count: 400)
+        try (try String(contentsOf: url, encoding: .utf8) + "\n" + filler)
+            .write(to: url, atomically: true, encoding: .utf8)
         // Индекс построен по версии с `load`, потом файл переписан без него —
-        // точная ссылка на символ становится нечитаемой.
+        // точная ссылка на строки/символ становится нечитаемой.
         let board = try board(for: root, files: ["UserStore.swift"])
-        try "let x = 1\n".write(to: root.appendingPathComponent("UserStore.swift"), atomically: true, encoding: .utf8)
+        try "let x = 1\n".write(to: url, atomically: true, encoding: .utf8)
 
         let plan = LocalQueryPlan(
             intent: .fix,

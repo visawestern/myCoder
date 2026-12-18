@@ -329,8 +329,7 @@ extension ChatPanelView {
                     let partID = UUID().uuidString
                     // Аргументы храним как JSON (как в истории): блок результатов
                     // хода и другие потребители разбирают один формат.
-                    let argumentsJSON = (try? JSONSerialization.data(withJSONObject: call.arguments))
-                        .flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                    let argumentsJSON = NativeToolCall.jsonArguments(call.arguments)
                     toolPartsBox.appendRunning(
                         name: call.name,
                         args: argumentsJSON,

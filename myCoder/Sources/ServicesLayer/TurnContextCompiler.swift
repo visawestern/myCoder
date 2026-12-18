@@ -268,7 +268,9 @@ package enum TurnContextCompiler {
             }
             let block: String
             do {
-                if let stale = Self.staleIndexReason(
+                // Только для точных ссылок: whole-file и так читает файл целиком.
+                if (ref.startLine != nil || ref.symbol != nil),
+                   let stale = Self.staleIndexReason(
                     for: candidate, projectRoot: projectRoot, fileSize: fileSize) {
                     throw LocalCompilerError.materializationFailed(
                         path: candidate.path, reason: stale)

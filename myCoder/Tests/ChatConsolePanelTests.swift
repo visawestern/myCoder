@@ -59,7 +59,7 @@ struct ChatConsolePanelTests {
         #expect(state.consoleVisible && state.sidebarVisible)
     }
 
-    @Test("консоль рисуется справа или снизу по выбору, правая панель без консоли")
+    @Test("консоль рисуется справа или снизу по выбору пользователя")
     func layoutWiring() throws {
         let content = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ContentView.swift")
         #expect(content.contains("appState.consolePlacement == .rightSidebar"))
