@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -8,35 +9,38 @@ import MyCoderStorage
 /// previously grew memory without bound for the process lifetime; the tail
 /// is dropped with an honest truncation marker, and undecodable bytes
 /// become replacement characters instead of losing the whole result.
-package final class LockedOutputBuffer: @unchecked Sendable {
+package final class LockedOutputBuffer: Sendable {
 
     package init() {}
-    private let lock = NSLock()
-    private var buffer = Data()
-    private var droppedBytes = 0
+
+    /// Буфер и счётчик обрезанного под одним `Mutex` (книга, п. 4.2).
+    private struct State: Sendable {
+        var buffer = Data()
+        var droppedBytes = 0
+    }
+
+    private let state = Mutex(State())
 
     /// Retention cap across both streams (mirrors BoundedProcessRunner).
     package static let maxBytes = 1_000_000
 
     /// - Input: one output chunk.
     /// - Output: none (mutates the buffer).
-    /// - What: appends stdout/stderr bytes under lock from readability callbacks,
+    /// - What: appends stdout/stderr bytes from readability callbacks,
     ///   keeping at most `maxBytes` and counting the dropped tail.
-    /// - Dependencies: NSLock.
+    /// - Dependencies: `Mutex`.
     package func append(_ data: Data) {
-        lock.lock()
-        defer { lock.unlock() }
-        appendLocked(data)
+        state.withLock { state in
+            Self.append(data, to: &state)
+        }
     }
 
     /// - Input: none.
     /// - Output: текущий накопленный вывод (без пометки обрезки).
-    /// - What: снимок буфера под lock для живого показа в панели (T9).
-    /// - Dependencies: NSLock.
+    /// - What: снимок буфера для живого показа в панели (T9).
+    /// - Dependencies: `Mutex`.
     package func snapshotText() -> String {
-        lock.lock()
-        defer { lock.unlock() }
-        return String(decoding: buffer, as: UTF8.self)
+        state.withLock { String(decoding: $0.buffer, as: UTF8.self) }
     }
 
     /// - Input: leftover stdout and stderr data.
@@ -44,30 +48,30 @@ package final class LockedOutputBuffer: @unchecked Sendable {
     ///   marker when bytes were dropped.
     /// - What: appends leftovers under the cap, decodes lossily (invalid
     ///   UTF-8 becomes U+FFFD instead of an empty result), marks truncation.
-    /// - Dependencies: NSLock.
+    /// - Dependencies: `Mutex`.
     package func finish(out: Data, err: Data) -> String {
-        lock.lock()
-        defer { lock.unlock() }
-        appendLocked(out)
-        appendLocked(err)
-        var text = String(decoding: buffer, as: UTF8.self)
-        if droppedBytes > 0 {
-            text += "\n[… вывод обрезан: пропущено \(droppedBytes) байт …]"
+        state.withLock { state in
+            Self.append(out, to: &state)
+            Self.append(err, to: &state)
+            var text = String(decoding: state.buffer, as: UTF8.self)
+            if state.droppedBytes > 0 {
+                text += "\n[… вывод обрезан: пропущено \(state.droppedBytes) байт …]"
+            }
+            return text
         }
-        return text
     }
 
-    /// - Input: chunk байтов stdout/stderr.
-    /// - Output: none (буфер под lock, с капом maxBytes).
+    /// - Input: chunk байтов stdout/stderr и состояние.
+    /// - Output: none (буфер под Mutex, с капом maxBytes).
     /// - What: добавляет чанк в накопитель, хвост сверх капа считает в droppedBytes.
-    /// - Dependencies: `lock`.
-    private func appendLocked(_ data: Data) {
-        let room = Self.maxBytes - buffer.count
+    /// - Dependencies: `maxBytes`.
+    private static func append(_ data: Data, to state: inout State) {
+        let room = maxBytes - state.buffer.count
         if data.count <= room {
-            buffer.append(data)
+            state.buffer.append(data)
         } else {
-            if room > 0 { buffer.append(data.prefix(room)) }
-            droppedBytes += data.count - max(0, room)
+            if room > 0 { state.buffer.append(data.prefix(room)) }
+            state.droppedBytes += data.count - max(0, room)
         }
     }
 }

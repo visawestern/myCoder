@@ -63,4 +63,17 @@ struct PlanEvidenceLedgerTests {
         #expect(!ledger.hasEvidence(sessionID: "s2", todoID: "1"))
         #expect(!ledger.hasEvidence(sessionID: "", todoID: "1"))
     }
+
+    @Test("reset очищает записи по сессии и всё состояние")
+    func resetClears() {
+        let ledger = makeLedger()
+        let start = Date(timeIntervalSince1970: 1_000)
+        ledger.record(sessionID: "s1", tool: "read_file", now: start)
+        ledger.markInProgress(sessionID: "s1", todoID: "1", now: start)
+        ledger.reset(sessionID: "s1")
+        #expect(!ledger.hasEvidence(sessionID: "s1", todoID: "1"))
+        ledger.record(sessionID: "s2", tool: "read_file", now: start)
+        ledger.reset()
+        #expect(!ledger.hasEvidence(sessionID: "s2", todoID: "1"))
+    }
 }
