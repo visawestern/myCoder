@@ -105,7 +105,7 @@ extension StreamingToolCallCardLogicTests {
         #expect(progress.cards.first?.preview.count == 241)
         #expect(progress.update(text: "", calls: calls, now: started.addingTimeInterval(10)).isEmpty)
         let cut = progress.update(text: "", calls: calls, cut: true, now: started.addingTimeInterval(11))
-        #expect(progress.cards.allSatisfy(\.truncatedByLimit))
+        #expect(progress.cards.allSatisfy { $0.truncatedByLimit })
         #expect(cut.count == 2)
         #expect(progress.update(text: "", calls: [], now: started.addingTimeInterval(12)).isEmpty)
         #expect(progress.cards.isEmpty)
