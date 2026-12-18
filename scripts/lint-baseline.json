@@ -422,7 +422,7 @@
       "myCoder\/Sources\/ServicesLayer\/WebProviderConfig.swift" : 8,
       "myCoder\/Sources\/ServicesLayer\/WebProviderConnectivity.swift" : 6,
       "myCoder\/Sources\/ServicesLayer\/WebProviderSelectionLogic.swift" : 6,
-      "myCoder\/Sources\/ServicesLayer\/WebQuestionCenter.swift" : 8,
+      "myCoder\/Sources\/ServicesLayer\/WebQuestionCenter.swift" : 1,
       "myCoder\/Sources\/ServicesLayer\/WebRefusalLogic.swift" : 1,
       "myCoder\/Sources\/ServicesLayer\/WebRemoteChatIdentityLogic.swift" : 4,
       "myCoder\/Sources\/ServicesLayer\/WebRemoteChatStore.swift" : 5,

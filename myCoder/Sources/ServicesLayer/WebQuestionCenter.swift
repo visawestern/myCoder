@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -7,28 +8,30 @@ import MyCoderStorage
 /// (`PlanQuestionCardView`), пользователь отвечает — `resolve` отпускает
 /// ожидание драйвера. Ожидание реализовано continuation'ами и не блокирует
 /// cooperative thread или MainActor.
-package final class WebQuestionCenter: @unchecked Sendable {
+package final class WebQuestionCenter: Sendable {
     package static let shared = WebQuestionCenter()
 
-    private struct Waiter {
+    private struct Waiter: Sendable {
         package let requestID: String
         package let token: UUID
         package let continuation: CheckedContinuation<[[String]]?, Never>
         package var timeoutTask: Task<Void, Never>?
     }
 
-    private let lock = NSLock()
-    private var pending: PendingQuestionRequest?
-    private var answers: [[String]]?
-    private var answeredID: String?
-    private var waiter: Waiter?
-
-    private func locked<T>(_ body: () -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return body()
+    /// Всё состояние почтового ящика под одним `Mutex` (книга, п. 4.2).
+    private struct State: Sendable {
+        var pending: PendingQuestionRequest?
+        var answers: [[String]]?
+        var answeredID: String?
+        var waiter: Waiter?
     }
 
+    private let state = Mutex(State())
+
+    /// - Input: waiter и ответ (nil — разбудить без ответа).
+    /// - Output: нет.
+    /// - What: отменяет таймаут и отпускает continuation.
+    /// - Dependencies: нет.
     private func resume(_ waiter: Waiter?, with answers: [[String]]?) {
         waiter?.timeoutTask?.cancel()
         waiter?.continuation.resume(returning: answers)
@@ -37,30 +40,40 @@ package final class WebQuestionCenter: @unchecked Sendable {
     /// Зарегистрировать активный вопрос (перед показом карточки).
     /// Замена вопроса завершает прежнее ожидание с nil, чтобы старый драйвер
     /// не остался заблокированным и не получил ответ на новый вопрос.
+    ///
+    /// - Input: запрос вопроса.
+    /// - Output: нет.
+    /// - What: ставит вопрос активным, сбрасывает ответ и отпускает прежнего ждущего.
+    /// - Dependencies: `Mutex`, `resume`.
     package func register(_ request: PendingQuestionRequest) {
-        let previous = locked { () -> Waiter? in
-            let previous = waiter
-            waiter = nil
-            pending = request
-            answers = nil
-            answeredID = nil
+        let previous = state.withLock { state -> Waiter? in
+            let previous = state.waiter
+            state.waiter = nil
+            state.pending = request
+            state.answers = nil
+            state.answeredID = nil
             return previous
         }
         resume(previous, with: nil)
     }
 
     /// Ответ пользователя на активный вопрос. Устаревший id игнорируется.
+    ///
+    /// - Input: id вопроса и ответы.
+    /// - Output: нет.
+    /// - What: сохраняет ответ и отпускает ожидающего, если id совпал.
+    /// - Dependencies: `Mutex`, `resume`.
     package func resolve(requestID: String, answers: [[String]]) {
-        let result = locked { () -> (waiter: Waiter?, answers: [[String]]?)? in
-            guard pending?.requestID == requestID, self.answers == nil else {
+        let result = state.withLock { state -> (waiter: Waiter?, answers: [[String]]?)? in
+            guard state.pending?.requestID == requestID, state.answers == nil else {
                 return nil
             }
-            self.answers = answers
-            answeredID = requestID
-            pending = nil
-            guard waiter?.requestID == requestID else { return (nil, nil) }
-            let current = waiter
-            waiter = nil
+            state.answers = answers
+            state.answeredID = requestID
+            state.pending = nil
+            guard state.waiter?.requestID == requestID else { return (nil, nil) }
+            let current = state.waiter
+            state.waiter = nil
             return (current, answers)
         }
         guard let result else { return }
@@ -69,32 +82,44 @@ package final class WebQuestionCenter: @unchecked Sendable {
 
     /// Текущий активный вопрос (для восстановления UI после перерисовки).
     package var current: PendingQuestionRequest? {
-        locked { pending }
+        state.withLock { $0.pending }
     }
 
     /// Ответ на уже разрешённый вопрос, или nil.
+    ///
+    /// - Input: id вопроса.
+    /// - Output: сохранённые ответы, если вопрос уже разрешён.
+    /// - What: читает состояние под `Mutex`.
+    /// - Dependencies: `Mutex`.
     package func answer(for requestID: String) -> [[String]]? {
-        locked {
-            guard answeredID == requestID else { return nil }
-            return answers
+        state.withLock { state in
+            guard state.answeredID == requestID else { return nil }
+            return state.answers
         }
     }
 
     /// Ждёт ответ именно на `requestID`, не блокируя поток. Тайм-аут и отмена
     /// возвращают nil; уже сохранённый ответ возвращается немедленно.
+    ///
+    /// - Input: id вопроса и таймаут в секундах.
+    /// - Output: ответы или nil.
+    /// - What: под `Mutex` решает, ждать ли; затем вешает continuation,
+    ///   ставит таймаут и обрабатывает отмену.
+    /// - Dependencies: `Mutex`, `finishWait`.
     package func awaitAnswer(requestID: String, timeoutSeconds: Int = 3600) async -> [[String]]? {
         let token = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                let registration = locked { () -> (shouldWait: Bool, answers: [[String]]?, previous: Waiter?) in
-                    if answeredID == requestID, let answers {
+                let registration = state.withLock {
+                    state -> (shouldWait: Bool, answers: [[String]]?, previous: Waiter?) in
+                    if state.answeredID == requestID, let answers = state.answers {
                         return (false, answers, nil)
                     }
-                    guard timeoutSeconds > 0, pending?.requestID == requestID else {
+                    guard timeoutSeconds > 0, state.pending?.requestID == requestID else {
                         return (false, nil, nil)
                     }
-                    let previous = waiter
-                    waiter = Waiter(
+                    let previous = state.waiter
+                    state.waiter = Waiter(
                         requestID: requestID,
                         token: token,
                         continuation: continuation
@@ -115,9 +140,9 @@ package final class WebQuestionCenter: @unchecked Sendable {
                     }
                     self?.finishWait(requestID: requestID, token: token)
                 }
-                let stillWaiting = locked { () -> Bool in
-                    guard waiter?.token == token else { return false }
-                    waiter?.timeoutTask = timeout
+                let stillWaiting = state.withLock { state -> Bool in
+                    guard state.waiter?.token == token else { return false }
+                    state.waiter?.timeoutTask = timeout
                     return true
                 }
                 if stillWaiting {
@@ -133,13 +158,17 @@ package final class WebQuestionCenter: @unchecked Sendable {
         }
     }
 
+    /// - Input: id вопроса и токен ожидания.
+    /// - Output: нет.
+    /// - What: снимает ожидание (если оно ещё то самое) и отпускает его с nil.
+    /// - Dependencies: `Mutex`, `resume`.
     private func finishWait(requestID: String, token: UUID) {
-        let current = locked { () -> Waiter? in
-            guard waiter?.requestID == requestID, waiter?.token == token else {
+        let current = state.withLock { state -> Waiter? in
+            guard state.waiter?.requestID == requestID, state.waiter?.token == token else {
                 return nil
             }
-            let current = waiter
-            waiter = nil
+            let current = state.waiter
+            state.waiter = nil
             return current
         }
         resume(current, with: nil)
@@ -148,12 +177,12 @@ package final class WebQuestionCenter: @unchecked Sendable {
     /// Сброс состояния (для тестов). Ожидание завершается, а не остаётся
     /// висеть после очистки почтового ящика.
     package func resetForTesting() {
-        let previous = locked { () -> Waiter? in
-            let previous = waiter
-            waiter = nil
-            pending = nil
-            answers = nil
-            answeredID = nil
+        let previous = state.withLock { state -> Waiter? in
+            let previous = state.waiter
+            state.waiter = nil
+            state.pending = nil
+            state.answers = nil
+            state.answeredID = nil
             return previous
         }
         resume(previous, with: nil)

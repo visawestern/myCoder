@@ -15,7 +15,7 @@ package struct PlanQuestionOption: Identifiable, Equatable {
 
 }
 
-package struct PlanQuestion: Identifiable, Equatable {
+package struct PlanQuestion: Identifiable, Equatable, Sendable {
     package let id: String
     package let header: String
     package let prompt: String
@@ -32,7 +32,7 @@ package struct PlanQuestion: Identifiable, Equatable {
 
 }
 
-package struct PendingQuestionRequest: Equatable {
+package struct PendingQuestionRequest: Equatable, Sendable {
     package let requestID: String
     package let sessionID: String
     package let questions: [PlanQuestion]
