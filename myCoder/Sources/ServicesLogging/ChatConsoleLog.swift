@@ -72,19 +72,29 @@ package actor ChatConsoleFileSink {
     package nonisolated let directory: URL
     private let maxBytes: UInt64
     private let archiveCount: Int
+    /// Общий бюджет журналов; nil — папка логов приложения, в которой лежит
+    /// `directory` (книга, п. 5.2).
+    private let budget: LogBudget?
     /// Сколько строк этот экземпляр (то есть текущий запуск приложения)
     /// дописал в файл каждого чата: хвост файла минус они — строки прошлых
     /// запусков (книга, п. 7.2). Ключ — имя файла лога.
     private var linesWrittenThisRun: [String: Int] = [:]
 
+    /// - Input: папка логов чатов, порог ротации файла, число архивов и
+    ///   общий бюджет (nil — бюджет папки логов приложения).
+    /// - Output: приёмник строк консоли.
+    /// - What: запоминает настройки записи; файлы создаются при первой строке.
+    /// - Dependencies: `LogFile`.
     package init(
         directory: URL,
         maxBytes: UInt64 = LogFile.maxBytes,
-        archiveCount: Int = LogFile.archiveCount
+        archiveCount: Int = LogFile.archiveCount,
+        budget: LogBudget? = nil
     ) {
         self.directory = directory
         self.maxBytes = maxBytes
         self.archiveCount = archiveCount
+        self.budget = budget
     }
 
     /// - Input: id сессии.
@@ -107,7 +117,8 @@ package actor ChatConsoleFileSink {
         guard let url = logURL(sessionID: sessionID) else { return }
         let formatted = "\(GenerationLogLogic.stamp(date)) \(line)\n"
         do {
-            try LogFile.appendThrowing(formatted, to: url, maxBytes: maxBytes, archiveCount: archiveCount)
+            try LogFile.appendThrowing(formatted, to: url, maxBytes: maxBytes,
+                                       archiveCount: archiveCount, budget: budget)
             let written = formatted.utf8.reduce(into: 0) { count, byte in if byte == 0x0A { count += 1 } }
             linesWrittenThisRun[url.lastPathComponent, default: 0] += written
         } catch {

@@ -19,14 +19,15 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
     var startWindowFitting: ((MyCoderAppDelegate) -> Void)? = nil
     var performShutdown: (() -> Void)? = nil
 
-    /// Старт приложения: сигналы, подгонка окна, фоновый импорт архива.
+    /// Старт приложения: сигналы, подгонка окна, фоновый импорт архива, бюджет журналов.
     ///
     /// - Input: уведомление о завершении запуска.
     /// - Output: none.
     /// - What: ставит signal handlers (движок не должен жить после выхода),
-    ///   подгоняет восстановленное окно под экран, прелоадит архив промптов.
+    ///   подгоняет восстановленное окно под экран, прелоадит архив промптов
+    ///   и приводит папку журналов к общему бюджету 50 МБ.
     /// - Dependencies: `installSignalHandlers`, `WindowFrameFitter`,
-    ///   `PromptArchiveService`.
+    ///   `PromptArchiveService`, `LogFile.enforceAppBudgetAtLaunch`.
     func applicationDidFinishLaunching(_ notification: Notification) {
         // SwiftUI App не вызывает applicationWillTerminate при SIGTERM/SIGINT.
         // Без хендлеров движок остаётся жить в фоне после kill (живой прогон
@@ -40,6 +41,11 @@ final class MyCoderAppDelegate: NSObject, NSApplicationDelegate {
         // хода без импорта просто идёт без блока архива.
         DispatchQueue.global(qos: .utility).async {
             PromptArchiveService.shared.preloadIfNeeded()
+        }
+        // Журналы: общий бюджет 50 МБ проверяется сразу при запуске, даже если
+        // прошлый запуск или старая версия оставили больше (книга, п. 5.2).
+        DispatchQueue.global(qos: .utility).async {
+            LogFile.enforceAppBudgetAtLaunch()
         }
     }
 

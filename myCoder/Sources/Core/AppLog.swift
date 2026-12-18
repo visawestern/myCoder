@@ -6,7 +6,7 @@ import Foundation
 /// весь API-сервер. Теперь реализация здесь, в Core;
 /// `MyCoderAPIServer.appendLog` — тонкая обёртка для старых вызовов.
 package enum AppLog {
-    /// Общий предел: текущий файл и четыре архива, суммарно не более 50 МБ.
+    /// Порог ротации файла; сумма всех журналов ограничена общим `LogBudget`.
     package static let maxBytes: UInt64 = LogFile.maxBytes
 
     /// - Input: текст сообщения.
@@ -120,14 +120,16 @@ package enum AppLog {
 
     /// Тестируемый шов записи общего лога.
     ///
-    /// - Input: сообщение, файл, порог ротации и время записи.
+    /// - Input: сообщение, файл, порог ротации, время записи и общий бюджет
+    ///   (nil — бюджет папки логов приложения, в которой лежит файл).
     /// - Output: нет (побочный эффект — запись в файл).
     /// - What: форматирует одну строку и передаёт её общему `LogFile`.
     /// - Dependencies: `LogFile.append`.
-    package static func append(_ message: String, to url: URL, maxBytes: UInt64, now: Date) {
+    package static func append(_ message: String, to url: URL, maxBytes: UInt64, now: Date,
+                               budget: LogBudget? = nil) {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss.SSS"
         let line = "[\(formatter.string(from: now))] \(message)\n"
-        LogFile.append(line, to: url, maxBytes: maxBytes)
+        LogFile.append(line, to: url, maxBytes: maxBytes, budget: budget)
     }
 }
