@@ -4,14 +4,29 @@ import Synchronization
 import MyCoderCore
 import MyCoderStorage
 import MyCoderServicesLogging
+/// Доступность модели в ротации (книга, п. 1.8): срок паузы и момент, когда
+/// модель снова ответила, — разные события. Пока истёкшая пауза не
+/// подтверждена ответом, модель «ждёт проверки», а не «работает».
+package enum ModelAvailability: Equatable, Sendable {
+    /// Лимита не было или модель уже ответила после него.
+    case working
+    /// Модель отдыхает до `until`; `claimedReset` — заявленный провайдером сброс (справка).
+    case resting(until: Date, claimedReset: Date?)
+    /// Пауза кончилась в `since`; следующий запрос на эту модель её проверит.
+    case checkDue(since: Date)
+}
+
 /// Cooldowns of limited models. Shared between turns: the next turn starts on
 /// a free model, and the first model comes back once its cooldown has passed.
 /// Состояние под одним `Mutex` (книга, п. 4.2): класс `Sendable` без `@unchecked`.
+/// Истёкшая пауза не стирается сама: запись живёт до ответа модели
+/// (`markWorking`), чтобы статус отличал «пауза кончилась» от «работает».
 package final class ModelCooldownStore: Sendable {
 
     private struct State: Sendable {
         var until: [String: Date] = [:]
         var claimed: [String: Date] = [:]
+        var lastServed: String?
     }
 
     package init() {}
@@ -19,13 +34,23 @@ package final class ModelCooldownStore: Sendable {
     private let state = Mutex(State())
 
     /// - Input: ключ модели, время. - Output: до какого времени модель отдыхает, nil — свободна.
-    /// - What: прошедший срок снимается сам, чтение и снятие — одна секция.
+    /// - What: только чтение: истёкшая пауза даёт nil, но запись остаётся до
+    ///   подтверждения ответом (`availability` вернёт `.checkDue`).
     /// - Dependencies: `Mutex`.
     package func cooldown(for key: String, now: Date) -> Date? {
         state.withLock { state in
-            guard let date = state.until[key] else { return nil }
-            if date <= now { state.until[key] = nil; return nil }
+            guard let date = state.until[key], date > now else { return nil }
             return date
+        }
+    }
+
+    /// - Input: ключ модели, время. - Output: доступность модели.
+    /// - What: «работает», «отдыхает до…» или «пауза кончилась, ждёт проверки».
+    /// - Dependencies: `Mutex`.
+    package func availability(for key: String, now: Date) -> ModelAvailability {
+        state.withLock { state in
+            guard let date = state.until[key] else { return .working }
+            return date > now ? .resting(until: date, claimedReset: state.claimed[key]) : .checkDue(since: date)
         }
     }
 
@@ -38,6 +63,23 @@ package final class ModelCooldownStore: Sendable {
             state.until[key] = date
             state.claimed[key] = claimedReset
         }
+    }
+
+    /// - Input: ключ модели, ответившей на запрос. - Output: нет.
+    /// - What: модель подтвердила работу: пауза и заявленный сброс снимаются,
+    ///   модель запоминается как последняя ответившая. - Dependencies: `Mutex`.
+    package func markWorking(_ key: String) {
+        state.withLock { state in
+            state.until[key] = nil
+            state.claimed[key] = nil
+            state.lastServed = key
+        }
+    }
+
+    /// - Input: нет. - Output: ключ последней ответившей модели или nil.
+    /// - What: статус строки «отвечает сейчас» в панели ротации. - Dependencies: `Mutex`.
+    package func lastServedKey() -> String? {
+        state.withLock { $0.lastServed }
     }
 
     /// - Input: ключ модели. - Output: заявленный провайдером сброс или nil.
@@ -53,6 +95,7 @@ package final class ModelCooldownStore: Sendable {
         state.withLock { state in
             state.until.removeAll()
             state.claimed.removeAll()
+            state.lastServed = nil
         }
     }
 }
@@ -68,6 +111,8 @@ package enum RotationSwitchReason: Equatable {
     case limit
     case failing
     case broken
+    /// Приоритетная модель снова ответила: ход вернулся на неё с резервной (п. 1.8).
+    case recovered
 }
 
 /// What the rotation tells the chat.
@@ -81,6 +126,8 @@ package enum RotationEvent: Equatable {
     case requestReduced(target: RotationTarget)
     /// A transient failure; the same model is tried again after `delay`.
     case retrying(target: RotationTarget, attempt: Int, delay: TimeInterval, error: String)
+    /// The model's pause is over; this request checks whether it works again.
+    case checking(target: RotationTarget)
 }
 
 /// Runs one request with rotation over an ordered list of models.
@@ -102,6 +149,9 @@ package struct ModelRotationRunner {
     package var advisor: ((RotationTarget, String) async -> RotationAdvice?)?
     /// Fixes a too-big request for the model; true — the next request differs.
     package var reduceRequest: ((RotationTarget) -> Bool)?
+    /// Модель, ответившая на прошлый запрос того же хода (п. 1.8): с неё
+    /// считается смена, так что возврат на приоритетную виден и между запросами.
+    package var previous: RotationTarget?
 
     package init(targets: [RotationTarget], store: ModelCooldownStore = .shared, now: @escaping @Sendable () -> Date = { Date() }, sleep: @escaping @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep, jitter: @escaping @Sendable () -> Double = RequestRetryPolicy.defaultJitter, advisor: ((RotationTarget, String) async -> RotationAdvice?)? = nil) {
         self.targets = targets
@@ -127,7 +177,11 @@ package struct ModelRotationRunner {
     /// - Input: события, необязательное обновление статуса каждые 5 с и операция над моделью.
     /// - Output: результат и модель, на которой он получен.
     /// - What: каждый раз берёт первую свободную модель списка — так
-    ///   приоритетная возвращается через ≤ 5 минут после восстановления.
+    ///   приоритетная возвращается через ≤ 5 минут после восстановления, в том
+    ///   числе когда резервная занята повторами. Модель с истёкшей паузой
+    ///   объявляется «на проверке», возврат на неё — только после её ответа;
+    ///   ответ снимает паузу (`markWorking`). Идущий ответ резервной не
+    ///   прерывается: возврат происходит со следующим запросом хода.
     ///   Цикл прекращает только отмена задачи («Стоп», выход из программы).
     /// - Dependencies: `ModelRotationLogic`, `ModelCooldownStore`, `RequestRetryPolicy`.
     package func run<T>(onEvent: (RotationEvent) -> Void,
@@ -136,6 +190,9 @@ package struct ModelRotationRunner {
         guard !targets.isEmpty else { throw DirectChatError.transport("model rotation: empty model list") }
         var failures: [String: Int] = [:]
         var current: RotationTarget?
+        // Резервная модель, с которой ход пошёл на приоритетную; возврат
+        // объявляется, когда приоритетная ответит.
+        var returning: RotationTarget?
         var reason = RotationSwitchReason.limit
         while true {
             try Task.checkCancellation()
@@ -157,12 +214,27 @@ package struct ModelRotationRunner {
                 }
                 continue
             }
-            if let previous = current, previous != target {
-                onEvent(.switched(from: previous, to: target, reason: reason))
+            if target != current, case .checkDue = store.availability(for: target.key, now: time) {
+                onEvent(.checking(target: target))
+            }
+            // Смену вниз объявляем сразу, возврат наверх — только когда
+            // приоритетная модель ответила: проверка ещё не смена (п. 1.8).
+            if let from = current ?? previous, from != target {
+                if isAbove(target, from) {
+                    returning = returning ?? from
+                } else {
+                    returning = nil
+                    onEvent(.switched(from: from, to: target, reason: reason))
+                }
             }
             current = target
             do {
-                return (try await operation(target), target)
+                let value = try await operation(target)
+                store.markWorking(target.key)
+                if let returning, returning != target {
+                    onEvent(.switched(from: returning, to: target, reason: .recovered))
+                }
+                return (value, target)
             } catch {
                 if error is CancellationError || Task.isCancelled { throw error }
                 reason = try await handle(error, target: target, failures: &failures,
@@ -171,11 +243,21 @@ package struct ModelRotationRunner {
         }
     }
 
+    /// - Input: две модели. - Output: true, если первая стоит в списке выше второй.
+    /// - What: модель вне списка (прошлый ход на другом наборе) выше не считается.
+    /// - Dependencies: `targets`.
+    private func isAbove(_ upper: RotationTarget, _ lower: RotationTarget) -> Bool {
+        guard let upperIndex = targets.firstIndex(of: upper),
+              let lowerIndex = targets.firstIndex(of: lower) else { return false }
+        return upperIndex < lowerIndex
+    }
+
     /// - Input: ошибка, модель, счётчики, колбэк событий.
     /// - Output: причина на случай смены модели.
     /// - What: лимит — проверка через 5 минут (заявленный сброс — справка);
     ///   слишком большой запрос — исправить и повторить; временный сбой —
-    ///   повтор с растущей паузой, после нескольких — проверка через 5 минут;
+    ///   повтор с растущей паузой (не дольше паузы модели выше по списку, а если
+    ///   та уже свободна — сразу на неё), после нескольких — проверка через 5 минут;
     ///   отказ модели — проверка через 5 минут. Оркестратор (если есть) может
     ///   сказать «повторить» или «переключить». Отмена во время паузы
     ///   пробрасывается.
@@ -202,7 +284,14 @@ package struct ModelRotationRunner {
             let deterministicRetry = kind == .transient && count < ModelRotationLogic.transientRetries
             let retry = count < ModelRotationLogic.transientRetries * 2 && (advice.map { $0 == .retry } ?? deterministicRetry)
             if retry {
-                let delay = RequestRetryPolicy.jittered(RequestRetryPolicy.delayBeforeRetry(attempt: count), unit: jitter())
+                // Пока резервная модель сбоит, приоритетная могла освободиться:
+                // тогда без паузы идём на неё, иначе пауза не дольше её проверки.
+                let above = targets.prefix { $0 != target }
+                if above.contains(where: { store.cooldown(for: $0.key, now: time) == nil }) { return .failing }
+                var delay = RequestRetryPolicy.jittered(RequestRetryPolicy.delayBeforeRetry(attempt: count), unit: jitter())
+                if let check = above.compactMap({ store.cooldown(for: $0.key, now: time) }).min() {
+                    delay = min(delay, max(check.timeIntervalSince(time), 1))
+                }
                 let message = ChatConsoleLog.shortError(error)
                 let retry: (TimeInterval) -> RotationEvent = { remaining in
                     .retrying(target: target, attempt: count + 1, delay: remaining, error: message)

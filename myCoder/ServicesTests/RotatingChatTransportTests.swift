@@ -196,6 +196,37 @@ struct RotatingChatTransportTests {
         })
     }
 
+    @Test("Ход помнит резервную модель: следующий запрос проверяет приоритетную и объявляет возврат после её ответа (п. 1.8)")
+    func nextRequestReturnsToPrimary() async throws {
+        let first = host()
+        let second = host()
+        FakeProvider.register(host: first, responses: [(429, Data("rate limit".utf8)), (200, sse("first is back"))])
+        FakeProvider.register(host: second, responses: [(200, sse("second answer"))])
+        let primary = RotationTarget(providerID: first, baseURL: "http://\(first)/v1", apiKey: nil, model: "model-one")
+        let transport = RotatingChatTransport(targets: [
+            primary,
+            RotationTarget(providerID: second, baseURL: "http://\(second)/v1", apiKey: nil, model: "model-two"),
+        ], session: session())
+        let request = TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")], model: "model-one")
+        let firstEvents = try await collect(transport.stream(request))
+        #expect(firstEvents.contains(.text("second answer")))
+        // Пауза приоритетной модели кончилась: это ещё не смена, а проверка.
+        ModelCooldownStore.shared.setCooldown(primary.key, until: Date())
+        #expect(ModelCooldownStore.shared.availability(for: primary.key, now: Date()) != .working)
+        let notices = try await collect(transport.stream(request)).compactMap { event -> String? in
+            if case .notice(let text) = event { return text }
+            return nil
+        }
+        let checking = notices.firstIndex { $0.contains("model-one") && !$0.contains("model-two") }
+        let returned = notices.firstIndex { $0.contains("model-one") && $0.contains("model-two") }
+        #expect(checking != nil && returned != nil, "проверка и возврат видны в чате: \(notices)")
+        if let checking, let returned {
+            #expect(checking < returned, "возврат объявлен только после ответа приоритетной модели")
+        }
+        #expect(ModelCooldownStore.shared.availability(for: primary.key, now: Date()) == .working)
+        #expect(FakeProvider.count(host: second) == 1, "второй запрос не ушёл на резервную")
+    }
+
     @Test("SSE-откат: completion с текстовым вызовом даёт toolCall и строку в консоль")
     func fallbackKeepsToolCalls() async throws {
         let host = host()

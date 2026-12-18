@@ -244,7 +244,7 @@ struct MutexConversionStressTests {
         #expect(store.sessionID(for: "chat0") == nil)
     }
 
-    @Test("ModelCooldownStore: параллельные лимиты все записаны, истёкший снимается один раз")
+    @Test("ModelCooldownStore: параллельные лимиты все записаны, истёкший свободен для всех и ждёт проверки")
     func cooldownStoreKeepsEveryModel() async {
         let store = ModelCooldownStore()
         let now = Date(timeIntervalSince1970: 1_000)
@@ -268,6 +268,8 @@ struct MutexConversionStressTests {
             return total
         }
         #expect(freed == Self.operations, "после срока модель свободна для всех вызовов")
+        #expect(store.availability(for: "m1", now: later) == .checkDue(since: later),
+                "срок паузы — не подтверждение: до ответа модель ждёт проверки (п. 1.8)")
         store.reset()
         #expect(store.cooldown(for: "m2", now: now) == nil)
     }

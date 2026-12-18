@@ -138,8 +138,8 @@ extension ChatPanelView {
                     id: UUID().uuidString, sessionID: sendSessionID, role: .execution,
                     assignment: ModelAssignment(providerID: from.providerID, modelID: from.model),
                     startedAt: Date(), finishedAt: Date(), inputArtifacts: [],
-                    result: nil, usage: nil, rawResponses: nil,
-                    error: reason == .limit ? "limit: \(note)" : note))
+                    result: reason == .recovered ? note : nil, usage: nil, rawResponses: nil,
+                    error: reason == .recovered ? nil : reason == .limit ? "limit: \(note)" : note))
             })
         let toolExecutor = ChatTurnToolExecutor { call in
             await self.engineExecute(

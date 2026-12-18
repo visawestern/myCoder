@@ -239,16 +239,20 @@ extension WebChatDriver {
     /// `pendingMessage` (the turn's unanswered user request) is appended after
     /// the seed so a quota-driven restart does not silently drop the task —
     /// the seed already carries the tool preamble, so the raw request suffices.
-    /// - Input: `lastResponse` — String, `summary` — String?, `emit` — (WebChatEvent) -> Void, `restartCount` — Int, `pendingMessage` — String?, `taskGoal` — String?
+    /// `doneActions` (book item 1.8) lists the tools already executed in this
+    /// turn and goes between the seed and the request, so the new session
+    /// continues the task instead of repeating writes and commands.
+    /// - Input: `lastResponse` — String, `summary` — String?, `emit` — (WebChatEvent) -> Void, `restartCount` — Int, `pendingMessage` — String?, `taskGoal` — String?, `doneActions` — String? (`WebTurnActionLog.carryOver`)
     /// - Output: ResponseBaseline
     /// - What: Restart the web session with an AI-generated summary of the conversation. The summary is produced by the local free model and focuses on the current task, tool results, and actionable context — much richer than the raw `restartSessionWithCarryOver` which only keeps the last 2000 chars. `pendingMessage` (the turn's unanswered user request) is appended after the seed so a quota-driven restart does not silently drop the task — the seed already carries the tool preamble, so the raw request suffices.
-    /// - Dependencies: `WebChatEvent`, `ResponseBaseline`, `WebSessionSummarizer.summarizedSeed`, `WebSessionLimitLogic.limitMarkers`, `WebSessionLimitLogic.carryOverSeed`, `AppLog.append`
+    /// - Dependencies: `WebChatEvent`, `ResponseBaseline`, `WebSessionSummarizer.summarizedSeed`, `WebSessionLimitLogic.limitMarkers`, `WebSessionLimitLogic.carryOverSeed`, `WebTurnActionLog`, `AppLog.append`
     package func restartSessionWithSummary(lastResponse: String,
                                            summary: String?,
                                            emit: (WebChatEvent) -> Void,
                                            restartCount: Int = 0,
                                            pendingMessage: String? = nil,
-                                           taskGoal: String? = nil) async throws -> ResponseBaseline {
+                                           taskGoal: String? = nil,
+                                           doneActions: String? = nil) async throws -> ResponseBaseline {
         try await bridge.navigate(to: config.chatURL)
         await bridge.wait(ms: max(config.toolCallDelayMs, 500))
         let preamble = turnSystemPreamble()
@@ -279,12 +283,13 @@ extension WebChatDriver {
                 recentSummary: String(recent.prefix(2000))
             )
         }
-        let fullSeed: String
+        var fullSeed = seed
+        if let done = doneActions, !done.isEmpty {
+            fullSeed += "\n\n" + done
+        }
         if let pending = pendingMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
            !pending.isEmpty {
-            fullSeed = seed + "\n\n---\n\n" + pending
-        } else {
-            fullSeed = seed
+            fullSeed += "\n\n---\n\n" + pending
         }
         let baseline = try await sendPossiblyChunked(fullSeed, emit: emit)
         AppLog.append("🔄 [WebChatDriver] restartSessionWithSummary: seeded \(fullSeed.count) chars (summary=\(summary?.count ?? 0))")

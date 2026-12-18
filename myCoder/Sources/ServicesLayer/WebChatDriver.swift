@@ -225,6 +225,8 @@ package struct WebChatDriver {
             // Harness-tax C3: idle-loop state for this turn. Fed with every
             // parsed tool call; trips on the third consecutive identical call.
             var idleDetector = IdleLoopDetector()
+            // П. 1.8: сделанное за ход переносится в новую сессию, чтобы не повторялось.
+            var actionLog = WebTurnActionLog()
             while true {
                 try Task.checkCancellation()
                 // Guard against session drop / captcha before reading.
@@ -255,7 +257,8 @@ package struct WebChatDriver {
                                     summary: nil,
                                     emit: emit,
                                     restartCount: restartCount.count,
-                                    pendingMessage: userMessage
+                                    pendingMessage: userMessage,
+                                    doneActions: actionLog.carryOver()
                                 )
                                 lastSentText = userMessage
                                 restartCount.count += 1
@@ -312,7 +315,8 @@ package struct WebChatDriver {
                         summary: summary,
                         emit: emit,
                         restartCount: restartCount.count,
-                        taskGoal: userMessage
+                        taskGoal: userMessage,
+                        doneActions: actionLog.carryOver()
                     )
                     lastSentText = "Previous context summarized:"
                     restartCount.count += 1
@@ -389,7 +393,8 @@ package struct WebChatDriver {
                             summary: summary,
                             emit: emit,
                             restartCount: restartCount.count,
-                            taskGoal: userMessage
+                            taskGoal: userMessage,
+                            doneActions: actionLog.carryOver()
                         )
                         restartCount.count += 1
                         iteration += 1
@@ -521,6 +526,7 @@ package struct WebChatDriver {
                             // a plain execute() would re-fire the gate and
                             // block the just-approved call again.
                             let result = await executor.execute(call, userApproved: true)
+                            actionLog.record(call, result: result)
                             resultsBlock += WebToolProtocolEmulator.formatToolResult(name: call.name, result: result) + "\n"
                             emit(.toolResult(name: call.name, result: result))
                             continue
@@ -544,6 +550,7 @@ package struct WebChatDriver {
                         continue
                     }
                     let result = await executor.execute(call)
+                    actionLog.record(call, result: result)
                     if let image = (executor as? ProjectWebToolExecutor) != nil
                         ? ProjectWebToolExecutor.parseAttachedImage(from: result)
                         : nil {

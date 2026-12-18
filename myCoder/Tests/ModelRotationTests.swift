@@ -264,6 +264,124 @@ struct ModelRotationTests {
         #expect(RotationAdviceParser.parse("maybe") == nil)
     }
 
+    @Test("Лимит на сутки, восстановление в известный момент: ход возвращается на приоритетную не позже 300 с (п. 1.8)")
+    func dayLongLimitReturnsWithinFiveMinutes() async throws {
+        let store = ModelCooldownStore()
+        let clock = Clock(start: now)
+        let recovery: TimeInterval = 700
+        var events: [RotationEvent] = []
+        var served: [(at: TimeInterval, model: String)] = []
+        var previous: RotationTarget?
+        // Запросы хода идут раз в минуту, каждый — отдельный прогон ротации.
+        for _ in 0..<20 {
+            var rotation = runner([a, b], store: store, clock: clock)
+            rotation.previous = previous
+            let outcome = try await rotation.run(onEvent: { events.append($0) }) { target -> String in
+                let elapsed = clock.now.timeIntervalSince(clock.start)
+                if target == a, elapsed < recovery {
+                    throw DirectChatError.http(status: 429, body: "[retry-after: 86400]")
+                }
+                return target.model
+            }
+            served.append((clock.now.timeIntervalSince(clock.start), outcome.value))
+            previous = outcome.target
+            clock.sleeps.append(60)
+        }
+        let firstBack = try #require(served.first { $0.model == "a" })
+        #expect(firstBack.at >= recovery && firstBack.at - recovery <= 300, "возврат за ≤ 300 с: \(firstBack.at)")
+        #expect(served.drop { $0.model == "b" }.allSatisfy { $0.model == "a" }, "после возврата ход остаётся на a")
+        #expect(events.filter { $0 == .switched(from: b, to: a, reason: .recovered) }.count == 1)
+        #expect(events.contains(.checking(target: a)), "истёкшая пауза объявлена проверкой")
+        // Проверка до восстановления не выдаётся за возврат.
+        let checks = events.indices.filter { events[$0] == .checking(target: a) }
+        let back = try #require(events.firstIndex(of: .switched(from: b, to: a, reason: .recovered)))
+        #expect(checks.count == 3, "проверки в 300, 600 и 900 с: \(checks)")
+        #expect(checks.allSatisfy { $0 < back }, "неудачные проверки и последняя — до объявления возврата")
+        #expect(store.availability(for: a.key, now: clock.now) == .working)
+        #expect(store.lastServedKey() == a.key)
+    }
+
+    @Test("Пауза кончилась, но модель не ответила: статус «ждёт проверки», а не «работает»")
+    func expiredPauseIsCheckDue() {
+        let store = ModelCooldownStore()
+        store.setCooldown(a.key, until: now.addingTimeInterval(300), claimedReset: now.addingTimeInterval(86_400))
+        #expect(store.availability(for: a.key, now: now)
+                == .resting(until: now.addingTimeInterval(300), claimedReset: now.addingTimeInterval(86_400)))
+        #expect(store.availability(for: a.key, now: now.addingTimeInterval(301)) == .checkDue(since: now.addingTimeInterval(300)))
+        #expect(store.cooldown(for: a.key, now: now.addingTimeInterval(301)) == nil, "свободна для запроса")
+        store.markWorking(a.key)
+        #expect(store.availability(for: a.key, now: now.addingTimeInterval(301)) == .working)
+        #expect(store.claimedReset(for: a.key) == nil)
+        #expect(store.availability(for: b.key, now: now) == .working)
+    }
+
+    @Test("Резервная долго отвечает и падает, а приоритетная уже свободна: сразу на приоритетную, без паузы повтора")
+    func longBackupRequestReturnsAtOnce() async throws {
+        let store = ModelCooldownStore()
+        let clock = Clock(start: now)
+        var events: [RotationEvent] = []
+        var calls: [String] = []
+        store.setCooldown(a.key, until: now.addingTimeInterval(300))
+        var rotation = runner([a, b], store: store, clock: clock)
+        rotation.previous = b
+        let outcome = try await rotation.run(onEvent: { events.append($0) }) { target -> String in
+            calls.append(target.model)
+            if target == b {
+                clock.sleeps.append(320)   // ответ резервной шёл дольше паузы a
+                throw DirectChatError.http(status: 503, body: "busy")
+            }
+            return target.model
+        }
+        #expect(outcome.target == a)
+        #expect(calls == ["b", "a"])
+        #expect(clock.sleeps == [320], "пауза повтора резервной не нужна")
+        #expect(!events.contains { if case .retrying = $0 { return true }; return false })
+        #expect(events.last == .switched(from: b, to: a, reason: .recovered))
+    }
+
+    @Test("Резервная в повторах: пауза повтора не дольше паузы приоритетной")
+    func backupRetryPauseIsCappedByPrimaryCheck() async throws {
+        let store = ModelCooldownStore()
+        let clock = Clock(start: now)
+        var calls: [String] = []
+        store.setCooldown(a.key, until: now.addingTimeInterval(300))
+        var rotation = runner([a, b], store: store, clock: clock)
+        rotation.previous = b
+        let outcome = try await rotation.run(onEvent: { _ in }) { target -> String in
+            calls.append(target.model)
+            if target == b {
+                clock.sleeps.append(297)
+                throw DirectChatError.http(status: 503, body: "busy")
+            }
+            return target.model
+        }
+        #expect(outcome.target == a)
+        #expect(calls == ["b", "a"])
+        #expect(clock.sleeps == [297, 3], "пауза 5 с урезана до проверки a через 3 с")
+        #expect(clock.now.timeIntervalSince(now) == 300)
+    }
+
+    @Test("Сотни неудач с заявленным сбросом через сутки: ожидание продолжается, пауза не длиннее 5 минут")
+    func hundredsOfFailuresKeepWaiting() async throws {
+        let clock = Clock(start: now)
+        var calls = 0
+        let outcome = try await runner([a, b, c], store: ModelCooldownStore(), clock: clock)
+            .run(onEvent: { _ in }) { target -> String in
+                calls += 1
+                switch calls % 3 {
+                case 0: throw DirectChatError.http(status: 429, body: "[retry-after: 86400]")
+                case 1: throw DirectChatError.http(status: 401, body: "bad key")
+                default:
+                    if calls < 600 { throw DirectChatError.http(status: 403, body: "Insufficient credits") }
+                    return target.model
+                }
+            }
+        #expect(calls >= 600)
+        #expect(!outcome.value.isEmpty)
+        #expect(clock.sleeps.allSatisfy { $0 <= 300 }, "ни одна пауза не длиннее 5 минут")
+        #expect(clock.now.timeIntervalSince(now) > 86_400 / 2, "ход ждал больше полусуток и не сдался")
+    }
+
     @Test("The list keeps the turn's model first and drops repeats")
     func targetList() {
         #expect(ModelRotationRunner.targets(primary: a, rotation: [b, a, b]) == [a, b])

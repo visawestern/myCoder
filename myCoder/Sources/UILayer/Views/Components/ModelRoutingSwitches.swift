@@ -167,14 +167,16 @@ package struct ModelRotationSection: View {
     /// - Output: строка очереди: номер, имя, статус и кнопки.
     /// - What: строку можно перетащить на другую позицию (порядок задаёт
     ///   пользователь), «выше» и «×» остаются для клавиатуры/точности; статус
-    ///   живой: «текущая», «в лимите — проверка через m:ss», «работает», а для
-    ///   транспорта без ротации — честная пометка.
+    ///   живой: «текущая», «ответила последней», «в лимите — проверка через
+    ///   m:ss», «пауза кончилась — проверит следующий запрос» (п. 1.8: срок
+    ///   паузы ещё не подтверждение), «работает», а для транспорта без
+    ///   ротации — честная пометка.
     /// - Dependencies: `ModelRoutingSwitchesLogic`, `ModelCooldownStore`,
     ///   `ModelRotationLogic`, `ModelRoutingPanelLogic.assignmentLabel`.
     private func row(index: Int, assignment: ModelAssignment, now: Date) -> some View {
         let key = "\(assignment.providerID)::\(assignment.modelID)"
-        let cooldown = ModelCooldownStore.shared.cooldown(for: key, now: now)
-        let claimed = ModelCooldownStore.shared.claimedReset(for: key)
+        let availability = ModelCooldownStore.shared.availability(for: key, now: now)
+        let answeredLast = ModelCooldownStore.shared.lastServedKey() == key
         let isCurrent = assignment.providerID == appState.selectedProviderID
             && assignment.modelID == appState.selectedModel
         return VStack(alignment: .leading, spacing: 2) {
@@ -196,6 +198,11 @@ package struct ModelRotationSection: View {
                         .interfaceFont(size: 9)
                         .foregroundColor(Color.mimo.success)
                 }
+                if answeredLast && !isCurrent {
+                    Text(L.t("answered last"))
+                        .interfaceFont(size: 9)
+                        .foregroundColor(Color.mimo.textMuted)
+                }
                 Spacer(minLength: 4)
                 Button {
                     apply(ModelRoutingSwitchesLogic.movingUpInRotation(appState.modelRoutingConfiguration, at: index))
@@ -213,18 +220,24 @@ package struct ModelRotationSection: View {
                 if rotationSupported[key] == false {
                     Text(L.t("Rotation does not work for this transport yet"))
                         .foregroundColor(Color.mimo.warning)
-                } else if let cooldown {
-                    Text(L.t("In limit — checking in %@",
-                              ModelRotationLogic.humanDuration(cooldown.timeIntervalSince(now))))
-                        .foregroundColor(Color.mimo.warning)
-                    if let claimed, claimed > now {
-                        Text(L.t("provider: reset in %@ (not used)",
-                                  ModelRotationLogic.humanDuration(claimed.timeIntervalSince(now))))
-                            .foregroundColor(Color.mimo.textMuted)
-                    }
                 } else {
-                    Text(L.t("Working"))
-                        .foregroundColor(Color.mimo.success)
+                    switch availability {
+                    case .resting(let until, let claimed):
+                        Text(L.t("In limit — checking in %@",
+                                  ModelRotationLogic.humanDuration(until.timeIntervalSince(now))))
+                            .foregroundColor(Color.mimo.warning)
+                        if let claimed, claimed > now {
+                            Text(L.t("provider: reset in %@ (not used)",
+                                      ModelRotationLogic.humanDuration(claimed.timeIntervalSince(now))))
+                                .foregroundColor(Color.mimo.textMuted)
+                        }
+                    case .checkDue:
+                        Text(L.t("Limit pause is over — the next request checks it"))
+                            .foregroundColor(Color.mimo.warning)
+                    case .working:
+                        Text(L.t("Working"))
+                            .foregroundColor(Color.mimo.success)
+                    }
                 }
             }
             .interfaceFont(size: 9)

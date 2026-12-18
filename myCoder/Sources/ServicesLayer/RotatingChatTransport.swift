@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 import MyCoderCore
 import MyCoderStorage
@@ -27,6 +28,9 @@ package final class RotatingChatTransport: ChatTransport {
     /// Экземпляр принадлежит одному ходу: движок вызывает `stream`
     /// последовательно, поэтому гонки нет (strict concurrency модуля выключен).
     private let fixes = RequestParameterFixes()
+    /// Модель, ответившая на прошлый запрос хода (п. 1.8): следующий запрос
+    /// считает смену от неё, так что возврат на приоритетную виден в чате.
+    private let lastTarget = Mutex<RotationTarget?>(nil)
 
     package init(targets: [RotationTarget],
                  session: URLSession? = nil,
@@ -99,6 +103,7 @@ package final class RotatingChatTransport: ChatTransport {
         runner.retryNow = retryNow
         runner.reduceRequest = { [fixes] target in fixes.reduce(model: target.model) }
         runner.advisor = advisor
+        runner.previous = lastTarget.withLock { $0 }
         let report: (RotationEvent) -> Void = { event in
             continuation.yield(.notice(Self.note(for: event)))
             if case .switched(let from, let to, let reason) = event {
@@ -108,6 +113,7 @@ package final class RotatingChatTransport: ChatTransport {
         let outcome = try await runner.run(onEvent: report, onCountdown: report, operation: { target in
             try await self.attempt(target: target, request: request, continuation: continuation)
         })
+        lastTarget.withLock { $0 = outcome.target }
         return outcome.value
     }
 
@@ -192,7 +198,7 @@ package final class RotatingChatTransport: ChatTransport {
     /// - Output: строка для чата на языке интерфейса.
     /// - What: «модель X упёрлась в лимит, продолжаю на Y», ожидание проверки,
     ///   заявленный провайдером сброс (не используется), уменьшенный запрос,
-    ///   повтор той же модели.
+    ///   повтор той же модели, проверка модели после паузы и возврат на неё.
     /// - Dependencies: `L.t`, `ModelRotationLogic.humanDuration`.
     package static func note(for event: RotationEvent, now: Date = Date()) -> String {
         switch event {
@@ -202,8 +208,11 @@ package final class RotatingChatTransport: ChatTransport {
             case .limit: key = "Model %@ hit its limit, continuing on %@"
             case .failing: key = "Model %@ keeps failing, continuing on %@"
             case .broken: key = "Model %@ refused the request, continuing on %@"
+            case .recovered: return L.t("Model %@ works again, switched back from %@", to.model, from.model)
             }
             return L.t(key, from.model, to.model)
+        case .checking(let target):
+            return L.t("Model %@: limit pause is over, checking it with this request", target.model)
         case .waiting(let until):
             let formatter = DateFormatter()
             formatter.timeStyle = .medium

@@ -112,6 +112,17 @@ extension LocalizationRuntime {
             "Модель %@: провайдер заявляет сброс лимита через %@ (не используем, проверка каждые 5 мин)",
         "Model %@ rejected the request size, resending with a smaller max_tokens":
             "Модель %@ отвергла размер запроса, отправляю снова с меньшим max_tokens",
-        "Model %@: %@ — attempt %@ in %@ s": "Модель %@: %@ — попытка %@ через %@ с"
+        "Model %@: %@ — attempt %@ in %@ s": "Модель %@: %@ — попытка %@ через %@ с",
+        "Model %@ works again, switched back from %@": "Модель %@ снова отвечает, вернулся на неё с %@",
+        "Model %@: limit pause is over, checking it with this request":
+            "Модель %@: пауза после лимита кончилась, проверяю её этим запросом",
+        "Limit pause is over — the next request checks it": "Пауза после лимита кончилась — проверит следующий запрос",
+        "In limit — checking in %@": "В лимите — проверка через %@",
+        "provider: reset in %@ (not used)": "провайдер: сброс через %@ (не используется)",
+        "Working": "Работает",
+        "current": "текущая",
+        "answered last": "ответила последней",
+        "Drag to reorder": "Перетащите, чтобы изменить порядок",
+        "Rotation does not work for this transport yet": "Для этого транспорта ротация пока не работает"
     ]
 }
