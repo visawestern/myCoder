@@ -136,12 +136,14 @@ extension TurnToolContract {
     /// - Output: рабочие правила для возможностей этого хода.
     /// - What: не добавляет новую возможность по упоминанию в подсказке.
     ///   Ограничения владельца и правила безопасности сохраняются отдельно.
-    /// - Dependencies: HarnessDecisionLogic.missingTools, HarnessPromptQuality.NamedBlock.
+    /// - Dependencies: HarnessDecisionLogic.missingTools, HarnessPromptQuality.NamedBlock, TurnRulePrompt.
     package func consistentBlocks(_ blocks: [HarnessPromptQuality.NamedBlock]) -> [HarnessPromptQuality.NamedBlock] {
         blocks.compactMap { block in
             switch block.title {
             case "Rules", "Safety", "Tool preamble", "Tool guide", "Native tool contract", "Catalog":
                 return block
+            case "Reference guidance":
+                return .init(title: block.title, text: TurnRulePrompt.scoped(block.text, allowed: names))
             default: break
             }
             let lines = block.text.components(separatedBy: "\n").compactMap { line -> String? in

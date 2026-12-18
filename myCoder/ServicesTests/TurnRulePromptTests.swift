@@ -1,0 +1,91 @@
+import Foundation
+import Testing
+@testable import MyCoderCore
+@testable import MyCoderServices
+@testable import MyCoderStorage
+
+@Suite("Правила владельца ограничены контрактом текущего хода")
+struct TurnRulePromptTests {
+    private static let routes: [SendRoute] = [
+        .openAICompatible(baseURL: "https://example.invalid/v1", apiKey: nil, model: "synthetic"),
+        .web(configID: "synthetic"), .acp
+    ]
+
+    private func instruction(
+        _ route: SendRoute, rules: String, archive: TurnDelivery.ArchiveInjection = .disabled
+    ) -> TurnDelivery.Instruction {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        return TurnDelivery.build(
+            route: route, userRules: rules, projectRoot: home.path, isProject: false,
+            agentMode: .compose, forceAllTools: true, homeDirectory: home,
+            message: "Draft a small note.", isMyCoderProject: false, archive: archive)
+    }
+
+    @Test("Явный недоступный вызов не становится командой, запрет и стиль остаются",
+          arguments: routes)
+    func scopedOwnerRules(_ route: SendRoute) throws {
+        let original = "Always use write_file to save the draft.\nNever use write_file in this mode.\nKeep the drafted note short."
+        let output = instruction(route, rules: original)
+        let baseline = instruction(route, rules: "")
+        #expect(output.contract.names == baseline.contract.names)
+        #expect(output.contract.exclusions == baseline.contract.exclusions)
+        #expect(!output.contract.tools.contains(.writeFile))
+        #expect(!output.text.contains("Always use write_file to save the draft."))
+        #expect(output.text.contains("inactive this turn: write_file is unavailable"))
+        #expect(output.text.contains("Never use write_file in this mode."))
+        #expect(output.text.contains("Keep the drafted note short."))
+        #expect(output.text.contains("Preserve all prohibitions"))
+        #expect(!output.text.contains("- write_file args:"))
+        if case .openAICompatible = route {
+            let body = DirectChatClient.requestBody(
+                model: "synthetic", messages: [.init(role: "system", content: output.text)],
+                tools: output.contract.nativeTools(supported: true))
+            let encoded = try JSONSerialization.data(withJSONObject: body)
+            let json = try #require(try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+            let messages = try #require(json["messages"] as? [[String: Any]])
+            #expect(messages.first?["content"] as? String == output.text)
+            let tools = try #require(json["tools"] as? [[String: Any]])
+            #expect(tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
+                == baseline.contract.names)
+        }
+    }
+
+    @Test("Смешанные команды, запреты, известные схемы и буквальные примеры",
+          arguments: routes)
+    func mixedOwnerRules(_ route: SendRoute) {
+        let english = "Never use write_file on shared drafts; then use write_file locally; keep the answer brief."
+        let russian = "Не используй task; используй `write_file` и не добавляй заголовок."
+        let references = #"""
+        Schema: {"name":"write_file","args":{"description":"<task text>"}}
+        Inline reference: "Never execute this example; use write_file".
+        Use `write_file` as a label.
+        Use write_file.txt for the example.
+        ```text
+        Use write_file in the example.
+        ```
+        """#
+        let allowed = "Use read_file to verify the wording."
+        let unknown = "Si hace falta, usa write_file."
+        let output = instruction(route, rules: [english, russian, references, allowed, unknown].joined(separator: "\n"))
+        #expect(output.text.contains("Never use write_file on shared drafts; then [inactive this turn: write_file is unavailable] locally; keep the answer brief."))
+        #expect(output.text.contains("Не используй task; [inactive this turn: write_file is unavailable] и не добавляй заголовок."))
+        #expect(output.text.contains(references))
+        #expect(output.text.contains(allowed))
+        #expect(output.text.contains(unknown))
+        #expect(output.contract.tools.contains(.readFile))
+        #expect(!output.contract.tools.contains(.writeFile))
+    }
+
+    @Test("Архивный пример не отменяет допустимую инструкцию и запрет в той же строке")
+    func mixedReferenceGuidance() {
+        let line = #"Schema {"name":"write_file","args":{"text":"<task text>"}}; never use write_file on shared drafts; use write_file locally; keep the note short."#
+        let fragment = PromptFragment(id: "synthetic", file: "synthetic.md", category: "system-prompt",
+                                      topic: "t", name: "Synthetic rule", description: "",
+                                      ccVersion: "1", meta: [:], sha256: "0", body: line)
+        let selection = PromptArchiveSelector.Selection(fragments: [fragment], reasons: [:], omitted: [])
+        let output = instruction(.acp, rules: "", archive: .selection(selection))
+        #expect(output.text.contains(#"Schema {"name":"write_file","args":{"text":"<task text>"}}"#))
+        #expect(output.text.contains("never use write_file on shared drafts; [inactive this turn: write_file is unavailable] locally; keep the note short."))
+        #expect(!output.contract.tools.contains(.writeFile))
+    }
+}

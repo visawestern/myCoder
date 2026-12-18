@@ -103,10 +103,7 @@ package enum TurnDelivery {
             usesPlannerInstructions: baseDecision.usesPlannerInstructions,
             source: baseDecision.source, reason: baseDecision.reason,
             isGeneral: baseDecision.isGeneral, tools: tools)
-        let rules = [
-            userRules,
-            isProject && (decision.changesCode || tools.contains(.writeFile)) ? projectWorkflow : ""
-        ].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let rules = isProject && (decision.changesCode || tools.contains(.writeFile)) ? projectWorkflow : ""
         let skillIDs = AgentResourcesLoader.loadSkills(homeDirectory: homeDirectory).map(\.id)
         let mcpServerIDs = AgentResourcesLoader.loadMCPServers(homeDirectory: homeDirectory)
             .filter(\.isEnabled).map(\.id)
@@ -198,6 +195,19 @@ package enum TurnDelivery {
         parts = HarnessPromptQuality.applyingInteractionMode(interactionMode, to: parts)
         parts.append(NamedBlock(title: "Interaction mode", text: interactionMode.questionsRule))
         parts = contract.consistentBlocks(parts)
+        // Правила владельца не являются шаблоном режима. Сохраняем их отдельно
+        // от отбрасываемых строк хоста, применяя только ограничение контракта.
+        if !userRules.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let block = NamedBlock(title: "Owner rules",
+                                   text: TurnRulePrompt.scoped(userRules, allowed: contract.names))
+            switch route {
+            case .openAICompatible, .web:
+                parts.insert(block, at: 0)
+            default:
+                let index = parts.firstIndex { $0.title == "Reference guidance" } ?? parts.count - 1
+                parts.insert(block, at: index)
+            }
+        }
         let base = parts.map(\.text).joined(separator: "\n\n")
         let text = PlanModePromptBuilder.resolve(
             agentMode: agentMode, baseSystemPrompt: base, tools: tools)
