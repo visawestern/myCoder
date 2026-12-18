@@ -36,6 +36,8 @@ package enum ChatConsoleLineKind: Hashable {
 package struct ChatConsolePanel: View {
     @EnvironmentObject package var appState: AppState
     @ObservedObject private var store = GenerationLogStore.shared
+    /// Единое состояние хода (книга, п. 4.3): фаза рядом со статусом.
+    @ObservedObject private var phases = TurnPhaseCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var filterText = ""
     /// Выбранные чипы-фильтры; пусто — показываются все виды строк.
@@ -52,6 +54,8 @@ package struct ChatConsolePanel: View {
     private static let cyan = Color(red: 0.35, green: 0.95, blue: 0.95)
 
     private var sessionID: String { appState.selectedSession?.id ?? "" }
+    /// Подпись фазы хода (nil у терминальных фаз и без данных).
+    private var phaseLabel: String? { phases.label(for: sessionID) }
     private var allEntries: [GenerationLogEntry] { store.entries(sessionID: sessionID) }
     private var visibleEntries: [GenerationLogEntry] {
         ChatConsoleViewLogic.filtered(allEntries, query: filterText, kinds: kindFilter)
@@ -217,9 +221,14 @@ package struct ChatConsolePanel: View {
 
     private var statusLine: some View {
         HStack(spacing: 4) {
-            Text(store.status(sessionID: sessionID) ?? (appState.isStreaming ? L.t("Running…") : L.t("Idle")))
+            // Одно состояние хода (книга, п. 4.3): фаза движка, затем текст
+            // повтора, затем прежняя строка простоя.
+            Text(phaseLabel ?? store.status(sessionID: sessionID)
+                ?? (appState.isStreaming ? L.t("Running…") : L.t("Idle")))
                 .interfaceFont(size: 11, design: .monospaced)
-                .foregroundColor(store.status(sessionID: sessionID) == nil ? Self.dim : Self.amber)
+                .foregroundColor(phaseLabel != nil
+                    ? Self.green
+                    : (store.status(sessionID: sessionID) == nil ? Self.dim : Self.amber))
                 .lineLimit(2)
             Text("█")
                 .interfaceFont(size: 11, design: .monospaced)
