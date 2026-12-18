@@ -44,6 +44,10 @@ extension SpecWizardContent {
         }
     }
 
+    /// - Input: нода и флаг «следующая».
+    /// - Output: карточка ноды декомпозиции.
+    /// - What: показывает зависимости, критерии и действия ноды.
+    /// - Dependencies: `session.dependencies`, `decodeAcceptance`, `nodeActions`, `card`.
     package func decompositionNodeCard(_ node: ProjectSpecNode, isNext: Bool) -> some View {
         let dependencies = session.dependencies(of: node)
         let acceptance = decodeAcceptance(node.acceptanceCriteriaJSON)
@@ -85,6 +89,10 @@ extension SpecWizardContent {
     }
 
     @ViewBuilder
+    /// - Input: нода, флаг следующей, есть ли coding-чат.
+    /// - Output: кнопки действий по статусу ноды.
+    /// - What: запускает/открывает/перезапускает кодинг и показывает статус.
+    /// - Dependencies: `ProjectSpecNode`, `session`.
     package func nodeActions(_ node: ProjectSpecNode,
                              isNext: Bool,
                              hasCodingChat: Bool) -> some View {
@@ -135,6 +143,10 @@ extension SpecWizardContent {
         .padding(.top, 2)
     }
 
+    /// - Input: статус.
+    /// - Output: бейдж с подписью и цветом.
+    /// - What: делегирует label/color.
+    /// - Dependencies: `nodeStatusLabel`, `nodeStatusColor`.
     package func nodeStatusBadge(_ status: String) -> some View {
         let color = nodeStatusColor(status)
         return Text(nodeStatusLabel(status))
@@ -146,6 +158,10 @@ extension SpecWizardContent {
             .clipShape(Capsule())
     }
 
+    /// - Input: статус.
+    /// - Output: локализованная подпись.
+    /// - What: switch по running/done/failed/….
+    /// - Dependencies: `L.t`.
     package func nodeStatusLabel(_ status: String) -> String {
         switch status {
         case "running": return L.t("Running")
@@ -157,6 +173,10 @@ extension SpecWizardContent {
         }
     }
 
+    /// - Input: статус.
+    /// - Output: цвет индикатора.
+    /// - What: switch по статусам.
+    /// - Dependencies: `Color.mimo`.
     package func nodeStatusColor(_ status: String) -> Color {
         switch status {
         case "running": return Color.mimo.cyan
@@ -167,6 +187,10 @@ extension SpecWizardContent {
         }
     }
 
+    /// - Input: подпись, иконка, обработчик.
+    /// - Output: вторичная кнопка.
+    /// - What: рисует иконку+текст и вызывает action.
+    /// - Dependencies: `interfaceFont`.
     package func secondaryButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
@@ -188,6 +212,10 @@ extension SpecWizardContent {
         .foregroundColor(Color.mimo.textPrimary)
     }
 
+    /// - Input: JSON-массив строк или nil.
+    /// - Output: критерии приёмки; [] при ошибке.
+    /// - What: декодирует `[String]`.
+    /// - Dependencies: `JSONDecoder`.
     package func decodeAcceptance(_ json: String?) -> [String] {
         guard let json, let data = json.data(using: .utf8),
               let values = try? JSONDecoder().decode([String].self, from: data) else { return [] }

@@ -22,6 +22,10 @@ package enum ChatNavigatorLayoutLogic {
     ///   - reported: frames SwiftUI reported in this pass.
     ///   - validIDs: ids still present in the feed (removed rows are dropped).
     /// - Returns: merged map containing every still-valid remembered row.
+    /// - Input: `stored` — [String: CGRect], `reported` — [String: CGRect], `validIDs` — Set<String>
+    /// - Output: [String: CGRect]
+    /// - What: Merge freshly reported frames into the stored map.
+    /// - Dependencies: `CGRect`
     package static func merged(
         stored: [String: CGRect],
         reported: [String: CGRect],
@@ -40,6 +44,10 @@ package enum ChatNavigatorLayoutLogic {
     ///   - frames: content-space frames.
     ///   - delta: how far down the content moved (inserted page height).
     /// - Returns: shifted frames.
+    /// - Input: `frames` — [String: CGRect], `delta` — CGFloat
+    /// - Output: [String: CGRect]
+    /// - What: Shift every remembered frame after a page was prepended above them.
+    /// - Dependencies: `CGRect`
     package static func shifted(_ frames: [String: CGRect], by delta: CGFloat) -> [String: CGRect] {
         guard abs(delta) > 0.01 else { return frames }
         return frames.mapValues { $0.offsetBy(dx: 0, dy: delta) }
@@ -55,6 +63,10 @@ package enum ChatNavigatorLayoutLogic {
     ///   - stored: frames from before the insert.
     ///   - reported: frames from the current pass.
     /// - Returns: vertical delta, or nil when no common row moved.
+/// - Input: `stored` — [String: CGRect], `reported` — [String: CGRect]
+/// - Output: CGFloat?
+/// - What: Detect the prepend shift from any row present in both maps.
+/// - Dependencies: `CGRect`
     package static func shift(
         from stored: [String: CGRect],
         reported: [String: CGRect]
@@ -84,6 +96,10 @@ package enum ChatNavigatorLayoutLogic {
     ///   - frames: remembered content-space frames (user rows + latest row).
     ///   - entries: session-ordered user messages.
     /// - Returns: id of the active user message, or nil when nothing is known.
+/// - Input: `visibleRect` — CGRect?, `frames` — [String: CGRect], `entries` — [UserMessageIndexEntry]
+/// - Output: String?
+/// - What: Resolve the user message the reader is looking at.
+/// - Dependencies: `CGRect`, `UserMessageIndexEntry`
     package static func currentUserMessageID(
         visibleRect: CGRect?,
         frames: [String: CGRect],

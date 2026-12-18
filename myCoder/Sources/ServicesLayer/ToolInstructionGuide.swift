@@ -5,10 +5,18 @@ import MyCoderStorage
 /// Detailed, generated documentation for the emulated executor. Kept separate
 /// from the compact web preamble so its existing paste budgets stay unchanged.
 package enum ToolInstructionGuide {
+    /// - Input: нет.
+    /// - Output: текст инструкции по всем инструментам в build-режиме.
+    /// - What: делегирует перегрузке с `allCases` и `.build`.
+    /// - Dependencies: `WebEmulatedTool`, `build(tools:agentMode:)`.
     package static func build() -> String {
         build(tools: WebEmulatedTool.allCases, agentMode: .build)
     }
 
+    /// - Input: `tool` — инструмент.
+    /// - Output: подсказка по его параметрам.
+    /// - What: возвращает описание аргументов и ограничений для конкретного тула.
+    /// - Dependencies: `WebEmulatedTool`.
     package static func notes(for tool: WebEmulatedTool) -> String {
         switch tool {
         case .readFile:

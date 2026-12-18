@@ -58,6 +58,10 @@ extension ModelSettingsProviderColumns {
         .onChange(of: detailProviderID) { _, _ in loadProviderDrafts() }
     }
 
+    /// - Input: опция провайдера.
+    /// - Output: заголовок деталей провайдера.
+    /// - What: показывает редактируемое имя и переключатель.
+    /// - Dependencies: `isRenameableProvider`, `InlineEditableField`.
     package func providerDetailHeader(_ option: ProviderOption) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if isRenameableProvider(option) {
@@ -103,6 +107,10 @@ extension ModelSettingsProviderColumns {
         }
     }
 
+    /// - Input: кастомный провайдер.
+    /// - Output: поля редактирования (base URL и т.п.).
+    /// - What: секции InlineEditableField с сохранением черновиков.
+    /// - Dependencies: `InlineEditableField`, `L.t`, `commitCustomProviderDraft`.
     package func customProviderFields(_ custom: CustomProvider) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             InlineEditableField(
@@ -172,6 +180,10 @@ extension ModelSettingsProviderColumns {
     /// request limit. All default to 0 = unlimited. The API-key pool is NOT
     /// here — it stays visible above the spoiler (see `customProviderFields`
     /// and `CustomProviderFieldOrder`). Live usage is shown below the editor.
+/// - Input: `custom` — CustomProvider
+/// - Output: some View
+/// - What: Quota settings for one custom provider: provider-wide request limit (cross-chat), token quota per minute (e.g. Google ~250k/min) and per-key request limit. All default to 0 = unlimited. The API-key pool is NOT here — it stays visible above the spoiler (see `customProviderFields` and `CustomProviderFieldOrder`). Live usage is shown below the editor.
+/// - Dependencies: `CustomProvider`, `View`, `VStack`, `Text`, `Quotas`, `Color.mimo`
     package func quotaFields(_ custom: CustomProvider) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L.t("Quotas"))
@@ -218,6 +230,10 @@ extension ModelSettingsProviderColumns {
         }
     }
 
+    /// - Input: локальный провайдер.
+    /// - Output: поля host/port/пароля.
+    /// - What: секции InlineEditableField с сохранением черновиков.
+    /// - Dependencies: `InlineEditableField`, `L.t`, `commitLocalProviderDraft`.
     package func localProviderFields(_ local: LocalProviderConfig) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             InlineEditableField(
@@ -240,6 +256,10 @@ extension ModelSettingsProviderColumns {
         }
     }
 
+    /// - Input: web-провайдер.
+    /// - Output: строка URL и действия web-провайдера.
+    /// - What: показывает chatURL и кнопки управления.
+    /// - Dependencies: `WebProviderConfig`, `Color.mimo`.
     package func webProviderFields(_ web: WebProviderConfig) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(web.chatURL)
@@ -252,6 +272,10 @@ extension ModelSettingsProviderColumns {
         }
     }
 
+    /// - Input: опция провайдера.
+    /// - Output: панель действий провайдера.
+    /// - What: кнопки обновления, переименования, удаления и переключения.
+    /// - Dependencies: `refreshProvider`, `ProviderOption`.
     package func providerActions(_ option: ProviderOption) -> some View {
         HStack(spacing: 12) {
             Button {
@@ -286,6 +310,10 @@ extension ModelSettingsProviderColumns {
         .padding(.top, 2)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: заполняет черновики полей из выбранной опции провайдера.
+    /// - Dependencies: `options`, `detailProviderID`, `providerNameDraft`.
     package func loadProviderDrafts() {
         guard let option = options.first(where: { $0.id == detailProviderID }) else { return }
         providerNameDraft = option.name

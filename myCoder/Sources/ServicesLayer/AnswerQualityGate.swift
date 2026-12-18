@@ -20,11 +20,19 @@ package enum NoStopOrderStore {
         orders.insert(sessionID)
     }
 
+    /// - Input: `sessionID`.
+    /// - Output: true, если сессия помечена ordered.
+    /// - What: проверка под lock.
+    /// - Dependencies: `lock`, `orders`.
     package static func isOrdered(sessionID: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return orders.contains(sessionID)
     }
 
+    /// - Input: `sessionID`.
+    /// - Output: нет.
+    /// - What: снимает ordered-пометку под lock.
+    /// - Dependencies: `lock`, `orders`.
     package static func clear(sessionID: String) {
         lock.lock(); defer { lock.unlock() }
         orders.remove(sessionID)
@@ -103,6 +111,10 @@ package enum AnswerQualityGate {
     /// Deterministic cue matching over the user's own words. Cues are long
     /// enough that ordinary mentions of "стоп" in a request do not arm the
     /// loop ("останови движок" does not match any cue).
+    /// - Input: `text` — String
+    /// - Output: Bool
+    /// - What: Deterministic cue matching over the user's own words. Cues are long enough that ordinary mentions of "стоп" in a request do not arm the loop ("останови движок" does not match any cue).
+    /// - Dependencies: нет
     package static func userOrderedNoStop(in text: String) -> Bool {
         let lower = text.lowercased()
         let cues = [
@@ -122,6 +134,10 @@ package enum AnswerQualityGate {
 
     /// A plan is complete when nothing is open. `failed`/`blocked` are open:
     /// they demand work, they are not a reason to keep waiting quietly.
+    /// - Input: `items` — [PlanTodoItem]
+    /// - Output: Bool
+    /// - What: A plan is complete when nothing is open. `failed`/`blocked` are open: they demand work, they are not a reason to keep waiting quietly.
+    /// - Dependencies: `PlanTodoItem`
     package static func planIsComplete(items: [PlanTodoItem]) -> Bool {
         items.allSatisfy { item in
             ["done", "completed", "skipped"].contains(item.status.lowercased())
@@ -213,6 +229,10 @@ package enum AnswerQualityGate {
 
     /// Extracts the first balanced JSON object and decodes it tolerantly.
     /// Anything undecodable is nil: the gate never invents a score.
+    /// - Input: `text` — String
+    /// - Output: QualityGateVerdict?
+    /// - What: Extracts the first balanced JSON object and decodes it tolerantly. Anything undecodable is nil: the gate never invents a score.
+    /// - Dependencies: `QualityGateVerdict`, `DTO`, `JSONDecoder`, `DTO.self`
     package static func parseVerdict(from text: String) -> QualityGateVerdict? {
         guard let data = firstJSONData(in: text) else { return nil }
         struct DTO: Decodable {
@@ -235,6 +255,10 @@ package enum AnswerQualityGate {
 
     /// Byte-accurate balanced scan: tracks brace depth and string state so a
     /// JSON body containing braces in quotes does not truncate early.
+    /// - Input: `text` — String
+    /// - Output: Data?
+    /// - What: Byte-accurate balanced scan: tracks brace depth and string state so a JSON body containing braces in quotes does not truncate early.
+    /// - Dependencies: `UInt8`, `QualityGateVerdict`, `QualityGateDecision`
     private static func firstJSONData(in text: String) -> Data? {
         let bytes = Array(text.utf8)
         guard let start = bytes.firstIndex(of: UInt8(ascii: "{")) else { return nil }
@@ -297,6 +321,10 @@ package enum AnswerQualityGate {
         let evidenceCap = cap / 4
         let doneCap = max(0, cap - answerCap - evidenceCap)
 
+        /// - Input: `pick` — выбор строки по индексу; `limit` — лимит символов.
+        /// - Output: склеенные строки в пределах лимита.
+        /// - What: идёт по ходам с конца, пока хватает лимита.
+        /// - Dependencies: `turns`.
         func accumulate(_ pick: (Int) -> String, limit: Int) -> String {
             guard limit > 0, !turns.isEmpty else { return "" }
             var picked: [String] = []
@@ -395,6 +423,10 @@ package enum AnswerQualityGate {
     }
 
     /// The chat-visible one-line note about the verdict.
+    /// - Input: `verdict` — QualityGateVerdict, `decision` — QualityGateDecision
+    /// - Output: String
+    /// - What: The chat-visible one-line note about the verdict.
+    /// - Dependencies: `QualityGateVerdict`, `QualityGateDecision`
     package static func note(for verdict: QualityGateVerdict, decision: QualityGateDecision) -> String {
         var line = "⚖️ Контроль качества (адвокат дьявола): \(verdict.score)/100."
         if !verdict.missing.isEmpty {
@@ -429,6 +461,10 @@ package enum AnswerQualityGateRunner {
 
     /// - Input: `reviewWithoutPlan` — оркестратор: разбирать ответ и без
     ///   пунктов плана (проверяется само задание, а не чек-лист).
+    /// - Input: `request` — String, `answer` — String, `planItems` — [PlanTodoItem], `noStopOrdered` — Bool, `reviewWithoutPlan` — Bool, `toolEvidence` — String, `alreadyDone` — String, `acceptance` — [String], `previousScore` — Int?, `retries` — InternalReviewRetries, `complete` — ([DirectChatMessage]) async throws -> String
+    /// - Output: нет
+    /// - What: пунктов плана (проверяется само задание, а не чек-лист).
+    /// - Dependencies: `PlanTodoItem`, `InternalReviewRetries`, `DirectChatMessage`, `InternalModelRunner.complete`, `Outcome`, `AnswerQualityGate.planIsComplete`
     package static func evaluate(request: String,
                          answer: String,
                          planItems: [PlanTodoItem],

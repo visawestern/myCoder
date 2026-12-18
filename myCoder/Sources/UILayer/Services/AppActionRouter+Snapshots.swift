@@ -6,6 +6,10 @@ import Foundation
 extension AppActionRouter {
     // MARK: - State snapshots
 
+    /// - Input: `appState`.
+    /// - Output: снимок приложения, версии, проекта, визарда.
+    /// - What: собирает вложенные состояния в один словарь для API.
+    /// - Dependencies: `projectState`, `wizardState`, `Bundle.main`.
     package func snapshot(appState: AppState) -> [String: Any] {
         var state: [String: Any] = [
             "app": [
@@ -73,6 +77,10 @@ extension AppActionRouter {
         return state
     }
 
+    /// - Input: `appState`.
+    /// - Output: состояние выбранного workspace и сессий.
+    /// - What: пустой выбор даёт null workspace, иначе строки проекта.
+    /// - Dependencies: `workspaceRow`, `sessionRow`.
     package func projectState(appState: AppState) -> [String: Any] {
         guard let workspace = appState.selectedWorkspace else {
             return ["workspace": NSNull(), "sessions": appState.sessions.map(sessionRow)]
@@ -84,6 +92,10 @@ extension AppActionRouter {
         ]
     }
 
+    /// - Input: сессия визарда и appState.
+    /// - Output: состояние визарда для API.
+    /// - What: черновик, чеклист, ревизии, ноды и вопросы.
+    /// - Dependencies: `SpecWizardSession`, `SpecWizardChecklistLogic`, `revisionRow`, `nodeRow`, `questionRow`.
     package func wizardState(session: SpecWizardSession, appState: AppState) -> [String: Any] {
         let draft = session.draft
         let checklist = SpecWizardChecklistLogic.items(for: draft).map { item -> [String: Any] in
@@ -131,6 +143,10 @@ extension AppActionRouter {
         return result
     }
 
+    /// - Input: ревизия.
+    /// - Output: строка ревизии для API.
+    /// - What: id, версия, markdown и метаданные.
+    /// - Dependencies: `ProjectSpecRevision`.
     package func revisionRow(_ revision: ProjectSpecRevision) -> [String: Any] {
         [
             "id": revision.id,
@@ -143,6 +159,10 @@ extension AppActionRouter {
         ]
     }
 
+    /// - Input: нода и сессия.
+    /// - Output: строка ноды с зависимостями и связанными сессиями.
+    /// - What: собирает id, статус и связи.
+    /// - Dependencies: `SpecWizardSession`, `ProjectSpecNode`.
     package func nodeRow(_ node: ProjectSpecNode, session: SpecWizardSession) -> [String: Any] {
         let dependencies = session.dependencies(of: node).map(\.externalKey)
         let linked = session.nodeSessions(for: node.id).map { $0.sessionID }
@@ -161,6 +181,10 @@ extension AppActionRouter {
         ]
     }
 
+    /// - Input: вопрос.
+    /// - Output: строка вопроса для API.
+    /// - What: id, текст и предложенные ответы.
+    /// - Dependencies: `SpecInterviewQuestion`.
     package func questionRow(_ question: SpecInterviewQuestion) -> [String: Any] {
         [
             "id": question.id,
@@ -171,6 +195,10 @@ extension AppActionRouter {
         ]
     }
 
+    /// - Input: workspace.
+    /// - Output: строка проекта для API.
+    /// - What: id, имя, путь и ветка.
+    /// - Dependencies: `Workspace`.
     package func workspaceRow(_ workspace: Workspace) -> [String: Any] {
         [
             "id": workspace.id,
@@ -180,6 +208,10 @@ extension AppActionRouter {
         ]
     }
 
+    /// - Input: сессия.
+    /// - Output: строка сессии для API.
+    /// - What: id, заголовок, каталог и метаданные.
+    /// - Dependencies: `ChatSession`.
     package func sessionRow(_ session: ChatSession) -> [String: Any] {
         [
             "id": session.id,

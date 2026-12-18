@@ -20,6 +20,10 @@ package enum SpecPlannerJSON {
     /// Models often wrap JSON in prose or a markdown fence. Extract the
     /// outermost object instead of requiring a bare response, but never try to
     /// repair malformed JSON: a silent guess here would corrupt the spec.
+    /// - Input: `raw` — String
+    /// - Output: Data
+    /// - What: Models often wrap JSON in prose or a markdown fence. Extract the outermost object instead of requiring a bare response, but never try to repair malformed JSON: a silent guess here would corrupt the spec.
+    /// - Dependencies: `SpecPlannerParseError.missingJSONObject`
     package static func objectData(from raw: String) throws -> Data {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let start = trimmed.firstIndex(of: "{"),
@@ -34,6 +38,10 @@ package enum SpecPlannerJSON {
         return data
     }
 
+    /// - Input: тип и сырой текст.
+    /// - Output: декодированное значение.
+    /// - What: выделяет JSON-объект и декодирует; бросает понятную ошибку.
+    /// - Dependencies: `objectData`, `JSONDecoder`.
     package static func decode<T: Decodable>(_ type: T.Type, from raw: String) throws -> T {
         let data = try objectData(from: raw)
         do {
@@ -43,10 +51,18 @@ package enum SpecPlannerJSON {
         }
     }
 
+    /// - Input: `value`.
+    /// - Output: строка без пробелов по краям.
+    /// - What: trim пробелов и переводов строк.
+    /// - Dependencies: нет.
     package static func trimmed(_ value: String) -> String {
         value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// - Input: строки.
+    /// - Output: trimmed-непустые без дублей в исходном порядке.
+    /// - What: нормализует и дедуплицирует.
+    /// - Dependencies: `trimmed`.
     package static func normalizedList(_ values: [String]) -> [String] {
         var seen = Set<String>()
         var result: [String] = []
@@ -120,6 +136,10 @@ package enum SpecInterviewLogic {
     /// stubborn `done` is accepted and the user can still use Clarify.
     package static let maxUncertaintyRetries = 2
 
+    /// - Input: `question`.
+    /// - Output: true, если вопрос готов и неопределённость выше порога.
+    /// - What: проверяет done и uncertainty.
+    /// - Dependencies: `uncertaintyThreshold`.
     package static func needsMoreQuestions(_ question: SpecInterviewQuestion) -> Bool {
         guard question.done else { return false }
         guard let uncertainty = question.uncertainty else { return false }
@@ -129,6 +149,10 @@ package enum SpecInterviewLogic {
 
     /// Validates the planner turn. A finished interview may omit the question
     /// text; an unfinished one must carry both a stable id and a question.
+    /// - Input: `raw` — String
+    /// - Output: SpecInterviewQuestion
+    /// - What: Validates the planner turn. A finished interview may omit the question text; an unfinished one must carry both a stable id and a question.
+    /// - Dependencies: `SpecInterviewQuestion`, `SpecPlannerJSON.decode`, `SpecInterviewQuestion.self`, `SpecPlannerJSON.trimmed`, `SpecPlannerJSON.normalizedList`, `SpecPlannerParseError.invalidJSON`
     package static func decode(_ raw: String) throws -> SpecInterviewQuestion {
         var question = try SpecPlannerJSON.decode(SpecInterviewQuestion.self, from: raw)
         question.id = SpecPlannerJSON.trimmed(question.id)
@@ -178,6 +202,10 @@ package struct SpecDecomposition: Equatable {
 
     /// Strictly one node at a time: the first uncompleted node whose
     /// dependencies are all done, ordered by the planner's stable order.
+    /// - Input: `completed` — Set<String>
+    /// - Output: SpecDecompositionNode?
+    /// - What: Strictly one node at a time: the first uncompleted node whose
+    /// - Dependencies: `SpecDecompositionNode`
     package func nextNode(completed: Set<String>) -> SpecDecompositionNode? {
         nodes
             .filter { node in
@@ -272,6 +300,10 @@ package enum SpecDecompositionLogic {
     /// Decodes, normalizes and validates the planner decomposition. Nothing is
     /// persisted when validation fails, so a bad model answer can never become
     /// executable work.
+    /// - Input: `raw` — String
+    /// - Output: SpecDecomposition
+    /// - What: Decodes, normalizes and validates the planner decomposition. Nothing is persisted when validation fails, so a bad model answer can never become executable work.
+    /// - Dependencies: `SpecDecomposition`, `SpecPlannerJSON.decode`, `Payload.self`, `SpecDecompositionError.empty`, `SpecDecompositionNode`, `SpecPlannerJSON.trimmed`
     package static func decode(_ raw: String) throws -> SpecDecomposition {
         let payload = try SpecPlannerJSON.decode(Payload.self, from: raw)
         guard !payload.nodes.isEmpty else { throw SpecDecompositionError.empty }
@@ -324,6 +356,10 @@ package enum SpecDecompositionLogic {
         return SpecDecomposition(nodes: nodes)
     }
 
+    /// - Input: `nodes`.
+    /// - Output: нет; бросает при цикле.
+    /// - What: топологическая проверка по indegree.
+    /// - Dependencies: `SpecDecompositionNode`.
     private static func validateAcyclic(_ nodes: [SpecDecompositionNode]) throws {
         var indegree = Dictionary(uniqueKeysWithValues: nodes.map { ($0.key, 0) })
         var dependents: [String: [String]] = [:]
@@ -361,6 +397,10 @@ package enum SpecWizardGateLogic {
     /// Chat stays blocked while the project has an unfinished draft. A ready
     /// draft is not blocked even if the completion flag was not persisted yet:
     /// all required artifacts already exist.
+    /// - Input: `draft` — SpecWizardDraft?
+    /// - Output: Bool
+    /// - What: Chat stays blocked while the project has an unfinished draft. A ready draft is not blocked even if the completion flag was not persisted yet: all required artifacts already exist.
+    /// - Dependencies: `SpecWizardDraft`
     package static func shouldBlockChat(_ draft: SpecWizardDraft?) -> Bool {
         guard let draft else { return false }
         return draft.status == .draft && draft.step != .ready
@@ -368,10 +408,18 @@ package enum SpecWizardGateLogic {
 }
 
 package enum SpecRevisionLogic {
+    /// - Input: версии.
+    /// - Output: максимум + 1 (или 1).
+    /// - What: следующая версия спеки.
+    /// - Dependencies: нет.
     package static func nextVersion(existing: [Int]) -> Int {
         (existing.max() ?? 0) + 1
     }
 
+    /// - Input: `content`.
+    /// - Output: true, если после trim непусто.
+    /// - What: проверка непустого содержимого.
+    /// - Dependencies: нет.
     package static func isValid(content: String) -> Bool {
         !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

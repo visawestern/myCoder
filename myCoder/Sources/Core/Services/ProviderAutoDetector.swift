@@ -26,6 +26,10 @@ package struct DetectedProviderInfo: Equatable {
 /// Injectable HTTP probe so the detector stays unit-testable without a real
 /// server or URLSession (plan Блок 3 п.35). Returns (statusCode, body) or nil.
 package protocol ProviderProbe {
+    /// - Input: URL и заголовки.
+    /// - Output: код ответа и данные или nil.
+    /// - What: контракт HTTP-пробы провайдера.
+    /// - Dependencies: нет.
     func get(url: String, headers: [String: String]) async -> (Int, Data)?
 }
 
@@ -45,15 +49,27 @@ package enum ProviderAutoDetector {
     /// default 4 × stepTimeout would then exceed the overall timeout).
     /// Basic-auth headers ride every probe (opencode serve locks all
     /// endpoints without them). Empty by default — old callers unaffected.
+/// - Input: `host` — String, `port` — Int, `headers` — [String: String], `probe` — ProviderProbe
+/// - Output: DetectedProviderInfo?
+/// - What: Probe an endpoint and classify it. Probes run from most-specific to least-specific to avoid misclassifying one server as another (plan Блок 3 п.26). The whole sequence is bounded by `overallTimeout` (E24): each probe is raced against the deadline and cancelled in-flight once it passes, so a misbehaving endpoint cannot stretch detection beyond the budget (a start-gate alone would still allow a single hanging probe to eat a full step timeout, and the default 4 × stepTimeout would then exceed the overall timeout). Basic-auth headers ride every probe (opencode serve locks all endpoints without them). Empty by default — old callers unaffected.
+/// - Dependencies: `ProviderProbe`, `DetectedProviderInfo`
     package static func detect(host: String, port: Int, headers: [String: String] = [:], probe: ProviderProbe) async -> DetectedProviderInfo? {
         await detect(host: host, port: port, headers: headers, probe: probe, overallTimeout: overallTimeout)
     }
 
+    /// - Input: host, port, probe, общий таймаут.
+    /// - Output: найденный провайдер или nil.
+    /// - What: делегирует перегрузке с пустыми заголовками.
+    /// - Dependencies: `detect(host:port:headers:probe:overallTimeout:)`.
     package static func detect(host: String, port: Int, probe: ProviderProbe,
                        overallTimeout: TimeInterval) async -> DetectedProviderInfo? {
         await detect(host: host, port: port, headers: [:], probe: probe, overallTimeout: overallTimeout)
     }
 
+    /// - Input: host, port, заголовки, probe, таймаут.
+    /// - Output: найденный провайдер или nil.
+    /// - What: пробует известные API по адресу в рамках общего дедлайна.
+    /// - Dependencies: `ProviderProbe`, `DetectedProviderInfo`.
     package static func detect(host: String, port: Int, headers: [String: String] = [:], probe: ProviderProbe,
                        overallTimeout: TimeInterval) async -> DetectedProviderInfo? {
         let base = "http://\(host):\(port)"
@@ -94,6 +110,10 @@ package enum ProviderAutoDetector {
     /// with id "opencode"; without it, unions every entry's model keys.
     /// Returns nil when nothing parses (caller falls through to the next
     /// probe branch instead of misclassifying).
+/// - Input: `data` — Data, `providerID` — String?
+/// - Output: [String]?
+/// - What: Parse model ids from an opencode serve `/config/providers` payload: `{providers: [{id, models: {<modelID>: {...}}}]}. Prefers the entry with id "opencode"; without it, unions every entry's model keys. Returns nil when nothing parses (caller falls through to the next probe branch instead of misclassifying).
+/// - Dependencies: `JSONSerialization.jsonObject`
     package static func parseOpenCodeProviders(_ data: Data, providerID: String? = nil) -> [String]? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let providers = json["providers"] as? [[String: Any]], !providers.isEmpty else {
@@ -121,6 +141,10 @@ package enum ProviderAutoDetector {
     /// cooperative: probes must respond to task cancellation
     /// (`URLSessionProviderProbe` does; a probe that ignores cancellation
     /// still yields to its own step timeout).
+/// - Input: `probe` — ProviderProbe, `url` — String, `headers` — [String: String], `deadline` — Date
+/// - Output: (Int, Data)?
+/// - What: Runs one probe but refuses to wait past `deadline`. The probe races a deadline timer; whichever finishes first wins, and the loser is cancelled so the group exits promptly (E24). This bounds probe DURATION, not just probe start — the cancellation contract is cooperative: probes must respond to task cancellation (`URLSessionProviderProbe` does; a probe that ignores cancellation still yields to its own step timeout).
+/// - Dependencies: `ProviderProbe`, `UInt64`
     private static func probeOnce(_ probe: ProviderProbe, url: String,
                                   headers: [String: String],
                                   deadline: Date) async -> (Int, Data)? {
@@ -145,11 +169,19 @@ package enum ProviderAutoDetector {
     }
 
     /// True when the overall detection deadline has already passed.
+/// - Input: `deadline` — Date
+/// - Output: Bool
+/// - What: True when the overall detection deadline has already passed.
+/// - Dependencies: нет
     private static func deadlinePassed(_ deadline: Date) -> Bool {
         Date() >= deadline
     }
 
     /// Heuristic warning for non-local addresses (plan Блок 3 п.34).
+/// - Input: `host` — String
+/// - Output: Bool
+/// - What: Heuristic warning for non-local addresses (plan Блок 3 п.34).
+/// - Dependencies: нет
     package static func isLikelyLocal(_ host: String) -> Bool {
         let h = host.lowercased()
         if h == "localhost" || h == "127.0.0.1" || h == "::1" { return true }
@@ -164,6 +196,10 @@ package enum ProviderAutoDetector {
 
     // MARK: - Parsing helpers
 
+    /// - Input: JSON-ответ Ollama.
+    /// - Output: имена моделей или nil.
+    /// - What: читает `models[].name`, пустой список → nil.
+    /// - Dependencies: `JSONSerialization`.
     package static func parseOllamaTags(_ data: Data) -> [String]? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let models = json["models"] as? [[String: Any]] else { return nil }
@@ -171,6 +207,10 @@ package enum ProviderAutoDetector {
         return names.isEmpty ? nil : names
     }
 
+    /// - Input: JSON-ответ OpenAI-совместимого API.
+    /// - Output: id моделей или nil.
+    /// - What: читает `data[].id`, пустой список → nil.
+    /// - Dependencies: `JSONSerialization`.
     package static func parseOpenAIModels(_ data: Data) -> [String]? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let models = json["data"] as? [[String: Any]] else { return nil }
@@ -195,6 +235,10 @@ package struct URLSessionProviderProbe: ProviderProbe {
 
     /// DI-шов: инъецированная `URLSession` (в тестах — с URLProtocol-фейком).
     /// Дефолтный `init(timeout:)` и прод-поведение не меняются.
+/// - Input: `url` — String, `headers` — [String: String]
+/// - Output: (Int, Data)?
+/// - What: DI-шов: инъецированная `URLSession` (в тестах — с URLProtocol-фейком). Дефолтный `init(timeout:)` и прод-поведение не меняются.
+/// - Dependencies: `URLRequest`, `URLSessionTaskBox`, `CheckedContinuation`, `HTTPURLResponse`
     package func get(url: String, headers: [String: String]) async -> (Int, Data)? {
         guard let url = URL(string: url) else { return nil }
         var request = URLRequest(url: url)

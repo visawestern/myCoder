@@ -184,6 +184,10 @@ package enum WebToolAccessGate {
     ///   - tool: canonical emulated tool.
     ///   - arguments: normalized arguments of the call.
     /// - Returns: the path to check, or nil when the tool is not path-bound.
+    /// - Input: `tool` — WebEmulatedTool, `arguments` — [String: String]
+    /// - Output: String?
+    /// - What: Path argument that must stay inside the project for this tool, if any.
+    /// - Dependencies: `WebEmulatedTool`
     private static func projectPathArgument(
         for tool: WebEmulatedTool,
         arguments: [String: String]
@@ -207,6 +211,10 @@ package enum WebToolAccessGate {
     ///   - call: raw model call (aliases and argument spellings accepted).
     ///   - projectRoot: project folder; empty disables the check.
     /// - Returns: the offending path, or nil when the call stays inside.
+    /// - Input: `call` — WebToolCall, `projectRoot` — String
+    /// - Output: String?
+    /// - What: The path of `call` when it leaves the project folder, else nil.
+    /// - Dependencies: `WebToolCall`, `WebToolProtocolEmulator.canonicalized`, `WebEmulatedTool`, `WebToolProtocolEmulator.normalizedArguments`, `PlanWorkspacePath.isVirtual`, `WebToolProtocolEmulator.isPathInsideRoot`
     package static func outOfProjectPath(for call: WebToolCall, projectRoot: String) -> String? {
         guard !projectRoot.isEmpty else { return nil }
         let call = WebToolProtocolEmulator.canonicalized(call)
@@ -377,6 +385,10 @@ package enum WebToolAccessGate {
     /// Вход: полная shell-команда.
     /// Выход: true, если команда ничего не меняет.
     /// Зависимости: `ShellCommandScanner`.
+    /// - Input: `command` — String
+    /// - Output: Bool
+    /// - What: wrappers (`sudo`, `env FOO=1`, `time`, `nice -n 10`, `xargs`, `npx`) are skipped — so `xargs rm -rf` and `env rm -rf` can never smuggle a mutation through the allowlist.
+    /// - Dependencies: `ShellCommandScanner.scan`, `ShellCommandScanner.effectiveCommandIndex`
     package static func isReadOnlyCommand(_ command: String) -> Bool {
         let safe: Set<String> = [
             "pwd", "whoami", "uname", "echo", "printf", "ls", "dir", "cat",
@@ -443,6 +455,10 @@ package enum WebToolAccessGate {
     /// Вход: сырой вызов модели (алиасы и варианты аргументов допустимы).
     /// Выход: причина деструктивности или nil.
     /// Зависимости: `DestructiveCommandGuard.risk`.
+    /// - Input: `call` — WebToolCall
+    /// - Output: String?
+    /// - What: The destructive reason for a `run_command` call, or nil when the call is not a destructive shell command. The approval card uses it to explain WHY the red confirmation appeared.
+    /// - Dependencies: `WebToolCall`, `WebToolProtocolEmulator.canonicalized`, `WebEmulatedTool`, `GitToolPolicy.riskReason`, `WebToolProtocolEmulator.normalizedArguments`, `DestructiveCommandGuard.risk`
     package static func destructiveReason(for call: WebToolCall) -> String? {
         let call = WebToolProtocolEmulator.canonicalized(call)
         guard let tool = WebEmulatedTool(rawValue: call.name) else { return nil }

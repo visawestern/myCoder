@@ -116,6 +116,10 @@ extension StorageSettingsView {
         }
     }
 
+    /// - Input: `entry` — запись реестра осиротевшего проекта.
+    /// - Output: строка с предупреждением и действиями relink/remove.
+    /// - What: показывает проект, каталог которого не найден.
+    /// - Dependencies: `Color.mimo.warning`, `relinkProject`.
     package func orphanRow(_ entry: ProjectRegistryEntry) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "questionmark.folder")
@@ -144,6 +148,10 @@ extension StorageSettingsView {
         .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
+    /// - Input: `entry`.
+    /// - Output: нет.
+    /// - What: открывает панель выбора каталога и привязывает проект к новому пути.
+    /// - Dependencies: `NSOpenPanel`, `ProjectRegistryStore`.
     package func relinkProject(_ entry: ProjectRegistryEntry) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -166,6 +174,10 @@ extension StorageSettingsView {
         }
 
         }
+    /// - Input: `entry`; `archived` — архивный ли проект.
+    /// - Output: строка проекта с иконкой и меню действий.
+    /// - What: показывает имя/путь и кнопки экспорта, архивации и удаления.
+    /// - Dependencies: `ProjectRegistryEntry`.
     package func projectRow(_ entry: ProjectRegistryEntry, archived: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: archived ? "archivebox" : "folder")
@@ -223,6 +235,10 @@ extension StorageSettingsView {
         .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
+    /// - Input: `entry`.
+    /// - Output: нет.
+    /// - What: открывает save-панель и пишет архив проекта.
+    /// - Dependencies: `ProjectBackupLogic.plan`, `NSSavePanel`.
     package func exportProjectBackup(_ entry: ProjectRegistryEntry) {
         let plan = ProjectBackupLogic.plan(projectPath: entry.path)
         let panel = NSSavePanel()
@@ -237,6 +253,10 @@ extension StorageSettingsView {
         }
 
         }
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: открывает save-панель и экспортирует конфигурацию приложения.
+    /// - Dependencies: `AppConfigurationBackupStore`, `NSSavePanel`, `L.t`.
     package func exportAppConfiguration() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "mycoder-app-configuration.json"
@@ -255,6 +275,10 @@ extension StorageSettingsView {
         }
 
         }
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: открывает панель выбора файла и запускает импорт конфигурации.
+    /// - Dependencies: `NSOpenPanel`, `performAppConfigurationImport`.
     package func importAppConfiguration() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -272,6 +296,10 @@ extension StorageSettingsView {
         }
 
         }
+    /// - Input: `url`.
+    /// - Output: нет.
+    /// - What: импортирует конфигурацию и показывает итог/ошибку.
+    /// - Dependencies: `AppConfigurationBackupStore.import`, `appState.defaults`.
     package func performAppConfigurationImport(from url: URL) {
         let succeeded = AppConfigurationBackupStore.import(
             from: url,
@@ -287,6 +315,10 @@ extension StorageSettingsView {
         refreshStats()
     }
 
+    /// - Input: `entry`.
+    /// - Output: нет.
+    /// - What: открывает панель выбора архива и импортирует его в проект.
+    /// - Dependencies: `NSOpenPanel`, `ProjectBackupLogic`.
     package func importProjectBackup(_ entry: ProjectRegistryEntry) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -302,10 +334,18 @@ extension StorageSettingsView {
         }
 
         }
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: перечитывает реестр проектов.
+    /// - Dependencies: `ProjectRegistryStore.load`.
     package func loadProjectEntries() {
         projectEntries = ProjectRegistryStore.load()
     }
 
+    /// - Input: преобразователь списка записей.
+    /// - Output: нет.
+    /// - What: применяет transform, аудитирует изменение и сохраняет реестр.
+    /// - Dependencies: `ProjectRegistryStore`.
     package func mutateProjects(_ transform: ([ProjectRegistryEntry]) -> [ProjectRegistryEntry]) {
         let before = ProjectRegistryStore.load()
         let updated = transform(before)
@@ -333,6 +373,10 @@ extension StorageSettingsView {
         appState.refreshProjectRegistry()
     }
 
+    /// - Input: `entry`.
+    /// - Output: нет.
+    /// - What: запускает асинхронное удаление проекта с прогрессом.
+    /// - Dependencies: `deletionInProgress`, `deletionProgress`, `executeProjectDeletion`.
     package func deleteProject(_ entry: ProjectRegistryEntry) {
         guard !deletionInProgress else { return }
         deletionInProgress = true
@@ -375,6 +419,10 @@ extension StorageSettingsView {
         }
     }
 
+    /// - Input: путь, home, отмена, прогресс.
+    /// - Output: итог удаления проекта.
+    /// - What: запускает executor и публикует прогресс.
+    /// - Dependencies: `ProjectDeletionExecutor`, `ProjectDeletionCancellation`, `ProjectDeletionProgress`.
     nonisolated private static func executeProjectDeletion(
         projectPath: String,
         homeDirectory: URL,
@@ -424,6 +472,10 @@ extension StorageSettingsView {
         }
     }
 
+    /// - Input: `snapshot`.
+    /// - Output: нет.
+    /// - What: обновляет долю, подпись и детали прогресса удаления.
+    /// - Dependencies: `deletionProgress`, `ProjectDeletionProgress.Snapshot`.
     package func publishDeletionProgress(_ snapshot: ProjectDeletionProgress.Snapshot) {
         let fraction = snapshot.total > 0
             ? min(1, max(0, Double(snapshot.completed) / Double(snapshot.total)))
@@ -434,6 +486,10 @@ extension StorageSettingsView {
             : "Preparing deletion…"
     }
 
+    /// - Input: id, путь, итог удаления.
+    /// - Output: нет.
+    /// - What: сбрасывает прогресс, обновляет реестр и показывает уведомление.
+    /// - Dependencies: `ProjectDeletionOutcomeLogic`, `mutateProjects`.
     package func finishProjectDeletion(
         projectID: String,
         projectPath: String,
@@ -471,6 +527,10 @@ extension StorageSettingsView {
         refreshStats()
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: обновляет статистику хранилища, бэкапы миграций и список проектов.
+    /// - Dependencies: `appState.loadStorageStats`, `MigrationBackupRetentionLogic`, `loadProjectEntries`.
     package func refreshStats() {
         stats = appState.loadStorageStats()
         migrationBackups = MigrationBackupRetentionLogic.backups(

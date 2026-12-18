@@ -38,6 +38,10 @@ extension ModelSettingsProviderColumns {
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
+    /// - Input: `option` — провайдер в списке.
+    /// - Output: строка провайдера с переключателем.
+    /// - What: показывает enabled-состояние и выделение, один switch на строку.
+    /// - Dependencies: `isProviderEnabled`, `ProviderOption`, `detailProviderID`.
     package func providerOptionRow(_ option: ProviderOption) -> some View {
         let enabled = isProviderEnabled(option)
         let isSelected = detailProviderID == option.id

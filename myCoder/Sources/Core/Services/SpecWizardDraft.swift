@@ -167,6 +167,10 @@ package enum SpecWizardChecklistLogic {
         }
     }
 
+    /// - Input: `draft` — черновик визарда.
+    /// - Output: пункты прогресса с состояниями done/pending/upcoming.
+    /// - What: собирает шаги моделей, брифа, интервью и фаз.
+    /// - Dependencies: `Item`, `phaseItem`.
     package static func items(for draft: SpecWizardDraft) -> [Item] {
         let step = draft.step
         return [
@@ -184,12 +188,20 @@ package enum SpecWizardChecklistLogic {
         ]
     }
 
+    /// - Input: id, флаги done/available.
+    /// - Output: пункт с состоянием done/pending/upcoming.
+    /// - What: единая логика состояний фазы.
+    /// - Dependencies: `Item`.
     private static func phaseItem(id: ItemID, done: Bool, available: Bool) -> Item {
         Item(id: id, state: done ? .done : (available ? .pending : .upcoming))
     }
 
     /// The step a checklist row opens. Model and brief rows share the setup
     /// step because they are edited on the same screen.
+    /// - Input: `id` — ItemID
+    /// - Output: SpecWizardStep
+    /// - What: The step a checklist row opens. Model and brief rows share the setup step because they are edited on the same screen.
+    /// - Dependencies: `ItemID`, `SpecWizardStep`
     package static func step(for id: ItemID) -> SpecWizardStep {
         switch id {
         case .models, .brief: return .setup
@@ -201,6 +213,10 @@ package enum SpecWizardChecklistLogic {
 
     /// A row is clickable as soon as its phase is reachable. Returning to a
     /// finished phase is allowed — that is the whole point of navigation.
+    /// - Input: `id` — ItemID, `draft` — SpecWizardDraft
+    /// - Output: Bool
+    /// - What: A row is clickable as soon as its phase is reachable. Returning to a finished phase is allowed — that is the whole point of navigation.
+    /// - Dependencies: `ItemID`, `SpecWizardDraft`
     package static func isNavigable(_ id: ItemID, in draft: SpecWizardDraft) -> Bool {
         items(for: draft).first(where: { $0.id == id })?.state != .upcoming
     }
@@ -208,12 +224,20 @@ package enum SpecWizardChecklistLogic {
     /// All five phases count. Upcoming phases contribute zero rather than
     /// being silently removed from the denominator (which made earlier
     /// progress jump to 100% before the spec existed).
+    /// - Input: `draft` — SpecWizardDraft
+    /// - Output: Double
+    /// - What: All five phases count. Upcoming phases contribute zero rather than being silently removed from the denominator (which made earlier progress jump to 100% before the spec existed).
+    /// - Dependencies: `SpecWizardDraft`
     package static func progress(for draft: SpecWizardDraft) -> Double {
         let all = items(for: draft)
         let done = all.filter { $0.state == .done }.count
         return Double(done) / Double(all.count)
     }
 
+    /// - Input: `draft`.
+    /// - Output: true, если все пункты done.
+    /// - What: завершать визард можно только при полном прогрессе.
+    /// - Dependencies: `items(for:)`.
     package static func canFinish(_ draft: SpecWizardDraft) -> Bool {
         items(for: draft).allSatisfy { $0.state == .done }
     }

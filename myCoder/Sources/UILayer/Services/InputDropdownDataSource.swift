@@ -32,6 +32,10 @@ package enum InputDropdownDataSource {
     }
 
     /// Produce filtered, ordered items for a detected trigger.
+    /// - Input: `trigger` — TriggerContext, `context` — Context
+    /// - Output: [CommandDropdownItem]
+    /// - What: Produce filtered, ordered items for a detected trigger.
+    /// - Dependencies: `TriggerContext`, `Context`, `CommandDropdownItem`, `CommandDropdownFilter.filter`
     package static func items(for trigger: TriggerContext, context: Context) -> [CommandDropdownItem] {
         let base: [CommandDropdownItem]
         switch trigger.source {
@@ -48,6 +52,10 @@ package enum InputDropdownDataSource {
         return rankRecentFirst(filtered, recent: context.recentCommandNames)
     }
 
+    /// - Input: `ctx`.
+    /// - Output: пункты команд.
+    /// - What: маппит команды в элементы с id `cmd:`.
+    /// - Dependencies: `CommandDropdownItem`, `Context`.
     private static func commandItems(_ ctx: Context) -> [CommandDropdownItem] {
         ctx.commands.map { cmd in
             CommandDropdownItem(id: "cmd:\(cmd.name)", title: cmd.displayName,
@@ -56,6 +64,10 @@ package enum InputDropdownDataSource {
         }
     }
 
+    /// - Input: имена навыков.
+    /// - Output: пункты навыков.
+    /// - What: маппит в элементы с id `skill:`.
+    /// - Dependencies: `CommandDropdownItem`.
     private static func skillItems(_ skills: [String]) -> [CommandDropdownItem] {
         skills.map { s in
             CommandDropdownItem(id: "skill:\(s)", title: s, subtitle: "Skill",
@@ -64,6 +76,10 @@ package enum InputDropdownDataSource {
         }
     }
 
+    /// - Input: пути файлов.
+    /// - Output: пункты файлов.
+    /// - What: маппит в элементы с id `file:`.
+    /// - Dependencies: `CommandDropdownItem`.
     private static func fileItems(_ files: [String]) -> [CommandDropdownItem] {
         files.map { f in
             CommandDropdownItem(id: "file:\(f)", title: f, subtitle: "File",
@@ -71,6 +87,10 @@ package enum InputDropdownDataSource {
         }
     }
 
+    /// - Input: заголовки сессий.
+    /// - Output: пункты сессий.
+    /// - What: маппит в элементы с id `session:`.
+    /// - Dependencies: `CommandDropdownItem`.
     private static func sessionItems(_ sessions: [String]) -> [CommandDropdownItem] {
         sessions.map { s in
             CommandDropdownItem(id: "session:\(s)", title: s, subtitle: "Session",
@@ -78,6 +98,10 @@ package enum InputDropdownDataSource {
         }
     }
 
+    /// - Input: имена MCP-серверов.
+    /// - Output: пункты MCP.
+    /// - What: маппит в элементы с id `mcp:`.
+    /// - Dependencies: `CommandDropdownItem`.
     private static func mcpItems(_ servers: [String]) -> [CommandDropdownItem] {
         servers.map { s in
             CommandDropdownItem(id: "mcp:\(s)", title: s, subtitle: "MCP server",
@@ -87,6 +111,10 @@ package enum InputDropdownDataSource {
     }
 
     /// Put recently-used commands first while keeping the rest in place.
+    /// - Input: `items` — [CommandDropdownItem], `recent` — [String]
+    /// - Output: [CommandDropdownItem]
+    /// - What: Put recently-used commands first while keeping the rest in place.
+    /// - Dependencies: `CommandDropdownItem`
     package static func rankRecentFirst(_ items: [CommandDropdownItem], recent: [String]) -> [CommandDropdownItem] {
         guard !recent.isEmpty else { return items }
         let recentSet = recent
@@ -97,6 +125,10 @@ package enum InputDropdownDataSource {
 
     /// Replace the trigger fragment in `text` with the chosen item, returning
     /// the new text and the caret position after insertion (plan Блок 2 п.17).
+    /// - Input: `item` — CommandDropdownItem, `trigger` — TriggerContext, `text` — String
+    /// - Output: (text: String, caret: Int)
+    /// - What: Replace the trigger fragment in `text` with the chosen item, returning the new text and the caret position after insertion (plan Блок 2 п.17).
+    /// - Dependencies: `CommandDropdownItem`, `TriggerContext`
     package static func applySelection(_ item: CommandDropdownItem,
                               trigger: TriggerContext,
                               text: String) -> (text: String, caret: Int) {
@@ -125,6 +157,10 @@ package enum InputDropdownDataSource {
     }
 
     /// Group items by category for sectioned rendering (plan Блок 2 п.16).
+    /// - Input: `items` — [CommandDropdownItem]
+    /// - Output: [(category: String, items: [CommandDropdownItem])]
+    /// - What: Group items by category for sectioned rendering (plan Блок 2 п.16).
+    /// - Dependencies: `CommandDropdownItem`
     package static func grouped(_ items: [CommandDropdownItem]) -> [(category: String, items: [CommandDropdownItem])] {
         var order: [String] = []
         var map: [String: [CommandDropdownItem]] = [:]

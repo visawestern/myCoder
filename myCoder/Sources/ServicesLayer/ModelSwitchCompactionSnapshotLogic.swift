@@ -11,6 +11,10 @@ import MyCoderStorage
 /// looking at the screen.
 package enum ModelSwitchCompactionSnapshotLogic {
 
+/// - Input: `notice` — уведомление о сжатии при смене модели или nil.
+/// - Output: словарь для UI: активность, фаза, модели, токены, альтернативы.
+/// - What: сериализует уведомление, считает переполнение и пустой случай.
+/// - Dependencies: `ModelSwitchCompactionNotice`.
     package static func block(_ notice: ModelSwitchCompactionNotice?) -> [String: Any] {
         guard let notice else {
             return ["active": false]

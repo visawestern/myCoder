@@ -64,6 +64,10 @@ package struct WebRemoteChatMapping: Codable, Equatable, Sendable {
 package enum WebRemoteChatStore {
     package static let storageKey = "com.mycoder.webRemoteChatMappings"
 
+    /// - Input: `defaults`.
+    /// - Output: сохранённые mapping-и или [:] при ошибке.
+    /// - What: декодирует JSON по storageKey.
+    /// - Dependencies: `storageKey`, `JSONDecoder`.
     package static func loadAll(defaults: UserDefaults = .standard) -> [String: WebRemoteChatMapping] {
         guard let data = defaults.data(forKey: storageKey),
               let mappings = try? JSONDecoder().decode([String: WebRemoteChatMapping].self, from: data) else {
@@ -80,11 +84,19 @@ package enum WebRemoteChatStore {
         return normalized
     }
 
+    /// - Input: ключ и defaults.
+    /// - Output: mapping или nil.
+    /// - What: ищет по storageKey в loadAll.
+    /// - Dependencies: `loadAll`.
     package static func mapping(for key: WebRemoteChatKey,
                         defaults: UserDefaults = .standard) -> WebRemoteChatMapping? {
         loadAll(defaults: defaults)[key.storageKey]
     }
 
+    /// - Input: mapping и defaults.
+    /// - Output: нет.
+    /// - What: кладёт mapping по ключу и сохраняет JSON.
+    /// - Dependencies: `loadAll`, `JSONEncoder`, `storageKey`.
     package static func upsert(_ mapping: WebRemoteChatMapping,
                        defaults: UserDefaults = .standard) {
         var all = loadAll(defaults: defaults)
@@ -94,6 +106,10 @@ package enum WebRemoteChatStore {
         }
     }
 
+    /// - Input: ключ и defaults.
+    /// - Output: нет.
+    /// - What: удаляет mapping по ключу и сохраняет.
+    /// - Dependencies: `loadAll`, `JSONEncoder`, `storageKey`.
     package static func remove(for key: WebRemoteChatKey,
                        defaults: UserDefaults = .standard) {
         var all = loadAll(defaults: defaults)
@@ -103,6 +119,10 @@ package enum WebRemoteChatStore {
         }
     }
 
+    /// - Input: провайдер, активная сессия, defaults.
+    /// - Output: нет.
+    /// - What: удаляет mappings провайдера, не трогая активную сессию.
+    /// - Dependencies: `loadAll`, `JSONEncoder`, `storageKey`.
     package static func clear(providerID: String,
                       activeSessionID: String? = nil,
                       defaults: UserDefaults = .standard) {

@@ -28,6 +28,10 @@ package enum PromptChunker {
     /// Bytes reserved for the continuation marker of a chunk.
     private static let markerReserve = 160
 
+    /// - Input: контекст, лимит байт, имя модели.
+    /// - Output: список чанков.
+    /// - What: режет контекст по заголовкам/строкам с резервом под маркер; пустой контекст даёт [].
+    /// - Dependencies: `markerReserve`, `isHeader`, `flush`, `PromptChunk`.
     package static func chunk(context: String,
                       limitBytes: Int,
                       model: String = "remote model") throws -> [PromptChunk] {
@@ -66,6 +70,10 @@ package enum PromptChunker {
     }
 
     /// The continuation marker: the model must wait for all chunks (D6).
+/// - Input: `index` — Int, `total` — Int
+/// - Output: String
+/// - What: The continuation marker: the model must wait for all chunks (D6).
+/// - Dependencies: нет
     package static func marker(index: Int, total: Int) -> String {
         "[часть \(index)/\(total) — продолжение контекста; дождись всех частей]\n"
     }
@@ -75,10 +83,18 @@ package enum PromptChunker {
     /// Splits the context into header blocks ("## …", "### …") and, when a
     /// block is too big, into line groups. A single line that does not fit is
     /// an error — content is never silently cut.
+/// - Input: `context` — String, `budget` — Int, `model` — String
+/// - Output: [String]
+/// - What: Splits the context into header blocks ("## …", "### …") and, when a block is too big, into line groups. A single line that does not fit is an error — content is never silently cut.
+/// - Dependencies: `LocalCompilerError.promptDoesNotFit`
     private static func splitPieces(context: String, budget: Int, model: String) throws -> [String] {
         var pieces: [String] = []
         var current: [String] = []
 
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: добавляет накопленные строки куском и очищает буфер.
+        /// - Dependencies: `current`, `pieces`.
         func flush() {
             if !current.isEmpty {
                 pieces.append(current.joined(separator: "\n"))
@@ -108,6 +124,10 @@ package enum PromptChunker {
         return pieces
     }
 
+    /// - Input: `line`.
+    /// - Output: true для `## ` или `### `.
+    /// - What: распознаёт markdown-заголовки для границ чанков.
+    /// - Dependencies: нет.
     private static func isHeader(_ line: String) -> Bool {
         line.hasPrefix("## ") || line.hasPrefix("### ")
     }

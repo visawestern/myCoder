@@ -30,6 +30,10 @@ package enum SendWaitAnswerLogic {
     /// not a vendor error placeholder — audit 2026-09-09, Qwen's
     /// "The current content is empty, please regenerate." — and not a local
     /// turn error, which the send-and-wait contract reports as status:error).
+/// - Input: `content` — String
+/// - Output: Bool
+/// - What: True when the text is a genuine provider answer (not a UI status line, not a vendor error placeholder — audit 2026-09-09, Qwen's "The current content is empty, please regenerate." — and not a local turn error, which the send-and-wait contract reports as status:error).
+/// - Dependencies: `WebVendorErrorPlaceholderLogic.isErrorPlaceholder`, `OpenCode`, `Zen`, `Web`
     package static func isRealAnswer(_ content: String) -> Bool {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }

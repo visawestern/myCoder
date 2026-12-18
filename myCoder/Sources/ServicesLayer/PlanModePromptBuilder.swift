@@ -18,6 +18,10 @@ package enum PlanModePromptBuilder {
     /// Дополнительно содержит руководство по работе с todo-тулами: в
     /// plan-режиме модель должна вести план через todo_read/task_list/
     /// task_create/task_update, а не прятать его в диалоге.
+    /// - Input: `planDirectory` — String?
+    /// - Output: String
+    /// - What: Напоминание plan-режима. Строки-якоря совпадают с opencode v2.1.4 (проверено strings-анализом бинарника): «You are in Plan mode.…»
+    /// - Dependencies: `You`, `Plan`, `Discuss`, `Do`, `When`, `PLAN`
     package static func systemReminder(planDirectory: String? = nil) -> String {
         let text = """
         You are in Plan mode. Discuss the plan with the user directly in the conversation. Do not create or update plan files unless the user explicitly asks you to. When a detailed plan file helps, write it with the normal write_file/edit_file tools and a PLAN path (for example plan.md or docs/detailed-plan.md, or a plan:// path): the host stores plan files only in this chat's memory — nothing reaches the project disk, and you read them back with the same path. Project files are NEVER redirected: a write to any non-plan path is rejected and stored nowhere. When you need to change a project file, STOP, tell the user, and ask them to switch you to Coding mode. Virtual plan files can NEVER be executed or read through shell commands; paths outside the project are blocked.
@@ -31,6 +35,10 @@ package enum PlanModePromptBuilder {
 
     /// Напоминание compose-режима. Сочинение текста/контента без изменений
     /// файлов проекта: read-only политика та же, что в plan.
+    /// - Input: нет
+    /// - Output: String
+    /// - What: Напоминание compose-режима. Сочинение текста/контента без изменений файлов проекта: read-only политика та же, что в plan.
+    /// - Dependencies: `You`, `Compose`, `This`, `If`
     package static func composeReminder() -> String {
         """
         You are in Compose mode. You compose writing content, prose, and documents for the user. This mode is read-only: you do not create or edit project files, run mutating shell commands, or change settings. If the user asks for file edits or implementation, tell them to switch to build mode.
@@ -39,6 +47,10 @@ package enum PlanModePromptBuilder {
 
     /// Adds the mode contract. Plan/Compose reminders are appended after the
     /// transport-specific catalog, so the latest read-only rules take priority.
+    /// - Input: `agentMode` — AgentMode, `baseSystemPrompt` — String
+    /// - Output: String
+    /// - What: Adds the mode contract. Plan/Compose reminders are appended after the transport-specific catalog, so the latest read-only rules take priority.
+    /// - Dependencies: `AgentMode`
     package static func resolve(agentMode: AgentMode, baseSystemPrompt: String) -> String {
         let reminder: String?
         switch agentMode {

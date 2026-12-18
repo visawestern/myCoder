@@ -27,6 +27,10 @@ package struct LocalTaskCompilerService {
         self.runner = runner
     }
 
+    /// - Input: запрос, нода плана, корень проекта.
+    /// - Output: скомпилированная задача.
+    /// - What: строит промпт и прогоняет его через runner.
+    /// - Dependencies: `LocalCompilerPromptBuilder`, `runner`, `CompiledTask`.
     package func compile(userRequest: String, planNode: PlanTodoItem?, projectRoot: String) async throws -> CompiledTask {
         let prompt = LocalCompilerPromptBuilder.build(
             userRequest: userRequest,
@@ -42,6 +46,10 @@ package struct LocalTaskCompilerService {
 
     /// The local model must point at files that really exist in the project.
     /// A wrong path is an error, not something we silently drop (D4).
+    /// - Input: `task` — AtomicTask, `board` — ContextBoard
+    /// - Output: нет
+    /// - What: The local model must point at files that really exist in the project. A wrong path is an error, not something we silently drop (D4).
+    /// - Dependencies: `AtomicTask`, `ContextBoard`, `LocalCompilerError.unknownReference`
     package static func validate(task: AtomicTask, board: ContextBoard) throws {
         let known = Set(board.entries.map(\.path))
         for reference in task.refs where !known.contains(reference.path) {

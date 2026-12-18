@@ -7,6 +7,10 @@ extension ChatPanelView {
     /// См. `CompletionSoundLogic` (запрос 2026-11-13). Вызов идемпотентен —
     /// `CompletionSoundPlayer` дедуплицирует дубли одного хода.
     @MainActor
+/// - Input: флаги окончания хода: ошибка, остановка пользователем, ожидание ввода.
+/// - Output: нет.
+/// - What: играет звук завершения только когда чат реально закончил работу.
+/// - Dependencies: `CompletionSoundLogic`, `CompletionSoundPlayer`.
     package func playCompletionSoundIfIdle(endedWithError: Bool = false,
                                    stoppedByUser: Bool = false,
                                    awaitingUserInput: Bool = false) {

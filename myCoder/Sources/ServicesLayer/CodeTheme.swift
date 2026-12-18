@@ -60,6 +60,10 @@ package struct CodePalette: Equatable {
         self.diffMeta = diffMeta
     }
 
+    /// - Input: вид токена.
+    /// - Output: цвет для подсветки.
+    /// - What: switch по `CodeTokenKind`.
+    /// - Dependencies: `CodeTokenKind`.
     package func color(for kind: CodeTokenKind) -> Color {
         switch kind {
         case .text: return text
@@ -88,6 +92,10 @@ package enum CodeTheme: String, CaseIterable, Equatable {
     case solarizedDark = "Solarized Dark"
     case dracula = "Dracula"
 
+    /// - Input: имя темы и запасная.
+    /// - Output: тема по rawValue или fallback.
+    /// - What: безопасное разрешение темы.
+    /// - Dependencies: `CodeTheme`.
     package static func resolve(name: String, fallback: CodeTheme) -> CodeTheme {
         CodeTheme(rawValue: name) ?? fallback
     }
@@ -148,6 +156,10 @@ package enum CodeTheme: String, CaseIterable, Equatable {
 }
 
 private extension CodePalette {
+    /// - Input: цвета в UInt32 и остальные параметры.
+    /// - Output: собранная тема.
+    /// - What: конструктор темы из числовых цветов.
+    /// - Dependencies: `CodeTheme`.
     static func make(
         background: UInt32,
         header: UInt32,
@@ -235,6 +247,10 @@ package struct CodeDisplaySettings: Equatable, Sendable {
 
     package static let `default` = CodeDisplaySettings()
 
+    /// - Input: светлый ли интерфейс.
+    /// - Output: соответствующая тема с fallback.
+    /// - What: выбирает light/dark имя и резолвит.
+    /// - Dependencies: `resolve`, `lightThemeName`, `darkThemeName`.
     package func theme(isLightInterface: Bool) -> CodeTheme {
         if isLightInterface {
             return CodeTheme.resolve(name: lightThemeName, fallback: .githubLight)

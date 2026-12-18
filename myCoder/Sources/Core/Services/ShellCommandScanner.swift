@@ -106,11 +106,19 @@ package enum ShellCommandScanner {
         var hasOutputRedirection = false
         var hasUnterminatedQuote = false
 
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: добавляет непустое накопленное слово в `words` и очищает буфер.
+        /// - Dependencies: `current`, `words`.
         func flushWord() {
             let trimmed = current.trimmingCharacters(in: .whitespaces)
             if !trimmed.isEmpty { words.append(trimmed) }
             current = ""
         }
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: сбрасывает слово и, если накопились слова, добавляет подкоманду.
+        /// - Dependencies: `flushWord`, `words`, `subcommands`.
         func flushSubcommand() {
             flushWord()
             if !words.isEmpty {
@@ -121,6 +129,10 @@ package enum ShellCommandScanner {
 
         /// Reads the body of `$(…)`; `index` points at `$`. Nested
         /// parentheses are balanced, quotes inside are respected.
+/// - Input: нет
+/// - Output: String
+/// - What: Reads the body of `$(…)`; `index` points at `$`. Nested parentheses are balanced, quotes inside are respected.
+/// - Dependencies: нет
         func readDollarParen() -> String {
             var depth = 1
             var inner = ""
@@ -155,6 +167,10 @@ package enum ShellCommandScanner {
         }
 
         /// Reads the body of a backtick substitution.
+/// - Input: нет
+/// - Output: String
+/// - What: Reads the body of a backtick substitution.
+/// - Dependencies: нет
         func readBacktick() -> String {
             var inner = ""
             index += 1
@@ -318,6 +334,10 @@ package enum ShellCommandScanner {
     /// Выход: индекс реальной команды или nil, если команды нет (голый
     /// `xargs` по умолчанию запускает `echo`).
     /// Зависимости: нет.
+/// - Input: `words` — [String]
+/// - Output: Int?
+/// - What: Index of the command that actually runs after transparent prefixes: `sudo rm …` → 1, `env FOO=1 rm …` → 2, `nice -n 10 rm …` → 3, `xargs -0 rm …` → 2, `npx prisma …` → 1, `FOO=1 rm …` → 1, `timeout 5 rm …` → 2, `/usr/bin/env rm …` → 1.
+/// - Dependencies: нет
     package static func effectiveCommandIndex(in words: [String]) -> Int? {
         var index = 0
         // T1: `FOO=1 BAR=2 rm …` — присваивания перед командой не команда.

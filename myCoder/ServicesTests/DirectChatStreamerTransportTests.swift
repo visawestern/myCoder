@@ -18,6 +18,8 @@ struct DirectChatStreamerTransportTests {
     private struct Scenario {
         let status: Int
         let body: Data
+        /// Задержка перед отдачей тела: даёт сторожу тишины тикнуть (раз в 0.5 с).
+        var delay: TimeInterval = 0
     }
 
     private final class FakeSSEProtocol: URLProtocol {
@@ -82,11 +84,13 @@ struct DirectChatStreamerTransportTests {
             let scenario = Self.scenarios[host]
             var body = scenario?.body ?? Data()
             var status = scenario?.status ?? 200
+            var delay: TimeInterval = scenario?.delay ?? 0
             if var queue = Self.sequences[host], !queue.isEmpty {
                 let next = queue.count > 1 ? queue.removeFirst() : queue[0]
                 Self.sequences[host] = queue
                 body = next.body
                 status = next.status
+                delay = next.delay
             }
             Self.requestCounts[host, default: 0] += 1
             if let bodyText = String(data: Self.bodyData(of: request), encoding: .utf8) {
@@ -97,6 +101,7 @@ struct DirectChatStreamerTransportTests {
                 url: request.url!, statusCode: status,
                 httpVersion: "HTTP/1.1", headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            if delay > 0 { Thread.sleep(forTimeInterval: delay) }
             client?.urlProtocol(self, didLoad: body)
             if let auth = request.value(forHTTPHeaderField: "Authorization") {
                 Self.lock.lock()
@@ -223,6 +228,34 @@ struct DirectChatStreamerTransportTests {
         let second = FakeSSEProtocol.body(host: host, at: 1) ?? ""
         #expect(second.contains("Первая часть."))
         #expect(second.contains(StreamContinuationLogic.continuationPrompt))
+    }
+
+    @Test("stream: «переподключить сейчас» во время открытого сокета переподключает поток")
+    func reconnectRequestedDuringOpenStream() async throws {
+        let host = uniqueHost()
+        FakeSSEProtocol.registerSequence(host: host, responses: [
+            Scenario(status: 200, body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"До.\"}}]}\n\n".utf8),
+                     delay: 2.0),
+            Scenario(status: 200, body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"После.\"}}]}\n\ndata: [DONE]\n\n".utf8)),
+        ])
+        let signal = StreamReconnectSignal()
+        let trigger = Task {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            signal.request()
+        }
+        let result = try await DirectChatStreamer.stream(
+            baseURL: "http://\(host)/v1",
+            apiKey: nil, model: "m", messages: [message("hi")],
+            reconnectSignal: signal,
+            retrySleep: { _ in },
+            quotaGate: nil, quotaProviders: [],
+            session: fakeSession(),
+            onUpdate: { _ in })
+        _ = await trigger.value
+        // Сокет ещё открыт, но пользователь просит переподключиться: поток
+        // рвётся и переподключается, а не ждёт решения по карточке тишины.
+        #expect(FakeSSEProtocol.requestCount(host: host) == 2)
+        #expect(result.content == "После.")
     }
 
     @Test("stream: переполнение контекста — история урезается и запрос повторяется")

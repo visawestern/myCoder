@@ -22,6 +22,10 @@ package enum ProjectFilesCacheLogic {
 
     /// Should we (re)scan? True when there's no cache, the project changed, or
     /// the cache is stale.
+    /// - Input: `cache` — ProjectFilesCacheState?, `currentPath` — String, `now` — Date
+    /// - Output: Bool
+    /// - What: Should we (re)scan? True when there's no cache, the project changed, or the cache is stale.
+    /// - Dependencies: `ProjectFilesCacheState`
     package static func needsRescan(cache: ProjectFilesCacheState?, currentPath: String, now: Date = Date()) -> Bool {
         guard !currentPath.isEmpty else { return false }   // no project → nothing to scan
         guard let cache = cache else { return true }
@@ -31,6 +35,10 @@ package enum ProjectFilesCacheLogic {
 
     /// File names to offer for `@` mentions from a cached state for the given
     /// project (empty if the cache is for a different project).
+/// - Input: `cache` — ProjectFilesCacheState?, `currentPath` — String
+/// - Output: [String]
+/// - What: File names to offer for `@` mentions from a cached state for the given project (empty if the cache is for a different project).
+/// - Dependencies: `ProjectFilesCacheState`
     package static func fileNames(cache: ProjectFilesCacheState?, currentPath: String) -> [String] {
         guard let cache = cache, cache.projectPath == currentPath else { return [] }
         return cache.fileNames

@@ -27,6 +27,10 @@ package enum WebModelRefreshLogic {
         return base + gated
     }
 
+/// - Input: `config`; `discoveredModels` — найденные модели.
+/// - Output: конфиг с обновлённым списком моделей.
+/// - What: нормализует имена, убирает дубли и сохраняет флаги возможностей.
+/// - Dependencies: `WebModelListParser.normalize`, `WebProviderConfig`.
     package static func replacing(config: WebProviderConfig,
                           with discoveredModels: [WebProviderModel]) -> WebProviderConfig {
         var updated = config

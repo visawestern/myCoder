@@ -21,6 +21,10 @@ package struct BrowserCastView: NSViewRepresentable {
         self.viewportSize = screencast.viewportSize
     }
 
+    /// - Input: `context`.
+    /// - Output: настроенный CastNSView.
+    /// - What: создаёт вью и последовательную очередь ввода.
+    /// - Dependencies: `CastNSView`, `SerialInputQueue`.
     package func makeNSView(context: Context) -> CastNSView {
         let view = CastNSView()
         // Ввод строго последовательный: каждый символ — отдельный REST-запрос,
@@ -44,6 +48,10 @@ package struct BrowserCastView: NSViewRepresentable {
         return view
     }
 
+    /// - Input: NSView и контекст.
+    /// - Output: нет.
+    /// - What: обновляет кадр, размер viewport и перерисовку.
+    /// - Dependencies: `frame`, `viewportSize`.
     package func updateNSView(_ nsView: CastNSView, context: Context) {
         nsView.frameImage = frame
         nsView.viewportSize = viewportSize
@@ -57,6 +65,10 @@ package struct BrowserCastView: NSViewRepresentable {
 package final class SerialInputQueue {
     private var tail: Task<Void, Never>?
 
+    /// - Input: операция на main actor.
+    /// - Output: нет.
+    /// - What: сериализует операции через хвостовую Task.
+    /// - Dependencies: `tail`.
     package func run(_ operation: @escaping @MainActor () async -> Void) {
         let previous = tail
         tail = Task { @MainActor in
@@ -82,6 +94,10 @@ package final class CastNSView: NSView {
     /// Каст принимает клавиатуру, чтобы печатать в поля страницы.
     package override var acceptsFirstResponder: Bool { true }
 
+    /// - Input: `dirtyRect`.
+    /// - Output: нет.
+    /// - What: рисует кадр в корректной системе координат.
+    /// - Dependencies: `frameImage`, `contentRect`, `CGContext`.
     package override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard let image = frameImage else { return }
@@ -100,6 +116,10 @@ package final class CastNSView: NSView {
     }
 
     /// Прямоугольник картинки при aspect-fit.
+    /// - Input: `size` — CGSize, `image` — CGImage
+    /// - Output: CGRect
+    /// - What: Прямоугольник картинки при aspect-fit.
+    /// - Dependencies: `CGSize`, `CGImage`, `CGRect`
     private func contentRect(for size: CGSize, image: CGImage) -> CGRect {
         let imageWidth = CGFloat(image.width)
         let imageHeight = CGFloat(image.height)
@@ -116,6 +136,10 @@ package final class CastNSView: NSView {
     /// Позиция нормализуется по нарисованному кадру и умножается на CSS-размер:
     /// скриншот на Retina в 2× больше CSS-viewport, и без этого клики уходили
     /// мимо элементов (вдвое дальше к правому нижнему углу).
+    /// - Input: `point` — CGPoint
+    /// - Output: CGPoint?
+    /// - What: Пересчёт точки вью → точка viewport браузера (CSS-пиксели). Позиция нормализуется по нарисованному кадру и умножается на CSS-размер: скриншот на Retina в 2× больше CSS-viewport, и без этого клики уходили мимо элементов (вдвое дальше к правому нижнему углу).
+    /// - Dependencies: `CGPoint`, `CGSize`
     private func viewportPoint(from point: CGPoint) -> CGPoint? {
         guard let image = frameImage else { return nil }
         let rect = contentRect(for: bounds.size, image: image)
@@ -127,6 +151,10 @@ package final class CastNSView: NSView {
         return CGPoint(x: nx * css.width, y: ny * css.height)
     }
 
+    /// - Input: `event`.
+    /// - Output: нет.
+    /// - What: ставит фокус, переводит точку во viewport и зовёт onClick.
+    /// - Dependencies: `viewportPoint`, `onClick`.
     package override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         let point = convert(event.locationInWindow, from: nil)
@@ -135,10 +163,18 @@ package final class CastNSView: NSView {
         }
     }
 
+    /// - Input: `event`.
+    /// - Output: нет.
+    /// - What: передаёт дельты прокрутки в onScroll.
+    /// - Dependencies: `onScroll`.
     package override func scrollWheel(with event: NSEvent) {
         onScroll?(event.scrollingDeltaX, event.scrollingDeltaY)
     }
 
+    /// - Input: `event`.
+    /// - Output: нет.
+    /// - What: Cmd+V вставляет строку из pasteboard, иначе передаёт в super.
+    /// - Dependencies: `NSPasteboard.general`.
     package override func keyDown(with event: NSEvent) {
         // Cmd+V — вставка из буфера (пароли часто вставляют, а не печатают).
         if event.modifierFlags.contains(.command) {
@@ -166,6 +202,10 @@ package final class CastNSView: NSView {
     }
 
     /// Имена клавиш, которые понимает `/act/key` движка.
+    /// - Input: `keyCode` — UInt16
+    /// - Output: String?
+    /// - What: Имена клавиш, которые понимает `/act/key` движка.
+    /// - Dependencies: `UInt16`, `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`
     private static func keyName(for keyCode: UInt16) -> String? {
         switch keyCode {
         case 36, 76: return "Enter"

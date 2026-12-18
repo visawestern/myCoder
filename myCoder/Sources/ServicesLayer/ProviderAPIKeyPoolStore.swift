@@ -19,6 +19,10 @@ package enum ProviderAPIKeyPoolStore {
     /// Input: provider id, defaults domain.
     /// Output: ordered non-blank pool keys (empty when none configured).
     /// Dependencies: `UserDefaults`.
+/// - Input: `providerID` — String, `defaults` — UserDefaults
+/// - Output: [String]
+/// - What: Load one provider's extra keys; the primary key is NOT stored here.
+/// - Dependencies: `UserDefaults`, `JSONDecoder`, `SecretRedactor.register`
     package static func load(providerID: String, defaults: UserDefaults = .standard) -> [String] {
         guard let data = defaults.data(forKey: storageKey),
               let map = try? JSONDecoder().decode([String: [String]].self, from: data),
@@ -37,6 +41,10 @@ package enum ProviderAPIKeyPoolStore {
     /// Input: provider id, keys, defaults domain.
     /// Output: none (writes to storage).
     /// Dependencies: `UserDefaults`.
+/// - Input: `providerID` — String, `pool` — [String], `defaults` — UserDefaults
+/// - Output: нет
+/// - What: Save one provider's pool: blank entries dropped, duplicates removed, order preserved paving the primary key first as written by the caller.
+/// - Dependencies: `UserDefaults`, `JSONDecoder`, `SecretRedactor.register`, `JSONEncoder`
     package static func save(providerID: String, pool: [String], defaults: UserDefaults = .standard) {
         var map: [String: [String]] = [:]
         if let data = defaults.data(forKey: storageKey),
@@ -62,6 +70,10 @@ package enum ProviderAPIKeyPoolStore {
     /// Remove a provider's pool entirely.
     ///
     /// Input: provider id, defaults domain. Output: none. Dependencies: `save`.
+/// - Input: `providerID` — String, `defaults` — UserDefaults
+/// - Output: нет
+/// - What: Remove a provider's pool entirely.
+/// - Dependencies: `UserDefaults`
     package static func remove(providerID: String, defaults: UserDefaults = .standard) {
         save(providerID: providerID, pool: [], defaults: defaults)
     }
@@ -74,6 +86,10 @@ package enum ProviderAPIKeyPoolStore {
 /// Output: decoded providers (empty when absent or corrupt).
 /// Dependencies: `CustomProvider`, `UserDefaults`.
 package enum CustomProviderCatalogStore {
+    /// - Input: `defaults` — хранилище настроек.
+    /// - Output: сохранённые провайдеры или пустой массив.
+    /// - What: декодирует JSON по ключу провайдеров, молча отдавая пусто при ошибке.
+    /// - Dependencies: `providersKey`, `JSONDecoder`, `CustomProvider`.
     package static func load(defaults: UserDefaults = .standard) -> [CustomProvider] {
         guard let data = defaults.data(forKey: ProviderAPIKeyPoolStore.providersKey),
               let providers = try? JSONDecoder().decode([CustomProvider].self, from: data) else {

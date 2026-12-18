@@ -4,6 +4,10 @@ import AppKit
 
 /// Обновление Git, коммиты, push и запросы на слияние.
 extension AppState {
+    /// - Input: явный id сессии или nil.
+    /// - Output: нет.
+    /// - What: в фоне резолвит сессию и планирует git-обновление.
+    /// - Dependencies: `GitRefreshScheduler.resolvedSessionID`, `MainActor.run`.
     package func scheduleGitRefresh(sessionID explicitSessionID: String? = nil) {
         Task { [weak self] in
             guard let self else { return }
@@ -32,6 +36,10 @@ extension AppState {
     }
 
     @discardableResult
+    /// - Input: каталог или nil.
+    /// - Output: результат обновления.
+    /// - What: склеивает одинаковые запросы через coalescer по ключу каталога.
+    /// - Dependencies: `gitRefreshCoalescer`, `performRefreshGitFromLocal`.
     package func refreshGitFromLocal(directory: String? = nil) async -> GitRefreshResult {
         let key = directory ?? "__default__"
         return await gitRefreshCoalescer.run(key: key) {
@@ -39,6 +47,10 @@ extension AppState {
         }
     }
 
+    /// - Input: каталог или nil.
+    /// - Output: результат обновления.
+    /// - What: резолвит каталог на main actor и читает git-состояние.
+    /// - Dependencies: `GitRepository`, `MainActor.run`.
     private func performRefreshGitFromLocal(directory: String?) async -> GitRefreshResult {
         let resolvedDirectory = await MainActor.run { () -> String? in
             if let directory {
@@ -222,6 +234,10 @@ extension AppState {
         }
     }
 
+    /// - Input: ветка.
+    /// - Output: нет.
+    /// - What: при наличии репозитория делает checkout с индикатором занятости и обновляет состояние.
+    /// - Dependencies: `gitRepositoryPath`, `beginGitBusy`, `endGitBusy`, `GitRepository`.
     package func checkoutGitBranch(_ branch: String) async {
         guard let repoPath = gitRepositoryPath else { return }
 
@@ -245,6 +261,10 @@ extension AppState {
 
     /// Publishes the current workspace as a new GitHub repository via `gh`
     /// (shared by the publish wizard and the `/pr` slash command — E08).
+/// - Input: `ghPath` — String, `repoName` — String, `isPublic` — Bool
+/// - Output: нет
+/// - What: Publishes the current workspace as a new GitHub repository via `gh` (shared by the publish wizard and the `/pr` slash command — E08).
+/// - Dependencies: `GitPublishFlowLogic.isValidRepoName`, `Publishing`, `GitHub`, `GitHubCLIService.createRepository`, `Published`, `Failed`
     package func publishWorkspaceToGitHub(ghPath: String, repoName: String, isPublic: Bool) async {
         guard let path = selectedWorkspace?.path else { return }
         guard GitPublishFlowLogic.isValidRepoName(repoName) else { return }
@@ -276,6 +296,10 @@ extension AppState {
     /// Creates a pull request for the current branch via `gh pr create`
     /// (Раздел 5 п.16 — real action for `/pr`).
     @discardableResult
+/// - Input: `title` — String, `body` — String
+/// - Output: Bool
+/// - What: Creates a pull request for the current branch via `gh pr create` (Раздел 5 п.16 — real action for `/pr`).
+/// - Dependencies: `GitPublishFlowLogic.ghExecutablePath`, `GitHub`, `CLI`, `Creating`, `GitHubCLIService.createPullRequest`, `Pull`
     package func createGitHubPullRequest(title: String, body: String) async -> Bool {
         guard let path = selectedWorkspace?.path,
               let ghPath = GitPublishFlowLogic.ghExecutablePath() else {
@@ -309,6 +333,10 @@ extension AppState {
         }
     }
 
+    /// - Input: ветка.
+    /// - Output: нет.
+    /// - What: обновляет ветку выбранного workspace и в списке.
+    /// - Dependencies: `selectedWorkspace`, `workspaces`.
     private func updateWorkspaceBranch(_ branch: String) {
         guard var workspace = selectedWorkspace else { return }
         workspace.branch = branch

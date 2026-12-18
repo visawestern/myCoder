@@ -150,6 +150,10 @@ extension ModelSettingsProviderColumns {
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
+    /// - Input: модели и id провайдера.
+    /// - Output: отфильтрованные по поиску модели.
+    /// - What: ищет по id и метаданным, учитывая query.
+    /// - Dependencies: `ProviderSettingsLogic.model`, `modelSearchQuery`.
     package func visibleModelIDs(_ models: [String], providerID: String) -> [String] {
         let query = modelSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered = query.isEmpty ? models : models.filter { modelID in
@@ -175,6 +179,10 @@ extension ModelSettingsProviderColumns {
 
     /// Header of a model family (e.g. "codegemma · 2 models"). Clicking it
     /// folds the family away so long lists stay readable.
+/// - Input: `family` — String, `count` — Int
+/// - Output: some View
+/// - What: Header of a model family (e.g. "codegemma · 2 models"). Clicking it folds the family away so long lists stay readable.
+/// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Color.mimo`, `Text`
     package func modelFamilyHeader(family: String, count: Int) -> some View {
         let isCollapsed = collapsedModelFamilies.contains(family)
         return Button {
@@ -209,6 +217,10 @@ extension ModelSettingsProviderColumns {
     }
 
     @ViewBuilder
+    /// - Input: id модели/провайдера и префикс.
+    /// - Output: карточка или строка редактирования/клонирования модели.
+    /// - What: выбирает вью по режиму редактирования.
+    /// - Dependencies: `isEditingModel`, `isEditingClone`, `modelEditRow`, `modelCloneRow`.
     package func compactModelCard(modelID: String, providerID: String, prefix: String?) -> some View {
         if isEditingModel(modelID: modelID, providerID: providerID) {
             modelEditRow(modelID: modelID, providerID: providerID)
@@ -226,6 +238,10 @@ extension ModelSettingsProviderColumns {
         }
     }
 
+    /// - Input: исходная модель и провайдер.
+    /// - Output: строка клонирования с полем имени.
+    /// - What: вводит id клона и подтверждает/отменяет.
+    /// - Dependencies: `cloneModelDraft`, `L.t`.
     package func modelCloneRow(sourceModelID: String, providerID: String) -> some View {
         HStack(spacing: 6) {
             TextField(L.t(AppLocalizationKey.locModelID), text: $cloneModelDraft)
@@ -262,6 +278,10 @@ extension ModelSettingsProviderColumns {
         .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 
+    /// - Input: модель и провайдер.
+    /// - Output: строка редактирования модели.
+    /// - What: вводит новый id и подтверждает/отменяет.
+    /// - Dependencies: `editingModelDraft`, `L.t`.
     package func modelEditRow(modelID: String, providerID: String) -> some View {
         HStack(spacing: 6) {
             TextField(L.t(AppLocalizationKey.locModelID), text: $editingModelDraft)

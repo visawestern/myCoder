@@ -7,6 +7,10 @@ import MyCoderStorage
 /// as active for safe migration; an archived project remains visible only while
 /// it is the currently selected workspace, so archiving never destroys context.
 package enum WorkspaceArchiveVisibilityLogic {
+/// - Input: `workspaces`; `registry` — записи проектов; `selectedPath` — выбранный путь.
+/// - Output: workspace без архивных; выбранный путь остаётся видимым.
+/// - What: скрывает workspace, чей проект архивирован, кроме выбранного.
+/// - Dependencies: `ProjectRegistryEntry`, `ChatSession.normalizedPath`.
     package static func visible(
         _ workspaces: [Workspace],
         registry: [ProjectRegistryEntry],

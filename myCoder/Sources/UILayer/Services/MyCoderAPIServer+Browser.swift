@@ -8,6 +8,10 @@ extension MyCoderAPIServer {
     /// GET /api/screenshot — capture the app's own window (no Screen Recording
     /// permission needed) and return it as PNG. Supports `?path=/abs/out.png`
     /// to write to a file instead of returning base64.
+    /// - Input: `query` — String
+    /// - Output: String
+    /// - What: GET /api/screenshot — capture the app's own window (no Screen Recording permission needed) and return it as PNG. Supports `?path=/abs/out.png` to write to a file instead of returning base64.
+    /// - Dependencies: `AppWindowCapture.capture`, `AppWindowCapture.defaultURL`, `AppWindowCapture.write`
     package func handleScreenshot(query: String = "") async -> String {
         let requestedPath = query.components(separatedBy: "&")
             .first(where: { $0.hasPrefix("path=") })
@@ -41,6 +45,10 @@ extension MyCoderAPIServer {
         return jsonResponse(result)
     }
 
+    /// - Input: `body` — JSON запроса.
+    /// - Output: JSON-ответ.
+    /// - What: обновляет каталог моделей провайдера по запросу.
+    /// - Dependencies: `mainRead`, `jsonResponse`, `appState`.
     package func handleRefreshModels(body: String) async -> String {
         guard let appState = await Self.mainRead({ currentAppState() }) else {
             return jsonResponse(["error": "app not ready"])
@@ -75,6 +83,10 @@ extension MyCoderAPIServer {
     /// Возвращает мост вкладки провайдера (provider-default) или nil,
     /// если движок не готов.
     @MainActor
+    /// - Input: `id` — String?, `fallbackVendor` — String?
+    /// - Output: AntiBrowserAutomationBridge?
+    /// - What: Возвращает мост вкладки провайдера (provider-default) или nil, если движок не готов.
+    /// - Dependencies: `AntiBrowserAutomationBridge`, `EngineStatusCenter.shared`, `WebProviderStore.load`, `AntiBrowserTabManager.makeKey`, `AntiBrowserTabManager.shared`
     package func engineBridge(forProviderID id: String?, fallbackVendor: String? = nil) -> AntiBrowserAutomationBridge? {
         let engineReady = isEngineReadyForBridge
             ?? { (try? EngineStatusCenter.shared.requireEngine()) != nil }
@@ -93,6 +105,10 @@ extension MyCoderAPIServer {
         return AntiBrowserTabManager.shared.bridge(tabKey: key)
     }
 
+    /// - Input: `body` — JSON со script.
+    /// - Output: JSON-ответ с результатом JS.
+    /// - What: валидирует script и выполняет его в браузере.
+    /// - Dependencies: `JSONSerialization`, `jsonResponse`, `BrowserAutomationBridge`.
     package func handleEvaluate(body: String) async -> String {
         guard let data = body.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -118,6 +134,10 @@ extension MyCoderAPIServer {
         return jsonResponse(["result": NSNull()])
     }
 
+    /// - Input: нет.
+    /// - Output: JSON-ответ со списком webview.
+    /// - What: проверяет готовность приложения и собирает webview-и.
+    /// - Dependencies: `mainRead`, `jsonResponse`.
     package func handleWebviews() async -> String {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
@@ -132,6 +152,10 @@ extension MyCoderAPIServer {
     /// POST /api/save-session — живая проверка вкладки провайдера. Раньше здесь
     /// копировались cookie в файлы; теперь сохраняется только отметка
     /// подтверждённого входа, а сессию хранит постоянный профиль AntiBrowser.
+    /// - Input: `body` — String
+    /// - Output: String
+    /// - What: POST /api/save-session — живая проверка вкладки провайдера. Раньше здесь копировались cookie в файлы; теперь сохраняется только отметка подтверждённого входа, а сессию хранит постоянный профиль AntiBrowser.
+    /// - Dependencies: `JSONSerialization.jsonObject`, `WebProviderStore.load`, `AntiBrowserTabManager.makeKey`, `AntiBrowserTabManager.shared`, `WebLoginVerificationLogic.verdict`, `WebLoginVerificationLogic.message`
     package func handleSaveSession(body: String) async -> String {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
@@ -169,6 +193,10 @@ extension MyCoderAPIServer {
         }
     }
 
+    /// - Input: `body` — JSON запроса.
+    /// - Output: JSON-ответ с данными инспекции.
+    /// - What: резолвит провайдера из тела и читает состояние браузера на main.
+    /// - Dependencies: `mainRead`, `currentAppState`, `jsonResponse`.
     package func handleInspect(body: String) async -> String {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
@@ -256,6 +284,10 @@ extension MyCoderAPIServer {
         return jsonResponse(finalResult)
     }
 
+    /// - Input: нет.
+    /// - Output: JSON-ответ с найденными моделями.
+    /// - What: кликает дропдаун моделей и собирает список.
+    /// - Dependencies: `mainRead`, `jsonResponse`, `BrowserAutomationBridge`.
     package func handleDiscoverModels() async -> String {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])
@@ -311,6 +343,10 @@ extension MyCoderAPIServer {
         return jsonResponse(["error": "failed to read models"])
     }
 
+    /// - Input: `body` — JSON с данными аккаунта.
+    /// - Output: JSON-ответ.
+    /// - What: добавляет web-аккаунт провайдера.
+    /// - Dependencies: `mainRead`, `jsonResponse`, `JSONSerialization`.
     package func handleAddAccount(body: String) async -> String {
         guard await Self.mainRead({ currentAppState() != nil }) else {
             return jsonResponse(["error": "app not ready"])

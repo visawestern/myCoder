@@ -12,6 +12,10 @@ package enum ChatPairIndexLogic {
     /// Вход: `messages` — сообщения фида в порядке отображения.
     /// Выход: словарь номеров пар; у сообщений до первого вопроса номер 0.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `messages` — [Message]
+    /// - Output: [String: Int]
+    /// - What: Построить словарь «messageID → номер пары».
+    /// - Dependencies: `Message`
     package static func pairIndices(for messages: [Message]) -> [String: Int] {
         guard !messages.isEmpty else { return [:] }
         var result: [String: Int] = [:]

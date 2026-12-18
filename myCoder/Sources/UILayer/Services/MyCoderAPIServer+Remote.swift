@@ -116,6 +116,10 @@ extension MyCoderAPIServer {
     /// Читает один запрос. Таймаут (`readTimeout`) действует только до
     /// получения полного тела: после маршрутизации долгие действия
     /// (ceo.acceptSpec, send-and-wait, screenshot) не обрываются.
+    /// - Input: `reader` — RemoteRequestReader
+    /// - Output: нет
+    /// - What: Читает один запрос. Таймаут (`readTimeout`) действует только до получения полного тела: после маршрутизации долгие действия (ceo.acceptSpec, send-and-wait, screenshot) не обрываются.
+    /// - Dependencies: `RemoteRequestReader`, `Remote`, `UTF8.self`, `Content`, `Length`, `GET`
     private func receiveRemoteRequest(_ reader: RemoteRequestReader) {
         let connection = reader.connection
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
@@ -340,6 +344,10 @@ package final class RemoteRequestReader: @unchecked Sendable {
     }
 
     /// Закрывает фазу чтения. true — только для первого вызова.
+    /// - Input: нет
+    /// - Output: Bool
+    /// - What: Закрывает фазу чтения. true — только для первого вызова.
+    /// - Dependencies: нет
     package func finishReading() -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard !finished else { return false }
@@ -422,6 +430,10 @@ package final class RemoteServerRuntime: @unchecked Sendable {
     /// Сбрасывает только если это всё ещё текущий листнер (старый
     /// `.cancelled` не должен снести только что поднятый новый).
     /// `clearKey: false` — сбой (порт занят): ключ не трогаем.
+    /// - Input: `candidate` — NWListener, `clearKey` — Bool
+    /// - Output: нет
+    /// - What: Сбрасывает только если это всё ещё текущий листнер (старый `.cancelled` не должен снести только что поднятый новый). `clearKey: false` — сбой (порт занят): ключ не трогаем.
+    /// - Dependencies: `NWListener`
     package func detach(_ candidate: NWListener, clearKey: Bool) {
         locked {
             guard listener === candidate else { return }
@@ -446,6 +458,10 @@ package final class RemoteServerRuntime: @unchecked Sendable {
     }
 
     /// Проверяет `ts`/`nonce` вызова. nil — вызов свежий и nonce записан.
+    /// - Input: `call` — [String: Any]
+    /// - Output: String?
+    /// - What: Проверяет `ts`/`nonce` вызова. nil — вызов свежий и nonce записан.
+    /// - Dependencies: `NSNumber`, `RemoteReplayGuard.window`
     package func freshnessRejection(for call: [String: Any]) -> String? {
         let now = clock()
         guard let ts = (call["ts"] as? NSNumber)?.doubleValue, ts.isFinite else {
@@ -482,6 +498,10 @@ package final class RemoteReplayGuard: @unchecked Sendable {
     package init(capacity: Int = 100_000) { self.capacity = capacity }
 
     /// true — nonce новый и записан; false — повтор или кэш переполнен.
+    /// - Input: `nonce` — String, `now` — Date
+    /// - Output: Bool
+    /// - What: true — nonce новый и записан; false — повтор или кэш переполнен.
+    /// - Dependencies: нет
     package func register(_ nonce: String, now: Date) -> Bool {
         lock.lock(); defer { lock.unlock() }
         if let expiry = seen[nonce], expiry > now { return false }

@@ -16,6 +16,10 @@ package enum MarkdownDisplaySegment: Equatable {
 /// so the message has to be split at fences first; everything outside fences
 /// keeps the existing selectable renderer.
 package enum MarkdownCodeSegmentLogic {
+    /// - Input: `text` — markdown.
+    /// - Output: сегменты прозы и код-блоков.
+    /// - What: режет по fence-блокам, пустой текст даёт [].
+    /// - Dependencies: `MarkdownDisplaySegment`, `flushProse`.
     package static func segments(from text: String) -> [MarkdownDisplaySegment] {        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return []
         }
@@ -25,6 +29,10 @@ package enum MarkdownCodeSegmentLogic {
         var prose: [String] = []
         var index = 0
 
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: добавляет накопленную прозу отдельным сегментом и очищает буфер.
+        /// - Dependencies: `prose`, сегменты.
         func flushProse() {
             guard !prose.isEmpty else { return }
             let joined = prose.joined(separator: "\n")
@@ -75,6 +83,10 @@ package enum MarkdownCodeSegmentLogic {
     /// selectable markdown renderer. Prewarming these (and not the raw
     /// message with its fenced code blocks) is what makes a prewarmed entry
     /// actually hit when the row appears.
+/// - Input: `text` — String
+/// - Output: [String]
+/// - What: Prose pieces of one message, exactly as the chat hands them to the selectable markdown renderer. Prewarming these (and not the raw message with its fenced code blocks) is what makes a prewarmed entry actually hit when the row appears.
+/// - Dependencies: нет
     package static func proseTexts(from text: String) -> [String] {
         segments(from: text).compactMap { segment in
             guard case .prose(let prose) = segment else { return nil }
@@ -82,6 +94,10 @@ package enum MarkdownCodeSegmentLogic {
         }
     }
 
+    /// - Input: тексты сообщений.
+    /// - Output: только prose-сегменты по каждому тексту.
+    /// - What: разворачивает и конкатенирует результаты перегрузки.
+    /// - Dependencies: `proseTexts(from:)`.
     package static func proseTexts(from texts: [String]) -> [String] {
         texts.flatMap { proseTexts(from: $0) }
     }

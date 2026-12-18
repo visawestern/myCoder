@@ -34,12 +34,20 @@ package enum SidebarLayout {
 
 package enum SidebarWorkspaceLogic {
 
+    /// - Input: проекты и запрос.
+    /// - Output: проекты, чьё имя содержит запрос.
+    /// - What: пустой запрос возвращает всё.
+    /// - Dependencies: `Workspace`.
     package static func filtered(_ workspaces: [Workspace], query: String) -> [Workspace] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return workspaces }
         return workspaces.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
     }
     
+    /// - Input: проекты, сессии, пресет фильтра.
+    /// - Output: проекты по пресету (все/с сессиями/без).
+    /// - What: switch по пресету и подсчёт сессий.
+    /// - Dependencies: `sessionCount`, `WorkspaceFilterPreset`.
     package static func filteredBySessionCount(_ workspaces: [Workspace], sessions: [ChatSession], preset: WorkspaceFilterPreset) -> [Workspace] {
         switch preset {
         case .all:
@@ -51,6 +59,10 @@ package enum SidebarWorkspaceLogic {
         }
     }
 
+    /// - Input: проекты, порядок, сессии.
+    /// - Output: отсортированные проекты.
+    /// - What: switch по порядку (имя, число сессий, дата).
+    /// - Dependencies: `sessionCount`, `latestSessionDate`, `WorkspaceSortOrder`.
     package static func sorted(_ workspaces: [Workspace], order: WorkspaceSortOrder, sessions: [ChatSession]) -> [Workspace] {
         switch order {
         case .nameAsc:
@@ -66,10 +78,18 @@ package enum SidebarWorkspaceLogic {
         }
     }
 
+    /// - Input: проект и сессии.
+    /// - Output: число сессий проекта.
+    /// - What: фильтрует по belongs и считает.
+    /// - Dependencies: `belongs(to:)`.
     package static func sessionCount(for workspace: Workspace, sessions: [ChatSession]) -> Int {
         sessions.filter { $0.belongs(to: workspace) }.count
     }
 
+    /// - Input: проект и сессии.
+    /// - Output: максимальная дата или `.distantPast`.
+    /// - What: фильтрует по belongs и берёт max updatedAt.
+    /// - Dependencies: `belongs(to:)`.
     package static func latestSessionDate(for workspace: Workspace, sessions: [ChatSession]) -> Date {
         sessions
             .filter { $0.belongs(to: workspace) }
@@ -82,6 +102,10 @@ package enum SidebarWorkspaceLogic {
 import AppKit
 
 package enum UserProfileDisplay {
+    /// - Input: нет.
+    /// - Output: полное имя пользователя или короткое.
+    /// - What: NSFullUserName, затем NSUserName, затем «MiMo User».
+    /// - Dependencies: Foundation (`NSFullUserName`, `NSUserName`).
     package static func displayName() -> String {
         let full = NSFullUserName()
         if !full.isEmpty { return full }
@@ -89,6 +113,10 @@ package enum UserProfileDisplay {
         return short.isEmpty ? "MiMo User" : short
     }
 
+    /// - Input: имя.
+    /// - Output: 1–2 инициала.
+    /// - What: первые буквы первых двух слов, иначе первые символы.
+    /// - Dependencies: нет.
     package static func initials(from name: String) -> String {
         let parts = name.split(separator: " ").filter { !$0.isEmpty }
         if parts.count >= 2 {
@@ -99,7 +127,15 @@ package enum UserProfileDisplay {
 }
 #else
 package enum UserProfileDisplay {
+    /// - Input: нет.
+    /// - Output: «MiMo User».
+    /// - What: заглушка для платформ без NSUserName.
+    /// - Dependencies: нет.
     package static func displayName() -> String { "MiMo User" }
+    /// - Input: имя.
+    /// - Output: первые два символа в верхнем регистре.
+    /// - What: упрощённые инициалы.
+    /// - Dependencies: нет.
     package static func initials(from name: String) -> String {
         String(name.prefix(2)).uppercased()
     }

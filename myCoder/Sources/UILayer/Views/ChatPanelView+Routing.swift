@@ -10,6 +10,10 @@ extension ChatPanelView {
     ///
     /// Вход: нет (текущая сессия/воркспейс). Выход: нормализованный путь.
     /// Зависимости: `SessionProjectRootLogic`.
+/// - Input: нет
+/// - Output: String
+/// - What: Project root used for the project-scope routing default.
+/// - Dependencies: `SessionProjectRootLogic.resolve`
     package func routingProjectRoot() -> String {
         SessionProjectRootLogic.resolve(
             sessionDirectory: appState.selectedSession?.directory,
@@ -22,6 +26,10 @@ extension ChatPanelView {
     ///
     /// Вход: нет. Выход: обновлённые `modelRoutingConfiguration`/`modelRouteJournal`.
     /// Зависимости: `AppState.loadModelRouting`.
+/// - Input: нет
+/// - Output: нет
+/// - What: Reloads routing configuration + executed-route journal for the current chat. Safe from any context: hops to the main actor itself.
+/// - Dependencies: нет
     package func reloadModelRouting() {
         Task { @MainActor in
             appState.loadModelRouting(
@@ -39,6 +47,10 @@ extension ChatPanelView {
     /// Зависимости: `AppState.roleTransportContext/primaryModelAssignment/
     /// catalogVisionSupport`, `RoleTransportResolver`, `RoutedTurnLogic`.
     @MainActor
+/// - Input: `sessionID` — String?, `request` — String, `agentMode` — AgentMode, `files` — [FileInfo], `images` — [ClipboardImage]
+/// - Output: RoutedTurnSnapshot
+/// - What: Captures every Sendable input the routed executor needs, on the main actor, before the turn leaves for the background.
+/// - Dependencies: `AgentMode`, `FileInfo`, `ClipboardImage`, `RoutedTurnSnapshot`, `ModelRouteResolver`, `ModelAssignment`
     package func buildRoutedTurnSnapshot(
         sessionID: String?,
         request: String,
@@ -143,6 +155,10 @@ extension ChatPanelView {
     /// Зависимости: `ModelRouteResolver`, `RoleRequestExecutor`,
     /// `AppState.recordRouteJournalEntry`.
     @MainActor
+/// - Input: `agentMode` — AgentMode, `sessionID` — String?
+/// - Output: (@Sendable ([DirectChatMessage]) async throws -> String)?
+/// - What: Planning completion closure for per-role mode: the internal context planner runs on the model assigned to the .planning role. Returned for EVERY per-role send — an unusable assignment must throw inside the planner and surface as its visible `.fallback` degradation instead of silently planning on another model (M1 no-hidden-fallback contract).
+/// - Dependencies: `AgentMode`, `DirectChatMessage`, `RoleTransportResolver.availableModels`, `ModelRouteResolver`, `RoleRequestExecutor`, `TurnRouteJournalEntry`
     package func routedPlanningComplete(
         agentMode: AgentMode,
         sessionID: String?
@@ -211,6 +227,10 @@ extension ChatPanelView {
     /// Вход: транспорт одиночного режима (используется в single). Выход: транспорт.
     /// Зависимости: `SubagentTransportResolver`, `AppState`.
     @MainActor
+/// - Input: `fallback` — SubagentRunner.Transport
+/// - Output: SubagentRunner.Transport
+/// - What: Sub-agent transport: single mode inherits the caller's transport; per-role mode delegates to the pure `SubagentTransportResolver`, which runs sub-agents on the `.research` role — but only when it resolves to a direct OpenAI-compatible model. Anything else (serve/web/ACP/unresolved) is an explicit `.unsupported` with the honest reason, never a detour to the composer's model.
+/// - Dependencies: `SubagentRunner`, `Transport`, `SubagentTransportResolver.transport`
     package func routedSubagentTransport(fallback: SubagentRunner.Transport) -> SubagentRunner.Transport {
         SubagentTransportResolver.transport(
             configuration: appState.modelRoutingConfiguration,

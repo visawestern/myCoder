@@ -30,6 +30,10 @@ package final class DeadlineTimer: @unchecked Sendable {
     private var threadStarted = false
 
     /// Fires `fire` after `seconds`. The callback runs on the timer thread.
+    /// - Input: `seconds` — TimeInterval, `fire` — @escaping () -> Void
+    /// - Output: нет
+    /// - What: Fires `fire` after `seconds`. The callback runs on the timer thread.
+    /// - Dependencies: `TimeInterval`, `Entry`, `Thread`
     package func schedule(after seconds: TimeInterval, fire: @escaping () -> Void) {
         let due = Date().addingTimeInterval(seconds)
         condition.lock()
@@ -46,6 +50,10 @@ package final class DeadlineTimer: @unchecked Sendable {
     }
 
     /// Wait for the earliest deadline, fire everything that is due, repeat.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Wait for the earliest deadline, fire everything that is due, repeat.
+    /// - Dependencies: `Entry`
     private func loop() {
         while true {
             condition.lock()

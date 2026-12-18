@@ -15,6 +15,10 @@ package final class WebToolPartsBox: @unchecked Sendable {
     private var completed: [MessagePartContent] = []
 
     /// A tool call started: remember it as running (result pending).
+/// - Input: `name` — String, `args` — String, `partID` — String
+/// - Output: нет
+/// - What: A tool call started: remember it as running (result pending).
+/// - Dependencies: нет
     package func appendRunning(name: String, args: String, partID: String) {
         lock.lock()
         defer { lock.unlock() }
@@ -24,6 +28,10 @@ package final class WebToolPartsBox: @unchecked Sendable {
     /// A tool finished: fold the result into the oldest running call with the
     /// same tool name. If no running call matches (e.g. a result arrived for
     /// a call emitted before this turn), a completed part is appended.
+/// - Input: `name` — String, `result` — String
+/// - Output: нет
+/// - What: A tool finished: fold the result into the oldest running call with the same tool name. If no running call matches (e.g. a result arrived for a call emitted before this turn), a completed part is appended.
+/// - Dependencies: нет
     package func completeLast(name: String, result: String) {
         lock.lock()
         defer { lock.unlock() }

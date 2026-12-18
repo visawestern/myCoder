@@ -104,12 +104,20 @@ package struct LocalProvidersSection: View {
         }
     }
 
+    /// - Input: нет (читает `address`).
+    /// - Output: host и port или nil.
+    /// - What: режет по `:` и требует две части и числовой порт.
+    /// - Dependencies: `address`.
     private func parseAddress() -> (host: String, port: Int)? {
         let parts = address.split(separator: ":")
         guard parts.count == 2, let port = Int(parts[1]) else { return nil }
         return (String(parts[0]), port)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: проверяет адрес, запускает автодетект и обновляет статус/результат.
+    /// - Dependencies: `parseAddress`, `ProviderAutoDetector`, `detectResult`.
     private func runAutoDetect() {
         guard let (host, port) = parseAddress() else {
             detectResult = AutoDetectStatusText.invalidAddress()
@@ -143,6 +151,10 @@ package struct LocalProvidersSection: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: собирает конфиг из найденного провайдера, применяет креды и сохраняет.
+    /// - Dependencies: `LocalProviderConfirmLogic`, `pendingDetection`, `LocalProviderLogic`.
     private func confirmPendingDetection() {
         guard let pending = pendingDetection else { return }
         var cfg = LocalProviderConfirmLogic.config(from: pending.info, host: pending.host, port: pending.port)
@@ -159,6 +171,10 @@ package struct LocalProvidersSection: View {
         detectPassword = ""
     }
 
+    /// - Input: модель и конфиг.
+    /// - Output: нет.
+    /// - What: проверяет актуальную модель, выбирает провайдера и модель.
+    /// - Dependencies: `LocalProviderLogic.load`, `appState`.
     private func selectLocalModel(_ model: String, from config: LocalProviderConfig) {
         let currentConfig = LocalProviderLogic.load().first(where: { $0.id == config.id }) ?? config
         guard currentConfig.models.contains(model) else { return }
@@ -168,17 +184,29 @@ package struct LocalProvidersSection: View {
         appState.selectModel(model)
     }
 
+    /// - Input: вид провайдера.
+    /// - Output: нет.
+    /// - What: добавляет конфиг, если такого вида ещё нет, и сохраняет.
+    /// - Dependencies: `LocalProviderConfig`, `LocalProviderLogic.save`.
     private func addLocal(kind: LocalProviderKind) {
         guard !locals.contains(where: { $0.kind == kind }) else { return }
         locals.append(LocalProviderConfig(kind: kind))
         LocalProviderLogic.save(locals)
     }
 
+    /// - Input: конфиг.
+    /// - Output: нет.
+    /// - What: удаляет по id и сохраняет.
+    /// - Dependencies: `locals`, `LocalProviderLogic.save`.
     private func removeLocal(_ cfg: LocalProviderConfig) {
         locals.removeAll { $0.id == cfg.id }
         LocalProviderLogic.save(locals)
     }
 
+    /// - Input: конфиг и флаг.
+    /// - Output: нет.
+    /// - What: сохраняет флаг и перечитывает список из хранилища.
+    /// - Dependencies: `LocalProviderLogic.setEnabled`, `LocalProviderLogic.load`.
     private func toggleLocal(_ cfg: LocalProviderConfig, isEnabled: Bool) {
         // One persisted mutation, then read the truth back instead of flipping
         // a local copy: the card and the send picker both follow the config.
@@ -186,6 +214,10 @@ package struct LocalProvidersSection: View {
         locals = LocalProviderLogic.load()
     }
 
+    /// - Input: конфиг.
+    /// - Output: нет.
+    /// - What: заменяет по id и сохраняет.
+    /// - Dependencies: `locals`, `LocalProviderLogic.save`.
     private func updateLocal(_ cfg: LocalProviderConfig) {
         if let idx = locals.firstIndex(where: { $0.id == cfg.id }) {
             locals[idx] = cfg
@@ -193,6 +225,10 @@ package struct LocalProvidersSection: View {
         }
     }
 
+    /// - Input: конфиг и секрет.
+    /// - Output: нет.
+    /// - What: пытается сохранить пароль в secure storage, ошибку глотает.
+    /// - Dependencies: `LocalProviderConfig.savePassword`.
     private func saveLocalPassword(_ cfg: LocalProviderConfig, _ secret: String) {
         try? cfg.savePassword(secret)
     }
@@ -375,6 +411,10 @@ package struct LocalProviderRow: View {
         }
     }
 
+    /// - Input: модель.
+    /// - Output: true, если модель активна у этого провайдера.
+    /// - What: делегирует `LocalModelSelectionLogic.isSelected`.
+    /// - Dependencies: `LocalModelSelectionLogic`, `config`, `appState`.
     private func isSelected(_ model: String) -> Bool {
         LocalModelSelectionLogic.isSelected(
             model,
@@ -384,11 +424,19 @@ package struct LocalProviderRow: View {
         )
     }
 
+    /// - Input: модель.
+    /// - Output: нет.
+    /// - What: сообщает onSelect, если модель есть в каталоге.
+    /// - Dependencies: `LocalModelSelectionLogic.modelAfterTap`, `onSelect`.
     private func selectModel(_ model: String) {
         guard LocalModelSelectionLogic.modelAfterTap(model, catalog: models, current: nil) == model else { return }
         onSelect(model)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: подтягивает модели провайдера и обновляет состояние на main.
+    /// - Dependencies: `LocalProviderLogic.fetchModels`, `MainActor.run`.
     private func refreshModels() async {
         refreshing = true
         if let fetched = await LocalProviderLogic.fetchModels(for: config) {

@@ -17,6 +17,10 @@ package enum ChunkedSendSequencer {
     /// OpenAI-compatible endpoints accept several user messages in one
     /// request — one paid round trip. Web/ACP/serve routes answer per
     /// request, so their parts go one by one (D6).
+    /// - Input: `route` — SendRoute
+    /// - Output: ChunkSendStrategy
+    /// - What: OpenAI-compatible endpoints accept several user messages in one request — one paid round trip. Web/ACP/serve routes answer per request, so their parts go one by one (D6).
+    /// - Dependencies: `SendRoute`, `ChunkSendStrategy`
     package static func strategy(for route: SendRoute) -> ChunkSendStrategy {
         switch route {
         case .web, .acp, .mimoServe, .openCodeServe:
@@ -27,6 +31,10 @@ package enum ChunkedSendSequencer {
     }
 
     /// The texts to deliver, in order.
+    /// - Input: `chunks` — [PromptChunk], `strategy` — ChunkSendStrategy
+    /// - Output: [String]
+    /// - What: The texts to deliver, in order.
+    /// - Dependencies: `PromptChunk`, `ChunkSendStrategy`
     package static func payloads(for chunks: [PromptChunk], strategy: ChunkSendStrategy) -> [String] {
         guard !chunks.isEmpty else { return [] }
         guard chunks.count > 1 else { return [chunks[0].text] }
@@ -49,6 +57,10 @@ package enum ChunkedSendSequencer {
     }
 
     /// One text with every part — for routes that take a single user message.
+/// - Input: `chunks` — [PromptChunk], `strategy` — ChunkSendStrategy
+/// - Output: String
+/// - What: One text with every part — for routes that take a single user message.
+/// - Dependencies: `PromptChunk`, `ChunkSendStrategy`
     package static func combinedText(for chunks: [PromptChunk], strategy: ChunkSendStrategy) -> String {
         payloads(for: chunks, strategy: strategy).joined(separator: "\n\n")
     }

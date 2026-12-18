@@ -26,17 +26,29 @@ package struct MessageFocusRequest: Equatable, Identifiable {
 package enum MessageFocusLogic {
     package static let maxOlderPageLoads = 20
 
+    /// - Input: запрос фокуса и id сессии.
+    /// - Output: true, если запрос относится к этой сессии.
+    /// - What: сравнивает id, nil-safe.
+    /// - Dependencies: `MessageFocusRequest`.
     package static func applies(_ request: MessageFocusRequest?, to sessionID: String?) -> Bool {
         guard let request, let sessionID else { return false }
         return request.sessionID == sessionID
     }
 
+    /// - Input: id сообщения и список сообщений.
+    /// - Output: true, если сообщение уже загружено.
+    /// - What: поиск по id.
+    /// - Dependencies: `Message`.
     package static func isLoaded(messageID: String, in messages: [Message]) -> Bool {
         messages.contains { $0.id == messageID }
     }
 
     /// Older pages are only worth loading while the target is still missing
     /// and the store says there is more history to fetch.
+/// - Input: `messageID` — String, `messages` — [Message], `hasMoreMessages` — Bool, `attempts` — Int
+/// - Output: Bool
+/// - What: Older pages are only worth loading while the target is still missing and the store says there is more history to fetch.
+/// - Dependencies: `Message`
     package static func shouldLoadOlderPage(
         messageID: String,
         messages: [Message],

@@ -16,6 +16,10 @@ import MyCoderStorage
 package enum AppAccessibilityBridgeData {
 
     /// Ответ при отсутствии AX-разрешения: честный отказ с подсказкой.
+    /// - Input: нет
+    /// - Output: [String: Any]
+    /// - What: Ответ при отсутствии AX-разрешения: честный отказ с подсказкой.
+    /// - Dependencies: `Accessibility`, `System`, `Settings`, `Privacy`, `Security`
     package static func treeUntrustedPayload() -> [String: Any] {
         [
             "trusted": false,
@@ -26,12 +30,20 @@ package enum AppAccessibilityBridgeData {
     }
 
     /// Ответ при отсутствии ключевого окна.
+    /// - Input: нет
+    /// - Output: [String: Any]
+    /// - What: Ответ при отсутствии ключевого окна.
+    /// - Dependencies: `No`
     package static func treeNoWindowPayload() -> [String: Any] {
         ["trusted": true, "error": "No key window", "nodes": []]
     }
 
     /// Успешный ответ дерева: строки узлов со всеми полями. `value`
     /// добавляется только когда не пустой (пустой не несёт информации).
+    /// - Input: `appName` — String, `windowTitle` — String, `entries` — [AppAccessibilityMatcher.Entry]
+    /// - Output: [String: Any]
+    /// - What: Успешный ответ дерева: строки узлов со всеми полями. `value` добавляется только когда не пустой (пустой не несёт информации).
+    /// - Dependencies: `AppAccessibilityMatcher`, `Entry`
     package static func treePayload(appName: String, windowTitle: String,
                             entries: [AppAccessibilityMatcher.Entry]) -> [String: Any] {
         [
@@ -63,6 +75,10 @@ package enum AppAccessibilityBridgeData {
     }
 
     /// Ответ успешного нажатия.
+    /// - Input: `target` — AppAccessibilityMatcher.Entry
+    /// - Output: [String: Any]
+    /// - What: Ответ успешного нажатия.
+    /// - Dependencies: `AppAccessibilityMatcher`, `Entry`
     package static func clickPayload(_ target: AppAccessibilityMatcher.Entry) -> [String: Any] {
         [
             "status": "pressed",
@@ -74,6 +90,10 @@ package enum AppAccessibilityBridgeData {
     }
 
     /// Ответ успешной установки значения.
+    /// - Input: `target` — AppAccessibilityMatcher.Entry, `value` — String
+    /// - Output: [String: Any]
+    /// - What: Ответ успешной установки значения.
+    /// - Dependencies: `AppAccessibilityMatcher`, `Entry`
     package static func setValuePayload(_ target: AppAccessibilityMatcher.Entry,
                                 value: String) -> [String: Any] {
         [
@@ -115,6 +135,10 @@ package enum AppAccessibilityBridgeData {
 
     /// Разбор `path` вида `0.1.2` в индексы. Первый индекс обязан быть 0
     /// (корень дерева). Не-int компоненты отбрасываются (как и в мосте).
+/// - Input: `path` — String
+/// - Output: [Int]?
+/// - What: Разбор `path` вида `0.1.2` в индексы. Первый индекс обязан быть 0 (корень дерева). Не-int компоненты отбрасываются (как и в мосте).
+/// - Dependencies: нет
     package static func pathComponents(_ path: String) -> [Int]? {
         let components = path.split(separator: ".").compactMap { Int($0) }
         guard !components.isEmpty, components[0] == 0,

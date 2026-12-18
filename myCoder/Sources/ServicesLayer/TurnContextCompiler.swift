@@ -96,6 +96,10 @@ package enum TurnContextCompiler {
         // Индекс мог сохранить файлы, удалённые с диска (книга, п. 1.6):
         // кандидат без реального файла в контекст не попадает.
         let projectURL = URL(fileURLWithPath: projectRoot)
+        /// - Input: `path`.
+        /// - Output: абсолютный путь относительно `projectURL`, если он относительный.
+        /// - What: оставляет абсолютные пути как есть.
+        /// - Dependencies: `projectURL`.
         func resolved(_ path: String) -> String {
             path.hasPrefix("/") ? path : projectURL.appendingPathComponent(path).path
         }
@@ -427,6 +431,10 @@ package enum TurnContextCompiler {
     /// Deterministic terms come first, then whatever the local planner added.
     /// The model can only widen the query; it can never remove a term the
     /// user's own words produced.
+    /// - Input: `base` — ContextQueryPlan, `hint` — LocalQueryPlan?
+    /// - Output: ContextQueryPlan
+    /// - What: Deterministic terms come first, then whatever the local planner added. The model can only widen the query; it can never remove a term the user's own words produced.
+    /// - Dependencies: `ContextQueryPlan`, `LocalQueryPlan`
     package static func merged(_ base: ContextQueryPlan, with hint: LocalQueryPlan?) -> ContextQueryPlan {
         guard let hint else { return base }
         var terms = base.terms
@@ -446,6 +454,10 @@ package enum TurnContextCompiler {
     /// One visible line: which model planned the turn, and what it added.
     /// The fallback case names the reason, so a degraded turn is never
     /// presented as a planned one.
+/// - Input: `result` — LocalQueryPlanResult
+/// - Output: String
+/// - What: One visible line: which model planned the turn, and what it added. The fallback case names the reason, so a degraded turn is never presented as a planned one.
+/// - Dependencies: `LocalQueryPlanResult`
     package static func planTraceText(_ result: LocalQueryPlanResult) -> String {
         switch result.status {
         case .local(let model):
@@ -492,6 +504,10 @@ package enum TurnContextCompiler {
     Если в «Критериях приёмки» есть пункты, ответ принимается только при выполнении каждого.
     """
 
+    /// - Input: секции, неизвестные источники, выброшенные источники, флаг подробностей.
+    /// - Output: собранный текст контекста.
+    /// - What: склеивает секции и отдельно описывает неизвестные и выброшенные.
+    /// - Dependencies: `ContextSection`, `DroppedSource`.
     package static func render(sections: [ContextSection],
                        unknowns: [String],
                        dropped: [DroppedSource],

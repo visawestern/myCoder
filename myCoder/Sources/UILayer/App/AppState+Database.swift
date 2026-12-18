@@ -12,6 +12,10 @@ extension AppState {
     
     /// Инициализация базы данных
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Инициализация базы данных
+    /// - Dependencies: `MyCoderAPIServer.appendLog`, `ProjectRegistryStore.importLegacyJSON`, `AppTerminationLogic.launchPauseReason`, `GoalStore.pauseActiveGoalsForLaunch`, `GoalService.notifyChanged`, `AppLog.append`
     package func initializeDatabase() async {
         MyCoderAPIServer.appendLog("🧭 initializeDatabase: start")
         // 0. Projects live in the database. A legacy `projects.json` from an
@@ -58,6 +62,10 @@ extension AppState {
     
     /// Загрузить проекты из локальной БД
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Загрузить проекты из локальной БД
+    /// - Dependencies: `Workspace`, `AppLog.append`, `Loaded`
     package func loadProjectsFromDatabase() async {
         let projects = db.loadProjects()
         
@@ -80,6 +88,10 @@ extension AppState {
     
     /// Загрузить сессии проекта из БД
     @MainActor
+    /// - Input: `projectId` — String
+    /// - Output: нет
+    /// - What: Загрузить сессии проекта из БД
+    /// - Dependencies: `ChatSession.standaloneProjectKey`, `WorkspaceSelectionLogic.shouldApplyLoadedSessions`, `WorkspaceTask`
     package func loadSessionsFromDatabase(projectId: String) async {
         // The synthetic "Chats" group (and any unknown id) has no project
         // database: fall back to the standalone rows instead of leaving a
@@ -141,6 +153,10 @@ extension AppState {
     
     /// Создать новый проект/workspace в БД
     @MainActor
+    /// - Input: `id` — String, `name` — String, `path` — String, `gitRemote` — String?, `gitBranch` — String?
+    /// - Output: нет
+    /// - What: Создать новый проект/workspace в БД
+    /// - Dependencies: нет
     package func createOrUpdateProject(id: String, name: String, path: String, gitRemote: String? = nil, gitBranch: String? = nil) {
         db.upsertProject(
             id: id,
@@ -158,6 +174,10 @@ extension AppState {
     
     /// Создать новую сессию в БД
     @MainActor
+    /// - Input: `id` — String, `projectId` — String, `title` — String, `directory` — String, `branch` — String?
+    /// - Output: нет
+    /// - What: Создать новую сессию в БД
+    /// - Dependencies: `ProjectSessionRoutingLogic.path`, `ProjectSessionRoutingLogic`, `WorkspacePath`, `AppLog.append`, `Cannot`
     package func createSessionInDatabase(
         id: String,
         projectId: String,
@@ -192,6 +212,10 @@ extension AppState {
     
     /// Архивировать сессию
     @MainActor
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Архивировать сессию
+    /// - Dependencies: нет
     package func archiveSessionInDatabase(id: String) {
         guard db.archiveSession(id: id) else { return }
         removeSessionFromInMemoryState(id: id)
@@ -199,6 +223,10 @@ extension AppState {
     
     /// Toggle pin статус проекта
     @MainActor
+    /// - Input: `projectId` — String
+    /// - Output: нет
+    /// - What: Toggle pin статус проекта
+    /// - Dependencies: нет
     package func toggleProjectPin(projectId: String) {
         db.toggleProjectPin(id: projectId)
         
@@ -209,12 +237,20 @@ extension AppState {
     }
     
     /// Получить API key провайдера из UserDefaults
+    /// - Input: `providerId` — String
+    /// - Output: String?
+    /// - What: Получить API key провайдера из UserDefaults
+    /// - Dependencies: нет
     package func getProviderAPIKey(providerId: String) -> String? {
         return db.getProviderAPIKey(providerId: providerId)
     }
     
     /// Сохранить новый API key провайдера
     @MainActor
+    /// - Input: `providerId` — String, `apiKey` — String
+    /// - Output: нет
+    /// - What: Сохранить новый API key провайдера
+    /// - Dependencies: нет
     package func saveProviderAPIKey(providerId: String, apiKey: String) {
         db.saveProviderAPIKey(providerId: providerId, apiKey: apiKey)
         
@@ -224,11 +260,19 @@ extension AppState {
     
     /// Удалить API key провайдера
     @MainActor
+    /// - Input: `providerId` — String
+    /// - Output: нет
+    /// - What: Удалить API key провайдера
+    /// - Dependencies: нет
     package func deleteProviderAPIKey(providerId: String) {
         db.deleteProviderAPIKey(providerId: providerId)
     }
     
     /// Поиск сообщений через FTS5
+    /// - Input: `query` — String
+    /// - Output: [String]
+    /// - What: Поиск сообщений через FTS5
+    /// - Dependencies: нет
     package func searchMessagesInDatabase(query: String) -> [String] {
         return db.searchMessages(query: query)
     }
@@ -240,6 +284,10 @@ extension AppState {
     /// Real usage data points from the DB for statistics (plan Раздел 10).
     /// `database` инъецируем для тестов: стандартный singletong читает реальную
     /// БД, куда в полном прогоне параллельно пишут другие suite'ы.
+    /// - Input: `database` — DatabaseManager
+    /// - Output: [UsageDataPoint]
+    /// - What: Получить статистику хранилища Real usage data points from the DB for statistics (plan Раздел 10). `database` инъецируем для тестов: стандартный singletong читает реальную БД, куда в полном прогоне параллельно пишут другие suite'ы.
+    /// - Dependencies: `DatabaseManager`, `UsageDataPoint`, `ProjectDatabaseManager.manager`, `UsageDataSourcesLogic.merge`
     package func loadUsageDataPoints(database: DatabaseManager = .shared) -> [UsageDataPoint] {
         let legacy = (try? database.usageDataPoints()) ?? []
         let projectPoints = projectPathsForMaintenance.map { path in

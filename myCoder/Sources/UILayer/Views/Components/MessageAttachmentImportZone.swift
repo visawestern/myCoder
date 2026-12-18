@@ -5,6 +5,10 @@ package struct MessageAttachmentImportZone: ViewModifier {
     @ObservedObject package var store: MessageAttachmentStore
     @State private var isDropTargeted = false
 
+    /// - Input: `content` — оборачиваемое вью.
+    /// - Output: контент с рамкой при drop-target и обработкой drop.
+    /// - What: подсвечивает зону и импортирует вложения.
+    /// - Dependencies: `isDropTargeted`, `Color.mimo.brand`.
     package func body(content: Content) -> some View {
         content
             .overlay {
@@ -39,6 +43,10 @@ package struct MessageAttachmentImportZone: ViewModifier {
 }
 
 extension View {
+    /// - Input: `store` — хранилище вложений.
+    /// - Output: вью с применённым модификатором.
+    /// - What: удобный фасад модификатора.
+    /// - Dependencies: `MessageAttachmentStore`, `MessageAttachmentImportZone`.
     package func messageAttachmentImportZone(store: MessageAttachmentStore) -> some View {
         modifier(MessageAttachmentImportZone(store: store))
     }

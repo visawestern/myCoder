@@ -194,12 +194,20 @@ package enum RollbackChipCodec {
 
     package static let marker = "[ROLLBACK_CHIP]"
 
+    /// - Input: `data` — данные чипа.
+    /// - Output: строка с маркером и JSON или nil.
+    /// - What: кодирует чип для вставки в контент сообщения.
+    /// - Dependencies: `marker`, `JSONEncoder`, `RollbackChipData`.
     package static func encode(_ data: RollbackChipData) -> String? {
         guard let json = try? JSONEncoder().encode(data),
               let text = String(data: json, encoding: .utf8) else { return nil }
         return marker + "\n" + text
     }
 
+    /// - Input: `content` — контент сообщения.
+    /// - Output: чип или nil, если маркера/JSON нет.
+    /// - What: проверяет маркер и декодирует тело.
+    /// - Dependencies: `marker`, `JSONDecoder`, `RollbackChipData`.
     package static func decode(from content: String) -> RollbackChipData? {
         guard content.hasPrefix(marker) else { return nil }
         let body = content.dropFirst(marker.count)

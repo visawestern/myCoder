@@ -48,6 +48,10 @@ package struct ChromecastSection: View {
     /// - Parameter config: вкладка, которая транслируется сейчас (её имя
     ///   показывается рядом с названием секции).
     /// - Returns: строка заголовка с шевроном и названием провайдера.
+    /// - Input: `config` — WebBrowserPanelConfig
+    /// - Output: some View
+    /// - What: Заголовок-спойлер: клик скрывает или показывает живую картинку.
+    /// - Dependencies: `WebBrowserPanelConfig`, `View`, `RightPanelSpoilerHeader`, `AppLocalizationKey.locChromecast`, `Color.mimo`, `Text`
     private func header(_ config: WebBrowserPanelConfig) -> some View {
         RightPanelSpoilerHeader(
             section: .chromecast,

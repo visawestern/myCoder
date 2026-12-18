@@ -29,6 +29,10 @@ package enum PasteboardAttachmentDetector {
         (publicImageType, "image/png")
     ]
 
+    /// - Input: тип pasteboard.
+    /// - Output: true для изображений, fileURL/URL и image-подобных типов.
+    /// - What: классифицирует тип как вложение.
+    /// - Dependencies: `imagePasteboardTypes`, `looksLikeImageType`.
     package static func isAttachmentType(_ type: NSPasteboard.PasteboardType) -> Bool {
         if imagePasteboardTypes.contains(type) || type == .fileURL || type == .URL {
             return true
@@ -36,6 +40,10 @@ package enum PasteboardAttachmentDetector {
         return looksLikeImageType(type)
     }
 
+    /// - Input: pasteboard.
+    /// - Output: true, если в нём есть вложения.
+    /// - What: проверяет читаемость NSImage и типы содержимого.
+    /// - Dependencies: `isAttachmentType`, `NSPasteboard`.
     package static func hasAttachments(on pasteboard: NSPasteboard = .general) -> Bool {
         if pasteboard.canReadObject(forClasses: [NSImage.self], options: nil) {
             return true
@@ -63,6 +71,10 @@ package enum PasteboardAttachmentDetector {
         return false
     }
 
+    /// - Input: тип pasteboard.
+    /// - Output: true, если raw-значение похоже на изображение.
+    /// - What: отсекает file-url/url и ищет image/png/tiff/…
+    /// - Dependencies: нет.
     package static func looksLikeImageType(_ type: NSPasteboard.PasteboardType) -> Bool {
         let raw = type.rawValue.lowercased()
         if raw == "public.file-url" || raw == "public.url" { return false }

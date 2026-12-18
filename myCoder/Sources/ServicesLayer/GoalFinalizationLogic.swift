@@ -52,6 +52,10 @@ package enum GoalFinalizationLogic {
     /// - Parameter goal: завершённая цель.
     /// - Returns: `true` для обычной цели (создаём итоговую), `false` для
     ///   самой итоговой (цель останавливается полностью).
+    /// - Input: `goal` — UserGoal
+    /// - Output: Bool
+    /// - What: Нужно ли после завершения этой цели запустить итоговую проверку.
+    /// - Dependencies: `UserGoal`
     package static func shouldStartFinal(goal: UserGoal) -> Bool {
         !goal.isFinal
     }
@@ -66,6 +70,10 @@ package enum GoalFinalizationLogic {
     ///   - completed: завершённая обычная цель.
     ///   - context: контекст скоупа (fallback, если у цели его нет).
     /// - Returns: новая цель с `isFinal == true` и фиксированным текстом.
+    /// - Input: `completed` — UserGoal, `context` — GoalContext
+    /// - Output: UserGoal
+    /// - What: Создать итоговую цель по завершённой обычной.
+    /// - Dependencies: `UserGoal`, `GoalContext`
     package static func finalGoal(for completed: UserGoal, context: GoalContext) -> UserGoal {
         UserGoal(
             title: finalGoalTitle,
@@ -77,6 +85,10 @@ package enum GoalFinalizationLogic {
     }
 
     /// Нормализация необязательного значения: `nil`/пробелы → `nil`.
+    /// - Input: `value` — String?
+    /// - Output: String?
+    /// - What: Нормализация необязательного значения: `nil`/пробелы → `nil`.
+    /// - Dependencies: нет
     private static func normalized(_ value: String?) -> String? {
         guard let value else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)

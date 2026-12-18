@@ -16,6 +16,10 @@ package enum SessionModelSelectionLogic {
 
     /// A chat keeps its own model. When it has none yet, the last selection
     /// the user made (kept outside any chat) is used instead.
+    /// - Input: `sessionProviderID` — String?, `sessionModelID` — String?, `preferredProviderID` — String?, `preferredModelID` — String?
+    /// - Output: Selection
+    /// - What: A chat keeps its own model. When it has none yet, the last selection the user made (kept outside any chat) is used instead.
+    /// - Dependencies: `Selection`
     package static func resolve(
         sessionProviderID: String?,
         sessionModelID: String?,
@@ -33,6 +37,10 @@ package enum SessionModelSelectionLogic {
     }
 
     /// A stored model is applied only when the provider still offers it.
+/// - Input: `modelID` — String, `availableModels` — [String]
+/// - Output: String?
+/// - What: A stored model is applied only when the provider still offers it.
+/// - Dependencies: нет
     package static func applyableModel(
         _ modelID: String,
         availableModels: [String]

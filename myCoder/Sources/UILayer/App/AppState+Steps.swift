@@ -17,6 +17,10 @@ extension AppState {
     /// Выход: нет.
     /// Зависимости: `ContextSessionStatusLogic.key`, `DatabaseBridge` —
     /// шаги переживают перезапуск приложения.
+    /// - Input: `steps` — [TaskStep], `sessionID` — String?
+    /// - Output: нет
+    /// - What: Store execution steps for one chat and persist them.
+    /// - Dependencies: `TaskStep`, `ContextSessionStatusLogic.key`
     package func setSteps(_ steps: [TaskStep], for sessionID: String?) {
         let key = ContextSessionStatusLogic.key(sessionID)
         guard !key.isEmpty else { return }
@@ -30,6 +34,10 @@ extension AppState {
     /// Выход: шаги этого чата или пустой массив; при первом обращении после
     /// запуска читаются из базы программы и кешируются.
     /// Зависимости: `ContextSessionStatusLogic.key`, `DatabaseBridge`.
+    /// - Input: `sessionID` — String?
+    /// - Output: [TaskStep]
+    /// - What: Execution steps of one chat, whether selected or not.
+    /// - Dependencies: `TaskStep`, `ContextSessionStatusLogic.key`
     package func steps(for sessionID: String?) -> [TaskStep] {
         let key = ContextSessionStatusLogic.key(sessionID)
         guard !key.isEmpty else { return [] }
@@ -52,6 +60,10 @@ extension AppState {
     /// `SessionProjectBindLogic`.
     @MainActor
     @discardableResult
+    /// - Input: `sessionID` — String?, `path` — String
+    /// - Output: String?
+    /// - What: Улучшение текущего чата до проекта (директива 2026-11-13): чат НЕ заменяется новым — та же сессия привязывается к папке проекта. Модель, сообщения, цель и шаги сохраняются; меняется только рабочая папка и статус «открыт проект».
+    /// - Dependencies: `ChatSession.normalizedPath`, `SessionProjectBindLogic.boundSession`
     package func bindSessionToProject(sessionID: String?, path: String) -> String? {
         guard let sessionID,
               !path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

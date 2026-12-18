@@ -240,6 +240,10 @@ package struct ArchivedProjectsPopover: View {
         .frame(width: 320)
     }
 
+    /// - Input: `entry` — запись реестра проектов.
+    /// - Output: нет.
+    /// - What: восстанавливает проект, обновляет реестр и список архивных.
+    /// - Dependencies: `ProjectRegistryStore`, `appState`, `ProjectRegistryLogic`.
     private func restore(_ entry: ProjectRegistryEntry) {
         try? ProjectRegistryStore.restore(id: entry.id)
         appState.refreshProjectRegistry()

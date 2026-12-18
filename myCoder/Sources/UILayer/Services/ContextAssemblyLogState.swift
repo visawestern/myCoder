@@ -15,6 +15,10 @@ extension AppState {
     /// `sessionID` — чат, которому принадлежит отправка.
     /// Выход: нет; пустой id игнорируется (некому показывать журнал).
     /// Зависимости: `ContextAssemblyLogLogic.begin`, `ContextSessionStatusLogic`.
+/// - Input: `message` — String, `projectRoot` — String, `sessionID` — String?
+/// - Output: нет
+/// - What: Open a new context-assembly run for one chat.
+/// - Dependencies: `ContextSessionStatusLogic.key`, `ContextAssemblyLogLogic.begin`
     package func beginContextAssembly(message: String, projectRoot: String, sessionID: String?) {
         let key = ContextSessionStatusLogic.key(sessionID)
         guard !key.isEmpty else { return }
@@ -30,6 +34,10 @@ extension AppState {
     /// `processing` — тексты действия; `sessionID` — чат сборки.
     /// Выход: нет.
     /// Зависимости: `ContextAssemblyLogLogic.start`.
+/// - Input: `key` — String, `title` — String, `request` — String, `processing` — String, `sessionID` — String?
+/// - Output: нет
+/// - What: Add or update one action in the chat's journal.
+/// - Dependencies: `ContextSessionStatusLogic.key`, `ContextAssemblyLogLogic.start`
     package func startContextAction(key: String,
                             title: String,
                             request: String,
@@ -74,6 +82,10 @@ extension AppState {
     /// Выход: нет.
     /// Зависимости: `ContextAssemblyLogLogic.finalize`.
     @discardableResult
+/// - Input: `facts` — ContextAssemblyLogLogic.Facts, `sessionID` — String?
+/// - Output: ContextAssemblyLogLogic.Log
+/// - What: Finalize the chat's journal with the facts of the completed run.
+/// - Dependencies: `ContextAssemblyLogLogic`, `Facts`, `Log`, `ContextSessionStatusLogic.key`, `ContextAssemblyLogLogic.finalize`
     package func completeContextAssembly(_ facts: ContextAssemblyLogLogic.Facts,
                                  sessionID: String?) -> ContextAssemblyLogLogic.Log {
         let key = ContextSessionStatusLogic.key(sessionID)

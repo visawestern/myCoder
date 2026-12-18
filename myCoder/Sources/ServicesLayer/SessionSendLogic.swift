@@ -4,12 +4,20 @@ import MyCoderCore
 import MyCoderStorage
 package enum SessionSendLogic {
     /// Returns true when a new server session must be created before sending.
+    /// - Input: `selectedSessionID` — String?
+    /// - Output: Bool
+    /// - What: Returns true when a new server session must be created before sending.
+    /// - Dependencies: нет
     package static func shouldCreateNewSession(selectedSessionID: String?) -> Bool {
         guard let id = selectedSessionID else { return true }
         return id.isEmpty
     }
 
     /// Resolves which session ID to use for the outgoing message.
+    /// - Input: `selectedSessionID` — String?, `newlyCreatedID` — String
+    /// - Output: String
+    /// - What: Resolves which session ID to use for the outgoing message.
+    /// - Dependencies: нет
     package static func resolvedSessionID(selectedSessionID: String?, newlyCreatedID: String) -> String {
         if let id = selectedSessionID, !id.isEmpty {
             return id
@@ -18,6 +26,10 @@ package enum SessionSendLogic {
     }
 
     /// Maps agent mode to MiMo Serve agent field.
+    /// - Input: `agentMode` — AgentMode
+    /// - Output: String
+    /// - What: Maps agent mode to MiMo Serve agent field.
+    /// - Dependencies: `AgentMode`
     package static func sendMode(for agentMode: AgentMode) -> String {
         switch agentMode {
         case .build: return "build"
@@ -26,6 +38,10 @@ package enum SessionSendLogic {
         }
     }
 
+    /// - Input: режим агента, вариант, модель, провайдер и остальные опции.
+    /// - Output: опции отправки для MessageSendOptions.
+    /// - What: собирает параметры запроса из состояния композера.
+    /// - Dependencies: `AgentMode`, `MessageSendOptions`.
     package static func buildSendOptions(
         agentMode: AgentMode,
         selectedVariant: String?,
@@ -76,6 +92,10 @@ package enum SessionSendLogic {
         )
     }
 
+    /// - Input: сообщения сервера.
+    /// - Output: восстановленные выбор модели/провайдера или nil.
+    /// - What: берёт последнее user-сообщение и его модель.
+    /// - Dependencies: `MimoMessageResponse`, `SessionSendSelections`.
     package static func restoreSelections(from messages: [MimoMessageResponse]) -> SessionSendSelections? {
         guard let lastUser = messages.reversed().first(where: { $0.info?.role == "user" }) else {
             return nil
@@ -90,6 +110,10 @@ package enum SessionSendLogic {
         )
     }
 
+    /// - Input: имя агента.
+    /// - Output: режим агента или nil.
+    /// - What: маппит build/plan/compose/… без учёта регистра.
+    /// - Dependencies: `AgentMode`.
     package static func agentMode(from agent: String?) -> AgentMode? {
         switch agent?.lowercased() {
         case "build": return .build
@@ -100,6 +124,10 @@ package enum SessionSendLogic {
     }
 
     /// Reconciles local assistant message ID with server-assigned ID.
+    /// - Input: `localID` — String?, `serverID` — String
+    /// - Output: String
+    /// - What: Reconciles local assistant message ID with server-assigned ID.
+    /// - Dependencies: нет
     package static func reconcileAssistantMessageID(localID: String?, serverID: String) -> String {
         if let local = localID, !local.isEmpty, local != serverID {
             return serverID
@@ -111,15 +139,27 @@ package enum SessionSendLogic {
     /// ID is stored on the message for reconciliation. Switching the live key
     /// to the server ID made every following part update miss the local store,
     /// leaving the bubble streaming forever and its reasoning spoiler open.
+    /// - Input: `localID` — String?, `serverID` — String
+    /// - Output: String
+    /// - What: The local placeholder remains the UI/update key; the server-assigned ID is stored on the message for reconciliation. Switching the live key to the server ID made every following part update miss the local store, leaving the bubble streaming forever and its reasoning spoiler open.
+    /// - Dependencies: нет
     package static func assistantUpdateID(localID: String?, serverID: String) -> String {
         if let local = localID, !local.isEmpty { return local }
         return serverID
     }
 
+    /// - Input: сообщения.
+    /// - Output: последнее assistant-сообщение или nil.
+    /// - What: ищет с конца по роли.
+    /// - Dependencies: `MimoMessageResponse`.
     package static func assistantResponse(from messages: [MimoMessageResponse]) -> MimoMessageResponse? {
         messages.last { $0.info?.role == "assistant" }
     }
 
+    /// - Input: сообщения ответа и флаг вопроса.
+    /// - Output: true, если нужно ждать SSE.
+    /// - What: ждать, когда нет вопроса и нет assistant-ответа.
+    /// - Dependencies: `assistantResponse`.
     package static func shouldAwaitSSE(
         responseMessages: [MimoMessageResponse],
         hasPendingQuestion: Bool
@@ -127,6 +167,10 @@ package enum SessionSendLogic {
         !hasPendingQuestion && assistantResponse(from: responseMessages) == nil
     }
 
+    /// - Input: начало и конец.
+    /// - Output: «Worked for …» в секундах/минутах/часах.
+    /// - What: минимум 1 секунда и крупные единицы с остатком.
+    /// - Dependencies: нет.
     package static func workedDurationLabel(since start: Date, until end: Date = Date()) -> String {
         let seconds = max(1, Int(end.timeIntervalSince(start)))
         if seconds < 60 { return "Worked for \(seconds)s" }
@@ -157,6 +201,10 @@ package struct SessionSendSelections: Equatable {
 /// show an empty streaming bubble with no indication for up to 120 s).
 package enum SendStatusText {
     /// Status line while the provider is processing the request.
+    /// - Input: `modelID` — String, `providerName` — String?
+    /// - Output: String
+    /// - What: Status line while the provider is processing the request.
+    /// - Dependencies: `Waiting`
     package static func waitingForResponse(modelID: String, providerName: String?) -> String {
         let name = providerName.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         let model = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -173,6 +221,10 @@ package enum SendStatusText {
     }
 
     /// Placeholder for an empty streaming bubble before any text arrives.
+    /// - Input: `modelID` — String
+    /// - Output: String
+    /// - What: Placeholder for an empty streaming bubble before any text arrives.
+    /// - Dependencies: `Thinking`
     package static func thinkingPlaceholder(modelID: String) -> String {
         "Thinking… (\(modelID))"
     }

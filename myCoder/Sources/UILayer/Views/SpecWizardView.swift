@@ -46,6 +46,10 @@ package struct SpecWizardView: View {
         .onAppear(perform: makeSession)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: создаёт сессию мастера один раз, если её ещё нет.
+    /// - Dependencies: `SpecWizardSessionStore.shared`, `projectPath`, `projectName`.
     private func makeSession() {
         guard session == nil else { return }
         do {

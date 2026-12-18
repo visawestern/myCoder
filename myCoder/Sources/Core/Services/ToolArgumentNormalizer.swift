@@ -13,6 +13,7 @@ package enum ToolArgumentNormalizer {
     /// Вход: строка аргументов (JSON, легаси `key=(…)`, обычный текст).
     /// Выход: pretty JSON, если строку удалось распознать, иначе nil.
     /// Зависимости: `UnicodeEscapeDecoder`, Foundation.
+/// - What: возвращает pretty JSON с декодированными `\U`-строками или nil, если аргументы не JSON.
     package static func normalizedJSON(_ arguments: String) -> String? {
         // Валидный JSON парсим как есть: строковые значения могут содержать
         // литеральные `\U`, которые декодируем уже внутри значений, не ломая
@@ -34,6 +35,10 @@ package enum ToolArgumentNormalizer {
     }
 
     /// Рекурсивно декодирует `\U`-эскейпы в строковых значениях JSON-дерева.
+    /// - Input: `value` — Any
+    /// - Output: Any
+    /// - What: Рекурсивно декодирует `\U`-эскейпы в строковых значениях JSON-дерева.
+    /// - Dependencies: `UnicodeEscapeDecoder.decode`
     package static func decodingStrings(in value: Any) -> Any {
         if let string = value as? String {
             return UnicodeEscapeDecoder.decode(string)
@@ -48,6 +53,10 @@ package enum ToolArgumentNormalizer {
     }
 
     /// JSON-объект из строки (включая top-level массивы), иначе nil.
+/// - Input: `text` — String
+/// - Output: Any?
+/// - What: JSON-объект из строки (включая top-level массивы), иначе nil.
+/// - Dependencies: `JSONSerialization.jsonObject`
     package static func jsonObject(_ text: String) -> Any? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
@@ -56,6 +65,10 @@ package enum ToolArgumentNormalizer {
     }
 
     /// Pretty JSON с отсортированными ключами; не-ASCII остаётся UTF-8.
+/// - Input: `object` — Any
+/// - Output: String?
+/// - What: Pretty JSON с отсортированными ключами; не-ASCII остаётся UTF-8.
+/// - Dependencies: `JSONSerialization.isValidJSONObject`, `JSONSerialization.data`
     package static func prettyJSON(_ object: Any) -> String? {
         guard JSONSerialization.isValidJSONObject(object),
               let data = try? JSONSerialization.data(
@@ -68,6 +81,10 @@ package enum ToolArgumentNormalizer {
     /// Легаси-формат `key=(…)` / `key={…}`: имя ключа + OpenStep-значение.
     /// Возвращает `[key: value]`, чтобы результат оставался JSON-объектом
     /// (его ждут `argumentSections` и `SessionPlanParser`).
+/// - Input: `text` — String
+/// - Output: Any?
+/// - What: Легаси-формат `key=(…)` / `key={…}`: имя ключа + OpenStep-значение. Возвращает `[key: value]`, чтобы результат оставался JSON-объектом (его ждут `argumentSections` и `SessionPlanParser`).
+/// - Dependencies: нет
     private static func legacyOpenStepObject(_ text: String) -> Any? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let equals = trimmed.firstIndex(of: "=") else { return nil }
@@ -88,6 +105,10 @@ package enum ToolArgumentNormalizer {
 
     /// Разбирает OpenStep-значение (`( … )` или `{ … }`) через Foundation.
     /// Вход: фрагмент plist-текста. Выход: Foundation-объект или nil.
+/// - Input: `text` — String
+/// - Output: Any?
+/// - What: Разбирает OpenStep-значение (`( … )` или `{ … }`) через Foundation.
+/// - Dependencies: `PropertyListSerialization`, `PropertyListFormat.openStep`, `PropertyListSerialization.propertyList`
     package static func openStepObject(_ text: String) -> Any? {
         var value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         while let last = value.last, last == "," || last == ";" || last.isWhitespace {

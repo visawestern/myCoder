@@ -257,4 +257,14 @@ package struct OlderPageTransfer<Value>: @unchecked Sendable {
     package init(value: Value) {
         storedValue = value
     }
+
+    @MainActor
+    @discardableResult
+    /// - Input: ответы сервера.
+    /// - Output: true, если добавлены новые строки.
+    /// - What: конвертирует сообщения и вставляет их сверху.
+    /// - Dependencies: `mergeOlderMessages(converted:)`, `Message`.
+    package func mergeOlderMessages(from serverMessages: [MimoMessageResponse]) -> Bool {
+        mergeOlderMessages(converted: serverMessages.map { Self.message(from: $0) })
+    }
 }

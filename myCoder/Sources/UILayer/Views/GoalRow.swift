@@ -134,6 +134,10 @@ package struct GoalRow: View {
         !editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: сохраняет trimmed-текст через `onEdit` и закрывает редактирование.
+    /// - Dependencies: `editText`, `onEdit`, `isEditing`.
     private func saveEdit() {
         let trimmed = editText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -223,6 +227,10 @@ package struct GoalRow: View {
         }
     }
 
+    /// - Input: подпись, иконка, действие, флаг заливки.
+    /// - Output: кнопка действия цели.
+    /// - What: вызывает `onAction` и меняет вид по `filled`.
+    /// - Dependencies: `Action`.
     private func actionButton(title: String, system: String, action: Action, filled: Bool) -> some View {
         Button(action: { onAction(action) }) {
             HStack(spacing: 5) {

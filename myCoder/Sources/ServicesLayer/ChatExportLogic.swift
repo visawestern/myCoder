@@ -136,12 +136,20 @@ package enum ChatExportLogic {
         }
     }
 
+    /// - Input: `messages`.
+    /// - Output: true, если есть хотя бы одна запись.
+    /// - What: проверяет непустой список entries.
+    /// - Dependencies: `entries(from:)`.
     package static func hasContent(_ messages: [Message]) -> Bool {
         !entries(from: messages).isEmpty
     }
 
     /// Plain text. Variant 1 keeps the historical transcript byte-for-byte;
     /// richer variants add tool calls and optionally their results.
+/// - Input: `messages` — [Message], `includeCalls` — Bool, `includeResults` — Bool
+/// - Output: String
+/// - What: Plain text. Variant 1 keeps the historical transcript byte-for-byte; richer variants add tool calls and optionally their results.
+/// - Dependencies: `Message`, `ChatCopyLogic.transcript`, `Tool`
     package static func plainText(messages: [Message],
                           includeCalls: Bool,
                           includeResults: Bool) -> String {
@@ -164,6 +172,10 @@ package enum ChatExportLogic {
     }
 
     /// Markdown with roles, tool calls and results.
+/// - Input: `messages` — [Message], `title` — String, `exportedAt` — Date
+/// - Output: String
+/// - What: Markdown with roles, tool calls and results.
+/// - Dependencies: `Message`, `Tool`
     package static func markdown(messages: [Message], title: String,
                          exportedAt: Date = Date()) -> String {
         var lines = ["# \(title)", ""]
@@ -197,6 +209,10 @@ package enum ChatExportLogic {
     /// JSON export. `full` keeps every message field and part (including
     /// reasoning and image bytes); otherwise a compact role/text/tool document
     /// with results is produced.
+/// - Input: `messages` — [Message], `title` — String, `exportedAt` — Date, `full` — Bool
+/// - Output: String
+/// - What: JSON export. `full` keeps every message field and part (including reasoning and image bytes); otherwise a compact role/text/tool document with results is produced.
+/// - Dependencies: `Message`, `ChatExportStreamingLogic.streamingState`, `ChatExportStreamingLogic.finishedState`, `JSONSerialization`, `WritingOptions`, `JSONSerialization.data`
     package static func json(messages: [Message], title: String,
                      exportedAt: Date = Date(), full: Bool) -> String {
         let root: [String: Any]
@@ -245,6 +261,10 @@ package enum ChatExportLogic {
     /// Safe default file name for a save variant.
     /// Input: chat title + variant. Output: a name without path separators,
     /// with the variant's extension. Dependencies: none.
+/// - Input: `title` — String, `variant` — ChatExportVariant
+/// - Output: String
+/// - What: Safe default file name for a save variant. with the variant's extension. Dependencies: none.
+/// - Dependencies: `ChatExportVariant`, `CharacterSet`
     package static func fileName(title: String, variant: ChatExportVariant) -> String {
         let extensionName = variant.fileExtension ?? "txt"
         let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|\n\r\t")
@@ -318,6 +338,10 @@ package enum ChatExportLogic {
         return dict
     }
 
+    /// - Input: `part`.
+    /// - Output: JSON-словарь части.
+    /// - What: маппит каждый вид части в тип и поля.
+    /// - Dependencies: `MessagePartContent`.
     private static func fullPart(_ part: MessagePartContent) -> [String: Any] {
         switch part {
         case .text(let text):
@@ -368,6 +392,10 @@ package enum ChatExportLogic {
         }
     }
 
+    /// - Input: `role`.
+    /// - Output: `user`, `assistant` или `system`.
+    /// - What: строковое имя роли.
+    /// - Dependencies: `MessageRole`.
     private static func roleName(_ role: MessageRole) -> String {
         switch role {
         case .user: return "user"
@@ -376,6 +404,10 @@ package enum ChatExportLogic {
         }
     }
 
+    /// - Input: `date`.
+    /// - Output: ISO8601-строка.
+    /// - What: форматирует дату.
+    /// - Dependencies: `ISO8601DateFormatter`.
     private static func iso(_ date: Date) -> String {
         ISO8601DateFormatter().string(from: date)
     }

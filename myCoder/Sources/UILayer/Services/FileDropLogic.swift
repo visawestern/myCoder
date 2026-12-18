@@ -18,18 +18,34 @@ package enum FileDropLogic {
 
     package static let swiftUIUTTypes: [UTType] = [.fileURL, .image, .png, .jpeg, .tiff, .heic, .pdf, .plainText, .data]
 
+    /// - Input: pasteboard.
+    /// - Output: true, если разбор даёт вложения.
+    /// - What: делегирует `parse`.
+    /// - Dependencies: `parse(pasteboard:)`.
     package static func canAccept(pasteboard: NSPasteboard) -> Bool {
         !parse(pasteboard: pasteboard).isEmpty
     }
 
+    /// - Input: dragging info.
+    /// - Output: true, если drop можно принять.
+    /// - What: делегирует проверке pasteboard.
+    /// - Dependencies: `canAccept(pasteboard:)`.
     package static func canAccept(draggingInfo: NSDraggingInfo) -> Bool {
         canAccept(pasteboard: draggingInfo.draggingPasteboard)
     }
 
+    /// - Input: pasteboard.
+    /// - Output: уникальные file-URL.
+    /// - What: читает URL-ы и дедуплицирует по стандартизованному пути.
+    /// - Dependencies: `append`.
     package static func fileURLs(from pasteboard: NSPasteboard) -> [URL] {
         var urls: [URL] = []
         var seen = Set<String>()
 
+        /// - Input: URL.
+        /// - Output: нет.
+        /// - What: добавляет только file-URL без повторов.
+        /// - Dependencies: `urls`, `seen`.
         func append(_ url: URL) {
             guard url.isFileURL else { return }
             let key = url.standardizedFileURL.path
@@ -57,6 +73,10 @@ package enum FileDropLogic {
         return urls
     }
 
+    /// - Input: pasteboard.
+    /// - Output: изображения и файлы.
+    /// - What: сначала пробует URL-ы, иначе читает вложения напрямую.
+    /// - Dependencies: `fileURLs`, `ClipboardPasteLogic`, `PasteboardAttachmentDetector`.
     package static func parse(pasteboard: NSPasteboard) -> ClipboardPasteResult {
         let urls = fileURLs(from: pasteboard)
         if !urls.isEmpty {
@@ -90,16 +110,28 @@ package enum FileDropLogic {
         return ClipboardPasteResult()
     }
 
+    /// - Input: dragging info.
+    /// - Output: изображения и файлы.
+    /// - What: делегирует разбору pasteboard.
+    /// - Dependencies: `parse(pasteboard:)`.
     package static func parse(draggingInfo: NSDraggingInfo) -> ClipboardPasteResult {
         parse(pasteboard: draggingInfo.draggingPasteboard)
     }
 
+    /// - Input: dragging info.
+    /// - Output: `.copy` или пустая операция.
+    /// - What: разрешает копирование, если drop принимается.
+    /// - Dependencies: `canAccept`.
     package static func dragOperation(for draggingInfo: NSDraggingInfo) -> NSDragOperation {
         canAccept(draggingInfo: draggingInfo) ? .copy : []
     }
 }
 
 package enum MessageInputDropSupport {
+    /// - Input: store и item providers.
+    /// - Output: нет.
+    /// - What: собирает вложения из провайдеров и импортирует в store.
+    /// - Dependencies: `ClipboardPasteResult`, `MessageAttachmentStore`.
     package static func applyDrop(
         to store: MessageAttachmentStore,
         providers: [NSItemProvider]
@@ -127,6 +159,10 @@ package enum MessageInputDropSupport {
         }
     }
 
+    /// - Input: providers и биндинги.
+    /// - Output: нет.
+    /// - What: собирает вложения и пишет их в биндинги.
+    /// - Dependencies: `Binding`, `ClipboardPasteResult`.
     package static func applyDrop(
         providers: [NSItemProvider],
         images: Binding<[ClipboardImage]>,
@@ -155,6 +191,10 @@ package enum MessageInputDropSupport {
         }
     }
 
+    /// - Input: два результата.
+    /// - Output: объединённый.
+    /// - What: конкатенирует изображения и файлы.
+    /// - Dependencies: `ClipboardPasteResult`.
     private static func merge(_ lhs: ClipboardPasteResult, with rhs: ClipboardPasteResult) -> ClipboardPasteResult {
         var merged = lhs
         merged.images.append(contentsOf: rhs.images)
@@ -162,6 +202,10 @@ package enum MessageInputDropSupport {
         return merged
     }
 
+    /// - Input: NSItemProvider.
+    /// - Output: file URL или nil.
+    /// - What: грузит item типа fileURL через continuation.
+    /// - Dependencies: `UTType.fileURL`.
     private static func loadFileURL(from provider: NSItemProvider) async -> URL? {
         await withCheckedContinuation { continuation in
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
@@ -184,6 +228,10 @@ package enum MessageInputDropSupport {
         }
     }
 
+    /// - Input: NSItemProvider.
+    /// - Output: данные изображения или nil.
+    /// - What: грузит data-представление типа image.
+    /// - Dependencies: `UTType.image`.
     private static func loadImageData(from provider: NSItemProvider) async -> Data? {
         await withCheckedContinuation { continuation in
             provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in

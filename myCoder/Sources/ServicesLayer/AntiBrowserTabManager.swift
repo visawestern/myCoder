@@ -13,6 +13,10 @@ package final class AntiBrowserTabManager {
 
     /// Единый ключ вкладки/моста для чата (совпадает с tab_key браузера).
     /// Чистая сборка строки, поэтому не требует главного актора.
+    /// - Input: `providerID` — String, `projectID` — String, `chatID` — String
+    /// - Output: String
+    /// - What: Единый ключ вкладки/моста для чата (совпадает с tab_key браузера). Чистая сборка строки, поэтому не требует главного актора.
+    /// - Dependencies: нет
     package nonisolated static func makeKey(providerID: String, projectID: String, chatID: String) -> String {
         "\(providerID)|\(projectID)|\(chatID)"
     }
@@ -20,6 +24,10 @@ package final class AntiBrowserTabManager {
     /// Стандартный путь профиля движка. Используется, пока EngineStatusCenter
     /// ещё не настроил менеджер (ленивый старт: первый мост до запуска
     /// движка уже должен знать, где профиль, чтобы поднять его).
+    /// - Input: нет
+    /// - Output: URL
+    /// - What: Стандартный путь профиля движка. Используется, пока EngineStatusCenter ещё не настроил менеджер (ленивый старт: первый мост до запуска движка уже должен знать, где профиль, чтобы поднять его).
+    /// - Dependencies: `FileManager.default`, `Library`, `Application`, `Support`, `MyCoder`, `AntiBrowserProfile`
     package static func defaultProfileDir() -> URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/MyCoder/AntiBrowserProfile")
@@ -32,6 +40,10 @@ package final class AntiBrowserTabManager {
     private init() {}
 
     /// Устанавливает конфигурацию после готовности движка.
+    /// - Input: `apiPort` — Int, `profileDir` — URL
+    /// - Output: нет
+    /// - What: Устанавливает конфигурацию после готовности движка.
+    /// - Dependencies: нет
     package func configure(apiPort: Int, profileDir: URL) {
         self.apiPort = apiPort
         self.profileDir = profileDir
@@ -43,6 +55,10 @@ package final class AntiBrowserTabManager {
     }
 
     /// Возвращает (создавая при необходимости) мост для ключа чата.
+    /// - Input: `tabKey` — String
+    /// - Output: AntiBrowserAutomationBridge
+    /// - What: Возвращает (создавая при необходимости) мост для ключа чата.
+    /// - Dependencies: `AntiBrowserAutomationBridge`
     package func bridge(tabKey: String) -> AntiBrowserAutomationBridge {
         let key = tabKey.isEmpty ? "default" : tabKey
         if let existing = bridges[key] {
@@ -66,10 +82,18 @@ package final class AntiBrowserTabManager {
         bridges.isEmpty == false
     }
 
+    /// - Input: `key` — ключ браузера ("" → "default").
+    /// - Output: нет.
+    /// - What: удаляет bridge из словаря.
+    /// - Dependencies: `bridges`.
     package func release(key: String) {
         bridges.removeValue(forKey: key.isEmpty ? "default" : key)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: очищает все bridge-и.
+    /// - Dependencies: `bridges`.
     package func releaseAll() {
         bridges.removeAll()
     }
@@ -77,6 +101,10 @@ package final class AntiBrowserTabManager {
     /// Тестовый хук: сбрасывает конфигурацию менеджера. Синглтон переживает
     /// suites'ы одного процесса — без сброса мосты следующего движка
     /// указывали бы на порт предыдущего (уже остановленного).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Тестовый хук: сбрасывает конфигурацию менеджера. Синглтон переживает suites'ы одного процесса — без сброса мосты следующего движка указывали бы на порт предыдущего (уже остановленного).
+    /// - Dependencies: нет
     package func resetConfiguration() {
         bridges.removeAll()
         apiPort = 5390
@@ -84,6 +112,10 @@ package final class AntiBrowserTabManager {
     }
 
     /// Все активные мосты (ключ → мост) для диагностики/API.
+    /// - Input: нет
+    /// - Output: [(key: String, bridge: AntiBrowserAutomationBridge)]
+    /// - What: Все активные мосты (ключ → мост) для диагностики/API.
+    /// - Dependencies: `AntiBrowserAutomationBridge`
     package func allBridges() -> [(key: String, bridge: AntiBrowserAutomationBridge)] {
         bridges.map { ($0.key, $0.value) }.sorted { $0.0 < $1.0 }
     }

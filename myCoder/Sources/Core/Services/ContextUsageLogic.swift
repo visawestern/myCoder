@@ -37,6 +37,10 @@ package enum ContextUsageLogic {
     /// Per-message role/format overhead (chat template tokens).
     package static let tokensPerMessage = 4
 
+    /// - Input: текст.
+    /// - Output: оценка числа токенов.
+    /// - What: считает широкие и узкие скаляры с разными весами.
+    /// - Dependencies: нет.
     package static func estimateTokens(_ text: String) -> Int {
         guard !text.isEmpty else { return 0 }
         var wide = 0
@@ -51,10 +55,18 @@ package enum ContextUsageLogic {
     /// Оценка токенов по длине текста (символы), когда сам текст ещё не
     /// загружен (lite-история): та же ставка ~4 символа на токен, что для
     /// узких (латиница/код/JSON) символов в `estimateTokens(_:)`.
+    /// - Input: `characters` — Int
+    /// - Output: Int
+    /// - What: Оценка токенов по длине текста (символы), когда сам текст ещё не загружен (lite-история): та же ставка ~4 символа на токен, что для узких (латиница/код/JSON) символов в `estimateTokens(_:)`.
+    /// - Dependencies: нет
     package static func estimateTokens(characters: Int) -> Int {
         (characters + 3) / 4
     }
 
+    /// - Input: сообщение.
+    /// - Output: оценка токенов сообщения.
+    /// - What: база на сообщение + контент, reasoning и части.
+    /// - Dependencies: `estimateTokens`, `tokensPerMessage`.
     package static func tokens(for message: Message) -> Int {
         var total = tokensPerMessage
         total += estimateTokens(message.content)
@@ -85,26 +97,50 @@ package enum ContextUsageLogic {
         return total
     }
 
+    /// - Input: сообщения.
+    /// - Output: суммарная оценка.
+    /// - What: reduce по `tokens(for:)`.
+    /// - Dependencies: `tokens(for:)`.
     package static func usedTokens(messages: [Message]) -> Int {
         messages.reduce(0) { $0 + tokens(for: $1) }
     }
 
+    /// - Input: сообщения и лимит.
+    /// - Output: использование контекста.
+    /// - What: собирает used/limit.
+    /// - Dependencies: `usedTokens`, `ContextUsage`.
     package static func usage(messages: [Message], limitTokens: Int) -> ContextUsage {
         ContextUsage(usedTokens: usedTokens(messages: messages), limitTokens: limitTokens)
     }
 
+    /// - Input: использование и порог.
+    /// - Output: true, если пора сжимать.
+    /// - What: лимит > 0 и ratio >= порога.
+    /// - Dependencies: `compactThreshold`.
     package static func shouldCompact(_ usage: ContextUsage, threshold: Double = compactThreshold) -> Bool {
         usage.limitTokens > 0 && usage.ratio >= threshold
     }
 
+    /// - Input: использование.
+    /// - Output: процент строкой.
+    /// - What: короткая подпись бейджа.
+    /// - Dependencies: нет.
     package static func badgeText(_ usage: ContextUsage) -> String {
         "\(usage.percent)%"
     }
 
+    /// - Input: использование.
+    /// - Output: подробная строка с токенами и процентом.
+    /// - What: форматирует used/limit.
+    /// - Dependencies: `formatTokens`.
     package static func detailText(_ usage: ContextUsage) -> String {
         "Context \(formatTokens(usage.usedTokens)) / \(formatTokens(usage.limitTokens)) tokens (\(usage.percent)%)"
     }
 
+    /// - Input: число.
+    /// - Output: `1.2M`, `12k` или точное.
+    /// - What: компактный формат больших чисел.
+    /// - Dependencies: нет.
     package static func formatTokens(_ value: Int) -> String {
         if value >= 1_000_000 {
             return String(format: "%.1fM", Double(value) / 1_000_000)
@@ -332,6 +368,10 @@ package enum ContextWindowCatalog {
         "space-bunny-alpha": 524288,
     ]
 
+    /// - Input: id модели и заявленный лимит.
+    /// - Output: лимит контекста.
+    /// - What: reported wins, иначе ищет по id в открытых окнах и дефолтах.
+    /// - Dependencies: `opencodeWindows`, дефолтные константы.
     package static func limit(for modelID: String, reported: Int? = nil) -> Int {
         if let reported, reported > 0 { return reported }
         let id = modelID.lowercased()
@@ -358,6 +398,10 @@ package enum ContextWindowCatalog {
     }
 
     /// Output limit of a model: reported metadata wins, otherwise the default.
+    /// - Input: id модели и заявленный лимит.
+    /// - Output: лимит вывода.
+    /// - What: reported wins, иначе окно из словаря или дефолт.
+    /// - Dependencies: `opencodeWindows`.
     package static func outputLimit(for modelID: String, reported: Int? = nil) -> Int {
         if let reported, reported > 0 { return reported }
         let id = modelID.lowercased()
@@ -390,16 +434,28 @@ package enum ContextWindowCatalog {
 
     /// Matches suffixes like `:32k`, `-128k`, `_1m`. Must run before family
     /// checks so `qwen2.5-coder:32k` does not inherit the generic default.
+    /// - Input: `id` — String
+    /// - Output: Int?
+    /// - What: Matches suffixes like `:32k`, `-128k`, `_1m`. Must run before family checks so `qwen2.5-coder:32k` does not inherit the generic default.
+    /// - Dependencies: нет
     private static func explicitWindow(in id: String) -> Int? {
         scaledWindow(in: id, pattern: #"[:@\-_](\d{1,4})k\b"#, multiplier: 1_024)
             ?? scaledWindow(in: id, pattern: #"[:@\-_](\d{1,2})m\b"#, multiplier: 1_000_000)
     }
 
     /// Matches an explicit output budget in the model id (`:32k`).
+    /// - Input: `id` — String
+    /// - Output: Int?
+    /// - What: Matches an explicit output budget in the model id (`:32k`).
+    /// - Dependencies: нет
     private static func explicitOutputWindow(in id: String) -> Int? {
         scaledWindow(in: id, pattern: #"[:@\-_]out(\d{1,4})k\b"#, multiplier: 1_024)
     }
 
+    /// - Input: id, паттерн, множитель.
+    /// - Output: масштабированное окно или nil.
+    /// - What: ищет число в id регуляркой и умножает.
+    /// - Dependencies: `NSRegularExpression`.
     private static func scaledWindow(in id: String, pattern: String, multiplier: Int) -> Int? {
         guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
               let match = regex.firstMatch(in: id, range: NSRange(id.startIndex..., in: id)),

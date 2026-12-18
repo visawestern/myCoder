@@ -82,6 +82,10 @@ package struct RemoteMyCoderPanel: View {
 
     // MARK: - Actions
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: отправляет remote.connect с host/port/token и обновляет статус.
+    /// - Dependencies: `AppActionRouter.shared.perform`, `host`, `port`, `token`, `sessionKey`.
     private func runConnect() {
         Task {
             let portNumber = Int(port) ?? Int(RemoteMyCoderSession.tlsPort)
@@ -96,6 +100,10 @@ package struct RemoteMyCoderPanel: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: отправляет remote.disconnect и ставит статус.
+    /// - Dependencies: `AppActionRouter.shared.perform`.
     private func runDisconnect() {
         Task {
             _ = try? await AppActionRouter.shared.perform(
@@ -106,10 +114,18 @@ package struct RemoteMyCoderPanel: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: запускает обновление состояния в фоне.
+    /// - Dependencies: `refreshState`.
     private func runState() {
         Task { await refreshState() }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: запрашивает remote.state и показывает pretty-результат/ошибку.
+    /// - Dependencies: `AppActionRouter.shared.perform`, `pretty`.
     private func refreshState() async {
         do {
             let result = try await AppActionRouter.shared.perform(
@@ -119,6 +135,10 @@ package struct RemoteMyCoderPanel: View {
         } catch { status = L.t("Error: %@", error.localizedDescription) }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: парсит actionParams как JSON-объект и выполняет действие.
+    /// - Dependencies: `AppActionRouter.shared.perform`, `JSONSerialization`.
     private func runAction() {
         Task {
             guard let data = actionParams.data(using: .utf8),
@@ -137,6 +157,10 @@ package struct RemoteMyCoderPanel: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: вызывает remote.screenshot и обновляет статус.
+    /// - Dependencies: `AppActionRouter.shared.perform`.
     private func runScreenshot() {
         Task {
             do {
@@ -150,6 +174,10 @@ package struct RemoteMyCoderPanel: View {
         }
     }
 
+    /// - Input: словарь.
+    /// - Output: pretty JSON с сортировкой ключей или `{}`.
+    /// - What: сериализует объект для отображения.
+    /// - Dependencies: `JSONSerialization`.
     private static func pretty(_ object: [String: Any]) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
               let text = String(data: data, encoding: .utf8) else { return "{}" }

@@ -6,6 +6,10 @@ extension WebToolProtocolEmulator {
     /// also of the informal `[tool call: NAME with args]` syntax that plain web
     /// models actually emit (e.g. `[tool call: LS with path "."]`), so the
     /// agentic loop never stalls on a well-meant but non-strict call.
+    /// - Input: `responseText` — String, `modelID` — String, `providerID` — String
+    /// - Output: [WebToolCall]
+    /// - What: Extract all tool calls from a model response. Tolerant of surrounding prose and markdown fences (plan Блок 2 п.11/п.13), and — since Round 12 — also of the informal `[tool call: NAME with args]` syntax that plain web models actually emit (e.g. `[tool call: LS with path "."]`), so the agentic loop never stalls on a well-meant but non-strict call.
+    /// - Dependencies: `WebToolCall`
     package static func parseToolCalls(from responseText: String,
                                  modelID: String = "",
                                  providerID: String = "") -> [WebToolCall] {
@@ -16,6 +20,10 @@ extension WebToolProtocolEmulator {
     /// their own spoiler parts, so leaving the raw fence in the answer text
     /// would duplicate it (user directive 2026-10-29). Non-tool fences and
     /// prose are left untouched.
+    /// - Input: `text` — String
+    /// - Output: String
+    /// - What: Remove complete ```tool … ``` fences from `text`. Tool calls render as their own spoiler parts, so leaving the raw fence in the answer text would duplicate it (user directive 2026-10-29). Non-tool fences and prose are left untouched.
+    /// - Dependencies: `NSRegularExpression`
     package static func strippingToolFences(from text: String) -> String {
         guard text.contains("```tool") else { return text }
         let ns = text as NSString
@@ -42,6 +50,10 @@ extension WebToolProtocolEmulator {
     /// executable call. A malformed block is never silently dropped: the
     /// driver turns each issue into a `tool_result` error for the model, so a
     /// single broken call cannot kill the rest of the turn.
+    /// - Input: `responseText` — String, `modelID` — String, `providerID` — String
+    /// - Output: (calls: [WebToolCall], issues: [WebToolCallParseIssue])
+    /// - What: Same parser, plus one report per tool block that could not become an executable call. A malformed block is never silently dropped: the driver turns each issue into a `tool_result` error for the model, so a single broken call cannot kill the rest of the turn.
+    /// - Dependencies: `WebToolCall`, `WebToolCallParseIssue`, `Index`, `NSRegularExpression`, `DSMLToolCallParser.parseCalls`, `ExtraToolCallFormatParsers.parseAll`
     package static func parseToolCallsWithIssues(
         from responseText: String,
         modelID: String = "",
@@ -185,6 +197,10 @@ extension WebToolProtocolEmulator {
     }
 
     /// Убрать дубликаты вызовов: одинаковые (имя + аргументы) оставляем один раз.
+/// - Input: `calls` — разобранные вызовы.
+/// - Output: вызовы без дублей.
+/// - What: ключ — имя плюс отсортированные аргументы; повтор ключа отбрасывается.
+/// - Dependencies: `WebToolCall`.
     package static func deduplicated(_ calls: [WebToolCall]) -> [WebToolCall] {
         var seen = Set<String>()
         var unique: [WebToolCall] = []
@@ -202,6 +218,10 @@ extension WebToolProtocolEmulator {
 
     /// The tool name written inside a broken block, so the error result names
     /// the tool the model meant to call.
+    /// - Input: `block` — String
+    /// - Output: String?
+    /// - What: The tool name written inside a broken block, so the error result names the tool the model meant to call.
+    /// - Dependencies: `Za`, `NSRegularExpression`
     package static func recoveredToolName(from block: String) -> String? {
         let pattern = "\"name\"\\s*:\\s*\"([A-Za-z_][A-Za-z0-9_.-]*)\""
         guard let regex = try? NSRegularExpression(pattern: pattern),
@@ -217,6 +237,10 @@ extension WebToolProtocolEmulator {
     /// Live (Qwen 2026-09-08): reasoning streams also die mid-XML, mangling
     /// the tags into `⟨path⟩ ⟨arg_value⟩` — a bare known-tool mention near
     /// half-written argument tags is detected the same way.
+    /// - Input: `text` — String
+    /// - Output: [WebToolCall]
+    /// - What: Detect a stream-truncated tool call: a known tool name followed by an UNTERMINATED JSON body (no closing `}` after the name, no fence). The recovered call carries whatever arguments are readable plus a marker so validation reports it as incomplete rather than executing blindly. Live (Qwen 2026-09-08): reasoning streams also die mid-XML, mangling the tags into `⟨path⟩ ⟨arg_value⟩` — a bare known-tool mention near half-written argument tags is detected the same way.
+    /// - Dependencies: `WebToolCall`, `Za`, `NSRegularExpression`, `WebEmulatedTool.allCases`, `NSTextCheckingResult`, `NSNotFound`
     package static func parseTruncatedToolCallStub(from text: String) -> [WebToolCall] {
         // JSON form: `{"name": "tool", ...` with no closing brace.
         let pattern = "\\{\\s*\"name\"\\s*:\\s*\"([A-Za-z_][A-Za-z0-9_.-]*)\""
@@ -336,6 +360,10 @@ extension WebToolProtocolEmulator {
 
     /// Best-effort argument extraction from a truncated JSON body: any
     /// `"key": "value` pairs, even when the closing quote/brace was lost.
+    /// - Input: `body` — String
+    /// - Output: [String: String]
+    /// - What: Best-effort argument extraction from a truncated JSON body: any `"key": "value` pairs, even when the closing quote/brace was lost.
+    /// - Dependencies: `Za`
     package static func truncatedCallArguments(from body: String) -> [String: String] {
         var args: [String: String] = [:]
         let pattern = "\"([A-Za-z_][A-Za-z0-9_.-]*)\"\\s*:\\s*\"?([^\",}]*)"
@@ -361,6 +389,10 @@ extension WebToolProtocolEmulator {
     /// between arg tags, and before </tool_call>), so every boundary tolerates
     /// whitespace — otherwise the calls are silently dropped and the agentic
     /// loop stalls showing raw unexecuted tool calls.
+    /// - Input: `text` — String
+    /// - Output: [WebToolCall]
+    /// - What: Parse the XML tool-call format that big-pickle / MiMo-style models emit: `<tool_call>execute_command<arg_key>command</arg_key><arg_value>pwd</arg_value></tool_call>`. Live models pretty-print the block across lines (newline after the name, between arg tags, and before </tool_call>), so every boundary tolerates whitespace — otherwise the calls are silently dropped and the agentic loop stalls showing raw unexecuted tool calls.
+    /// - Dependencies: `WebToolCall`, `Za`, `NSRegularExpression`
     package static func parseTaggedToolCalls(from text: String) -> [WebToolCall] {
         let scanner = text as NSString
         let pattern = "<tool_call>\\s*([A-Za-z_][A-Za-z0-9_.-]*)((?:\\s*<arg_key>[\\s\\S]*?</arg_key>\\s*<arg_value>[\\s\\S]*?</arg_value>)*)\\s*</tool_call>"
@@ -390,6 +422,10 @@ extension WebToolProtocolEmulator {
     /// `<list_dir>path=.</list_dir>`. Tag name must be a known tool (this
     /// rejects arbitrary HTML), args are `key=value` pairs separated by
     /// whitespace with optionally quoted values.
+    /// - Input: `text` — String
+    /// - Output: [WebToolCall]
+    /// - What: Parse the SHORT XML form taught by the system preamble: `<list_dir>path=.</list_dir>`. Tag name must be a known tool (this rejects arbitrary HTML), args are `key=value` pairs separated by whitespace with optionally quoted values.
+    /// - Dependencies: `WebToolCall`, `Za`, `NSRegularExpression`
     package static func parseShortTaggedCalls(from text: String) -> [WebToolCall] {
         let scanner = text as NSString
         let pattern = "<([A-Za-z_][A-Za-z0-9_.-]*)>([^<>]*)</\\1>"
@@ -405,6 +441,10 @@ extension WebToolProtocolEmulator {
     }
 
     /// Parse `k=v` pairs: `path=.`, `path="my dir"`, `limit=5`.
+    /// - Input: `text` — String
+    /// - Output: [String: String]
+    /// - What: Parse `k=v` pairs: `path=.`, `path="my dir"`, `limit=5`.
+    /// - Dependencies: `Za`, `NSRegularExpression`
     package static func parseShortTagArgs(_ text: String) -> [String: String] {
         var args: [String: String] = [:]
         let scanner = text as NSString
@@ -422,6 +462,10 @@ extension WebToolProtocolEmulator {
     }
 
     /// Parse `[tool call: NAME with key value / key="value" ...]`.
+    /// - Input: `text` — String
+    /// - Output: [WebToolCall]
+    /// - What: Parse `[tool call: NAME with key value / key="value" ...]`.
+    /// - Dependencies: `WebToolCall`, `NSRegularExpression`
     package static func parseInformalCalls(from text: String) -> [WebToolCall] {
         let scanner = text as NSString
         let pattern = "\\[tool call:\\s*([^\\]]+)\\]"
@@ -449,6 +493,10 @@ extension WebToolProtocolEmulator {
     /// Parse `path "."` / `path="."` / `path='.'` / `path=.` / `pattern "x"`
     /// into [String: String]. Bare `key value` (space-separated, unquoted)
     /// stays unsupported — too ambiguous with paths containing spaces.
+    /// - Input: `text` — String
+    /// - Output: [String: String]
+    /// - What: Parse `path "."` / `path="."` / `path='.'` / `path=.` / `pattern "x"` into [String: String]. Bare `key value` (space-separated, unquoted) stays unsupported — too ambiguous with paths containing spaces.
+    /// - Dependencies: `Za`, `NSRegularExpression`
     package static func parseInformalArgs(_ text: String) -> [String: String] {
         var args: [String: String] = [:]
         let scanner = text as NSString
@@ -481,6 +529,10 @@ extension WebToolProtocolEmulator {
 
     /// Safe group extraction: returns nil for NSNotFound so the alternation
     /// branches of an NSRegularExpression never crash `substring(with:)`.
+    /// - Input: `match` — NSTextCheckingResult, `index` — Int, `scanner` — NSString
+    /// - Output: String?
+    /// - What: Safe group extraction: returns nil for NSNotFound so the alternation branches of an NSRegularExpression never crash `substring(with:)`.
+    /// - Dependencies: `NSTextCheckingResult`, `NSNotFound`
     package static func substring(in match: NSTextCheckingResult, at index: Int,
                                   of scanner: NSString) -> String? {
         let range = match.range(at: index)

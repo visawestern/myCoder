@@ -38,6 +38,10 @@ package enum MCPHealthCheckLogic {
 
     /// Classify an installed MCP server entry into the probe it needs.
     /// An entry without both a URL and a command cannot be checked at all.
+    /// - Input: `entry` — MCPServerEntry
+    /// - Output: MCPHealthProbe?
+    /// - What: Classify an installed MCP server entry into the probe it needs. An entry without both a URL and a command cannot be checked at all.
+    /// - Dependencies: `MCPServerEntry`, `MCPHealthProbe`
     package static func probe(for entry: MCPServerEntry) -> MCPHealthProbe? {
         if let urlString = entry.url, let url = URL(string: urlString) {
             return MCPHealthProbe(kind: .http(url))
@@ -52,6 +56,10 @@ package enum MCPHealthCheckLogic {
     /// `searchPath` (the caller passes the app's PATH or a test fixture).
     /// Mirrors `which`: first the literal path if it is executable, then each
     /// PATH component in order. Returns nil when nothing resolves.
+    /// - Input: `command` — String, `searchPath` — String?, `fileManager` — FileManager
+    /// - Output: String?
+    /// - What: Resolve a stdio launch command to an executable path, searching `searchPath` (the caller passes the app's PATH or a test fixture). Mirrors `which`: first the literal path if it is executable, then each PATH component in order. Returns nil when nothing resolves.
+    /// - Dependencies: `FileManager`, `ObjCBool`
     package static func resolveStdioCommand(_ command: String,
                                     searchPath: String?,
                                     fileManager: FileManager) -> String? {
@@ -75,6 +83,10 @@ package enum MCPHealthCheckLogic {
     /// Map stored health state + staleness to the UI dot. `isEnabled` is a
     /// user preference, so a disabled server is always shown as unknown/gray
     /// regardless of what a probe once said.
+    /// - Input: `isEnabled` — Bool, `lastCheck` — Date?, `lastStatus` — Bool?, `now` — Date, `maxAge` — TimeInterval
+    /// - Output: MCPHealthStatus
+    /// - What: Map stored health state + staleness to the UI dot. `isEnabled` is a user preference, so a disabled server is always shown as unknown/gray regardless of what a probe once said.
+    /// - Dependencies: `TimeInterval`, `MCPHealthCheckLogic.defaultMaxAgeSeconds`, `MCPHealthStatus`
     package static func status(isEnabled: Bool,
                        lastCheck: Date?,
                        lastStatus: Bool?,
@@ -92,6 +104,10 @@ package enum MCPHealthCheckLogic {
 /// performs a real bounded HTTP request.
 package protocol MCPHTTPProbing: Sendable {
     /// Returns the HTTP status code, or nil when the transport failed.
+    /// - Input: `url` — URL, `timeout` — TimeInterval
+    /// - Output: Int?
+    /// - What: Returns the HTTP status code, or nil when the transport failed.
+    /// - Dependencies: `TimeInterval`, `LiveMCPHTTPProber`, `MCPHTTPProbing`
     func probe(url: URL, timeout: TimeInterval) async -> Int?
 }
 
@@ -99,6 +115,10 @@ package protocol MCPHTTPProbing: Sendable {
 /// means the endpoint is alive; 4xx/5xx or a transport error means it is not
 /// healthy (the dot must not claim health for a dead or erroring server).
 package struct LiveMCPHTTPProber: MCPHTTPProbing {
+    /// - Input: `url`; `timeout`.
+    /// - Output: HTTP-код ответа или nil при ошибке.
+    /// - What: делает GET-запрос с таймаутом.
+    /// - Dependencies: `URLRequest`, `URLSession`.
     package func probe(url: URL, timeout: TimeInterval) async -> Int? {
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout
@@ -148,6 +168,10 @@ package struct MCPHealthChecker {
     /// 2xx/3xx response; a 4xx/5xx status or a transport failure means the
     /// server is not healthy (false) — a reachable-but-erroring server must
     /// never show a green dot.
+    /// - Input: `url` — URL, `timeout` — TimeInterval
+    /// - Output: Bool
+    /// - What: Probes a URL over the real HTTP transport. Returns true only for a 2xx/3xx response; a 4xx/5xx status or a transport failure means the server is not healthy (false) — a reachable-but-erroring server must never show a green dot.
+    /// - Dependencies: `TimeInterval`
     package func probeHTTP(url: URL, timeout: TimeInterval = 5) async -> Bool {
         guard let status = await httpProber.probe(url: url, timeout: timeout) else { return false }
         return (200..<400).contains(status)
@@ -157,6 +181,10 @@ package struct MCPHealthChecker {
     /// registry. Returns the fresh status; nil when the server cannot be
     /// probed (no url/command) — in that case nothing is persisted.
     @discardableResult
+    /// - Input: `entry` — MCPServerEntry, `homeDirectory` — URL, `now` — Date
+    /// - Output: Bool?
+    /// - What: Runs the health check for `entry` and persists the result into the MCP registry. Returns the fresh status; nil when the server cannot be probed (no url/command) — in that case nothing is persisted.
+    /// - Dependencies: `MCPServerEntry`, `MCPHealthCheckLogic.probe`, `MCPHealthCheckLogic.resolveStdioCommand`, `MCPRegistryManager.updateHealthCheck`, `MCPRegistryManager.updateHealthStatus`
     package func check(_ entry: MCPServerEntry, homeDirectory: URL, now: Date = Date()) async throws -> Bool? {
         guard let probe = MCPHealthCheckLogic.probe(for: entry) else { return nil }
         let healthy: Bool

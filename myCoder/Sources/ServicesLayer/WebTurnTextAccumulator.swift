@@ -29,6 +29,10 @@ package final class WebTurnTextAccumulator: @unchecked Sendable {
     /// SAME bubble are therefore adopted/merged; only genuinely different
     /// text (low shared head) starts a fresh block. Within a round the
     /// longest draft wins — never shrinks (append-only).
+/// - Input: `snapshot` — String
+/// - Output: String
+/// - What: Absorb a streaming snapshot. Returns the full display text: closed blocks + the (possibly extended) current snapshot.
+/// - Dependencies: нет
     package func absorb(_ snapshot: String) -> String {
         lock.lock()
         defer { lock.unlock() }
@@ -76,6 +80,10 @@ package final class WebTurnTextAccumulator: @unchecked Sendable {
     /// shorter's head survives in the longer (markdown re-render edits the
     /// tail). Threshold 0.5 keeps distinct same-round notes apart ("Часть
     /// 2/7…" vs "Часть 3/7…" share only "Часть " ≈ 0.1).
+/// - Input: `old` — String, `new` — String, `threshold` — Double
+/// - Output: Bool
+/// - What: Two snapshots are drafts of the SAME vendor message when most of the shorter's head survives in the longer (markdown re-render edits the tail). Threshold 0.5 keeps distinct same-round notes apart ("Часть 2/7…" vs "Часть 3/7…" share only "Часть " ≈ 0.1).
+/// - Dependencies: нет
     private static func isSameDraft(old: String, new: String, threshold: Double = 0.5) -> Bool {
         guard !old.isEmpty else { return true }
         let common = old.commonPrefix(with: new).count
@@ -84,6 +92,10 @@ package final class WebTurnTextAccumulator: @unchecked Sendable {
 
     /// Longest suffix of `cur` that is also a prefix of `snap` (bounded
     /// search) — returns the novel tail of `snap` past the overlap, or nil.
+/// - Input: `snap` — String, `cur` — String, `minOverlap` — Int, `maxSearch` — Int
+/// - Output: String?
+/// - What: Longest suffix of `cur` that is also a prefix of `snap` (bounded search) — returns the novel tail of `snap` past the overlap, or nil.
+/// - Dependencies: нет
     private static func novelSuffix(of snap: String, after cur: String,
                                    minOverlap: Int = 32, maxSearch: Int = 2000) -> String? {
         let maxK = min(cur.count, snap.count, maxSearch)
@@ -100,6 +112,10 @@ package final class WebTurnTextAccumulator: @unchecked Sendable {
     /// everything streamed before it (thinking, earlier tool-round answers).
     /// If it continues the in-flight snapshot (including a re-rendered
     /// draft), merge instead of duplicating.
+/// - Input: `answer` — String
+/// - Output: String
+/// - What: Absorb the FINAL answer: it lands as its own trailing block, keeping everything streamed before it (thinking, earlier tool-round answers). If it continues the in-flight snapshot (including a re-rendered draft), merge instead of duplicating.
+/// - Dependencies: нет
     package func absorbFinal(_ answer: String) -> String {
         lock.lock()
         defer { lock.unlock() }
@@ -131,6 +147,10 @@ package final class WebTurnTextAccumulator: @unchecked Sendable {
 
     /// Close the in-flight block (a tool round completed; the post-tool
     /// answer must start a fresh block, not graft onto the previous text).
+/// - Input: нет
+/// - Output: нет
+/// - What: Close the in-flight block (a tool round completed; the post-tool answer must start a fresh block, not graft onto the previous text).
+/// - Dependencies: нет
     package func closeBlock() {
         lock.lock()
         defer { lock.unlock() }
@@ -139,6 +159,10 @@ package final class WebTurnTextAccumulator: @unchecked Sendable {
         currentSnapshot = ""
     }
 
+/// - Input: нет.
+/// - Output: закрытые блоки плюс текущий снимок через разделитель.
+/// - What: собирает отображаемый текст; вызывать под lock.
+/// - Dependencies: `closedBlocks`, `currentSnapshot`.
     private func displayTextLocked() -> String {
         (closedBlocks + [currentSnapshot])
             .filter { !$0.isEmpty }

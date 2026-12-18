@@ -297,6 +297,10 @@ package final class ProjectFileIndexStore {
         return result
     }
 
+    /// - Input: `value` — SQLite-биндинг.
+    /// - Output: Int или nil.
+    /// - What: приводит Int64/Int/Double к Int.
+    /// - Dependencies: `Binding`.
     private static func intValue(_ value: Binding?) -> Int? {
         if let value = value as? Int64 { return Int(value) }
         if let value = value as? Int { return value }
@@ -304,6 +308,10 @@ package final class ProjectFileIndexStore {
         return nil
     }
 
+    /// - Input: `value` — SQLite-биндинг.
+    /// - Output: Double или nil.
+    /// - What: приводит Double/Int64/Int к Double.
+    /// - Dependencies: `Binding`.
     private static func doubleValue(_ value: Binding?) -> Double? {
         if let value = value as? Double { return value }
         if let value = value as? Int64 { return Double(value) }

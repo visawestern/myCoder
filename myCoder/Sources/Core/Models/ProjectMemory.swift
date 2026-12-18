@@ -243,6 +243,10 @@ package enum ProjectMemoryExtraction {
     }
 
     /// «запомни: …» / «remember: …» без префикса, или nil.
+    /// - Input: `trimmed` — String
+    /// - Output: String?
+    /// - What: «запомни: …» / «remember: …» без префикса, или nil.
+    /// - Dependencies: нет
     private static func rememberedText(_ trimmed: String) -> String? {
         let lower = trimmed.lowercased()
         let dropCount: Int
@@ -280,6 +284,10 @@ package enum ProjectMemoryExtraction {
     }
 
     /// Обрезка длинного текста кандидата с пометкой концовки.
+    /// - Input: `text` — String, `limit` — Int
+    /// - Output: String
+    /// - What: Обрезка длинного текста кандидата с пометкой концовки.
+    /// - Dependencies: нет
     private static func truncated(_ text: String, limit: Int) -> String {
         guard text.count > limit else { return text }
         return String(text.prefix(limit)) + "…"
@@ -287,6 +295,10 @@ package enum ProjectMemoryExtraction {
 
     /// A memory may only point at files inside the project; a path from the
     /// text is not trusted (`../`, absolute paths, missing files are dropped).
+/// - Input: `path` — String, `projectPath` — String, `fileManager` — FileManager
+/// - Output: Bool
+/// - What: A memory may only point at files inside the project; a path from the text is not trusted (`../`, absolute paths, missing files are dropped).
+/// - Dependencies: `FileManager`, `ObjCBool`
     private static func isSafeProjectPath(_ path: String,
                                           projectPath: String,
                                           fileManager: FileManager) -> Bool {
@@ -310,6 +322,10 @@ package enum ProjectMemoryExtraction {
 /// then id — the same memory list and message always give the same order.
 package enum ProjectMemoryRanker {
 
+/// - Input: `chunks`; `query`; `limit` — максимум результатов.
+/// - Output: до `limit` наиболее релевантных чанков.
+/// - What: планирует запрос и оценивает чанки по терминам и символам, отбрасывая лишнее.
+/// - Dependencies: `ContextQueryPlanner`, `ProjectMemoryChunk`.
     package static func rank(_ chunks: [ProjectMemoryChunk],
                      query: String,
                      limit: Int = 5) -> [ProjectMemoryChunk] {

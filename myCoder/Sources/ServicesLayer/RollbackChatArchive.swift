@@ -9,6 +9,10 @@ import MyCoderStorage
 package enum RollbackChatArchive {
 
     /// Каталог архивов отката в корзине.
+    /// - Input: `homeDirectory` — URL
+    /// - Output: URL
+    /// - What: Каталог архивов отката в корзине.
+    /// - Dependencies: `ProjectAutoBackupLogic.deletedBackupsDirectory`
     package static func directory(homeDirectory: URL) -> URL {
         ProjectAutoBackupLogic.deletedBackupsDirectory(homeDirectory: homeDirectory)
             .appendingPathComponent("rollback-chats", isDirectory: true)
@@ -16,6 +20,10 @@ package enum RollbackChatArchive {
 
     /// Сохранить дамп сообщений и вернуть путь к файлу архива.
     @discardableResult
+    /// - Input: `messages` — [Message], `sessionID` — String, `homeDirectory` — URL
+    /// - Output: URL
+    /// - What: Сохранить дамп сообщений и вернуть путь к файлу архива.
+    /// - Dependencies: `Message`, `FileManager.default`, `ISO8601DateFormatter`, `JSONSerialization.data`
     package static func archive(messages: [Message],
                         sessionID: String,
                         homeDirectory: URL) throws -> URL {
@@ -38,6 +46,10 @@ package enum RollbackChatArchive {
         return url
     }
 
+    /// - Input: `role` — роль сообщения.
+    /// - Output: `user`, `assistant` или `system`.
+    /// - What: строковое имя роли для архива.
+    /// - Dependencies: `MessageRole`.
     private static func roleName(_ role: MessageRole) -> String {
         switch role {
         case .user: return "user"

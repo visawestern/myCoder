@@ -44,6 +44,10 @@ package struct SpecCompletionRequest: Equatable {
 }
 
 package protocol SpecCompletionProviding {
+    /// - Input: `request` — запрос завершения.
+    /// - Output: текст ответа модели.
+    /// - What: контракт провайдера завершений спецификации.
+    /// - Dependencies: `SpecCompletionRequest`.
     func complete(_ request: SpecCompletionRequest) async throws -> String
 }
 
@@ -169,6 +173,10 @@ package enum SpecPlannerServiceError: Error, Equatable, LocalizedError {
 package struct SpecPlannerService {
     package let provider: SpecCompletionProviding
 
+    /// - Input: имя, бриф, ходы, маршрут, язык.
+    /// - Output: следующий вопрос интервью.
+    /// - What: собирает сообщения, зовёт модель и парсит вопрос.
+    /// - Dependencies: `interviewMessages`, `complete`, `SpecPlannerLogic`.
     package func nextInterviewQuestion(projectName: String,
                                brief: SpecWizardDraft,
                                turns: [SpecPlannerTurn],
@@ -188,6 +196,10 @@ package struct SpecPlannerService {
         return try SpecInterviewLogic.decode(raw)
     }
 
+    /// - Input: имя проекта, бриф, ходы, маршрут, контекст репозитория.
+    /// - Output: сгенерированная спецификация.
+    /// - What: собирает сообщения, зовёт модель и парсит ответ.
+    /// - Dependencies: `specificationMessages`, `complete`, `SpecPlannerLogic`.
     package func generateSpecification(projectName: String,
                                brief: SpecWizardDraft,
                                turns: [SpecPlannerTurn],
@@ -211,6 +223,10 @@ package struct SpecPlannerService {
         return spec
     }
 
+    /// - Input: имя, бриф, спецификация, маршрут, контекст.
+    /// - Output: декомпозиция проекта.
+    /// - What: собирает сообщения, зовёт модель и парсит ноды.
+    /// - Dependencies: `decompositionMessages`, `complete`, `SpecPlannerLogic`.
     package func generateDecomposition(projectName: String,
                                brief: SpecWizardDraft,
                                specification: String,
@@ -230,6 +246,10 @@ package struct SpecPlannerService {
         return try SpecDecompositionLogic.decode(raw)
     }
 
+    /// - Input: маршрут и сообщения.
+    /// - Output: сырой ответ провайдера.
+    /// - What: оборачивает запрос в SpecCompletionRequest.
+    /// - Dependencies: `provider`, `SpecCompletionRequest`.
     private func complete(route: SpecPlannerRoute,
                           messages: [DirectChatMessage]) async throws -> String {
         let raw = try await provider.complete(
@@ -249,6 +269,10 @@ package struct SpecPlannerService {
 // MARK: - Prompts
 
 package enum SpecPlannerPrompts {
+    /// - Input: имя, бриф, ходы, язык, флаг доп. вопросов.
+    /// - Output: сообщения для интервью.
+    /// - What: формирует system/user сообщения с языковым правилом.
+    /// - Dependencies: `languageRule`, `interviewUserText`, `DirectChatMessage`.
     package static func interviewMessages(projectName: String,
                                   brief: SpecWizardDraft,
                                   turns: [SpecPlannerTurn],
@@ -293,6 +317,10 @@ package enum SpecPlannerPrompts {
         ]
     }
 
+    /// - Input: имя, бриф, ходы, контекст, язык.
+    /// - Output: сообщения для генерации спеки.
+    /// - What: формирует system/user сообщения.
+    /// - Dependencies: `languageRule`, `DirectChatMessage`.
     package static func specificationMessages(projectName: String,
                                       brief: SpecWizardDraft,
                                       turns: [SpecPlannerTurn],
@@ -319,6 +347,10 @@ package enum SpecPlannerPrompts {
         ]
     }
 
+    /// - Input: имя, бриф, спецификация, контекст, язык.
+    /// - Output: сообщения для декомпозиции.
+    /// - What: формирует system/user сообщения.
+    /// - Dependencies: `languageRule`, `DirectChatMessage`.
     package static func decompositionMessages(projectName: String,
                                       brief: SpecWizardDraft,
                                       specification: String,
@@ -353,10 +385,18 @@ package enum SpecPlannerPrompts {
         ]
     }
 
+    /// - Input: язык.
+    /// - Output: правило о языке человекочитаемых строк.
+    /// - What: подставляет rawValue языка, ключи JSON не трогает.
+    /// - Dependencies: `AppLanguage`.
     private static func languageRule(_ language: AppLanguage) -> String {
         "Write every human-readable string (questions, suggested answers, summary, specification, node titles, descriptions and acceptance criteria) in \(language.rawValue). Keep JSON keys and kind values exactly as specified."
     }
 
+    /// - Input: имя, бриф, ходы, контекст.
+    /// - Output: user-текст интервью.
+    /// - What: склеивает строки с описанием проекта и прошлых ходов.
+    /// - Dependencies: `SpecWizardDraft`, `SpecPlannerTurn`.
     private static func interviewUserText(projectName: String,
                                           brief: SpecWizardDraft,
                                           turns: [SpecPlannerTurn],

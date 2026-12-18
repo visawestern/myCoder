@@ -4,6 +4,10 @@ import MyCoderCore
 import MyCoderStorage
 package enum SessionPlanParser {
 
+    /// - Input: сообщения сервера.
+    /// - Output: шаги задачи.
+    /// - What: приоритет у todo_write, иначе markdown/маркеры исполнения.
+    /// - Dependencies: `stepsFromTodoWrite`, `steps(fromMarkdown:)`, `stepsFromExecutionMarkers`.
     package static func steps(from messages: [MimoMessageResponse]) -> [TaskStep] {
         if let todoSteps = stepsFromTodoWrite(in: messages), !todoSteps.isEmpty {
             return todoSteps
@@ -22,10 +26,18 @@ package enum SessionPlanParser {
         return stepsFromExecutionMarkers(in: messages)
     }
 
+    /// - Input: JSON-строка todo_write.
+    /// - Output: шаги или nil.
+    /// - What: делегирует `parseTodoWriteInput`.
+    /// - Dependencies: `parseTodoWriteInput`.
     package static func steps(fromTodoWriteJSON input: String) -> [TaskStep]? {
         parseTodoWriteInput(input)
     }
 
+    /// - Input: markdown-план.
+    /// - Output: шаги.
+    /// - What: разбирает чекбоксы, этапы и нумерованные строки.
+    /// - Dependencies: `parseCheckboxLine`, `parseStageLine`, `parseNumberedLine`.
     package static func steps(fromMarkdown text: String) -> [TaskStep] {
         var steps: [TaskStep] = []
         var usedCheckboxes = false
@@ -62,6 +74,10 @@ package enum SessionPlanParser {
         return steps
     }
 
+    /// - Input: строка.
+    /// - Output: шаг из `- [x] текст` или nil.
+    /// - What: регулярка чекбокса с состоянием.
+    /// - Dependencies: `TaskStep`, `NSRegularExpression`.
     private static func parseCheckboxLine(_ line: String) -> TaskStep? {
         guard let regex = try? NSRegularExpression(pattern: #"^-\s*\[(x|X|\s)\]\s+(.+)$"#),
               let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
@@ -75,12 +91,20 @@ package enum SessionPlanParser {
         return TaskStep(title: title, status: mark == "x" ? .completed : .waiting)
     }
 
+    /// - Input: строка.
+    /// - Output: строка этапа или nil.
+    /// - What: распознаёт «Этап N» / «Step N».
+    /// - Dependencies: `NSRegularExpression`.
     private static func parseStageLine(_ line: String) -> String? {
         guard let regex = try? NSRegularExpression(pattern: #"^(?:Этап|Step)\s+\d+[:.]?\s*.+$"#, options: [.caseInsensitive]),
               regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil else { return nil }
         return line
     }
 
+    /// - Input: строка.
+    /// - Output: заголовок после «N. » или nil.
+    /// - What: регулярка нумерованного пункта.
+    /// - Dependencies: `NSRegularExpression`.
     private static func parseNumberedLine(_ line: String) -> String? {
         guard let regex = try? NSRegularExpression(pattern: #"^\d+\.\s+(.+)$"#),
               let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
@@ -90,6 +114,10 @@ package enum SessionPlanParser {
         return title.isEmpty ? nil : title
     }
 
+    /// - Input: сообщения.
+    /// - Output: последний разобранный todo_write или nil.
+    /// - What: ищет части todo_write и парсит самый свежий вход.
+    /// - Dependencies: `parseTodoWriteInput`.
     private static func stepsFromTodoWrite(in messages: [MimoMessageResponse]) -> [TaskStep]? {
         var latest: [TaskStep]?
 
@@ -107,6 +135,10 @@ package enum SessionPlanParser {
         return latest
     }
 
+    /// - Input: аргументы todo_write.
+    /// - Output: шаги или nil.
+    /// - What: нормализует JSON и читает `todos`.
+    /// - Dependencies: `ToolArgumentNormalizer`, `JSONSerialization`.
     private static func parseTodoWriteInput(_ input: String) -> [TaskStep]? {
         let normalized = ToolArgumentNormalizer.normalizedJSON(input) ?? input
         guard let data = normalized.data(using: .utf8),
@@ -133,6 +165,10 @@ package enum SessionPlanParser {
         return steps.isEmpty ? nil : steps
     }
 
+    /// - Input: сообщения.
+    /// - Output: шаги из stepStart/stepFinish-маркеров.
+    /// - What: идёт по частям и собирает шаги с номерами.
+    /// - Dependencies: `TaskStep`.
     private static func stepsFromExecutionMarkers(in messages: [MimoMessageResponse]) -> [TaskStep] {
         var steps: [TaskStep] = []
         var stepIndex = 0

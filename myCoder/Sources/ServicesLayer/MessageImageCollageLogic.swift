@@ -34,6 +34,10 @@ package enum MessageImageCollageLogic {
     /// максимум миниатюр в колонке (по умолчанию `maxSideImages`).
     /// Выход: `MessageImageCollageLayout`.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `imageCount` — Int, `maxSideImages` — Int
+    /// - Output: MessageImageCollageLayout
+    /// - What: Раскладка коллажа по количеству картинок.
+    /// - Dependencies: `MessageImageCollageLayout`
     package static func layout(
         imageCount: Int,
         maxSideImages: Int = maxSideImages

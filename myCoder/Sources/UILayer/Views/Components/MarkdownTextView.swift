@@ -97,6 +97,10 @@ package struct MarkdownText: View {
         .textSelection(.enabled)
     }
 
+    /// - Input: уровень заголовка.
+    /// - Output: размер шрифта.
+    /// - What: +4 для h1, +2 для h2, иначе базовый.
+    /// - Dependencies: `scaledFontSize`.
     private func headingSize(_ level: Int) -> CGFloat {
         switch level {
         case 1: return scaledFontSize + 4
@@ -107,6 +111,10 @@ package struct MarkdownText: View {
 
     /// Whether a code block should be rendered as a unified diff.
     /// Kept on `MarkdownText` because the renderer tests exercise it.
+/// - Input: `code` — String, `language` — String
+/// - Output: Bool
+/// - What: Whether a code block should be rendered as a unified diff. Kept on `MarkdownText` because the renderer tests exercise it.
+/// - Dependencies: `CodeSyntaxHighlighter.isDiff`
     package static func isDiffBlock(_ code: String, language: String) -> Bool {
         CodeSyntaxHighlighter.isDiff(code: code, language: language)
     }
@@ -116,11 +124,19 @@ package struct MarkdownText: View {
     /// selectable renderer always agree on the document structure.
     package typealias Block = MarkdownBlock
 
+    /// - Input: нет (читает `text`).
+    /// - Output: блоки разметки.
+    /// - What: делегирует `MarkdownDocumentParser.parse`.
+    /// - Dependencies: `MarkdownDocumentParser`.
     package func parseMarkdown() -> [Block] {
         MarkdownDocumentParser.parse(text)
     }
 
     @ViewBuilder
+    /// - Input: строки таблицы.
+    /// - Output: вью таблицы.
+    /// - What: считает колонки и рисует заголовок и тело.
+    /// - Dependencies: `tableCell`.
     private func tableBlock(_ rows: [[String]]) -> some View {
         if let header = rows.first, rows.count > 1 {
             let columnCount = max(header.count, rows[1...].map(\.count).max() ?? header.count)
@@ -151,6 +167,10 @@ package struct MarkdownText: View {
     }
 
     @ViewBuilder
+    /// - Input: строка, колонка, флаг заголовка.
+    /// - Output: ячейка таблицы.
+    /// - What: берёт значение или пусто и стилизует по заголовку.
+    /// - Dependencies: `interfaceFont`.
     private func tableCell(_ row: [String], col: Int, isHeader: Bool) -> some View {
         let value = col < row.count ? row[col] : ""
         HStack(alignment: .top, spacing: 0) {
@@ -193,6 +213,10 @@ package struct MarkdownInline: View {
     /// Inline fragment kinds. Parsing lives in `MarkdownInlineParser`.
     package typealias InlinePart = MarkdownInlineToken
 
+    /// - Input: `s`.
+    /// - Output: inline-части.
+    /// - What: делегирует `MarkdownInlineParser.parse`.
+    /// - Dependencies: `MarkdownInlineParser`.
     package func parseInline(_ s: String) -> [InlinePart] {
         MarkdownInlineParser.parse(s)
     }

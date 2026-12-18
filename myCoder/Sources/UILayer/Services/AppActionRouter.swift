@@ -556,6 +556,10 @@ package final class AppActionRouter {
     /// `nonisolated`: парсер не трогает AppState/UI, поэтому не должен
     /// наследовать `@MainActor` роутера — иначе его нельзя вызвать из
     /// синхронного юнит-теста (это ломало сборку тестового таргета).
+/// - Input: `params` — [String: Any], `defaultChatID` — String?
+/// - Output: RollbackRequest
+/// - What: Чистый разбор параметров `chat.rollback` (покрыт юнит-тестами).
+/// - Dependencies: `RollbackRequest`, `AppActionError.missingParameter`
     package nonisolated static func rollbackRequest(params: [String: Any], defaultChatID: String? = nil) throws -> RollbackRequest {
         // Пробельный идентификатор — это отсутствующий идентификатор: API
         // клиенты часто шлют " " вместо пустой строки.

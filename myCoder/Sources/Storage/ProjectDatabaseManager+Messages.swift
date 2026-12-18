@@ -5,6 +5,10 @@ import MyCoderCore
 extension ProjectDatabaseManager {
     // MARK: - Message Operations
 
+    /// - Input: id, сессия, роль, контент, модель/провайдер, reasoning, finished, usage, дата.
+    /// - Output: нет.
+    /// - What: вставляет сообщение в БД проекта.
+    /// - Dependencies: `db`, `messages`, `UsageCapture`, `touch`.
     package func insertMessage(
         id: String,
         sessionId sessionIdValue: String,
@@ -62,6 +66,10 @@ extension ProjectDatabaseManager {
     /// Update usage columns of an already-stored message. Returns true if a row
     /// was updated. No-op (returns false) when the message id is unknown.
     @discardableResult
+/// - Input: `id` — String, `usage` — UsageCapture
+/// - Output: Bool
+/// - What: Update usage columns of an already-stored message. Returns true if a row was updated. No-op (returns false) when the message id is unknown.
+/// - Dependencies: `UsageCapture`
     package func updateMessageTokens(id: String, usage: UsageCapture) throws -> Bool {
         touch()
         let row = messages.filter(messageId == id)
@@ -81,6 +89,10 @@ extension ProjectDatabaseManager {
 
     /// Recompute and persist `tokens_used` / `cost_usd` for a session from its
     /// assistant messages. Call after any message usage change.
+/// - Input: `id` — String
+/// - Output: нет
+/// - What: Recompute and persist `tokens_used` / `cost_usd` for a session from its assistant messages. Call after any message usage change.
+/// - Dependencies: `SQLiteSafeQuery.rows`
     package func recalculateSessionUsage(id: String) throws {
         var tokens: Int64 = 0
         var cost: Double = 0
@@ -101,6 +113,10 @@ extension ProjectDatabaseManager {
     }
 
     /// Read per-message usage data points for statistics from this project DB.
+/// - Input: нет
+/// - Output: [UsageDataPoint]
+/// - What: Read per-message usage data points for statistics from this project DB.
+/// - Dependencies: `UsageDataPoint`, `SQLiteSafeQuery.rows`, `TimeInterval`
     package func usageDataPoints() throws -> [UsageDataPoint] {
         var points: [UsageDataPoint] = []
         let query = messages.filter(messageRole == "assistant")
@@ -119,6 +135,10 @@ extension ProjectDatabaseManager {
         return points
     }
 
+    /// - Input: id сессии, лимит, смещение.
+    /// - Output: записи сообщений в порядке создания.
+    /// - What: фильтрует по сессии, применяет limit/offset.
+    /// - Dependencies: `db`, `messages`, `touch`.
     package func getMessages(sessionId sessionIdValue: String, limit: Int? = nil, offset: Int = 0) throws -> [ProjectMessageRecord] {
         touch()
         var query = messages.filter(messageSessionId == sessionIdValue).order(messageCreatedAt.asc)
@@ -138,6 +158,10 @@ extension ProjectDatabaseManager {
         }
     }
 
+    /// - Input: id, сообщение, тип, контент, tool-поля, порядок.
+    /// - Output: нет.
+    /// - What: вставляет часть сообщения в БД проекта.
+    /// - Dependencies: `db`, `messageParts`, `touch`.
     package func insertMessagePart(
         id: String,
         messageId messageIdValue: String,
@@ -167,11 +191,19 @@ extension ProjectDatabaseManager {
     /// Delete all stored parts of a message: a message is re-saved on every
     /// update, so stale part rows (removed from the in-memory set) must not
     /// survive alongside the fresh insert.
+/// - Input: `messageIdValue` — String
+/// - Output: нет
+/// - What: Delete all stored parts of a message: a message is re-saved on every update, so stale part rows (removed from the in-memory set) must not survive alongside the fresh insert.
+/// - Dependencies: нет
     package func deleteMessageParts(messageId messageIdValue: String) throws {
         touch()
         try db.run(messageParts.filter(partMessageId == messageIdValue).delete())
     }
 
+    /// - Input: id сообщения.
+    /// - Output: части в порядке sequence.
+    /// - What: фильтрует и маппит строки в `ProjectMessagePartRecord`.
+    /// - Dependencies: `db`, `messageParts`, `SQLiteSafeQuery`, `touch`.
     package func getMessageParts(messageId messageIdValue: String) throws -> [ProjectMessagePartRecord] {
         touch()
         let query = messageParts.filter(partMessageId == messageIdValue).order(partSequenceOrder.asc)

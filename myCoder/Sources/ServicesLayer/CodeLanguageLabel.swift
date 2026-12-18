@@ -4,6 +4,10 @@ import MyCoderCore
 import MyCoderStorage
 /// Human-readable name for a fence language (`py` → `Python`).
 package enum CodeLanguageLabel {
+/// - Input: `raw` — язык из fence-блока.
+/// - Output: отображаемое имя языка; `CODE` для пустого/неизвестного.
+/// - What: нормализует алиасы (`py`, `js`, `ts`, …) в человекочитаемые имена.
+/// - Dependencies: нет.
     package static func name(for raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return "CODE" }

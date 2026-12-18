@@ -30,6 +30,10 @@ package enum ContextBudgetLogic {
     /// fallback (200k).
     /// Зависимости: `ProviderSettingsLogic.model`, `ModelMetadataResolver`,
     /// `ContextWindowCatalog`.
+    /// - Input: `modelID` — String, `providerID` — String?, `serverProviders` — [MimoProviderResponse], `overrides` — [String: ModelMetadataOverride]
+    /// - Output: Int
+    /// - What: Эффективное окно контекста модели.
+    /// - Dependencies: `MimoProviderResponse`, `ModelMetadataOverride`, `ModelMetadataStore.loadAll`, `ContextWindowCatalog.limit`
     package static func effectiveContextLimit(
         modelID: String,
         providerID: String?,
@@ -73,6 +77,10 @@ package enum ContextBudgetLogic {
     /// override; nil, когда о модели нет вообще никаких данных.
     /// Зависимости: `ProviderSettingsLogic.model`, `ModelMetadataStore.key`,
     /// `ModelMetadataResolver`.
+    /// - Input: `modelID` — String, `providerID` — String?, `serverProviders` — [MimoProviderResponse], `overrides` — [String: ModelMetadataOverride]
+    /// - Output: MimoProviderModel?
+    /// - What: Метаданные модели с применённым ручным override.
+    /// - Dependencies: `MimoProviderResponse`, `ModelMetadataOverride`, `MimoProviderModel`, `ProviderSettingsLogic.model`, `ModelMetadataStore.key`, `ModelMetadataResolver.resolve`
     private static func resolvedMetadata(
         modelID: String,
         providerID: String?,
@@ -103,6 +111,10 @@ package enum ContextBudgetLogic {
     /// окно модели.
     /// Выход: `ContextUsage` (used/limit/percent).
     /// Зависимости: `usedTokens`.
+    /// - Input: `messages` — [Message], `limitTokens` — Int
+    /// - Output: ContextUsage
+    /// - What: Usage по уже отобранной model-bound истории и известному лимиту.
+    /// - Dependencies: `Message`, `ContextUsage`
     package static func usage(messages: [Message], limitTokens: Int) -> ContextUsage {
         ContextUsage(usedTokens: usedTokens(messages: messages), limitTokens: limitTokens)
     }
@@ -113,6 +125,10 @@ package enum ContextBudgetLogic {
     /// карта overrides.
     /// Выход: `ContextUsage` — бейдж и авто-компакция получают одно число.
     /// Зависимости: `effectiveContextLimit`, `usage`.
+    /// - Input: `messages` — [Message], `modelID` — String, `providerID` — String?, `serverProviders` — [MimoProviderResponse], `overrides` — [String: ModelMetadataOverride]
+    /// - Output: ContextUsage
+    /// - What: Usage с самостоятельным разрешением лимита по модели.
+    /// - Dependencies: `Message`, `MimoProviderResponse`, `ModelMetadataOverride`, `ModelMetadataStore.loadAll`, `ContextUsage`
     package static func usage(
         messages: [Message],
         modelID: String,
@@ -143,6 +159,10 @@ package enum ContextBudgetLogic {
     /// старые пакеты не суммируются: берётся последний пакет как лучшая
     /// оценка следующего промпта, плюс сообщения после него. Без пакетов
     /// считается обычная сумма по сообщениям.
+    /// - Input: `messages` — [Message]
+    /// - Output: Int
+    /// - What: Токены, которые реально уйдут модели на следующем ходу.
+    /// - Dependencies: `Message`, `ContextUsageLogic.usedTokens`, `ContextUsageLogic.tokensPerMessage`, `ContextUsageLogic.estimateTokens`, `ContextUsageLogic.tokensPerImage`, `ContextUsageLogic.tokens`
     package static func usedTokens(messages: [Message]) -> Int {
         guard let index = messages.lastIndex(where: hasCompiledContext) else {
             return ContextUsageLogic.usedTokens(messages: messages)
@@ -182,6 +202,10 @@ package enum ContextBudgetLogic {
     /// Вход: `message`.
     /// Выход: true, если среди частей есть `.compiledContext`.
     /// Зависимости: `MessagePartContent`.
+    /// - Input: `message` — Message
+    /// - Output: Bool
+    /// - What: Есть ли у сообщения сохранённый пакет контекста.
+    /// - Dependencies: `Message`
     private static func hasCompiledContext(_ message: Message) -> Bool {
         message.parts.contains { part in
             if case .compiledContext = part { return true }
@@ -194,6 +218,10 @@ package enum ContextBudgetLogic {
     /// Вход: часть сообщения.
     /// Выход: текст пакета или nil для остальных частей.
     /// Зависимости: `MessagePartContent`.
+    /// - Input: `part` — MessagePartContent
+    /// - Output: String?
+    /// - What: Текст пакета из части сообщения.
+    /// - Dependencies: `MessagePartContent`
     private static func compiledContextText(_ part: MessagePartContent) -> String? {
         if case .compiledContext(let text) = part { return text }
         return nil

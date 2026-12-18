@@ -28,6 +28,10 @@ package struct QuotaStatusView: View {
         .onChange(of: providerID) { _, _ in refresh() }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: в фоне читает снапшот квоты и активный ключ и обновляет состояние на main.
+    /// - Dependencies: `QuotaGate`, `MainActor.run`.
     private func refresh() {
         Task {
             let gate = QuotaGate.shared
@@ -43,10 +47,18 @@ package struct QuotaStatusView: View {
         }
     }
 
+    /// - Input: `status` — статус квоты.
+    /// - Output: строка вида «kind key: reset in Ns».
+    /// - What: форматирует статус для UI.
+    /// - Dependencies: `shortKey`.
     private func render(_ status: QuotaScopeStatus) -> String {
         "\(status.kind.rawValue) \(shortKey(status.scopeKey)): reset in \(status.resetSeconds)s"
     }
 
+    /// - Input: ключ.
+    /// - Output: хвост из 12 символов с «…» или ключ целиком.
+    /// - What: сокращает длинный ключ.
+    /// - Dependencies: нет.
     private func shortKey(_ key: String) -> String {
         key.count > 12 ? "…\(key.suffix(12))" : key
     }

@@ -3,6 +3,10 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 package enum ProjectDeletionBackupPolicy {
+    /// - Input: флаги наличия базы и бэкапа.
+    /// - Output: true, если можно продолжать удаление.
+    /// - What: требует бэкап, если база существует.
+    /// - Dependencies: нет.
     package static func canProceed(
         databaseExists: Bool,
         backupCreated: Bool,
@@ -36,11 +40,19 @@ package enum ProjectDeletionOutcomeLogic {
         }
     }
 
+    /// - Input: `outcome`.
+    /// - Output: true только для `.completed`.
+    /// - What: решает, убирать ли запись реестра.
+    /// - Dependencies: `Outcome`.
     package static func shouldRemoveRegistryEntry(_ outcome: Outcome) -> Bool {
         if case .completed = outcome { return true }
         return false
     }
 
+    /// - Input: `outcome`.
+    /// - Output: уведомление или nil для успеха.
+    /// - What: маппит отмену/ошибку в Notice.
+    /// - Dependencies: `Notice`, `Outcome`.
     package static func notice(_ outcome: Outcome) -> Notice? {
         switch outcome {
         case .completed:

@@ -413,21 +413,37 @@ package enum LocalizationRuntime {
             "Каждый лог ограничен 10 МБ; на один лог — не больше пяти файлов (50 МБ).",
     ]
 
+    /// - Input: ключ.
+    /// - Output: локализованная строка.
+    /// - What: делегирует перегрузке с текущим языком.
+    /// - Dependencies: `currentLanguage`.
     package static func t(_ key: String) -> String {
         t(key, language: currentLanguage)
     }
 
     /// Explicit-language variant for pure formatters and isolated tests.
+/// - Input: `key` — String, `language` — AppLanguage
+/// - Output: String
+/// - What: Explicit-language variant for pure formatters and isolated tests.
+/// - Dependencies: `AppLanguage`
     package static func t(_ key: String, language: AppLanguage) -> String {
         cachedTranslation(key, language: language) {
             resolveLocalized(key, language: language)
         }
     }
 
+    /// - Input: ключ и вариадические аргументы.
+    /// - Output: локализованная строка.
+    /// - What: делегирует перегрузке с массивом аргументов.
+    /// - Dependencies: `t(key:arguments:)`.
     package static func t(_ key: String, _ args: CVarArg...) -> String {
         t(key, arguments: args)
     }
 
+    /// - Input: ключ и аргументы формата.
+    /// - Output: локализованная строка с подставленными аргументами.
+    /// - What: берёт перевод из кэша (или резолвит) и форматирует.
+    /// - Dependencies: `cachedTranslation`, `resolveLocalized`, `currentLanguage`.
     package static func t(_ key: String, arguments args: [CVarArg]) -> String {
         let localizedFormat = cachedTranslation(key, language: currentLanguage) {
             resolveLocalized(key, language: currentLanguage)
@@ -438,13 +454,29 @@ package enum LocalizationRuntime {
 
 // Shorthand for localized strings.
 package enum L {
+    /// - Input: ключ.
+    /// - Output: локализованная строка.
+    /// - What: делегирует основной перегрузке.
+    /// - Dependencies: `LocalizationRuntime.t(key)`.
     package static func t(_ key: String) -> String { LocalizationRuntime.t(key) }
+    /// - Input: ключ и вариадические аргументы.
+    /// - Output: локализованная строка.
+    /// - What: делегирует перегрузке с массивом аргументов.
+    /// - Dependencies: `LocalizationRuntime.t(_:arguments:)`.
     package static func t(_ key: String, _ args: CVarArg...) -> String {
         LocalizationRuntime.t(key, arguments: args)
     }
+    /// - Input: ключ.
+    /// - Output: локализованная строка.
+    /// - What: разворачивает rawValue и текущий язык.
+    /// - Dependencies: `AppLocalizationKey`, `currentLanguage`.
     package static func t(_ key: AppLocalizationKey) -> String {
         LocalizationRuntime.t(key.rawValue, language: LocalizationRuntime.currentLanguage)
     }
+    /// - Input: ключ и аргументы.
+    /// - Output: локализованная строка.
+    /// - What: разворачивает rawValue и передаёт аргументы.
+    /// - Dependencies: `AppLocalizationKey`, `LocalizationRuntime.t(_:arguments:)`.
     package static func t(_ key: AppLocalizationKey, _ args: CVarArg...) -> String {
         LocalizationRuntime.t(key.rawValue, arguments: args)
     }

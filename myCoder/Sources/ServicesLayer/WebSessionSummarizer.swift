@@ -16,6 +16,10 @@ package enum WebSessionSummarizer {
     /// Rough token estimation: ~4 chars per token for Latin text, ~2 chars
     /// per token for CJK. Conservative enough to trigger summarization
     /// BEFORE the vendor limit.
+    /// - Input: `text` — String
+    /// - Output: Int
+    /// - What: Rough token estimation: ~4 chars per token for Latin text, ~2 chars per token for CJK. Conservative enough to trigger summarization BEFORE the vendor limit.
+    /// - Dependencies: нет
     package static func estimateTokens(in text: String) -> Int {
         var latinScalars = 0
         var cjkScalars = 0
@@ -48,6 +52,10 @@ package enum WebSessionSummarizer {
 
     /// Maximum tokens allowed before triggering summarization.
     /// `restartCount` is the number of previous restarts in this driver turn.
+/// - Input: `restartCount` — Int
+/// - Output: Int
+/// - What: Maximum tokens allowed before triggering summarization. `restartCount` is the number of previous restarts in this driver turn.
+/// - Dependencies: нет
     package static func maxTokensBeforeSummary(restartCount: Int) -> Int {
         baseTokens + restartCount * stepTokens
     }
@@ -82,6 +90,10 @@ package enum WebSessionSummarizer {
     package static let maxTranscriptChars = 60_000
     package static let transcriptHeadChars = 10_000
 
+/// - Input: `transcript` — длинный текст переписки.
+/// - Output: текст не длиннее `maxTranscriptChars`.
+/// - What: оставляет начало и конец, середину заменяет пометкой.
+/// - Dependencies: `maxTranscriptChars`, `transcriptHeadChars`.
     package static func boundTranscript(_ transcript: String) -> String {
         guard transcript.count > maxTranscriptChars else { return transcript }
         let head = transcript.prefix(transcriptHeadChars)
@@ -93,6 +105,10 @@ package enum WebSessionSummarizer {
     /// Summarize a conversation transcript using the local free model.
     /// Returns the summary text, or nil if summarization fails (caller
     /// falls back to the raw recent context).
+/// - Input: `transcript` — String, `goal` — String?
+/// - Output: String?
+/// - What: Summarize a conversation transcript using the local free model. Returns the summary text, or nil if summarization fails (caller falls back to the raw recent context).
+/// - Dependencies: `Current`, `Conversation`, `DirectChatMessage`, `InternalModelRunner.complete`, `AppLog.append`, `WebSessionSummarizer`
     package static func summarize(transcript: String, goal: String?) async -> String? {
         guard !transcript.isEmpty else { return nil }
 
@@ -120,6 +136,10 @@ package enum WebSessionSummarizer {
     /// The seed is preamble + goal + structured handoff + continuation
     /// order: the model must pick up the NEXT step, never re-ask what the
     /// summary already establishes.
+/// - Input: `systemPreamble` — String, `goal` — String?, `summary` — String, `restartCount` — Int
+/// - Output: String
+/// - What: Build the carry-over seed for a fresh session after summarization. The seed is preamble + goal + structured handoff + continuation order: the model must pick up the NEXT step, never re-ask what the summary already establishes.
+/// - Dependencies: `Current`, `Session`, `Previous`, `Continue`, `NEXT`, `Do`
     package static func summarizedSeed(systemPreamble: String,
                                goal: String?,
                                summary: String,

@@ -23,6 +23,10 @@ package final class ProjectFileIndexWatcher {
         self.onInvalidate = onInvalidate
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: если поток ещё не создан, поднимает FSEvents на projectPath и ставит колбэк.
+    /// - Dependencies: `FSEventStreamContext`, `projectPath`, `callbackQueue`.
     package func start() {
         guard stream == nil, !projectPath.isEmpty else { return }
         var context = FSEventStreamContext(
@@ -64,6 +68,10 @@ package final class ProjectFileIndexWatcher {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: под sync останавливает поток и отменяет отложенную работу.
+    /// - Dependencies: `callbackQueue`, `stream`, `pendingWork`, `isStopped`.
     package func stop() {
         callbackQueue.sync {
             isStopped = true
@@ -79,6 +87,10 @@ package final class ProjectFileIndexWatcher {
         }
     }
 
+    /// - Input: изменённые пути.
+    /// - Output: нет.
+    /// - What: фильтрует пути по логике watcher-а и ставит обработку в очередь.
+    /// - Dependencies: `ProjectFileIndexWatcherLogic.shouldInvalidate`, `isStopped`.
     private func handle(paths: [String]) {
         guard !isStopped else { return }
         let changed = paths.filter {
@@ -126,7 +138,15 @@ package final class ProjectFileIndexWatcher {
          generation: UInt64,
          onInvalidate: @escaping (String, UInt64, [String]) -> Void) {}
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: пустая реализация для платформы без FSEvents.
+    /// - Dependencies: нет.
     package func start() {}
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: пустая реализация для платформы без FSEvents.
+    /// - Dependencies: нет.
     package func stop() {}
 }
 #endif

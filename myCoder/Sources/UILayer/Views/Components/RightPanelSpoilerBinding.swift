@@ -28,6 +28,10 @@ package struct RightPanelSpoilerBinding {
     ///
     /// - Parameter section: проверяемая секция.
     /// - Returns: `true`, если содержимое нужно скрыть.
+    /// - Input: `section` — RightPanelSection
+    /// - Output: Bool
+    /// - What: Свёрнута ли секция.
+    /// - Dependencies: `RightPanelSection`, `RightPanelSpoilerLogic.isCollapsed`
     package func isCollapsed(_ section: RightPanelSection) -> Bool {
         RightPanelSpoilerLogic.isCollapsed(section, in: collapsed)
     }
@@ -35,6 +39,10 @@ package struct RightPanelSpoilerBinding {
     /// Сообщить о клике по заголовку секции.
     ///
     /// - Parameter section: секция, которую нужно свернуть или развернуть.
+    /// - Input: `section` — RightPanelSection
+    /// - Output: нет
+    /// - What: Сообщить о клике по заголовку секции.
+    /// - Dependencies: `RightPanelSection`
     package func toggle(_ section: RightPanelSection) {
         onToggle(section)
     }

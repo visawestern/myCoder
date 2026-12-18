@@ -50,6 +50,10 @@ package enum ProviderCleanSlateReset {
 
     /// Wipe once. Returns true when the wipe actually ran.
     @discardableResult
+    /// - Input: `defaults` — UserDefaults
+    /// - Output: Bool
+    /// - What: Wipe once. Returns true when the wipe actually ran.
+    /// - Dependencies: `UserDefaults`
     package static func runIfNeeded(defaults: UserDefaults = .standard) -> Bool {
         guard !defaults.bool(forKey: markerKey) else { return false }
         wipe(defaults: defaults)
@@ -59,6 +63,10 @@ package enum ProviderCleanSlateReset {
 
     /// Remove every persisted provider artefact (rows, credentials, switches,
     /// selections). Idempotent.
+    /// - Input: `defaults` — UserDefaults
+    /// - Output: нет
+    /// - What: Remove every persisted provider artefact (rows, credentials, switches, selections). Idempotent.
+    /// - Dependencies: `UserDefaults`
     package static func wipe(defaults: UserDefaults = .standard) {
         for key in providerStateKeys {
             defaults.removeObject(forKey: key)
@@ -72,6 +80,10 @@ package enum ProviderCleanSlateReset {
     }
 
     /// Test hook: forget that the wipe already happened.
+    /// - Input: `defaults` — UserDefaults
+    /// - Output: нет
+    /// - What: Test hook: forget that the wipe already happened.
+    /// - Dependencies: `UserDefaults`
     package static func resetMarker(defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: markerKey)
     }

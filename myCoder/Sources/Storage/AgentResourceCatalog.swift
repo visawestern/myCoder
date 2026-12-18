@@ -124,6 +124,10 @@ package enum AgentResourceCatalog {
         }
     }
 
+    /// - Input: `bundle`.
+    /// - Output: документ каталога.
+    /// - What: находит JSON-ресурс, читает и декодирует; бросает catalogMissing.
+    /// - Dependencies: `locateResource`, `load(from:)`, `AgentResourceInstallError`.
     package static func loadBundled(bundle: Bundle = catalogBundle) throws -> AgentResourceCatalogDocument {
         guard let url = locateResource(named: "agent_resource_catalog", ext: "json", preferred: bundle) else {
             throw AgentResourceInstallError.catalogMissing
@@ -139,6 +143,10 @@ package enum AgentResourceCatalog {
     /// We probe the preferred bundle, all loaded bundles, and any nested
     /// `.bundle` under their resource dirs, including a resource subdirectory
     /// (`Catalog/` for the catalogs, `PromptArchive/` for the prompt archive).
+/// - Input: `name` — String, `ext` — String, `preferred` — Bundle, `subdirectory` — String
+/// - Output: URL?
+/// - What: Robustly locate a bundled resource. The SPM executable target ships resources in a nested `MyCoder_MyCoder.bundle` (or an injected test module bundle), NOT directly in `Bundle.main` — so searching only `.main` yielded "catalog missing" in the packaged .app (plan Раздел 13 п.9). We probe the preferred bundle, all loaded bundles, and any nested `.bundle` under their resource dirs, including a resource subdirectory (`Catalog/` for the catalogs, `PromptArchive/` for the prompt archive).
+/// - Dependencies: `Bundle`, `Catalog`, `Bundle.allBundles`, `Bundle.allFrameworks`, `FileManager.default`
     package static func locateResource(named name: String, ext: String, preferred: Bundle,
                                subdirectory: String = "Catalog") -> URL? {
         var candidates: [Bundle] = [preferred, .main]
@@ -169,6 +177,10 @@ package enum AgentResourceCatalog {
         return nil
     }
 
+    /// - Input: данные.
+    /// - Output: документ каталога.
+    /// - What: JSONDecoder с дефолтными ключами.
+    /// - Dependencies: `AgentResourceCatalogDocument`.
     package static func load(from data: Data) throws -> AgentResourceCatalogDocument {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .useDefaultKeys
@@ -177,18 +189,30 @@ package enum AgentResourceCatalog {
 }
 
 package enum AgentResourceLibraryLogic {
+    /// - Input: навыки и запрос.
+    /// - Output: отфильтрованные навыки.
+    /// - What: ищет по name/description/category/id.
+    /// - Dependencies: `filterCatalogItems`.
     package static func filterSkills(_ skills: [CatalogSkillItem], query: String) -> [CatalogSkillItem] {
         filterCatalogItems(skills, query: query) { item in
             [item.name, item.description, item.category, item.id]
         }
     }
 
+    /// - Input: серверы и запрос.
+    /// - Output: отфильтрованные серверы.
+    /// - What: ищет по name/description/category/id.
+    /// - Dependencies: `filterCatalogItems`.
     package static func filterMCPServers(_ servers: [CatalogMCPServerItem], query: String) -> [CatalogMCPServerItem] {
         filterCatalogItems(servers, query: query) { item in
             [item.name, item.description, item.category, item.id]
         }
     }
 
+    /// - Input: id навыка и home.
+    /// - Output: true, если файл навыка существует.
+    /// - What: проверяет путь skillFile.
+    /// - Dependencies: `MyCoderPaths.skillFile`, `FileManager`.
     package static func isSkillInstalled(id: String, homeDirectory: URL) -> Bool {
         let paths = [
             MyCoderPaths.skillFile(id: id, homeDirectory: homeDirectory)
@@ -196,6 +220,10 @@ package enum AgentResourceLibraryLogic {
         return paths.contains { FileManager.default.fileExists(atPath: $0.path) }
     }
 
+    /// - Input: id MCP и home.
+    /// - Output: true, если сервер прописан в mcp.json.
+    /// - What: читает конфиг и ищет id среди серверов.
+    /// - Dependencies: `MyCoderPaths.mcpConfigURL`, `JSONSerialization`.
     package static func isMCPInstalled(id: String, homeDirectory: URL) -> Bool {
         let candidates = [
             MyCoderPaths.mcpConfigURL(homeDirectory: homeDirectory)
@@ -213,6 +241,10 @@ package enum AgentResourceLibraryLogic {
         return false
     }
 
+    /// - Input: элементы, запрос, извлекатель текстовых полей.
+    /// - Output: элементы, содержащие запрос в одном из полей.
+    /// - What: общий фильтр поиска каталога без учёта регистра.
+    /// - Dependencies: нет.
     private static func filterCatalogItems<T>(
         _ items: [T],
         query: String,

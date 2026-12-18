@@ -188,10 +188,18 @@ package final class ProjectSnapshotManager {
         try content.write(to: URL(fileURLWithPath: filePath), options: .atomic)
     }
 
+    /// - Input: `snapshotId`.
+    /// - Output: нет.
+    /// - What: удаляет снапшот из таблицы, ошибки игнорирует.
+    /// - Dependencies: `database.db`, `table`.
     package func deleteSnapshot(snapshotId: String) {
         _ = try? database.db.run("DELETE FROM \(table) WHERE id = ?", [snapshotId])
     }
 
+    /// - Input: нет.
+    /// - Output: суммарный размер payload снапшотов.
+    /// - What: SUM(length(payload)) через SQLiteSafeQuery; 0 при ошибке.
+    /// - Dependencies: `database.db`, `SQLiteSafeQuery`, `intValue`.
     package func snapshotsSizeBytes() -> UInt64 {
         guard let rows = try? SQLiteSafeQuery.rows(database.db.prepare(
             "SELECT COALESCE(SUM(length(payload)), 0) FROM \(table)"
@@ -243,6 +251,10 @@ package final class ProjectSnapshotManager {
         ensuredSchemaKeys.withLock { $0.removeAll() }
     }
 
+    /// - Input: SQLite-биндинг.
+    /// - Output: Int или nil.
+    /// - What: приводит Int64/Int/Double к Int.
+    /// - Dependencies: `Binding`.
     private func intValue(_ value: Binding?) -> Int? {
         if let value = value as? Int64 { return Int(value) }
         if let value = value as? Int { return value }

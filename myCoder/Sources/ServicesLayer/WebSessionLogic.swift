@@ -39,6 +39,10 @@ package final class RestartCountBox {
 package enum WebSessionLogic {
 
     /// Infer session state from observable signals (plan Блок 3 п.32/п.33).
+/// - Input: `currentURL` — String, `hasChatInput` — Bool, `pageText` — String
+/// - Output: WebSessionState
+/// - What: Infer session state from observable signals (plan Блок 3 п.32/п.33).
+/// - Dependencies: `WebSessionState`
     package static func inferState(currentURL: String,
                           hasChatInput: Bool,
                           pageText: String) -> WebSessionState {
@@ -64,6 +68,10 @@ package enum WebSessionLogic {
     }
 
     /// Detect a captcha challenge by well-known markers (plan Блок 3 п.33).
+/// - Input: `pageText` — String, `url` — String
+/// - Output: Bool
+/// - What: Detect a captcha challenge by well-known markers (plan Блок 3 п.33).
+/// - Dependencies: нет
     package static func detectCaptcha(pageText: String, url: String) -> Bool {
         let markers = [
             "recaptcha", "g-recaptcha", "hcaptcha", "h-captcha",
@@ -76,6 +84,10 @@ package enum WebSessionLogic {
     }
 
     /// Detect a vendor quota/paywall page (audit 2026-09-09, Kimi live).
+/// - Input: `pageText` — String, `url` — String
+/// - Output: Bool
+/// - What: Detect a vendor quota/paywall page (audit 2026-09-09, Kimi live).
+/// - Dependencies: нет
     package static func detectLimitReached(pageText: String, url: String) -> Bool {
         overloadKind(pageText: pageText, url: url) != .none
     }
@@ -83,6 +95,10 @@ package enum WebSessionLogic {
     /// Classify a limit page: TRANSIENT overload notice (dismiss + wait +
     /// retry the same session) versus HARD quota wall (pricing redirect,
     /// exhausted quota — switch models or fail honestly).
+/// - Input: `pageText` — String, `url` — String
+/// - Output: WebOverloadKind
+/// - What: Classify a limit page: TRANSIENT overload notice (dismiss + wait + retry the same session) versus HARD quota wall (pricing redirect, exhausted quota — switch models or fail honestly).
+/// - Dependencies: `WebOverloadKind`
     package static func overloadKind(pageText: String, url: String) -> WebOverloadKind {
         let hardURLMarkers = [
             "/membership/pricing", "limit_notification", "limit-notification",
@@ -123,6 +139,10 @@ package enum WebSessionLogic {
     }
 
     /// Whether cookies indicate an expired/absent session (plan Блок 3 п.26).
+/// - Input: `cookieExpiryEpochs` — [TimeInterval], `now` — TimeInterval
+/// - Output: Bool
+/// - What: Whether cookies indicate an expired/absent session (plan Блок 3 п.26).
+/// - Dependencies: `TimeInterval`
     package static func isSessionExpired(cookieExpiryEpochs: [TimeInterval], now: TimeInterval) -> Bool {
         guard !cookieExpiryEpochs.isEmpty else { return true }
         // Expired if every session cookie is already past its expiry.
@@ -130,6 +150,10 @@ package enum WebSessionLogic {
     }
 
     /// Whether a keep-alive ping is due (plan Блок 3 п.31).
+/// - Input: `lastPing` — TimeInterval, `now` — TimeInterval, `intervalSec` — Int
+/// - Output: Bool
+/// - What: Whether a keep-alive ping is due (plan Блок 3 п.31).
+/// - Dependencies: `TimeInterval`
     package static func keepAliveDue(lastPing: TimeInterval, now: TimeInterval, intervalSec: Int) -> Bool {
         now - lastPing >= TimeInterval(intervalSec)
     }
@@ -150,6 +174,10 @@ package enum WebOverloadKind: Equatable {
 package enum WebAntiBanTiming {
     /// Compute the delay (ms) for the next browser action, applying ±jitter%.
     /// `randomUnit` is an injectable [0,1) value for deterministic testing.
+/// - Input: `base` — Int, `jitterPercent` — Double, `randomUnit` — Double
+/// - Output: Int
+/// - What: Compute the delay (ms) for the next browser action, applying ±jitter%. `randomUnit` is an injectable [0,1) value for deterministic testing.
+/// - Dependencies: нет
     package static func delayMs(base: Int, jitterPercent: Double = 20, randomUnit: Double) -> Int {
         guard base > 0 else { return 0 }
         let clampedUnit = min(max(randomUnit, 0), 0.999999)
@@ -160,6 +188,10 @@ package enum WebAntiBanTiming {
     }
 
     /// Per-character human-typing delay (plan Блок 2 п.23).
+/// - Input: `base` — Int, `randomUnit` — Double
+/// - Output: Int
+/// - What: Per-character human-typing delay (plan Блок 2 п.23).
+/// - Dependencies: нет
     package static func typingDelayMs(base: Int, randomUnit: Double) -> Int {
         delayMs(base: base, jitterPercent: 50, randomUnit: randomUnit)
     }

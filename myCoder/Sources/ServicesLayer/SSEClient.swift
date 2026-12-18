@@ -21,6 +21,10 @@ package class SSEClient {
     package var onEvent: ((String, [String: Any]) -> Void)?
     package var isConnected: Bool { streamTask != nil }
     
+    /// - Input: кусок SSE-потока.
+    /// - Output: нет.
+    /// - What: копит буфер и разбирает завершённые события по пустой строке.
+    /// - Dependencies: `buffer`, `processEventBlock`.
     package func processSSEData(_ data: String) {
         buffer.append(data)
         
@@ -31,6 +35,10 @@ package class SSEClient {
         }
     }
     
+    /// - Input: URL и опциональный id сессии.
+    /// - Output: нет.
+    /// - What: сбрасывает прежнее соединение, открывает SSE-запрос и читает поток.
+    /// - Dependencies: `disconnect`, `URLRequest`, `streamTask`.
     package func connect(url: URL, sessionID: String? = nil) {
         disconnect()
         
@@ -76,6 +84,10 @@ package class SSEClient {
         }
     }
     
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: отменяет задачи потока и очищает ссылки.
+    /// - Dependencies: `streamTask`, `task`.
     package func disconnect() {
         streamTask?.cancel()
         streamTask = nil
@@ -84,6 +96,10 @@ package class SSEClient {
         buffer = ""
     }
     
+    /// - Input: блок события.
+    /// - Output: нет.
+    /// - What: берёт `data: `-строки и передаёт payload дальше.
+    /// - Dependencies: `processDataPayload`.
     private func processEventBlock(_ block: String) {
         for line in block.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -92,6 +108,10 @@ package class SSEClient {
         }
     }
     
+    /// - Input: JSON-payload строки.
+    /// - Output: нет.
+    /// - What: разбирает JSON и диспатчит событие по type.
+    /// - Dependencies: `JSONSerialization`.
     private func processDataPayload(_ jsonStr: String) {
         guard let data = jsonStr.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

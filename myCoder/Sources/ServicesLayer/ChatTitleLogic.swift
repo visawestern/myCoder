@@ -12,6 +12,10 @@ package enum ChatTitleLogic {
     package static let maxWords = 8
 
     /// Title for `text`, unique against `existingTitles` ("New Chat" fallback).
+    /// - Input: `text` — String, `existingTitles` — [String]
+    /// - Output: String
+    /// - What: Title for `text`, unique against `existingTitles` ("New Chat" fallback).
+    /// - Dependencies: `New`, `Chat`
     package static func title(for text: String, existingTitles: [String] = []) -> String {
         let words = tokenize(text).prefix(maxWords)
         guard !words.isEmpty else { return "New Chat" }
@@ -37,6 +41,10 @@ package enum ChatTitleLogic {
 
     /// Lowercased? No — keep the user's casing. Split on whitespace,
     /// drop empties, strip leading command punctuation from the first token.
+/// - Input: `text` — строка пользователя.
+/// - Output: токены без пустых, с очищенной пунктуацией в начале первого.
+/// - What: режет по пробелам и снимает `!/?@#$` с первого токена, сохраняя регистр.
+/// - Dependencies: Foundation (`components(separatedBy:)`, фильтрация).
     package static func tokenize(_ text: String) -> [String] {
         var tokens = text
             .components(separatedBy: .whitespacesAndNewlines)

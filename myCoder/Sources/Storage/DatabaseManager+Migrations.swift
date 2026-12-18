@@ -5,6 +5,10 @@ import MyCoderCore
 extension DatabaseManager {
     // MARK: - Schema Migrations
     
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: чистит старые бэкапы миграций и прогоняет недостающие версии.
+    /// - Dependencies: `MigrationBackupRetentionLogic`, `db`, `dbPath`.
     package func runMigrationsIfNeeded() throws {
         guard let db = db else { return }
         // Старые бэкапы миграций не лежат вечно (книга, п. 5.4): самый новый
@@ -140,6 +144,10 @@ extension DatabaseManager {
     /// останавливает миграцию: лучше остаться на прежней версии, чем менять
     /// схему без возможности отката. Копия делается один раз — первый бэкап
     /// остаётся «до-миграционным», повторные запуски его не затирают.
+    /// - Input: `label` — String
+    /// - Output: нет
+    /// - What: Локальная копия БД перед миграцией, меняющей схему. Ошибка копирования останавливает миграцию: лучше остаться на прежней версии, чем менять схему без возможности отката. Копия делается один раз — первый бэкап остаётся «до-миграционным», повторные запуски его не затирают.
+    /// - Dependencies: `FileManager.default`, `DatabaseError.migrationBackupFailed`
     package func backupDatabaseBeforeMigrationIfPossible(label: String) throws {
         guard !isInMemory, !dbPath.isEmpty, dbPath != ":memory:" else { return }
         let source = URL(fileURLWithPath: dbPath)
@@ -154,6 +162,10 @@ extension DatabaseManager {
         }
     }
 
+    /// - Input: `version` — номер миграции.
+    /// - Output: нет.
+    /// - What: выполняет switch по версии и создаёт/меняет таблицы.
+    /// - Dependencies: `db`, `addColumnIfMissing`.
     package func runMigration(_ version: Int) throws {
         guard let db = db else { return }
         switch version {
@@ -223,6 +235,10 @@ extension DatabaseManager {
         }
     }
 
+    /// - Input: таблица, колонка, SQL-определение.
+    /// - Output: нет.
+    /// - What: читает PRAGMA table_info и добавляет колонку, если её нет.
+    /// - Dependencies: `SQLiteSafeQuery`, `db`.
     package func addColumnIfMissing(table: String, column: String, definition: String) throws {
         guard let db = db else { return }
         let existingColumns = try SQLiteSafeQuery.rows(db.prepare("PRAGMA table_info(\(table))")).compactMap { row -> String? in
@@ -233,6 +249,10 @@ extension DatabaseManager {
     }
     
     /// Reset database (for testing)
+/// - Input: нет
+/// - Output: нет
+/// - What: Reset database (for testing)
+/// - Dependencies: `DatabaseError.notInitialized`, `DROP`, `TABLE`, `IF`, `EXISTS`
     package func reset() throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         
@@ -268,6 +288,10 @@ extension DatabaseManager {
     /// because SQLite.swift force-unwraps step errors during iteration, that
     /// used to crash the process with SIGILL). After `disconnectForReset`, the
     /// file can be removed cleanly and `reopenAfterReset` builds a fresh one.
+/// - Input: нет
+/// - Output: нет
+/// - What: Close the live connection and drop it, so the on-disk file is no longer held by an open handle. Part of the "clear app cache" reset — deleting a DB file underneath an open connection orphans the inode and makes every later statement fail with "attempt to write a readonly database" (and, because SQLite.swift force-unwraps step errors during iteration, that used to crash the process with SIGILL). After `disconnectForReset`, the file can be removed cleanly and `reopenAfterReset` builds a fresh one.
+/// - Dependencies: нет
     package func disconnectForReset() {
         // SQLite.swift's `Connection` closes the handle in `deinit`, so
         // releasing the strong reference is the supported way to close it.
@@ -276,6 +300,10 @@ extension DatabaseManager {
 
     /// Reopen the database after a reset (creates a brand-new empty file at
     /// `dbPath`). No-op-safe when the connection is already gone.
+/// - Input: нет
+/// - Output: нет
+/// - What: Reopen the database after a reset (creates a brand-new empty file at `dbPath`). No-op-safe when the connection is already gone.
+/// - Dependencies: нет
     package func reopenAfterReset() {
         guard db == nil else { return }
         initialize()
@@ -286,6 +314,10 @@ extension DatabaseManager {
     /// database. This is the honest implementation of "clear app cache" — the
     /// file on disk is really gone and a clean one is recreated, instead of
     /// dropping tables into an unlinked inode.
+/// - Input: нет
+/// - Output: нет
+/// - What: Full wipe: close the connection, delete the database file and its SQLite sidecars (`-journal`, `-wal`, `-shm`), then reopen a fresh empty database. This is the honest implementation of "clear app cache" — the file on disk is really gone and a clean one is recreated, instead of dropping tables into an unlinked inode.
+/// - Dependencies: `FileManager.default`, `DatabaseError.notInitialized`
     package func wipeAndReopen() throws {
         disconnectForReset()
         for suffix in ["", "-journal", "-wal", "-shm"] {
@@ -297,6 +329,10 @@ extension DatabaseManager {
     
     // MARK: - Maintenance
     
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: выполняет VACUUM.
+    /// - Dependencies: `db`, `DatabaseError`.
     package func vacuum() throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         try db.execute("VACUUM")

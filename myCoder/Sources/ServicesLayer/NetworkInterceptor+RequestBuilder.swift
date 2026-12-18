@@ -3,6 +3,10 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 extension NetworkInterceptor {
+    /// - Input: endpoint, cookies, сообщение.
+    /// - Output: собранный URLRequest.
+    /// - What: собирает URL и тело запроса; при битом URL отдаёт about:blank.
+    /// - Dependencies: `ChatAPIEndpoint`, `BrowserCookie`.
     public static func buildDirectRequest(
         endpoint: ChatAPIEndpoint,
         cookies: [BrowserCookie],
@@ -125,6 +129,10 @@ extension NetworkInterceptor {
     // MARK: - Private Helpers
 
     /// Build a body template by replacing message content with placeholder
+/// - Input: `body` — String?
+/// - Output: String
+/// - What: Build a body template by replacing message content with placeholder
+/// - Dependencies: `JSONSerialization.jsonObject`, `JSONSerialization.data`
     package static func buildBodyTemplate(body: String?) -> String {
         guard let body = body else {
             return "{\"message\": \"{{message}}\"}"

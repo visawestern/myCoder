@@ -305,3 +305,11 @@ package struct CenteredInputCard: View {
         )
     }
 }
+
+extension InputCardLayoutLogic {
+    /// Spring used when the empty-state capsule expands; lives in the UI layer
+    /// so the Models layer stays free of SwiftUI.
+    package static var expansionAnimation: Animation {
+        .spring(response: 0.52, dampingFraction: 0.84)
+    }
+}

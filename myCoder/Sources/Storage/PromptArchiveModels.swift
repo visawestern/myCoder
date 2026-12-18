@@ -123,6 +123,10 @@ package enum PromptArchiveBundle {
     /// - Output: проверенный снапшот.
     /// - Dependencies: `AgentResourceCatalog.locateResource`,
     ///   `load(manifestURL:archiveURL:)`.
+    /// - Input: `bundle` — Bundle
+    /// - Output: PromptArchiveSnapshot
+    /// - What: Надёжный поиск от указанного бандла: он сам, главный бандл, загруженные бандлы и вложенные `.bundle`.
+    /// - Dependencies: `Bundle`, `PromptArchiveSnapshot`, `AgentResourceCatalog.locateResource`, `PromptArchiveBundleError.resourceMissing`
     package static func load(preferred bundle: Bundle) throws -> PromptArchiveSnapshot {
         let manifestName = "\(resourceStem)_manifest"
         guard let manifestURL = AgentResourceCatalog.locateResource(
@@ -222,10 +226,15 @@ package enum PromptArchiveBundle {
     /// - Input: данные.
     /// - Output: SHA-256 в нижнем регистре, 64 шестнадцатеричные цифры.
     /// - Dependencies: `CryptoKit.SHA256`.
+    /// - What: считает SHA-256 данных и печатает его lowercase hex.
     package static func sha256Hex(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// - Input: имя, расширение, bundle.
+    /// - Output: URL ресурса или nil.
+    /// - What: ищет в корне bundle, затем в `subdirectory`.
+    /// - Dependencies: `Bundle`, `subdirectory`.
     private static func resource(_ name: String, ext: String, in bundle: Bundle) -> URL? {
         bundle.url(forResource: name, withExtension: ext)
             ?? bundle.url(forResource: name, withExtension: ext, subdirectory: subdirectory)

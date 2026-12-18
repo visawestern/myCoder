@@ -285,6 +285,10 @@ package struct MimoVcsFileDiff: Codable, Sendable, Equatable {
         self.deletions = try container.decodeIfPresent(Int.self, forKey: .deletions) ?? 0
     }
 
+    /// - Input: `encoder` — целевой энкодер.
+    /// - Output: нет.
+    /// - What: кодирует path/status/additions/deletions и остальные поля.
+    /// - Dependencies: `CodingKeys`.
     package func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(path, forKey: .path)
@@ -447,6 +451,10 @@ public enum MimoMessagePart: Decodable, Equatable {
         case type, text, toolName, name, tool, input, arguments, mediaType, mime, data, url, state, callID, id, result
     }
 
+    /// - Input: `value` — произвольный аргумент.
+    /// - Output: JSON-строка или исходная строка; nil для nil.
+    /// - What: сериализует объект, если он валиден, иначе отдаёт строку как есть.
+    /// - Dependencies: `JSONSerialization`.
     private static func inputJSON(from value: Any?) -> String? {
         guard let value else { return nil }
         if let string = value as? String { return string }

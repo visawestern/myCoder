@@ -32,7 +32,15 @@ package struct TaskHarnessCues: Equatable, Sendable {
     /// - Dependencies: нет (чистая функция).
     package init(message: String) {
         let text = message.lowercased()
+        /// - Input: `roots` — подстроки-триггеры.
+        /// - Output: true, если хоть одна встречается в тексте.
+        /// - What: быстрый поиск по фразам.
+        /// - Dependencies: `text`.
         func has(_ roots: [String]) -> Bool { roots.contains { text.contains($0) } }
+        /// - Input: `words` — слова-триггеры.
+        /// - Output: true, если хоть одно встречается как слово.
+        /// - What: границы слова проверяет `TaskHarnessCues.containsWord`.
+        /// - Dependencies: `TaskHarnessCues.containsWord`, `text`.
         func hasWord(_ words: [String]) -> Bool {
             words.contains { TaskHarnessCues.containsWord($0, in: text) }
         }

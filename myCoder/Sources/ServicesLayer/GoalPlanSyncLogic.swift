@@ -122,6 +122,10 @@ package enum GoalPlanSyncLogic {
         var used = Array(repeating: false, count: synced.count)
 
         /// Забирает первый неиспользованный synced-пункт с тем же заголовком.
+        /// - Input: `title` — String
+        /// - Output: UserGoal.PlanItem?
+        /// - What: Забирает первый неиспользованный synced-пункт с тем же заголовком.
+        /// - Dependencies: `UserGoal`, `PlanItem`
         func takeMatch(_ title: String) -> UserGoal.PlanItem? {
             let key = normalizedTitle(title)
             guard !key.isEmpty else { return nil }
@@ -238,6 +242,10 @@ package enum GoalPlanSyncLogic {
     /// Выход: `.done` для completed/done, `.inProgress` для running/
     /// in_progress, `.blocked` для cancelled/failed/blocked, иначе `.todo`.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `raw` — String?
+    /// - Output: UserGoal.PlanItem.Status
+    /// - What: Статус todo-элемента → статус шага плана.
+    /// - Dependencies: `UserGoal`, `PlanItem`, `Status`
     package static func planStatus(fromTodoStatus raw: String?) -> UserGoal.PlanItem.Status {
         switch (raw ?? "pending").lowercased() {
         case "completed", "complete", "done":
@@ -256,6 +264,10 @@ package enum GoalPlanSyncLogic {
     /// Вход: `status` — `.completed`/`.inProgress`/`.waiting`.
     /// Выход: соответствующий статус плана.
     /// Зависимости: `StepStatus`.
+    /// - Input: `status` — StepStatus
+    /// - Output: UserGoal.PlanItem.Status
+    /// - What: Статус шага панели → статус шага плана.
+    /// - Dependencies: `StepStatus`, `UserGoal`, `PlanItem`, `Status`
     package static func planStatus(fromStepStatus status: StepStatus) -> UserGoal.PlanItem.Status {
         switch status {
         case .completed: return .done

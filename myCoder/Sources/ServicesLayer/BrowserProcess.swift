@@ -78,6 +78,10 @@ package final class BrowserProcess {
     }
 
     /// Живой ли процесс браузера сейчас отвечает на локальный REST API.
+    /// - Input: `timeout` — TimeInterval
+    /// - Output: Bool
+    /// - What: Живой ли процесс браузера сейчас отвечает на локальный REST API.
+    /// - Dependencies: `TimeInterval`, `URLRequest`, `URLSession.shared`, `HTTPURLResponse`
     package func isReachable(timeout: TimeInterval = 2) async -> Bool {
         guard let url = URL(string: "\(config.apiBase)/version") else { return false }
         var request = URLRequest(url: url)
@@ -121,6 +125,10 @@ package final class BrowserProcess {
     }
 
     /// Тема Adopt/foreign решения — см. `BrowserProcessAdoptLogic`.
+    /// - Input: нет
+    /// - Output: String?
+    /// - What: Тема Adopt/foreign решения — см. `BrowserProcessAdoptLogic`.
+    /// - Dependencies: `URLRequest`, `URLSession.shared`, `HTTPURLResponse`
     private func fetchVersionBody() async -> String? {
         guard let url = URL(string: "\(config.apiBase)/version") else { return nil }
         var request = URLRequest(url: url)
@@ -184,6 +192,10 @@ package final class BrowserProcess {
         }.first
     }
 
+    /// - Input: нет (использует `config`).
+    /// - Output: нет; бросает, если бинарь не найден или запуск не удался.
+    /// - What: готовит профиль/lock-файл и запускает движок без окна.
+    /// - Dependencies: `config`, `EngineLocatorError`, `FileManager`.
     private func launchSilently() throws {
         guard FileManager.default.fileExists(atPath: config.engine.binaryURL.path) else {
             throw EngineLocatorError.notFound
@@ -217,6 +229,10 @@ package final class BrowserProcess {
     /// «Восстановить страницы?»), стартовое окно выключено, геометрия —
     /// за экраном. Правила живут в `EngineProfilePreparation` (чистые,
     /// покрыты тестами — пункт 5).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Готовит профиль к запуску БЕЗ «светящихся» флагов командной строки: единый персистентный профиль, первый запуск уже пройден (first_run_completed), восстановление окон из сессии запрещено (session.restore_on_startup=4), флаг краша очищен (нет вопросика «Восстановить страницы?»), стартовое окно выключено, геометрия — за экраном. Правила живут в `EngineProfilePreparation` (чистые, покрыты тестами — пункт 5).
+    /// - Dependencies: `Local`, `State`, `Default`, `Preferences`, `EngineProfilePreparation.apply`
     private func prepareProfileForEngine() {
         // Local State: отметить первый запуск как пройденный; запретить
         // стартовое окно (движок запускается без окна, оно создаётся по
@@ -236,6 +252,10 @@ package final class BrowserProcess {
     }
 
     /// Читает JSON-файл профиля (или создаёт пустой словарь).
+    /// - Input: `url` — URL
+    /// - Output: [String: Any]
+    /// - What: Читает JSON-файл профиля (или создаёт пустой словарь).
+    /// - Dependencies: `JSONSerialization.jsonObject`
     private func readJSON(at url: URL) -> [String: Any] {
         if let data = try? Data(contentsOf: url),
            let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -245,6 +265,10 @@ package final class BrowserProcess {
     }
 
     /// Пишет JSON-словарь в файл профиля (создаёт каталоги при необходимости).
+    /// - Input: `json` — [String: Any], `url` — URL
+    /// - Output: нет
+    /// - What: Пишет JSON-словарь в файл профиля (создаёт каталоги при необходимости).
+    /// - Dependencies: `JSONSerialization.data`, `FileManager.default`
     private func writeJSON(_ json: [String: Any], to url: URL) {
         guard let out = try? JSONSerialization.data(withJSONObject: json,
                                                     options: [.sortedKeys]) else {
@@ -257,6 +281,10 @@ package final class BrowserProcess {
 
     // MARK: - Готовность
 
+    /// - Input: таймаут.
+    /// - Output: нет; бросает по истечении или смерти процесса.
+    /// - What: опрашивает `isReachable` до дедлайна.
+    /// - Dependencies: `isReachable`, `process`.
     package func waitUntilReady(timeout: TimeInterval = 60) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
@@ -276,6 +304,10 @@ package final class BrowserProcess {
     /// Проверяет живость и перезапускает, если процесс умер или API молчит
     /// несколько проб подряд. Одиночный медленный ответ не считается смертью:
     /// под нагрузкой UI-поток браузера отвечает дольше короткого таймаута.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Проверяет живость и перезапускает, если процесс умер или API молчит несколько проб подряд. Одиночный медленный ответ не считается смертью: под нагрузкой UI-поток браузера отвечает дольше короткого таймаута.
+    /// - Dependencies: `API`
     package func watchdogRestartIfNeeded() async throws {
         // Внешний движок (adopt): watchdog только наблюдает, рестарт чужого
         // процесса запрещён (owner 2026-12-15).
@@ -311,6 +343,10 @@ package final class BrowserProcess {
     /// Страховка для выхода из приложения: даже если движок был поднят мимо
     /// EngineStatusCenter (например, вручную для отладки), myCoder не должен
     /// оставлять его жить в фоне (живой прогон 2026-11-04).
+    /// - Input: `apiPort` — Int
+    /// - Output: нет
+    /// - What: Зачищает любой процесс, слушающий порт движка (по умолчанию 5390). Страховка для выхода из приложения: даже если движок был поднят мимо EngineStatusCenter (например, вручную для отладки), myCoder не должен оставлять его жить в фоне (живой прогон 2026-11-04).
+    /// - Dependencies: `URLRequest`, `DispatchSemaphore`, `LockedFlag`, `URLSession.shared`, `HTTPURLResponse`, `Process`
     package static func terminateAnyRunningEngine(apiPort: Int = 5390) {
         let probe = "http://127.0.0.1:\(apiPort)/version"
         guard let url = URL(string: probe) else { return }
@@ -389,6 +425,10 @@ package final class BrowserProcess {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// - Input: pid.
+    /// - Output: нет.
+    /// - What: SIGTERM, пауза 0.5 с, затем SIGKILL, если процесс жив.
+    /// - Dependencies: `Darwin.kill`.
     private static func posixKill(pid: Int32) {
         if Darwin.kill(pid, SIGTERM) == 0 {
             Thread.sleep(forTimeInterval: 0.5)
@@ -401,6 +441,10 @@ package final class BrowserProcess {
     /// `Process.isRunning` и без чтения `terminationStatus`: под нагрузкой
     /// уведомления Foundation могут не быть доставлены (метод завис бы),
     /// а статус у живого процесса бросает NSException (проверено 2026-11-16).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Завершает процесс движка: мягкий SIGTERM, затем SIGKILL на уровне ОС. Всё ожидание — через `kill(pid, 0)` + `Thread.sleep`, без опроса `Process.isRunning` и без чтения `terminationStatus`: под нагрузкой уведомления Foundation могут не быть доставлены (метод завис бы), а статус у живого процесса бросает NSException (проверено 2026-11-16).
+    /// - Dependencies: `SIGTERM`, `Darwin.kill`, `Thread.sleep`, `SIGKILL`, `FileManager.default`
     package func terminate() {
         if isExternalEngine {
             // Чужой живой Chromium не закрываем никогда (owner 2026-12-15):
@@ -452,6 +496,10 @@ package final class BrowserProcess {
 
     /// Открывает лог движка на дозапись (переживает перезапуски — иначе
     /// следы предыдущего падения теряются) и возвращает handle для stdout/stderr.
+    /// - Input: нет
+    /// - Output: FileHandle?
+    /// - What: Открывает лог движка на дозапись (переживает перезапуски — иначе следы предыдущего падения теряются) и возвращает handle для stdout/stderr.
+    /// - Dependencies: `FileHandle`, `FileManager.default`
     private func openEngineLog() -> FileHandle? {
         let fm = FileManager.default
         let url = engineLogURL
@@ -471,6 +519,10 @@ package final class BrowserProcess {
         return handle
     }
 
+    /// - Input: сообщение.
+    /// - Output: нет.
+    /// - What: пишет ISO-метку и текст в лог-хэндл движка.
+    /// - Dependencies: `engineLogHandle`, `ISO8601DateFormatter`.
     private func log(_ message: String) {
         guard let handle = engineLogHandle else { return }
         let stamp = ISO8601DateFormatter().string(from: Date())
@@ -482,6 +534,10 @@ package final class BrowserProcess {
 
     // MARK: - Singleton
 
+    /// - Input: нет.
+    /// - Output: true, если процесс движка жив.
+    /// - What: проверяет запущенный процесс или pid из lock-файла.
+    /// - Dependencies: `process`, `lockFileURL`, `Darwin.kill`.
     private func isOwnedProcessAlive() -> Bool {
         if let process, process.isRunning {
             return true
@@ -495,6 +551,10 @@ package final class BrowserProcess {
         return true
     }
 
+    /// - Input: pid.
+    /// - Output: нет.
+    /// - What: атомарно пишет pid в lock-файл.
+    /// - Dependencies: `lockFileURL`.
     private func writeLockFile(pid: Int32) {
         let text = "\(pid)\n"
         _ = try? text.write(to: lockFileURL, atomically: true, encoding: .utf8)
@@ -503,38 +563,6 @@ package final class BrowserProcess {
         self.config = config
     }
 
-}
-
-package enum BrowserProcessError: LocalizedError {
-    case portOccupied(port: Int)
-    case timeout(seconds: TimeInterval)
-    case exitedEarly
-
-    package var errorDescription: String? {
-        switch self {
-        case .portOccupied(let port):
-            return "Порт \(port) занят другим браузером. Закройте его или смените порты в настройках myCoder."
-        case .timeout(let seconds):
-            return "Браузер не стал доступен за \(Int(seconds)) с."
-        case .exitedEarly:
-            return "Браузер завершился сразу после запуска."
-        }
-    }
-}
-
-/// Режим запуска движка AntiBrowser (owner directive 2026-12-03, вариант B):
-/// headless для рабочих сессий, видимое окно только для явного «Войти».
-package enum BrowserLaunchModeLogic {
-    /// Флаг безоконного режима Chromium.
-    package static let headlessFlag = "--headless=new"
-
-    /// Нужен ли безоконный режим.
-    ///
-    /// - Parameter isLoginRequest: запуск ради явного входа пользователя.
-    ///   Тогда движок обязан быть видимым — иначе вводить логин негде.
-    package static func isHeadless(isLoginRequest: Bool) -> Bool {
-        !isLoginRequest
-    }
 }
 
 /// Потокобезопасный флаг для ответа пробы порта: колбэк URLSession пишет

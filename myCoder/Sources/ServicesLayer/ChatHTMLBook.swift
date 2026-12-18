@@ -22,6 +22,10 @@ package enum ChatHTMLBook {
     /// Input: normalized export entries. Output: chapters, one per user
     /// prompt; assistant/tool entries attach to the preceding prompt.
     /// Dependencies: none.
+    /// - Input: `entries` — [ChatExportLogic.MessageExport]
+    /// - Output: [Chapter]
+    /// - What: prompt; assistant/tool entries attach to the preceding prompt.
+    /// - Dependencies: `ChatExportLogic`, `MessageExport`, `Chapter`, `User`, `Chat`
     package static func chapters(from entries: [ChatExportLogic.MessageExport]) -> [Chapter] {
         var result: [Chapter] = []
         for entry in entries {
@@ -41,6 +45,10 @@ package enum ChatHTMLBook {
     /// Input: messages + title + export date. Output: one complete HTML file.
     /// Dependencies: `ChatExportLogic.entries`, `MarkdownBookRenderer`, the
     /// template below.
+    /// - Input: `messages` — [Message], `title` — String, `exportedAt` — Date
+    /// - Output: String
+    /// - What: template below.
+    /// - Dependencies: `Message`, `ChatExportLogic.entries`, `MarkdownBookRenderer.escape`, `Prompt`, `TITLE`, `EXPORTED_AT`
     package static func render(messages: [Message], title: String,
                        exportedAt: Date = Date()) -> String {
         let chapters = chapters(from: ChatExportLogic.entries(from: messages))
@@ -70,6 +78,10 @@ package enum ChatHTMLBook {
 
     // MARK: - Page body
 
+    /// - Input: глава.
+    /// - Output: HTML-тело главы.
+    /// - What: рендерит каждую запись markdown и оборачивает по роли.
+    /// - Dependencies: `MarkdownBookRenderer.render`.
     private static func pageBody(_ chapter: Chapter) -> String {
         chapter.entries.map { entry in
             var blocks: [String] = []
@@ -89,6 +101,10 @@ package enum ChatHTMLBook {
         }.joined(separator: "\n")
     }
 
+    /// - Input: активность инструмента.
+    /// - Output: HTML-блок с аргументами и результатом.
+    /// - What: экранирует текст и добавляет секцию результата.
+    /// - Dependencies: `MarkdownBookRenderer.escape`, `ChatExportLogic.ToolActivity`.
     private static func toolBlock(_ tool: ChatExportLogic.ToolActivity) -> String {
         var body = "<div class=\"tool-label\">Arguments</div><pre>"
             + MarkdownBookRenderer.escape(tool.arguments) + "</pre>"
@@ -102,6 +118,10 @@ package enum ChatHTMLBook {
         """
     }
 
+    /// - Input: текст и индекс.
+    /// - Output: очищенный заголовок главы.
+    /// - What: берёт первую непустую строку и снимает markdown-префиксы.
+    /// - Dependencies: нет.
     private static func chapterTitle(_ text: String, index: Int) -> String {
         let firstLine = text.components(separatedBy: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -117,6 +137,10 @@ package enum ChatHTMLBook {
         return String(cleaned.prefix(limit - 1)) + "…"
     }
 
+    /// - Input: `date`.
+    /// - Output: `yyyy-MM-dd HH:mm` в POSIX-локали.
+    /// - What: форматирует дату для книги.
+    /// - Dependencies: `DateFormatter`.
     private static func exportedDate(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")

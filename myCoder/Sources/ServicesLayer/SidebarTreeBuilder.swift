@@ -39,6 +39,10 @@ package enum SidebarPinID {
 /// - What: namespaced pin slot
 /// - Dependencies: none
     package static func project(_ id: String) -> String { "project:\(id)" }
+    /// - Input: id чата.
+    /// - Output: ключ `chat:<id>`.
+    /// - What: единый формат id узла.
+    /// - Dependencies: нет.
     package static func chat(_ id: String) -> String { "chat:\(id)" }
 }
 
@@ -78,6 +82,10 @@ package enum SidebarTreeItem: Identifiable {
 ///   when something actually changed in it;
 /// - pinned rows float to the top while keeping their relative order.
 package enum SidebarTreeBuilder {
+    /// - Input: workspace-ы, сессии по проектам, projectless-сессии, закреплённые id.
+    /// - Output: дерево сайдбара.
+    /// - What: собирает узлы проектов и чатов с учётом закреплений.
+    /// - Dependencies: `Workspace`, `ChatSession`, `SidebarTreeBuilder`.
     package static func build(
         workspaces: [Workspace],
         sessionsByWorkspaceID: [String: [ChatSession]],
@@ -134,6 +142,10 @@ package enum SidebarTreeBuilder {
     /// become top-level rows, so an orphan (parent not in the visible list)
     /// simply stays out of the sidebar and remains reachable in the right
     /// panel.
+/// - Input: `children` — [ChatSession]
+/// - Output: [ChatSession]
+/// - What: Sub-agent chats of one parent, most recent first. Children never become top-level rows, so an orphan (parent not in the visible list) simply stays out of the sidebar and remains reachable in the right panel.
+/// - Dependencies: `ChatSession`
     package static func sortedChildren(_ children: [ChatSession]) -> [ChatSession] {
         children.sorted { lhs, rhs in
             if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
@@ -146,10 +158,18 @@ package enum SidebarTreeBuilder {
 package enum SidebarPinStore {
     package static let defaultsKey = MyCoderDefaults.key("pinnedSidebarItems")
 
+    /// - Input: `defaults`.
+    /// - Output: множество закреплённых id.
+    /// - What: читает массив по ключу.
+    /// - Dependencies: `defaultsKey`.
     package static func load(defaults: UserDefaults = .standard) -> Set<String> {
         Set(defaults.stringArray(forKey: defaultsKey) ?? [])
     }
 
+    /// - Input: id и defaults.
+    /// - Output: нет.
+    /// - What: пишет отсортированный массив.
+    /// - Dependencies: `defaultsKey`.
     package static func save(_ ids: Set<String>, defaults: UserDefaults = .standard) {
         defaults.set(Array(ids).sorted(), forKey: defaultsKey)
     }
@@ -161,6 +181,10 @@ package enum SidebarPinStore {
 /// window). Shared by project chat rows and project-less chat rows so both
 /// highlight consistently.
 package enum SidebarSelectionLogic {
+    /// - Input: id сессии и выбранной.
+    /// - Output: true, если оба непустые и совпадают.
+    /// - What: сравнение с защитой от пустых.
+    /// - Dependencies: нет.
     package static func isSelected(sessionID: String, selectedSessionID: String?) -> Bool {
         guard !sessionID.isEmpty, let selectedSessionID, !selectedSessionID.isEmpty else {
             return false

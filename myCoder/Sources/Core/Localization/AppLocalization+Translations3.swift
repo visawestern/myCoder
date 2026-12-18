@@ -5,6 +5,10 @@ extension AppLocalization {
     /// 2026-08-09 audit. Kept in a separate part so every module stays inside
     /// the size budget and the optimizer does not spend minutes on one huge
     /// nested dictionary.
+/// - Input: нет
+/// - Output: [String: [String: String]]
+/// - What: Part 3: strings that were still hardcoded in the interface after the 2026-08-09 audit. Kept in a separate part so every module stays inside the size budget and the optimizer does not spend minutes on one huge nested dictionary.
+/// - Dependencies: `The`, `El`, `Le`, `Das`, `Modell`, `Antwort`
     package static func translationsPart3() -> [String: [String: String]] {
         [
         "locOrchestratorThinking": ["en": "⏳ The internal model is thinking about the answer…", "ru": "⏳ Внутренняя модель думает над ответом…", "es": "⏳ El modelo interno está pensando la respuesta…", "fr": "⏳ Le modèle interne réfléchit à la réponse…", "de": "⏳ Das interne Modell denkt über die Antwort nach…", "zh": "⏳ 内部模型正在思考答案…", "ja": "⏳ 内部モデルが回答を考えています…", "ko": "⏳ 내부 모델이 답변을 생각하는 중…", "pt": "⏳ O modelo interno está pensando na resposta…", "ar": "⏳ النموذج الداخلي يفكر في الإجابة…"],

@@ -178,6 +178,10 @@ package struct RoundedCorners: Shape {
         self.radius = radius
     }
 
+    /// - Input: `rect` — доступная область.
+    /// - Output: путь панели со скруглёнными углами.
+    /// - What: строит контур с радиусом, ограниченным половиной сторон.
+    /// - Dependencies: `radius`, SwiftUI `Path`.
     package func path(in rect: CGRect) -> Path {
         var path = Path()
         let r = min(radius, rect.width / 2, rect.height / 2)

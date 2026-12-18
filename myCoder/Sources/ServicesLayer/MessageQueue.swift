@@ -46,6 +46,10 @@ package class MessageQueue: ObservableObject {
         pendingMessages.isEmpty
     }
     
+    /// - Input: обработчик.
+    /// - Output: нет.
+    /// - What: сохраняет колбэк обработки очереди.
+    /// - Dependencies: `onProcess`.
     package func setOnProcess(_ handler: @escaping (QueuedMessage) -> Void) {
         onProcess = handler
     }
@@ -62,6 +66,10 @@ package class MessageQueue: ObservableObject {
         onDiscard = handler
     }
     
+    /// - Input: текст, файлы, изображения, тип, id сессии и ожидаемой задачи.
+    /// - Output: нет.
+    /// - What: создаёт QueuedMessage и кладёт его в очередь.
+    /// - Dependencies: `QueuedMessage`, `pendingMessages`.
     package func enqueue(
         text: String,
         files: [FileInfo] = [],
@@ -81,26 +89,46 @@ package class MessageQueue: ObservableObject {
         pendingMessages.append(msg)
     }
     
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: зовёт обработчик для первого сообщения, если очередь не на паузе.
+    /// - Dependencies: `onProcess`, `pendingMessages`, `isPaused`.
     package func processNext() {
         guard !isPaused, let handler = onProcess, let first = pendingMessages.first else { return }
         pendingMessages.removeFirst()
         handler(first)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: ставит очередь на паузу.
+    /// - Dependencies: `isPaused`.
     package func pause() {
         isPaused = true
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: снимает паузу.
+    /// - Dependencies: `isPaused`.
     package func resume() {
         isPaused = false
     }
 
     @discardableResult
+    /// - Input: id.
+    /// - Output: удалённое сообщение или nil.
+    /// - What: удаляет по id.
+    /// - Dependencies: `pendingMessages`.
     package func remove(id: UUID) -> QueuedMessage? {
         guard let index = pendingMessages.firstIndex(where: { $0.id == id }) else { return nil }
         return pendingMessages.remove(at: index)
     }
     
+    /// - Input: индекс.
+    /// - Output: нет.
+    /// - What: удаляет по индексу и уведомляет onDiscard.
+    /// - Dependencies: `pendingMessages`, `onDiscard`.
     package func cancelPending(at index: Int) {
         guard index >= 0 && index < pendingMessages.count else { return }
         let removed = pendingMessages.remove(at: index)
@@ -120,6 +148,10 @@ package class MessageQueue: ObservableObject {
         onDiscard?(removed)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: очищает очередь и уведомляет onDiscard по каждому.
+    /// - Dependencies: `pendingMessages`, `onDiscard`.
     package func cancelAll() {
         let removed = pendingMessages
         pendingMessages.removeAll()

@@ -50,6 +50,7 @@ package struct MovableBrowserMinimap: ViewModifier {
     /// - Input: `translation` — текущий сдвиг жеста.
     /// - Output: итоговое смещение окна внутри чата.
     /// - Dependencies: `BrowserPanelLayoutLogic.clampedMiniOffset`.
+    /// - What: складывает сохранённый сдвиг с жестом и зажимает результат в панель.
     private func currentOffset(adding translation: CGSize) -> CGSize {
         BrowserPanelLayoutLogic.clampedMiniOffset(
             CGSize(width: savedX + translation.width, height: savedY + translation.height),
@@ -59,6 +60,10 @@ package struct MovableBrowserMinimap: ViewModifier {
 
 extension View {
     /// Позволяет перетаскивать мини-окно браузера внутри области `area`.
+    /// - Input: `area` — CGSize
+    /// - Output: some View
+    /// - What: Позволяет перетаскивать мини-окно браузера внутри области `area`.
+    /// - Dependencies: `CGSize`, `View`, `MovableBrowserMinimap`
     package func movableBrowserMinimap(in area: CGSize) -> some View {
         modifier(MovableBrowserMinimap(area: area))
     }

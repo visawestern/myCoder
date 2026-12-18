@@ -4,6 +4,10 @@ import AppKit
 extension ChatPanelView {
     /// One non-streaming ACP turn. Returns `true` when an ACP client handled
     /// the request, `false` when the turn must continue down the serve path.
+/// - Input: `route` — SendRoute, `localProviders` — [LocalProviderConfig], `assistantID` — String, `modelText` — String, `files` — [FileInfo], `images` — [ClipboardImage], `agentModeOverride` — AgentMode?, `text` — String
+/// - Output: Bool
+/// - What: One non-streaming ACP turn. Returns `true` when an ACP client handled the request, `false` when the turn must continue down the serve path.
+/// - Dependencies: `SendRoute`, `LocalProviderConfig`, `FileInfo`, `ClipboardImage`, `AgentMode`, `ACPClient`
     package func runACPDirectTurn(
         route: SendRoute,
         localProviders: [LocalProviderConfig],
@@ -69,6 +73,7 @@ extension ChatPanelView {
             await MainActor.run {
                 self.appState.isLoading = false
                 self.appState.endGeneration(sessionID: messageStore.currentSessionID)
+                self.clearProviderRetry(sessionID: retrySessionID)
                 self.streamingText = ""
                 self.messageStore.update(id: assistantID) { msg in
                     msg.content = responseText

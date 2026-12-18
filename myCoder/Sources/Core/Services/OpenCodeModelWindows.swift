@@ -26,6 +26,10 @@ package enum OpenCodeModelWindows {
     /// Parse `provider.*.models.*` into `modelID -> ModelWindow`.
     /// Returns an empty dictionary for a missing or malformed file — a missing
     /// reference dictionary is a normal state, never a failure.
+    /// - Input: `path` — String
+    /// - Output: [String: ModelWindow]
+    /// - What: Parse `provider.*.models.*` into `modelID -> ModelWindow`. Returns an empty dictionary for a missing or malformed file — a missing reference dictionary is a normal state, never a failure.
+    /// - Dependencies: `ModelWindow`, `JSONSerialization.jsonObject`, `NSNumber`
     package static func load(from path: String) -> [String: ModelWindow] {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],

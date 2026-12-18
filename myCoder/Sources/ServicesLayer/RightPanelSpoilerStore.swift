@@ -37,6 +37,10 @@ package final class RightPanelSpoilerStore: ObservableObject {
     /// - Returns: набор свёрнутых секций. Чат, который ещё ничего не запомнил,
     ///   получает `RightPanelSpoilerLogic.defaultCollapsed`; пустой набор
     ///   означает «всё развёрнуто» и хранится как пустая строка.
+    /// - Input: `chatID` — String?
+    /// - Output: Set<RightPanelSection>
+    /// - What: Текущий набор свёрнутых секций чата.
+    /// - Dependencies: `RightPanelSection`, `RightPanelSpoilerLogic.scopeKey`, `RightPanelSpoilerLogic.defaultCollapsed`, `RightPanelSpoilerLogic.decode`
     package func collapsed(in chatID: String?) -> Set<RightPanelSection> {
         let key = RightPanelSpoilerLogic.scopeKey(chatID: chatID)
         guard let raw = defaults.string(forKey: key) else {
@@ -52,6 +56,10 @@ package final class RightPanelSpoilerStore: ObservableObject {
     ///   - chatID: чат, которому принадлежит состояние.
     /// - Side effects: пишет в `UserDefaults` и рассылает
     ///   `didChangeNotification`.
+    /// - Input: `section` — RightPanelSection, `chatID` — String?
+    /// - Output: нет
+    /// - What: Свернуть или развернуть секцию чата и сохранить результат.
+    /// - Dependencies: `RightPanelSection`, `RightPanelSpoilerLogic.toggled`
     package func toggle(_ section: RightPanelSection, in chatID: String?) {
         let updated = RightPanelSpoilerLogic.toggled(section, in: collapsed(in: chatID))
         write(updated, for: chatID)
@@ -66,6 +74,10 @@ package final class RightPanelSpoilerStore: ObservableObject {
     ///   - collapsed: целевое состояние секции.
     ///   - section: изменяемая секция.
     ///   - chatID: чат, которому принадлежит состояние.
+    /// - Input: `collapsed` — Bool, `section` — RightPanelSection, `chatID` — String?
+    /// - Output: нет
+    /// - What: Свернуть или развернуть секцию явным значением.
+    /// - Dependencies: `RightPanelSection`
     package func setCollapsed(_ collapsed: Bool, for section: RightPanelSection, in chatID: String?) {
         var updated = self.collapsed(in: chatID)
         if collapsed {
@@ -80,6 +92,10 @@ package final class RightPanelSpoilerStore: ObservableObject {
     ///
     /// - Parameter chatID: чат, состояние которого нужно забыть; `nil` —
     ///   состояние вне чата.
+    /// - Input: `chatID` — String?
+    /// - Output: нет
+    /// - What: Очистить сохранённое состояние одного чата.
+    /// - Dependencies: `RightPanelSpoilerLogic.scopeKey`, `NotificationCenter.default`
     package func reset(chatID: String?) {
         defaults.removeObject(forKey: RightPanelSpoilerLogic.scopeKey(chatID: chatID))
         revision += 1
@@ -94,6 +110,10 @@ package final class RightPanelSpoilerStore: ObservableObject {
     ///   - collapsed: новый набор свёрнутых секций.
     ///   - chatID: чат, которому принадлежит набор.
     /// - Side effects: запись в `UserDefaults`, рассылка уведомления.
+    /// - Input: `collapsed` — Set<RightPanelSection>, `chatID` — String?
+    /// - Output: нет
+    /// - What: Записать набор в `UserDefaults` и уведомить подписчиков.
+    /// - Dependencies: `RightPanelSection`, `RightPanelSpoilerLogic.encode`, `RightPanelSpoilerLogic.scopeKey`, `NotificationCenter.default`
     private func write(_ collapsed: Set<RightPanelSection>, for chatID: String?) {
         defaults.set(
             RightPanelSpoilerLogic.encode(collapsed),

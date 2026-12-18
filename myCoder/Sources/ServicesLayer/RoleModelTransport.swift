@@ -64,6 +64,10 @@ package enum RoleTransportResolver {
     /// явные неуспешные кейсы, никогда не подмена другим провайдером.
     /// Зависимости: `WebProviderConnectivity`, `LocalProviderConfig.authHeaders`,
     /// `CustomProvider.getSecureAPIKey`.
+    /// - Input: `assignment` — ModelAssignment, `context` — RoleTransportContext
+    /// - Output: RoleTransportKind
+    /// - What: Determines the transport for one assignment against the catalog.
+    /// - Dependencies: `ModelAssignment`, `RoleTransportContext`, `RoleTransportKind`, `WebProviderConnectivity.configID`
     package static func kind(for assignment: ModelAssignment, context: RoleTransportContext) -> RoleTransportKind {
         // 1) Web provider (option id "web:<id>") — interactive browser only.
         if let webID = WebProviderConnectivity.configID(fromOptionID: assignment.providerID),
@@ -106,6 +110,10 @@ package enum RoleTransportResolver {
     ///
     /// Вход: снимок каталога. Выход: карта доступных моделей.
     /// Зависимости: `WebProviderStore`, `WebProviderConnectivity`.
+    /// - Input: `context` — RoleTransportContext
+    /// - Output: [String: [String]]
+    /// - What: providerID → modelIDs map for catalog validation of role assignments (web option ids included so the picker can offer them and the send can fail with the honest web-unsupported error instead of "model gone").
+    /// - Dependencies: `RoleTransportContext`, `WebProviderStore.load`, `WebProviderConnectivity.models`
     package static func availableModels(context: RoleTransportContext) -> [String: [String]] {
         var result: [String: [String]] = [:]
         for local in context.localProviders where local.isEnabled {
@@ -133,6 +141,10 @@ package enum RoutedImagesPolicy {
     ///
     /// Вход: вид транспорта. Выход: true для openAI/mimo/ACP.
     /// Зависимости: `RoleTransportKind`.
+    /// - Input: `kind` — RoleTransportKind
+    /// - Output: Bool
+    /// - What: Whether a transport kind can physically carry image parts.
+    /// - Dependencies: `RoleTransportKind`
     package static func canCarryImages(_ kind: RoleTransportKind) -> Bool {
         switch kind {
         case .openAICompatible, .mimoServe, .acp: return true
@@ -153,6 +165,10 @@ package enum RoutedImagesPolicy {
     /// журнал это фиксирует). Пустое множество возможно только когда ни один
     /// транспорт не переносит изображения.
     /// Зависимости: `RoleTransportKind`, `ModelAssignment`.
+    /// - Input: `roles` — [ModelRole], `primary` — ModelAssignment, `assignments` — (ModelRole) -> ModelAssignment?, `visionSupport` — (ModelAssignment) -> Bool?, `transportKind` — (ModelAssignment) -> RoleTransportKind
+    /// - Output: Set<ModelRole>
+    /// - What: Roles whose request must include the attached images.
+    /// - Dependencies: `ModelRole`, `ModelAssignment`, `RoleTransportKind`
     package static func imageCarryingRoles(
         roles: [ModelRole],
         primary: ModelAssignment,
@@ -227,6 +243,10 @@ package struct RoleRequestExecutor {
     /// Выход: реальный ответ модели с usage; любая недоступность — явная ошибка.
     /// Зависимости: `RoleTransportResolver`, `DirectChatClient`,
     /// `OpenCodeServeClient`, `MimoServeClient`, `ACPClient`.
+    /// - Input: `role` — ModelRole, `assignment` — ModelAssignment, `input` — String, `images` — [ClipboardImage]
+    /// - Output: ModelRoleResult
+    /// - What: Sends one role request to exactly the assigned model.
+    /// - Dependencies: `ModelRole`, `ModelAssignment`, `ClipboardImage`, `ModelRoleResult`, `RoleTransportResolver.kind`, `ModelRoutingError.imagesUnsupported`
     package func send(role: ModelRole,
               assignment: ModelAssignment,
               input: String,
@@ -275,6 +295,10 @@ package struct RoleRequestExecutor {
     /// Вход: endpoint/key/model из резолвера, параметры назначения, текст,
     /// изображения. Выход: текст, reasoning, usage и сырой ответ провайдера.
     /// Зависимости: `DirectChatClient.send`, `DirectChatMessage.imageParts`.
+    /// - Input: `baseURL` — String, `apiKey` — String?, `model` — String, `assignment` — ModelAssignment, `input` — String, `images` — [ClipboardImage]
+    /// - Output: ModelRoleResult
+    /// - What: OpenAI-compatible one-shot with real multimodal parts for vision.
+    /// - Dependencies: `ModelAssignment`, `ClipboardImage`, `ModelRoleResult`, `DirectChatMessage`, `DirectChatMessage.imageParts`, `DirectChatClient.send`
     private func sendOpenAI(baseURL: String,
                             apiKey: String?,
                             model: String,
@@ -316,6 +340,10 @@ package struct RoleRequestExecutor {
     /// Вход: назначение, текст узла, изображения. Выход: текст ответа сервера.
     /// Зависимости: `MimoServeClient.createSession/sendMessage`,
     /// `MessagePartsBuilder`, `SessionSendLogic`.
+    /// - Input: `assignment` — ModelAssignment, `input` — String, `images` — [ClipboardImage]
+    /// - Output: ModelRoleResult
+    /// - What: MiMo Serve role request over a fresh ephemeral session: a role node is an independent one-shot conversation and must not write into the visible chat's server session.
+    /// - Dependencies: `ModelAssignment`, `ClipboardImage`, `ModelRoleResult`, `MimoServeClient`, `MessagePartsBuilder.build`, `MessageSendOptions`
     private func sendMimo(assignment: ModelAssignment,
                           input: String,
                           images: [ClipboardImage]) async throws -> ModelRoleResult {
@@ -346,6 +374,10 @@ package struct RoleRequestExecutor {
     /// Вход: endpoint/key/model, назначение, текст, изображения.
     /// Выход: текст, reasoning и usage из ответа ACP.
     /// Зависимости: `ACPClient.sendChatCompletion`, `ACPMessageBuilder`.
+    /// - Input: `baseURL` — String, `apiKey` — String, `model` — String, `assignment` — ModelAssignment, `input` — String, `images` — [ClipboardImage]
+    /// - Output: ModelRoleResult
+    /// - What: ACP role request as a non-streaming chat completion with real image parts (vision) — same contract as the interactive ACP branch.
+    /// - Dependencies: `ModelAssignment`, `ClipboardImage`, `ModelRoleResult`, `ACPClient`, `ModelRoutingError.unavailableProvider`, `ACPMessageBuilder.buildUserMessage`
     private func sendACP(baseURL: String,
                          apiKey: String,
                          model: String,

@@ -80,6 +80,10 @@ package struct WebToolApprovalDetails: Equatable {
 
     // MARK: - Description building
 
+    /// - Input: инструмент (или nil) и его имя.
+    /// - Output: описание действия для карточки.
+    /// - What: switch по инструменту, неизвестный описывает фразой.
+    /// - Dependencies: `WebEmulatedTool`.
     private static func action(for tool: WebEmulatedTool?, toolName: String) -> String {
         guard let tool else { return "Run the \(toolName) tool (unrecognized by this build)." }
         switch tool {
@@ -101,6 +105,10 @@ package struct WebToolApprovalDetails: Equatable {
         }
     }
 
+    /// - Input: инструмент, аргументы, корень.
+    /// - Output: строка расположения действия.
+    /// - What: run_command показывает рабочий каталог, остальные — путь.
+    /// - Dependencies: `WebEmulatedTool`.
     private static func location(for tool: WebEmulatedTool?,
                                  arguments: [String: String],
                                  projectRoot: String) -> String {
@@ -113,6 +121,10 @@ package struct WebToolApprovalDetails: Equatable {
         return projectRoot
     }
 
+    /// - Input: инструмент, аргументы, корень.
+    /// - Output: описание последствий.
+    /// - What: по типу инструмента объясняет, что изменится.
+    /// - Dependencies: `WebEmulatedTool`.
     private static func impact(for tool: WebEmulatedTool?,
                                arguments: [String: String],
                                projectRoot: String) -> String {
@@ -148,6 +160,10 @@ package struct WebToolApprovalDetails: Equatable {
         }
     }
 
+    /// - Input: контекст модели.
+    /// - Output: очищенное пояснение или nil.
+    /// - What: вырезает tool-блоки и лишние пробелы.
+    /// - Dependencies: `NSRegularExpression`.
     private static func rationale(from modelContext: String) -> String? {
         var text = modelContext
         if let regex = try? NSRegularExpression(pattern: "```tool[\\s\\S]*?```") {
@@ -159,6 +175,10 @@ package struct WebToolApprovalDetails: Equatable {
         return bounded(trimmed, limit: 600)
     }
 
+    /// - Input: ключ и сырое значение.
+    /// - Output: безопасное отображаемое значение.
+    /// - What: секреты редактирует, длинные тексты экранирует и обрезает.
+    /// - Dependencies: `isSensitive`, `escapedPreview`, `bounded`.
     private static func displayValue(key: String, raw: String) -> String {
         if isSensitive(key: key) { return "<redacted>" }
         switch key {
@@ -171,12 +191,20 @@ package struct WebToolApprovalDetails: Equatable {
         }
     }
 
+    /// - Input: ключ.
+    /// - Output: true, если ключ похож на секрет.
+    /// - What: ищет password/token/secret/api_key/… в lowercase.
+    /// - Dependencies: нет.
     private static func isSensitive(key: String) -> Bool {
         let lower = key.lowercased()
         return ["password", "token", "secret", "api_key", "apikey", "authorization"]
             .contains { lower.contains($0) }
     }
 
+    /// - Input: строка и лимит.
+    /// - Output: экранированный и обрезанный preview.
+    /// - What: экранирует `\`, переводы строк и кавычки, затем обрезает.
+    /// - Dependencies: `bounded`.
     private static func escapedPreview(_ raw: String, limit: Int) -> String {
         let escaped = raw
             .replacingOccurrences(of: "\\", with: "\\\\")
@@ -186,6 +214,10 @@ package struct WebToolApprovalDetails: Equatable {
         return bounded(escaped, limit: limit)
     }
 
+    /// - Input: строка и лимит.
+    /// - Output: строка не длиннее лимита с пометкой длины при обрезке.
+    /// - What: обрезает по prefix.
+    /// - Dependencies: нет.
     private static func bounded(_ raw: String, limit: Int) -> String {
         guard raw.count > limit else { return raw }
         return String(raw.prefix(limit)) + "… (\(raw.count) chars)"

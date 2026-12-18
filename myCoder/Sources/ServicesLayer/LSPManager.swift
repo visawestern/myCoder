@@ -28,6 +28,10 @@ package actor LSPManager {
     /// Input: file path + project root. Output: a ready client, or nil when
     /// no enabled server covers the language. Dependencies: the LSP registry,
     /// executable resolution, `LSPClient.start`.
+    /// - Input: `path` — String, `projectRoot` — String
+    /// - Output: LSPClient?
+    /// - What: The enabled server for this file, started on first use. no enabled server covers the language. Dependencies: the LSP registry, executable resolution, `LSPClient.start`.
+    /// - Dependencies: `LSPClient`, `LSPRegistryManager.load`, `LSPServerSelection.select`, `ProcessInfo.processInfo`, `PATH`, `LSPDiscovery.resolveExecutable`
     package func client(forPath path: String, projectRoot: String) async -> LSPClient? {
         let records = LSPRegistryManager.load(homeDirectory: homeDirectory, fileManager: fileManager)
         guard let record = LSPServerSelection.select(records: records, path: path) else {
@@ -68,6 +72,10 @@ package actor LSPManager {
     /// Diagnostics for one file as a formatted report, or nil when no server
     /// is configured for its language. Input: path + project root.
     /// Output: text for the model (clean files still get a one-line report).
+    /// - Input: `path` — String, `projectRoot` — String, `timeout` — TimeInterval?
+    /// - Output: String?
+    /// - What: Diagnostics for one file as a formatted report, or nil when no server is configured for its language. Input: path + project root.
+    /// - Dependencies: `TimeInterval`, `LSPDiagnosticsFormatter.summary`
     package func diagnosticsSummary(path: String, projectRoot: String,
                             timeout: TimeInterval? = nil) async -> String? {
         guard let client = await client(forPath: path, projectRoot: projectRoot) else {
@@ -88,6 +96,10 @@ package actor LSPManager {
     /// Input: operation + file position. Output: formatted text; errors are
     /// returned as `error: …` so the tool call never throws into the turn.
     /// Dependencies: the selected client, `LSPResultFormatting`.
+    /// - Input: `operation` — String, `path` — String, `projectRoot` — String, `line` — Int, `column` — Int, `limit` — Int
+    /// - Output: String
+    /// - What: Run one explicit LSP operation for the agent's `lsp` tool. returned as `error: …` so the tool call never throws into the turn.
+    /// - Dependencies: `Enable`, `Settings`, `Language`, `Servers`, `LSP`, `LSPDiagnosticsFormatter.summary`
     package func perform(operation: String,
                  path: String,
                  projectRoot: String,
@@ -125,6 +137,10 @@ package actor LSPManager {
     }
 
     /// Stop every live server (app termination, settings reset).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Stop every live server (app termination, settings reset).
+    /// - Dependencies: нет
     package func shutdownAll() async {
         let live = clients.values
         clients.removeAll()
@@ -135,6 +151,10 @@ package actor LSPManager {
 
     /// Allow a failed server to be launched again after the user edits its
     /// configuration. Input: optional id (nil clears all). Output: none.
+    /// - Input: `serverID` — String?
+    /// - Output: нет
+    /// - What: Allow a failed server to be launched again after the user edits its configuration. Input: optional id (nil clears all). Output: none.
+    /// - Dependencies: нет
     package func resetFailures(serverID: String? = nil) {
         if let serverID {
             failures.removeValue(forKey: serverID)
@@ -143,6 +163,10 @@ package actor LSPManager {
         }
     }
 
+    /// - Input: `path`; `projectRoot`.
+    /// - Output: путь относительно корня или исходный путь.
+    /// - What: срезает префикс корня для компактного показа.
+    /// - Dependencies: нет.
     private func displayPath(_ path: String, projectRoot: String) -> String {
         let root = projectRoot.hasSuffix("/") ? projectRoot : projectRoot + "/"
         guard path.hasPrefix(root) else { return path }

@@ -72,6 +72,10 @@ package enum RoutedTurnLogic {
     /// nodes» и providerID из всех провайдеров (sorted, «+»); nil, если ни
     /// один провайдер не сообщил токенов.
     /// Зависимости: `UsageCapture`, `TurnRouteJournalEntry`.
+    /// - Input: `entries` — [TurnRouteJournalEntry]
+    /// - Output: UsageCapture?
+    /// - What: Sums provider-reported tokens of all journalled nodes into one capture.
+    /// - Dependencies: `TurnRouteJournalEntry`, `UsageCapture`
     package static func aggregateUsage(entries: [TurnRouteJournalEntry]) -> UsageCapture? {
         let prompt = entries.reduce(0) { $0 + ($1.usage?.inputTokens ?? 0) }
         let completion = entries.reduce(0) { $0 + ($1.usage?.outputTokens ?? 0) }
@@ -110,6 +114,10 @@ package enum RoutedTurnLogic {
         return result.isEmpty ? chip : result
     }
 
+    /// - Input: `entries` — журнал маршрутизации хода.
+    /// - Output: короткие подписи «роль → провайдер/модель» с ⚠️ для незавершённых.
+    /// - What: готовит строки для UI-панели маршрутов.
+    /// - Dependencies: `TurnRouteJournalEntry`.
     package static func chips(entries: [TurnRouteJournalEntry]) -> [String] {
         entries.map { entry in
             let prefix = entry.isCompleted ? "" : "⚠️ "
@@ -123,6 +131,10 @@ package enum RoutedTurnLogic {
     /// Вход: журнал (ищем последний узел с ошибкой), ошибка графа.
     /// Выход: пользовательское сообщение.
     /// Зависимости: `TurnRouteJournalEntry`.
+    /// - Input: `entries` — [TurnRouteJournalEntry], `error` — Error
+    /// - Output: String
+    /// - What: Honest failure text: names the failed node, its real assignment and the fact that no alternative provider was silently used (M1 contract).
+    /// - Dependencies: `TurnRouteJournalEntry`, `No`, `Route`
     package static func failureMessage(entries: [TurnRouteJournalEntry], error: Error) -> String {
         guard let failed = entries.last(where: { $0.error != nil }) else {
             return "\(error.localizedDescription) No fallback provider was used."
@@ -137,6 +149,10 @@ package enum RoutedTurnLogic {
     /// Вход: отчёт графа с outcome .reviewLimitReached.
     /// Выход: текст для сообщения чата.
     /// Зависимости: `ReviewResponseParser`.
+    /// - Input: `report` — TurnRouteReport
+    /// - Output: String
+    /// - What: Visible degradation for the review limit: the concrete findings plus the last real draft, so the user never loses produced work.
+    /// - Dependencies: `TurnRouteReport`, `Review`, `NOT`
     package static func reviewLimitText(report: TurnRouteReport) -> String {
         let findings = report.entries.last(where: { $0.role == .review })?.result ?? ""
         let draft = report.entries.last(where: { $0.role == .execution || $0.role == .correction })?.result ?? ""
@@ -152,6 +168,10 @@ package enum RoutedTurnLogic {
     /// Вход: файлы вложения. Выход: `ClipboardImage` только для файлов, чей
     /// mime по каталогу — изображение и чьё содержимое действительно читается.
     /// Зависимости: `MessagePartsBuilder`, `ClipboardImage.init?(imageData:)`.
+    /// - Input: `files` — [FileInfo]
+    /// - Output: [ClipboardImage]
+    /// - What: Reads attached files that are real images into transportable payloads.
+    /// - Dependencies: `FileInfo`, `ClipboardImage`, `MessagePartsBuilder.mimeType`, `MessagePartsBuilder.isImageMimeType`, `FileManager.default`, `ClipboardImage.from`
     package static func imageAttachments(files: [FileInfo]) -> [ClipboardImage] {
         files.compactMap { file in
             guard let path = file.path, !path.isEmpty else { return nil }
@@ -170,6 +190,10 @@ package enum RoutedTurnLogic {
     /// Выход: throws `ModelRoutingError` при любой неполноте/недоступности;
     /// .correction валидируется всегда, когда в графе есть .review.
     /// Зависимости: `ModelRouteResolver.validatedAssignment`.
+    /// - Input: `graph` — TurnRouteGraph, `resolver` — ModelRouteResolver, `availableModels` — [String: [String]], `visionSupport` — [ModelAssignment: Bool]
+    /// - Output: нет
+    /// - What: Pre-send validation of EVERY node the graph can execute, against the real catalog. Fails loudly before any request leaves the machine.
+    /// - Dependencies: `TurnRouteGraph`, `ModelRouteResolver`, `ModelAssignment`, `ModelRoutingError.visionUnavailable`
     package static func validateAllRoles(
         graph: TurnRouteGraph,
         resolver: ModelRouteResolver,
@@ -194,6 +218,10 @@ package enum RoutedTurnLogic {
     /// Вход: отчёт графа + ошибка (если граф не дошёл до конца).
     /// Выход: `RoutedTurnOutcome`.
     /// Зависимости: `aggregateUsage`, `chips`, `failureMessage`, `reviewLimitText`.
+    /// - Input: `report` — TurnRouteReport, `error` — Error?
+    /// - Output: RoutedTurnOutcome
+    /// - What: Folds the runner outcome into the UI-facing result. The journal is preserved on every path: failure, cancellation and review limit.
+    /// - Dependencies: `TurnRouteReport`, `RoutedTurnOutcome`, `RoutedTurnStatus`, `CancellationError`
     package static func outcome(report: TurnRouteReport, error: Error?) -> RoutedTurnOutcome {
         let status: RoutedTurnStatus
         let finalText: String?
@@ -238,6 +266,10 @@ package enum RoutedTurnExecutor {
     /// выполненных узлов, суммарный usage, chips и сырые ответы.
     /// Зависимости: `TurnRouteGraph`, `TurnRouteRunner`, `ModelRouteResolver`,
     /// `RoutedImagesPolicy`, `RoleRequestExecutor`, `RoleTransportResolver`.
+    /// - Input: `snapshot` — RoutedTurnSnapshot, `progress` — (@Sendable (ModelRole, ModelAssignment) -> Void)?, `transport` — DirectChatTransport?
+    /// - Output: RoutedTurnOutcome
+    /// - What: Runs the whole graph for one send.
+    /// - Dependencies: `RoutedTurnSnapshot`, `ModelRole`, `ModelAssignment`, `DirectChatTransport`, `RoutedTurnOutcome`, `TurnRouteGraph.build`
     package static func run(
         snapshot: RoutedTurnSnapshot,
         progress: (@Sendable (ModelRole, ModelAssignment) -> Void)? = nil,

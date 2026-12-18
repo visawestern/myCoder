@@ -5,6 +5,10 @@ import MyCoderStorage
 /// Discovery of the real model list from a vendor's web UI (plan Раздел 13 п.4).
 package enum WebModelDiscovery {
     /// A provider can refresh its model list when it has a non-empty dropdown selector.
+    /// - Input: `config` — WebProviderConfig
+    /// - Output: Bool
+    /// - What: A provider can refresh its model list when it has a non-empty dropdown selector.
+    /// - Dependencies: `WebProviderConfig`, `WebProviderCatalog.loadBundled`
     package static func canRefresh(_ config: WebProviderConfig) -> Bool {
         (try? WebProviderCatalog.loadBundled().selectors(for: config.vendor.id))?.modelDropdown.isEmpty == false
     }
@@ -12,6 +16,10 @@ package enum WebModelDiscovery {
     /// Read the vendor's model dropdown via the browser bridge and return the
     /// real parsed models. Returns nil if the dropdown isn't found, is empty,
     /// or throws — never silently successful with stale data.
+    /// - Input: `bridge` — BrowserAutomationBridge, `dropdownSelector` — String, `vendor` — WebChatVendor, `includeAllModels` — Bool, `internalComplete` — (([DirectChatMessage]) async throws -> String)?
+    /// - Output: [WebProviderModel]?
+    /// - What: Read the vendor's model dropdown via the browser bridge and return the real parsed models. Returns nil if the dropdown isn't found, is empty, or throws — never silently successful with stale data.
+    /// - Dependencies: `BrowserAutomationBridge`, `WebChatVendor`, `DirectChatMessage`, `WebProviderModel`, `WebProviderCatalog.loadBundled`, `New`
     package static func discover(using bridge: BrowserAutomationBridge,
                         dropdownSelector: String,
                         vendor: WebChatVendor,
@@ -196,6 +204,10 @@ package enum WebModelDiscovery {
     /// renders a composer, but the body carries "Войдите в систему" CTAs and
     /// the "model switcher" opens a Sign-in overlay — discovery then scraped
     /// login chrome as "model candidates". The login marker alone is decisive.
+    /// - Input: `bridge` — BrowserAutomationBridge
+    /// - Output: Bool
+    /// - What: Detects a vendor login wall (the embedded page shows Sign-in CTAs). Live evidence (ChatGPT 2026-09-06): a logged-out chatgpt.com still renders a composer, but the body carries "Войдите в систему" CTAs and the "model switcher" opens a Sign-in overlay — discovery then scraped login chrome as "model candidates". The login marker alone is decisive.
+    /// - Dependencies: `BrowserAutomationBridge`
     package static func isLoginWall(using bridge: BrowserAutomationBridge) async -> Bool {
         let text = ((try? await bridge.pageText()) ?? "").lowercased()
         let loginMarkers = [
@@ -210,6 +222,10 @@ package enum WebModelDiscovery {
     /// "Pro or Max" / "Требуется тариф") — clicking such items navigates the
     /// page to an upsell screen instead of selecting a model (live Claude
     /// evidence 2026-09-06: /upgrade?from=model_selector killed the session).
+    /// - Input: `bridge` — BrowserAutomationBridge, `modelItemSelector` — String, `label` — String
+    /// - Output: Bool
+    /// - What: True when the model's menu item carries a tier/plan gate ("Upgrade" / "Pro or Max" / "Требуется тариф") — clicking such items navigates the page to an upsell screen instead of selecting a model (live Claude evidence 2026-09-06: /upgrade?from=model_selector killed the session).
+    /// - Dependencies: `BrowserAutomationBridge`
     package static func menuItemIsUpgradeGated(using bridge: BrowserAutomationBridge,
                                        modelItemSelector: String,
                                        label: String) async -> Bool {
@@ -233,6 +249,10 @@ package enum WebModelDiscovery {
     /// the dropdown, the provider is still perfectly usable — the honest
     /// representation is the mode presets the UI actually exposes, instead
     /// of reporting a discovery failure for a page that has nothing to find.
+    /// - Input: `bridge` — BrowserAutomationBridge, `vendor` — WebChatVendor
+    /// - Output: [WebProviderModel]?
+    /// - What: The 2026 ChatGPT web UI (free accounts) has NO model switcher at all: one automatic model plus a Reasoning on/off composer pill ("Размышление"/"Thinking", aria-pressed). When a site redesign removes the dropdown, the provider is still perfectly usable — the honest representation is the mode presets the UI actually exposes, instead of reporting a discovery failure for a page that has nothing to find.
+    /// - Dependencies: `BrowserAutomationBridge`, `WebChatVendor`, `WebProviderModel`, `ChatGPT`, `Auto`, `Reasoning`
     private static func chatGPTModeFallback(using bridge: BrowserAutomationBridge,
                                             vendor: WebChatVendor) async -> [WebProviderModel]? {
         guard vendor == .chatgpt else { return nil }
@@ -258,12 +278,20 @@ package enum WebModelDiscovery {
         ]
     }
 
+    /// - Input: `name` — имя модели.
+    /// - Output: модель с активным discovery-статусом.
+    /// - What: помечает модель найденной в живом списке.
+    /// - Dependencies: `WebProviderModel`.
     private static func liveModel(_ name: String) -> WebProviderModel {
         WebProviderModel(name: name,
                          discoveryStatus: .active,
                          isLiveDiscovered: true)
     }
 
+    /// - Input: DOM-кандидаты и вендор.
+    /// - Output: уникальные нормализованные имена видимых/выбираемых листьев.
+    /// - What: фильтрует по видимости/выбору/disabled/leaf и дедуплицирует.
+    /// - Dependencies: `WebModelDOMItem`, `WebModelListParser.normalize`.
     private static func validatedNames(_ candidates: [WebModelDOMItem], vendor: WebChatVendor) -> [String] {
         var seen = Set<String>()
         return candidates.compactMap { candidate in
@@ -278,6 +306,10 @@ package enum WebModelDiscovery {
     /// Discover every model exposed through nested/secondary model menus.
     /// The page remains the source of truth; the bounded depth prevents a broken
     /// menu from producing an infinite browser loop.
+    /// - Input: `bridge` — BrowserAutomationBridge, `dropdownSelector` — String, `vendor` — WebChatVendor, `maxExpansionDepth` — Int
+    /// - Output: [WebProviderModel]?
+    /// - What: Discover every model exposed through nested/secondary model menus. The page remains the source of truth; the bounded depth prevents a broken menu from producing an infinite browser loop.
+    /// - Dependencies: `BrowserAutomationBridge`, `WebChatVendor`, `WebProviderModel`, `Expand`, `More`, `Show`
     package static func discoverAllModels(using bridge: BrowserAutomationBridge,
                                   dropdownSelector: String,
                                   vendor: WebChatVendor,
@@ -333,6 +365,10 @@ package enum WebModelDiscovery {
     /// Probe effort after selecting each live model. A model with no visible
     /// thinking control receives an empty capability list, which the UI uses to
     /// hide its custom effort selector rather than inventing a global setting.
+    /// - Input: `bridge` — BrowserAutomationBridge, `dropdownSelector` — String, `vendor` — WebChatVendor, `models` — [WebProviderModel], `effortDropdownSelector` — String?
+    /// - Output: [WebProviderModel]
+    /// - What: Probe effort after selecting each live model. A model with no visible thinking control receives an empty capability list, which the UI uses to hide its custom effort selector rather than inventing a global setting.
+    /// - Dependencies: `BrowserAutomationBridge`, `WebChatVendor`, `WebProviderModel`, `WebProviderCatalog.loadBundled`, `AppLog.append`, `Upgrade`
     package static func discoverModelCapabilities(using bridge: BrowserAutomationBridge,
                                           dropdownSelector: String,
                                           vendor: WebChatVendor,
@@ -441,6 +477,10 @@ package enum WebModelDiscovery {
     /// Probe the currently selected model's visible parameter controls. This is
     /// intentionally descriptive: a vendor may expose only some controls, so
     /// absent values remain nil and are never treated as defaults.
+    /// - Input: `bridge` — BrowserAutomationBridge
+    /// - Output: WebModelParameterProfile
+    /// - What: Probe the currently selected model's visible parameter controls. This is intentionally descriptive: a vendor may expose only some controls, so absent values remain nil and are never treated as defaults.
+    /// - Dependencies: `BrowserAutomationBridge`, `WebModelParameterProfile`, `Boolean`, `Number.isNaN`, `Number`, `JSON.stringify`
     package static func discoverParameterProfile(using bridge: BrowserAutomationBridge) async -> WebModelParameterProfile {
         let script = """
         (function() {

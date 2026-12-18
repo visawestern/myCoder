@@ -22,6 +22,10 @@ package enum WebSessionLimitLogic {
     ]
 
     /// True when a response indicates the session must be restarted.
+    /// - Input: `responseText` — String
+    /// - Output: Bool
+    /// - What: True when a response indicates the session must be restarted.
+    /// - Dependencies: нет
     package static func isSessionLimitReached(responseText: String) -> Bool {
         let haystack = responseText.lowercased()
         return limitMarkers.contains { haystack.contains($0.lowercased()) }
@@ -32,6 +36,10 @@ package enum WebSessionLimitLogic {
     /// of the goal and the last few exchanges — NOT the whole transcript (that's
     /// what overflowed). The summary is provided by the caller (e.g. from goal +
     /// recent tool results), never fabricated here.
+    /// - Input: `systemPreamble` — String, `goal` — String?, `recentSummary` — String
+    /// - Output: String
+    /// - What: Build a compact carry-over context to seed a fresh session after a limit (plan Блок 2 п.21 reinjection). Keeps the tool preamble + a short summary of the goal and the last few exchanges — NOT the whole transcript (that's recent tool results), never fabricated here.
+    /// - Dependencies: `Current`, `Context`
     package static func carryOverSeed(systemPreamble: String, goal: String?, recentSummary: String) -> String {
         var parts: [String] = [systemPreamble]
         if let goal = goal, !goal.isEmpty {
@@ -77,12 +85,24 @@ package enum WebPromptChunker {
     /// The budget is enforced on UTF-8 BYTES, not characters: live Kimi
     /// (audit 2026-09-08) turns any paste over ~4000 bytes into a .txt
     /// attachment, and a 6000-character Cyrillic prompt is 12000 bytes.
+    /// - Input: `prompt` — String, `budget` — Int
+    /// - Output: [String]
+    /// - What: Split a prompt into ordered message parts. If it fits the budget, returns a single element (unwrapped). Never splits inside a fenced block. The budget is enforced on UTF-8 BYTES, not characters: live Kimi (audit 2026-09-08) turns any paste over ~4000 bytes into a .txt attachment, and a 6000-character Cyrillic prompt is 12000 bytes.
+    /// - Dependencies: нет
     package static func split(_ prompt: String, budget: Int = defaultBudget) -> [String] {
         guard prompt.data(using: .utf8)?.count ?? prompt.count > budget else { return [prompt] }
         let segments = semanticSegments(prompt)
         var chunks: [String] = []
         var current = ""
+        /// - Input: нет.
+        /// - Output: размер `current` в UTF-8 байтах (или символах).
+        /// - What: вспомогательная оценка размера буфера.
+        /// - Dependencies: `current`.
         func currentBytes() -> Int { current.data(using: .utf8)?.count ?? current.count }
+        /// - Input: `s`.
+        /// - Output: размер строки в UTF-8 байтах (или символах).
+        /// - What: вспомогательная оценка размера.
+        /// - Dependencies: нет.
         func segBytes(_ s: String) -> Int { s.data(using: .utf8)?.count ?? s.count }
         for seg in segments {
             if segBytes(seg) > budget {
@@ -109,6 +129,10 @@ package enum WebPromptChunker {
 
     /// Wrap chunks with the continuation protocol (headers), so the model knows
     /// to wait until the final part (plan: split prompt without normal text tools).
+    /// - Input: `chunks` — [String]
+    /// - Output: [String]
+    /// - What: Wrap chunks with the continuation protocol (headers), so the model knows to wait until the final part (plan: split prompt without normal text tools).
+    /// - Dependencies: нет
     package static func wrapForContinuation(_ chunks: [String]) -> [String] {
         guard chunks.count > 1 else { return chunks }
         let total = chunks.count
@@ -125,6 +149,10 @@ package enum WebPromptChunker {
     /// otherwise a chunk at exactly the budget becomes over-budget once its
     /// "[PART 1/2 — do not answer yet…]" header is prepended (audit
     /// 2026-09-09: a 3800-byte chunk grew to 3858 bytes wrapped).
+    /// - Input: `prompt` — String, `budget` — Int
+    /// - Output: [String]
+    /// - What: Convenience: split + wrap in one call. The continuation headers are added AFTER splitting, so the splitter reserves their byte overhead — otherwise a chunk at exactly the budget becomes over-budget once its "[PART 1/2 — do not answer yet…]" header is prepended (audit 2026-09-09: a 3800-byte chunk grew to 3858 bytes wrapped).
+    /// - Dependencies: нет
     package static func chunkedMessages(_ prompt: String, budget: Int = defaultBudget) -> [String] {
         let headerOverhead = String(format: continuationHeader, 99, 99).utf8.count + 1
         return wrapForContinuation(split(prompt, budget: max(budget - headerOverhead, 256)))
@@ -134,12 +162,20 @@ package enum WebPromptChunker {
 
     /// Break text into segments on paragraph boundaries, keeping fenced code
     /// blocks (``` ... ```) intact as single segments.
+    /// - Input: `text` — String
+    /// - Output: [String]
+    /// - What: Break text into segments on paragraph boundaries, keeping fenced code blocks (``` ... ```) intact as single segments.
+    /// - Dependencies: нет
     package static func semanticSegments(_ text: String) -> [String] {
         var segments: [String] = []
         var buffer: [String] = []
         var inFence = false
         var fenceBuffer: [String] = []
 
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: склеивает буфер, делит по пустым строкам и добавляет сегменты.
+        /// - Dependencies: `buffer`, `segments`.
         func flushBuffer() {
             let joined = buffer.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
             if !joined.isEmpty {
@@ -179,9 +215,17 @@ package enum WebPromptChunker {
     /// A single line longer than the budget is hard-cut by CHARACTERS — the
     /// paste budget is a hard vendor limit (Kimi .txt-attachment), and a
     /// mid-word cut is preferable over an over-budget message.
+/// - Input: `segment` — String, `budget` — Int
+/// - Output: [String]
+/// - What: Split an oversized segment on line boundaries only (never mid-line). Byte-aware like `split` (a Cyrillic line counts double in UTF-8). A single line longer than the budget is hard-cut by CHARACTERS — the paste budget is a hard vendor limit (Kimi .txt-attachment), and a mid-word cut is preferable over an over-budget message.
+/// - Dependencies: нет
     package static func hardSplitByLines(_ segment: String, budget: Int) -> [String] {
         var result: [String] = []
         var current = ""
+        /// - Input: `s`.
+        /// - Output: размер строки в UTF-8 байтах (или символах).
+        /// - What: вспомогательная оценка размера.
+        /// - Dependencies: нет.
         func bytes(_ s: String) -> Int { s.data(using: .utf8)?.count ?? s.count }
         for line in segment.components(separatedBy: "\n") {
             if bytes(line) > budget {
@@ -202,6 +246,10 @@ package enum WebPromptChunker {
 
     /// Cut one line into consecutive substrings each within the byte budget.
     /// Operates on UTF-8 scalars so multi-byte characters are never torn.
+    /// - Input: `line` — String, `budget` — Int
+    /// - Output: [String]
+    /// - What: Cut one line into consecutive substrings each within the byte budget. Operates on UTF-8 scalars so multi-byte characters are never torn.
+    /// - Dependencies: нет
     private static func hardSplitByBytes(_ line: String, budget: Int) -> [String] {
         var chunks: [String] = []
         var current = ""

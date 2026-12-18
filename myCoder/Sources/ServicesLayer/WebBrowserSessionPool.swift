@@ -69,6 +69,10 @@ package enum WebBrowserActionJournal {
     package static let storageKey = "com.mycoder.webBrowserActionJournal"
     package static let maxRecords = 500
 
+    /// - Input: `defaults`.
+    /// - Output: сохранённые записи действий или пустой массив.
+    /// - What: декодирует JSON по ключу хранилища, молча отдавая пусто.
+    /// - Dependencies: `storageKey`, `JSONDecoder`, `WebBrowserActionRecord`.
     package static func load(defaults: UserDefaults = .standard) -> [WebBrowserActionRecord] {
         guard let data = defaults.data(forKey: storageKey),
               let records = try? JSONDecoder().decode([WebBrowserActionRecord].self, from: data) else {
@@ -77,6 +81,10 @@ package enum WebBrowserActionJournal {
         return records
     }
 
+    /// - Input: `record`; `defaults`.
+    /// - Output: обновлённый список записей.
+    /// - What: добавляет запись и обрезает хвост до `maxRecords`.
+    /// - Dependencies: `load`, `maxRecords`.
     package static func append(_ record: WebBrowserActionRecord,
                        defaults: UserDefaults = .standard) -> [WebBrowserActionRecord] {
         var records = load(defaults: defaults)

@@ -6,6 +6,10 @@ import MyCoderStorage
 /// The prefix is the grouping key used by the settings model list and by the
 /// composer's model dropdown.
 package enum ModelGroupingLogic {
+    /// - Input: id модели.
+    /// - Output: префикс (до `/`) и имя.
+    /// - What: пустой префикс становится nil.
+    /// - Dependencies: нет.
     package static func splitModelID(_ modelID: String) -> (prefix: String?, name: String) {
         if let slashIndex = modelID.firstIndex(of: "/") {
             let prefix = String(modelID[..<slashIndex])
@@ -15,6 +19,10 @@ package enum ModelGroupingLogic {
         return (nil, modelID)
     }
 
+    /// - Input: id моделей.
+    /// - Output: группы по префиксу в порядке первого появления.
+    /// - What: один проход с бакетами вместо O(n²).
+    /// - Dependencies: `splitModelID`.
     package static func groupedModels(_ models: [String]) -> [(prefix: String?, models: [String])] {
         // Single pass: buckets keyed by prefix, first-seen order preserved.
         // A filter-per-prefix implementation is O(n²) and froze the dropdown on
@@ -34,6 +42,10 @@ package enum ModelGroupingLogic {
         return result
     }
 
+    /// - Input: префикс и провайдер.
+    /// - Output: ключ группы.
+    /// - What: `provider::prefix`, без префикса `__all__`.
+    /// - Dependencies: нет.
     package static func groupKey(prefix: String?, providerID: String) -> String {
         "\(providerID)::\(prefix ?? "__all__")"
     }
@@ -41,6 +53,10 @@ package enum ModelGroupingLogic {
     /// Stable key for the nested family disclosure inside a prefix category.
     /// Prefix and provider stay in the key so expanding a family in one
     /// provider can never leak into another provider's list.
+    /// - Input: `prefix` — String?, `family` — String, `providerID` — String
+    /// - Output: String
+    /// - What: Stable key for the nested family disclosure inside a prefix category. Prefix and provider stay in the key so expanding a family in one provider can never leak into another provider's list.
+    /// - Dependencies: нет
     package static func familyGroupKey(prefix: String?, family: String, providerID: String) -> String {
         "\(groupKey(prefix: prefix, providerID: providerID))::family::\(family)"
     }
@@ -68,6 +84,10 @@ package enum ModelGroupingLogic {
     /// The model line a model id belongs to: the part that stays the same for
     /// all variants (`codegemma-1.1-7b` and `codegemma-7b` → `codegemma`).
     /// A version glued to the name (`qwen3.8`) is kept — it is a new line.
+    /// - Input: `modelID` — String
+    /// - Output: String
+    /// - What: The model line a model id belongs to: the part that stays the same for all variants (`codegemma-1.1-7b` and `codegemma-7b` → `codegemma`). A version glued to the name (`qwen3.8`) is kept — it is a new line.
+    /// - Dependencies: нет
     package static func familyKey(for modelID: String) -> String {
         let (_, name) = splitModelID(modelID)
         let lowered = name.lowercased()
@@ -100,6 +120,10 @@ package enum ModelGroupingLogic {
     }
 
     /// Models grouped by their family, keeping the incoming order.
+    /// - Input: `models` — [String]
+    /// - Output: [(family: String, models: [String])]
+    /// - What: Models grouped by their family, keeping the incoming order.
+    /// - Dependencies: нет
     package static func groupedByFamily(_ models: [String]) -> [(family: String, models: [String])] {
         var order: [String] = []
         var buckets: [String: [String]] = [:]
@@ -116,6 +140,10 @@ package enum ModelGroupingLogic {
 
     /// `7b`, `1.5b`, `30b-a3b` style parameter markers. Also accepts `m`
     /// (millions) suffix and optional `a` prefix (e.g. `a800m`).
+    /// - Input: `token` — String
+    /// - Output: Bool
+    /// - What: `7b`, `1.5b`, `30b-a3b` style parameter markers. Also accepts `m` (millions) suffix and optional `a` prefix (e.g. `a800m`).
+    /// - Dependencies: нет
     package static func isSizeToken(_ token: String) -> Bool {
         var candidate = token
         if candidate.hasPrefix("a") { candidate.removeFirst() }
@@ -130,6 +158,10 @@ package enum ModelGroupingLogic {
     }
 
     /// `1.1`, `v2`, `v4.1`, `4v`, `3.1v` style version markers.
+    /// - Input: `token` — String
+    /// - Output: Bool
+    /// - What: `1.1`, `v2`, `v4.1`, `4v`, `3.1v` style version markers.
+    /// - Dependencies: нет
     package static func isVersionToken(_ token: String) -> Bool {
         var candidate = token
         if candidate.hasPrefix("v") { candidate.removeFirst() }
@@ -163,6 +195,10 @@ package struct ModelCapabilityBadge: Equatable, Identifiable {
 
 /// Model metadata shown as small badges under the model name.
 package enum ModelCapabilityLogic {
+    /// - Input: модель, провайдеры, id провайдера.
+    /// - Output: бейджи возможностей модели.
+    /// - What: читает capabilities модели и маппит в бейджи.
+    /// - Dependencies: `MimoProviderResponse`, `ModelCapabilityBadge`.
     package static func badges(
         for modelID: String,
         in providers: [MimoProviderResponse],
@@ -193,6 +229,10 @@ package enum ModelCapabilityLogic {
         return badges
     }
 
+    /// - Input: модель, провайдеры, провайдер.
+    /// - Output: размер контекстного окна или nil.
+    /// - What: ищет модель и берёт лимит контекста.
+    /// - Dependencies: `MimoProviderResponse`.
     package static func contextWindow(
         for modelID: String,
         in providers: [MimoProviderResponse],
@@ -211,6 +251,10 @@ package enum ModelCapabilityLogic {
     /// Вход: `modelID`, каталог провайдеров, `providerID`, карта overrides.
     /// Выход: окно в токенах.
     /// Зависимости: `ContextBudgetLogic.effectiveContextLimit`.
+    /// - Input: `modelID` — String, `providers` — [MimoProviderResponse], `providerID` — String?, `overrides` — [String: ModelMetadataOverride]
+    /// - Output: Int
+    /// - What: Effective context window of a model: manual metadata override first, then the provider metadata, then the bundled catalog/default.
+    /// - Dependencies: `MimoProviderResponse`, `ModelMetadataOverride`, `ModelMetadataStore.loadAll`, `ContextBudgetLogic.effectiveContextLimit`
     package static func effectiveContextWindow(
         for modelID: String,
         in providers: [MimoProviderResponse],
@@ -231,6 +275,10 @@ package enum ModelCapabilityLogic {
     /// Вход: `modelID`, каталог провайдеров, `providerID`, карта overrides.
     /// Выход: лимит выхода в токенах.
     /// Зависимости: `ContextBudgetLogic.effectiveOutputLimit`.
+    /// - Input: `modelID` — String, `providers` — [MimoProviderResponse], `providerID` — String?, `overrides` — [String: ModelMetadataOverride]
+    /// - Output: Int
+    /// - What: Effective output limit of a model: manual metadata override first, then the provider metadata, then the configured default (32k).
+    /// - Dependencies: `MimoProviderResponse`, `ModelMetadataOverride`, `ModelMetadataStore.loadAll`, `ContextBudgetLogic.effectiveOutputLimit`
     package static func effectiveOutputLimit(
         for modelID: String,
         in providers: [MimoProviderResponse],
@@ -245,6 +293,10 @@ package enum ModelCapabilityLogic {
         )
     }
 
+    /// - Input: число токенов.
+    /// - Output: `1M`, `128k` или пусто для <= 0.
+    /// - What: компактно форматирует размер контекста.
+    /// - Dependencies: нет.
     package static func contextLabel(for tokens: Int) -> String {
         guard tokens > 0 else { return "" }
         if tokens >= 1_000_000 {

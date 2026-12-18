@@ -71,6 +71,10 @@ package enum LSPDiscovery {
     /// a literal path wins if executable, then each PATH component.
     /// `xcrun` is special-cased: it is always present on macOS and its
     /// argument carries the real tool (e.g. `xcrun sourcekit-lsp`).
+    /// - Input: `command` — String, `searchPath` — String?, `fileManager` — FileManager
+    /// - Output: String?
+    /// - What: Resolve a launch command to an executable path. Mirrors `which`: a literal path wins if executable, then each PATH component. `xcrun` is special-cased: it is always present on macOS and its argument carries the real tool (e.g. `xcrun sourcekit-lsp`).
+    /// - Dependencies: `FileManager`, `ObjCBool`
     package static func resolveExecutable(_ command: String,
                                   searchPath: String?,
                                   fileManager: FileManager) -> String? {
@@ -97,6 +101,10 @@ package enum LSPDiscovery {
     }
 
     /// Which of the given specs are actually installed (executable resolves).
+    /// - Input: `specs` — [LSPServerSpec], `searchPath` — String?, `fileManager` — FileManager
+    /// - Output: [LSPServerSpec]
+    /// - What: Which of the given specs are actually installed (executable resolves).
+    /// - Dependencies: `LSPServerSpec`, `FileManager`, `ProcessInfo.processInfo`, `PATH`
     package static func available(specs: [LSPServerSpec] = standardServers,
                           searchPath: String? = nil,
                           fileManager: FileManager = .default) -> [LSPServerSpec] {

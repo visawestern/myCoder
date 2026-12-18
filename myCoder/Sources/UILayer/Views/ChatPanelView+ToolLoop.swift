@@ -14,6 +14,10 @@ extension ChatPanelView {
     /// режим агента, «ход читал внешний источник» (п. 8.2). Выход: `[PreparedLocalToolCall]`.
     /// Зависимости: `WebToolProtocolEmulator`, `PlanModeToolPolicy`,
     /// `WebToolAccessGate`, `OutOfProjectAccessLogic`.
+    /// - Input: `calls` — [WebToolCall], `modelContext` — String, `projectRoot` — String, `accessLevel` — AccessLevel, `agentMode` — AgentMode, `afterExternalRead` — Bool
+    /// - Output: [PreparedLocalToolCall]
+    /// - What: Подготавливает локальные tool-вызовы: валидация, denial для read-only режимов, approval для требующих доступа.
+    /// - Dependencies: `WebToolCall`, `AccessLevel`, `AgentMode`, `PreparedLocalToolCall`, `WebToolProtocolEmulator.validate`, `LiveMCPRuntime.shared`
     package func prepareLocalToolCalls(
         _ calls: [WebToolCall],
         modelContext: String,
@@ -108,6 +112,10 @@ extension ChatPanelView {
     /// approved grant lets the call run, a refusal is reported back to the
     /// model as a denial (so it stops retrying and asks the user instead).
     @MainActor
+    /// - Input: `item` — PreparedLocalToolCall, `assistantID` — String
+    /// - Output: OutOfProjectAccessOutcome
+    /// - What: Ask the user for access to a folder outside the project folder.
+    /// - Dependencies: `PreparedLocalToolCall`, `OutOfProjectAccessOutcome`, `OutOfProjectAccessLogic.denialMessage`
     package func resolveOutOfProjectAccess(
         _ item: PreparedLocalToolCall,
         assistantID: String
@@ -133,6 +141,10 @@ extension ChatPanelView {
     /// Вход: approvals, id assistant-сообщения. Выход: нет.
     /// Зависимости: `ToolApprovalCenter`, `appState`, `messageStore`.
     @MainActor
+    /// - Input: `approvals` — [PendingToolApproval], `assistantID` — String
+    /// - Output: нет
+    /// - What: Регистрирует все ожидающие approvals одного сообщения в центре approvals и показывает уведомления.
+    /// - Dependencies: `PendingToolApproval`, `ToolApprovalCenter.shared`, `AppNotification`, `Tool`, `Allow`, `MyCoderAPIServer.appendLog`
     package func enqueueLocalToolApprovals(
         _ approvals: [PendingToolApproval],
         assistantID: String
@@ -195,6 +207,10 @@ extension ChatPanelView {
     /// Зависимости: `DestructiveCommandApprovalLogic`,
     /// `enqueueLocalToolApprovals`, `awaitLocalToolApproval`.
     @MainActor
+    /// - Input: `call` — WebToolCall, `executor` — ProjectWebToolExecutor, `assistantID` — String
+    /// - Output: String
+    /// - What: Исполняет один вызов локального текстового цикла (MiMo Serve). Деструктивная shell-команда сначала показывает КРАСНУЮ карточку и ждёт вердикт; остальные вызовы идут через обычный гейт исполнителя.
+    /// - Dependencies: `WebToolCall`, `ProjectWebToolExecutor`, `DestructiveCommandApprovalLogic.approval`, `DestructiveCommandApprovalLogic.denialMessage`
     package func executeWithDestructiveApproval(
         _ call: WebToolCall,
         executor: ProjectWebToolExecutor,
@@ -218,6 +234,10 @@ extension ChatPanelView {
     /// Выход: нет.
     /// Зависимости: `appState`, `QuestionSoundPlayer`, `AppNotification`.
     @MainActor
+    /// - Input: `pending` — PendingQuestionRequest?
+    /// - Output: нет
+    /// - What: Показывает интерактивный вопрос: карточка над композером, простое (не warning/error) уведомление и короткий звук «вопрошания».
+    /// - Dependencies: `PendingQuestionRequest`, `QuestionSoundPlayer.play`, `AppNotification`, `AppLocalizationKey.locInteractiveQuestion`
     package func presentLocalQuestion(_ pending: PendingQuestionRequest?) {
         if let pending {
             let sessionID = messageStore.currentSessionID
@@ -244,6 +264,10 @@ extension ChatPanelView {
     /// Вход: approval, id assistant-сообщения. Выход: Bool (approved).
     /// Зависимости: `ToolApprovalCenter`, `messageStore`, `appState`.
     @MainActor
+    /// - Input: `approval` — PendingToolApproval, `assistantID` — String
+    /// - Output: Bool
+    /// - What: Ждёт вердикт пользователя по одному approval.
+    /// - Dependencies: `PendingToolApproval`, `ToolApprovalCenter.shared`, `MyCoderAPIServer.appendLog`, `GenerationLogStore.shared`, `ChatConsoleLog.record`
     package func awaitLocalToolApproval(
         _ approval: PendingToolApproval,
         assistantID: String
@@ -268,6 +292,10 @@ extension ChatPanelView {
     /// Вход: id сессии. Выход: нет.
     /// Зависимости: `ToolApprovalCenter`, `messageStore`.
     @MainActor
+    /// - Input: `sessionID` — String
+    /// - Output: нет
+    /// - What: Переприкрепляет ожидающие approvals после переключения чата.
+    /// - Dependencies: `ToolApprovalCenter.shared`
     package func reattachPendingApprovals(sessionID: String) {
         let assistantIDs = Set(
             messageStore.messages
@@ -315,6 +343,10 @@ extension ChatPanelView {
     /// Вход: части, id assistant-сообщения, опциональный контент.
     /// Выход: нет. Зависимости: `messageStore`.
     @MainActor
+    /// - Input: `parts` — [MessagePartContent], `assistantID` — String, `content` — String?
+    /// - Output: нет
+    /// - What: Публикует таймлайн-части в сообщение чата (стриминг).
+    /// - Dependencies: `MessagePartContent`
     package func publishToolParts(
         _ parts: [MessagePartContent],
         assistantID: String,
@@ -330,6 +362,10 @@ extension ChatPanelView {
     /// Проигрывает звук для ожидающего approval.
     ///
     /// Вход: нет. Выход: нет. Зависимости: `NSSound`.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Проигрывает звук для ожидающего approval.
+    /// - Dependencies: `NSSound`, `Name`, `Glass`, `NSSound.beep`
     package func playLocalApprovalSound() {
         if let sound = NSSound(named: NSSound.Name("Glass")) {
             sound.play()
@@ -352,6 +388,10 @@ extension ChatPanelView {
         executor: ProjectWebToolExecutor,
         repeatCache: inout ToolCallRepeatCache
     ) async -> [String: String] {
+/// - Input: `item` — подготовленный локальный вызов.
+/// - Output: true, если вызов можно выполнять параллельно.
+/// - What: требует eligibility и отсутствия отказа, ошибки валидации и approval.
+/// - Dependencies: `ParallelToolBatchLogic.isEligible`, `PreparedLocalToolCall`.
             func isParallelItem(_ item: PreparedLocalToolCall) -> Bool {
                 ParallelToolBatchLogic.isEligible(item.call)
                     && item.denialReason == nil

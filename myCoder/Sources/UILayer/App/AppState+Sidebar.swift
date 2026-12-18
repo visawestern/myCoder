@@ -78,6 +78,10 @@ extension AppState {
     /// Re-read the selected project's chats after a sub-agent changed, so the
     /// sidebar shows fresh child statuses without a relaunch.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Re-read the selected project's chats after a sub-agent changed, so the sidebar shows fresh child statuses without a relaunch.
+    /// - Dependencies: нет
     package func reloadSidebarChildrenForSelectedProject() {
         if let workspace = selectedWorkspace {
             loadSidebarSessions(for: workspace, force: true)
@@ -88,6 +92,10 @@ extension AppState {
 
     /// Expand or collapse the sub-agent list of one sidebar chat.
     @MainActor
+    /// - Input: `sessionID` — String
+    /// - Output: нет
+    /// - What: Expand or collapse the sub-agent list of one sidebar chat.
+    /// - Dependencies: `SidebarChatExpansionStore.save`
     package func toggleSidebarChatExpansion(_ sessionID: String) {
         if expandedSidebarChatIDs.contains(sessionID) {
             expandedSidebarChatIDs.remove(sessionID)
@@ -101,6 +109,10 @@ extension AppState {
     /// sidebar cannot keep showing chats that no longer exist (bug report
     /// 2026-10-30).
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Clear all cached sidebar chats. Used after a full database reset so the sidebar cannot keep showing chats that no longer exist (bug report 2026-10-30).
+    /// - Dependencies: нет
     package func clearSidebarSessionCaches() {
         sidebarProjectSessions = [:]
         sidebarProjectlessSessions = []
@@ -109,18 +121,30 @@ extension AppState {
 
     /// Store one project's chats for the sidebar tree.
     @MainActor
+    /// - Input: `projectID` — String, `sessions` — [ChatSession]
+    /// - Output: нет
+    /// - What: Store one project's chats for the sidebar tree.
+    /// - Dependencies: `ChatSession`
     package func updateSidebarSessions(projectID: String, sessions: [ChatSession]) {
         sidebarProjectSessions[projectID] = sessions
     }
 
     /// Store the chats that belong to no project.
     @MainActor
+    /// - Input: `sessions` — [ChatSession]
+    /// - Output: нет
+    /// - What: Store the chats that belong to no project.
+    /// - Dependencies: `ChatSession`
     package func updateSidebarProjectlessSessions(_ sessions: [ChatSession]) {
         sidebarProjectlessSessions = sessions
     }
 
     /// Reload the chats that belong to no project.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Reload the chats that belong to no project.
+    /// - Dependencies: нет
     package func refreshSidebarProjectlessSessions() {
         let tree = databaseBridge.loadStandaloneSessionTree()
         sidebarProjectlessSessions = tree.roots
@@ -129,6 +153,10 @@ extension AppState {
 
     /// Pin or unpin a sidebar row (project or project-less chat).
     @MainActor
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Pin or unpin a sidebar row (project or project-less chat).
+    /// - Dependencies: `SidebarPinStore.save`
     package func toggleSidebarPin(id: String) {
         if pinnedSidebarItemIDs.contains(id) {
             pinnedSidebarItemIDs.remove(id)
@@ -142,6 +170,10 @@ extension AppState {
     /// the sidebar reflects the action immediately instead of requiring a
     /// relaunch. Unknown registry rows remain non-destructive to workspaces.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Reload the global project registry after Storage/Archive mutations so the sidebar reflects the action immediately instead of requiring a relaunch. Unknown registry rows remain non-destructive to workspaces.
+    /// - Dependencies: `ProjectRegistryStore.load`
     package func refreshProjectRegistry() {
         projectRegistryEntries = ProjectRegistryStore.load()
     }

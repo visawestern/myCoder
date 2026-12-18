@@ -102,6 +102,10 @@ package struct AgentResourceLibraryView: View {
 
     /// Human-readable dependency line (plan Section 4 п.17): "Requires node ≥18;
     /// playwright-mcp not installed" or nil when no declared dependencies exist.
+/// - Input: `results` — [AgentDependencyResolver.CheckResult], `mcpHint` — String?
+/// - Output: String?
+/// - What: Human-readable dependency line (plan Section 4 п.17): "Requires node ≥18; playwright-mcp not installed" or nil when no declared dependencies exist.
+/// - Dependencies: `AgentDependencyResolver`, `CheckResult`, `AppLocalizationKey.locRequires`, `AppLocalizationKey.locDependenciesSatisfied`, `AppLocalizationKey.locDependenciesMissing`
     private func dependencyHint(for results: [AgentDependencyResolver.CheckResult], mcpHint: String?) -> String? {
         guard !results.isEmpty else { return mcpHint }
         let missing = results.filter { !$0.isSatisfied }
@@ -117,6 +121,10 @@ package struct AgentResourceLibraryView: View {
     }
 
     @ViewBuilder
+    /// - Input: `item`.
+    /// - Output: карточка ресурса.
+    /// - What: имя, описание и кнопка установки.
+    /// - Dependencies: `LibraryItem`, `installButton`.
     private func libraryCard(_ item: LibraryItem) -> some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
@@ -171,6 +179,10 @@ package struct AgentResourceLibraryView: View {
     }
 
     @ViewBuilder
+    /// - Input: `item`.
+    /// - Output: кнопка установки/удаления или прогресс.
+    /// - What: зависит от isInstalled и installingIDs.
+    /// - Dependencies: `install`, `uninstall`.
     private func installButton(for item: LibraryItem) -> some View {
         if item.isInstalled {
             if installingIDs.contains(item.id) {
@@ -206,6 +218,10 @@ package struct AgentResourceLibraryView: View {
     }
 
     @ViewBuilder
+    /// - Input: текст и тон.
+    /// - Output: строка сообщения с цветом.
+    /// - What: рисует текст в цвете тона.
+    /// - Dependencies: `LibraryMessageTone`.
     private func libraryMessage(_ text: String, tone: LibraryMessageTone) -> some View {
         Text(text)
             .interfaceFont(size: 12)
@@ -217,6 +233,10 @@ package struct AgentResourceLibraryView: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: грузит встроенный каталог и запоминает ошибку.
+    /// - Dependencies: `AgentResourceCatalog.loadBundled`.
     private func loadCatalog() {
         do {
             catalog = try AgentResourceCatalog.loadBundled()
@@ -227,6 +247,10 @@ package struct AgentResourceLibraryView: View {
     }
 
     @MainActor
+    /// - Input: `item`.
+    /// - Output: нет.
+    /// - What: ставит ресурс с маркерами и собирает ошибку/примечание.
+    /// - Dependencies: `catalog`, `installingIDs`, `installErrors`, `installNotes`.
     private func install(_ item: LibraryItem) async {
         guard let catalog else { return }
         installingIDs.insert(item.id)
@@ -258,6 +282,10 @@ package struct AgentResourceLibraryView: View {
     }
 
     @MainActor
+    /// - Input: `item`.
+    /// - Output: нет.
+    /// - What: ставит маркер установки, ставит ресурс и собирает ошибку.
+    /// - Dependencies: `catalog`, `installingIDs`, `installErrors`, `AgentResourceInstaller`.
     private func update(_ item: LibraryItem) async {
         guard let catalog else { return }
         installingIDs.insert(item.id)
@@ -281,6 +309,10 @@ package struct AgentResourceLibraryView: View {
     }
 
     @MainActor
+    /// - Input: `item`.
+    /// - Output: нет.
+    /// - What: ставит маркер, удаляет ресурс и собирает ошибку.
+    /// - Dependencies: `catalog`, `installingIDs`, `installErrors`, `AgentResourceInstaller`.
     private func uninstall(_ item: LibraryItem) async {
         guard let catalog else { return }
         installingIDs.insert(item.id)

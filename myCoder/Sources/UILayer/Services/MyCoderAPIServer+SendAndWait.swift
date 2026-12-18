@@ -7,6 +7,10 @@ extension MyCoderAPIServer {
     /// messages until the assistant turn finishes (bounded wait) and returns
     /// the conversation tail. This is the debug contract for "ask every
     /// provider a question and compare the answer".
+/// - Input: `body` — String
+/// - Output: String
+/// - What: Sends a message like /api/send, then polls the target session's messages until the assistant turn finishes (bounded wait) and returns the conversation tail. This is the debug contract for "ask every provider a question and compare the answer".
+/// - Dependencies: `JSONSerialization.jsonObject`, `NotificationCenter.default`, `Notification`, `Name`, `TimeInterval`, `SendWaitAnswerLogic.isRealAnswer`
     package func handleSendAndWait(body: String) async -> String {
         guard let data = body.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

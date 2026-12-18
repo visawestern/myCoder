@@ -41,6 +41,10 @@ package enum ContextPreviewService {
         private let lock = NSLock()
         private var storage: [ContextStageLogLogic.Stage] = []
 
+        /// - Input: `stage` — стадия сборки контекста.
+        /// - Output: нет.
+        /// - What: добавляет стадию в хранилище под lock.
+        /// - Dependencies: `lock`, `storage`, `ContextStageLogLogic.Stage`.
         package func append(_ stage: ContextStageLogLogic.Stage) {
             lock.lock()
             storage.append(stage)
@@ -54,6 +58,10 @@ package enum ContextPreviewService {
         }
     }
 
+    /// - Input: `request` — запрос превью.
+    /// - Output: словарь с превью контекста или ошибкой.
+    /// - What: валидирует сообщение и собирает этапы контекста в общем пятиминутном лимите.
+    /// - Dependencies: `Request`, `ContextStageLogLogic`, `FileIndexRecord`.
     package static func run(_ request: Request) async -> [String: Any] {
         let trimmed = request.message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {

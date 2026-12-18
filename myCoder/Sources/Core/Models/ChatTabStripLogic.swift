@@ -43,12 +43,20 @@ package enum ChatTabStripLogic {
     ///
     /// Инвариант списка: все закреплённые идут подряд с начала полосы.
     /// Поддерживается операциями `open` / `togglePin` / `inserting`.
+    /// - Input: `tabs` — [ChatTab]
+    /// - Output: Int
+    /// - What: Число закреплённых вкладок в НАЧАЛЕ списка.
+    /// - Dependencies: `ChatTab`
     package static func pinnedCount(_ tabs: [ChatTab]) -> Int {
         tabs.prefix { $0.isPinned }.count
     }
 
     /// Стабильно поднимает закреплённые вкладки в начало; внутри каждой
     /// группы исходный порядок сохраняется.
+    /// - Input: `tabs` — [ChatTab]
+    /// - Output: [ChatTab]
+    /// - What: Стабильно поднимает закреплённые вкладки в начало; внутри каждой группы исходный порядок сохраняется.
+    /// - Dependencies: `ChatTab`
     package static func normalizedPinned(_ tabs: [ChatTab]) -> [ChatTab] {
         tabs.filter(\.isPinned) + tabs.filter { !$0.isPinned }
     }
@@ -97,6 +105,10 @@ package enum ChatTabStripLogic {
     ///   в границы списка. Закреплённая вкладка оказывается внутри
     ///   закреплённого префикса.
     /// - Dependencies: `normalizedPinned`.
+    /// - Input: `tabs` — [ChatTab], `tab` — ChatTab, `index` — Int
+    /// - Output: [ChatTab]
+    /// - What: Вставка ранее закрытой вкладки (меню «Вернуть закрытую вкладку»).
+    /// - Dependencies: `ChatTab`
     package static func inserting(_ tabs: [ChatTab], _ tab: ChatTab, at index: Int) -> [ChatTab] {
         var result = tabs
         let clamped = max(0, min(index, result.count))
@@ -141,6 +153,10 @@ package enum ChatTabStripLogic {
     }
 
     /// Ближайшая к `index` выжившая вкладка: сначала справа, потом слева.
+    /// - Input: `before` — [ChatTab], `surviving` — [ChatTab], `index` — Int
+    /// - Output: String?
+    /// - What: Ближайшая к `index` выжившая вкладка: сначала справа, потом слева.
+    /// - Dependencies: `ChatTab`
     package static func nearestSurviving(_ before: [ChatTab], surviving: [ChatTab], from index: Int) -> String? {
         guard !surviving.isEmpty else { return nil }
         let alive = Set(surviving.map(\.id))
@@ -168,6 +184,10 @@ package enum ChatTabStripLogic {
     }
 
     /// То же с выбором следующей активной вкладки (меню «Закрыть справа»).
+    /// - Input: `tabs` — [ChatTab], `id` — String, `selectedID` — String?
+    /// - Output: (tabs: [ChatTab], nextSelectedID: String?)
+    /// - What: То же с выбором следующей активной вкладки (меню «Закрыть справа»).
+    /// - Dependencies: `ChatTab`
     package static func closeToRight(_ tabs: [ChatTab], id: String,
                              selectedID: String?) -> (tabs: [ChatTab], nextSelectedID: String?) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return (tabs, nil) }
@@ -187,6 +207,10 @@ package enum ChatTabStripLogic {
     }
 
     /// То же с выбором следующей активной вкладки (меню «Закрыть слева»).
+    /// - Input: `tabs` — [ChatTab], `id` — String, `selectedID` — String?
+    /// - Output: (tabs: [ChatTab], nextSelectedID: String?)
+    /// - What: То же с выбором следующей активной вкладки (меню «Закрыть слева»).
+    /// - Dependencies: `ChatTab`
     package static func closeToLeft(_ tabs: [ChatTab], id: String,
                             selectedID: String?) -> (tabs: [ChatTab], nextSelectedID: String?) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return (tabs, nil) }
@@ -205,6 +229,10 @@ package enum ChatTabStripLogic {
     }
 
     /// «Закрыть остальные» с выбором следующей активной вкладки.
+    /// - Input: `tabs` — [ChatTab], `keepID` — String, `selectedID` — String?
+    /// - Output: (tabs: [ChatTab], nextSelectedID: String?)
+    /// - What: «Закрыть остальные» с выбором следующей активной вкладки.
+    /// - Dependencies: `ChatTab`
     package static func closeOthers(_ tabs: [ChatTab], keepID: String,
                             selectedID: String?) -> (tabs: [ChatTab], nextSelectedID: String?) {
         closeKeeping(tabs, selectedID: selectedID) { _, tab in
@@ -213,11 +241,19 @@ package enum ChatTabStripLogic {
     }
 
     /// «Закрыть все вкладки»: выживают только закреплённые.
+    /// - Input: `tabs` — [ChatTab]
+    /// - Output: [ChatTab]
+    /// - What: «Закрыть все вкладки»: выживают только закреплённые.
+    /// - Dependencies: `ChatTab`
     package static func closeUnpinned(_ tabs: [ChatTab]) -> [ChatTab] {
         tabs.filter(\.isPinned)
     }
 
     /// То же с выбором следующей активной вкладки.
+    /// - Input: `tabs` — [ChatTab], `selectedID` — String?
+    /// - Output: (tabs: [ChatTab], nextSelectedID: String?)
+    /// - What: То же с выбором следующей активной вкладки.
+    /// - Dependencies: `ChatTab`
     package static func closeUnpinned(_ tabs: [ChatTab], selectedID: String?)
         -> (tabs: [ChatTab], nextSelectedID: String?) {
         closeKeeping(tabs, selectedID: selectedID) { _, tab in tab.isPinned }
@@ -232,6 +268,10 @@ package enum ChatTabStripLogic {
     ///
     /// - What: дубликаты по id вытесняются (свежая копия важнее), сверху —
     ///   последняя закрытая; стек не растёт бесконечно.
+    /// - Input: `stack` — [ChatTab], `tab` — ChatTab, `limit` — Int
+    /// - Output: [ChatTab]
+    /// - What: Кладёт закрытую вкладку в стек «недавно закрытых».
+    /// - Dependencies: `ChatTab`
     package static func pushRecentlyClosed(_ stack: [ChatTab], _ tab: ChatTab,
                                    limit: Int = maxRecentlyClosed) -> [ChatTab] {
         var next = stack.filter { $0.id != tab.id }
@@ -252,6 +292,7 @@ package enum ChatTabStripLogic {
     /// - Input: папка чата и проекты.
     /// - Output: проект чата или nil (чат без проекта).
     /// - Dependencies: `ChatSession.normalizedPath`.
+/// - What: находит проект чата по нормализованному пути; standalone и пустой каталог дают nil.
     package static func project(forDirectory directory: String, in workspaces: [Workspace]) -> Workspace? {
         guard directory != ChatSession.standaloneProjectKey, !directory.isEmpty else { return nil }
         let normalized = ChatSession.normalizedPath(directory)
@@ -281,6 +322,10 @@ package enum ChatTabStripLogic {
     package static func encode(_ tabs: [ChatTab]) -> Data? { try? JSONEncoder().encode(tabs) }
 
     /// Повреждённые или отсутствующие данные дают пустую полосу, а не падение.
+    /// - Input: `data` — Data?
+    /// - Output: [ChatTab]
+    /// - What: Повреждённые или отсутствующие данные дают пустую полосу, а не падение.
+    /// - Dependencies: `ChatTab`, `JSONDecoder`
     package static func decode(_ data: Data?) -> [ChatTab] {
         guard let data, let tabs = try? JSONDecoder().decode([ChatTab].self, from: data) else { return [] }
         var seen = Set<String>()

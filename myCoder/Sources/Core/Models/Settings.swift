@@ -91,12 +91,20 @@ package struct AppSettings: Codable, Equatable {
         self.workerWorktreesEnabled = nil
     }
     
+    /// - Input: нет.
+    /// - Output: настройки из UserDefaults.standard.
+    /// - What: делегирует перегрузке с `.standard`.
+    /// - Dependencies: `load(from:)`.
     package static func load() -> AppSettings {
         load(from: .standard)
     }
 
     /// Load from an injected defaults domain (tests use a dedicated suite so
     /// parallel test runs never race on the shared `.standard` domain).
+/// - Input: `defaults` — UserDefaults
+/// - Output: AppSettings
+/// - What: Load from an injected defaults domain (tests use a dedicated suite so parallel test runs never race on the shared `.standard` domain).
+/// - Dependencies: `UserDefaults`, `AppSettings`, `JSONDecoder`, `AppSettings.self`
     package static func load(from defaults: UserDefaults) -> AppSettings {
         guard let data = defaults.data(forKey: userDefaultsKey) else { return AppSettings() }
         guard let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else {
@@ -108,11 +116,19 @@ package struct AppSettings: Codable, Equatable {
         return settings
     }
     
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: сохраняет настройки в стандартный UserDefaults.
+    /// - Dependencies: `save(to:)`.
     package func save() {
         save(to: .standard)
     }
 
     /// Save to an injected defaults domain (see load(from:)).
+/// - Input: `defaults` — UserDefaults
+/// - Output: нет
+/// - What: Save to an injected defaults domain (see load(from:)).
+/// - Dependencies: `UserDefaults`, `JSONEncoder`
     package func save(to defaults: UserDefaults) {
         if let data = try? JSONEncoder().encode(self) {
             defaults.set(data, forKey: Self.userDefaultsKey)
@@ -290,6 +306,10 @@ extension CustomProvider {
 /// everything the user removed or renamed away (hiddenModels) is dropped.
 /// Renames therefore survive a refresh instead of being reverted by it.
 package enum CustomModelListLogic {
+    /// - Input: провайдер и найденные модели.
+    /// - Output: объединённый список без дублей и скрытых.
+    /// - What: склеивает discovered с customModels, фильтруя пустые/повторные/hidden.
+    /// - Dependencies: `CustomProvider`.
     package static func mergedModels(provider: CustomProvider, discovered: [String]) -> [String] {
         var seen = Set<String>()
         var result: [String] = []

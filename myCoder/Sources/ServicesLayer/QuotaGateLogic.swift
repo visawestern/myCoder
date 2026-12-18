@@ -53,6 +53,10 @@ package enum QuotaGateLogic {
     }
 
     /// The window covering `now` (epoch-aligned minute boundary).
+    /// - Input: `now` — Date
+    /// - Output: Window
+    /// - What: The window covering `now` (epoch-aligned minute boundary).
+    /// - Dependencies: `Window`
     package static func currentWindow(now: Date = Date()) -> Window {
         let epoch = now.timeIntervalSince1970
         let start = floor(epoch / windowSeconds) * windowSeconds
@@ -61,6 +65,10 @@ package enum QuotaGateLogic {
 
     /// True when the window for `now` is still the one `window` belongs to
     /// (false → the window aged out and a fresh one must be used).
+    /// - Input: `window` — Window, `now` — Date
+    /// - Output: Bool
+    /// - What: True when the window for `now` is still the one `window` belongs to (false → the window aged out and a fresh one must be used).
+    /// - Dependencies: `Window`
     package static func isCurrent(_ window: Window, now: Date = Date()) -> Bool {
         window.start == currentWindow(now: now).start
     }
@@ -71,6 +79,10 @@ package enum QuotaGateLogic {
     /// Input: policy, window, request count (≥1), token estimate (≥0).
     /// Output: true when both dimensions stay under their configured limits.
     /// Dependencies: none.
+    /// - Input: `policy` — Policy, `window` — Window, `requestCount` — Int, `tokenEstimate` — Int
+    /// - Output: Bool
+    /// - What: Whether an acquisition of `requestCount` requests consuming roughly `tokenEstimate` tokens fits inside `policy` given `window` usage.
+    /// - Dependencies: `Policy`, `Window`
     package static func allows(policy: Policy,
                        window: Window,
                        requestCount: Int = 1,
@@ -91,6 +103,10 @@ package enum QuotaGateLogic {
     /// Input: policy, window, now, request count and token estimate.
     /// Output: 0 when allowed; otherwise whole seconds to the window end.
     /// Dependencies: `allows`, `currentWindow`.
+    /// - Input: `policy` — Policy, `window` — Window, `now` — Date, `requestCount` — Int, `tokenEstimate` — Int
+    /// - Output: Int
+    /// - What: Seconds until the blocking dimension frees up. With a 60 s fixed window the wait is always (window end − now) when a limit is already reached; returns 0 when the acquisition is allowed right now.
+    /// - Dependencies: `Policy`, `Window`
     package static func waitSeconds(policy: Policy,
                             window: Window,
                             now: Date = Date(),
@@ -107,6 +123,10 @@ package enum QuotaGateLogic {
 
     /// The window after an allowed acquisition (usedRequests + requestCount,
     /// usedTokens + tokenEstimate). Callers must have checked `allows` first.
+    /// - Input: `window` — Window, `requestCount` — Int, `tokenEstimate` — Int
+    /// - Output: Window
+    /// - What: The window after an allowed acquisition (usedRequests + requestCount, usedTokens + tokenEstimate). Callers must have checked `allows` first.
+    /// - Dependencies: `Window`
     package static func acquiring(_ window: Window,
                           requestCount: Int = 1,
                           tokenEstimate: Int = 0) -> Window {
@@ -120,6 +140,10 @@ package enum QuotaGateLogic {
     /// tokens (used - estimated + actual, never below zero) — F-LLM-8:
     /// previously actuals ADDED on top of the estimate, counting every
     /// request roughly twice in the token window.
+    /// - Input: `window` — Window, `tokens` — Int, `estimated` — Int
+    /// - Output: Window
+    /// - What: The window after reporting real token usage from a response: the pre-flight estimate reserved by `acquiring` is REPLACED by actual tokens (used - estimated + actual, never below zero) — F-LLM-8: previously actuals ADDED on top of the estimate, counting every request roughly twice in the token window.
+    /// - Dependencies: `Window`
     package static func recording(_ window: Window, tokens: Int, estimated: Int) -> Window {
         Window(start: window.start,
                usedRequests: window.usedRequests,
@@ -128,6 +152,10 @@ package enum QuotaGateLogic {
 
     /// Estimate of the prompt tokens a request of `contextBytes` will consume:
     /// about 4 bytes per token, plus the configured max output tokens.
+    /// - Input: `contextBytes` — Int, `maxOutputTokens` — Int?
+    /// - Output: Int
+    /// - What: Estimate of the prompt tokens a request of `contextBytes` will consume: about 4 bytes per token, plus the configured max output tokens.
+    /// - Dependencies: нет
     package static func estimatedTokens(contextBytes: Int, maxOutputTokens: Int? = nil) -> Int {
         let prompt = max(1, contextBytes / 4)
         return prompt + (maxOutputTokens ?? 0)
@@ -169,6 +197,10 @@ package enum QuotaScopeKind: String, Equatable {
 /// languages). Pure formatting, fully testable — `language` defaults to the
 /// current runtime language so callers never have to pass it.
 package enum QuotaWaitMessage {
+    /// - Input: лимит, секунды ожидания, язык.
+    /// - Output: локализованное сообщение о достижении лимита запросов.
+    /// - What: берёт шаблон и подставляет значения.
+    /// - Dependencies: `AppLocalization.string`, `LocalizationRuntime`.
     package static func requestLimit(limit: Int, waitSeconds: Int,
                              language: AppLanguage = LocalizationRuntime.currentLanguage) -> String {
         let template = AppLocalization.string(
@@ -178,6 +210,10 @@ package enum QuotaWaitMessage {
         return String(format: template, String(limit), String(waitSeconds))
     }
 
+    /// - Input: квота, секунды ожидания, язык.
+    /// - Output: локализованное сообщение о квоте токенов.
+    /// - What: берёт шаблон и подставляет значения.
+    /// - Dependencies: `AppLocalization.string`, `LocalizationRuntime`.
     package static func tokenQuota(quota: Int, waitSeconds: Int,
                            language: AppLanguage = LocalizationRuntime.currentLanguage) -> String {
         let template = AppLocalization.string(
@@ -187,6 +223,10 @@ package enum QuotaWaitMessage {
         return String(format: template, String(quota), String(waitSeconds))
     }
 
+    /// - Input: секунды ожидания, язык.
+    /// - Output: локализованное сообщение об исчерпании ключей.
+    /// - What: берёт шаблон и подставляет значение.
+    /// - Dependencies: `AppLocalization.string`, `LocalizationRuntime`.
     package static func allKeysExhausted(waitSeconds: Int,
                                  language: AppLanguage = LocalizationRuntime.currentLanguage) -> String {
         let template = AppLocalization.string(

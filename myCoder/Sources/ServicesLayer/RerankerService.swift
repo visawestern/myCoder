@@ -6,6 +6,10 @@ import MyCoderStorage
 /// Implementations: `URLSessionRerankTransport` (llama.cpp server on the
 /// 5500M, Phase 5) — tests inject fakes through this seam.
 package protocol RerankTransport {
+    /// - Input: `query`; `documents`.
+    /// - Output: оценки релевантности документов.
+    /// - What: контракт транспорта реранкера.
+    /// - Dependencies: нет.
     func score(query: String, documents: [String]) async throws -> [Double]
 }
 
@@ -27,6 +31,10 @@ package struct URLSessionRerankTransport: RerankTransport {
         self.session = session
     }
 
+    /// - Input: `query`; `documents`.
+    /// - Output: оценки релевантности.
+    /// - What: шлёт POST /rerank с JSON-телом и разбирает ответ.
+    /// - Dependencies: `baseURL`, `JSONSerialization`.
     package func score(query: String, documents: [String]) async throws -> [Double] {
         var request = URLRequest(url: baseURL.appendingPathComponent("rerank"))
         request.httpMethod = "POST"
@@ -67,6 +75,10 @@ package struct LlamaCppReranker {
         self.scorerFallback = scorerFallback
     }
 
+    /// - Input: запрос, чанки, время, открытые файлы.
+    /// - Output: чанки, переупорядоченные по оценкам реранкера.
+    /// - What: при >1 чанке запрашивает оценки и проверяет их число.
+    /// - Dependencies: `transport.score`, `RerankError`, `MemoryChunk`.
     package func rerank(query: String, chunks: [MemoryChunk], now: Date = Date(),
                 openFiles: [String] = []) async -> [MemoryChunk] {
         guard chunks.count > 1 else { return chunks }

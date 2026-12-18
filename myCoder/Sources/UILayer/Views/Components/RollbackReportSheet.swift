@@ -116,6 +116,10 @@ package struct RollbackDiffRow: View {
         .background(Color.mimo.controlBackground.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
 
+    /// - Input: заголовок, текст, цвет.
+    /// - Output: колонка с заголовком и скроллируемым текстом.
+    /// - What: переиспользуемая половина сравнительного отчёта.
+    /// - Dependencies: `L.t`, SwiftUI.
     private func side(title: String, text: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)

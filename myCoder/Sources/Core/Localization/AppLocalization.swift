@@ -1,6 +1,10 @@
 import Foundation
 
 package enum AppLocalization {
+    /// - Input: английская подпись и язык.
+    /// - Output: перевод для ключа с такой английской подписью.
+    /// - What: ищет совпадения, предпочитая канонический ключ и стабильный порядок.
+    /// - Dependencies: `translations`, `rank`, `value(in:language:)`.
     package static func string(forEnglish english: String, language: AppLanguage) -> String {
         let matches = translations.filter { $0.value["en"] == english }
         // Several keys can share the same English label. Prefer a real
@@ -14,10 +18,18 @@ package enum AppLocalization {
         return value(in: entry, language: language) ?? entry["en"] ?? english
     }
 
+    /// - Input: имя ключа.
+    /// - Output: (приоритет, имя) для сортировки.
+    /// - What: канонические ключи идут раньше, затем по имени.
+    /// - Dependencies: `AppLocalizationKey`.
     private static func rank(_ key: String) -> (Int, String) {
         (AppLocalizationKey(rawValue: key) == nil ? 1 : 0, key)
     }
 
+    /// - Input: переводы и язык.
+    /// - Output: строка языка или nil.
+    /// - What: язык → его значение, с fallback на английский.
+    /// - Dependencies: `AppLanguage`.
     private static func value(in entry: [String: String], language: AppLanguage) -> String? {
         switch language {
         case .english: return entry["en"]
@@ -33,11 +45,19 @@ package enum AppLocalization {
         }
     }
 
+    /// - Input: ключ и язык.
+    /// - Output: перевод; сам ключ, если записи нет.
+    /// - What: берёт entry и значение с fallback.
+    /// - Dependencies: `translations`, `value(in:language:)`.
     package static func string(_ key: AppLocalizationKey, language: AppLanguage) -> String {
         guard let entry = translations[key.rawValue] else { return key.rawValue }
         return value(in: entry, language: language) ?? key.rawValue
     }
 
+    /// - Input: вкладка и язык.
+    /// - Output: локализованное имя вкладки.
+    /// - What: switch по вкладкам.
+    /// - Dependencies: `SettingsTab`, `string(_:language:)`.
     package static func settingsTabName(_ tab: SettingsTab, language: AppLanguage) -> String {
         switch tab {
         case .general: return string(.settingsTabGeneral, language: language)
@@ -82,6 +102,10 @@ package enum AppLocalization {
     /// so the literal lives in explicitly unoptimized part functions and the
     /// optimizer skips them; initialization still runs exactly once.
     @_optimize(none)
+    /// - Input: нет
+    /// - Output: [String: [String: String]]
+    /// - What: Builds the merged translation table. Swift 6.3's `COWArrayOptPass` spent hours on this single ~1,000-entry nested dictionary under `-O`, so the literal lives in explicitly unoptimized part functions and the optimizer skips them; initialization still runs exactly once.
+    /// - Dependencies: нет
     private static func makeTranslations() -> [String: [String: String]] {
         var merged: [String: [String: String]] = [:]
         for part in [translationsPart1(), translationsPart2(), translationsPart3()] {

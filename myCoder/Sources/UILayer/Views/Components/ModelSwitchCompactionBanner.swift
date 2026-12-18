@@ -113,6 +113,10 @@ package struct ModelSwitchCompactionBanner: View {
 
     /// "Provider — model", so the user sees where the alternative lives: the
     /// bigger window is often in another provider.
+/// - Input: `candidate` — ModelSwitchCompactionLogic.Candidate
+/// - Output: String
+/// - What: "Provider — model", so the user sees where the alternative lives: the bigger window is often in another provider.
+/// - Dependencies: `ModelSwitchCompactionLogic`, `Candidate`, `AppLocalizationKey.locModelSwitchCompactionModelFormat`
     private func modelLabel(for candidate: ModelSwitchCompactionLogic.Candidate) -> String {
         guard !candidate.providerName.isEmpty else { return candidate.id }
         return L.t(
@@ -122,6 +126,10 @@ package struct ModelSwitchCompactionBanner: View {
         )
     }
 
+    /// - Input: подпись, SF Symbol, обработчик.
+    /// - Output: кнопка для баннера.
+    /// - What: рисует компактную иконку+текст и вызывает action.
+    /// - Dependencies: SwiftUI.
     private func actionButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {

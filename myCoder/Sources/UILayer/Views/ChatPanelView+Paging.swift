@@ -2,10 +2,18 @@ import SwiftUI
 import AppKit
 
 extension ChatPanelView {
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: останавливает генерацию, отменяя и очередь.
+    /// - Dependencies: `stopGeneration(cancelQueued:)`.
     package func stopGeneration() {
         stopGeneration(cancelQueued: true)
     }
 
+    /// - Input: `cancelQueued` — отменять ли очередь.
+    /// - Output: нет.
+    /// - What: отменяет волну цели и текущий ход его сессии, чистит индикаторы.
+    /// - Dependencies: `OrchestratorGoalDispatcher`, `messageStore`, `appState`.
     package func stopGeneration(cancelQueued: Bool) {
         // A running goal wave stops after its current step.
         OrchestratorGoalDispatcher.shared.cancel()
@@ -57,7 +65,7 @@ extension ChatPanelView {
 
         appState.isLoading = false
         // Фаза закрывается у остановленного хода, а не у открытого чата.
-        appState.endGeneration(sessionID: turnSessionID ?? messageStore.currentSessionID)
+        appState.endGeneration(sessionID: turnSessionID, phase: .cancelled)
         
         if let id = currentAssistantMessageID {
             let streamedText = streamingText
@@ -99,6 +107,10 @@ extension ChatPanelView {
     /// Input: an optional scroll snapshot (nil = read the bridge).
     /// Output: updates `currentUserMessageID` only when it changes.
     /// Dependencies: `chatRowFrames`, `messageStore.navigatorIndex`.
+/// - Input: `snapshot` — ChatScrollBridge.Snapshot?
+/// - Output: нет
+/// - What: The user message the navigator should mark as current: resolved from the persistent row frames against the visible viewport band.
+/// - Dependencies: `ChatScrollBridge`, `Snapshot`, `ChatScrollBridge.shared`, `CGRect`, `UserMessageIndexLogic.entries`, `ChatNavigatorLayoutLogic.resolvedCurrentUserMessageID`
     package func updateCurrentVisibleUserMessage(snapshot: ChatScrollBridge.Snapshot? = nil) {
         // Идёт переход навигатора: строки по пути к цели не должны мигать
         // активными (C9). Цель уже назначена активной в момент клика.
@@ -136,6 +148,10 @@ extension ChatPanelView {
     /// - Parameters:
     ///   - messageID: target message id.
     ///   - proxy: chat scroll proxy.
+/// - Input: `messageID` — String, `proxy` — ScrollViewProxy
+/// - Output: нет
+/// - What: Jump to a message chosen in the navigator.
+/// - Dependencies: `ScrollViewProxy`
     package func jumpToNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy) {
         // S11: клик в навигаторе — уход от низа СРАЗУ, ещё до подгрузки
         // страниц: иначе чанки стрима тянули ленту вниз, пока цель грузится.
@@ -161,6 +177,10 @@ extension ChatPanelView {
     /// - Parameters:
     ///   - messageID: target id.
     ///   - proxy: chat scroll proxy.
+/// - Input: `messageID` — String, `proxy` — ScrollViewProxy
+/// - Output: нет
+/// - What: Scroll to one message without animation and mark it active immediately.
+/// - Dependencies: `ScrollViewProxy`, `DispatchQueue.main`, `ChatScrollBridge.shared`, `ChatNavigatorLayoutLogic.isFrameVisible`
     package func revealNavigatorMessage(_ messageID: String, proxy: ScrollViewProxy) {
         currentUserMessageID = messageID
         // Переход — уход от низа: без этого следующий чанк стрима вернул
@@ -192,6 +212,10 @@ extension ChatPanelView {
         }
     }
 
+    /// - Input: `message`.
+    /// - Output: нет.
+    /// - What: переносит текст, картинки и файлы сообщения в композер.
+    /// - Dependencies: `MessageEditLogic.draft`, `messageText`, `attachmentStore`.
     package func loadMessageIntoComposer(_ message: Message) {
         let draft = MessageEditLogic.draft(from: message)
         messageText = draft.text
@@ -199,6 +223,10 @@ extension ChatPanelView {
         attachmentStore.replaceFiles(draft.files)
     }
 
+    /// - Input: `message`.
+    /// - Output: нет.
+    /// - What: при возможности переотправки заново шлёт черновик сообщения.
+    /// - Dependencies: `MessageEditLogic.canResend`, `MessageSendValidation`.
     package func resendMessage(_ message: Message) {
         guard MessageEditLogic.canResend(message) else { return }
         let draft = MessageEditLogic.draft(from: message)

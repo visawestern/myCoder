@@ -42,10 +42,18 @@ package enum CodeEdgeConfidence: String, Codable, CaseIterable, Sendable {
 /// Stable node ids shared by every edge and by the tools. File nodes use
 /// `file:<path>`; symbol nodes embed everything needed to find the row again.
 package enum CodeNode {
+    /// - Input: путь.
+    /// - Output: id узла `file:<path>`.
+    /// - What: единый формат файлового узла.
+    /// - Dependencies: нет.
     package static func file(_ path: String) -> String {
         "file:\(path)"
     }
 
+    /// - Input: id узла.
+    /// - Output: путь или nil.
+    /// - What: срезает префикс `file:`.
+    /// - Dependencies: нет.
     package static func filePath(of nodeID: String) -> String? {
         guard nodeID.hasPrefix("file:") else { return nil }
         return String(nodeID.dropFirst("file:".count))
@@ -67,6 +75,10 @@ package struct CodeSymbol: Codable, Equatable, Sendable {
         CodeSymbol.makeID(path: path, kind: kind, name: name, startLine: startLine)
     }
 
+    /// - Input: путь, вид, имя, стартовая строка.
+    /// - Output: id символа.
+    /// - What: склеивает `symbol:<path>#<kind>:<name>@<line>`.
+    /// - Dependencies: нет.
     package static func makeID(path: String, kind: String, name: String, startLine: Int) -> String {
         "symbol:\(path)#\(kind):\(name)@\(startLine)"
     }
@@ -147,6 +159,10 @@ package enum CodeIndexExtractor {
 
     package static let maxSymbolsPerFile = 500
 
+    /// - Input: путь, текст, язык.
+    /// - Output: извлечённые символы, вызовы и импорты.
+    /// - What: режет блоки символов по лимиту и собирает структуру файла.
+    /// - Dependencies: `SymbolNameExtractor`, `calls(in:language:symbols:)`, `imports(in:language:)`, `CodeFileExtraction`.
     package static func extract(path: String, text: String, language: String) -> CodeFileExtraction {
         let blocks = Array(SymbolNameExtractor.blocks(in: text, language: language)
             .prefix(maxSymbolsPerFile))
@@ -171,6 +187,10 @@ package enum CodeIndexExtractor {
     /// A path is a test when the layout or the filename says so. This decides
     /// only whether `tests` edges are emitted; it never hides a file from
     /// search.
+/// - Input: `path` — String
+/// - Output: Bool
+/// - What: A path is a test when the layout or the filename says so. This decides only whether `tests` edges are emitted; it never hides a file from search.
+/// - Dependencies: `Tests`
     package static func isTestPath(_ path: String) -> Bool {
         let components = path.split(separator: "/").map(String.init)
         if components.contains(where: { ["Tests", "tests", "test", "__tests__", "spec"].contains($0) }) {
@@ -189,6 +209,10 @@ package enum CodeIndexExtractor {
 
     // MARK: Calls
 
+    /// - Input: текст, язык, символы.
+    /// - Output: сырые вызовы с привязкой к символам.
+    /// - What: маскирует текст и ищет вызовы регуляркой.
+    /// - Dependencies: `SymbolNameExtractor.maskedText`, `innermostSymbol`, `precededByFuncKeyword`.
     private static func calls(in text: String,
                               language: String,
                               symbols: [CodeSymbol]) -> [CodeRawCall] {
@@ -221,12 +245,20 @@ package enum CodeIndexExtractor {
         return calls
     }
 
+    /// - Input: строка и смещение.
+    /// - Output: true, если перед смещением `func`.
+    /// - What: смотрит 12 символов префикса.
+    /// - Dependencies: нет.
     private static func precededByFuncKeyword(ns: NSString, at offset: Int) -> Bool {
         let start = max(0, offset - 12)
         let prefix = ns.substring(with: NSRange(location: start, length: offset - start))
         return prefix.hasSuffix("func ") || prefix.hasSuffix("func\t")
     }
 
+    /// - Input: символы и строка.
+    /// - Output: самый вложенный символ, содержащий строку.
+    /// - What: минимизирует span среди содержащих.
+    /// - Dependencies: `CodeSymbol`.
     private static func innermostSymbol(_ symbols: [CodeSymbol], containing line: Int) -> CodeSymbol? {
         var best: CodeSymbol?
         var bestSpan = Int.max
@@ -243,6 +275,10 @@ package enum CodeIndexExtractor {
 
     // MARK: Imports
 
+    /// - Input: текст и язык.
+    /// - Output: сырые импорты.
+    /// - What: по языку выбирает regex-паттерны и собирает совпадения.
+    /// - Dependencies: `NSRegularExpression`, `CodeRawImport`.
     private static func imports(in text: String, language: String) -> [CodeRawImport] {
         let patterns: [String]
         switch language {
@@ -312,6 +348,10 @@ package struct SourceLineMap {
         starts = values
     }
 
+    /// - Input: смещение в тексте.
+    /// - Output: номер строки (1-based).
+    /// - What: бинарный поиск по `starts`.
+    /// - Dependencies: `starts`.
     package func line(at offset: Int) -> Int {
         var low = 0
         var high = starts.count - 1
@@ -337,251 +377,3 @@ package struct SourceLineMap {
 /// Resolution rules, in order: one candidate → exact; several candidates with
 /// exactly one in the calling file → exact; several with no same-file winner →
 /// heuristic to the first by path/line; none → unresolved.
-package enum CodeGraphBuilder {
-
-    package static func build(files: [CodeFileExtraction]) -> [CodeEdge] {
-        let files = files.sorted { $0.path < $1.path }
-        let allSymbols = files.flatMap(\.symbols)
-        // `isTestPath` parses/lowercases the path and builds arrays; calling it
-        // once per edge made the graph rebuild the top cost of a preview
-        // (live audit 2026-11-11). Classify every path exactly once.
-        let testPaths = Set(files.lazy.map(\.path).filter { CodeIndexExtractor.isTestPath($0) })
-        var byName: [String: [CodeSymbol]] = [:]
-        for symbol in allSymbols {
-            byName[symbol.name.lowercased(), default: []].append(symbol)
-        }
-        var symbolByID: [String: CodeSymbol] = [:]
-        for symbol in allSymbols { symbolByID[symbol.id] = symbol }
-
-        var edges: [CodeEdge] = []
-
-        // declares
-        for file in files {
-            for symbol in file.symbols {
-                edges.append(CodeEdge(
-                    from: CodeNode.file(file.path),
-                    to: symbol.id,
-                    kind: .declares,
-                    confidence: .exact
-                ))
-            }
-        }
-
-        // contains — direct parent only (smallest enclosing type).
-        for file in files {
-            let types = file.symbols.filter { $0.kind == "type" }
-            for symbol in file.symbols {
-                let parents = types.filter {
-                    $0.id != symbol.id
-                        && $0.startLine <= symbol.startLine
-                        && symbol.endLine <= $0.endLine
-                }.sorted {
-                    let left = $0.endLine - $0.startLine
-                    let right = $1.endLine - $1.startLine
-                    if left != right { return left < right }
-                    return $0.startLine < $1.startLine
-                }
-                guard let parent = parents.first else { continue }
-                edges.append(CodeEdge(
-                    from: parent.id,
-                    to: symbol.id,
-                    kind: .contains,
-                    confidence: .exact
-                ))
-            }
-        }
-
-        // calls
-        for file in files {
-            for call in file.calls {
-                let from = call.callerID ?? CodeNode.file(file.path)
-                let candidates = byName[call.callee.lowercased()] ?? []
-                let resolved: (String, CodeEdgeConfidence)
-                if candidates.isEmpty {
-                    resolved = ("unresolved:\(call.callee)", .unresolved)
-                } else if candidates.count == 1 {
-                    resolved = (candidates[0].id, .exact)
-                } else {
-                    let sameFile = candidates.filter { $0.path == file.path }
-                    if sameFile.count == 1 {
-                        resolved = (sameFile[0].id, .exact)
-                    } else {
-                        resolved = (candidates.sorted(by: symbolOrder)[0].id, .heuristic)
-                    }
-                }
-                edges.append(CodeEdge(
-                    from: from,
-                    to: resolved.0,
-                    kind: .calls,
-                    confidence: resolved.1
-                ))
-            }
-        }
-
-        // imports
-        let paths = Set(files.map(\.path))
-        for file in files {
-            for raw in file.imports {
-                let resolution = resolveImport(raw.module, from: file.path, projectPaths: paths)
-                guard let target = resolution.0 else { continue }
-                edges.append(CodeEdge(
-                    from: CodeNode.file(file.path),
-                    to: CodeNode.file(target),
-                    kind: .imports,
-                    confidence: resolution.1
-                ))
-            }
-        }
-
-        // tests — exact when a test symbol really calls a production symbol.
-        for edge in edges where edge.kind == .calls && edge.confidence != .unresolved {
-            guard let target = symbolByID[edge.to], !testPaths.contains(target.path) else {
-                continue
-            }
-            let fromPath = symbolByID[edge.from]?.path ?? CodeNode.filePath(of: edge.from)
-            guard let fromPath, testPaths.contains(fromPath) else { continue }
-            edges.append(CodeEdge(
-                from: edge.from,
-                to: edge.to,
-                kind: .tests,
-                confidence: .exact
-            ))
-        }
-
-        // tests — heuristic from the `testFoo` naming convention. Only a
-        // unique production symbol may receive it; an ambiguous name is not
-        // guessed at.
-        //
-        // The old loop normalized every production name inside a filter that
-        // ran once per test function: on myCoder itself that was millions of
-        // lowercased/filtered string allocations per graph rebuild (live
-        // audit 2026-11-11). Normalize each production name once instead.
-        let production: [(symbol: CodeSymbol, normalized: String)] = allSymbols
-            .filter { !testPaths.contains($0.path) }
-            .map { ($0, normalizeName($0.name)) }
-            .filter { $0.normalized.count >= 3 }
-        var exactTestEdges = Set<String>()
-        for edge in edges where edge.kind == .tests {
-            exactTestEdges.insert("\(edge.from)\u{1}\(edge.to)")
-        }
-        for file in files where testPaths.contains(file.path) {
-            for testSymbol in file.symbols where testSymbol.kind == "func" {
-                guard let token = testToken(testSymbol.name) else { continue }
-                var match: CodeSymbol?
-                var ambiguous = false
-                for candidate in production where token.contains(candidate.normalized) {
-                    if match == nil {
-                        match = candidate.symbol
-                    } else {
-                        ambiguous = true
-                        break
-                    }
-                }
-                guard !ambiguous, let target = match else { continue }
-                guard !exactTestEdges.contains("\(testSymbol.id)\u{1}\(target.id)") else { continue }
-                exactTestEdges.insert("\(testSymbol.id)\u{1}\(target.id)")
-                edges.append(CodeEdge(
-                    from: testSymbol.id,
-                    to: target.id,
-                    kind: .tests,
-                    confidence: .heuristic
-                ))
-            }
-        }
-
-        return dedupe(edges)
-    }
-
-    /// Project-relative import resolution. `..` never escapes the project: a
-    /// path that tries is treated as unresolved instead of linking outside it.
-    package static func resolveImport(_ module: String,
-                              from path: String,
-                              projectPaths: Set<String>) -> (String?, CodeEdgeConfidence) {
-        let module = module.trimmingCharacters(in: .whitespaces)
-        guard !module.isEmpty else { return (nil, .unresolved) }
-        let extensions = ["", ".swift", ".py", ".ts", ".tsx", ".js", ".mjs", ".cjs",
-                          ".go", ".rs", ".java", ".c", ".h", ".cpp", ".hpp", ".rb",
-                          "/__init__.py", "/index.ts", "/index.js"]
-
-        if module.hasPrefix(".") {
-            let base = (path as NSString).deletingLastPathComponent
-            guard let joined = normalizeProjectPath(base.isEmpty ? module : "\(base)/\(module)") else {
-                return (nil, .unresolved)
-            }
-            for suffix in extensions where projectPaths.contains(joined + suffix) {
-                return (joined + suffix, .exact)
-            }
-            return (nil, .unresolved)
-        }
-
-        // Python/Java dotted modules: foo.bar → foo/bar.
-        let dotted = module.replacingOccurrences(of: ".", with: "/")
-        for suffix in extensions where projectPaths.contains(dotted + suffix) {
-            return (dotted + suffix, .exact)
-        }
-
-        let last = module
-            .split(whereSeparator: { $0 == "/" || $0 == "." || $0 == ":" })
-            .last
-            .map(String.init) ?? module
-        guard !last.isEmpty else { return (nil, .unresolved) }
-        let matches = projectPaths.filter {
-            (($0 as NSString).lastPathComponent as NSString).deletingPathExtension == last
-        }.sorted()
-        if matches.count == 1 { return (matches[0], .exact) }
-        if matches.count > 1 { return (matches[0], .heuristic) }
-        return (nil, .unresolved)
-    }
-
-    /// Normalizes `a/./b/../c` to `a/c`, and refuses to return a path that
-    /// climbs above the project root.
-    package static func normalizeProjectPath(_ path: String) -> String? {
-        var stack: [String] = []
-        for component in path.split(separator: "/") {
-            switch component {
-            case ".":
-                continue
-            case "..":
-                guard !stack.isEmpty else { return nil }
-                stack.removeLast()
-            default:
-                stack.append(String(component))
-            }
-        }
-        return stack.isEmpty ? nil : stack.joined(separator: "/")
-    }
-
-    private static func testToken(_ name: String) -> String? {
-        let lower = name.lowercased()
-        guard lower.hasPrefix("test"), name.count > 4 else { return nil }
-        let token = normalizeName(String(name.dropFirst(4)))
-        return token.count >= 3 ? token : nil
-    }
-
-    private static func normalizeName(_ name: String) -> String {
-        name.lowercased().filter { $0.isLetter || $0.isNumber }
-    }
-
-    private static func symbolOrder(_ left: CodeSymbol, _ right: CodeSymbol) -> Bool {
-        if left.path != right.path { return left.path < right.path }
-        if left.startLine != right.startLine { return left.startLine < right.startLine }
-        if left.name != right.name { return left.name < right.name }
-        return left.kind < right.kind
-    }
-
-    private static func dedupe(_ edges: [CodeEdge]) -> [CodeEdge] {
-        var best: [String: CodeEdge] = [:]
-        for edge in edges {
-            let key = "\(edge.from)|\(edge.to)|\(edge.kind.rawValue)"
-            if let existing = best[key], existing.confidence.rank >= edge.confidence.rank {
-                continue
-            }
-            best[key] = edge
-        }
-        return best.values.sorted {
-            if $0.from != $1.from { return $0.from < $1.from }
-            if $0.kind != $1.kind { return $0.kind.rawValue < $1.kind.rawValue }
-            return $0.to < $1.to
-        }
-    }
-}

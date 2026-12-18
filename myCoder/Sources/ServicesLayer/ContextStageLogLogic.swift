@@ -20,6 +20,10 @@ package enum ContextStageLogLogic {
 
     /// The source each stage is reading. Kept short on purpose: the composer
     /// line is one line, and a long sentence gets truncated by the layout.
+/// - Input: `stage` — Stage, `detail` — String
+/// - Output: String
+/// - What: The source each stage is reading. Kept short on purpose: the composer line is one line, and a long sentence gets truncated by the layout.
+/// - Dependencies: `Stage`
     package static func line(for stage: Stage, detail: String = "") -> String {
         let base: String
         switch stage {
@@ -45,6 +49,10 @@ package enum ContextStageLogLogic {
 
     /// Final line after the pack is built. It states what actually made it in,
     /// so a pack with nothing in it is never presented as a full one.
+/// - Input: `fileCount` — Int, `memoryCount` — Int, `hasGraph` — Bool, `hasImpact` — Bool
+/// - Output: String
+/// - What: Final line after the pack is built. It states what actually made it in, so a pack with nothing in it is never presented as a full one.
+/// - Dependencies: нет
     package static func doneLine(fileCount: Int, memoryCount: Int, hasGraph: Bool,
                          hasImpact: Bool = false) -> String {
         var parts: [String] = []

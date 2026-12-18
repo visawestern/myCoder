@@ -15,6 +15,10 @@ package enum DestructiveCommandGuard {
     /// Вход: полная shell-команда и папка проекта (пустая — без исключения).
     /// Выход: RU-причина блокировки или nil.
     /// Зависимости: `isWithinProject` (удаление внутри проекта не блокируется).
+    /// - Input: `command` — String, `projectRoot` — String
+    /// - Output: String?
+    /// - What: Проверяет команду на разрушительные паттерны.
+    /// - Dependencies: нет
     package static func blockReason(for command: String, projectRoot: String = "") -> String? {
         // Чистим кавычки/скобки по всем токенам (F-TRT-11): раньше проверка
         // `contains("rm")` смотрела сырые токены, и `bash -c 'rm -rf /'`
@@ -40,6 +44,10 @@ package enum DestructiveCommandGuard {
     ///
     /// Вход: команда. Выход: массив токенов.
     /// Зависимости: нет.
+    /// - Input: `command` — String
+    /// - Output: [String]
+    /// - What: Нормализует команду: lowercase, коллапс пробелов, снятие sudo/doas/env.
+    /// - Dependencies: нет
     private static func normalizedTokens(_ command: String) -> [String] {
         var value = command.lowercased()
         value = value.replacingOccurrences(of: "\n", with: " ")
@@ -66,6 +74,10 @@ package enum DestructiveCommandGuard {
     ///
     /// Вход: токены команды и папка проекта. Выход: причина или nil.
     /// Зависимости: `isWithinProject`.
+    /// - Input: `tokens` — [String], `projectRoot` — String
+    /// - Output: String?
+    /// - What: Блокирует удаление корня, домашней или системной папки через `rm -rf`/`rm -fr`/`rm -r -f` (+ `--recursive --force`).
+    /// - Dependencies: `Deleting`
     private static func rootDeletionReason(_ tokens: [String], projectRoot: String) -> String? {
         guard tokens.contains(where: { commandBaseName($0) == "rm" }) else { return nil }
         // Слипшиеся кластеры коротких флагов: -rfv, -frba и т.п. (F-TRT-11).
@@ -207,6 +219,10 @@ package enum DestructiveCommandGuard {
     ///
     /// Вход: токен. Выход: true, если путь ведёт в домашний каталог.
     /// Зависимости: нет.
+    /// - Input: `value` — String
+    /// - Output: Bool
+    /// - What: Домашний каталог: `~`, `~/…`, `~user`, `$HOME`, `${HOME}/…`.
+    /// - Dependencies: нет
     private static func isHomePath(_ value: String) -> Bool {
         if value.hasPrefix("~") { return true }
         if value == "$home" || value.hasPrefix("$home/") { return true }
@@ -219,6 +235,10 @@ package enum DestructiveCommandGuard {
     /// систему, поэтому они исключены.
     ///
     /// Вход: токен. Выход: true для системного пути. Зависимости: нет.
+    /// - Input: `value` — String
+    /// - Output: Bool
+    /// - What: Путь внутри системного корня. `/private/tmp` и `/private/var/folders` — временные каталоги, их удаление не ломает систему, поэтому они исключены.
+    /// - Dependencies: нет
     private static func isSystemPath(_ value: String) -> Bool {
         if value.hasPrefix("/private") {
             if value.hasPrefix("/private/tmp") || value.hasPrefix("/private/var/folders") {
@@ -237,6 +257,10 @@ package enum DestructiveCommandGuard {
     ///
     /// Вход: токены команды. Выход: причина или nil.
     /// Зависимости: нет.
+    /// - Input: `tokens` — [String]
+    /// - Output: String?
+    /// - What: Блокирует форматирование (mkfs/diskutil) и перезапись блочных устройств (dd … of=/dev/…).
+    /// - Dependencies: `Formatting`, `Erasing`, `Overwriting`
     private static func deviceWipeReason(_ tokens: [String]) -> String? {
         if tokens.contains(where: { commandBaseName($0).hasPrefix("mkfs") }) {
             return "Formatting a disk is blocked (destructive command)."
@@ -256,6 +280,10 @@ package enum DestructiveCommandGuard {
     ///
     /// Вход: токены команды. Выход: причина или nil.
     /// Зависимости: нет.
+    /// - Input: `tokens` — [String]
+    /// - Output: String?
+    /// - What: Блокирует перезагрузку/выключение системы.
+    /// - Dependencies: `System`
     private static func systemPowerReason(_ tokens: [String]) -> String? {
         let powerTokens = ["shutdown", "reboot", "halt", "poweroff"]
         if tokens.indices.contains(where: {
@@ -282,6 +310,10 @@ package enum DestructiveCommandGuard {
     ///
     /// Вход: исходная команда (в токенах паттерн разрушается). Выход: причина.
     /// Зависимости: нет.
+    /// - Input: `command` — String
+    /// - Output: String?
+    /// - What: Блокирует fork-бомбы вида `:(){ :|:& };:`.
+    /// - Dependencies: `Fork`
     private static func forkBombReason(_ command: String) -> String? {
         let lower = command.lowercased()
         if lower.contains(":(){") || lower.contains(":|:") {

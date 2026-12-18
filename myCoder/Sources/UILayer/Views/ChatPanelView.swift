@@ -1,6 +1,10 @@
 import SwiftUI
 import AppKit
 
+/// - Input: `parts`; `result`; `callID` — какой вызов обновить.
+/// - Output: части, где результат вызова заменён.
+/// - What: находит toolCall с нужным id и подставляет новый результат.
+/// - Dependencies: `MessagePartContent`.
 func localToolParts(
     _ parts: [MessagePartContent],
     settingResult result: String,

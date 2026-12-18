@@ -24,6 +24,10 @@ package enum SessionStepsPersistenceLogic {
     /// Вход: `steps` — шаги плана чата.
     /// Выход: JSON-строка или nil для пустого списка/ошибки кодирования.
     /// Зависимости: `TaskStep`, `StepStatus`.
+    /// - Input: `steps` — [TaskStep]
+    /// - Output: String?
+    /// - What: Шаги → JSON для базы.
+    /// - Dependencies: `TaskStep`, `Payload`, `StoredStep`, `JSONEncoder`
     package static func encode(_ steps: [TaskStep]) -> String? {
         guard !steps.isEmpty else { return nil }
         let payload = Payload(steps: steps.map {
@@ -38,6 +42,10 @@ package enum SessionStepsPersistenceLogic {
     /// Вход: `raw` — содержимое `sessions.metadata` или nil.
     /// Выход: шаги в сохранённом порядке; nil/пусто/мусор → пустой список.
     /// Зависимости: `TaskStep`, `StepStatus`.
+    /// - Input: `raw` — String?
+    /// - Output: [TaskStep]
+    /// - What: JSON из базы → шаги.
+    /// - Dependencies: `TaskStep`, `JSONDecoder`, `Payload.self`, `StepStatus`
     package static func decode(_ raw: String?) -> [TaskStep] {
         guard let raw,
               !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

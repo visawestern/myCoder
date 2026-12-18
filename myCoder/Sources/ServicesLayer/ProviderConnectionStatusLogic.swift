@@ -3,6 +3,10 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 package enum ProviderConnectionStatusLogic {
+    /// - Input: выбранный id, серверные провайдеры, флаг подключения, host, port.
+    /// - Output: подпись endpoint-а для статуса провайдера.
+    /// - What: для серверного провайдера показывает адрес, иначе имя провайдера.
+    /// - Dependencies: нет.
     package static func endpointLabel(
         selectedID: String,
         serverProviderIDs: [String],
@@ -21,6 +25,10 @@ package enum ProviderConnectionStatusLogic {
         return "\(host):\(serverPort)"
     }
 
+    /// - Input: выбранный id, серверные провайдеры, флаги сервера/web/локального.
+    /// - Output: true, если выбранный провайдер доступен.
+    /// - What: комбинирует серверное подключение, web-статус и локальную доступность.
+    /// - Dependencies: нет.
     package static func isConnected(
         selectedID: String,
         serverProviderIDs: [String],

@@ -13,6 +13,10 @@ package enum ToolCallRequestLogic {
     /// Вход: `step`.
     /// Выход: строка-ключ.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `step` — ToolCallInspectorStep
+    /// - Output: String
+    /// - What: Ключ хранилища для шага: callID, если он есть, иначе id шага. Именно по этому ключу результат лежит в `ToolResultStore` и БД.
+    /// - Dependencies: `ToolCallInspectorStep`
     package static func storageKey(for step: ToolCallInspectorStep) -> String {
         if let callID = step.callID, !callID.isEmpty { return callID }
         return step.id
@@ -24,6 +28,10 @@ package enum ToolCallRequestLogic {
     /// Вход: `steps` — шаги вызовов инструментов.
     /// Выход: массив ключей в порядке появления шагов.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `steps` — [ToolCallInspectorStep]
+    /// - Output: [String]
+    /// - What: CallID/ключи шагов, у которых результат существует в хранилище, но ещё не загружен в память, — ровно их нужно запросить одной пачкой.
+    /// - Dependencies: `ToolCallInspectorStep`
     package static func keysToLoad(_ steps: [ToolCallInspectorStep]) -> [String] {
         steps.filter { $0.result == nil && $0.hasStoredResult }.map(storageKey)
     }
@@ -36,6 +44,10 @@ package enum ToolCallRequestLogic {
     /// `steps` — исходные шаги.
     /// Выход: новые шаги с заполненными `result`.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `results` — [String: String], `steps` — [ToolCallInspectorStep]
+    /// - Output: [ToolCallInspectorStep]
+    /// - What: Подмешать загруженные результаты в список шагов. Шаги, у которых результат уже в памяти, не перетираются; отсутствующие в `results` ключи пропускаются (шаг остаётся как был).
+    /// - Dependencies: `ToolCallInspectorStep`
     package static func merge(
         results: [String: String],
         into steps: [ToolCallInspectorStep]
@@ -59,6 +71,10 @@ package enum ToolCallRequestLogic {
     /// Вход: `step` — шаг; `results` — подгруженные результаты.
     /// Выход: текст результата или nil, если нигде нет.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `step` — ToolCallInspectorStep, `results` — [String: String]
+    /// - Output: String?
+    /// - What: Итоговый текст результата шага для отображения: сначала уже загруженный `result`, затем подгруженный из `results`.
+    /// - Dependencies: `ToolCallInspectorStep`, `ToolProtocolStripping.containsSpecialTokenProtocol`, `ToolProtocolStripping.removeSpecialTokenBlocks`
     package static func displayResult(
         for step: ToolCallInspectorStep,
         results: [String: String]
@@ -76,6 +92,10 @@ package enum ToolCallRequestLogic {
     /// Вход: `step`, `results`.
     /// Выход: true — нужно показать состояние загрузки.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `step` — ToolCallInspectorStep, `results` — [String: String]
+    /// - Output: Bool
+    /// - What: Шаг ожидает загрузки: результат существует в хранилище (`hasStoredResult`), но ни в `result`, ни в `results` его ещё нет.
+    /// - Dependencies: `ToolCallInspectorStep`
     package static func isPending(
         _ step: ToolCallInspectorStep,
         results: [String: String]
@@ -88,6 +108,10 @@ package enum ToolCallRequestLogic {
     /// Вход: `step`, `results`.
     /// Выход: true — показываем честное «результат недоступен».
     /// Зависимости: нет (чистая функция).
+    /// - Input: `step` — ToolCallInspectorStep, `results` — [String: String]
+    /// - Output: Bool
+    /// - What: Результат недоступен: его нет ни в памяти, ни в хранилище.
+    /// - Dependencies: `ToolCallInspectorStep`
     package static func isUnavailable(
         _ step: ToolCallInspectorStep,
         results: [String: String]

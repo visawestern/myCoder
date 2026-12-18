@@ -59,6 +59,10 @@ package struct PlusMenuView: View {
 
     /// Localized labels (user report 2026-10-30: the "+" menu stayed English
     /// while the interface language was Russian).
+/// - Input: `item` — PlusMenuItem
+/// - Output: String
+/// - What: Localized labels (user report 2026-10-30: the "+" menu stayed English while the interface language was Russian).
+/// - Dependencies: `PlusMenuItem`, `AppLocalizationKey.locAddAttachment`, `AppLocalizationKey.locAddPhoto`, `AppLocalizationKey.locInsertMention`, `AppLocalizationKey.locInsertCommand`, `AppLocalizationKey.locInsertSession`
     private func localizedLabel(for item: PlusMenuItem) -> String {
         switch item {
         case .addAttachment: return L.t(AppLocalizationKey.locAddAttachment)

@@ -7,6 +7,10 @@ import SwiftUI
 /// bare plain button on macOS inherits the text-insertion cursor above its
 /// label, which reads as "this is text" instead of "this is clickable".
 package struct HandCursorButtonStyle: ButtonStyle {
+    /// - Input: `configuration`.
+    /// - Output: вью кнопки с курсором-рукой.
+    /// - What: делегирует `HandCursorBody`.
+    /// - Dependencies: `HandCursorBody`.
     package func makeBody(configuration: Configuration) -> some View {
         HandCursorBody(configuration: configuration)
     }
@@ -34,6 +38,10 @@ package struct HandCursorButtonStyle: ButtonStyle {
 package struct HandCursorModifier: ViewModifier {
     @State private var hovering = false
 
+    /// - Input: `content`.
+    /// - Output: контент с эффектом наведения.
+    /// - What: при hover толкает/попит курсор-руку.
+    /// - Dependencies: `NSCursor.pointingHand`, `hovering`.
     package func body(content: Content) -> some View {
         content
             .onHover { inside in
@@ -49,6 +57,10 @@ package struct HandCursorModifier: ViewModifier {
 }
 
 extension View {
+    /// - Input: нет.
+    /// - Output: вью с модификатором курсора-руки.
+    /// - What: применяет `HandCursorModifier`.
+    /// - Dependencies: `HandCursorModifier`.
     package func pointingHandCursor() -> some View {
         modifier(HandCursorModifier())
     }

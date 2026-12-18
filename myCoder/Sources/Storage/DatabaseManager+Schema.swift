@@ -5,6 +5,10 @@ import MyCoderCore
 extension DatabaseManager {
     // MARK: - Table Creation
     
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: создаёт все таблицы схемы, если их нет.
+    /// - Dependencies: `db`, таблицы/колонки.
     package func createTables() throws {
         guard let db = db else { return }
         
@@ -180,6 +184,10 @@ extension DatabaseManager {
     
     // MARK: - Index Creation
     
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: создаёт индексы для проектов и остальных таблиц.
+    /// - Dependencies: `db`.
     package func createIndexes() throws {
         guard let db = db else { return }
         
@@ -219,6 +227,10 @@ extension DatabaseManager {
     
     // MARK: - FTS5 Full-Text Search
     
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: создаёт FTS5-таблицу по сообщениям.
+    /// - Dependencies: `db` (SQLite FTS5).
     package func createFTS5Index() throws {
         guard let db = db else { return }
         

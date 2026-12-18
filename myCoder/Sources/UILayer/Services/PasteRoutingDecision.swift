@@ -16,6 +16,10 @@ package enum PasteResponderKind {
 /// the focused control handle paste through the normal responder chain.
 package enum PasteRoutingDecision {
 
+    /// - Input: `responder` — первый респондер.
+    /// - Output: вид получателя вставки.
+    /// - What: различает attachment-вью, field editor, NSTextView и NSTextField.
+    /// - Dependencies: `AttachmentPasteTextView`, `PasteResponderKind`.
     package static func kind(of responder: AnyObject?) -> PasteResponderKind {
         if responder is AttachmentPasteTextView { return .attachmentTextView }
         if let textView = responder as? NSTextView {
@@ -25,6 +29,10 @@ package enum PasteRoutingDecision {
         return .other
     }
 
+    /// - Input: вид получателя и есть ли вложения в буфере.
+    /// - Output: true, если вставку отдать системе как есть.
+    /// - What: attachment/textField всегда pass-through, plain text view — только без вложений.
+    /// - Dependencies: `PasteResponderKind`.
     package static func shouldPassThrough(responder: PasteResponderKind, pasteboardHasAttachments: Bool) -> Bool {
         switch responder {
         case .attachmentTextView, .textField:

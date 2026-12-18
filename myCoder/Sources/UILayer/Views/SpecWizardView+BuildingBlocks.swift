@@ -3,6 +3,10 @@ import SwiftUI
 extension SpecWizardContent {
     // MARK: Building blocks
 
+    /// - Input: заголовок, иконка, контент.
+    /// - Output: карточка-секция визарда.
+    /// - What: рисует заголовок с иконкой и вложенный контент.
+    /// - Dependencies: `Color.mimo`, `interfaceFont`.
     package func card<Content: View>(title: String, icon: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 7) {
@@ -25,6 +29,10 @@ extension SpecWizardContent {
         .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
+    /// - Input: подпись, иконка, флаг занятости, обработчик.
+    /// - Output: основная кнопка.
+    /// - What: показывает ProgressView при isBusy и вызывает action.
+    /// - Dependencies: SwiftUI.
     package func primaryButton(_ title: String, icon: String, isBusy: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {

@@ -33,6 +33,10 @@ package enum AgentDependencyResolver {
 
     /// Classify a requirement string. "node>=18" / "python3" / "docker" are
     /// runtime; anything ending in "-mcp" or matching a known server id is MCP.
+/// - Input: `requirement` — String
+/// - Output: RequirementKind
+/// - What: Classify a requirement string. "node>=18" / "python3" / "docker" are runtime; anything ending in "-mcp" or matching a known server id is MCP.
+/// - Dependencies: `RequirementKind`
     package static func classify(_ requirement: String) -> RequirementKind {
         let trimmed = requirement.trimmingCharacters(in: .whitespacesAndNewlines)
         if let mcpID = mcpServerID(in: trimmed) {
@@ -45,6 +49,10 @@ package enum AgentDependencyResolver {
     /// Resolve a skill's declared dependencies. MCP-id dependencies that are not
     /// currently installed surface as unsatisfied; runtime binaries are probed
     /// via `checkBinary`.
+/// - Input: `skill` — CatalogSkillItem, `homeDirectory` — URL, `checkBinary` — (String) -> Bool
+/// - Output: [CheckResult]
+/// - What: Resolve a skill's declared dependencies. MCP-id dependencies that are not currently installed surface as unsatisfied; runtime binaries are probed via `checkBinary`.
+/// - Dependencies: `CatalogSkillItem`, `CheckResult`
     package static func resolve(skill: CatalogSkillItem,
                         homeDirectory: URL,
                         checkBinary: (String) -> Bool = Self.runtimeBinaryPresent) -> [CheckResult] {
@@ -52,12 +60,20 @@ package enum AgentDependencyResolver {
     }
 
     /// Resolve an MCP server's declared `requires` (runtime binaries only).
+/// - Input: `server` — CatalogMCPServerItem, `homeDirectory` — URL, `checkBinary` — (String) -> Bool
+/// - Output: [CheckResult]
+/// - What: Resolve an MCP server's declared `requires` (runtime binaries only).
+/// - Dependencies: `CatalogMCPServerItem`, `CheckResult`
     package static func resolve(server: CatalogMCPServerItem,
                         homeDirectory: URL,
                         checkBinary: (String) -> Bool = Self.runtimeBinaryPresent) -> [CheckResult] {
         server.requirementIDs.map { resolve(requirement: $0, homeDirectory: homeDirectory, checkBinary: checkBinary) }
     }
 
+    /// - Input: `requirement`; `homeDirectory`; `checkBinary` — проверка бинаря.
+    /// - Output: результат проверки зависимости.
+    /// - What: классифицирует требование и проверяет runtime/ресурсы.
+    /// - Dependencies: `classify`, `CheckResult`, `runtimeBinaryPresent`.
     package static func resolve(requirement: String,
                         homeDirectory: URL,
                         checkBinary: (String) -> Bool = Self.runtimeBinaryPresent) -> CheckResult {
@@ -87,6 +103,10 @@ package enum AgentDependencyResolver {
     // MARK: - Runtime probing
 
     /// Whether the binary is reachable on PATH (uses `which`).
+/// - Input: `binary` — String
+/// - Output: Bool
+/// - What: Whether the binary is reachable on PATH (uses `which`).
+/// - Dependencies: `Process`, `Pipe`
     package static func runtimeBinaryPresent(_ binary: String) -> Bool {
         guard !binary.isEmpty else { return false }
         let process = Process()
@@ -105,6 +125,10 @@ package enum AgentDependencyResolver {
     }
 
     /// Best-effort version string for a binary (`binary --version`), trimmed.
+/// - Input: `binary` — String
+/// - Output: String?
+/// - What: Best-effort version string for a binary (`binary --version`), trimmed.
+/// - Dependencies: `Process`, `Pipe`
     package static func runtimeVersion(_ binary: String) -> String? {
         guard !binary.isEmpty else { return nil }
         let process = Process()
@@ -128,6 +152,10 @@ package enum AgentDependencyResolver {
 
     // MARK: - MCP probe
 
+    /// - Input: `id` — id MCP-сервера; `homeDirectory` — домашний каталог.
+    /// - Output: true, если сервер установлен.
+    /// - What: делегирует проверку в `AgentResourceLibraryLogic`.
+    /// - Dependencies: `AgentResourceLibraryLogic.isMCPInstalled`.
     package static func mcpServerInstalled(_ id: String, homeDirectory: URL) -> Bool {
         AgentResourceLibraryLogic.isMCPInstalled(id: id, homeDirectory: homeDirectory)
     }
@@ -136,6 +164,10 @@ package enum AgentDependencyResolver {
 
     /// Returns the MCP server id when the requirement names an MCP server
     /// (trailing "-mcp" suffix or explicit server name), else nil.
+/// - Input: `requirement` — String
+/// - Output: String?
+/// - What: Returns the MCP server id when the requirement names an MCP server (trailing "-mcp" suffix or explicit server name), else nil.
+/// - Dependencies: нет
     private static func mcpServerID(in requirement: String) -> String? {
         let lower = requirement.lowercased()
         if lower.hasSuffix("-mcp") {
@@ -154,6 +186,10 @@ package enum AgentDependencyResolver {
     }
 
     /// Split "node>=18" into ("node", ">=18"); "python3" -> ("python3", nil).
+/// - Input: `requirement` — String
+/// - Output: (binary: String, constraint: String?)
+/// - What: Split "node>=18" into ("node", ">=18"); "python3" -> ("python3", nil).
+/// - Dependencies: нет
     private static func splitVersionConstraint(_ requirement: String) -> (binary: String, constraint: String?) {
         guard let opRange = requirement.range(of: ">=") ?? requirement.range(of: ">") ?? requirement.range(of: "==") else {
             return (requirement, nil)

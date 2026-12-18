@@ -33,6 +33,10 @@ package enum SpecContextBuilder {
         "Info.plist", "config.json"
     ]
 
+    /// - Input: путь проекта и лимит символов.
+    /// - Output: текстовый контекст спецификации.
+    /// - What: проверяет каталог, собирает записи, ключевые файлы и обрезает по лимиту.
+    /// - Dependencies: `collectEntries`, `keyFiles`, `defaultMaxCharacters`.
     package static func build(projectPath: String, maxCharacters: Int = defaultMaxCharacters) -> String {
         let root = URL(fileURLWithPath: projectPath).standardizedFileURL
         var isDirectory: ObjCBool = false
@@ -74,6 +78,10 @@ package enum SpecContextBuilder {
         package let content: String
     }
 
+    /// - Input: `root`.
+    /// - Output: относительные пути файлов.
+    /// - What: обходит дерево, пропуская игнорируемые файлы.
+    /// - Dependencies: `FileManager.enumerator`, `isIgnoredFile`.
     private static func collectEntries(root: URL) -> [String] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .fileSizeKey]
         guard let enumerator = FileManager.default.enumerator(
@@ -104,12 +112,20 @@ package enum SpecContextBuilder {
         return files.sorted()
     }
 
+    /// - Input: `url`.
+    /// - Output: true для игнорируемых имён/расширений.
+    /// - What: проверка по имени и расширению.
+    /// - Dependencies: `ignoredFileNames`, `ignoredExtensions`.
     private static func isIgnoredFile(_ url: URL) -> Bool {
         let name = url.lastPathComponent
         return ignoredFileNames.contains(name)
             || ignoredExtensions.contains(url.pathExtension.lowercased())
     }
 
+    /// - Input: записи и корень.
+    /// - Output: ключевые файлы в порядке приоритета.
+    /// - What: ранжирует по известным именам и собирает `KeyFile`.
+    /// - Dependencies: `keyFileNames`, `KeyFile`.
     private static func keyFiles(from entries: [String], root: URL) -> [KeyFile] {
         let ranked = entries.compactMap { relative -> (Int, String)? in
             let name = (relative as NSString).lastPathComponent

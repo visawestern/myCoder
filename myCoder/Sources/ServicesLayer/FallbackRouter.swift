@@ -123,6 +123,10 @@ package enum FallbackRouter {
     /// 2. Try Direct API (if endpoint available)
     /// 3. Try Smart Element (if element found)
     /// 4. Fall back to Browser Automation
+/// - Input: `vendor` — WebChatVendor, `message` — String, `bridge` — BrowserAutomationBridge
+/// - Output: SmartSendRoute
+/// - What: Resolve the best route for sending a message.
+/// - Dependencies: `WebChatVendor`, `BrowserAutomationBridge`, `SmartSendRoute`, `Resolving`, `Using`, `NetworkInterceptor.install`
     public static func resolve(
         vendor: WebChatVendor,
         message: String,
@@ -176,6 +180,10 @@ package enum FallbackRouter {
     }
 
     /// Get known API endpoint for a vendor.
+/// - Input: `vendor` — WebChatVendor, `bridge` — BrowserAutomationBridge
+/// - Output: ChatAPIEndpoint?
+/// - What: Get known API endpoint for a vendor.
+/// - Dependencies: `WebChatVendor`, `BrowserAutomationBridge`, `ChatAPIEndpoint`
     private static func getKnownEndpoint(
         for vendor: WebChatVendor,
         bridge: BrowserAutomationBridge
@@ -205,6 +213,10 @@ package enum FallbackRouter {
     ///   - vendor: Chat vendor
     ///   - bridge: Browser automation bridge
     /// - Returns: Chat API endpoint if found
+/// - Input: `vendor` — WebChatVendor, `bridge` — BrowserAutomationBridge
+/// - Output: ChatAPIEndpoint?
+/// - What: Try to find a direct API endpoint.
+/// - Dependencies: `WebChatVendor`, `BrowserAutomationBridge`, `ChatAPIEndpoint`, `NetworkInterceptor.install`, `NetworkInterceptor.captureRequests`, `NetworkInterceptor.findChatAPI`
     public static func tryDirectAPI(
         vendor: WebChatVendor,
         bridge: BrowserAutomationBridge
@@ -221,6 +233,10 @@ package enum FallbackRouter {
     ///   - bridge: Browser automation bridge
     ///   - element: Element type to find
     /// - Returns: CSS selector if found
+/// - Input: `vendor` — WebChatVendor, `bridge` — BrowserAutomationBridge, `element` — ElementType
+/// - Output: String?
+/// - What: Try to find an element via smart detection.
+/// - Dependencies: `WebChatVendor`, `BrowserAutomationBridge`, `ElementType`, `SmartElementFinder.findElement`
     public static func trySmartElement(
         vendor: WebChatVendor,
         bridge: BrowserAutomationBridge,
@@ -258,6 +274,10 @@ package enum FallbackRouter {
     /// 1. DirectAPI → URLSession with cookies
     /// 2. SmartElement → bridge.typeText + bridge.click
     /// 3. BrowserAutomation → standard catalog flow
+/// - Input: `route` — SmartSendRoute, `message` — String, `bridge` — BrowserAutomationBridge, `config` — WebProviderConfig
+/// - Output: SendResult
+/// - What: Execute a send route.
+/// - Dependencies: `SmartSendRoute`, `BrowserAutomationBridge`, `WebProviderConfig`, `SendResult`
     public static func execute(
         route: SmartSendRoute,
         message: String,
@@ -323,6 +343,10 @@ package enum FallbackRouter {
     // MARK: - Execution Helpers
 
     /// Execute direct API send
+/// - Input: `message` — String, `endpoint` — ChatAPIEndpoint, `bridge` — BrowserAutomationBridge
+/// - Output: SendAttempt
+/// - What: Execute direct API send
+/// - Dependencies: `ChatAPIEndpoint`, `BrowserAutomationBridge`, `SendAttempt`, `BrowserCookie`, `Failed`, `DirectWebAPIClient.send`
     private static func executeDirectAPI(
         message: String,
         endpoint: ChatAPIEndpoint,
@@ -361,6 +385,10 @@ package enum FallbackRouter {
     }
 
     /// Execute smart element send
+/// - Input: `message` — String, `selector` — String, `elementType` — ElementType, `bridge` — BrowserAutomationBridge
+/// - Output: SendAttempt
+/// - What: Execute smart element send
+/// - Dependencies: `ElementType`, `BrowserAutomationBridge`, `SendAttempt`
     private static func executeSmartElement(
         message: String,
         selector: String,
@@ -406,6 +434,10 @@ package enum FallbackRouter {
     // MARK: - Circuit Breaker
 
     /// Check if circuit is open (method should be skipped)
+/// - Input: `method` — String
+/// - Output: Bool
+/// - What: Check if circuit is open (method should be skipped)
+/// - Dependencies: нет
     private static func isCircuitOpen(method: String) -> Bool {
         circuitLock.lock()
         defer { circuitLock.unlock() }
@@ -429,6 +461,10 @@ package enum FallbackRouter {
     }
 
     /// Record attempt result for circuit breaker
+/// - Input: `method` — String, `success` — Bool
+/// - Output: нет
+/// - What: Record attempt result for circuit breaker
+/// - Dependencies: нет
     private static func recordAttempt(method: String, success: Bool) {
         circuitLock.lock()
         defer { circuitLock.unlock() }
@@ -445,6 +481,10 @@ package enum FallbackRouter {
     // MARK: - Testing Helpers
 
     /// Reset circuit breaker state for a method (testing only)
+/// - Input: `method` — String
+/// - Output: нет
+/// - What: Reset circuit breaker state for a method (testing only)
+/// - Dependencies: `UserDefaults.standard`
     package static func resetCircuitBreaker(method: String) {
         circuitLock.lock()
         defer { circuitLock.unlock() }
@@ -454,6 +494,10 @@ package enum FallbackRouter {
     }
 
     /// Disable persistence for tests
+/// - Input: нет
+/// - Output: нет
+/// - What: Disable persistence for tests
+/// - Dependencies: нет
     package static func disablePersistenceForTesting() {
         circuitLock.lock()
         defer { circuitLock.unlock() }
@@ -461,6 +505,10 @@ package enum FallbackRouter {
     }
 
     /// Re-enable persistence after tests
+/// - Input: нет
+/// - Output: нет
+/// - What: Re-enable persistence after tests
+/// - Dependencies: нет
     package static func enablePersistenceForTesting() {
         circuitLock.lock()
         defer { circuitLock.unlock() }
@@ -468,6 +516,10 @@ package enum FallbackRouter {
     }
 
     /// Check if circuit is open (testing only) - reads from in-memory state only
+/// - Input: `method` — String
+/// - Output: Bool
+/// - What: Check if circuit is open (testing only) - reads from in-memory state only
+/// - Dependencies: нет
     package static func isCircuitOpenForTesting(method: String) -> Bool {
         circuitLock.lock()
         defer { circuitLock.unlock() }
@@ -488,6 +540,10 @@ package enum FallbackRouter {
     }
 
     /// Record attempt for testing - writes to in-memory state only
+/// - Input: `method` — String, `success` — Bool
+/// - Output: нет
+/// - What: Record attempt for testing - writes to in-memory state only
+/// - Dependencies: нет
     package static func recordAttemptForTesting(method: String, success: Bool) {
         circuitLock.lock()
         defer { circuitLock.unlock() }
@@ -500,6 +556,10 @@ package enum FallbackRouter {
     }
 
     /// Set last failure time for testing - writes to in-memory state only
+/// - Input: `method` — String, `time` — Date
+/// - Output: нет
+/// - What: Set last failure time for testing - writes to in-memory state only
+/// - Dependencies: нет
     package static func setLastFailureTimeForTesting(method: String, time: Date) {
         circuitLock.lock()
         defer { circuitLock.unlock() }
@@ -507,6 +567,10 @@ package enum FallbackRouter {
     }
 
     /// Current consecutive-failure count (testing only, F-LLM-1).
+/// - Input: `method` — String
+/// - Output: Int
+/// - What: Current consecutive-failure count (testing only, F-LLM-1).
+/// - Dependencies: нет
     package static func failureCountForTesting(method: String) -> Int {
         circuitLock.lock()
         defer { circuitLock.unlock() }
@@ -518,6 +582,10 @@ package enum FallbackRouter {
 package struct FallbackRouterLogger {
     private let prefix = "[FallbackRouter]"
 
+/// - Input: `message` — текст лога.
+/// - Output: нет.
+/// - What: дописывает префикс и пишет в лог-файл smart send.
+/// - Dependencies: `SmartSendLogFile`, `prefix`.
     package func log(_ message: String) {
         let formatted = "\(prefix) \(message)"
         SmartSendLogFile.write(formatted)

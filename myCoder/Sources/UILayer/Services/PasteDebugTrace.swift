@@ -11,6 +11,10 @@ package enum PasteDebugSettings {
 }
 
 package enum PasteDebugTrace {
+    /// - Input: источник, сообщение, store.
+    /// - Output: нет.
+    /// - What: при включённой отладке печатает строку в stderr и пишет в store.
+    /// - Dependencies: `PasteDebugSettings`, `MessageAttachmentStore`.
     package static func log(_ source: String, _ message: String, store: MessageAttachmentStore? = nil) {
         guard PasteDebugSettings.isEnabled else { return }
         let line = "[\(source)] \(message)"
@@ -27,11 +31,19 @@ package enum PasteDebugTrace {
         }
     }
 
+    /// - Input: `firstResponder`.
+    /// - Output: строка с типом респондера или `nil`.
+    /// - What: форматирует тип первого респондера.
+    /// - Dependencies: нет.
     package static func describe(firstResponder: NSResponder?) -> String {
         guard let firstResponder else { return "firstResponder=nil" }
         return "firstResponder=\(String(describing: type(of: firstResponder)))"
     }
 
+    /// - Input: pasteboard.
+    /// - Output: строка с типами и наличием вложений.
+    /// - What: собирает диагностику буфера.
+    /// - Dependencies: `PasteboardAttachmentDetector`.
     package static func describePasteboard(_ pb: NSPasteboard = .general) -> String {
         let types = pb.types?.map(\.rawValue).joined(separator: ", ") ?? "none"
         var parts: [String] = ["types=\(types)"]
@@ -65,11 +77,19 @@ package enum PasteDebugTrace {
 }
 
 package enum ChatPasteWindowSearch {
+    /// - Input: окно.
+    /// - Output: найденный attachment text view или nil.
+    /// - What: рекурсивно ищет в contentView.
+    /// - Dependencies: `findAttachmentTextView`.
     package static func attachmentTextView(in window: NSWindow?) -> AttachmentPasteTextView? {
         guard let root = window?.contentView else { return nil }
         return findAttachmentTextView(in: root)
     }
 
+    /// - Input: вью.
+    /// - Output: первая AttachmentPasteTextView в дереве или nil.
+    /// - What: проверяет себя и обходит subviews.
+    /// - Dependencies: `AttachmentPasteTextView`.
     private static func findAttachmentTextView(in view: NSView) -> AttachmentPasteTextView? {
         if let textView = view as? AttachmentPasteTextView {
             return textView

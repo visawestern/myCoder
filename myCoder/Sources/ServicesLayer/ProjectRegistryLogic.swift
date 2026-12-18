@@ -52,6 +52,10 @@ package enum ProjectIdentityLogic {
     /// Symlink-resolving normalization collapses "/tmp/p" and "/private/tmp/p"
     /// (macOS /tmp → /private/tmp), then trailing-slash is stripped, so
     /// "…/proj", "…/proj/" and "…/private/tmp/proj" map to ONE id.
+    /// - Input: `path` — String
+    /// - Output: String
+    /// - What: The single, stable id of a project = canonicalized absolute path. Symlink-resolving normalization collapses "/tmp/p" and "/private/tmp/p" (macOS /tmp → /private/tmp), then trailing-slash is stripped, so "…/proj", "…/proj/" and "…/private/tmp/proj" map to ONE id.
+    /// - Dependencies: `IdentifierNormalization.projectID`, `ChatSession.normalizedPath`
     package static func projectID(for path: String) -> String {
         IdentifierNormalization.projectID(for: ChatSession.normalizedPath(path))
     }
@@ -66,6 +70,10 @@ package enum ProjectRegistryLogic {
 
     /// Register a project, deduplicating by canonical path (plan Блок 3 п.32:
     /// reopening the same folder must NOT create a duplicate — fixes UUID pileup).
+    /// - Input: `entry` — ProjectRegistryEntry, `projects` — [ProjectRegistryEntry]
+    /// - Output: [ProjectRegistryEntry]
+    /// - What: Register a project, deduplicating by canonical path (plan Блок 3 п.32: reopening the same folder must NOT create a duplicate — fixes UUID pileup).
+    /// - Dependencies: `ProjectRegistryEntry`
     package static func upsert(_ entry: ProjectRegistryEntry, into projects: [ProjectRegistryEntry]) -> [ProjectRegistryEntry] {
         var result = projects
         if let idx = result.firstIndex(where: { $0.id == entry.id }) {
@@ -84,38 +92,70 @@ package enum ProjectRegistryLogic {
     /// was orphaned — `upsert` had no production caller, so the storage panel
     /// stayed empty in real use; plan Раздел 8 п.11/п.32). Idempotent by
     /// canonical path: registering the same folder twice keeps ONE entry.
+    /// - Input: `path` — String, `name` — String?, `projects` — [ProjectRegistryEntry]
+    /// - Output: [ProjectRegistryEntry]
+    /// - What: Register a project when it is created or opened (Round 14: the registry was orphaned — `upsert` had no production caller, so the storage panel stayed empty in real use; plan Раздел 8 п.11/п.32). Idempotent by canonical path: registering the same folder twice keeps ONE entry.
+    /// - Dependencies: `ProjectRegistryEntry`
     package static func registerProject(path: String, name: String?, into projects: [ProjectRegistryEntry]) -> [ProjectRegistryEntry] {
         upsert(ProjectRegistryEntry(path: path, name: name), into: projects)
     }
 
+    /// - Input: id, дата, проекты.
+    /// - Output: проекты с проставленным archivedAt у нужного.
+    /// - What: маппит список.
+    /// - Dependencies: `ProjectRegistryEntry`.
     package static func archive(id: String, at date: Date, in projects: [ProjectRegistryEntry]) -> [ProjectRegistryEntry] {
         projects.map { var p = $0; if p.id == id { p.archivedAt = date }; return p }
     }
 
+    /// - Input: id и проекты.
+    /// - Output: проекты с очищенным archivedAt у нужного.
+    /// - What: маппит список.
+    /// - Dependencies: `ProjectRegistryEntry`.
     package static func restore(id: String, in projects: [ProjectRegistryEntry]) -> [ProjectRegistryEntry] {
         projects.map { var p = $0; if p.id == id { p.archivedAt = nil }; return p }
     }
 
+    /// - Input: id и проекты.
+    /// - Output: проекты без записи с этим id.
+    /// - What: фильтрует.
+    /// - Dependencies: `ProjectRegistryEntry`.
     package static func remove(id: String, in projects: [ProjectRegistryEntry]) -> [ProjectRegistryEntry] {
         projects.filter { $0.id != id }
     }
 
     /// Active (non-archived) projects for the Sidebar.
+    /// - Input: `projects` — [ProjectRegistryEntry]
+    /// - Output: [ProjectRegistryEntry]
+    /// - What: Active (non-archived) projects for the Sidebar.
+    /// - Dependencies: `ProjectRegistryEntry`
     package static func active(_ projects: [ProjectRegistryEntry]) -> [ProjectRegistryEntry] {
         projects.filter { !$0.isArchived }.sorted { $0.lastOpenedAt > $1.lastOpenedAt }
     }
 
+    /// - Input: проекты.
+    /// - Output: только архивные.
+    /// - What: фильтрует по isArchived.
+    /// - Dependencies: `ProjectRegistryEntry`.
     package static func archived(_ projects: [ProjectRegistryEntry]) -> [ProjectRegistryEntry] {
         projects.filter { $0.isArchived }
     }
 
     /// "Orphaned" projects whose path no longer exists on disk (plan Блок 3 п.31).
+/// - Input: `projects` — [ProjectRegistryEntry], `fileManager` — FileManager
+/// - Output: [ProjectRegistryEntry]
+/// - What: "Orphaned" projects whose path no longer exists on disk (plan Блок 3 п.31).
+/// - Dependencies: `ProjectRegistryEntry`, `FileManager`
     package static func orphaned(_ projects: [ProjectRegistryEntry], fileManager: FileManager = .default) -> [ProjectRegistryEntry] {
         projects.filter { !fileManager.fileExists(atPath: $0.path) }
     }
 
     /// Drop registry records whose folder no longer exists. Used by the
     /// Storage panel's bulk cleanup; project data on disk is untouched.
+    /// - Input: `projects` — [ProjectRegistryEntry], `fileManager` — FileManager
+    /// - Output: [ProjectRegistryEntry]
+    /// - What: Drop registry records whose folder no longer exists. Used by the Storage panel's bulk cleanup; project data on disk is untouched.
+    /// - Dependencies: `ProjectRegistryEntry`, `FileManager`
     package static func removingOrphaned(_ projects: [ProjectRegistryEntry], fileManager: FileManager = .default) -> [ProjectRegistryEntry] {
         projects.filter { fileManager.fileExists(atPath: $0.path) }
     }
@@ -124,6 +164,10 @@ package enum ProjectRegistryLogic {
     /// "Найти новый путь"). The id is re-derived from the normalized absolute
     /// path; settings (archive status) are preserved; the name is refreshed
     /// from the folder name.
+    /// - Input: `entry` — ProjectRegistryEntry, `newPath` — String
+    /// - Output: ProjectRegistryEntry
+    /// - What: Re-link an orphaned project to its new location (plan Блок 3 п.31: "Найти новый путь"). The id is re-derived from the normalized absolute path; settings (archive status) are preserved; the name is refreshed from the folder name.
+    /// - Dependencies: `ProjectRegistryEntry`
     package static func relink(_ entry: ProjectRegistryEntry, toNewPath newPath: String) -> ProjectRegistryEntry {
         ProjectRegistryEntry(
             path: newPath,
@@ -136,11 +180,19 @@ package enum ProjectRegistryLogic {
     }
 
     /// Relink by id inside a whole registry (returns the updated list).
+    /// - Input: `id` — String, `newPath` — String, `projects` — [ProjectRegistryEntry]
+    /// - Output: [ProjectRegistryEntry]
+    /// - What: Relink by id inside a whole registry (returns the updated list).
+    /// - Dependencies: `ProjectRegistryEntry`
     package static func relink(id: String, toNewPath newPath: String, in projects: [ProjectRegistryEntry]) -> [ProjectRegistryEntry] {
         projects.map { $0.id == id ? relink($0, toNewPath: newPath) : $0 }
     }
 
     /// Projects not opened in the last N days (for bulk-archive suggestion, plan Блок 3 п.25).
+    /// - Input: `days` — Int, `now` — Date, `projects` — [ProjectRegistryEntry]
+    /// - Output: [ProjectRegistryEntry]
+    /// - What: Projects not opened in the last N days (for bulk-archive suggestion, plan Блок 3 п.25).
+    /// - Dependencies: `ProjectRegistryEntry`
     package static func inactiveLongerThan(days: Int, now: Date = Date(), in projects: [ProjectRegistryEntry]) -> [ProjectRegistryEntry] {
         let cutoff = now.addingTimeInterval(-Double(days) * 86400)
         return projects.filter { !$0.isArchived && $0.lastOpenedAt < cutoff }
@@ -157,6 +209,10 @@ package enum ProjectRegistryLogic {
     /// - the most recently opened record contributes name/provider/model;
     /// - the archive flag survives if ANY duplicate was archived (a user
     ///   decision must not be lost by a duplicate merge).
+    /// - Input: `projects` — [ProjectRegistryEntry]
+    /// - Output: [ProjectRegistryEntry]
+    /// - What: Collapse a registry that may contain multiple records for the same canonical project path (the legacy UUID pileup from Блок 1 п.4 — one project could end up with several rows under different ids/paths).
+    /// - Dependencies: `ProjectRegistryEntry`, `IdentifierNormalization.projectID`
     package static func deduplicated(_ projects: [ProjectRegistryEntry]) -> [ProjectRegistryEntry] {
         var canonical: [String: ProjectRegistryEntry] = [:]
         for entry in projects {
@@ -171,6 +227,10 @@ package enum ProjectRegistryLogic {
     }
 
     /// Merge two duplicate records for the same canonical path.
+/// - Input: `a` — ProjectRegistryEntry, `b` — ProjectRegistryEntry
+/// - Output: ProjectRegistryEntry
+/// - What: Merge two duplicate records for the same canonical path.
+/// - Dependencies: `ProjectRegistryEntry`
     private static func merge(_ a: ProjectRegistryEntry, with b: ProjectRegistryEntry) -> ProjectRegistryEntry {
         let newest = a.lastOpenedAt >= b.lastOpenedAt ? a : b
         let other = a.lastOpenedAt >= b.lastOpenedAt ? b : a
@@ -193,12 +253,20 @@ package enum ProjectRegistryStore {
     /// All projects, most recently opened first (the database defines the
     /// order). `store` is injectable so tests can use an isolated in-memory
     /// database instead of the process-wide singleton.
+    /// - Input: `store` — DatabaseManager
+    /// - Output: [ProjectRegistryEntry]
+    /// - What: All projects, most recently opened first (the database defines the order). `store` is injectable so tests can use an isolated in-memory database instead of the process-wide singleton.
+    /// - Dependencies: `DatabaseManager`, `ProjectRegistryEntry`
     package static func load(store: DatabaseManager = .shared) -> [ProjectRegistryEntry] {
         let records = (try? store.getAllProjects()) ?? []
         return records.map(entry(from:))
     }
 
     /// Replace the whole registry (see `DatabaseManager.replaceProjectRegistry`).
+    /// - Input: `entries` — [ProjectRegistryEntry], `store` — DatabaseManager
+    /// - Output: нет
+    /// - What: Replace the whole registry (see `DatabaseManager.replaceProjectRegistry`).
+    /// - Dependencies: `ProjectRegistryEntry`, `DatabaseManager`
     package static func replace(_ entries: [ProjectRegistryEntry], store: DatabaseManager = .shared) throws {
         try store.replaceProjectRegistry(entries.map(record(from:)))
     }
@@ -206,6 +274,10 @@ package enum ProjectRegistryStore {
     /// Register a project when it is created or opened (idempotent by
     /// canonical path). `addWorkspace` writes the row through the normal
     /// project upsert; this helper exists for import/backup paths.
+    /// - Input: `path` — String, `name` — String?, `store` — DatabaseManager
+    /// - Output: нет
+    /// - What: Register a project when it is created or opened (idempotent by canonical path). `addWorkspace` writes the row through the normal project upsert; this helper exists for import/backup paths.
+    /// - Dependencies: `DatabaseManager`, `ProjectRegistryLogic.upsert`, `ProjectRegistryEntry`
     package static func register(path: String, name: String? = nil, store: DatabaseManager = .shared) throws {
         let entries = ProjectRegistryLogic.upsert(
             ProjectRegistryEntry(path: path, name: name),
@@ -214,16 +286,28 @@ package enum ProjectRegistryStore {
         try replace(entries, store: store)
     }
 
+    /// - Input: id, дата, store.
+    /// - Output: нет.
+    /// - What: применяет чистую archive и сохраняет.
+    /// - Dependencies: `load`, `replace`.
     package static func archive(id: String, at date: Date, store: DatabaseManager = .shared) throws {
         let entries = ProjectRegistryLogic.archive(id: id, at: date, in: load(store: store))
         try replace(entries, store: store)
     }
 
+    /// - Input: id, store.
+    /// - Output: нет.
+    /// - What: применяет чистую restore и сохраняет.
+    /// - Dependencies: `load`, `replace`.
     package static func restore(id: String, store: DatabaseManager = .shared) throws {
         let entries = ProjectRegistryLogic.restore(id: id, in: load(store: store))
         try replace(entries, store: store)
     }
 
+    /// - Input: id, store.
+    /// - Output: нет.
+    /// - What: применяет чистый remove и сохраняет.
+    /// - Dependencies: `load`, `replace`.
     package static func remove(id: String, store: DatabaseManager = .shared) throws {
         let entries = ProjectRegistryLogic.remove(id: id, in: load(store: store))
         try replace(entries, store: store)
@@ -232,6 +316,10 @@ package enum ProjectRegistryStore {
     /// Re-point a project after its folder was moved/renamed. The database
     /// keeps the row's `stable_id` and creation date, so a relink never
     /// breaks history provenance.
+    /// - Input: `id` — String, `newPath` — String, `store` — DatabaseManager
+    /// - Output: нет
+    /// - What: Re-point a project after its folder was moved/renamed. The database keeps the row's `stable_id` and creation date, so a relink never breaks history provenance.
+    /// - Dependencies: `DatabaseManager`, `ChatSession.normalizedPath`, `ProjectRegistryLogic.relink`
     package static func relink(id: String, toNewPath newPath: String, store: DatabaseManager = .shared) throws {
         let entries = load(store: store)
         guard let entry = entries.first(where: { $0.id == id }) else { return }
@@ -251,6 +339,10 @@ package enum ProjectRegistryStore {
     /// empty, so a live install can never be overwritten by a stale file.
     /// The file is archived (renamed) afterwards, never silently deleted.
     @discardableResult
+    /// - Input: `homeDirectory` — URL, `store` — DatabaseManager, `fileManager` — FileManager
+    /// - Output: Bool
+    /// - What: One-time import of the legacy `~/.mycoder/projects.json` registry. The database wins: rows are seeded only when the `projects` table is empty, so a live install can never be overwritten by a stale file. The file is archived (renamed) afterwards, never silently deleted.
+    /// - Dependencies: `DatabaseManager`, `FileManager`, `MyCoderPaths.registryURL`, `JSONDecoder`, `ProjectRegistryDocument.self`, `ProjectRegistryLogic.deduplicated`
     package static func importLegacyJSON(
         homeDirectory: URL,
         store: DatabaseManager = .shared,
@@ -278,6 +370,10 @@ package enum ProjectRegistryStore {
 
     /// Rename `projects.json` out of the way so the importer never runs twice
     /// and the user's old file remains available for manual recovery.
+    /// - Input: `url` — URL, `fileManager` — FileManager
+    /// - Output: нет
+    /// - What: Rename `projects.json` out of the way so the importer never runs twice and the user's old file remains available for manual recovery.
+    /// - Dependencies: `FileManager`, `AppLog.append`, `Could`
     private static func archiveLegacyFile(_ url: URL, fileManager: FileManager) {
         let stamp = Int(Date().timeIntervalSince1970)
         let archived = url.deletingLastPathComponent()
@@ -289,6 +385,10 @@ package enum ProjectRegistryStore {
         }
     }
 
+    /// - Input: запись БД.
+    /// - Output: запись реестра.
+    /// - What: маппит поля ProjectRecord.
+    /// - Dependencies: `ProjectRecord`, `ProjectRegistryEntry`.
     private static func entry(from record: ProjectRecord) -> ProjectRegistryEntry {
         ProjectRegistryEntry(
             path: record.path,
@@ -300,6 +400,10 @@ package enum ProjectRegistryStore {
         )
     }
 
+    /// - Input: запись реестра.
+    /// - Output: запись для БД.
+    /// - What: маппит поля.
+    /// - Dependencies: `ProjectRegistryEntry`, `ProjectRegistryRecord`.
     private static func record(from entry: ProjectRegistryEntry) -> ProjectRegistryRecord {
         ProjectRegistryRecord(
             id: entry.id,

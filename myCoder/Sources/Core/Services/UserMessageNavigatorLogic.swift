@@ -9,16 +9,28 @@ package enum UserMessageNavigatorLogic {
 
     /// User messages the navigator can jump to: the user's own messages that
     /// carry something to show.
+    /// - Input: `messages` — [Message]
+    /// - Output: [Message]
+    /// - What: User messages the navigator can jump to: the user's own messages that carry something to show.
+    /// - Dependencies: `Message`
     package static func userMessages(_ messages: [Message]) -> [Message] {
         messages.filter { message in
             message.role == .user && !preview(for: message).isEmpty
         }
     }
 
+    /// - Input: `messages`.
+    /// - Output: число пользовательских сообщений.
+    /// - What: считает `userMessages`.
+    /// - Dependencies: `userMessages`.
     package static func userMessageCount(_ messages: [Message]) -> Int {
         userMessages(messages).count
     }
 
+    /// - Input: сообщение, лимит символов.
+    /// - Output: короткий превью-текст.
+    /// - What: берёт content, при пустом — имена файлов; режет по лимиту.
+    /// - Dependencies: `normalizedPrefix`, `Message`.
     package static func preview(for message: Message,
                         limit: Int = previewCharacterLimit) -> String {
         var scan = normalizedPrefix(message.content, limit: limit)
@@ -37,6 +49,10 @@ package enum UserMessageNavigatorLogic {
     /// whole message on every render froze the app on a megabyte-long paste
     /// (the navigator is re-evaluated on every layout pass), so only the
     /// beginning of the text is ever read.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: The first `limit` characters of the whitespace-normalized text, and whether more normalized text follows.
+    /// - Dependencies: `Characters`, `Element`
     package static func normalizedPrefix<Characters: Sequence>(
         _ characters: Characters,
         limit: Int
@@ -66,6 +82,10 @@ package enum UserMessageNavigatorLogic {
         return (result, hasMore)
     }
 
+    /// - Input: индекс и смещение.
+    /// - Output: номер для кнопки навигации (1-based).
+    /// - What: складывает индекс и смещение.
+    /// - Dependencies: нет.
     package static func buttonTitle(index: Int, offset: Int = 0) -> String {
         "\(index + offset + 1)"
     }
@@ -86,6 +106,10 @@ package enum UserMessageNavigatorLogic {
     /// Вход: `itemCount` — число user-сообщений.
     /// Выход: `centeringPadding` для длинного списка (≥12), иначе 0.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `itemCount` — Int
+    /// - Output: CGFloat
+    /// - What: Вертикальный отступ списка навигатора.
+    /// - Dependencies: нет
     package static func verticalPadding(itemCount: Int) -> CGFloat {
         itemCount >= centeringPaddingThreshold ? centeringPadding : 0
     }
@@ -108,6 +132,10 @@ package enum UserMessageNavigatorLogic {
     /// `total` — число записей; `radius` — половина окна.
     /// Выход: диапазон индексов `start..<end`, сжатый к краям списка.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `currentIndex` — Int, `total` — Int, `radius` — Int
+    /// - Output: Range<Int>
+    /// - What: Диапазон видимых записей вокруг активного индекса.
+    /// - Dependencies: нет
     package static func windowRange(currentIndex: Int, total: Int, radius: Int = windowRadius) -> Range<Int> {
         guard total > 0 else { return 0..<0 }
         let clamped = min(max(0, currentIndex), total - 1)
@@ -121,6 +149,10 @@ package enum UserMessageNavigatorLogic {
     /// Вход: `windowStart` — первый видимый индекс; `itemHeight` — высота записи.
     /// Выход: высота вставки в точках.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `windowStart` — Int, `itemHeight` — CGFloat
+    /// - Output: CGFloat
+    /// - What: Высота прозрачной вставки над окном: пропущенные записи сверху.
+    /// - Dependencies: нет
     package static func topInsetHeight(windowStart: Int, itemHeight: CGFloat = navItemHeight) -> CGFloat {
         CGFloat(windowStart) * itemHeight
     }
@@ -131,6 +163,10 @@ package enum UserMessageNavigatorLogic {
     /// `itemHeight` — высота записи.
     /// Выход: высота вставки в точках.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `windowEnd` — Int, `total` — Int, `itemHeight` — CGFloat
+    /// - Output: CGFloat
+    /// - What: Высота прозрачной вставки под окном: пропущенные записи снизу.
+    /// - Dependencies: нет
     package static func bottomInsetHeight(windowEnd: Int, total: Int, itemHeight: CGFloat = navItemHeight) -> CGFloat {
         CGFloat(max(0, total - windowEnd)) * itemHeight
     }
@@ -145,6 +181,10 @@ extension UserMessageNavigatorLogic {
 
     /// Index to jump to when stepping from `currentIndex`. Returns nil at the
     /// edges so callers can disable the corresponding button.
+    /// - Input: `currentIndex` — Int, `direction` — NavigatorDirection, `messageCount` — Int
+    /// - Output: Int?
+    /// - What: Index to jump to when stepping from `currentIndex`. Returns nil at the edges so callers can disable the corresponding button.
+    /// - Dependencies: `NavigatorDirection`
     package static func steppedIndex(from currentIndex: Int,
                              direction: NavigatorDirection,
                              messageCount: Int) -> Int? {
@@ -156,6 +196,10 @@ extension UserMessageNavigatorLogic {
     /// The user message the reader is currently looking at: the one whose
     /// band contains the viewport's middle line, or the last message whose
     /// bottom edge sits above it.
+    /// - Input: `visibleRect` — CGRect?, `frames` — [String: CGRect], `messages` — [Message]
+    /// - Output: String?
+    /// - What: The user message the reader is currently looking at: the one whose band contains the viewport's middle line, or the last message whose bottom edge sits above it.
+    /// - Dependencies: `CGRect`, `Message`
     package static func currentUserMessageID(visibleRect: CGRect?,
                                      frames: [String: CGRect],
                                      messages: [Message]) -> String? {

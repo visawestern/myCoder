@@ -20,6 +20,10 @@ package enum CodeLineNumberingLogic {
     /// Выход: массив номеров (по одной записи на непустую строку) или nil,
     /// если блок не является нумерованным.
     /// Зависимости: только Foundation (`NSRegularExpression`).
+    /// - Input: `code` — String
+    /// - Output: [Int]?
+    /// - What: Встроенные номера строк, если они есть.
+    /// - Dependencies: `NSRegularExpression`
     package static func embeddedLineNumbers(in code: String) -> [Int]? {
         let lines = code.components(separatedBy: "\n")
         guard let regex = try? NSRegularExpression(pattern: #"^\s*(\d+)\s*\|\s?"#) else {
@@ -54,6 +58,10 @@ package enum CodeLineNumberingLogic {
     /// «показывать номера строк».
     /// Выход: true, только если настройка включена и номера не встроены.
     /// Зависимости: `embeddedLineNumbers(in:)`.
+    /// - Input: `code` — String, `showLineNumbers` — Bool
+    /// - Output: Bool
+    /// - What: Нужно ли рисовать собственный gutter кодового блока.
+    /// - Dependencies: нет
     package static func shouldShowGutter(code: String, showLineNumbers: Bool) -> Bool {
         guard showLineNumbers else { return false }
         return embeddedLineNumbers(in: code) == nil
@@ -79,6 +87,10 @@ package enum CodeBlockWrapping {
     ///   - code: содержимое блока.
     ///   - wrapLongLines: настройка превью кода.
     ///   - showLineNumbers: настройка номеров строк.
+    /// - Input: `language` — String, `code` — String, `wrapLongLines` — Bool, `showLineNumbers` — Bool
+    /// - Output: Bool
+    /// - What: Нужен ли перенос по словам вместо горизонтальной прокрутки.
+    /// - Dependencies: `CodeLineNumberingLogic.shouldShowGutter`
     package static func shouldWrap(language: String,
                            code: String,
                            wrapLongLines: Bool,

@@ -5,6 +5,10 @@ import MyCoderStorage
 package enum ProjectFileIndexWatcherLogic {
     package static let debounceNanoseconds: UInt64 = 300_000_000
 
+    /// - Input: изменённый путь и корень проекта.
+    /// - Output: true, если изменение относится к индексу проекта.
+    /// - What: проверяет вложенность в проект и отбрасывает app-data компоненты.
+    /// - Dependencies: `MyCoderPaths.isAppDataPathComponent`.
     package static func shouldInvalidate(changedPath: String, projectPath: String) -> Bool {
         let changed = URL(fileURLWithPath: changedPath).standardizedFileURL.path
         let project = URL(fileURLWithPath: projectPath).standardizedFileURL.path
@@ -22,6 +26,10 @@ package enum ProjectFileIndexWatcherLogic {
         return true
     }
 
+    /// - Input: пути события и активного проекта, поколения события и активного.
+    /// - Output: true, если событие относится к активному проекту и свежему поколению.
+    /// - What: защищает от устаревших событий watcher-а.
+    /// - Dependencies: канонизация путей.
     package static func shouldApply(
         eventProjectPath: String,
         activeProjectPath: String,

@@ -10,6 +10,10 @@ extension WebToolProtocolEmulator {
     /// This covers Anthropic PascalCase (Read/Edit/Write/Bash/Glob/Grep/Task/
     /// TodoWrite/WebFetch/Skill/TaskCreate/...), snake_case, and hyphenated
     /// spellings (git-commit, read-file) with one rule instead of N entries.
+    /// - Input: `name` — String
+    /// - Output: String?
+    /// - What: Map a model's informal tool spelling to the canonical tool name. Web models write "LS"/"ls" for list_dir, "Read" for read_file, etc. Unknown names → nil so they surface as `.unknownTool` validation errors instead of being silently dropped.
+    /// - Dependencies: `WebEmulatedTool.listDir`, `WebEmulatedTool.readFile`, `WebEmulatedTool.writeFile`, `WebEmulatedTool.appendFile`, `WebEmulatedTool.editFile`, `WebEmulatedTool.grep`
     package static func canonicalToolName(_ name: String) -> String? {
         let lower = name.trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
@@ -112,6 +116,10 @@ extension WebToolProtocolEmulator {
     /// Normalize a model's argument spellings to this tool's canonical keys.
     /// Different model families write `file_path`, `old_string`, `cmd`, etc.
     /// Canonical keys always win; unknown keys pass through untouched.
+    /// - Input: `tool` — WebEmulatedTool, `args` — [String: String]
+    /// - Output: [String: String]
+    /// - What: Normalize a model's argument spellings to this tool's canonical keys. Different model families write `file_path`, `old_string`, `cmd`, etc. Canonical keys always win; unknown keys pass through untouched.
+    /// - Dependencies: `WebEmulatedTool`
     package static func normalizedArguments(for tool: WebEmulatedTool,
                                     from args: [String: String]) -> [String: String] {
         // Canonical key -> accepted spellings (canonical first).
@@ -232,6 +240,10 @@ extension WebToolProtocolEmulator {
     /// that switches on tool identity (gate, validate, executor) must use
     /// the resolved call — otherwise an alias like "Bash" would bypass the
     /// run_command approval gate by falling into `.none`.
+    /// - Input: `call` — WebToolCall
+    /// - Output: WebToolCall
+    /// - What: Resolve a call to its canonical tool name (aliases → canonical). Unknown names pass through unchanged so validation still reports the model's original spelling in `.unknownTool` errors. Every consumer that switches on tool identity (gate, validate, executor) must use the resolved call — otherwise an alias like "Bash" would bypass the run_command approval gate by falling into `.none`.
+    /// - Dependencies: `WebToolCall`
     package static func canonicalized(_ call: WebToolCall) -> WebToolCall {
         guard let canonical = canonicalToolName(call.name),
               canonical != call.name else {
@@ -240,6 +252,10 @@ extension WebToolProtocolEmulator {
         return WebToolCall(name: canonical, arguments: call.arguments)
     }
 
+    /// - Input: `jsonString` — строка с одним вызовом.
+    /// - Output: разобранный вызов или nil.
+    /// - What: нормализует NBSP и сломанные fence-заголовки и парсит JSON.
+    /// - Dependencies: `decodeSingleCall`.
     package static func parseSingleCall(_ jsonString: String) -> WebToolCall? {
         // Audit 2026-09-08 (Qwen live): reasoning models emit NBSP (\\u{00A0})
         // instead of plain spaces inside the JSON body and can break the
@@ -253,6 +269,10 @@ extension WebToolProtocolEmulator {
         return decodeSingleCall(repaired)
     }
 
+    /// - Input: `jsonString` — JSON одного вызова.
+    /// - Output: `WebToolCall` или nil.
+    /// - What: декодирует объект и вытаскивает имя/аргументы, включая сырой `tool_calls[]`.
+    /// - Dependencies: `JSONSerialization`, `WebToolCall`.
     package static func decodeSingleCall(_ jsonString: String) -> WebToolCall? {
         guard let data = jsonString.data(using: .utf8),
               let rawObject = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -294,6 +314,10 @@ extension WebToolProtocolEmulator {
     /// \\n) and missing closing brackets at the very end. An unterminated
     /// string is NOT repaired — the content itself would be truncated, so the
     /// caller falls back to the truncated-stub path instead.
+    /// - Input: `text` — String
+    /// - Output: String?
+    /// - What: Recover a model-emitted tool-call body whose JSON is structurally damaged in a way that preserves intent. Live 2026-10-25: a model emitted a 16 KB `write_file` body and forgot the final `}` of the outer object — the host silently dropped the call, the model kept apologizing that "the system is not executing it". Two damage classes are repaired: raw control characters inside strings (a literal newline instead of \\n) and missing closing brackets at the very end. An unterminated string is NOT repaired — the content itself would be truncated, so the caller falls back to the truncated-stub path instead.
+    /// - Dependencies: нет
     package static func repairedJSONObject(_ text: String) -> String? {
         var out = ""
         var stack: [Character] = []

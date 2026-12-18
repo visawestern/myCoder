@@ -3,6 +3,10 @@ import SwiftUI
 // Preference key for auto-sizing TextEditor height
 private struct TextHeightPreferenceKey: PreferenceKey {
     package static var defaultValue: CGFloat = 28
+    /// - Input: текущее значение и следующее.
+    /// - Output: нет (обновляет value).
+    /// - What: берёт максимум ширины.
+    /// - Dependencies: нет.
     package static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
     }
@@ -67,6 +71,10 @@ package struct WebProvidersSection: View {
         }
     }
 
+    /// - Input: конфиг провайдера.
+    /// - Output: нет.
+    /// - What: лениво поднимает видимый браузерный движок и открывает логин.
+    /// - Dependencies: `WebProviderConfig`, `appState`.
     private func beginLogin(for cfg: WebProviderConfig) {
         // Вход в веб-провайдер — реальное использование браузерного движка:
         // поднимаем его здесь (лениво), а не при старте приложения. При
@@ -76,12 +84,20 @@ package struct WebProvidersSection: View {
         loginConfig = cfg
     }
 
+    /// - Input: вендор.
+    /// - Output: нет.
+    /// - What: создаёт конфиг клона, добавляет и сохраняет.
+    /// - Dependencies: `WebAccountCloneLogic.next`, `providers`, `save`.
     private func addVendor(_ vendor: WebChatVendor) {
         let outcome = WebAccountCloneLogic.next(for: vendor, in: providers)
         providers.append(outcome.config)
         save()
     }
 
+    /// - Input: конфиг.
+    /// - Output: нет.
+    /// - What: убирает провайдера, сохраняет, чистит mappings и выбор.
+    /// - Dependencies: `appState.clearWebRemoteChats`, `save`.
     private func remove(_ cfg: WebProviderConfig) {
         providers.removeAll { $0.id == cfg.id }
         save()
@@ -91,12 +107,20 @@ package struct WebProvidersSection: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: сохраняет текущий список web-провайдеров.
+    /// - Dependencies: `WebProviderStore.save`, `providers`.
     private func save() {
         WebProviderStore.save(providers)
     }
 
     /// Живая проверка вкладки прошла: запоминаем отметку входа и сразу
     /// обновляем реальный список моделей. Файлы cookie не создаются.
+    /// - Input: `cfg` — WebProviderConfig
+    /// - Output: нет
+    /// - What: Живая проверка вкладки прошла: запоминаем отметку входа и сразу обновляем реальный список моделей. Файлы cookie не создаются.
+    /// - Dependencies: `WebProviderConfig`, `WebProviderStore.load`, `WebProviderStore.upsert`
     private func confirmLogin(for cfg: WebProviderConfig) {
         var refreshConfig = cfg
         if var updated = WebProviderStore.load().first(where: { $0.id == cfg.id }) {
@@ -110,6 +134,10 @@ package struct WebProvidersSection: View {
     }
 
     /// Discover the vendor's real models from the page after connect (Round 9 A).
+    /// - Input: `cfg` — WebProviderConfig
+    /// - Output: String?
+    /// - What: Discover the vendor's real models from the page after connect (Round 9 A).
+    /// - Dependencies: `WebProviderConfig`, `WebProviderStore.load`
     private func refreshModels(for cfg: WebProviderConfig) async -> String? {
         let message = await appState.refreshWebModels(for: cfg)
         providers = WebProviderStore.load()
@@ -117,6 +145,10 @@ package struct WebProvidersSection: View {
     }
 
     /// Refresh the complete per-model effort and parameter profile snapshot.
+    /// - Input: `cfg` — WebProviderConfig
+    /// - Output: String?
+    /// - What: Refresh the complete per-model effort and parameter profile snapshot.
+    /// - Dependencies: `WebProviderConfig`, `WebProviderStore.load`
     private func refreshEffort(for cfg: WebProviderConfig) async -> String? {
         let result = await appState.refreshWebModelsAndEffort(for: cfg)
         providers = WebProviderStore.load()
@@ -182,6 +214,10 @@ package struct CustomModelEditor: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: добавляет trimmed-модель в конфиг и очищает поле.
+    /// - Dependencies: `newModelName`, `config.addCustomModel`.
     private func addModel() {
         let name = newModelName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
@@ -336,6 +372,10 @@ package struct WebProviderLoginView: View {
     }
 
     @ViewBuilder
+    /// - Input: результат автодетекта.
+    /// - Output: строка статуса.
+    /// - What: показывает прогресс/успех/ошибку с иконкой.
+    /// - Dependencies: `DetectResult`.
     private func detectionStatusBar(_ result: DetectResult) -> some View {
         HStack(spacing: 6) {
             switch result {
@@ -369,6 +409,10 @@ package struct WebProviderLoginView: View {
         .background(Color.mimo.surface)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: в фоне находит модели через login bridge и каталог вендора.
+    /// - Dependencies: `WebProviderCatalog.loadBundled`, `loginBridge`.
     private func findModelsBuiltIn() {
         Task {
             await MainActor.run { detectResult = .detecting }
@@ -424,6 +468,10 @@ package struct WebProviderLoginView: View {
 
     /// Живая проверка вкладки: читает cookie и текст страницы, не сохраняя их
     /// на диск. Подтверждает вход только при настоящей авторизации.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Живая проверка вкладки: читает cookie и текст страницы, не сохраняя их на диск. Подтверждает вход только при настоящей авторизации.
+    /// - Dependencies: `WebLoginVerificationLogic.verdict`, `WebLoginVerificationLogic.message`, `WebProviderStore.save`, `WebProviderStore.upsert`, `WebProviderStore.load`
     private func confirmLogin() {
         Task {
             let bridge = loginBridge

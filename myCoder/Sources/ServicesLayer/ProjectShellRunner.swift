@@ -26,6 +26,10 @@ package enum ProjectShellRunner {
 
     /// Runs `command` in `workingDirectory`, capturing combined stdout/stderr.
     /// Terminates the process when it exceeds `timeoutSeconds`.
+    /// - Input: `command` — String, `workingDirectory` — String, `timeoutSeconds` — TimeInterval, `projectRoot` — String?
+    /// - Output: ProjectShellResult
+    /// - What: Runs `command` in `workingDirectory`, capturing combined stdout/stderr. Terminates the process when it exceeds `timeoutSeconds`.
+    /// - Dependencies: `TimeInterval`, `ProjectShellRunner.defaultTimeoutSeconds`, `ProjectShellResult`, `DestructiveCommandGuard.blockReason`, `BoundedProcessRunner.run`, `MB`
     package static func run(command: String,
                     workingDirectory: String,
                     timeoutSeconds: TimeInterval = ProjectShellRunner.defaultTimeoutSeconds,
@@ -65,6 +69,10 @@ package enum ProjectShellRunner {
     /// карточке и функция вызова внутренней модели (в тестах — подставная).
     /// Выход: результат-блокировка или nil.
     /// Зависимости: `DangerousCommandAnalyzer`.
+    /// - Input: `command` — String, `workingDirectory` — String, `approvedOnDestructiveCard` — Bool, `completion` — ([DirectChatMessage]) async throws -> String
+    /// - Output: ProjectShellResult?
+    /// - What: Проверяет команду перед исполнением и возвращает готовую ошибку, если выполнять её нельзя. nil означает «можно запускать».
+    /// - Dependencies: `DirectChatMessage`, `InternalModelRunner.complete`, `DangerousCommandAnalyzer.reviewTimeout`
     package static func safetyBlock(
         command: String,
         workingDirectory: String,

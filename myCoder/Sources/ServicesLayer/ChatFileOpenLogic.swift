@@ -80,14 +80,26 @@ package enum ChatFileOpenLogic {
         return standardized
     }
 
+    /// - Input: `fileURL`.
+    /// - Output: приложения, умеющие открыть файл.
+    /// - What: спрашивает `NSWorkspace`.
+    /// - Dependencies: `NSWorkspace.shared.urlsForApplications`.
     package static func applicationsThatCanOpen(fileURL: URL) -> [URL] {
         NSWorkspace.shared.urlsForApplications(toOpen: fileURL)
     }
 
+    /// - Input: `fileURL`.
+    /// - Output: приложение по умолчанию или nil.
+    /// - What: спрашивает `NSWorkspace`.
+    /// - Dependencies: `NSWorkspace.shared.urlForApplication`.
     package static func defaultApplication(fileURL: URL) -> URL? {
         NSWorkspace.shared.urlForApplication(toOpen: fileURL)
     }
 
+    /// - Input: дефолтное приложение и кандидаты.
+    /// - Output: список без дублей, дефолт первым.
+    /// - What: ставит default в начало и добавляет остальные.
+    /// - Dependencies: нет.
     package static func orderedApplications(default defaultApp: URL?, candidates: [URL]) -> [URL] {
         var result: [URL] = []
         if let defaultApp {
@@ -99,6 +111,10 @@ package enum ChatFileOpenLogic {
         return result
     }
 
+    /// - Input: URL приложения.
+    /// - Output: имя приложения без расширения (или полное).
+    /// - What: берёт lastPathComponent, отбрасывая `.app`.
+    /// - Dependencies: нет.
     package static func applicationName(at appURL: URL) -> String {
         let name = appURL.deletingPathExtension().lastPathComponent
         return name.isEmpty ? appURL.lastPathComponent : name

@@ -3,6 +3,10 @@ import MyCoderStorage
 /// Resolves a web provider's model while restoring persisted composer state.
 /// Provider-local selection is authoritative; the global model is legacy fallback.
 package enum WebSelectionReconciliationLogic {
+    /// - Input: конфиг, глобальная модель, доступные модели.
+    /// - Output: модель для восстановления выбора.
+    /// - What: предпочитает сохранённую модель, если она доступна.
+    /// - Dependencies: `WebProviderConfig`.
     package static func modelForRestore(config: WebProviderConfig,
                                 globalPreferredModel: String,
                                 availableModels: [String]? = nil) -> String {
@@ -16,6 +20,10 @@ package enum WebSelectionReconciliationLogic {
         return models.first ?? ""
     }
 
+    /// - Input: конфиг, id модели, доступные усилия.
+    /// - Output: подходящий `WebEffort` или nil.
+    /// - What: оставляет сохранённый effort, если он доступен для этой модели.
+    /// - Dependencies: `WebProviderConfig`, `WebEffort`.
     package static func effortForModel(config: WebProviderConfig,
                                modelID: String,
                                availableEfforts: [WebEffort]) -> WebEffort? {

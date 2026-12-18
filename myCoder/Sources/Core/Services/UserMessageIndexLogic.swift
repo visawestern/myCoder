@@ -21,6 +21,10 @@ package enum UserMessageIndexLogic {
     ///
     /// - Parameter records: lightweight rows in display order.
     /// - Returns: entries numbered 1…n.
+    /// - Input: `records` — [UserMessageIndexRecord]
+    /// - Output: [UserMessageIndexEntry]
+    /// - What: Convert database rows (already ordered oldest → newest) into numbered entries. Rows whose visible preview is empty are skipped, exactly like the navigator's old filter, so numbering matches what the user sees.
+    /// - Dependencies: `UserMessageIndexRecord`, `UserMessageIndexEntry`
     package static func entries(from records: [UserMessageIndexRecord]) -> [UserMessageIndexEntry] {
         var result: [UserMessageIndexEntry] = []
         result.reserveCapacity(records.count)
@@ -42,6 +46,10 @@ package enum UserMessageIndexLogic {
     ///
     /// - Parameter messages: loaded messages in display order.
     /// - Returns: entries numbered 1…n.
+    /// - Input: `messages` — [Message]
+    /// - Output: [UserMessageIndexEntry]
+    /// - What: Build an index from messages already in memory. Used for a brand-new chat that has not reached the database yet, and as a safety net when the stored index is empty (server-only history).
+    /// - Dependencies: `Message`, `UserMessageIndexEntry`
     package static func entries(fromMessages messages: [Message]) -> [UserMessageIndexEntry] {
         merging(messages: messages, into: [])
     }
@@ -59,6 +67,10 @@ package enum UserMessageIndexLogic {
     ///   - messages: loaded messages in display order (may be a middle window).
     ///   - entries: current session index.
     /// - Returns: merged, renumbered entries.
+    /// - Input: `messages` — [Message], `entries` — [UserMessageIndexEntry]
+    /// - Output: [UserMessageIndexEntry]
+    /// - What: Merge live loaded messages into a stored index.
+    /// - Dependencies: `Message`, `UserMessageIndexEntry`, `UserMessageNavigatorLogic.preview`
     package static func merging(
         messages: [Message],
         into entries: [UserMessageIndexEntry]
@@ -113,6 +125,10 @@ package enum UserMessageIndexLogic {
     ///   - message: the message that was just appended or updated.
     ///   - entries: current session index.
     /// - Returns: updated, renumbered entries.
+    /// - Input: `message` — Message, `entries` — [UserMessageIndexEntry]
+    /// - Output: [UserMessageIndexEntry]
+    /// - What: Add one live message. Idempotent: re-saving the same user message only refreshes its preview. Assistant/system rows are ignored.
+    /// - Dependencies: `Message`, `UserMessageIndexEntry`
     package static func appending(
         _ message: Message,
         to entries: [UserMessageIndexEntry]
@@ -126,6 +142,10 @@ package enum UserMessageIndexLogic {
     ///   - id: message id to drop (compaction rollback, manual delete).
     ///   - entries: current session index.
     /// - Returns: renumbered entries without `id`.
+    /// - Input: `id` — String, `entries` — [UserMessageIndexEntry]
+    /// - Output: [UserMessageIndexEntry]
+    /// - What: Remove a deleted message and renumber the remaining entries.
+    /// - Dependencies: `UserMessageIndexEntry`
     package static func removing(
         id: String,
         from entries: [UserMessageIndexEntry]
@@ -148,6 +168,10 @@ package enum UserMessageIndexLogic {
     ///
     /// - Parameter record: lightweight database row.
     /// - Returns: normalised preview, at most 100 characters plus ellipsis.
+    /// - Input: `record` — UserMessageIndexRecord
+    /// - Output: String
+    /// - What: Short preview for a stored row. The stored prefix is already truncated in SQL; `isTruncated` keeps the ellipsis when the original text is longer than the prefix.
+    /// - Dependencies: `UserMessageIndexRecord`, `UserMessageNavigatorLogic.normalizedPrefix`, `UserMessageNavigatorLogic.previewCharacterLimit`
     package static func preview(for record: UserMessageIndexRecord) -> String {
         let scan = UserMessageNavigatorLogic.normalizedPrefix(
             record.contentPrefix,
@@ -160,6 +184,10 @@ package enum UserMessageIndexLogic {
     }
 
     /// Append a run of already ordered ids, using their live previews.
+    /// - Input: `ids` — [String], `previewByID` — [String: String], `result` — inout [UserMessageIndexEntry]
+    /// - Output: нет
+    /// - What: Append a run of already ordered ids, using their live previews.
+    /// - Dependencies: `UserMessageIndexEntry`
     private static func append(
         _ ids: [String],
         previewByID: [String: String],

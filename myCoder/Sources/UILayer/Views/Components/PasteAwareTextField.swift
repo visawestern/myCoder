@@ -5,10 +5,18 @@ import UniformTypeIdentifiers
 private protocol AttachmentImportHandling: AnyObject {}
 
 private extension AttachmentImportHandling where Self: NSView {
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: регистрирует типы drag-and-drop вложений.
+    /// - Dependencies: `FileDropLogic.registeredPasteboardTypes`.
     func registerAttachmentDropTypes() {
         registerForDraggedTypes(FileDropLogic.registeredPasteboardTypes)
     }
 
+    /// - Input: `sender`.
+    /// - Output: операция drag-and-drop для вложений.
+    /// - What: делегирует `FileDropLogic.dragOperation`.
+    /// - Dependencies: `FileDropLogic`.
     func attachmentDragOperation(for sender: NSDraggingInfo) -> NSDragOperation {
         FileDropLogic.dragOperation(for: sender)
     }
@@ -21,16 +29,28 @@ package final class AttachmentPasteTextView: NSTextView, AttachmentImportHandlin
 
     package override var acceptsFirstResponder: Bool { true }
 
+    /// - Input: `sender`.
+    /// - Output: операция вложений или стандартная.
+    /// - What: при пустой операции отдаёт событие super.
+    /// - Dependencies: `attachmentDragOperation`.
     package override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         let operation = attachmentDragOperation(for: sender)
         return operation == [] ? super.draggingEntered(sender) : operation
     }
 
+    /// - Input: `sender`.
+    /// - Output: операция вложений или стандартная.
+    /// - What: при пустой операции отдаёт событие super.
+    /// - Dependencies: `attachmentDragOperation`.
     package override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         let operation = attachmentDragOperation(for: sender)
         return operation == [] ? super.draggingUpdated(sender) : operation
     }
 
+    /// - Input: `sender`.
+    /// - Output: true, если вложения импортированы.
+    /// - What: парсит drag и отдаёт результат в onImportResult или в super.
+    /// - Dependencies: `FileDropLogic.parse`, `onImportResult`.
     package override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         let result = FileDropLogic.parse(draggingInfo: sender)
         if !result.isEmpty {
@@ -40,6 +60,10 @@ package final class AttachmentPasteTextView: NSTextView, AttachmentImportHandlin
         return super.performDragOperation(sender)
     }
 
+    /// - Input: `event`.
+    /// - Output: true, если обработана вставка.
+    /// - What: перехватывает Cmd+V и обрабатывает вставку вложений или текста.
+    /// - Dependencies: `handlePasteCommand`.
     package override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.modifierFlags.contains(.command),
               event.charactersIgnoringModifiers?.lowercased() == "v" else {
@@ -49,6 +73,10 @@ package final class AttachmentPasteTextView: NSTextView, AttachmentImportHandlin
         return true
     }
 
+    /// - Input: `sender`.
+    /// - Output: нет.
+    /// - What: сначала пробует импорт вложений, иначе стандартная вставка.
+    /// - Dependencies: `handlePasteCommand`, `super.paste`.
     package override func paste(_ sender: Any?) {
         if handlePasteCommand(source: "textView-paste") {
             return
@@ -57,6 +85,10 @@ package final class AttachmentPasteTextView: NSTextView, AttachmentImportHandlin
     }
 
     @discardableResult
+    /// - Input: источник для трейса.
+    /// - Output: true, если вставка обработана.
+    /// - What: импортирует вложения, иначе вставляет текст из pasteboard.
+    /// - Dependencies: `tryImportAttachments`, `performPasteFromPasteboard`.
     private func handlePasteCommand(source: String) -> Bool {
         if tryImportAttachments(source: source) {
             return true
@@ -70,6 +102,10 @@ package final class AttachmentPasteTextView: NSTextView, AttachmentImportHandlin
     }
 
     @discardableResult
+    /// - Input: источник.
+    /// - Output: true, если вставлен текст.
+    /// - What: вставляет строку из pasteboard в выделение и логирует.
+    /// - Dependencies: `NSPasteboard.general`, `insertText`, `PasteDebugTrace`.
     package func performPasteFromPasteboard(source: String = "textView") -> Bool {
         let pb = NSPasteboard.general
         if let string = pb.string(forType: .string), !string.isEmpty {
@@ -81,6 +117,10 @@ package final class AttachmentPasteTextView: NSTextView, AttachmentImportHandlin
     }
 
     @discardableResult
+    /// - Input: источник.
+    /// - Output: true, если вложения были импортированы.
+    /// - What: забирает clipboard-контент, логирует и отдаёт в onImportResult.
+    /// - Dependencies: `ClipboardProvider`, `PasteDebugTrace`, `onImportResult`.
     private func tryImportAttachments(source: String) -> Bool {
         let result = ClipboardProvider().consume()
         PasteDebugTrace.log(
@@ -96,6 +136,10 @@ package final class AttachmentPasteTextView: NSTextView, AttachmentImportHandlin
         return true
     }
 
+    /// - Input: pasteboard и тип.
+    /// - Output: true, если импортированы вложения.
+    /// - What: пробует импорт, иначе стандартное чтение выделения.
+    /// - Dependencies: `tryImportAttachments`, `super.readSelection`.
     package override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         if tryImportAttachments(source: "textView-readSelection") {
             return true
@@ -103,6 +147,10 @@ package final class AttachmentPasteTextView: NSTextView, AttachmentImportHandlin
         return super.readSelection(from: pboard, type: type)
     }
 
+    /// - Input: типы отправки и возврата.
+    /// - Output: self для поддерживаемых типов или ответ super.
+    /// - What: принимает image-типы pasteboard как вложения.
+    /// - Dependencies: `PasteboardAttachmentDetector`.
     package override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
         guard let returnType else {
             return super.validRequestor(forSendType: sendType, returnType: returnType)
@@ -113,6 +161,10 @@ package final class AttachmentPasteTextView: NSTextView, AttachmentImportHandlin
         return super.validRequestor(forSendType: sendType, returnType: returnType)
     }
 
+    /// - Input: нет.
+    /// - Output: есть ли вложения в общем pasteboard.
+    /// - What: делегирует детектору.
+    /// - Dependencies: `PasteboardAttachmentDetector.hasAttachments`.
     package static func pasteboardHasAttachmentsForKeyboard() -> Bool {
         PasteboardAttachmentDetector.hasAttachments()
     }
@@ -124,14 +176,26 @@ package final class AttachmentPasteScrollView: NSScrollView, AttachmentImportHan
 
     package override var acceptsFirstResponder: Bool { true }
 
+    /// - Input: `sender`.
+    /// - Output: операция вложений.
+    /// - What: делегирует `attachmentDragOperation`.
+    /// - Dependencies: `attachmentDragOperation`.
     package override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         attachmentDragOperation(for: sender)
     }
 
+    /// - Input: `sender`.
+    /// - Output: операция вложений.
+    /// - What: делегирует `attachmentDragOperation`.
+    /// - Dependencies: `attachmentDragOperation`.
     package override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         attachmentDragOperation(for: sender)
     }
 
+    /// - Input: `sender`.
+    /// - Output: true, если вложения импортированы.
+    /// - What: парсит drag и отдаёт в onImportResult или в super.
+    /// - Dependencies: `FileDropLogic.parse`, `onImportResult`.
     package override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         let result = FileDropLogic.parse(draggingInfo: sender)
         if !result.isEmpty {
@@ -144,6 +208,10 @@ package final class AttachmentPasteScrollView: NSScrollView, AttachmentImportHan
         return false
     }
 
+    /// - Input: `event`.
+    /// - Output: true, если обработана Cmd+V.
+    /// - What: при вставке передаёт фокус text view и импортирует вложения.
+    /// - Dependencies: `AttachmentPasteTextView`, `importAttachmentsFromPasteboard`.
     package override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.modifierFlags.contains(.command),
               event.charactersIgnoringModifiers?.lowercased() == "v",
@@ -154,6 +222,10 @@ package final class AttachmentPasteScrollView: NSScrollView, AttachmentImportHan
         return textView.performKeyEquivalent(with: event)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: забирает clipboard и отдаёт вложения в onImportResult.
+    /// - Dependencies: `ClipboardProvider`, `onImportResult`.
     package func importAttachmentsFromPasteboard() {
         let result = ClipboardProvider().consume()
         if !result.isEmpty {
@@ -224,10 +296,18 @@ private struct PasteAwareTextEditor: NSViewRepresentable {
     package var fontScale: CGFloat
     package var compact: Bool
 
+    /// - Input: нет.
+    /// - Output: координатор.
+    /// - What: создаёт `Coordinator` с attachmentStore.
+    /// - Dependencies: `Coordinator`, `attachmentStore`.
     package func makeCoordinator() -> Coordinator {
         Coordinator(attachmentStore: attachmentStore)
     }
 
+    /// - Input: `context`.
+    /// - Output: scroll view с настроенным text view.
+    /// - What: конфигурирует скроллеры, регистрирует типы и создаёт attachment text view.
+    /// - Dependencies: `AttachmentPasteScrollView`, `AttachmentPasteTextView`.
     package func makeNSView(context: Context) -> AttachmentPasteScrollView {
         let scrollView = AttachmentPasteScrollView()
         scrollView.drawsBackground = false
@@ -275,6 +355,10 @@ private struct PasteAwareTextEditor: NSViewRepresentable {
         return scrollView
     }
 
+    /// - Input: scroll view и контекст.
+    /// - Output: нет.
+    /// - What: синхронизирует биндинги и обновляет text view.
+    /// - Dependencies: `Coordinator.syncBindings`.
     package func updateNSView(_ scrollView: AttachmentPasteScrollView, context: Context) {
         guard let textView = scrollView.documentView as? AttachmentPasteTextView else { return }
 
@@ -328,6 +412,10 @@ private struct PasteAwareTextEditor: NSViewRepresentable {
             self.attachmentStore = attachmentStore
         }
 
+        /// - Input: биндинги и вьюхи.
+        /// - Output: нет.
+        /// - What: сохраняет ссылки и настраивает обработчики text view.
+        /// - Dependencies: `Binding`.
         package func syncBindings(
             text: Binding<String>,
             onSubmit: (() -> Void)?,
@@ -350,11 +438,19 @@ private struct PasteAwareTextEditor: NSViewRepresentable {
             scrollView.onImportResult = importResult
         }
 
+        /// - Input: `notification`.
+        /// - Output: нет.
+        /// - What: пишет текущий текст text view в биндинг.
+        /// - Dependencies: `textView`, `textBinding`.
         package func textDidChange(_ notification: Notification) {
             guard let textView, let textBinding else { return }
             textBinding.wrappedValue = textView.string
         }
 
+        /// - Input: text view и селектор команды.
+        /// - Output: true, если вставка обработана импортом вложений.
+        /// - What: перехватывает paste и пробует импорт из pasteboard.
+        /// - Dependencies: `AttachmentImportExecutor.tryImportFromPasteboard`.
         package func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
             guard commandSelector == #selector(NSText.paste(_:)) else { return false }
             return AttachmentImportExecutor.tryImportFromPasteboard(into: attachmentStore)
@@ -365,6 +461,10 @@ private struct PasteAwareTextEditor: NSViewRepresentable {
 package enum MessageInputPasteSupport {
     package static let pasteTypes: [UTType] = [.image, .fileURL, .png, .jpeg, .tiff, .heic, .pdf]
 
+    /// - Input: биндинги изображений и файлов.
+    /// - Output: нет.
+    /// - What: забирает clipboard и распределяет вложения по биндингам.
+    /// - Dependencies: `ClipboardProvider`.
     package static func applyPasteFromClipboard(
         images: Binding<[ClipboardImage]>,
         files: Binding<[FileInfo]>

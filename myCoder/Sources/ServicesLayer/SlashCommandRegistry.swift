@@ -96,6 +96,10 @@ package enum SlashCommandRegistry {
     /// Merge built-in commands with custom `.md` commands from the loader.
     /// Built-ins win on name conflict (custom with the same name is dropped).
     /// Disabled custom commands are excluded (SET-07).
+    /// - Input: `custom` — [CommandEntry]
+    /// - Output: [SlashCommand]
+    /// - What: Merge built-in commands with custom `.md` commands from the loader. Built-ins win on name conflict (custom with the same name is dropped). Disabled custom commands are excluded (SET-07).
+    /// - Dependencies: `CommandEntry`, `AgentResourcesLoader.loadCommands`, `SlashCommand`, `Custom`
     package static func allCommands(custom: [CommandEntry] = AgentResourcesLoader.loadCommands()) -> [SlashCommand] {
         let builtIns = builtInCommands
         let builtInNames = Set(builtIns.map { $0.name })
@@ -122,6 +126,10 @@ package enum SlashCommandRegistry {
         }
     }
 
+    /// - Input: `text` — ввод пользователя.
+    /// - Output: разобранная команда или nil, если это не `/...`.
+    /// - What: отделяет имя команды от аргументов.
+    /// - Dependencies: `ParsedCommand`.
     package static func parse(_ text: String) -> ParsedCommand? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("/") else { return nil }
@@ -138,6 +146,10 @@ package enum SlashCommandRegistry {
     }
 
     /// Resolve a parsed command against the registry.
+    /// - Input: `parsed` — ParsedCommand, `commands` — [SlashCommand]
+    /// - Output: SlashCommand?
+    /// - What: Resolve a parsed command against the registry.
+    /// - Dependencies: `ParsedCommand`, `SlashCommand`
     package static func resolve(_ parsed: ParsedCommand, in commands: [SlashCommand]) -> SlashCommand? {
         commands.first { $0.name == parsed.name }
     }
@@ -151,6 +163,10 @@ package enum SlashCommandRegistry {
     /// lock simultaneous `removeAll` + `insert` corrupt the array's storage.
     private static let historyLock = NSLock()
 
+    /// - Input: `name`.
+    /// - Output: нет.
+    /// - What: под lock ставит имя в начало истории без дублей.
+    /// - Dependencies: `historyLock`, `history`.
     package static func recordUsage(name: String) {
         historyLock.lock()
         defer { historyLock.unlock() }
@@ -159,6 +175,10 @@ package enum SlashCommandRegistry {
         if history.count > historyLimit { history.removeLast(history.count - historyLimit) }
     }
 
+    /// - Input: нет.
+    /// - Output: история команд.
+    /// - What: копия под lock.
+    /// - Dependencies: `historyLock`, `history`.
     package static func usageHistory() -> [String] {
         historyLock.lock()
         defer { historyLock.unlock() }
@@ -166,6 +186,10 @@ package enum SlashCommandRegistry {
     }
 
     /// Order commands so recently-used ones come first (frecency-lite: by recency).
+    /// - Input: `commands` — [SlashCommand]
+    /// - Output: [SlashCommand]
+    /// - What: Order commands so recently-used ones come first (frecency-lite: by recency).
+    /// - Dependencies: `SlashCommand`
     package static func orderedByUsage(_ commands: [SlashCommand]) -> [SlashCommand] {
         historyLock.lock()
         let snapshot = history
@@ -175,6 +199,10 @@ package enum SlashCommandRegistry {
         return used + rest
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: очищает историю под lock.
+    /// - Dependencies: `historyLock`, `history`.
     package static func resetHistory() {
         historyLock.lock()
         defer { historyLock.unlock() }

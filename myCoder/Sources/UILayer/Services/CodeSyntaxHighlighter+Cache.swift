@@ -50,6 +50,10 @@ extension CodeSyntaxHighlighter {
     /// - Returns: the same value `attributed(_:language:palette:)` produces.
     /// - Side effects: bumps `highlightHits` on a hit, `highlightBuilds` on a
     ///   miss, and may evict the oldest entry when the cache is full.
+    /// - Input: `code` — String, `language` — String, `palette` — CodePalette
+    /// - Output: AttributedString
+    /// - What: Highlighted attributed string, reused when the exact same block was highlighted before.
+    /// - Dependencies: `CodePalette`, `AttributedString`, `CodeHighlightKey`, `CodeHighlightCacheStore.lock`, `CodeHighlightCacheStore.entries`, `CodeHighlightCacheStore.hits`
     package static func cachedAttributed(
         _ code: String,
         language: String,
@@ -104,6 +108,10 @@ extension CodeSyntaxHighlighter {
 
     /// Drops every cached block and zeroes both counters. Used by tests and
     /// after a theme change that makes old palettes unreachable.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Drops every cached block and zeroes both counters. Used by tests and after a theme change that makes old palettes unreachable.
+    /// - Dependencies: `CodeHighlightCacheStore.lock`, `CodeHighlightCacheStore.entries`, `CodeHighlightCacheStore.order`, `CodeHighlightCacheStore.hits`, `CodeHighlightCacheStore.builds`
     package static func resetHighlightCache() {
         CodeHighlightCacheStore.lock.lock()
         CodeHighlightCacheStore.entries.removeAll()
@@ -116,6 +124,10 @@ extension CodeSyntaxHighlighter {
     // MARK: - Private
 
     /// Marks `key` as the most recently used entry. Caller holds the lock.
+    /// - Input: `key` — CodeHighlightKey
+    /// - Output: нет
+    /// - What: Marks `key` as the most recently used entry. Caller holds the lock.
+    /// - Dependencies: `CodeHighlightKey`, `CodeHighlightCacheStore.order`
     private static func touchLocked(_ key: CodeHighlightKey) {
         if let index = CodeHighlightCacheStore.order.firstIndex(of: key) {
             CodeHighlightCacheStore.order.remove(at: index)
@@ -125,6 +137,10 @@ extension CodeSyntaxHighlighter {
 
     /// Drops the coldest entries until the cache fits `highlightCacheLimit`.
     /// Caller holds the lock.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Drops the coldest entries until the cache fits `highlightCacheLimit`. Caller holds the lock.
+    /// - Dependencies: `CodeHighlightCacheStore.order`, `CodeHighlightCacheStore.entries`
     private static func evictLocked() {
         while CodeHighlightCacheStore.order.count > highlightCacheLimit {
             let victim = CodeHighlightCacheStore.order.removeFirst()
@@ -138,6 +154,10 @@ extension CodeSyntaxHighlighter {
     /// resolved sRGB components of every slot. Two palettes that render
     /// identically therefore share an entry, and a real colour change always
     /// produces a different key.
+    /// - Input: `palette` — CodePalette
+    /// - Output: String
+    /// - What: Stable textual fingerprint of a palette.
+    /// - Dependencies: `CodePalette`, `Color`
     private static func paletteSignature(_ palette: CodePalette) -> String {
         let slots: [Color] = [
             palette.background, palette.headerBackground, palette.border,
@@ -151,6 +171,10 @@ extension CodeSyntaxHighlighter {
 
     /// Comma-free `r/g/b/a` signature of one colour, rounded to 1/10000 so
     /// float noise cannot split an entry in two.
+    /// - Input: `color` — Color
+    /// - Output: String
+    /// - What: Comma-free `r/g/b/a` signature of one colour, rounded to 1/10000 so float noise cannot split an entry in two.
+    /// - Dependencies: `Color`, `NSColor`
     private static func componentSignature(_ color: Color) -> String {
         guard let srgb = NSColor(color).usingColorSpace(.sRGB) else {
             return "?"

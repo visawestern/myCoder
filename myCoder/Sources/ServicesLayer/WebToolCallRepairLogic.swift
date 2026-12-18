@@ -109,6 +109,10 @@ package enum WebToolCallRepairLogic {
 
     /// True only when `text` contains a recognizable tool-call wrapper or marker
     /// (fenced ` ```tool `, XML/DSML/ERNIE/Anthropic tags, `[tool call: ...]`, etc.).
+/// - Input: `text` — String
+/// - Output: Bool
+/// - What: True only when `text` contains a recognizable tool-call wrapper or marker (fenced ` ```tool `, XML/DSML/ERNIE/Anthropic tags, `[tool call: ...]`, etc.).
+/// - Dependencies: нет
     package static func looksLikeToolCallAttempt(_ text: String) -> Bool {
         let lower = text.lowercased()
         let markers = [
@@ -129,6 +133,10 @@ package enum WebToolCallRepairLogic {
         return markers.contains { lower.contains($0) }
     }
 
+/// - Input: `rawResponse` — ответ с битым блоком вызова.
+/// - Output: сообщения для модели-ремонтника.
+/// - What: формирует system-инструкцию и user-сообщение с исходным ответом.
+/// - Dependencies: `WebEmulatedTool`, `DirectChatMessage`.
     private static func repairMessages(for rawResponse: String) -> [DirectChatMessage] {
         let toolNames = WebEmulatedTool.allCases.map(\.rawValue).joined(separator: ", ")
         let system = """

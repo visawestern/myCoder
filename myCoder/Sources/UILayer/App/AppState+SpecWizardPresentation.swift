@@ -21,6 +21,10 @@ extension AppState {
     /// - Input: путь проекта, чат-хозяин.
     /// - Output: нет.
     /// - Dependencies: `activeSpecWizardProjectPath`, `specWizardHostSessionID`.
+    /// - Input: `path` — String, `sessionID` — String?
+    /// - Output: нет
+    /// - What: Открывает визард проекта поверх чата `sessionID` (nil — стартовый экран).
+    /// - Dependencies: `ChatSession.normalizedPath`
     package func presentSpecWizard(path: String, over sessionID: String?) {
         activeSpecWizardProjectPath = ChatSession.normalizedPath(path)
         specWizardHostSessionID = sessionID
@@ -46,6 +50,10 @@ extension AppState {
     /// - Input: выбранный чат.
     /// - Output: нет.
     /// - Dependencies: `unfinishedWizardChats`, `dismissedSpecWizardPaths`.
+    /// - Input: `session` — ChatSession
+    /// - Output: нет
+    /// - What: Показывает незаконченный визард, если выбран его чат.
+    /// - Dependencies: `ChatSession`
     package func presentSpecWizardIfWizardChat(_ session: ChatSession) {
         guard let path = unfinishedWizardChats.first(where: { $0.value == session.id })?.key,
               !dismissedSpecWizardPaths.contains(path) else { return }
@@ -55,6 +63,7 @@ extension AppState {
     /// - Input: id чата.
     /// - Output: true — чат визарда, который ещё не окончен (пометка на вкладке).
     /// - Dependencies: `unfinishedWizardChats`.
+    /// - What: true, если id есть среди незаконченных чатов визарда.
     package func isWizardChat(id: String) -> Bool {
         unfinishedWizardChats.values.contains(id)
     }
@@ -62,6 +71,7 @@ extension AppState {
     /// - Input: путь проекта.
     /// - Output: true — у проекта незаконченный визард со своим чатом.
     /// - Dependencies: `unfinishedWizardChats`.
+    /// - What: true, если у нормализованного пути проекта есть незаконченный визард.
     package func isWizardUnfinished(projectPath: String) -> Bool {
         unfinishedWizardChats[ChatSession.normalizedPath(projectPath)] != nil
     }

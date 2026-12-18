@@ -1,6 +1,10 @@
 import Foundation
 
 package enum MiMoCopy {
+    /// - Input: `language`.
+    /// - Output: плейсхолдер поля ввода с подсказкой по символам.
+    /// - What: локальный switch по языкам.
+    /// - Dependencies: `AppLanguage`.
     package static func promptPlaceholder(language: AppLanguage = .english) -> String {
         switch language {
         case .russian:
@@ -26,6 +30,10 @@ package enum MiMoCopy {
         }
     }
 
+    /// - Input: `language`.
+    /// - Output: плейсхолдер последующего запроса.
+    /// - What: локальный switch по языкам.
+    /// - Dependencies: `AppLanguage`.
     package static func followUpPlaceholder(language: AppLanguage = .english) -> String {
         switch language {
         case .russian: return "Попросите доработать результат"
@@ -43,6 +51,10 @@ package enum MiMoCopy {
 
     package static let watermarkText = "mi"
 
+    /// - Input: `language`.
+    /// - Output: подпись «выберите проект».
+    /// - What: локальный switch по языкам.
+    /// - Dependencies: `AppLanguage`.
     package static func emptyStateSelectWorkspace(language: AppLanguage = .english) -> String {
         switch language {
         case .russian: return "Выберите проект"
@@ -58,6 +70,10 @@ package enum MiMoCopy {
         }
     }
 
+    /// - Input: имя проекта и язык.
+    /// - Output: заголовок пустого чата с именем проекта.
+    /// - What: подставляет имя в локализованный шаблон.
+    /// - Dependencies: `AppLanguage`.
     package static func emptyStateTitle(workspaceName: String, language: AppLanguage = .english) -> String {
         switch language {
         case .russian: return "Начните новую задачу в \(workspaceName)"

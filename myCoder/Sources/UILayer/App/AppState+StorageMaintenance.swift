@@ -18,6 +18,10 @@ extension AppState {
 
     /// - Parameter homeDirectory: DI-шов для тестов (изолированная БД). Прод
     ///   использует дефолтный реальный home — поведение не меняется.
+    /// - Input: `homeDirectory` — URL
+    /// - Output: StorageStats
+    /// - What: - Parameter homeDirectory: DI-шов для тестов (изолированная БД). Прод использует дефолтный реальный home — поведение не меняется.
+    /// - Dependencies: `FileManager.default`, `StorageStats`, `ProjectStorageStatsLogic`, `Snapshot`, `ProjectStorageStatsLogic.globalIdentifier`, `ProjectDatabaseManager.manager`
     package func loadStorageStats(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> StorageStats {
         let globalCounts = (try? databaseBridge.db.sessionCountsByProject()) ?? []
         let globalSnapshot = ProjectStorageStatsLogic.Snapshot(
@@ -63,6 +67,10 @@ extension AppState {
         return paths.sorted()
     }
 
+/// - Input: нет.
+/// - Output: нет.
+/// - What: на main actor перезагружает проекты и сессии выбранного проекта, чистит удалённые вкладки.
+/// - Dependencies: `loadProjectsFromDatabase`, `loadSessionsFromDatabase`, `pruneDeletedChatTabs`, `pruneRecentlyClosedTabs`.
     private func refreshProjectSessionUI() {
         Task { @MainActor in
             await loadProjectsFromDatabase()
@@ -78,6 +86,10 @@ extension AppState {
     /// Archive sessions older than N days in the legacy store and every loaded
     /// project database. The legacy pass preserves history created before the
     /// per-project storage migration; project DBs are the canonical path now.
+    /// - Input: `days` — Int, `homeDirectory` — URL
+    /// - Output: нет
+    /// - What: Archive sessions older than N days in the legacy store and every loaded project database. The legacy pass preserves history created before the per-project storage migration; project DBs are the canonical path now.
+    /// - Dependencies: `FileManager.default`, `StorageAuditLog.append`, `ProjectDatabaseManager.manager`
     package func archiveOldSessions(days: Int,
                             homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
         try? StorageAuditLog.append(action: "sessions.archive_old",
@@ -93,6 +105,10 @@ extension AppState {
 
     /// Permanently delete archived sessions from the legacy store and every
     /// loaded project database.
+    /// - Input: `homeDirectory` — URL
+    /// - Output: Int
+    /// - What: Permanently delete archived sessions from the legacy store and every loaded project database.
+    /// - Dependencies: `FileManager.default`, `StorageAuditLog.append`, `ProjectDatabaseManager.manager`
     package func deleteArchivedSessions(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> Int {
         try? StorageAuditLog.append(action: "sessions.delete_archived",
                                     detail: "all",
@@ -111,6 +127,10 @@ extension AppState {
 
     /// Permanently delete sessions older than N days from the legacy store and
     /// every loaded project database.
+    /// - Input: `days` — Int, `homeDirectory` — URL
+    /// - Output: Int
+    /// - What: Permanently delete sessions older than N days from the legacy store and every loaded project database.
+    /// - Dependencies: `FileManager.default`, `StorageAuditLog.append`, `ProjectDatabaseManager.manager`
     package func deleteSessionsOlderThan(days: Int,
                                  homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> Int {
         try? StorageAuditLog.append(action: "sessions.delete_older",
@@ -134,6 +154,10 @@ extension AppState {
     /// Also clears the sidebar chat caches: after a full database reset they
     /// would otherwise keep showing the old chats (bug report 2026-10-30).
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Clears in-memory selection/navigation/sessions/projects (no DB I/O). Round 10 — the crash fix is verifiable without touching the real database, so tests never race on ~/.mycoder/mycoder.db. Also clears the sidebar chat caches: after a full database reset they would otherwise keep showing the old chats (bug report 2026-10-30).
+    /// - Dependencies: `ChatTabStripLogic.defaultsKey`, `ChatTabStripLogic.recentlyClosedDefaultsKey`
     package func clearInMemoryState() {
         selectedSession = nil
         selectedWorkspace = nil
@@ -160,6 +184,10 @@ extension AppState {
     /// `resetDatabase` is a closure so tests can substitute a no-op and never
     /// touch `databaseBridge.db`.
     @MainActor
+    /// - Input: `scope` — StorageResetScope, `homeDirectory` — URL, `projectPaths` — [String], `resetDatabase` — (() -> Void)?
+    /// - Output: нет
+    /// - What: Reset storage by explicit scope (plan Раздел 8 Блок 1 п.10). Honest, predictable behavior: deletes exactly the planned paths and clears selection/navigation.
+    /// - Dependencies: `StorageResetScope`, `FileManager.default`, `StorageResetLogic.plan`, `StorageAuditLog.append`, `ProjectDatabaseManager.evictAll`
     package func resetStorage(scope: StorageResetScope,
                       homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
                       projectPaths: [String] = [],
@@ -215,6 +243,10 @@ extension AppState {
     }
 
     /// Сбросить базу данных
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Сбросить базу данных
+    /// - Dependencies: нет
     package func resetDatabase() {
         bestEffortStorage("reset") { try databaseBridge.db.reset() }
         Task { @MainActor in
@@ -224,6 +256,10 @@ extension AppState {
     }
     
     /// Сжать legacy and every project-scoped database (VACUUM).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Сжать legacy and every project-scoped database (VACUUM).
+    /// - Dependencies: `ProjectDatabaseManager.manager`
     package func vacuumDatabase() {
         bestEffortStorage("vacuum") { try databaseBridge.db.vacuum() }
         for path in projectPathsForMaintenance {
@@ -235,6 +271,10 @@ extension AppState {
     /// Сжать per-project БД конкретного проекта (plan Раздел 8 п.28).
     /// Автобэкап перед VACUUM (plan Раздел 8 п.49) — на случай повреждения
     /// при сжатии остаётся рабочая копия.
+    /// - Input: `path` — String, `homeDirectory` — URL
+    /// - Output: Bool
+    /// - What: Сжать per-project БД конкретного проекта (plan Раздел 8 п.28). Автобэкап перед VACUUM (plan Раздел 8 п.49) — на случай повреждения при сжатии остаётся рабочая копия.
+    /// - Dependencies: `FileManager.default`, `ProjectAutoBackupLogic.createBackup`, `ProjectAutoBackupLogic.prune`, `ProjectDatabaseManager.manager`
     package func vacuumProject(
         path: String,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
@@ -255,6 +295,10 @@ extension AppState {
     /// Export the current project's full history via ProjectHistoryExporter.
     /// This wires the exporter into live code so it is no longer an orphan
     /// (Round 7 orphan-wiring requirement).
+    /// - Input: нет
+    /// - Output: Data?
+    /// - What: Export the current project's full history via ProjectHistoryExporter. This wires the exporter into live code so it is no longer an orphan (Round 7 orphan-wiring requirement).
+    /// - Dependencies: `ProjectDatabaseManager.manager`, `ProjectHistoryExporter.export`
     package func exportProjectHistory() -> Data? {
         guard let path = selectedWorkspace?.path,
               let db = try? ProjectDatabaseManager.manager(forProjectPath: path) else { return nil }
@@ -263,6 +307,10 @@ extension AppState {
 
     /// Import a previously exported project history bundle.
     @discardableResult
+    /// - Input: `data` — Data
+    /// - Output: ProjectHistoryExporter.ImportSummary?
+    /// - What: Import a previously exported project history bundle.
+    /// - Dependencies: `ProjectHistoryExporter`, `ImportSummary`, `ProjectDatabaseManager.manager`, `ProjectHistoryExporter.importBundle`
     package func importProjectHistory(_ data: Data) -> ProjectHistoryExporter.ImportSummary? {
         guard let path = selectedWorkspace?.path,
               let db = try? ProjectDatabaseManager.manager(forProjectPath: path) else { return nil }
@@ -270,6 +318,10 @@ extension AppState {
     }
     
     /// Архивировать сессию и обновить UI
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Архивировать сессию и обновить UI
+    /// - Dependencies: нет
     package func archiveSessionInDatabaseUI(id: String) {
         db.archiveSession(id: id)
         // Архивный чат уходит из сайдбара — и из вкладок тоже.
@@ -282,6 +334,10 @@ extension AppState {
     }
     
     /// Разархивировать сессию
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Разархивировать сессию
+    /// - Dependencies: нет
     package func unarchiveSessionInDatabase(id: String) {
         bestEffortStorage("unarchive") { try databaseBridge.db.unarchiveSession(id: id) }
         if let projectId = selectedWorkspace?.id {
@@ -297,6 +353,10 @@ extension AppState {
     /// owning store first and every in-memory cache only after the DB write
     /// succeeds, so the UI can never show a title that was not persisted.
     @MainActor
+    /// - Input: `id` — String, `title` — String
+    /// - Output: нет
+    /// - What: Rename a chat from the sidebar or a tab's context menu. Updates the owning store first and every in-memory cache only after the DB write succeeds, so the UI can never show a title that was not persisted.
+    /// - Dependencies: `Could`, `SidebarSessionRenameLogic.renaming`
     package func renameSessionInDatabaseUI(id: String, title: String) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -328,6 +388,10 @@ extension AppState {
     /// tool calls) are removed explicitly in the DB; the in-memory list is
     /// updated only after a successful delete.
     @MainActor
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Hard-delete a chat from the sidebar. Dependent rows (messages, parts, tool calls) are removed explicitly in the DB; the in-memory list is updated only after a successful delete.
+    /// - Dependencies: `ModelRouteJournalStore`, `ModelRoutingStore`, `ProjectTodoStore.dropSessionTable`
     package func deleteSessionInDatabaseUI(id: String) {
         guard db.deleteSession(id: id) else { return }
         // The sidebar tree renders its own caches, so removing the chat from
@@ -347,6 +411,10 @@ extension AppState {
 
     /// Title for a chat that may live outside the currently loaded project:
     /// in-memory list first, then the sidebar caches, then nil.
+    /// - Input: `sessionId` — String
+    /// - Output: String?
+    /// - What: Title for a chat that may live outside the currently loaded project: in-memory list first, then the sidebar caches, then nil.
+    /// - Dependencies: нет
     private func transcriptTitle(for sessionId: String) -> String? {
         if let session = sessions.first(where: { $0.id == sessionId }) { return session.title }
         if let session = sidebarKnownSessions.first(where: { $0.id == sessionId }) { return session.title }
@@ -360,6 +428,10 @@ extension AppState {
     /// Чаты из других проектов, которых нет в памяти, тоже экспортируются:
     /// заголовок берётся из кэшей сайдбара либо из сохранённого заголовка
     /// вкладки (`fallbackTitle`).
+    /// - Input: `sessionId` — String, `fallbackTitle` — String?
+    /// - Output: String?
+    /// - What: Full transcript (Markdown) for Share/Export, read from the store that owns the session. Uses the FULL message load (with tool results), so exported transcripts contain complete tool outputs.
+    /// - Dependencies: `SessionTranscriptLogic.markdown`, `Chat`
     package func sessionTranscriptMarkdown(sessionId: String, fallbackTitle: String? = nil) -> String? {
         let knownTitle = transcriptTitle(for: sessionId)
             ?? fallbackTitle
@@ -374,6 +446,10 @@ extension AppState {
     /// user cancels or the write fails.
     @MainActor
     @discardableResult
+    /// - Input: `sessionId` — String, `fallbackTitle` — String?
+    /// - Output: URL?
+    /// - What: Save the transcript through a real save panel. Returns nil when the user cancels or the write fails.
+    /// - Dependencies: `Chat`, `NSSavePanel`, `UTType`, `SessionTranscriptLogic.fileName`, `Export`, `SheetModalSupport.panel`
     package func exportSessionTranscript(sessionId: String, fallbackTitle: String? = nil) async -> URL? {
         guard let markdown = sessionTranscriptMarkdown(sessionId: sessionId, fallbackTitle: fallbackTitle) else { return nil }
         let title = transcriptTitle(for: sessionId)

@@ -28,6 +28,10 @@ package enum FileLengthGuardLogic {
     /// Physical line count, same definition as `wc -l` and the repository's
     /// `ModuleSizeRatchetTests`: the number of newline characters.
     /// Input: file text. Output: newline count. Dependencies: none.
+/// - Input: `text` — String
+/// - Output: Int
+/// - What: Physical line count, same definition as `wc -l` and the repository's `ModuleSizeRatchetTests`: the number of newline characters.
+/// - Dependencies: нет
     package static func lineCount(_ text: String) -> Int {
         text.utf8.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 }
     }
@@ -35,6 +39,10 @@ package enum FileLengthGuardLogic {
     /// Whether a path names a source file covered by the module budget.
     /// Input: project-relative or absolute path. Output: true for a known
     /// code extension (case-insensitive). Dependencies: none.
+/// - Input: `path` — String
+/// - Output: Bool
+/// - What: Whether a path names a source file covered by the module budget. code extension (case-insensitive). Dependencies: none.
+/// - Dependencies: нет
     package static func isSourceFile(_ path: String) -> Bool {
         let ext = (path as NSString).pathExtension.lowercased()
         return sourceExtensions.contains(ext)
@@ -44,6 +52,10 @@ package enum FileLengthGuardLogic {
     /// Input: the tool name, the display path and the full resulting text.
     /// Output: nil when the mutation is allowed; otherwise an actionable
     /// `error:` line. Dependencies: `isSourceFile`, `lineCount`.
+/// - Input: `action` — String, `path` — String, `content` — String
+/// - Output: String?
+/// - What: Refusal for a mutation that would leave a source file over budget. `error:` line. Dependencies: `isSourceFile`, `lineCount`.
+/// - Dependencies: `Split`, `Do`
     package static func refusal(action: String, path: String, content: String) -> String? {
         guard isSourceFile(path) else { return nil }
         let lines = lineCount(content)

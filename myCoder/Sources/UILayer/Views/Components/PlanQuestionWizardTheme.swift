@@ -18,6 +18,10 @@ package struct SciFiCornerBrackets: View {
         .allowsHitTesting(false)
     }
 
+    /// - Input: координаты угла и флаги направления.
+    /// - Output: путь скруглённого угла как вью.
+    /// - What: рисует дугу с «плечом» `arm` в нужную сторону.
+    /// - Dependencies: `arm`, SwiftUI `Path`.
     private func cornerPath(x: CGFloat, y: CGFloat, flipX: Bool, flipY: Bool) -> some View {
         Path { path in
             let dx: CGFloat = flipX ? -1 : 1

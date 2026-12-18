@@ -12,6 +12,10 @@ extension MessageRow {
     /// Зависимости: `markdownBubble`, `ThinkingSpoilerView`,
     /// `compiledContextButton`, `TappableChatImage`, `MessageDisplayLogic`.
     @ViewBuilder
+    /// - Input: `part` — MessagePartContent, `spoilerID` — String
+    /// - Output: some View
+    /// - What: Одна часть содержимого сообщения.
+    /// - Dependencies: `MessagePartContent`, `View`, `MessageContentSanitizerLogic.sanitizedTextPart`, `ThinkingSpoilerView`, `MessageDisplayLogic.hasVisibleAnswer`, `EmptyView`
     package func partView(_ part: MessagePartContent, spoilerID: String) -> some View {
         switch part {
         case .text(let text):
@@ -56,6 +60,10 @@ extension MessageRow {
     /// Выход: капсула, открывающая `CompiledContextSheet`.
     /// Зависимости: `showCompiledContext`, `AppLocalizationKey`.
     @ViewBuilder
+    /// - Input: `text` — String
+    /// - Output: some View
+    /// - What: Кнопка «Контекст» для собранного пакета (часть `.compiledContext`).
+    /// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Text`, `AppLocalizationKey.locShowCompiledContext`
     package func compiledContextButton(_ text: String) -> some View {
         Button {
             // Пакет мог не читаться при первой загрузке — просим у хранилища.
@@ -98,6 +106,10 @@ extension MessageRow {
     /// Выход: капсула с тултипом причины.
     /// Зависимости: `showCompiledContext`, `AppLocalizationKey`.
     @ViewBuilder
+    /// - Input: `summary` — String
+    /// - Output: some View
+    /// - What: Честная кнопка «Контекст», когда пакет не собран: показывает причину (первый промпт, чат без проекта, нет соответствий, ошибка) вместо пустого окна (user complaint 2026-10-30).
+    /// - Dependencies: `View`, `Button`, `HStack`, `Image`, `Text`, `AppLocalizationKey.locShowCompiledContext`
     package func contextSummaryButton(_ summary: String) -> some View {
         Button {
             showCompiledContext = true
@@ -124,6 +136,10 @@ extension MessageRow {
     /// Выход: карточка вопросов или спойлер.
     /// Зависимости: `PlanQuestionLogic`, `PlanQuestionCardView`.
     @ViewBuilder
+    /// - Input: `call` — ToolCallInspectorStep
+    /// - Output: some View
+    /// - What: Специальная карточка для plan-тула с вопросами: `PlanQuestionCardView` вместо спойлера сырого JSON (жалоба владельца 2026-11-09).
+    /// - Dependencies: `ToolCallInspectorStep`, `View`, `PlanQuestionLogic.isQuestionTool`, `PlanQuestionLogic.parseQuestions`, `PlanQuestionCardView`, `NotificationCenter.default`
     package func toolCallPartView(_ call: ToolCallInspectorStep) -> some View {
         if PlanQuestionLogic.isQuestionTool(call.name), call.result == nil {
             let questions = PlanQuestionLogic.parseQuestions(from: call.args)
@@ -148,6 +164,10 @@ extension MessageRow {
     /// Вход: `call` — шаг вызова.
     /// Выход: `SplitToolInspectorView` с одним шагом.
     /// Зависимости: `SplitToolInspectorView`.
+    /// - Input: `call` — ToolCallInspectorStep
+    /// - Output: some View
+    /// - What: Спойлер одного вызова инструмента.
+    /// - Dependencies: `ToolCallInspectorStep`, `View`, `SplitToolInspectorView`
     package func toolCallSpoiler(_ call: ToolCallInspectorStep) -> some View {
         SplitToolInspectorView(
             steps: [call],
@@ -164,7 +184,25 @@ extension MessageRow {
     /// Вход: `call` — шаг вызова.
     /// Выход: true — показать карточку вопросов.
     /// Зависимости: `PlanQuestionLogic`.
+    /// - Input: `call` — ToolCallInspectorStep
+    /// - Output: Bool
+    /// - What: Является ли шаг «plan-вопросом» без ответа.
+    /// - Dependencies: `ToolCallInspectorStep`, `PlanQuestionLogic.isQuestionTool`
     package func isPendingQuestion(_ call: ToolCallInspectorStep) -> Bool {
         PlanQuestionLogic.isQuestionTool(call.name) && call.result == nil
+    }
+
+    /// - Input: `approval` — ожидающее одобрение.
+    /// - Output: карточка одобрения инструмента.
+    /// - What: собирает WebToolApprovalCardView с уведомлением и флагом destructive.
+    /// - Dependencies: `WebToolApprovalCardView`, `PendingToolApproval`.
+    private func approvalCard(_ approval: PendingToolApproval) -> some View {
+        WebToolApprovalCardView(
+            approvalID: approval.id,
+            tool: approval.tool,
+            message: approval.message,
+            notificationName: .localToolApprovalResolved,
+            isDestructive: approval.isDestructive
+        )
     }
 }

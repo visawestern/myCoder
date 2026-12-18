@@ -26,6 +26,10 @@ package struct ChatImageFileIdentity: Equatable {
 /// Identity computation for image files (pure, disk-only).
 package enum ChatImageFileIdentityLogic {
     /// Current identity of the file at `path`, or nil when unreadable.
+    /// - Input: `path` — String
+    /// - Output: ChatImageFileIdentity?
+    /// - What: Current identity of the file at `path`, or nil when unreadable.
+    /// - Dependencies: `ChatImageFileIdentity`, `FileManager.default`
     package static func identity(for path: String) -> ChatImageFileIdentity? {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
               let size = attrs[.size] as? Int64,
@@ -45,6 +49,10 @@ package enum ChatImageFileIdentityLogic {
 /// would waste memory and stall rendering, so previews are scaled once.
 /// Dependencies: `CGContext` (no AppKit drawing context needed — headless-safe).
 package enum ChatThumbnailScaler {
+    /// - Input: `image`; `side` — максимальная сторона.
+    /// - Output: уменьшенное изображение или nil для пустого/невалидного.
+    /// - What: сохраняет пропорции и не увеличивает исходник.
+    /// - Dependencies: AppKit (`NSImage`).
     package static func scaled(image: NSImage, toMaximumSide side: CGFloat) -> NSImage? {
         let size = image.size
         guard size.width > 0, size.height > 0, side > 0 else { return nil }
@@ -152,6 +160,10 @@ package final class ChatThumbnailCache {
 
     /// Keeps lock/unlock in synchronous code so async callers never hold a
     /// lock across an await or trigger Swift 6's async-lock diagnostics.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Keeps lock/unlock in synchronous code so async callers never hold a lock across an await or trigger Swift 6's async-lock diagnostics.
+    /// - Dependencies: нет
     private func synchronized<T>(_ body: () -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
@@ -164,6 +176,10 @@ package final class ChatThumbnailCache {
     /// Synchronous peek: cached image for the path/side if a fresh entry
     /// exists. Never loads. Used by tests and by the async path as a fast
     /// first hit.
+    /// - Input: `path` — String, `side` — CGFloat
+    /// - Output: NSImage?
+    /// - What: Synchronous peek: cached image for the path/side if a fresh entry exists. Never loads. Used by tests and by the async path as a fast first hit.
+    /// - Dependencies: `NSImage`, `Key`, `ChatImageFileIdentityLogic.identity`
     package func cachedThumbnail(for path: String, side: CGFloat) -> NSImage? {
         let key = Key(path: path, side: side)
         return synchronized {
@@ -191,6 +207,10 @@ package final class ChatThumbnailCache {
 
     /// Async load (off-main) + cache. Deduplicates concurrent requests for the
     /// same key so one fast scroll does not decode the same file several times.
+    /// - Input: `path` — String, `side` — CGFloat
+    /// - Output: NSImage?
+    /// - What: Async load (off-main) + cache. Deduplicates concurrent requests for the same key so one fast scroll does not decode the same file several times.
+    /// - Dependencies: `NSImage`, `Key`, `PendingLoad`, `AppImageSendableBox`
     package func thumbnail(for path: String, side: CGFloat) async -> NSImage? {
         let key = Key(path: path, side: side)
         if let hit = cachedThumbnail(for: path, side: side) {
@@ -234,6 +254,10 @@ package final class ChatThumbnailCache {
     /// An existing entry is replaced: it can only be there when it went stale
     /// (the file changed), and keeping it made every later request reload
     /// the file without ever caching the new image (audit 2026-12-11, F52).
+    /// - Input: `image` — NSImage, `key` — Key
+    /// - Output: нет
+    /// - What: Insert a decoded thumbnail, evicting the oldest entry past `maxEntries`. An existing entry is replaced: it can only be there when it went stale (the file changed), and keeping it made every later request reload the file without ever caching the new image (audit 2026-12-11, F52).
+    /// - Dependencies: `NSImage`, `Key`, `ChatImageFileIdentityLogic.identity`, `Entry`
     private func store(image: NSImage, key: Key) {
         synchronized {
             guard let identity = ChatImageFileIdentityLogic.identity(for: key.path) else { return }
@@ -253,6 +277,10 @@ package final class ChatThumbnailCache {
     }
 
     /// Clear state (tests).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Clear state (tests).
+    /// - Dependencies: `ChatThumbnailStats`
     package func resetForTesting() {
         synchronized {
             cache.removeAll()

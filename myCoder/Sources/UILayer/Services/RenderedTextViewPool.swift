@@ -45,6 +45,10 @@ package final class RenderedTextViewPool {
     /// Вход: `key` — профиль рендера.
     /// Выход: `PathClickTextView` или nil.
     /// Зависимости: `MarkdownAttributedStringBuilder.RenderKey`.
+    /// - Input: `key` — MarkdownAttributedStringBuilder.RenderKey
+    /// - Output: PathClickTextView?
+    /// - What: Достать готовый view по профилю рендера. Возвращает nil, если подходящего свободного view нет (тогда вызывающий создаёт новый).
+    /// - Dependencies: `MarkdownAttributedStringBuilder`, `RenderKey`, `PathClickTextView`
     package func dequeue(key: MarkdownAttributedStringBuilder.RenderKey) -> PathClickTextView? {
         guard var views = available[key], !views.isEmpty else { return nil }
         while let candidate = views.popLast() {
@@ -68,6 +72,10 @@ package final class RenderedTextViewPool {
     /// Вход: `view`; `key` — профиль рендера.
     /// Выход: нет (view либо сохранён, либо отбракован).
     /// Зависимости: нет.
+    /// - Input: `view` — PathClickTextView, `key` — MarkdownAttributedStringBuilder.RenderKey
+    /// - Output: нет
+    /// - What: Вернуть view в пул после отцепления от иерархии.
+    /// - Dependencies: `PathClickTextView`, `MarkdownAttributedStringBuilder`, `RenderKey`
     package func enqueue(_ view: PathClickTextView, key: MarkdownAttributedStringBuilder.RenderKey) {
         guard view.superview == nil, view.window == nil else {
             discards += 1
@@ -85,6 +93,10 @@ package final class RenderedTextViewPool {
     }
 
     /// Полностью очистить пул (тесты/выход).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Полностью очистить пул (тесты/выход).
+    /// - Dependencies: нет
     package func reset() {
         available = [:]
         keyOrder = []
@@ -101,6 +113,10 @@ package final class RenderedTextViewPool {
     /// Убирает последний view первого непустого ключа в `keyOrder`;
     /// если ключ опустел — удаляет его из порядка. Вызывается только при
     /// переполнении пула.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Вытеснить один самый старый view (FIFO по добавлению).
+    /// - Dependencies: нет
     private func evictOne() {
         while let firstKey = keyOrder.first {
             if var views = available[firstKey], !views.isEmpty {

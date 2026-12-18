@@ -68,6 +68,10 @@ package final class CEOModeController: ObservableObject {
 
     /// Сохранённый `.running` означает, что прогон прервался (рестарт/краш):
     /// цикла уже нет, поэтому режим становится `.paused` и его можно продолжить.
+    /// - Input: `saved` — CEOModeSnapshot
+    /// - Output: CEOModeSnapshot
+    /// - What: Сохранённый `.running` означает, что прогон прервался (рестарт/краш): цикла уже нет, поэтому режим становится `.paused` и его можно продолжить.
+    /// - Dependencies: `CEOModeSnapshot`, `CEO`
     package static func recovered(_ saved: CEOModeSnapshot) -> CEOModeSnapshot {
         guard saved.phase == .running else { return saved }
         var result = saved
@@ -110,6 +114,10 @@ package final class CEOModeController: ObservableObject {
 
     /// Заказчик утверждает ТЗ: CEO открывает чаты и запускает волновой цикл.
     /// Ждёт весь цикл — для REST есть неблокирующий `startAcceptSpec` + `execute`.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Заказчик утверждает ТЗ: CEO открывает чаты и запускает волновой цикл. Ждёт весь цикл — для REST есть неблокирующий `startAcceptSpec` + `execute`.
+    /// - Dependencies: нет
     package func acceptSpec() async throws {
         guard let run = startAcceptSpec() else { return }
         try await execute(run)
@@ -117,18 +125,30 @@ package final class CEOModeController: ObservableObject {
 
     /// Синхронно занимает прогон и переводит режим в `.running`.
     /// nil — ТЗ не ждёт одобрения или прогон уже идёт.
+    /// - Input: нет
+    /// - Output: Run?
+    /// - What: Синхронно занимает прогон и переводит режим в `.running`. nil — ТЗ не ждёт одобрения или прогон уже идёт.
+    /// - Dependencies: `Run`
     package func startAcceptSpec() -> Run? {
         guard snapshot.phase == .awaitingApproval, !isRunning else { return nil }
         return claimRun(applyGoals: true)
     }
 
     /// Синхронно занимает прогон после паузы. nil — не на паузе или прогон идёт.
+    /// - Input: нет
+    /// - Output: Run?
+    /// - What: Синхронно занимает прогон после паузы. nil — не на паузе или прогон идёт.
+    /// - Dependencies: `Run`
     package func startResume() -> Run? {
         guard snapshot.phase == .paused, !isRunning else { return nil }
         return claimRun(applyGoals: false)
     }
 
     /// Выполняет занятый прогон: цели, недостающие чаты, волновой цикл.
+    /// - Input: `run` — Run
+    /// - Output: нет
+    /// - What: Выполняет занятый прогон: цели, недостающие чаты, волновой цикл.
+    /// - Dependencies: `Run`, `CEOGoalDeriver.goals`
     package func execute(_ run: Run) async throws {
         defer {
             if runGeneration == run.generation { runGeneration = nil }
@@ -151,6 +171,10 @@ package final class CEOModeController: ObservableObject {
     }
 
     /// Ручная обратная связь заказчика текущему чату модуля.
+    /// - Input: `text` — String
+    /// - Output: нет
+    /// - What: Ручная обратная связь заказчика текущему чату модуля.
+    /// - Dependencies: нет
     package func provideFeedback(_ text: String) async throws {
         guard let id = snapshot.currentModuleID,
               let chatID = snapshot.chats[id] else { return }
@@ -198,6 +222,10 @@ package final class CEOModeController: ObservableObject {
     }
 
     /// REST-представление состояния режима.
+    /// - Input: нет
+    /// - Output: [String: Any]
+    /// - What: REST-представление состояния режима.
+    /// - Dependencies: `JSONEncoder`, `JSONSerialization.jsonObject`
     package func dictionary() -> [String: Any] {
         guard let data = try? JSONEncoder().encode(snapshot),
               let object = try? JSONSerialization.jsonObject(with: data),
@@ -235,6 +263,10 @@ package final class CEOModeController: ObservableObject {
 
     /// Открывает чат на каждый модуль без чата — в проекте задачи.
     /// false — поколение сменилось во время ожидания.
+    /// - Input: `generation` — Int
+    /// - Output: Bool
+    /// - What: Открывает чат на каждый модуль без чата — в проекте задачи. false — поколение сменилось во время ожидания.
+    /// - Dependencies: `CEO`
     private func openMissingChats(_ generation: Int) async throws -> Bool {
         let missing = orderedModules().filter { snapshot.chats[$0.id] == nil }
         guard !missing.isEmpty else { return true }
@@ -251,6 +283,10 @@ package final class CEOModeController: ObservableObject {
     }
 
     /// Ошибка прогона: модуль снова ждёт, режим на паузе, текст ошибки виден в снапшоте.
+    /// - Input: `moduleID` — String?, `error` — Error
+    /// - Output: нет
+    /// - What: Ошибка прогона: модуль снова ждёт, режим на паузе, текст ошибки виден в снапшоте.
+    /// - Dependencies: нет
     private func interrupt(moduleID: String?, error: Error) {
         if let moduleID, snapshot.statuses[moduleID] == .inProgress {
             snapshot.statuses[moduleID] = .pending
@@ -305,6 +341,10 @@ package final class CEOModeController: ObservableObject {
     }
 
     /// Оценивает ответ на только что отправленное сообщение.
+    /// - Input: `answer` — String, `module` — CEOModule
+    /// - Output: нет
+    /// - What: Оценивает ответ на только что отправленное сообщение.
+    /// - Dependencies: `CEOModule`, `CEOEvidenceParser.parse`, `CEOCritiqueEngine.critique`, `CEOCritiqueEngine.manualDirective`
     private func evaluate(_ answer: String, for module: CEOModule) {
         let proof = CEOEvidenceParser.parse(answer: answer, for: module)
         snapshot.evidence[module.id] = proof
@@ -328,6 +368,10 @@ package final class CEOModeController: ObservableObject {
     }
 
     /// Критика прошлой попытки, которую надо отправить вместе с заданием.
+    /// - Input: `moduleID` — String
+    /// - Output: String?
+    /// - What: Критика прошлой попытки, которую надо отправить вместе с заданием.
+    /// - Dependencies: нет
     private func pendingCritique(for moduleID: String) -> String? {
         guard (snapshot.attempts[moduleID] ?? 0) > 0,
               let notes = snapshot.critiques[moduleID], !notes.isEmpty else { return nil }
@@ -335,6 +379,10 @@ package final class CEOModeController: ObservableObject {
     }
 
     /// Одно сообщение итерации: первое — задание, далее — критика + задание.
+    /// - Input: `module` — CEOModule, `critique` — String?
+    /// - Output: String
+    /// - What: Одно сообщение итерации: первое — задание, далее — критика + задание.
+    /// - Dependencies: `CEOModule`
     package static func iterationMessage(_ module: CEOModule, critique: String?) -> String {
         let prompt = modulePrompt(module)
         guard let critique else { return prompt }
@@ -342,6 +390,10 @@ package final class CEOModeController: ObservableObject {
     }
 
     /// Формирует задание одному чату без подсказок решения.
+    /// - Input: `module` — CEOModule
+    /// - Output: String
+    /// - What: Формирует задание одному чату без подсказок решения.
+    /// - Dependencies: `CEOModule`, `REQ`, `AC`, `CEOSpecDecomposer.brief`, `Report`, `PASS`
     package static func modulePrompt(_ module: CEOModule) -> String {
         let requirements = module.requirements.map { "- REQ: \($0)" }.joined(separator: "\n")
         let criteria = module.acceptanceCriteria.map { "- AC: \($0)" }.joined(separator: "\n")
@@ -381,6 +433,10 @@ package final class CEOModeController: ObservableObject {
     }
 
     /// Последнее завершённое сообщение ассистента, появившееся после отправки.
+    /// - Input: `messages` — [Message], `baseline` — AnswerBaseline
+    /// - Output: String?
+    /// - What: Последнее завершённое сообщение ассистента, появившееся после отправки.
+    /// - Dependencies: `Message`, `AnswerBaseline`
     package static func freshAssistantAnswer(in messages: [Message], after baseline: AnswerBaseline) -> String? {
         guard messages.count > baseline.count,
               let last = messages.last,
@@ -391,6 +447,10 @@ package final class CEOModeController: ObservableObject {
     }
 
     /// Фиксирует состояние чата, отправляет и ждёт ответ именно на это сообщение.
+    /// - Input: `post` — () -> Void, `load` — () -> [Message], `timeout` — TimeInterval, `pollNanoseconds` — UInt64
+    /// - Output: String
+    /// - What: Фиксирует состояние чата, отправляет и ждёт ответ именно на это сообщение.
+    /// - Dependencies: `Message`, `TimeInterval`, `UInt64`, `AnswerBaseline`, `AppActionError.failed`, `CEO`
     package static func awaitFreshAnswer(post: () -> Void, load: () -> [Message],
                                  timeout: TimeInterval, pollNanoseconds: UInt64) async throws -> String {
         let baseline = AnswerBaseline(load())
@@ -406,6 +466,10 @@ package final class CEOModeController: ObservableObject {
     }
 
     /// Проект задачи среди открытых в приложении (сравнение нормализованных путей).
+    /// - Input: `path` — String, `workspaces` — [Workspace]
+    /// - Output: Workspace?
+    /// - What: Проект задачи среди открытых в приложении (сравнение нормализованных путей).
+    /// - Dependencies: `Workspace`, `ChatSession.normalizedPath`
     package static func workspace(matching path: String, in workspaces: [Workspace]) -> Workspace? {
         guard !path.isEmpty else { return nil }
         let target = ChatSession.normalizedPath(path)
@@ -433,6 +497,10 @@ package final class CEOModeController: ObservableObject {
     }
 
     /// Выбирает проект задачи, если он открыт; иначе чат создаётся в текущем.
+    /// - Input: `projectPath` — String
+    /// - Output: Bool
+    /// - What: Выбирает проект задачи, если он открыт; иначе чат создаётся в текущем.
+    /// - Dependencies: нет
     private static func selectProjectDefault(_ projectPath: String) async -> Bool {
         guard let state = __myCoderAppState,
               let target = workspace(matching: projectPath, in: state.workspaces) else { return false }

@@ -15,10 +15,18 @@ package final class ProviderAPIKeyStore {
     
     private init() {}
     
+    /// - Input: ключ и id провайдера.
+    /// - Output: нет.
+    /// - What: пишет ключ в defaults по `api_key_<id>`.
+    /// - Dependencies: `defaults`.
     package func saveAPIKey(_ key: String, for providerId: String) throws {
         defaults.set(key, forKey: "api_key_\(providerId)")
     }
     
+    /// - Input: id провайдера.
+    /// - Output: сохранённый ключ.
+    /// - What: бросает notFound, если ключа нет.
+    /// - Dependencies: `defaults`, `ProviderAPIKeyError`.
     package func getAPIKey(for providerId: String) throws -> String {
         guard let key = defaults.string(forKey: "api_key_\(providerId)") else {
             throw ProviderAPIKeyError.notFound
@@ -26,14 +34,26 @@ package final class ProviderAPIKeyStore {
         return key
     }
     
+    /// - Input: id провайдера.
+    /// - Output: нет.
+    /// - What: удаляет ключ из defaults.
+    /// - Dependencies: `defaults`.
     package func deleteAPIKey(for providerId: String) throws {
         defaults.removeObject(forKey: "api_key_\(providerId)")
     }
     
+    /// - Input: id провайдера.
+    /// - Output: true, если ключ сохранён.
+    /// - What: проверяет наличие в defaults.
+    /// - Dependencies: `defaults`.
     package func hasAPIKey(for providerId: String) -> Bool {
         defaults.string(forKey: "api_key_\(providerId)") != nil
     }
     
+    /// - Input: нет.
+    /// - Output: id всех сохранённых провайдеров.
+    /// - What: фильтрует ключи `api_key_` и срезает префикс.
+    /// - Dependencies: `defaults.dictionaryRepresentation`.
     package func getAllProviderIDs() -> [String] {
         let dict = defaults.dictionaryRepresentation()
         return dict.keys.compactMap { key in
@@ -43,10 +63,18 @@ package final class ProviderAPIKeyStore {
     }
     
     // MARK: - Local provider passwords
+    /// - Input: секрет и идентификатор.
+    /// - Output: нет.
+    /// - What: пишет секрет в defaults по `secret_<id>`.
+    /// - Dependencies: `defaults`.
     package func saveSecret(_ secret: String, identifier: String) throws {
         defaults.set(secret, forKey: "secret_\(identifier)")
     }
     
+    /// - Input: идентификатор.
+    /// - Output: сохранённый секрет.
+    /// - What: бросает notFound, если секрета нет.
+    /// - Dependencies: `defaults`, `ProviderAPIKeyError`.
     package func getSecret(identifier: String) throws -> String {
         guard let secret = defaults.string(forKey: "secret_\(identifier)") else {
             throw ProviderAPIKeyError.notFound
@@ -54,6 +82,10 @@ package final class ProviderAPIKeyStore {
         return secret
     }
     
+    /// - Input: идентификатор.
+    /// - Output: нет.
+    /// - What: удаляет секрет из defaults.
+    /// - Dependencies: `defaults`.
     package func deleteSecret(identifier: String) throws {
         defaults.removeObject(forKey: "secret_\(identifier)")
     }

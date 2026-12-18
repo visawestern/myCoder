@@ -11,15 +11,13 @@ import SQLite
 /// сабагентов, HTTP-хендлеры API-сервера). Конformance помечен `@unchecked`,
 /// чтобы мост можно было передавать за пределы главного актора без
 /// изменения этого, уже существующего, поведения.
-package class DatabaseBridge: ObservableObject, @unchecked Sendable {
+package class DatabaseBridge: ObservableObject {
     package static let shared = DatabaseBridge()
     
-    package let db: DatabaseManager
-    private let apiKeyStore = ProviderAPIKeyStore.shared
-
     /// Production uses the process-wide store; tests can inject an independent
     /// in-memory manager without resetting global state.
-    private var cancellables = Set<AnyCancellable>()
+    package let db: DatabaseManager
+    private let apiKeyStore = ProviderAPIKeyStore.shared
 
     /// DI-шов: изолированный home для тестов per-project БД. Дефолт — реальный
     /// home (прод-поведение не меняется). `let`, а не `var`: у общего

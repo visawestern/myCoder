@@ -25,6 +25,10 @@ package enum TurnEvidence {
 
     /// Project instructions plus the single best matching skill. Returns an
     /// empty array when neither exists — the caller then adds no section.
+    /// - Input: `projectPath` — String, `query` — String, `skillsDirectory` — URL?
+    /// - Output: [ContextSection]
+    /// - What: Project instructions plus the single best matching skill. Returns an empty array when neither exists — the caller then adds no section.
+    /// - Dependencies: `ContextSection`
     package static func instructions(projectPath: String,
                              query: String,
                              skillsDirectory: URL?) -> [ContextSection] {
@@ -38,6 +42,10 @@ package enum TurnEvidence {
 
     /// The project's rule file, bounded. A file that is unreadable is skipped
     /// rather than reported as an empty instruction set.
+    /// - Input: `projectPath` — String
+    /// - Output: ContextSection?
+    /// - What: The project's rule file, bounded. A file that is unreadable is skipped rather than reported as an empty instruction set.
+    /// - Dependencies: `ContextSection`
     package static func projectInstructions(projectPath: String) -> ContextSection? {
         guard !projectPath.isEmpty else { return nil }
         let root = URL(fileURLWithPath: projectPath)
@@ -57,6 +65,10 @@ package enum TurnEvidence {
     /// Skills whose name or SKILL.md body matches the request. Ranking is by
     /// how many query terms hit, so a skill named after the language wins over
     /// one that merely mentions it once.
+    /// - Input: `query` — String, `skillsDirectory` — URL?
+    /// - Output: [ContextSection]
+    /// - What: Skills whose name or SKILL.md body matches the request. Ranking is by how many query terms hit, so a skill named after the language wins over one that merely mentions it once.
+    /// - Dependencies: `ContextSection`, `FileManager.default`, `SKILL.md`
     package static func matchingSkills(query: String, skillsDirectory: URL?) -> [ContextSection] {
         guard let skillsDirectory else { return [] }
         let terms = queryTerms(query)
@@ -113,6 +125,10 @@ package enum TurnEvidence {
     /// skills. Bumped to 128.
     package static let maxSkillCatalog = 128
 
+    /// - Input: каталог навыков.
+    /// - Output: каталог навыков, отсортированный по имени.
+    /// - What: читает подкаталоги с SKILL.md и собирает записи.
+    /// - Dependencies: `FileManager`, `SkillEntry`.
     package static func skillCatalog(directory: URL) -> [SkillEntry] {
         let entries = (try? FileManager.default.contentsOfDirectory(at: directory,
                        includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
@@ -123,6 +139,10 @@ package enum TurnEvidence {
         }.prefix(maxSkillCatalog).map { $0 }
     }
 
+    /// - Input: id навыков и каталог.
+    /// - Output: секции контекста с содержимым выбранных навыков.
+    /// - What: пересекает id с каталогом, сортирует, ограничивает число и байты.
+    /// - Dependencies: `skillCatalog`, `bounded`, `maxSkills`, `maxSkillBytes`.
     package static func selectedSkills(ids: [String], directory: URL?) -> [ContextSection] {
         guard let directory else { return [] }
         let catalog = Set(skillCatalog(directory: directory).map(\.id))
@@ -247,6 +267,10 @@ package enum TurnEvidence {
     /// Explicit gap section used when the graph build exceeded its budget. The
     /// pack must say so honestly instead of silently dropping the section, so
     /// the model sees why the graph is missing (bюджет стадии графа).
+    /// - Input: `reason` — String
+    /// - Output: ContextSection
+    /// - What: Explicit gap section used when the graph build exceeded its budget. The pack must say so honestly instead of silently dropping the section, so the model sees why the graph is missing (bюджет стадии графа).
+    /// - Dependencies: `ContextSection`, `ContextSection.codeGraphTitle`
     package static func graphGap(reason: String) -> ContextSection {
         ContextSection(title: ContextSection.codeGraphTitle, body: reason)
     }
@@ -255,9 +279,17 @@ package enum TurnEvidence {
 
     /// Query terms for matching: lowercased words of three or more characters.
     /// Short words carry no signal and would match every skill.
+    /// - Input: `query` — String
+    /// - Output: [String]
+    /// - What: Query terms for matching: lowercased words of three or more characters. Short words carry no signal and would match every skill.
+    /// - Dependencies: нет
     package static func queryTerms(_ query: String) -> [String] {
         var terms: [String] = []
         var current = ""
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: добавляет текущее слово (>=3 символов) в термины, если его нет.
+        /// - Dependencies: `current`, `terms`.
         func flush() {
             let word = current.lowercased()
             if word.count >= 3, !terms.contains(word) { terms.append(word) }
@@ -275,6 +307,10 @@ package enum TurnEvidence {
     }
 
     /// Truncates on a UTF-8 boundary so a multi-byte character is never split.
+    /// - Input: `text` — String, `bytes` — Int
+    /// - Output: String
+    /// - What: Truncates on a UTF-8 boundary so a multi-byte character is never split.
+    /// - Dependencies: нет
     package static func bounded(_ text: String, bytes: Int) -> String {
         guard text.utf8.count > bytes else { return text }
         var result = ""

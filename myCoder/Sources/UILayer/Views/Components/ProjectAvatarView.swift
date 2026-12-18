@@ -5,6 +5,10 @@ import AppKit
 package enum ProjectIconLoader {
     private static let cache = NSCache<NSString, NSImage>()
 
+/// - Input: `projectPath` — путь проекта.
+/// - Output: иконка проекта или nil.
+/// - What: отдаёт кэш, иначе ищет иконку в фоне и кладёт в кэш.
+/// - Dependencies: `NSCache`, `ProjectIconDiscovery`, `AppImageSendableBox`.
     package static func loadIcon(for projectPath: String) async -> NSImage? {
         guard !projectPath.isEmpty else { return nil }
 

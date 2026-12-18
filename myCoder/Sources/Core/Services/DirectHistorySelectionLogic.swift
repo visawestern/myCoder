@@ -26,6 +26,10 @@ package enum DirectHistorySelectionLogic {
     ///     reuses an existing bubble).
     /// - Returns: user/assistant messages, plus the compaction summary as a
     ///   user turn (C1); notices and empty placeholders are excluded.
+    /// - Input: `messages` — [Message], `currentUserMessageID` — String?
+    /// - Output: [Message]
+    /// - What: Messages before the current user turn, keeping their original order.
+    /// - Dependencies: `Message`, `ConversationCompactionLogic.dialogueMessage`
     package static func priorTurns(from messages: [Message],
                            currentUserMessageID: String? = nil) -> [Message] {
         let boundary: Int
@@ -56,12 +60,20 @@ package enum DirectHistorySelectionLogic {
 package enum TurnNoticeBuilder {
 
     /// The persisted notice for a degraded turn.
+/// - Input: `warning` — String
+/// - Output: Message
+/// - What: The persisted notice for a degraded turn.
+/// - Dependencies: `Message`
     package static func warningNotice(_ warning: String) -> Message {
         Message(role: .system, content: "⚠️ \(warning)", isFinished: true)
     }
 
     /// Legacy rows saved before the role fix. They are assistant messages
     /// whose body starts with the warning glyph and must not enter history.
+/// - Input: `role` — String, `content` — String
+/// - Output: Bool
+/// - What: Legacy rows saved before the role fix. They are assistant messages whose body starts with the warning glyph and must not enter history.
+/// - Dependencies: нет
     package static func isLegacyNotice(role: String, content: String) -> Bool {
         role == "assistant" && content.hasPrefix("⚠️")
     }

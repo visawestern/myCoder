@@ -32,6 +32,10 @@ extension ProjectWebToolExecutor {
     /// The plan (spec decomposition) is the authoritative checklist: the user
     /// asked for the plan to be aliased into `todo_read`, so the assistant
     /// always sees the atomic tasks, their dependencies and their criteria.
+    /// - Input: нет
+    /// - Output: String
+    /// - What: Read the current checklist AND the active execution plan. The plan (spec decomposition) is the authoritative checklist: the user asked for the plan to be aliased into `todo_read`, so the assistant always sees the atomic tasks, their dependencies and their criteria.
+    /// - Dependencies: `PlanTodoBridge.planItems`, `PlanTodoBridge.mergedText`
     package func todoRead() -> String {
         let todos = loadTodoItems()
         let plan = PlanTodoBridge.planItems(projectPath: projectRoot)
@@ -41,6 +45,10 @@ extension ProjectWebToolExecutor {
     /// Raw todo items (bare array), shared by todo_read/todo_write and the
     /// granular task_create/list/update tools (Claude Code Task* parity).
     /// Corrupt or missing files read as empty — never a crash.
+    /// - Input: нет
+    /// - Output: [[String: Any]]
+    /// - What: Raw todo items (bare array), shared by todo_read/todo_write and the granular task_create/list/update tools (Claude Code Task* parity). Corrupt or missing files read as empty — never a crash.
+    /// - Dependencies: `ProjectTodoStore.loadItems`
     package func loadTodoItems() -> [[String: Any]] {
         ProjectTodoStore.loadItems(
             projectPath: projectRoot,
@@ -59,6 +67,10 @@ extension ProjectWebToolExecutor {
     /// Вход: `todosJson` — строка JSON (массив или {"todos": [...]}).
     /// Выход: "ok" или сообщение об ошибке с примером форматирования.
     /// Зависимости: `ProjectTodoStore`, `JSONSerialization`, `saveTodoItems`.
+    /// - Input: `todosJson` — String
+    /// - Output: String
+    /// - What: Replace the todo list with the provided JSON array and persist it.
+    /// - Dependencies: `JSONSerialization.jsonObject`, `JSON`
     package func todoWrite(todosJson: String) -> String {
         guard let data = todosJson.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) else {
@@ -186,6 +198,10 @@ extension ProjectWebToolExecutor {
     // MARK: - Installed skill lookup (Claude Code Skill parity)
 
     /// List installed skill ids. Real filesystem read, never a stub.
+    /// - Input: нет
+    /// - Output: String
+    /// - What: List installed skill ids. Real filesystem read, never a stub.
+    /// - Dependencies: `MyCoderPaths.skillsDir`, `SKILL.md`
     package func skillList() -> String {
         let dir = MyCoderPaths.skillsDir(homeDirectory: homeDirectory)
         guard let entries = try? fileManager.contentsOfDirectory(
@@ -204,6 +220,10 @@ extension ProjectWebToolExecutor {
 
     /// Return an installed skill's SKILL.md (bounded). Unknown names fail
     /// honestly with the installed list instead of hallucinating content.
+    /// - Input: `name` — String
+    /// - Output: String
+    /// - What: Return an installed skill's SKILL.md (bounded). Unknown names fail honestly with the installed list instead of hallucinating content.
+    /// - Dependencies: `MyCoderPaths.skillsDir`, `SKILL.md`
     package func skillRead(name: String) -> String {
         let dir = MyCoderPaths.skillsDir(homeDirectory: homeDirectory)
             .appendingPathComponent(name, isDirectory: true)
@@ -215,16 +235,14 @@ extension ProjectWebToolExecutor {
         return Self.boundedSkillText(content, name: name)
     }
 
-    package static func boundedSkillText(_ content: String, name: String, charCap: Int = 12000) -> String {
-        guard content.count > charCap else { return content }
-        return String(content.prefix(charCap))
-            + "\n\n[truncated: skill '\(name)' exceeds \(charCap) chars, first \(charCap) shown]"
-    }
-
     // MARK: - Web fetch (Claude Code WebFetch parity)
 
     /// Fetch a page as bounded plain text. http/https only; localhost allowed
     /// (the tool runs on the user's own machine under their approval policy).
+    /// - Input: `urlString` — String, `limit` — Int?, `session` — URLSession
+    /// - Output: String
+    /// - What: Fetch a page as bounded plain text. http/https only; localhost allowed (the tool runs on the user's own machine under their approval policy).
+    /// - Dependencies: `URLSession`, `URLRequest`, `User`, `Agent`, `Accept`, `HTTPURLResponse`
     package func fetchWebPage(urlString: String, limit: Int? = nil,
                       session: URLSession = .shared) async -> String {
         guard let url = Self.validatedFetchURL(urlString) else {
@@ -260,6 +278,10 @@ extension ProjectWebToolExecutor {
     /// JS expression) and optionally return a screenshot. Pure parts
     /// (planning/rendering) live in BrowserFetchTool.swift and are tested
     /// by BrowserFetchToolTests.
+    /// - Input: `arguments` — [String: String]
+    /// - Output: String
+    /// - What: Advanced browser fetch through the AntiBrowser REST engine: navigate, optionally click a selector, then read (page text | selector text | JS expression) and optionally return a screenshot. Pure parts (planning/rendering) live in BrowserFetchTool.swift and are tested by BrowserFetchToolTests.
+    /// - Dependencies: `BrowserFetchPlanner.parse`, `NotificationCenter.default`, `BrowserFetchRendering.render`
     package func fetchBrowserPage(arguments: [String: String]) async -> String {
         switch BrowserFetchPlanner.parse(arguments) {
         case .failure(let err):
@@ -307,6 +329,10 @@ extension ProjectWebToolExecutor {
     }
 
     /// http/https URLs only — no file:, ftp:, data:, javascript: schemes.
+    /// - Input: `raw` — String
+    /// - Output: URL?
+    /// - What: http/https URLs only — no file:, ftp:, data:, javascript: schemes.
+    /// - Dependencies: нет
     package static func validatedFetchURL(_ raw: String) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed),
@@ -320,6 +346,10 @@ extension ProjectWebToolExecutor {
 
     /// Strip scripts/styles/tags to readable text. Pure and unit-tested;
     /// intentionally simple (block tags → newlines, entities decoded).
+    /// - Input: `html` — String
+    /// - Output: String
+    /// - What: Strip scripts/styles/tags to readable text. Pure and unit-tested; intentionally simple (block tags → newlines, entities decoded).
+    /// - Dependencies: `NSRegularExpression`
     package static func stripHTMLToText(_ html: String) -> String {
         var text = html
         for pattern in ["(?s)<script.*?</script>",
@@ -352,15 +382,12 @@ extension ProjectWebToolExecutor {
         return lines.joined(separator: "\n")
     }
 
-    package static func truncateFetch(_ text: String, limit: Int?) -> String {
-        let cap = max(0, limit ?? 8000)
-        guard text.count > cap else { return text }
-        return String(text.prefix(cap))
-            + "\n\n[truncated: page exceeds \(cap) chars, first \(cap) shown. Re-fetch with a larger limit to read more.]"
-    }
-
     /// Grep a single file (path pointed at a file, not a directory).
     /// Same `path:line: text` hit format as the directory scan.
+    /// - Input: `pattern` — String, `displayPath` — String, `fileURL` — URL
+    /// - Output: String
+    /// - What: Grep a single file (path pointed at a file, not a directory). Same `path:line: text` hit format as the directory scan.
+    /// - Dependencies: `NSRegularExpression`, `Truncated`
     package func grepFile(pattern: String, displayPath: String, fileURL: URL) -> String {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return "error: bad regex" }
         guard let content = try? String(contentsOf: fileURL, encoding: .utf8) else {
@@ -381,6 +408,10 @@ extension ProjectWebToolExecutor {
         return hits.isEmpty ? "(no matches)" : hits.joined(separator: "\n")
     }
 
+    /// - Input: regex-паттерн и каталог.
+    /// - Output: строки совпадений `path:line: text` или текст ошибки.
+    /// - What: сканирует файлы с лимитами, помечая усечение.
+    /// - Dependencies: `ProjectFileScanner`, `NSRegularExpression`.
     package func grep(pattern: String, in dir: URL) -> String {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return "error: bad regex" }
         var hits: [String] = []
@@ -424,6 +455,10 @@ extension ProjectWebToolExecutor {
         return result
     }
 
+    /// - Input: glob-паттерн и каталог.
+    /// - Output: список путей или текст ошибки.
+    /// - What: переводит glob в regex и обходит каталог.
+    /// - Dependencies: `globToRegexPattern`, `fileManager`.
     package func glob(pattern: String, in dir: URL) -> String {
         guard let regexPattern = Self.globToRegexPattern(pattern),
               let regex = try? NSRegularExpression(pattern: regexPattern) else {
@@ -467,6 +502,10 @@ extension ProjectWebToolExecutor {
     /// classes pass through with glob's `!` negation translated to `^`, and
     /// everything else — including `/` and regex metacharacters — is escaped
     /// literally. Returns nil for invalid patterns (unterminated class).
+    /// - Input: `pattern` — String
+    /// - Output: String?
+    /// - What: Converts a glob pattern into an anchored regular expression string. `*` matches within one path segment (`[^/]*`), `**` spans segments (`.*/?`-style, consuming an adjacent `/`), `?` is `[^/]`, `[...]` classes pass through with glob's `!` negation translated to `^`, and everything else — including `/` and regex metacharacters — is escaped literally. Returns nil for invalid patterns (unterminated class).
+    /// - Dependencies: нет
     package static func globToRegexPattern(_ pattern: String) -> String? {
         guard !pattern.isEmpty else { return nil }
         var out = "^"
@@ -518,6 +557,10 @@ extension ProjectWebToolExecutor {
     ///
     /// Input: the blocked call. Output: model-facing refusal text.
     /// Dependencies: `WebToolAccessGate` (project boundary) and `accessLevel`.
+    /// - Input: `call` — WebToolCall
+    /// - Output: String
+    /// - What: Message fed back to the model when the access gate blocks a tool. Includes the tool name and the level that is required, so the model can report the limitation honestly instead of silently skipping work. Live 2026-09-12 (last chat): a blocked `run_command` ended the task in a dead-end — the model had no read-only alternative to fall back on. The message now names the concrete fallback so the model can continue instead of stalling.
+    /// - Dependencies: `WebToolCall`, `WebToolAccessGate.outOfProjectPath`, `Ask`, `WebToolAccessGate.isMutating`, `Tell`, `AccessLevel`
     package func approvalMessage(for call: WebToolCall) -> String {
         if let path = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: projectRoot) {
             return "\(call.name) requires approval to access \(path), which is outside the project folder \(projectRoot); not executed. Ask the user to allow that folder, or work inside \(projectRoot)."
@@ -534,6 +577,10 @@ extension ProjectWebToolExecutor {
     /// Digits-only sanitizer for numeric CLI options; falls back when the
     /// value contains no usable positive number. Bounded so a huge number
     /// cannot turn into an unbounded git query.
+    /// - Input: `raw` — String, `fallback` — Int, `maxValue` — Int
+    /// - Output: Int
+    /// - What: Digits-only sanitizer for numeric CLI options; falls back when the value contains no usable positive number. Bounded so a huge number cannot turn into an unbounded git query.
+    /// - Dependencies: нет
     package static func sanitizedNumber(_ raw: String, fallback: Int, maxValue: Int = 10_000) -> Int {
         let digits = raw.filter(\.isNumber)
         guard !digits.isEmpty, let n = Int(digits), n > 0 else { return fallback }

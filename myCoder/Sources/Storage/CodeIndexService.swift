@@ -78,18 +78,30 @@ package enum CodeIndexService {
     /// Indexes the project from its persisted file index (scanning once when
     /// the project has never been indexed).
     @discardableResult
+    /// - Input: `projectPath` — String
+    /// - Output: CodeIndexSummary
+    /// - What: Indexes the project from its persisted file index (scanning once when the project has never been indexed).
+    /// - Dependencies: `CodeIndexSummary`, `PointContextIndexLogic.records`
     package static func ensureIndexed(projectPath: String) throws -> CodeIndexSummary {
         let records = PointContextIndexLogic.records(projectPath: projectPath)
         return try ensureIndexed(projectPath: projectPath, records: records)
     }
 
     @discardableResult
+    /// - Input: путь проекта и записи индекса.
+    /// - Output: сводка индекса.
+    /// - What: открывает хранилище и индексирует записи.
+    /// - Dependencies: `CodeIndexStore.open`, `index`.
     package static func ensureIndexed(projectPath: String,
                               records: [FileIndexRecord]) throws -> CodeIndexSummary {
         let store = try CodeIndexStore.open(projectPath: projectPath)
         return try index(store: store, projectPath: projectPath, records: records)
     }
 
+    /// - Input: store, путь, записи.
+    /// - Output: сводка индекса.
+    /// - What: сравнивает состояния файлов и переиндексирует изменённые.
+    /// - Dependencies: `CodeIndexStore`, `FileIndexRecord`.
     private static func index(store: CodeIndexStore,
                               projectPath: String,
                               records: [FileIndexRecord]) throws -> CodeIndexSummary {
@@ -169,6 +181,10 @@ package enum CodeIndexService {
     /// Current on-disk bytes for a file the graph is about to parse. Returns
     /// nil for unsafe paths, binaries and files over the indexing cap, so the
     /// caller falls back to the persisted snapshot.
+    /// - Input: `projectPath` — String, `path` — String
+    /// - Output: (text: String, hash: String, size: Int, mtime: Double)?
+    /// - What: Current on-disk bytes for a file the graph is about to parse. Returns nil for unsafe paths, binaries and files over the indexing cap, so the caller falls back to the persisted snapshot.
+    /// - Dependencies: `ProjectFileIndexLogic.defaultMaxFileSize`, `ProjectFileIndexLogic.defaultSearchableTextMaxBytes`, `ProjectFileScanner.hash`
     private static func diskContent(projectPath: String,
                                     path: String) -> (text: String, hash: String, size: Int, mtime: Double)? {
         guard !projectPath.isEmpty,
@@ -187,6 +203,10 @@ package enum CodeIndexService {
 
     // MARK: - Search
 
+    /// - Input: путь, запрос, лимит, записи.
+    /// - Output: найденные символы.
+    /// - What: открывает store и ищет по индексу, при необходимости индексируя.
+    /// - Dependencies: `CodeIndexStore`, `CodeSearchHit`.
     package static func search(projectPath: String,
                        query: String,
                        limit: Int = 8,
@@ -281,6 +301,10 @@ package enum CodeIndexService {
     /// What a reader needs first: who uses this symbol, where it is declared,
     /// what contains it, what it calls, what tests it. Alphabetical edge order
     /// would put `calls` before `declares` by accident, not by usefulness.
+    /// - Input: `neighbor` — CodeNeighbor
+    /// - Output: Int
+    /// - What: would put `calls` before `declares` by accident, not by usefulness.
+    /// - Dependencies: `CodeNeighbor`
     private static func neighborPriority(_ neighbor: CodeNeighbor) -> Int {
         switch (neighbor.edge, neighbor.isOutgoing) {
         case (.calls, false): return 0
@@ -297,6 +321,10 @@ package enum CodeIndexService {
     /// Returns the exact body that was indexed. The on-disk hash is checked
     /// first: if the file changed, no potentially wrong line numbers are
     /// returned — the file is marked stale and the caller must search again.
+    /// - Input: `projectPath` — String, `id` — String
+    /// - Output: CodeSymbolBody
+    /// - What: Returns the exact body that was indexed. The on-disk hash is checked first: if the file changed, no potentially wrong line numbers are returned — the file is marked stale and the caller must search again.
+    /// - Dependencies: `CodeSymbolBody`, `CodeIndexStore.open`, `CodeIndexError.missingSymbol`
     package static func readSymbol(projectPath: String, id: String) throws -> CodeSymbolBody {
         let store = try CodeIndexStore.open(projectPath: projectPath)
         guard let state = try store.fileStateForSymbol(id: id) else {
@@ -307,6 +335,10 @@ package enum CodeIndexService {
 
     /// `read_symbol` also accepts path + name, because a model may remember a
     /// file from a previous turn instead of the opaque id.
+    /// - Input: `projectPath` — String, `path` — String, `name` — String, `line` — Int?
+    /// - Output: CodeSymbolBody
+    /// - What: `read_symbol` also accepts path + name, because a model may remember a file from a previous turn instead of the opaque id.
+    /// - Dependencies: `CodeSymbolBody`, `CodeIndexStore.open`, `PointContextIndexLogic.records`, `CodeIndexError.missingSymbol`, `CodeSymbol`
     package static func readSymbol(projectPath: String,
                            path: String,
                            name: String,
@@ -334,6 +366,10 @@ package enum CodeIndexService {
         return try read(store: store, projectPath: projectPath, symbol: symbol, state: state)
     }
 
+    /// - Input: store, путь, символ, состояние файла.
+    /// - Output: тело символа.
+    /// - What: отвергает устаревший файл и читает тело.
+    /// - Dependencies: `CodeIndexError`, `CodeSymbolBody`.
     private static func read(store: CodeIndexStore,
                              projectPath: String,
                              symbol: CodeSymbol,
@@ -370,6 +406,10 @@ package enum CodeIndexService {
 
     // MARK: - Text for the model
 
+    /// - Input: запрос и находки.
+    /// - Output: текст для модели.
+    /// - What: пустой результат даёт сообщение, иначе нумерует находки.
+    /// - Dependencies: `CodeSearchHit`.
     package static func renderSearch(query: String, hits: [CodeSearchHit]) -> String {
         guard !hits.isEmpty else {
             return "code_search \"\(query)\": no indexed symbol matched"
@@ -391,6 +431,10 @@ package enum CodeIndexService {
         return lines.joined(separator: "\n")
     }
 
+    /// - Input: тело символа.
+    /// - Output: markdown-блок с id, местом и текстом.
+    /// - What: добавляет пометку hash verified.
+    /// - Dependencies: `CodeSymbolBody`.
     package static func renderSymbol(_ body: CodeSymbolBody) -> String {
         let symbol = body.symbol
         return """

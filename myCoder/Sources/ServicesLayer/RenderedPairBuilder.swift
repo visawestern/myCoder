@@ -15,6 +15,10 @@ package enum RenderedPairBuilder {
     /// Вход: `message` и корень проекта (влияет на inline-пути картинок).
     /// Выход: число-хэш.
     /// Зависимости: нет (чистая функция).
+    /// - Input: `message` — Message, `projectRoot` — String?
+    /// - Output: Int
+    /// - What: Стабильный хэш контента строки: текст, reasoning, части (включая результаты тулов), карточки одобрения и стриминг-флаг. Меняется при изменении любого из них — этого достаточно для инвалидации.
+    /// - Dependencies: `Message`, `Hasher`
     package static func contentHash(message: Message, projectRoot: String? = nil) -> Int {
         var hasher = Hasher()
         // The same message rendered under a different project root resolves
@@ -60,6 +64,10 @@ package enum RenderedPairBuilder {
     /// Зависимости: `MessageContentSanitizerLogic`, `MarkdownMediaSegmentLogic`,
     /// `MessageContentSegment`, `MessageRowPartsLogic`, `MessageDisplayLogic`,
     /// `ChatImagePathLogic`.
+    /// - Input: `message` — Message, `projectRoot` — String?
+    /// - Output: RenderedRowData
+    /// - What: Собрать данные рендера строки.
+    /// - Dependencies: `Message`, `RenderedRowData`, `MessageContentSanitizerLogic.displayTexts`, `MarkdownMediaSegment`, `MarkdownMediaSegmentLogic.segments`, `MessageContentSegment.build`
     package static func buildRow(message: Message, projectRoot: String?) -> RenderedRowData {
         let partTexts = message.parts.compactMap { part -> String? in
             if case .text(let text) = part { return text }

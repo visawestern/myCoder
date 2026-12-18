@@ -11,6 +11,10 @@ import MyCoderStorage
 package enum WebModelListParser {
     /// Parse newline/pipe-separated option labels captured from the dropdown
     /// into a de-duplicated, ordered list of model names.
+    /// - Input: `dropdownText` — String, `vendor` — WebChatVendor
+    /// - Output: [String]
+    /// - What: Parse newline/pipe-separated option labels captured from the dropdown into a de-duplicated, ordered list of model names.
+    /// - Dependencies: `WebChatVendor`, `CharacterSet`
     package static func parse(dropdownText: String, vendor: WebChatVendor) -> [String] {
         let separators = CharacterSet(charactersIn: "\n|,")
         let rawTokens = dropdownText
@@ -33,6 +37,10 @@ package enum WebModelListParser {
 
     /// Normalize a single dropdown label into a model name, or nil if it's UI
     /// chrome (checkmarks, "New", "Upgrade", empty, badges).
+    /// - Input: `raw` — String, `vendor` — WebChatVendor
+    /// - Output: String?
+    /// - What: Normalize a single dropdown label into a model name, or nil if it's UI chrome (checkmarks, "New", "Upgrade", empty, badges).
+    /// - Dependencies: `WebChatVendor`
     package static func normalize(_ raw: String, vendor: WebChatVendor) -> String? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return nil }
@@ -47,6 +55,10 @@ package enum WebModelListParser {
     /// Validate a label before it can enter a persisted web model catalog.
     /// Raw text parsing is intentionally conservative; structured DOM discovery
     /// additionally requires a visible selectable leaf option.
+    /// - Input: `raw` — String, `vendor` — WebChatVendor
+    /// - Output: Bool
+    /// - What: Validate a label before it can enter a persisted web model catalog. Raw text parsing is intentionally conservative; structured DOM discovery additionally requires a visible selectable leaf option.
+    /// - Dependencies: `WebChatVendor`
     package static func isValidModelLabel(_ raw: String, vendor: WebChatVendor) -> Bool {
         let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
@@ -119,6 +131,10 @@ package enum WebModelListParser {
     /// "GPT-5.x" / "GPT-4.x" / "GPT-4o" family shapes, "o1"/"o3"/"o4"
     /// prefixes, the literal "auto", or "ChatGPT Auto" (the 2026 no-switcher
     /// fallback). Verbs/imperatives ("Закрепить…", "Открыть…") are rejected.
+    /// - Input: `label` — String
+    /// - Output: Bool
+    /// - What: ChatGPT's model switcher can contain feature actions beside model options. Keep those actions out of the composer model list. The pattern is STRICT by design: arbitrary sentences merely CONTAINING "gpt" (e.g. the chat-history title "Лимиты ChatGPT Pro для кодинга" scraped from the sidebar during a 2026-UI discovery) must never survive as model names. A ChatGPT model label is one of: "GPT-5.x" / "GPT-4.x" / "GPT-4o" family shapes, "o1"/"o3"/"o4" prefixes, the literal "auto", or "ChatGPT Auto" (the 2026 no-switcher fallback). Verbs/imperatives ("Закрепить…", "Открыть…") are rejected.
+    /// - Dependencies: нет
     private static func isChatGPTModelLabel(_ label: String) -> Bool {
         let lower = label.lowercased()
         if lower == "chatgpt" { return false }
@@ -150,6 +166,10 @@ package enum WebModelListParser {
 
     
     /// Parse effort/thinking/reasoning levels from a dropdown text.
+    /// - Input: `dropdownText` — String, `vendor` — WebChatVendor
+    /// - Output: [WebEffort]
+    /// - What: Parse effort/thinking/reasoning levels from a dropdown text.
+    /// - Dependencies: `WebChatVendor`, `WebEffort`, `CharacterSet`
     package static func parseEffortLevels(dropdownText: String, vendor: WebChatVendor) -> [WebEffort] {
         let separators = CharacterSet(charactersIn: "\n|,")
         let rawTokens = dropdownText
@@ -168,6 +188,10 @@ package enum WebModelListParser {
     }
 
     /// Normalize a single dropdown label into an effort level, or nil if it's UI chrome.
+    /// - Input: `raw` — String, `vendor` — WebChatVendor
+    /// - Output: WebEffort?
+    /// - What: Normalize a single dropdown label into an effort level, or nil if it's UI chrome.
+    /// - Dependencies: `WebChatVendor`, `WebEffort`
     package static func normalizeEffort(_ raw: String, vendor: WebChatVendor) -> WebEffort? {
         normalizeEffortLabel(raw, vendor: vendor)
     }
@@ -175,6 +199,10 @@ package enum WebModelListParser {
     /// Explicit effort vocabulary. Unknown labels are rejected rather than
     /// silently mapped to `.medium`; this prevents model names and menu prose
     /// from appearing as a bogus effort control.
+/// - Input: `raw` — String, `vendor` — WebChatVendor
+/// - Output: WebEffort?
+/// - What: Explicit effort vocabulary. Unknown labels are rejected rather than silently mapped to `.medium`; this prevents model names and menu prose from appearing as a bogus effort control.
+/// - Dependencies: `WebChatVendor`, `WebEffort`
     package static func normalizeEffortLabel(_ raw: String, vendor: WebChatVendor) -> WebEffort? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return nil }
@@ -201,6 +229,10 @@ package enum WebModelListParser {
 
     /// Merge freshly parsed models into a config, preserving user selection if
     /// still present (plan Раздел 13 п.4).
+    /// - Input: `config` — WebProviderConfig, `text` — String
+    /// - Output: WebProviderConfig
+    /// - What: Merge freshly parsed models into a config, preserving user selection if still present (plan Раздел 13 п.4).
+    /// - Dependencies: `WebProviderConfig`, `WebProviderModel`, `WebModelRefreshLogic.replacing`
     package static func updated(_ config: WebProviderConfig, withDropdownText text: String) -> WebProviderConfig {
         let modelNames = parse(dropdownText: text, vendor: config.vendor)
         let models = modelNames.map { WebProviderModel(name: $0) }

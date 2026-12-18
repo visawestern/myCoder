@@ -10,6 +10,10 @@ package enum CEORouterRuntime {
 
 extension AppActionRouter {
     /// Заказчик отдаёт задание; CEO готовит ТЗ и ждёт утверждения.
+    /// - Input: `params` — [String: Any]
+    /// - Output: [String: Any]
+    /// - What: Заказчик отдаёт задание; CEO готовит ТЗ и ждёт утверждения.
+    /// - Dependencies: `CEORouterRuntime.controller`
     package func ceoSubmitTask(params: [String: Any]) async throws -> [String: Any] {
         let task = try requireString("task", params)
         let projectPath = params["projectPath"] as? String ?? appStateToolDirectory()
@@ -30,6 +34,10 @@ extension AppActionRouter {
     /// Утверждение ТЗ: цикл идёт в фоне, ответ — сразу (`phase: running`).
     /// Клиент опрашивает `ceo.state`; ошибка цикла видна в `lastError`.
     /// Повторный вызов во время прогона второй цикл не запускает.
+    /// - Input: нет
+    /// - Output: [String: Any]
+    /// - What: Утверждение ТЗ: цикл идёт в фоне, ответ — сразу (`phase: running`). Клиент опрашивает `ceo.state`; ошибка цикла видна в `lastError`. Повторный вызов во время прогона второй цикл не запускает.
+    /// - Dependencies: `CEORouterRuntime.controller`
     package func ceoAcceptSpec() async throws -> [String: Any] {
         let controller = CEORouterRuntime.controller
         if let run = controller.startAcceptSpec() {
@@ -62,6 +70,10 @@ extension AppActionRouter {
     }
 
     /// Продолжение после паузы — так же в фоне, без ожидания всего цикла.
+    /// - Input: нет
+    /// - Output: [String: Any]
+    /// - What: Продолжение после паузы — так же в фоне, без ожидания всего цикла.
+    /// - Dependencies: `CEORouterRuntime.controller`
     package func ceoResume() async throws -> [String: Any] {
         let controller = CEORouterRuntime.controller
         if let run = controller.startResume() {
@@ -82,6 +94,10 @@ extension AppActionRouter {
     }
 
     /// Разрешает ожидающее одобрение инструмента без GUI (CEO/REST-путь).
+    /// - Input: `params` — [String: Any]
+    /// - Output: [String: Any]
+    /// - What: Разрешает ожидающее одобрение инструмента без GUI (CEO/REST-путь).
+    /// - Dependencies: `ToolApprovalCenter.shared`
     package func ceoResolveApproval(params: [String: Any]) -> [String: Any] {
         guard let id = params["id"] as? String else {
             return ["ok": false, "error": "id required"]
@@ -95,6 +111,10 @@ extension AppActionRouter {
 
     /// Отдельная задача прогона: HTTP-ответ не ждёт модулей (до 180 с каждый).
     /// Ошибки уже записаны контроллером в снапшот (`.paused` + `lastError`).
+    /// - Input: `run` — CEOModeController.Run, `controller` — CEOModeController
+    /// - Output: нет
+    /// - What: Отдельная задача прогона: HTTP-ответ не ждёт модулей (до 180 с каждый). Ошибки уже записаны контроллером в снапшот (`.paused` + `lastError`).
+    /// - Dependencies: `CEOModeController`, `Run`
     private func launchCEORun(_ run: CEOModeController.Run, on controller: CEOModeController) {
         Task { @MainActor in
             try? await controller.execute(run)

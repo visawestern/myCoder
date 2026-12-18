@@ -10,6 +10,7 @@ extension ChatPanelView {
     /// Выход: нет.
     /// Зависимости: `TodoPanelSyncLogic`, `GoalPlanSyncService`, `appState`.
     @MainActor
+/// - What: после todo-тула перечитывает чеклист и обновляет steps и план цели в панели.
     package func syncTodoAfterTool(
         _ call: WebToolCall,
         executor: ProjectWebToolExecutor,

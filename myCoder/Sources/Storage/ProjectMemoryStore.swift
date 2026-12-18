@@ -28,6 +28,10 @@ package struct ProjectMemoryStore {
 
     /// Idempotent: called every time a project database is opened for memory,
     /// so old databases gain the table without a migration step.
+    /// - Input: `db` — Connection, `prefix` — String
+    /// - Output: нет
+    /// - What: Idempotent: called every time a project database is opened for memory, so old databases gain the table without a migration step.
+    /// - Dependencies: `Connection`, `Table`
     package static func createSchema(_ db: Connection, prefix: String) throws {
         let chunks = Table("\(prefix)_memory_chunks")
         try db.run(chunks.create(ifNotExists: true) { table in
@@ -46,6 +50,10 @@ package struct ProjectMemoryStore {
 
     /// Insert or update by id. The creation time of an existing entry is kept,
     /// so re-remembering a fact does not rewrite its history.
+    /// - Input: `chunk` — ProjectMemoryChunk
+    /// - Output: нет
+    /// - What: Insert or update by id. The creation time of an existing entry is kept, so re-remembering a fact does not rewrite its history.
+    /// - Dependencies: `ProjectMemoryChunk`
     package func upsert(_ chunk: ProjectMemoryChunk) throws {
         let existingCreated = try db.pluck(chunks.filter(Self.id == chunk.id))?[Self.createdAt]
         try db.run(chunks.insert(or: .replace,
@@ -60,6 +68,10 @@ package struct ProjectMemoryStore {
                                  Self.updatedAt <- chunk.updatedAt))
     }
 
+    /// - Input: `limit`.
+    /// - Output: чанки памяти, свежие сверху.
+    /// - What: сортирует по updatedAt desc, id asc и ограничивает.
+    /// - Dependencies: `db`, `chunks`, `ProjectMemoryChunk`.
     package func all(limit: Int = 500) throws -> [ProjectMemoryChunk] {
         guard limit > 0 else { return [] }
         let rows = try db.prepare(
@@ -106,15 +118,27 @@ package struct ProjectMemoryStore {
 
     /// Retrieval by entity, tag or text. The ranking is deterministic (see
     /// `ProjectMemoryRanker`), so a repeated message reuses the same facts.
+    /// - Input: `query` — String, `limit` — Int
+    /// - Output: [ProjectMemoryChunk]
+    /// - What: Retrieval by entity, tag or text. The ranking is deterministic (see `ProjectMemoryRanker`), so a repeated message reuses the same facts.
+    /// - Dependencies: `ProjectMemoryChunk`, `ProjectMemoryRanker.rank`
     package func search(_ query: String, limit: Int = 5) throws -> [ProjectMemoryChunk] {
         ProjectMemoryRanker.rank(try all(limit: 500), query: query, limit: limit)
     }
 
     @discardableResult
+    /// - Input: id чанка.
+    /// - Output: true, если что-то удалено.
+    /// - What: delete по id и проверка числа строк.
+    /// - Dependencies: `db`, `chunks`.
     package func delete(id chunkID: String) throws -> Bool {
         try db.run(chunks.filter(Self.id == chunkID).delete()) > 0
     }
 
+    /// - Input: нет.
+    /// - Output: число чанков.
+    /// - What: `db.scalar(chunks.count)`.
+    /// - Dependencies: `db`, `chunks`.
     package func count() throws -> Int {
         try db.scalar(chunks.count)
     }
@@ -124,6 +148,10 @@ package struct ProjectMemoryStore {
     /// Reads the project's memory for the outgoing turn. Throws when the
     /// project database cannot be opened — the caller turns that into a
     /// visible warning instead of silently sending without memory.
+    /// - Input: `projectPath` — String, `limit` — Int
+    /// - Output: [ProjectMemoryChunk]
+    /// - What: Reads the project's memory for the outgoing turn. Throws when the project database cannot be opened — the caller turns that into a visible warning instead of silently sending without memory.
+    /// - Dependencies: `ProjectMemoryChunk`, `ProjectDatabaseManager.manager`
     package static func loadChunks(projectPath: String, limit: Int = 500) throws -> [ProjectMemoryChunk] {
         guard !projectPath.isEmpty else { return [] }
         let manager = try ProjectDatabaseManager.manager(forProjectPath: projectPath)
@@ -132,6 +160,10 @@ package struct ProjectMemoryStore {
 
     // MARK: - JSON
 
+    /// - Input: строки.
+    /// - Output: JSON-массив; `[]` для пустого/ошибки.
+    /// - What: кодирует значения для хранения.
+    /// - Dependencies: `JSONEncoder`.
     private static func encode(_ values: [String]) -> String {
         guard !values.isEmpty,
               let data = try? JSONEncoder().encode(values),
@@ -139,6 +171,10 @@ package struct ProjectMemoryStore {
         return json
     }
 
+    /// - Input: JSON-строка.
+    /// - Output: массив строк или [].
+    /// - What: декодирует с защитой от битого JSON.
+    /// - Dependencies: `JSONDecoder`.
     private static func decode(_ raw: String) -> [String] {
         guard let data = raw.data(using: .utf8),
               let values = try? JSONDecoder().decode([String].self, from: data) else { return [] }

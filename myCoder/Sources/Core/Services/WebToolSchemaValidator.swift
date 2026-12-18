@@ -24,6 +24,10 @@ import Foundation
 package enum WebToolSchemaValidator {
 
     /// Required argument keys per tool, in the order a model should read them.
+    /// - Input: `tool` — WebEmulatedTool
+    /// - Output: [String]
+    /// - What: Required argument keys per tool, in the order a model should read them.
+    /// - Dependencies: `WebEmulatedTool`
     package static func requiredArguments(for tool: WebEmulatedTool) -> [String] {
         switch tool {
         case .readFile:
@@ -82,6 +86,10 @@ package enum WebToolSchemaValidator {
     /// Input: canonical tool and its normalized arguments.
     /// Output: nil when valid; otherwise the violation sentence.
     /// Dependencies: `requiredArguments`, `lspOperations`.
+    /// - Input: `tool` — WebEmulatedTool, `arguments` — [String: String]
+    /// - Output: String?
+    /// - What: Check one canonicalized, argument-normalized call.
+    /// - Dependencies: `WebEmulatedTool`
     package static func violation(for tool: WebEmulatedTool,
                           arguments: [String: String]) -> String? {
         for key in requiredArguments(for: tool) where isMissing(arguments[key]) {
@@ -102,6 +110,10 @@ package enum WebToolSchemaValidator {
     /// `ask_user` должен нести либо одиночный `{question, options}` с
     /// непустым массивом опций, либо массив `questions` (формат
     /// `PlanQuestion`). Пустая форма — ошибка.
+    /// - Input: `arguments` — [String: String]
+    /// - Output: String?
+    /// - What: `ask_user` должен нести либо одиночный `{question, options}` с непустым массивом опций, либо массив `questions` (формат `PlanQuestion`). Пустая форма — ошибка.
+    /// - Dependencies: нет
     package static func askUserViolation(_ arguments: [String: String]) -> String? {
         if let rawQuestions = arguments["questions"], !isMissing(rawQuestions) {
             return nil
@@ -114,6 +126,10 @@ package enum WebToolSchemaValidator {
 
     /// `read_symbol` accepts an indexed id OR a (path, name) pair; neither
     /// alone is usable, so the message states both accepted shapes.
+    /// - Input: `arguments` — [String: String]
+    /// - Output: String?
+    /// - What: `read_symbol` accepts an indexed id OR a (path, name) pair; neither alone is usable, so the message states both accepted shapes.
+    /// - Dependencies: нет
     package static func readSymbolViolation(_ arguments: [String: String]) -> String? {
         if !isMissing(arguments["id"]) { return nil }
         if !isMissing(arguments["path"]), !isMissing(arguments["name"]) { return nil }
@@ -123,6 +139,10 @@ package enum WebToolSchemaValidator {
     /// `lsp` takes one operation out of a closed set; anything else would only
     /// reach the executor and produce a dead-end error, so it is rejected here
     /// with the allowed values in the message.
+/// - Input: `arguments` — аргументы вызова lsp.
+/// - Output: текст ошибки или nil, если operation допустим или отсутствует.
+/// - What: проверяет operation по закрытому множеству `lspOperations`.
+/// - Dependencies: `lspOperations`.
     package static func lspViolation(_ arguments: [String: String]) -> String? {
         guard let raw = arguments["operation"] else { return nil }   // missing → reported above
         let operation = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -134,6 +154,10 @@ package enum WebToolSchemaValidator {
 
     /// A key counts as missing when absent or blank: an empty string carries no
     /// usable value (`""` as a command or path must not reach the executor).
+    /// - Input: `value` — String?
+    /// - Output: Bool
+    /// - What: A key counts as missing when absent or blank: an empty string carries no usable value (`""` as a command or path must not reach the executor).
+    /// - Dependencies: нет
     package static func isMissing(_ value: String?) -> Bool {
         guard let value else { return true }
         return value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

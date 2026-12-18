@@ -9,6 +9,10 @@ extension WebChatDriver {
     /// The chat turn remains in the driver; no duplicate prompt or new remote
     /// chat is created. A logout aborts the turn and a bounded timeout avoids a
     /// permanently suspended task.
+/// - Input: `emit` — (WebChatEvent) -> Void
+/// - Output: нет
+/// - What: Wait for the user to solve a captcha in the same live browser page. The chat turn remains in the driver; no duplicate prompt or new remote chat is created. A logout aborts the turn and a bounded timeout avoids a permanently suspended task.
+/// - Dependencies: `WebChatEvent`, `WebSessionLogic.inferState`, `WebCaptchaResolutionLogic.action`, `WebChatError.captchaResolutionAborted`, `WebChatError.captchaResolutionTimedOut`
     package func waitForCaptchaResolution(emit: (WebChatEvent) -> Void) async throws {
         let maxPolls = 600 // five minutes at 500 ms
         for _ in 0..<maxPolls {
@@ -39,6 +43,10 @@ extension WebChatDriver {
     /// overload the web model / hit its session length limit (plan Раздел 12
     /// extension). Non-final parts use the continuation protocol so the model
     /// waits before responding; only the final part triggers generation.
+/// - Input: `text` — String, `emit` — (WebChatEvent) -> Void
+/// - Output: ResponseBaseline
+/// - What: Send a message, splitting a large PROMPT into several messages so we don't overload the web model / hit its session length limit (plan Раздел 12 extension). Non-final parts use the continuation protocol so the model waits before responding; only the final part triggers generation.
+/// - Dependencies: `WebChatEvent`, `ResponseBaseline`, `WebPromptChunker.chunkedMessages`
     package func sendPossiblyChunked(_ text: String, emit: (WebChatEvent) -> Void) async throws -> ResponseBaseline {
         let parts = WebPromptChunker.chunkedMessages(text)
         if parts.count > 1 { emit(.promptSplit(parts: parts.count)) }
@@ -66,6 +74,10 @@ extension WebChatDriver {
     /// message went out by another path (Enter/submit race) and the send
     /// counts as done — never throw "not sent" for a delivered message,
     /// never click blindly into a re-render.
+/// - Input: `text` — String, `emit` — (WebChatEvent) -> Void
+/// - Output: ResponseBaseline
+/// - What: Type and submit one message. The returned text is the response already present before this submit; awaitResponse uses it as a baseline so an empty/old DOM node can never be reported as the new answer.
+/// - Dependencies: `WebChatEvent`, `ResponseBaseline`, `WebChatError.selectorNotFound`, `SendSubmissionPolicy.waitForSendEnabled`
     package func sendMessage(_ text: String, emit: (WebChatEvent) -> Void) async throws -> ResponseBaseline {
         guard (try? await bridge.exists(selector: selectors.input)) == true else {
             throw WebChatError.selectorNotFound(selectors.input)
@@ -111,6 +123,10 @@ extension WebChatDriver {
 
     /// Whether the composer still holds our just-typed text (same visibility
     /// rule as the bridge: tiny hidden mirrors don't count).
+/// - Input: `text` — String
+/// - Output: Bool
+/// - What: Whether the composer still holds our just-typed text (same visibility rule as the bridge: tiny hidden mirrors don't count).
+/// - Dependencies: `WebJSString.encode`
     package func composerStillHolds(_ text: String) async -> Bool {
         let probe = String(text.prefix(120))
         let js = """
@@ -134,6 +150,10 @@ extension WebChatDriver {
     /// summarization. Reads all user and assistant message elements and
     /// concatenates them into a compact text format. Vendor-specific
     /// selectors handle Qwen/Kimi/ChatGPT/Claude DOM structures.
+/// - Input: нет
+/// - Output: String
+/// - What: Extract the full conversation transcript from the browser DOM for summarization. Reads all user and assistant message elements and concatenates them into a compact text format. Vendor-specific selectors handle Qwen/Kimi/ChatGPT/Claude DOM structures.
+/// - Dependencies: `Node`, `DOCUMENT_POSITION_FOLLOWING`
     package func extractTranscriptFromDOM() async -> String {
         // Generic extraction: try common author-role attributes first, then
         // fall back to main.innerText if no structured elements are found.
@@ -191,6 +211,10 @@ extension WebChatDriver {
     /// Restart the web session after a length-limit response, seeding a fresh
     /// chat with the tool preamble + goal + a compact recent summary so work
     /// continues instead of failing (plan Раздел 12 extension).
+/// - Input: `lastResponse` — String, `emit` — (WebChatEvent) -> Void
+/// - Output: ResponseBaseline
+/// - What: Restart the web session after a length-limit response, seeding a fresh chat with the tool preamble + goal + a compact recent summary so work continues instead of failing (plan Раздел 12 extension).
+/// - Dependencies: `WebChatEvent`, `ResponseBaseline`, `WebSessionLimitLogic.limitMarkers`, `WebSessionLimitLogic.carryOverSeed`
     package func restartSessionWithCarryOver(lastResponse: String, emit: (WebChatEvent) -> Void) async throws -> ResponseBaseline {
         try await bridge.navigate(to: config.chatURL)
         await bridge.wait(ms: max(config.toolCallDelayMs, 500))
@@ -215,6 +239,10 @@ extension WebChatDriver {
     /// `pendingMessage` (the turn's unanswered user request) is appended after
     /// the seed so a quota-driven restart does not silently drop the task —
     /// the seed already carries the tool preamble, so the raw request suffices.
+/// - Input: `lastResponse` — String, `summary` — String?, `emit` — (WebChatEvent) -> Void, `restartCount` — Int, `pendingMessage` — String?, `taskGoal` — String?
+/// - Output: ResponseBaseline
+/// - What: Restart the web session with an AI-generated summary of the conversation. The summary is produced by the local free model and focuses on the current task, tool results, and actionable context — much richer than the raw `restartSessionWithCarryOver` which only keeps the last 2000 chars. `pendingMessage` (the turn's unanswered user request) is appended after the seed so a quota-driven restart does not silently drop the task — the seed already carries the tool preamble, so the raw request suffices.
+/// - Dependencies: `WebChatEvent`, `ResponseBaseline`, `WebSessionSummarizer.summarizedSeed`, `WebSessionLimitLogic.limitMarkers`, `WebSessionLimitLogic.carryOverSeed`, `AppLog.append`
     package func restartSessionWithSummary(lastResponse: String,
                                            summary: String?,
                                            emit: (WebChatEvent) -> Void,

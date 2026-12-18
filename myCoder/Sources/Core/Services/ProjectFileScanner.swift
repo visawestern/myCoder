@@ -11,6 +11,10 @@ package enum ProjectFileScanner {
     /// Scan `root` recursively and return index records for indexable files.
     /// Honors ProjectFileIndexLogic excludes/size caps and optional gitignore
     /// patterns. Skips unreadable files rather than throwing.
+/// - Input: `root` — String, `gitignorePatterns` — [String], `maxFileSize` — Int, `maxRecords` — Int, `maxReadBytes` — Int, `fileManager` — FileManager
+/// - Output: [FileIndexRecord]
+/// - What: Scan `root` recursively and return index records for indexable files. Honors ProjectFileIndexLogic excludes/size caps and optional gitignore patterns. Skips unreadable files rather than throwing.
+/// - Dependencies: `ProjectFileIndexLogic.defaultMaxFileSize`, `ProjectFileIndexLogic.defaultMaxIndexRecords`, `ProjectFileIndexLogic.defaultMaxScanBytes`, `FileManager`, `FileIndexRecord`, `ProjectFileIndexLogic.shouldExclude`
     package static func scan(root: String,
                     gitignorePatterns: [String] = [],
                     maxFileSize: Int = ProjectFileIndexLogic.defaultMaxFileSize,
@@ -71,6 +75,10 @@ package enum ProjectFileScanner {
     /// Content hash for incremental change detection. SHA-256 on Apple
     /// platforms; a deterministic FNV-1a fallback where CryptoKit is absent
     /// (Linux CI) — both are stable per content, which is all the delta needs.
+/// - Input: `data` — Data
+/// - Output: String
+/// - What: Content hash for incremental change detection. SHA-256 on Apple platforms; a deterministic FNV-1a fallback where CryptoKit is absent (Linux CI) — both are stable per content, which is all the delta needs.
+/// - Dependencies: `CryptoKit`, `SHA256.hash`, `UInt64`
     package static func hash(of data: Data) -> String {
         #if canImport(CryptoKit)
         let digest = SHA256.hash(data: data)
@@ -85,6 +93,10 @@ package enum ProjectFileScanner {
         #endif
     }
 
+/// - Input: `url`; `root` — корень.
+/// - Output: путь относительно корня или имя файла, если вне корня.
+/// - What: нормализует пути и срезает префикс корня.
+/// - Dependencies: Foundation (`standardizedFileURL`).
     package static func relativePath(of url: URL, from root: URL) -> String {
         let full = url.standardizedFileURL.path
         let base = root.path.hasSuffix("/") ? root.path : root.path + "/"
@@ -93,6 +105,10 @@ package enum ProjectFileScanner {
 
     /// Full incremental index update: scan, diff against current records,
     /// return the delta to apply to the project index DB.
+/// - Input: `root` — String, `current` — [FileIndexRecord], `gitignorePatterns` — [String]
+/// - Output: ProjectFileIndexLogic.IndexDelta
+/// - What: Full incremental index update: scan, diff against current records, return the delta to apply to the project index DB.
+/// - Dependencies: `FileIndexRecord`, `ProjectFileIndexLogic`, `IndexDelta`, `ProjectFileIndexLogic.computeDelta`
     package static func incrementalUpdate(root: String,
                                  current: [FileIndexRecord],
                                  gitignorePatterns: [String] = []) -> ProjectFileIndexLogic.IndexDelta {

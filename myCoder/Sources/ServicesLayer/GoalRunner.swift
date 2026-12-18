@@ -25,6 +25,10 @@ package enum GoalRunner {
     /// - иначе: шаги, которых нет в `notDone`, считаются подтверждённо
     ///   выполненными (done), шаги из `notDone` — текущей работой
     ///   (in_progress), а blocked остаётся blocked.
+    /// - Input: `plan` — [UserGoal.PlanItem], `verdict` — GoalVerdict
+    /// - Output: [UserGoal.PlanItem]
+    /// - What: Обновление плана по вердикту адвоката дьявола: - complete → все шаги done; - иначе: шаги, которых нет в `notDone`, считаются подтверждённо выполненными (done), шаги из `notDone` — текущей работой (in_progress), а blocked остаётся blocked.
+    /// - Dependencies: `UserGoal`, `PlanItem`, `GoalVerdict`
     package static func updatedPlan(_ plan: [UserGoal.PlanItem], verdict: GoalVerdict) -> [UserGoal.PlanItem] {
         if verdict.complete {
             return plan.map(deeplyDone)
@@ -48,6 +52,10 @@ package enum GoalRunner {
     }
 
     /// Пункт и все его подшаги — done (note сбрасывается рекурсивно).
+    /// - Input: `item` — UserGoal.PlanItem
+    /// - Output: UserGoal.PlanItem
+    /// - What: Пункт и все его подшаги — done (note сбрасывается рекурсивно).
+    /// - Dependencies: `UserGoal`, `PlanItem`
     private static func deeplyDone(_ item: UserGoal.PlanItem) -> UserGoal.PlanItem {
         var copy = item
         copy.status = .done
@@ -57,6 +65,10 @@ package enum GoalRunner {
     }
 
     /// Стоит ли продолжать авто-цикл после вердикта.
+    /// - Input: `verdict` — GoalVerdict
+    /// - Output: Bool
+    /// - What: Стоит ли продолжать авто-цикл после вердикта.
+    /// - Dependencies: `GoalVerdict`
     package static func shouldContinue(after verdict: GoalVerdict) -> Bool {
         !verdict.complete
     }
@@ -71,6 +83,10 @@ package enum GoalLauncher {
     /// обычный send-путь (обработчик `apiSendRequested` в ChatPanelView).
     /// Возвращает `false`, если цель не найдена или уже выполнена.
     @discardableResult
+    /// - Input: `goalID` — UUID, `homeDirectory` — URL, `language` — AppLanguage, `fallbackChatID` — String?
+    /// - Output: Bool
+    /// - What: Помечает цель активной и просит отправить её стартовый промпт через обычный send-путь (обработчик `apiSendRequested` в ChatPanelView). Возвращает `false`, если цель не найдена или уже выполнена.
+    /// - Dependencies: `AppLanguage`, `GoalStore.load`, `GoalStore.upsert`, `GoalService.notifyChanged`, `GoalStore.setState`, `GoalRunner.launchMessage`
     package static func launch(goalID: UUID,
                        homeDirectory: URL,
                        language: AppLanguage,
@@ -110,6 +126,10 @@ package enum GoalLauncher {
         return true
     }
 
+    /// - Input: `value` — строка или nil.
+    /// - Output: trimmed-строка или nil, если пусто.
+    /// - What: нормализует необязательный текст.
+    /// - Dependencies: нет.
     private static func normalized(_ value: String?) -> String? {
         guard let value else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -59,6 +59,10 @@ package enum WebSearchLogic {
     ///   кириллицу, `&`, `#`, `%` — всё кодируется).
     /// - Returns: URL `https://html.duckduckgo.com/html/?q=<encoded>`, или
     ///   `nil` для пустого/пробельного запроса.
+    /// - Input: `query` — String
+    /// - Output: URL?
+    /// - What: Собрать URL поискового запроса.
+    /// - Dependencies: `URLComponents`, `URLQueryItem`
     package static func searchURL(query: String) -> URL? {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -86,6 +90,10 @@ package enum WebSearchLogic {
     /// - Parameter html: сырая HTML-выдача.
     /// - Returns: массив результатов в порядке выдачи; блоки без заголовка
     ///   отбрасываются, снипет может отсутствовать.
+    /// - Input: `html` — String
+    /// - Output: [WebSearchResult]
+    /// - What: Разобрать HTML-выдачу DuckDuckGo в структурированные результаты.
+    /// - Dependencies: `WebSearchResult`, `NSRegularExpression`
     package static func parseResults(from html: String) -> [WebSearchResult] {
         let ns = html as NSString
         guard let regex = try? NSRegularExpression(pattern: #"<div class="result"#),
@@ -118,6 +126,10 @@ package enum WebSearchLogic {
     ///     контекст.
     /// - Returns: текст вида «заголовок / URL / снипет», по блоку на
     ///   результат; при пустой выдаче — честное сообщение.
+    /// - Input: `results` — [WebSearchResult], `limit` — Int, `maxSnippetLength` — Int
+    /// - Output: String
+    /// - What: Отформатировать результаты для модели.
+    /// - Dependencies: `WebSearchResult`, `No`, `Try`
     package static func render(_ results: [WebSearchResult],
                        limit: Int = maxResults,
                        maxSnippetLength: Int = 240) -> String {
@@ -143,6 +155,10 @@ package enum WebSearchLogic {
     /// Вход: текст снипета и максимальная длина.
     /// Выход: текст (без изменений, если уже короткий).
     /// Зависимости: нет.
+    /// - Input: `snippet` — String, `maxLength` — Int
+    /// - Output: String
+    /// - What: Обрезать снипет до разумной длины с многоточием.
+    /// - Dependencies: нет
     package static func clampedSnippet(_ snippet: String, maxLength: Int) -> String {
         guard snippet.count > maxLength else { return snippet }
         return String(snippet.prefix(max(0, maxLength))) + "…"
@@ -154,6 +170,10 @@ package enum WebSearchLogic {
     ///
     /// - Parameter block: фрагмент HTML одного результата.
     /// - Returns: `WebSearchResult` или `nil`, если заголовок не найден.
+    /// - Input: `block` — String
+    /// - Output: WebSearchResult?
+    /// - What: Извлечь один результат из блока `<div class="result …">…</div>`.
+    /// - Dependencies: `WebSearchResult`
     private static func parseBlock(_ block: String) -> WebSearchResult? {
         guard let titleLink = firstLink(className: "result__a", in: block),
               !titleLink.text.isEmpty else {
@@ -170,6 +190,10 @@ package enum WebSearchLogic {
     ///   - className: атрибут `class` искомой ссылки.
     ///   - html: фрагмент HTML.
     /// - Returns: пара (href, текст) или `nil`.
+    /// - Input: `className` — String, `html` — String
+    /// - Output: (href: String, text: String)?
+    /// - What: Ссылка с указанным классом: `href` и текст.
+    /// - Dependencies: `NSRegularExpression.escapedPattern`, `NSRegularExpression`
     private static func firstLink(className: String, in html: String) -> (href: String, text: String)? {
         let pattern = #"<a[^>]*class="[^"]*"# + NSRegularExpression.escapedPattern(for: className) + #""[^>]*href="([^"]*)"[^>]*>(.*?)</a>"#
         let ns = html as NSString
@@ -192,6 +216,10 @@ package enum WebSearchLogic {
     ///
     /// - Parameter href: сырой `href` из выдачи.
     /// - Returns: абсолютный URL результата.
+    /// - Input: `href` — String
+    /// - Output: String
+    /// - What: Превратить л-ссылку поисковика в конечный URL.
+    /// - Dependencies: нет
     private static func resolvedURL(from href: String) -> String {
         let value = href.trimmingCharacters(in: .whitespacesAndNewlines)
         if let range = value.range(of: "uddg=") {
@@ -211,6 +239,10 @@ package enum WebSearchLogic {
     ///
     /// - Parameter html: фрагмент HTML.
     /// - Returns: текст без тегов, с нормализованными пробелами.
+    /// - Input: `html` — String
+    /// - Output: String
+    /// - What: Удалить HTML-теги из фрагмента.
+    /// - Dependencies: нет
     private static func stripTags(_ html: String) -> String {
         let stripped = html.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
         let words = stripped.split(whereSeparator: { $0.isWhitespace })
@@ -222,6 +254,10 @@ package enum WebSearchLogic {
     ///
     /// - Parameter text: текст с сущностями.
     /// - Returns: текст с символами.
+    /// - Input: `text` — String
+    /// - Output: String
+    /// - What: Декодировать HTML-сущности (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`, `&nbsp;`).
+    /// - Dependencies: нет
     private static func decodeEntities(_ text: String) -> String {
         let entities: [(String, String)] = [
             ("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""),

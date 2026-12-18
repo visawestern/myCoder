@@ -1,6 +1,10 @@
 import SwiftUI
 
 package struct MiMoTextFieldStyle: TextFieldStyle {
+    /// - Input: `configuration` — поле ввода.
+    /// - Output: стилизованное поле.
+    /// - What: задаёт шрифт, цвет и отступы.
+    /// - Dependencies: `Color.mimo`, `interfaceFont`.
     package func _body(configuration: TextField<Self._Label>) -> some View {
         configuration
             .interfaceFont(size: 13)
@@ -17,6 +21,10 @@ package struct MiMoTextFieldStyle: TextFieldStyle {
 }
 
 extension View {
+    /// - Input: нет.
+    /// - Output: поле со стилем `MiMoTextFieldStyle`.
+    /// - What: применяет стиль.
+    /// - Dependencies: `MiMoTextFieldStyle`.
     package func zcodeTextFieldStyle() -> some View {
         textFieldStyle(MiMoTextFieldStyle())
     }
@@ -194,6 +202,10 @@ package struct SettingsCardEmptyState: View {
 extension View {
     /// Stretches a settings card to fill the row height so side-by-side cards
     /// stay equal-height with no dead gaps.
+/// - Input: нет
+/// - Output: some View
+/// - What: Stretches a settings card to fill the row height so side-by-side cards stay equal-height with no dead gaps.
+/// - Dependencies: `View`
     package func settingsCardFrame() -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }

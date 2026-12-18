@@ -26,6 +26,10 @@ package enum RollbackContextBuilder {
         }
     }
 
+    /// - Input: `messages` — история чата.
+    /// - Output: ссылки на сообщения, необратимые действия и последний текст пользователя.
+    /// - What: обходит историю и собирает данные для плана отката.
+    /// - Dependencies: `RollbackMessageRef`, `IrreversibleAgentAction`, `Input`.
     package static func build(from messages: [Message]) -> Input {
         var refs: [RollbackMessageRef] = []
         var actions: [IrreversibleAgentAction] = []
@@ -51,6 +55,10 @@ package enum RollbackContextBuilder {
         return Input(messages: refs, irreversibleActions: actions, lastUserText: lastUserText)
     }
 
+    /// - Input: `role` — роль сообщения.
+    /// - Output: `user`, `assistant` или `system`.
+    /// - What: строковое имя роли.
+    /// - Dependencies: `MessageRole`.
     private static func roleName(_ role: MessageRole) -> String {
         switch role {
         case .user: return "user"

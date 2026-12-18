@@ -5,6 +5,10 @@ import MyCoderStorage
 /// Протокол восстановления файла из снапшота (реальные реализации —
 /// ProjectSnapshotManager / FileSnapshotManager).
 package protocol RollbackSnapshotRestoring {
+    /// - Input: `snapshotId`.
+    /// - Output: нет; бросает при ошибке восстановления.
+    /// - What: контракт восстановления файла из снапшота.
+    /// - Dependencies: нет.
     func restoreFromSnapshot(snapshotId: String) throws
 }
 
@@ -13,12 +17,20 @@ package protocol RollbackSnapshotRestoring {
 /// корзину»).
 package protocol RollbackTrashStoring {
     /// Вернуть путь сохранённой копии или nil, если файла не было.
+    /// - Input: `path` — String, `scope` — String
+    /// - Output: String?
+    /// - What: Вернуть путь сохранённой копии или nil, если файла не было.
+    /// - Dependencies: `RollbackUndoMarking`
     func storeCopy(ofFileAt path: String, scope: String) throws -> String?
 }
 
 /// Протокол пометки undo-записи использованной (чтобы повторный откат того
 /// же изменения был невозможен).
 package protocol RollbackUndoMarking {
+    /// - Input: `id`.
+    /// - Output: нет; бросает при ошибке.
+    /// - What: помечает undo-запись использованной.
+    /// - Dependencies: нет.
     func markUndoEntryUsed(id: String) throws
 }
 
@@ -30,6 +42,10 @@ package protocol RollbackUndoMarking {
 /// 4. каждый шаг формирует стадию отчёта и дифф (до/после).
 package enum RollbackExecutor {
 
+    /// - Input: план и реализации restore/trash/markUsed.
+    /// - Output: отчёт об откате.
+    /// - What: сохраняет текущие файлы в корзину, восстанавливает снапшоты и помечает записи.
+    /// - Dependencies: `RollbackPlan`, `RollbackSnapshotRestoring`, `RollbackTrashStoring`, `RollbackUndoMarking`, `RollbackReport`.
     package static func execute(
         plan: RollbackPlan,
         restore: RollbackSnapshotRestoring,

@@ -55,6 +55,10 @@ package struct NewProjectTypeMenu: View {
         .background(Color.mimo.backgroundAlt)
     }
 
+    /// - Input: режим создания и параметры иконки/текста.
+    /// - Output: строка меню выбора типа проекта.
+    /// - What: кнопка с иконкой, заголовком, подзаголовком и подсказкой.
+    /// - Dependencies: `ProjectCreationMode`.
     private func row(mode: ProjectCreationMode,
                      icon: String,
                      iconTint: Color,

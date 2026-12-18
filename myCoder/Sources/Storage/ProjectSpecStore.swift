@@ -254,6 +254,10 @@ package final class ProjectSpecStore {
     /// Appends a new immutable revision. Version numbers are assigned by the
     /// store, never by the caller, so two planner answers cannot reuse one.
     @discardableResult
+    /// - Input: `projectID` — String, `contentMarkdown` — String, `summary` — String?, `source` — String, `parentRevisionID` — String?, `createdAt` — Int64
+    /// - Output: ProjectSpecRevision
+    /// - What: Appends a new immutable revision. Version numbers are assigned by the store, never by the caller, so two planner answers cannot reuse one.
+    /// - Dependencies: `ProjectSpecRevision`
     package func appendRevision(projectID: String,
                         contentMarkdown: String,
                         summary: String?,
@@ -438,6 +442,10 @@ package final class ProjectSpecStore {
 
     /// Rebuilds the pure-logic view of a revision, including dependencies from
     /// the edge table.
+    /// - Input: `revisionID` — String
+    /// - Output: SpecDecomposition
+    /// - What: Rebuilds the pure-logic view of a revision, including dependencies from the edge table.
+    /// - Dependencies: `SpecDecomposition`, `SpecDecompositionNode`
     package func decomposition(revisionID: String) throws -> SpecDecomposition {
         let nodes = try nodes(revisionID: revisionID)
         guard !nodes.isEmpty else { return SpecDecomposition(nodes: []) }
@@ -474,6 +482,10 @@ package final class ProjectSpecStore {
 
     /// One node at a time: the first pending node whose dependencies are done
     /// or deliberately skipped. A running node hides the rest.
+    /// - Input: `revisionID` — String
+    /// - Output: ProjectSpecNode?
+    /// - What: One node at a time: the first pending node whose dependencies are done or deliberately skipped. A running node hides the rest.
+    /// - Dependencies: `ProjectSpecNode`, `SpecNodeExecutionLogic.nextRunnableNode`
     package func nextRunnableNode(revisionID: String) throws -> ProjectSpecNode? {
         let nodes = try nodes(revisionID: revisionID)
         guard !nodes.isEmpty else { return nil }

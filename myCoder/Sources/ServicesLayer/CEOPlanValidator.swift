@@ -44,6 +44,10 @@ package enum CEOPlanValidator {
         return issues
     }
 
+/// - Input: `code`; `moduleID`; `detail`.
+/// - Output: собранная проблема плана.
+/// - What: короткий конструктор `CEOPlanIssue`.
+/// - Dependencies: `CEOPlanIssue`.
     private static func issue(_ code: String, _ moduleID: String,
                               _ detail: String) -> CEOPlanIssue {
         CEOPlanIssue(code: code, moduleID: moduleID, detail: detail)

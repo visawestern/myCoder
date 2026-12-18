@@ -23,6 +23,10 @@ extension AppState {
 
     /// Живой чат для вкладки, если он уже загружен в память.
     @MainActor
+    /// - Input: `id` — String
+    /// - Output: ChatSession?
+    /// - What: Живой чат для вкладки, если он уже загружен в память.
+    /// - Dependencies: `ChatSession`
     package func liveSession(forChatTab id: String) -> ChatSession? {
         if let session = sessions.first(where: { $0.id == id }) { return session }
         for list in sidebarProjectSessions.values {
@@ -60,6 +64,10 @@ extension AppState {
     /// Закрытая вкладка попадает в стек «недавно закрытых» — меню вкладки
     /// может вернуть её (как ⇧⌘T в браузере).
     @MainActor
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Закрывает вкладку; если она была текущей — открывает соседнюю, а без соседей возвращает стартовый экран текущего проекта.
+    /// - Dependencies: `ChatTabStripLogic.close`
     package func closeChatTab(id: String) {
         let wasSelected = selectedSession?.id == id
         if let tab = openChatTabs.first(where: { $0.id == id }) {
@@ -94,6 +102,10 @@ extension AppState {
 
     /// Закрывает все НЕзакреплённые вкладки слева от указанной.
     @MainActor
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Закрывает все НЕзакреплённые вкладки слева от указанной.
+    /// - Dependencies: `ChatTabStripLogic.closeToLeft`
     package func closeChatTabsToTheLeft(id: String) {
         let result = ChatTabStripLogic.closeToLeft(openChatTabs, id: id,
                                                     selectedID: selectedSession?.id)
@@ -129,6 +141,10 @@ extension AppState {
 
     /// Общий хвост для массовых закрытий: закрытые уходят в стек «недавно
     /// закрытых», список сохраняется, выбор переносится на выжившую вкладку.
+    /// - Input: `result` — (tabs: [ChatTab], nextSelectedID: String?)
+    /// - Output: нет
+    /// - What: Общий хвост для массовых закрытий: закрытые уходят в стек «недавно закрытых», список сохраняется, выбор переносится на выжившую вкладку.
+    /// - Dependencies: `ChatTab`
     private func applyBulkClose(_ result: (tabs: [ChatTab], nextSelectedID: String?)) {
         guard result.tabs != openChatTabs else { return }
         let survivingIDs = Set(result.tabs.map(\.id))
@@ -141,6 +157,10 @@ extension AppState {
 
     /// Закрепляет/открепляет вкладку. Закреплённые висят слева, первыми.
     @MainActor
+    /// - Input: `id` — String
+    /// - Output: нет
+    /// - What: Закрепляет/открепляет вкладку. Закреплённые висят слева, первыми.
+    /// - Dependencies: `ChatTabStripLogic.togglePin`
     package func toggleChatTabPin(id: String) {
         let updated = ChatTabStripLogic.togglePin(openChatTabs, id: id)
         guard updated != openChatTabs else { return }
@@ -156,6 +176,10 @@ extension AppState {
     /// - Dependencies: `ChatTabStripLogic.inserting`, `DatabaseBridge.sessionExists`,
     ///   `selectChatTab`.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Возвращает последнюю закрытую вкладку (меню «Вернуть закрытую вкладку»).
+    /// - Dependencies: `DatabaseBridge.shared`, `ChatTabStripLogic.inserting`, `No`
     package func reopenClosedChatTab() {
         var stack = recentlyClosedChatTabs
         while let entry = stack.popLast() {
@@ -223,6 +247,10 @@ extension AppState {
     /// То же для стека «недавно закрытых»: мёртвые записи не должны
     /// воскреснуть после рестарта.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: То же для стека «недавно закрытых»: мёртвые записи не должны воскреснуть после рестарта.
+    /// - Dependencies: `DatabaseBridge.shared`
     package func pruneRecentlyClosedTabs() {
         let pruned = recentlyClosedChatTabs.filter { tab in
             liveSession(forChatTab: tab.id) != nil
@@ -255,6 +283,10 @@ extension AppState {
 
     /// «+» в строке заголовка: новый чат в текущем проекте.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: «+» в строке заголовка: новый чат в текущем проекте.
+    /// - Dependencies: нет
     package func newChatFromTitlebar() {
         startNewTask(in: selectedWorkspace)
     }
@@ -263,17 +295,29 @@ extension AppState {
     /// вытесняются) и сохраняет его. Позиция в полосе не запоминается:
     /// вернувшаяся вкладка встаёт в конец (закреплённая — в закреплённый блок).
     @MainActor
+    /// - Input: `tab` — ChatTab
+    /// - Output: нет
+    /// - What: Кладёт закрытую вкладку в стек «недавно закрытых» (сверх лимита старые вытесняются) и сохраняет его. Позиция в полосе не запоминается: вернувшаяся вкладка встаёт в конец (закреплённая — в закреплённый блок).
+    /// - Dependencies: `ChatTab`, `ChatTabStripLogic.pushRecentlyClosed`
     private func pushRecentlyClosed(_ tab: ChatTab) {
         recentlyClosedChatTabs = ChatTabStripLogic.pushRecentlyClosed(recentlyClosedChatTabs, tab)
         persistRecentlyClosed()
     }
 
+/// - Input: `tabs` — закрытые вкладки.
+/// - Output: нет.
+/// - What: кладёт каждую вкладку в стек «недавно закрытых» в исходном порядке.
+/// - Dependencies: `pushRecentlyClosed(tab)`.
     private func pushRecentlyClosed(contentsOf tabs: [ChatTab]) {
         for tab in tabs { pushRecentlyClosed(tab) }
     }
 
     /// Общий хвост для массовых закрытий: выбор следует за `nextSelectedID`
     /// либо сбрасывается на стартовый экран проекта.
+    /// - Input: `nextSelectedID` — String?
+    /// - Output: нет
+    /// - What: Общий хвост для массовых закрытий: выбор следует за `nextSelectedID` либо сбрасывается на стартовый экран проекта.
+    /// - Dependencies: нет
     private func applySelectionAfterBulkClose(_ nextSelectedID: String?) {
         let selectedGone = selectedSession.map { sel in !openChatTabs.contains { $0.id == sel.id } } ?? false
         if let next = nextSelectedID {
@@ -294,6 +338,10 @@ extension AppState {
     }
 
     /// Сохраняет стек «недавно закрытых» вкладок (до 10 записей).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Сохраняет стек «недавно закрытых» вкладок (до 10 записей).
+    /// - Dependencies: `ChatTabStripLogic.encode`, `ChatTabStripLogic.recentlyClosedDefaultsKey`
     private func persistRecentlyClosed() {
         defaults.set(ChatTabStripLogic.encode(recentlyClosedChatTabs),
                      forKey: ChatTabStripLogic.recentlyClosedDefaultsKey)

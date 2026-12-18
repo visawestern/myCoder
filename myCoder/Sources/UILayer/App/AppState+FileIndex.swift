@@ -4,6 +4,10 @@ import AppKit
 
 /// Индекс файлов проекта и поиск по нему.
 extension AppState {
+    /// - Input: `workspace` или nil.
+    /// - Output: нет.
+    /// - What: пересоздаёт watcher под workspace с новой генерацией; при выключенной индексации не запускает.
+    /// - Dependencies: `projectFileIndexWatcher`, `projectFileIndexGeneration`, `settings.indexRepositories`.
     package func updateProjectFileIndexWatcher(for workspace: Workspace?) {
         projectFileIndexGeneration &+= 1
         projectFileIndexWatcher?.stop()
@@ -52,6 +56,10 @@ extension AppState {
     /// Event-driven incremental re-index: FSEvents reported files/directories
     /// that changed; update only those in the stored index and persist the
     /// result. Runs off the main actor (disk I/O + hashing).
+/// - Input: `paths` — [String], `generation` — UInt64
+/// - Output: нет
+/// - What: Event-driven incremental re-index: FSEvents reported files/directories that changed; update only those in the stored index and persist the result. Runs off the main actor (disk I/O + hashing).
+/// - Dependencies: `UInt64`, `StreamDiagnostics.isEnabled`, `StreamDiagnostics.log`, `REINDEX`, `ProjectFileIndexStore.load`, `ProjectFileIndexEventUpdater.apply`
     private func reindexProjectFileChanges(paths: [String], generation: UInt64) {
         let path = selectedWorkspace?.path ?? ""
         guard !path.isEmpty, !paths.isEmpty else { return }
@@ -90,6 +98,10 @@ extension AppState {
     }
 
     @MainActor
+    /// - Input: `query`.
+    /// - Output: записи индекса, подходящие под запрос (пусто без индексации/пути).
+    /// - What: читает поддерживаемый индекс вместо синхронного сканирования.
+    /// - Dependencies: `selectedWorkspace`, `settings.indexRepositories`, `ProjectFileSearchLogic`.
     package func searchProjectFiles(query: String) -> [FileIndexRecord] {
         let path = selectedWorkspace?.path ?? ""
         // С выключенной индексацией репозиториев instant-grep не работает:
@@ -104,6 +116,10 @@ extension AppState {
         )
     }
 
+    /// - Input: нет.
+    /// - Output: контекст для дропдауна: навыки, MCP, заголовки сессий, файлы проекта.
+    /// - What: собирает источники подсказок из ресурсов и индекса.
+    /// - Dependencies: `AgentResourcesLoader`, `sessions`, `selectedWorkspace`, `InputDropdownDataSource`.
     package func inputDropdownContext() -> InputDropdownDataSource.Context {
         let skills = AgentResourcesLoader.loadSkills().map { $0.name }
         let mcpServers = AgentResourcesLoader.loadMCPServers().map { $0.name }

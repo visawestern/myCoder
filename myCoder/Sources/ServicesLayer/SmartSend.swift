@@ -81,6 +81,10 @@ package enum SmartSend {
     ///   2. Execute route
     ///   3. If failed, learn and retry
     ///   4. Return result with all attempts
+/// - Input: `message` — String, `config` — WebProviderConfig, `bridge` — BrowserAutomationBridge, `appState` — AnyObject?
+/// - Output: SmartSendResult
+/// - What: Execute smart send with all fallbacks.
+/// - Dependencies: `WebProviderConfig`, `BrowserAutomationBridge`, `SmartSendResult`, `SendAttempt`, `EndpointUpdate`, `SendResult`
     public static func execute(
         message: String,
         config: WebProviderConfig,
@@ -177,6 +181,10 @@ package enum SmartSend {
     /// 3. 429 Too Many Requests → rate limited, add delay
     /// 4. 404 Not Found → endpoint changed
     /// 5. 500+ → server error, try different endpoint
+/// - Input: `attempt` — SendAttempt, `endpoint` — ChatAPIEndpoint
+/// - Output: EndpointUpdate?
+/// - What: Learn from a failed attempt and suggest endpoint update.
+/// - Dependencies: `SendAttempt`, `ChatAPIEndpoint`, `EndpointUpdate`, `Token`, `CSRF`, `Rate`
     public static func learnFromFailure(
         attempt: SendAttempt,
         endpoint: ChatAPIEndpoint
@@ -249,6 +257,10 @@ package enum SmartSend {
 private struct SmartSendLogger {
     private let prefix = "[SmartSend]"
 
+/// - Input: `message` — текст лога.
+/// - Output: нет.
+/// - What: дописывает префикс и пишет в лог-файл smart send.
+/// - Dependencies: `SmartSendLogFile`, `prefix`.
     package func log(_ message: String) {
         let formatted = "\(prefix) \(message)"
         SmartSendLogFile.write(formatted)

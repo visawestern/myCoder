@@ -323,6 +323,10 @@ package struct GitToolsSection: View {
         }
     }
     
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: планирует git-обновление для выбранной сессии или глобально.
+    /// - Dependencies: `appState.scheduleGitRefresh`.
     private func refreshGit() {
         if let sessionID = appState.selectedSession?.id {
             appState.scheduleGitRefresh(sessionID: sessionID)
@@ -331,10 +335,18 @@ package struct GitToolsSection: View {
         }
     }
     
+    /// - Input: ветка.
+    /// - Output: нет.
+    /// - What: запускает checkout в appState.
+    /// - Dependencies: `appState.checkoutGitBranch`.
     private func checkout(_ branch: String) {
         Task { await appState.checkoutGitBranch(branch) }
     }
     
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: проверяет `.git` и remote у выбранного проекта и обновляет флаги.
+    /// - Dependencies: `appState.selectedWorkspace`, `isGitInitialized`, `hasRemote`.
     private func checkRepositoryState() {
         guard let path = appState.selectedWorkspace?.path else {
             isGitInitialized = false
@@ -355,6 +367,10 @@ package struct GitToolsSection: View {
         }
     }
     
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: инициализирует git-репозиторий с индикатором занятости и сообщением.
+    /// - Dependencies: `appState.beginGitBusy`, `appState.gitStatusMessage`.
     private func initializeGitRepository() async {
         guard let path = appState.selectedWorkspace?.path else { return }
         
@@ -380,11 +396,19 @@ package struct GitToolsSection: View {
         }
     }
     
+    /// - Input: gh, имя репозитория, видимость.
+    /// - Output: нет.
+    /// - What: публикует workspace на GitHub и перепроверяет состояние.
+    /// - Dependencies: `appState.publishWorkspaceToGitHub`, `checkRepositoryState`.
     private func publishToGitHub(ghPath: String, repoName: String, isPublic: Bool) async {
         await appState.publishWorkspaceToGitHub(ghPath: ghPath, repoName: repoName, isPublic: isPublic)
         checkRepositoryState()
     }
     
+    /// - Input: комментарий пользователя.
+    /// - Output: нет.
+    /// - What: составляет сообщение коммита, коммитит и пушит.
+    /// - Dependencies: `CommitMessageComposer`, `appState.commitGitChanges`, `appState.pushGitChanges`.
     private func reviewAndPush(comment: String) async {
         let message = CommitMessageComposer.compose(userComment: comment, summary: autoSummary)
         let commitSuccess = await appState.commitGitChanges(message: message)
@@ -520,6 +544,10 @@ package struct ProgressSection: View {
     /// Center the current plan step after the lazy list has real rows.
     ///
     /// - Parameter proxy: plan list scroll proxy.
+/// - Input: `proxy` — ScrollViewProxy
+/// - Output: нет
+/// - What: Center the current plan step after the lazy list has real rows.
+/// - Dependencies: `ScrollViewProxy`, `DispatchQueue.main`
     private func revealCurrentStep(proxy: ScrollViewProxy) {
         guard let id = currentStepID else { return }
         DispatchQueue.main.async {
@@ -538,40 +566,4 @@ package struct ProgressSection: View {
         }
     }
     
-    private func progressRow(step: TaskStep, fullText: Bool = false) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Image(systemName: statusIcon(step.status))
-                .interfaceFont(size: 10, weight: step.status == .inProgress ? .semibold : .regular)
-                .foregroundColor(statusColor(step.status))
-                .frame(width: 12, alignment: .center)
-                .padding(.top, 2)
-            
-            Text(step.title)
-                .interfaceFont(size: 11)
-                .foregroundColor(step.status == .completed ? Color.mimo.textMuted : Color.mimo.textPrimary)
-                .strikethrough(step.status == .completed)
-                .lineLimit(fullText ? nil : 2)
-                .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-        }
-        .help(step.title)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(step.title)
-    }
-    
-    private func statusIcon(_ status: StepStatus) -> String {
-        switch status {
-        case .completed: return "checkmark"
-        case .inProgress: return RightPanelLayout.stepInProgressIcon
-        case .waiting: return RightPanelLayout.stepWaitingIcon
-        }
-    }
-    
-    private func statusColor(_ status: StepStatus) -> Color {
-        switch status {
-        case .completed: return Color.mimo.success
-        case .inProgress: return Color.mimo.warning
-        case .waiting: return Color.mimo.textMuted
-        }
-    }
 }

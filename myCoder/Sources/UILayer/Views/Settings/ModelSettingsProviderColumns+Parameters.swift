@@ -114,6 +114,10 @@ extension ModelSettingsProviderColumns {
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 
+    /// - Input: web-модель.
+    /// - Output: панель метаданных профиля.
+    /// - What: показывает доступные параметры и ключи модели.
+    /// - Dependencies: `WebProviderModel`, `Color.mimo`, `L.t`.
     package func webProfilePanel(_ model: WebProviderModel) -> some View {
         let metadataBackground: Color = Color.mimo.backgroundAlt.opacity(0.45)
         return VStack(alignment: .leading, spacing: 7) {
@@ -146,6 +150,10 @@ extension ModelSettingsProviderColumns {
         .clipShape(RoundedRectangle(cornerRadius: 7))
     }
 
+    /// - Input: id модели и провайдера.
+    /// - Output: нет.
+    /// - What: запоминает цель и заполняет поля сохранёнными параметрами.
+    /// - Dependencies: `ModelCallParametersStore`.
     package func openParameters(modelID: String, providerID: String) {
         parameterModelID = modelID
         parameterProviderID = providerID
@@ -157,6 +165,10 @@ extension ModelSettingsProviderColumns {
         parameterError = nil
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: очищает все поля параметров.
+    /// - Dependencies: поля состояния.
     package func resetParameters() {
         parameterTemperature = ""
         parameterMaxTokens = ""
@@ -165,6 +177,10 @@ extension ModelSettingsProviderColumns {
         saveParameters()
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: валидирует поля и сохраняет параметры для выбранной модели или показывает ошибку.
+    /// - Dependencies: `ModelCallParametersValidationLogic`, `ModelCallParametersStore`.
     package func saveParameters() {
         guard !parameterModelID.isEmpty else { return }
         let trimmedTemperature = parameterTemperature.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -208,6 +224,10 @@ extension ModelSettingsProviderColumns {
 
     /// Разделить modelID на префикс (провайдер) и имя модели
     /// Например "oc/deepseek" → ("oc", "deepseek"), "gpt-4" → (nil, "gpt-4")
+/// - Input: `modelID` — String
+/// - Output: (prefix: String?, name: String)
+/// - What: Разделить modelID на префикс (провайдер) и имя модели Например "oc/deepseek" → ("oc", "deepseek"), "gpt-4" → (nil, "gpt-4")
+/// - Dependencies: `ModelGroupingLogic.splitModelID`
     package static func splitModelID(_ modelID: String) -> (prefix: String?, name: String) {
         ModelGroupingLogic.splitModelID(modelID)
     }

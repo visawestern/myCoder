@@ -7,10 +7,18 @@ extension AppState {
     /// The server connection is opt-in: the app never connects to a local
     /// agent on its own, because that agent's provider catalog would show up
     /// as providers the user never added.
+/// - Input: `defaults` — UserDefaults
+/// - Output: Bool
+/// - What: The server connection is opt-in: the app never connects to a local agent on its own, because that agent's provider catalog would show up as providers the user never added.
+/// - Dependencies: `UserDefaults`
     package static func serverConnectionEnabled(defaults: UserDefaults = .standard) -> Bool {
         defaults.bool(forKey: "com.mycoder.serverConnectionEnabled")
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: при включённом соединении пробует подключиться к серверу, иначе остаётся offline.
+    /// - Dependencies: `serverConnectionEnabled`, `defaults`, `MainActor.run`.
     package func connectToServer() async {
         // The startup probe runs only for an explicitly enabled connection.
         // Without it the app stays offline until the user connects from the
@@ -40,6 +48,10 @@ extension AppState {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: грузит проекты и сессии из локальной БД, затем при необходимости с сервера.
+    /// - Dependencies: `loadProjectsFromDatabase`, `databaseBridge`, `mimoClient`.
     package func loadSessionsFromServer() async {
         // Sessions come from the local DB, then optionally from a server the
         // user is already running on localhost. We NEVER spawn a `mimo` CLI or
@@ -76,6 +88,10 @@ extension AppState {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: запрашивает провайдеров у сервера, сохраняет каталог и обновляет состояние.
+    /// - Dependencies: `mimoClient.providers`, `ServerProviderCatalogStore`, `MainActor.run`.
     package func loadModelsFromServer() async {
         do {
             let providers = try await mimoClient.providers()

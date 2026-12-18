@@ -78,6 +78,10 @@ package final class RenderedMessageStore {
     /// Выход: `RenderedRowData`.
     /// Зависимости: `RenderedMessageCacheLogic`.
     @discardableResult
+    /// - Input: `sessionID` — String, `pairIndex` — Int, `messageID` — String, `contentHash` — Int, `build` — () -> RenderedRowData
+    /// - Output: RenderedRowData
+    /// - What: Достать/собрать данные рендера строки. Если строка уже в кэше с тем же `contentHash` — возвращается из памяти (build не вызывается); иначе данные строятся замыканием и сохраняются. Вставка пары триггерит эвикцию по лимитам 100/500.
+    /// - Dependencies: `RenderedRowData`, `RenderedMessageKey`, `RenderedMessageCacheLogic.insert`, `RenderedPairRecord`, `RenderedMessageCacheLogic.recordAccess`
     package func row(
         sessionID: String,
         pairIndex: Int,
@@ -131,6 +135,10 @@ package final class RenderedMessageStore {
     /// Вход: `key`.
     /// Выход: запись или nil.
     /// Зависимости: `RenderedMessageCacheLogic`.
+    /// - Input: `key` — RenderedMessageKey
+    /// - Output: RenderedPairRecord?
+    /// - What: Достать запись пары целиком (для диагностики и тестов). Считает попадание/промах и отмечает обращение к чату (LRU).
+    /// - Dependencies: `RenderedMessageKey`, `RenderedPairRecord`, `RenderedMessageCacheLogic.recordAccess`
     package func record(for key: RenderedMessageKey) -> RenderedPairRecord? {
         guard let value = records[key] else {
             stats.misses += 1
@@ -149,6 +157,10 @@ package final class RenderedMessageStore {
     /// Вход: `sessionID`.
     /// Выход: нет.
     /// Зависимости: `RenderedMessageCacheLogic`.
+    /// - Input: `sessionID` — String
+    /// - Output: нет
+    /// - What: Удалить все записи чата (например, при удалении чата).
+    /// - Dependencies: `RenderedMessageCacheLogic.removeChat`
     package func removeChat(sessionID: String) {
         let (nextState, removed) = RenderedMessageCacheLogic.removeChat(
             sessionID: sessionID,
@@ -161,6 +173,10 @@ package final class RenderedMessageStore {
     }
 
     /// Полностью очистить кэш (тесты/выход).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Полностью очистить кэш (тесты/выход).
+    /// - Dependencies: `RenderedCacheState`, `Stats`
     package func reset() {
         state = RenderedCacheState()
         records = [:]

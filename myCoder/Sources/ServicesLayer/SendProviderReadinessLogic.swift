@@ -17,6 +17,10 @@ package enum SendProviderReadinessLogic {
         }
     }
 
+    /// - Input: состояние сервера, выбранный провайдер и списки кастомных/локальных/web id.
+    /// - Output: текст ошибки подключения или nil.
+    /// - What: проверяет, что выбранный провайдер доступен в одном из источников.
+    /// - Dependencies: `CustomProviderState`.
     package static func connectionValidationError(
         serverConnected: Bool,
         selectedProviderID: String,
@@ -58,12 +62,20 @@ package enum SendProviderReadinessLogic {
         return genericProviderError
     }
 
+    /// - Input: выбранная и фактическая модель.
+    /// - Output: непустая фактическая, иначе trimmed-выбранная.
+    /// - What: единый id модели для проверок отправки.
+    /// - Dependencies: нет.
     package static func modelValidationID(selectedModel: String, effectiveModel: String) -> String {
         let effective = effectiveModel.trimmingCharacters(in: .whitespacesAndNewlines)
         if !effective.isEmpty { return effective }
         return selectedModel.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// - Input: id провайдера.
+    /// - Output: web-id без префикса `web:` или nil.
+    /// - What: разбирает префикс и отбрасывает пустое.
+    /// - Dependencies: нет.
     private static func webID(from providerID: String) -> String? {
         guard providerID.hasPrefix("web:") else { return nil }
         let value = String(providerID.dropFirst(4))

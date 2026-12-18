@@ -192,6 +192,10 @@ package struct UserMessageNavigator: View {
     ///
     /// - Parameter direction: направление шага курсора.
     /// - Parameter proxy: scroll proxy списка навигатора.
+    /// - Input: `direction` — UserMessageNavigatorLogic.NavigatorDirection, `proxy` — ScrollViewProxy
+    /// - Output: нет
+    /// - What: Двигает курсор выбора на одну запись и прокручивает список пагинатора к ней. Чат при этом НЕ прыгает: переход — только по клику по кружку.
+    /// - Dependencies: `UserMessageNavigatorLogic`, `NavigatorDirection`, `ScrollViewProxy`, `UserMessageNavigatorLogic.steppedIndex`, `DispatchQueue.main`
     private func moveCursor(direction: UserMessageNavigatorLogic.NavigatorDirection,
                             using proxy: ScrollViewProxy) {
         guard !entries.isEmpty else { return }
@@ -217,6 +221,10 @@ package struct UserMessageNavigator: View {
         }
     }
 
+    /// - Input: иконка, доступность, обработчик.
+    /// - Output: кнопка шага навигации.
+    /// - What: рисует иконку и гасит цвет при disabled.
+    /// - Dependencies: `Color.mimo`.
     private func stepButton(icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
@@ -229,6 +237,10 @@ package struct UserMessageNavigator: View {
         .disabled(!enabled)
     }
 
+    /// - Input: `entry`.
+    /// - Output: кнопка перехода к сообщению.
+    /// - What: ставит курсор на entry и по нажатию скроллит к нему.
+    /// - Dependencies: `UserMessageIndexEntry`, `cursorID`, `currentMessageID`.
     private func navigatorButton(entry: UserMessageIndexEntry) -> some View {
         let isCurrent = entry.id == currentMessageID
         let isCursor = cursorID == entry.id && !isCurrent
@@ -256,6 +268,10 @@ package struct UserMessageNavigator: View {
 
     /// Кружок номера: тело вынесено отдельно, иначе типчекер SwiftUI
     /// не справляется с вложенными тернарниками и двумя overlay в одном выражении.
+    /// - Input: `entry` — UserMessageIndexEntry, `isCurrent` — Bool, `isCursor` — Bool
+    /// - Output: some View
+    /// - What: Кружок номера: тело вынесено отдельно, иначе типчекер SwiftUI не справляется с вложенными тернарниками и двумя overlay в одном выражении.
+    /// - Dependencies: `UserMessageIndexEntry`, `View`, `Color`, `Color.white`, `Color.mimo`, `Text`
     private func navigatorLabel(entry: UserMessageIndexEntry, isCurrent: Bool, isCursor: Bool) -> some View {
         let isHovered = hoveredID == entry.id
         let foreground: Color = isCurrent
@@ -290,6 +306,10 @@ package struct UserMessageNavigator: View {
             .contentShape(Circle())
     }
 
+    /// - Input: `entry`.
+    /// - Output: вью подсказки с превью сообщения.
+    /// - What: ограничивает 4 строками.
+    /// - Dependencies: `UserMessageIndexEntry`.
     private func tooltip(for entry: UserMessageIndexEntry) -> some View {
         Text(entry.preview)
             .font(.system(size: 10))
@@ -315,6 +335,10 @@ package struct UserMessageNavigator: View {
 private struct UserMessageNavigatorAnchors: PreferenceKey {
     package static var defaultValue: [String: Anchor<CGRect>] = [:]
 
+    /// - Input: `value`; `nextValue`.
+    /// - Output: нет (мержит в value).
+    /// - What: объединяет якоря, новые побеждают.
+    /// - Dependencies: нет.
     package static func reduce(value: inout [String: Anchor<CGRect>],
                        nextValue: () -> [String: Anchor<CGRect>]) {
         value.merge(nextValue(), uniquingKeysWith: { $1 })

@@ -50,6 +50,10 @@ package enum ProjectStorageStatsLogic {
         }
     }
 
+/// - Input: глобальный снимок, снимки проектов, размер снимка.
+/// - Output: суммарная статистика по уникальным проектам.
+/// - What: дедуплицирует проекты по id, сортирует и складывает размеры.
+/// - Dependencies: `Snapshot`, `Aggregate`.
     package static func aggregate(
         global: Snapshot,
         projects: [Snapshot],

@@ -31,6 +31,10 @@ package enum ProjectFileIndexEventUpdater {
         }
     }
 
+    /// - Input: изменённые пути, сохранённые записи, корень, опции, fileManager.
+    /// - Output: обновлённые записи индекса.
+    /// - What: пересчитывает изменённые файлы и удаляет пропавшие.
+    /// - Dependencies: `record`, `processDirectory`, `Options`.
     package static func apply(
         changedPaths: [String],
         stored: [FileIndexRecord],
@@ -111,6 +115,10 @@ package enum ProjectFileIndexEventUpdater {
 
     // MARK: - Internals
 
+    /// - Input: абсолютный путь и корень.
+    /// - Output: путь относительно корня или исходный.
+    /// - What: срезает префикс корня с учётом слэша.
+    /// - Dependencies: нет.
     private static func relative(_ absolute: String, root: String) -> String {
         if absolute == root { return "" }
         let base = root.hasSuffix("/") ? root : root + "/"
@@ -119,6 +127,10 @@ package enum ProjectFileIndexEventUpdater {
 
     /// Removes an exact record and, when the path was a directory, its whole
     /// subtree. An empty path matches the project root's whole subtree.
+/// - Input: `byPath` — inout [String: FileIndexRecord], `path` — String
+/// - Output: нет
+/// - What: Removes an exact record and, when the path was a directory, its whole subtree. An empty path matches the project root's whole subtree.
+/// - Dependencies: `FileIndexRecord`
     private static func removeFrom(_ byPath: inout [String: FileIndexRecord], path: String) {
         byPath.removeValue(forKey: path)
         let prefix = path.isEmpty ? "" : path + "/"
@@ -127,6 +139,10 @@ package enum ProjectFileIndexEventUpdater {
         }
     }
 
+    /// - Input: путь, относительный путь, опции, fileManager.
+    /// - Output: запись индекса или nil, если файл не индексируется.
+    /// - What: читает атрибуты файла и применяет фильтры.
+    /// - Dependencies: `Options`, `FileIndexRecord`.
     private static func record(
         for filePath: String,
         rel: String,
@@ -162,6 +178,10 @@ package enum ProjectFileIndexEventUpdater {
         )
     }
 
+    /// - Input: каталог, относительный путь, корень, накопитель, опции, fileManager, счётчик.
+    /// - Output: нет (обновляет byPath и processed).
+    /// - What: рекурсивно обходит каталог, индексируя файлы.
+    /// - Dependencies: `record`, `FileManager`.
     private static func processDirectory(
         _ dir: String,
         rel: String,

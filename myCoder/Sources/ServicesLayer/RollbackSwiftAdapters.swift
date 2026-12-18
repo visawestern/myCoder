@@ -15,6 +15,10 @@ package struct RollbackSnapshotRestorer: RollbackSnapshotRestoring {
         self.projectPath = projectPath
     }
 
+    /// - Input: `snapshotId`.
+    /// - Output: нет; бросает при ошибке.
+    /// - What: через ProjectSnapshotManager восстанавливает снапшот проекта.
+    /// - Dependencies: `ProjectSnapshotManager`, `projectPath`.
     package func restoreFromSnapshot(snapshotId: String) throws {
         if let projectPath,
            let manager = try? ProjectSnapshotManager(projectPath: projectPath) {
@@ -35,6 +39,10 @@ package struct RollbackTrashStore: RollbackTrashStoring {
         self.homeDirectory = homeDirectory
     }
 
+    /// - Input: путь файла и scope.
+    /// - Output: путь сохранённой копии или nil, если файла нет.
+    /// - What: создаёт каталог rollback-файлов и копирует туда файл.
+    /// - Dependencies: `ProjectAutoBackupLogic.deletedBackupsDirectory`, `FileManager`.
     package func storeCopy(ofFileAt path: String, scope: String) throws -> String? {
         guard FileManager.default.fileExists(atPath: path) else { return nil }
         let dir = ProjectAutoBackupLogic.deletedBackupsDirectory(homeDirectory: homeDirectory)
@@ -56,6 +64,10 @@ package struct RollbackUndoMarker: RollbackUndoMarking {
         self.projectPath = projectPath
     }
 
+    /// - Input: `id`.
+    /// - Output: нет; бросает при ошибке.
+    /// - What: через ProjectUndoManager помечает запись использованной.
+    /// - Dependencies: `ProjectUndoManager`, `projectPath`.
     package func markUndoEntryUsed(id: String) throws {
         if let projectPath,
            let manager = try? ProjectUndoManager(projectPath: projectPath) {
@@ -72,6 +84,10 @@ package struct RollbackUndoMarker: RollbackUndoMarking {
 /// Загрузка истории изменений сессии для планирования отката.
 package enum RollbackUndoLoader {
 
+    /// - Input: id сессии, путь проекта, домашний каталог.
+    /// - Output: ссылки на undo-записи.
+    /// - What: читает записи проекта, иначе ищет в домашнем каталоге.
+    /// - Dependencies: `ProjectUndoManager`, `RollbackUndoEntryRef`.
     package static func load(sessionID: String,
                      projectPath: String?,
                      homeDirectory: URL) -> [RollbackUndoEntryRef] {
@@ -86,6 +102,10 @@ package enum RollbackUndoLoader {
     }
 
     /// Преобразование проектной записи.
+/// - Input: `record` — ProjectUndoEntryRecord
+/// - Output: RollbackUndoEntryRef?
+/// - What: Преобразование проектной записи.
+/// - Dependencies: `ProjectUndoEntryRecord`, `RollbackUndoEntryRef`
     package static func ref(from record: ProjectUndoEntryRecord) -> RollbackUndoEntryRef? {
         guard let path = record.targetPath else { return nil }
         return RollbackUndoEntryRef(
@@ -100,6 +120,10 @@ package enum RollbackUndoLoader {
     }
 
     /// Преобразование строки глобальной истории (снапшот).
+/// - Input: `row` — [String: Any], `sessionID` — String
+/// - Output: RollbackUndoEntryRef?
+/// - What: Преобразование строки глобальной истории (снапшот).
+/// - Dependencies: `RollbackUndoEntryRef`
     package static func ref(globalRow row: [String: Any], sessionID: String) -> RollbackUndoEntryRef? {
         guard let snapshotId = row["snapshotId"] as? String,
               let filePath = row["filePath"] as? String,

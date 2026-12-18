@@ -96,6 +96,10 @@ package final class RemoteMyCoderClient: @unchecked Sendable {
     }
 
     /// Выполняет действие на удалённом myCoder в запечатанном конверте.
+    /// - Input: `action` — String, `params` — [String: Any]
+    /// - Output: [String: Any]
+    /// - What: Выполняет действие на удалённом myCoder в запечатанном конверте.
+    /// - Dependencies: `RemoteClientError.notConnected`, `JSONSerialization.data`, `RemoteCipher.seal`, `RemoteClientError.badResponse`, `UTF8`, `RemoteCipher.open`
     package func call(action: String, params: [String: Any] = [:]) async throws -> [String: Any] {
         guard let connection else { throw RemoteClientError.notConnected }
         let payload = try JSONSerialization.data(withJSONObject: [
@@ -147,6 +151,10 @@ package final class RemoteMyCoderClient: @unchecked Sendable {
 
     /// Забывает соединение и отменяет запросы в полёте. Следующий `connect`
     /// получит новую `URLSession` (инвалидированную повторно не используем).
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Забывает соединение и отменяет запросы в полёте. Следующий `connect` получит новую `URLSession` (инвалидированную повторно не используем).
+    /// - Dependencies: `URLSession`
     package func disconnect() {
         let session: URLSession? = locked {
             connectionStorage = nil
@@ -160,6 +168,10 @@ package final class RemoteMyCoderClient: @unchecked Sendable {
     // MARK: - Pure helpers
 
     /// 128-битный одноразовый nonce в base64.
+/// - Input: нет
+/// - Output: String
+/// - What: 128-битный одноразовый nonce в base64.
+/// - Dependencies: `UInt8.random`
     package static func makeNonce() -> String {
         Data((0..<16).map { _ in UInt8.random(in: 0...255) }).base64EncodedString()
     }

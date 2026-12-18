@@ -379,6 +379,10 @@ package enum HarnessPromptQuality {
     /// a strict superset of the previous compact summary contract (it still
     /// demands "do not invent", "files", and "next steps") but adds the
     /// checkpoints that make a long session resumable by another model.
+    /// - Input: `messages` — [Message], `maxTokens` — Int
+    /// - Output: String
+    /// - What: A Claude-Code-style structural summary prompt: every section must be present, exactly written, and the newest tail is kept verbatim. This is a strict superset of the previous compact summary contract (it still demands "do not invent", "files", and "next steps") but adds the checkpoints that make a long session resumable by another model.
+    /// - Dependencies: `Message`, `You`, `Preserve`, `Output`, `EXACTLY`, `Use`
     package static func structuralSummaryPrompt(messages: [Message], maxTokens: Int) -> String {
         """
         You are compacting a coding-assistant conversation so it can continue \
@@ -415,6 +419,10 @@ package enum HarnessPromptQuality {
     }
 
     /// Character-budget wrapper kept for existing callers/tests.
+/// - Input: `messages`; `maxCharacters` — бюджет символов.
+/// - Output: промпт структурной сводки.
+/// - What: переводит бюджет символов в токены и делегирует основную версию.
+/// - Dependencies: `ContextUsageLogic.estimateTokens`, `structuralSummaryPrompt(messages:maxTokens:)`.
     package static func structuralSummaryPrompt(messages: [Message],
                                         maxCharacters: Int = 48_000) -> String {
         structuralSummaryPrompt(
@@ -428,6 +436,10 @@ package enum HarnessPromptQuality {
     /// A sub-agent system prompt in the spirit of Claude Code's Task tool: an
     /// autonomous, read-only role with a self-contained report contract. The
     /// honesty and scope lines follow the Fable-style conduct merged above.
+    /// - Input: `description` — String
+    /// - Output: String
+    /// - What: A sub-agent system prompt in the spirit of Claude Code's Task tool: an autonomous, read-only role with a self-contained report contract. The honesty and scope lines follow the Fable-style conduct merged above.
+    /// - Dependencies: `You`, `READ`, `ONLY`, `Return`, `Do`, `UntrustedToolOutput.promptRule`
     package static func subagentSystem(description: String) -> String {
         """
         You are a sub-agent working autonomously on a specific task for a parent agent.

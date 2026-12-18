@@ -27,6 +27,10 @@ package enum ProviderAPIKeyListLogic {
     ///   - primary: основной ключ провайдера (может быть пустым/absent).
     ///   - pool: дополнительные ключи пула.
     /// - Returns: строки для полей ввода; первая строка — основной ключ.
+    /// - Input: `primary` — String?, `pool` — [String]
+    /// - Output: [String]
+    /// - What: Собрать список строк для UI.
+    /// - Dependencies: нет
     package static func fullList(primary: String?, pool: [String]) -> [String] {
         var result: [String] = []
         var seen = Set<String>()
@@ -57,6 +61,10 @@ package enum ProviderAPIKeyListLogic {
     ///
     /// - Parameter list: строки из полей ввода.
     /// - Returns: пара (primary, pool); обе части могут быть пустыми.
+    /// - Input: `list` — [String]
+    /// - Output: (primary: String, pool: [String])
+    /// - What: Разобрать строки из UI обратно в пару «основной ключ + пул».
+    /// - Dependencies: нет
     package static func split(list: [String]) -> (primary: String, pool: [String]) {
         let cleaned = list
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -78,6 +86,10 @@ package enum ProviderAPIKeyListLogic {
     ///
     /// - Parameter list: строки из полей ввода (первая — основной ключ).
     /// - Returns: основной ключ или пустая строка.
+    /// - Input: `list` — [String]
+    /// - Output: String
+    /// - What: Основной ключ провайдера из строк UI: первая непустая строка после трима. Единый источник истины — список пула; отдельного поля ключа нет (директива 2026-11-14: «API-ключ» и «пул ключей» — одно и то же).
+    /// - Dependencies: нет
     package static func primary(from list: [String]) -> String {
         split(list: list).primary
     }

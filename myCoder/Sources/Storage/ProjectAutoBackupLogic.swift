@@ -10,6 +10,10 @@ import MyCoderCore
 package enum ProjectAutoBackupLogic {
 
     /// The global backups directory for a project (created on demand).
+/// - Input: `projectPath` — String, `homeDirectory` — URL
+/// - Output: URL
+/// - What: The global backups directory for a project (created on demand).
+/// - Dependencies: `FileManager.default`, `ProjectDatabaseManager.resolveNamespacePrefix`, `MyCoderPaths.appDir`
     package static func backupDirectory(
         projectPath: String,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
@@ -26,6 +30,10 @@ package enum ProjectAutoBackupLogic {
     /// `homeDirectory` выбирает единую базу (для тестов с изолированным
     /// home).
     @discardableResult
+/// - Input: `projectPath` — String, `homeDirectory` — URL
+/// - Output: URL?
+/// - What: Export the project's namespace (data in the single global database) into backups/ with a timestamped name. Returns the new backup URL, or nil when the project has no data yet. `homeDirectory` выбирает единую базу (для тестов с изолированным home).
+/// - Dependencies: `FileManager.default`, `ProjectDatabaseManager.hasExistingDatabase`, `ProjectDatabaseManager.manager`, `ProjectNamespaceTransfer.estimatedSizeBytes`, `ISO8601DateFormatter`, `ProjectNamespaceTransfer.export`
     package static func createBackup(
         projectPath: String,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
@@ -44,6 +52,10 @@ package enum ProjectAutoBackupLogic {
     }
 
     /// List existing backups, newest first (used for retention decisions).
+/// - Input: `projectPath` — String, `homeDirectory` — URL
+/// - Output: [URL]
+/// - What: List existing backups, newest first (used for retention decisions).
+/// - Dependencies: `FileManager.default`
     package static func listBackups(
         projectPath: String,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
@@ -62,6 +74,10 @@ package enum ProjectAutoBackupLogic {
 
     /// Prune backups: keep only the newest `keepCount`, and drop any older than
     /// `olderThanDays` days. Both criteria are applied independently.
+/// - Input: `projectPath` — String, `homeDirectory` — URL, `keepCount` — Int, `olderThanDays` — Int
+/// - Output: нет
+/// - What: Prune backups: keep only the newest `keepCount`, and drop any older than `olderThanDays` days. Both criteria are applied independently.
+/// - Dependencies: `FileManager.default`
     package static func prune(
         projectPath: String,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -89,6 +105,10 @@ package enum ProjectAutoBackupLogic {
 
     /// Test helper: write a placeholder backup file (also used to simulate
     /// aged backups for retention tests).
+/// - Input: `name` — String, `projectPath` — String, `homeDirectory` — URL, `content` — String
+/// - Output: нет
+/// - What: Test helper: write a placeholder backup file (also used to simulate aged backups for retention tests).
+/// - Dependencies: `FileManager.default`
     package static func writeBackupFile(
         named name: String,
         in projectPath: String,
@@ -107,6 +127,10 @@ package enum ProjectAutoBackupLogic {
     /// (kept: newest `deletedKeepCount`, anything older than
     /// `deletedOlderThanDays`).
     @discardableResult
+/// - Input: `projectPath` — String, `homeDirectory` — URL, `deletedKeepCount` — Int, `deletedOlderThanDays` — Int
+/// - Output: URL?
+/// - What: Move the newest backup to a global deleted-backups area so it survives the project's `.mycoder` directory being removed (plan п.49: the backup must outlive the deletion it was taken for). Returns the preserved URL. After the copy, the global area is pruned so it cannot grow unbounded (kept: newest `deletedKeepCount`, anything older than `deletedOlderThanDays`).
+/// - Dependencies: `FileManager.default`, `ISO8601DateFormatter`
     package static func preserveForDeletion(projectPath: String,
                                     homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
                                     deletedKeepCount: Int = 10,
@@ -127,11 +151,19 @@ package enum ProjectAutoBackupLogic {
     }
 
     /// The global deleted-backups directory (created on demand).
+/// - Input: `homeDirectory` — URL
+/// - Output: URL
+/// - What: The global deleted-backups directory (created on demand).
+/// - Dependencies: `FileManager.default`, `MyCoderPaths.deletedBackupsDir`
     package static func deletedBackupsDirectory(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         MyCoderPaths.deletedBackupsDir(homeDirectory: homeDirectory)
     }
 
     /// Preserved backups, newest first (same ordering as `listBackups`).
+/// - Input: `homeDirectory` — URL
+/// - Output: [URL]
+/// - What: Preserved backups, newest first (same ordering as `listBackups`).
+/// - Dependencies: `FileManager.default`
     package static func listDeletedBackups(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> [URL] {
         let dir = deletedBackupsDirectory(homeDirectory: homeDirectory)
         guard FileManager.default.fileExists(atPath: dir.path) else { return [] }
@@ -148,6 +180,10 @@ package enum ProjectAutoBackupLogic {
     /// Prune the global deleted-backups area: keep only the newest
     /// `keepCount`, and drop anything older than `olderThanDays` days. Both
     /// criteria are applied independently, mirroring `prune`.
+/// - Input: `homeDirectory` — URL, `keepCount` — Int, `olderThanDays` — Int
+/// - Output: нет
+/// - What: Prune the global deleted-backups area: keep only the newest `keepCount`, and drop anything older than `olderThanDays` days. Both criteria are applied independently, mirroring `prune`.
+/// - Dependencies: `FileManager.default`
     package static func pruneDeletedBackups(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
                                     keepCount: Int = 10,
                                     olderThanDays: Int = 60) throws {
@@ -167,6 +203,10 @@ package enum ProjectAutoBackupLogic {
     }
 
     /// Test helper: write a placeholder file into the deleted-backups area.
+/// - Input: `name` — String, `homeDirectory` — URL, `content` — String
+/// - Output: нет
+/// - What: Test helper: write a placeholder file into the deleted-backups area.
+/// - Dependencies: `FileManager.default`
     package static func writeDeletedBackupFile(named name: String,
                                        homeDirectory: URL,
                                        content: String) throws {

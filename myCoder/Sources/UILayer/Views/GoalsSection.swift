@@ -151,6 +151,10 @@ package struct GoalsSection: View {
         !newGoalTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: создаёт цель из trimmed-заголовка, привязывая её к текущему чату.
+    /// - Dependencies: `newGoalTitle`, `goalContext`, `GoalStore`.
     private func createGoal() {
         let trimmed = newGoalTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -229,6 +233,10 @@ package struct GoalsSection: View {
 
     // MARK: - Data
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: перечитывает цели и оставляет видимые для контекста.
+    /// - Dependencies: `GoalContextLogic.visibleGoals`, `GoalStore.load`, `home`.
     private func reload() {
         let visible = GoalContextLogic.visibleGoals(
             GoalStore.load(homeDirectory: home),
@@ -241,6 +249,10 @@ package struct GoalsSection: View {
         }
     }
 
+    /// - Input: действие строки и цель.
+    /// - Output: нет.
+    /// - What: запускает/возобновляет в чате цели, открывает новый чат и обрабатывает остальные действия.
+    /// - Dependencies: `GoalRow.Action`, `UserGoal`, `GoalStore`.
     private func apply(_ action: GoalRow.Action, to goal: UserGoal) {
         switch action {
         case .start, .resume:
@@ -275,6 +287,10 @@ package struct GoalsSection: View {
         withAnimation(.easeOut(duration: 0.15)) { reload() }
     }
 
+    /// - Input: новый заголовок и цель.
+    /// - Output: нет.
+    /// - What: обновляет title в store и анимированно перезагружает список.
+    /// - Dependencies: `GoalStore.updateTitle`, `reload`.
     private func applyEdit(_ newTitle: String, to goal: UserGoal) {
         _ = try? GoalStore.updateTitle(id: goal.id, title: newTitle, homeDirectory: home)
         withAnimation(.easeOut(duration: 0.15)) { reload() }

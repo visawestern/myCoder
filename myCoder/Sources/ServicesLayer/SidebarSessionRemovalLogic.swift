@@ -9,10 +9,18 @@ import MyCoderStorage
 /// hanging there; selecting it opened an empty chat because its history was
 /// already gone from the database.
 package enum SidebarSessionRemovalLogic {
+    /// - Input: id и список сессий.
+    /// - Output: список без сессии с этим id.
+    /// - What: фильтрация по id.
+    /// - Dependencies: `ChatSession`.
     package static func removing(id: String, from sessions: [ChatSession]) -> [ChatSession] {
         sessions.filter { $0.id != id }
     }
 
+    /// - Input: id и сессии по проектам.
+    /// - Output: словарь без этой сессии.
+    /// - What: применяет фильтр к каждому значению.
+    /// - Dependencies: `ChatSession`.
     package static func removing(
         id: String,
         from sessionsByProject: [String: [ChatSession]]
@@ -34,6 +42,10 @@ package enum SessionSelectionGuardLogic {
         case removeStaleRow
     }
 
+    /// - Input: флаги наличия сессии в памяти и в хранилище.
+    /// - Output: `.proceed` или `.removeStaleRow`.
+    /// - What: удаляет устаревшую строку, если сессии нигде нет.
+    /// - Dependencies: `Decision`.
     package static func decision(sessionIsInMemory: Bool, sessionExistsInStore: Bool) -> Decision {
         sessionIsInMemory || sessionExistsInStore ? .proceed : .removeStaleRow
     }

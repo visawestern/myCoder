@@ -19,6 +19,10 @@ package enum WebChatEventPresenter {
         case none
     }
 
+/// - Input: `event` — событие web-чата.
+/// - Output: презентация для UI: капча, статус, текст и т.п.
+/// - What: переводит событие в локализованную модель показа.
+/// - Dependencies: `WebChatEvent`, `L.t`, `AppLocalizationKey`.
     package static func present(_ event: WebChatEvent) -> Presentation {
         switch event {
         case .captchaDetected(let png):
@@ -70,6 +74,10 @@ package enum WebChatEventPresenter {
     }
 
     /// Whether an event requires user interaction before the agent can proceed.
+/// - Input: `event` — WebChatEvent
+/// - Output: Bool
+/// - What: Whether an event requires user interaction before the agent can proceed.
+/// - Dependencies: `WebChatEvent`
     package static func blocksUntilUserAction(_ event: WebChatEvent) -> Bool {
         switch event {
         case .captchaDetected, .loggedOut, .approvalRequest: return true
@@ -93,6 +101,10 @@ package enum WebChatTurnMutation: Equatable {
 
     /// Mapping from a presented event to the assistant-bubble mutation, so
     /// every non-suppressed event is visible in the chat (Round 8 P2).
+/// - Input: `presentation` — WebChatEventPresenter.Presentation
+/// - Output: WebChatTurnMutation
+/// - What: Mapping from a presented event to the assistant-bubble mutation, so every non-suppressed event is visible in the chat (Round 8 P2).
+/// - Dependencies: `WebChatEventPresenter`, `Presentation`, `WebChatTurnMutation`, `AppLocalizationKey.locWebEmptyResponse`, `AppLocalizationKey.locWebProviderError`
     package static func mutation(for presentation: WebChatEventPresenter.Presentation) -> WebChatTurnMutation {
         switch presentation {
         case .answer(let text):

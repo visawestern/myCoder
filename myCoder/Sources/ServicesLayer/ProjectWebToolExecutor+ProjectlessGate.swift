@@ -19,6 +19,10 @@ extension ProjectWebToolExecutor {
 
     /// Asks the host to create a project when a projectless chat tries to
     /// change a file. Returns the refusal text, or nil when the tool may run.
+/// - Input: `call` — WebToolCall
+/// - Output: String?
+/// - What: Asks the host to create a project when a projectless chat tries to change a file. Returns the refusal text, or nil when the tool may run.
+/// - Dependencies: `WebToolCall`, `WebToolProtocolEmulator.canonicalized`, `WebEmulatedTool`, `WebToolProtocolEmulator.normalizedArguments`, `PlanWorkspacePath.isVirtual`, `ProjectlessWriteLogic.requiresProject`
     package func projectlessWriteRefusal(for call: WebToolCall) async -> String? {
         let canonical = WebToolProtocolEmulator.canonicalized(call)
         let tool = WebEmulatedTool(rawValue: canonical.name)

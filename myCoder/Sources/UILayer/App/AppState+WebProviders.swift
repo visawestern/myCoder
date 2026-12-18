@@ -43,6 +43,10 @@ extension AppState {
         )
     }
 
+    /// - Input: id конфига, модель, effort.
+    /// - Output: нет.
+    /// - What: обновляет поля провайдера и сохраняет.
+    /// - Dependencies: `WebProviderStore`, `defaults`.
     package func updateWebProvider(_ configID: String,
                                    modelID: String? = nil,
                                    effort: WebEffort? = nil) {
@@ -61,6 +65,10 @@ extension AppState {
         WebProviderStore.save(providers, defaults: defaults)
     }
 
+    /// - Input: `effort`.
+    /// - Output: нет.
+    /// - What: обновляет effort у выбранного web-провайдера, если он доступен.
+    /// - Dependencies: `WebProviderConnectivity`, `updateWebProvider`.
     package func selectWebEffort(_ effort: WebEffort) {
         guard let webID = WebProviderConnectivity.configID(fromOptionID: selectedProviderID),
               availableWebEffortsForSelectedProvider.contains(effort) else { return }
@@ -80,6 +88,10 @@ extension AppState {
     /// Применяет найденные уровни к конфигу. Вход: уровни и конфиг. Выход:
     /// копия конфига с выбранным первым уровнем (или `.medium`, если список
     /// пуст — защитный путь). Зависимостей нет.
+    /// - Input: `efforts` — [WebEffort], `config` — WebProviderConfig
+    /// - Output: WebProviderConfig
+    /// - What: Применяет найденные уровни к конфигу. Вход: уровни и конфиг. Выход: копия конфига с выбранным первым уровнем (или `.medium`, если список пуст — защитный путь). Зависимостей нет.
+    /// - Dependencies: `WebEffort`, `WebProviderConfig`
     package nonisolated static func webConfigApplyingEfforts(_ efforts: [WebEffort],
                                                      to config: WebProviderConfig) -> WebProviderConfig {
         var updated = config
@@ -90,6 +102,10 @@ extension AppState {
 
     /// Сводка обновления усилий по уже профилированным моделям. Вход: конфиг.
     /// Выход: текст для панели. Зависимостей нет.
+    /// - Input: `config` — WebProviderConfig
+    /// - Output: String
+    /// - What: Сводка обновления усилий по уже профилированным моделям. Вход: конфиг.
+    /// - Dependencies: `WebProviderConfig`, `No`, `Per`
     package nonisolated static func webEffortRefreshSummary(for config: WebProviderConfig) -> String {
         let profiledCount = config.discoveredModels.filter { !$0.availableEfforts.isEmpty }.count
         return profiledCount == 0
@@ -101,6 +117,10 @@ extension AppState {
     /// the effort dropdown on the provider's web page.
     /// Returns a status message describing the result.
     @MainActor
+    /// - Input: `config` — WebProviderConfig, `projectID` — String?, `chatID` — String?, `environment` — WebEffortRefreshEnvironment
+    /// - Output: String
+    /// - What: Refresh available effort/thinking levels for a web provider by reading the effort dropdown on the provider's web page. Returns a status message describing the result.
+    /// - Dependencies: `WebProviderConfig`, `WebEffortRefreshEnvironment`, `WebProviderCatalog.loadBundled`, `AppLocalizationKey.locWebEffortNoSelector`, `BrowserAutomationBridge`, `AntiBrowserTabManager.makeKey`
     package func refreshWebEffort(for config: WebProviderConfig,
                           projectID: String? = nil,
                           chatID: String? = nil,
@@ -128,6 +148,10 @@ extension AppState {
     /// конфиг. Выход: сообщение об успехе/ошибке. Зависимости: `WebModelDiscovery`
     /// и хранилище конфигов в `defaults` этого состояния.
     @MainActor
+    /// - Input: `bridge` — BrowserAutomationBridge, `effortSelector` — String, `config` — WebProviderConfig
+    /// - Output: String
+    /// - What: Ядро обновления усилий с инъекцией моста: навигация, ожидание ввода, чтение уровней и сохранение конфига. Вход: мост, селектор усилий, конфиг. Выход: сообщение об успехе/ошибке. Зависимости: `WebModelDiscovery` и хранилище конфигов в `defaults` этого состояния.
+    /// - Dependencies: `BrowserAutomationBridge`, `WebProviderConfig`, `WebVendorSelectors`, `AppLocalizationKey.locWebInputNotFound`, `WebModelDiscovery.discoverEffort`, `AppLocalizationKey.locWebEffortReadFailed`
     package func refreshWebEffort(using bridge: BrowserAutomationBridge,
                           effortSelector: String,
                           for config: WebProviderConfig) async -> String {
@@ -177,6 +201,10 @@ extension AppState {
     /// the older provider-global effort probe afterwards would overwrite the
     /// atomic per-model result with an ambiguous union.
     @MainActor
+    /// - Input: `config` — WebProviderConfig, `projectID` — String?, `chatID` — String?, `environment` — WebEffortRefreshEnvironment
+    /// - Output: (modelsMsg: String, effortMsg: String)
+    /// - What: Refresh the complete model capability snapshot. `refreshWebModels` already probes effort and parameter controls for every validated model; calling the older provider-global effort probe afterwards would overwrite the atomic per-model result with an ambiguous union.
+    /// - Dependencies: `WebProviderConfig`, `WebEffortRefreshEnvironment`, `WebProviderStore.load`
     package func refreshWebModelsAndEffort(for config: WebProviderConfig,
                                    projectID: String? = nil,
                                    chatID: String? = nil,
@@ -187,15 +215,39 @@ extension AppState {
         return (modelsMsg, Self.webEffortRefreshSummary(for: refreshedConfig))
     }
 
+    /// - Input: id провайдера.
+    /// - Output: true, если сессия ещё не начиналась.
+    /// - What: проверяет webSessionStarted.
+    /// - Dependencies: `webSessionStarted`.
     package func webSessionIsFirstTurn(_ providerID: String) -> Bool { !webSessionStarted.contains(providerID) }
 
+    /// - Input: id провайдера.
+    /// - Output: нет.
+    /// - What: помечает сессию начатой.
+    /// - Dependencies: `webSessionStarted`.
     package func markWebSessionStarted(_ providerID: String) { webSessionStarted.insert(providerID) }
 
+    /// - Input: id провайдера.
+    /// - Output: нет.
+    /// - What: снимает пометку.
+    /// - Dependencies: `webSessionStarted`.
     package func resetWebSession(_ providerID: String) { webSessionStarted.remove(providerID) }
 
+    /// - Input: ключ web-чата.
+    /// - Output: true, если сессия ещё не начиналась.
+    /// - What: проверяет отсутствие в webSessionStarted.
+    /// - Dependencies: `webSessionStarted`.
     package func webSessionIsFirstTurn(_ key: WebRemoteChatKey) -> Bool { !webSessionStarted.contains(key.storageKey) }
 
+    /// - Input: ключ.
+    /// - Output: нет.
+    /// - What: помечает сессию начатой.
+    /// - Dependencies: `webSessionStarted`.
     package func markWebSessionStarted(_ key: WebRemoteChatKey) { webSessionStarted.insert(key.storageKey) }
 
+    /// - Input: ключ.
+    /// - Output: нет.
+    /// - What: снимает пометку начала.
+    /// - Dependencies: `webSessionStarted`.
     package func resetWebSession(_ key: WebRemoteChatKey) { webSessionStarted.remove(key.storageKey) }
 }

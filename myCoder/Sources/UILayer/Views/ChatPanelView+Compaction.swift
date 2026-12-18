@@ -8,6 +8,10 @@ extension ChatPanelView {
     /// managed routes (mimo serve, opencode serve, web, ACP) keep their own
     /// history, so replacing it locally would be a lie. Per-role routing (M1)
     /// always composes each node's input from the LOCAL feed, so it compacts.
+    /// - Input: `route` — SendRoute
+    /// - Output: Bool
+    /// - What: Routes that send the local feed as history can be compacted; server- managed routes (mimo serve, opencode serve, web, ACP) keep their own history, so replacing it locally would be a lie. Per-role routing (M1) always composes each node's input from the LOCAL feed, so it compacts.
+    /// - Dependencies: `SendRoute`
     package func supportsLocalHistoryCompaction(_ route: SendRoute) -> Bool {
         if appState.modelRoutingConfiguration.mode == .perRole { return true }
         switch route {
@@ -41,6 +45,10 @@ extension ChatPanelView {
         return ContextBudgetLogic.usage(messages: history, limitTokens: selectedContextLimit)
     }
 
+/// - Input: нет.
+/// - Output: маршрут отправки для текущих провайдера и модели.
+/// - What: собирает параметры из appState и локальных провайдеров и делегирует резолверу.
+/// - Dependencies: `SendRouteResolver`, `LocalProviderLogic`, `appState`.
     package func currentRoute() -> SendRoute {
         SendRouteResolver.route(
             selectedProviderID: appState.selectedProviderID,
@@ -57,6 +65,10 @@ extension ChatPanelView {
     /// never touches the visible chat (no streaming bubble, no tool protocol).
     /// In per-role routing mode the summary runs on the .compaction role's own
     /// model and is journalled like any other routed node (M1).
+    /// - Input: `route` — SendRoute, `sessionID` — String?
+    /// - Output: ConversationSummarizer.Transport
+    /// - What: Route-specific summarizer transport: a plain one-shot completion that never touches the visible chat (no streaming bubble, no tool protocol). In per-role routing mode the summary runs on the .compaction role's own model and is journalled like any other routed node (M1).
+    /// - Dependencies: `SendRoute`, `ConversationSummarizer`, `Transport`, `DirectChatClient.send`, `DirectChatMessage`, `URLSessionDirectChatTransport`
     package func summaryTransport(for route: SendRoute, sessionID: String?) -> ConversationSummarizer.Transport {
         if appState.modelRoutingConfiguration.mode == .perRole {
             return routedCompactionTransport(sessionID: sessionID)
@@ -87,6 +99,10 @@ extension ChatPanelView {
     /// needs to know whether the history was touched (to offer a rollback) or
     /// not (a stopped compaction changes nothing).
     @MainActor
+    /// - Input: `reason` — String, `sessionID` — String?
+    /// - Output: ConversationCompactionOutcome
+    /// - What: Replace the model-bound history with a factual summary message. The full chat stays visible; `historyForModel` cuts at the newest summary.
+    /// - Dependencies: `ConversationCompactionOutcome`, `ConversationCompactionLogic.historyForModel`, `ConversationCompactionLogic.plan`, `Compaction`, `ACP`, `ContextBudgetLogic.usedTokens`
     package func performCompaction(
         reason: String,
         sessionID: String? = nil
@@ -159,6 +175,10 @@ extension ChatPanelView {
 
     /// Manual compaction (`/compact`): the outcome is reported in the chat.
     @MainActor
+    /// - Input: `reason` — String, `sessionID` — String?
+    /// - Output: нет
+    /// - What: Manual compaction (`/compact`): the outcome is reported in the chat.
+    /// - Dependencies: `Message`, `Context`, `ConversationSummarizerError.nothingToCompact`, `Nothing`
     package func compactConversation(reason: String, sessionID: String? = nil) async {
         guard !isCompacting else { return }
         let targetSessionID = sessionID ?? messageStore.currentSessionID
@@ -201,6 +221,10 @@ extension ChatPanelView {
     /// sends the raw transcript, so there is nothing to compact in that mode
     /// (owner report 2026-12-03).
     @MainActor
+    /// - Input: `route` — SendRoute, `sessionID` — String?
+    /// - Output: нет
+    /// - What: Auto-compaction trigger (plan: 90% of the window). Runs before the outgoing history is built; failures never block the send.
+    /// - Dependencies: `SendRoute`, `ConversationCompactionLogic.historyForModel`, `ContextBudgetLogic.usage`, `ConversationCompactionLogic.shouldAutoCompact`
     package func autoCompactIfNeeded(route: SendRoute, sessionID: String?) async {
         guard supportsLocalHistoryCompaction(route) else { return }
         let history = ConversationCompactionLogic.historyForModel(
@@ -222,6 +246,10 @@ extension ChatPanelView {
     /// control — the compaction can be stopped, rolled back, or replaced by
     /// another model with a larger window.
     @MainActor
+    /// - Input: `newModel` — String
+    /// - Output: нет
+    /// - What: Model switch into a smaller context window: the chat is compacted BEFORE it continues (user directive 2026-11-08). The user keeps control — the compaction can be stopped, rolled back, or replaced by another model with a larger window.
+    /// - Dependencies: `ConversationCompactionLogic.historyForModel`, `ContextBudgetLogic.usedTokens`, `ContextBudgetLogic.effectiveContextLimit`, `ModelSwitchCompactionLogic.requiresCompaction`, `ModelSwitchCompactionLogic.notice`
     package func handleModelSwitch(to newModel: String) {
         let previousModel = lastSelectedModel
         lastSelectedModel = newModel
@@ -264,6 +292,10 @@ extension ChatPanelView {
 
     /// Start the automatic compaction that follows a model switch.
     @MainActor
+    /// - Input: `notice` — ModelSwitchCompactionNotice
+    /// - Output: нет
+    /// - What: Start the automatic compaction that follows a model switch.
+    /// - Dependencies: `ModelSwitchCompactionNotice`
     package func startModelSwitchCompaction(notice: ModelSwitchCompactionNotice) {
         modelSwitchCompactionTask?.cancel()
         modelSwitchCompactionGeneration += 1
@@ -294,6 +326,10 @@ extension ChatPanelView {
     /// Apply the result of a compaction to the visible notice. A stale task
     /// (a retry, another chat) never overwrites a newer notice.
     @MainActor
+    /// - Input: `outcome` — ConversationCompactionOutcome, `notice` — ModelSwitchCompactionNotice, `generation` — Int
+    /// - Output: нет
+    /// - What: Apply the result of a compaction to the visible notice. A stale task (a retry, another chat) never overwrites a newer notice.
+    /// - Dependencies: `ConversationCompactionOutcome`, `ModelSwitchCompactionNotice`, `ModelSwitchCompactionLogic.phase`, `There`
     package func applyModelSwitchCompactionOutcome(
         _ outcome: ConversationCompactionOutcome,
         notice: ModelSwitchCompactionNotice,
@@ -331,6 +367,10 @@ extension ChatPanelView {
     /// Stop a running model-switch compaction. `clearNotice` also drops the
     /// banner — used when the new model fits and there is nothing to say.
     @MainActor
+    /// - Input: `clearNotice` — Bool
+    /// - Output: нет
+    /// - What: Stop a running model-switch compaction. `clearNotice` also drops the banner — used when the new model fits and there is nothing to say.
+    /// - Dependencies: нет
     package func stopRunningModelSwitchCompaction(clearNotice: Bool) {
         if modelSwitchCompactionTask != nil {
             modelSwitchCompactionTask?.cancel()
@@ -348,6 +388,10 @@ extension ChatPanelView {
 
     /// Stop the compaction: the history stays exactly as it was.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Stop the compaction: the history stays exactly as it was.
+    /// - Dependencies: нет
     package func stopModelSwitchCompaction() {
         modelSwitchCompactionTask?.cancel()
         modelSwitchCompactionTask = nil
@@ -360,6 +404,10 @@ extension ChatPanelView {
     /// Roll the compaction back: the appended summary and note are removed,
     /// so the model sees the full history again.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Roll the compaction back: the appended summary and note are removed, so the model sees the full history again.
+    /// - Dependencies: `ModelSwitchCompactionLogic.rollbackTargets`
     package func rollbackModelSwitchCompaction() {
         guard var notice = appState.modelSwitchCompactionNotice else { return }
         let targets = ModelSwitchCompactionLogic.rollbackTargets(
@@ -377,6 +425,10 @@ extension ChatPanelView {
 
     /// Compact again after a stop, a failure or a rollback.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Compact again after a stop, a failure or a rollback.
+    /// - Dependencies: нет
     package func retryModelSwitchCompaction() {
         guard let notice = appState.modelSwitchCompactionNotice else { return }
         startModelSwitchCompaction(notice: notice)
@@ -388,6 +440,10 @@ extension ChatPanelView {
     /// switched first and the model second: `selectModel` only accepts a model
     /// of the currently selected provider.
     @MainActor
+    /// - Input: `candidate` — ModelSwitchCompactionLogic.Candidate
+    /// - Output: нет
+    /// - What: Switch to a model with a larger context window instead of compacting.
+    /// - Dependencies: `ModelSwitchCompactionLogic`, `Candidate`
     package func chooseLargerModel(_ candidate: ModelSwitchCompactionLogic.Candidate) {
         // The chat fits into the new window — the compaction is not needed.
         stopRunningModelSwitchCompaction(clearNotice: true)
@@ -401,6 +457,10 @@ extension ChatPanelView {
     /// stopped first — otherwise the summary would land in the chat after the
     /// user closed the notice.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Hide the banner without touching the history. A running compaction is stopped first — otherwise the summary would land in the chat after the user closed the notice.
+    /// - Dependencies: нет
     package func dismissModelSwitchCompactionNotice() {
         if appState.modelSwitchCompactionNotice?.canStop == true {
             stopModelSwitchCompaction()
@@ -411,6 +471,10 @@ extension ChatPanelView {
     /// Wait for the automatic compaction that follows a model switch: the turn
     /// must not be built from a history that is about to be replaced.
     @MainActor
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Wait for the automatic compaction that follows a model switch: the turn must not be built from a history that is about to be replaced.
+    /// - Dependencies: `ModelSwitchCompactionLogic.blocksSend`
     package func awaitModelSwitchCompactionIfNeeded() async {
         guard let notice = appState.modelSwitchCompactionNotice,
               ModelSwitchCompactionLogic.blocksSend(phase: notice.phase) else { return }

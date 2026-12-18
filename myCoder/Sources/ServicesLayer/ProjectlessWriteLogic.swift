@@ -18,6 +18,10 @@ import MyCoderStorage
 package enum ProjectlessWriteLogic {
 
     /// Tools that create or change files on disk.
+    /// - Input: `toolName` — String
+    /// - Output: Bool
+    /// - What: Tools that create or change files on disk.
+    /// - Dependencies: `WebToolProtocolEmulator.canonicalToolName`, `WebEmulatedTool.writeFile`, `WebEmulatedTool.appendFile`, `WebEmulatedTool.editFile`
     package static func requiresProject(toolName: String) -> Bool {
         let canonical = WebToolProtocolEmulator.canonicalToolName(toolName) ?? toolName
         return canonical == WebEmulatedTool.writeFile.rawValue
@@ -27,6 +31,10 @@ package enum ProjectlessWriteLogic {
 
     /// A safe folder name for the new project, derived from the requested file.
     /// `aquarium_3d.html` -> `aquarium_3d`; empty input -> a neutral fallback.
+    /// - Input: `path` — String
+    /// - Output: String
+    /// - What: A safe folder name for the new project, derived from the requested file. `aquarium_3d.html` -> `aquarium_3d`; empty input -> a neutral fallback.
+    /// - Dependencies: нет
     package static func suggestedProjectName(for path: String) -> String {
         let file = (path as NSString).lastPathComponent
         let base = (file as NSString).deletingPathExtension
@@ -43,6 +51,10 @@ package enum ProjectlessWriteLogic {
     ///   the folder the CURRENT chat was bound to. The turn continues in the
     ///   same chat — the working directory now points into the project, and
     ///   the model must retry the file tool there (директива 2026-11-13).
+    /// - Input: `createdProjectPath` — String?
+    /// - Output: String
+    /// - What: Result returned to the model instead of executing a write.
+    /// - Dependencies: `Working`, `Continue`, `Retry`, `The`, `Do`
     package static func refusalMessage(createdProjectPath: String?) -> String {
         if let path = createdProjectPath, !path.isEmpty {
             return "ok: this chat is now bound to the project at \(path). "

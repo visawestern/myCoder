@@ -23,6 +23,10 @@ package enum AppConfigurationTransferLogic {
 
     package static let importRequiresConfirmation = true
 
+/// - Input: `operation` — экспорт/импорт; `succeeded` — итог.
+/// - Output: уведомление с заголовком и текстом для UI.
+/// - What: выбирает сообщение об успехе или ошибке по операции.
+/// - Dependencies: `Operation`, `Notice`.
     package static func notice(operation: Operation, succeeded: Bool) -> Notice {
         switch (operation, succeeded) {
         case (.export, true):

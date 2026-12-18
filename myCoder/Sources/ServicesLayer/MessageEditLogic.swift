@@ -16,6 +16,10 @@ package enum MessageEditLogic {
         }
     }
 
+    /// - Input: `message`.
+    /// - Output: черновик текста, картинок и файлов.
+    /// - What: собирает поля сообщения для повторной отправки/правки.
+    /// - Dependencies: `messageText(from:)`, `imagesFromMessage`, `Message`.
     package static func draft(from message: Message) -> Draft {
         Draft(
             text: messageText(from: message),
@@ -24,6 +28,10 @@ package enum MessageEditLogic {
         )
     }
 
+    /// - Input: `message`.
+    /// - Output: склеенный текст текстовых частей.
+    /// - What: проходит части и собирает непустые `.text`.
+    /// - Dependencies: `Message`.
     package static func messageText(from message: Message) -> String {
         var texts: [String] = []
         for part in message.parts {
@@ -37,6 +45,10 @@ package enum MessageEditLogic {
         return texts.joined(separator: "\n\n")
     }
 
+    /// - Input: `message`.
+    /// - Output: изображения из частей без повторов.
+    /// - What: собирает картинки, дедуплицируя по ключу.
+    /// - Dependencies: `ClipboardImage`, `Message`.
     package static func imagesFromMessage(_ message: Message) -> [ClipboardImage] {
         var images: [ClipboardImage] = []
         var seen = Set<String>()
@@ -56,10 +68,18 @@ package enum MessageEditLogic {
         return images
     }
 
+    /// - Input: `message`.
+    /// - Output: true, если сообщение не стримится и роль user/assistant.
+    /// - What: условие доступности правки.
+    /// - Dependencies: `Message`.
     package static func canEdit(_ message: Message) -> Bool {
         !message.isStreaming && (message.role == .user || message.role == .assistant)
     }
 
+    /// - Input: `message`.
+    /// - Output: true, если сообщение можно отправить заново.
+    /// - What: не стримится, а для user есть текст или картинки.
+    /// - Dependencies: `draft(from:)`, `imagesFromMessage`.
     package static func canResend(_ message: Message) -> Bool {
         guard !message.isStreaming else { return false }
         if message.role == .user {
@@ -73,6 +93,10 @@ package enum MessageEditLogic {
     /// `hasToolCalls` больше НЕ скрывает панель (живой дефект 2026-11-08:
     /// у ответа с действиями кнопок не было вовсе). Скрываем только пока
     /// идёт стриминг или у сообщения нет ни текста, ни вложений.
+    /// - Input: `hasToolCalls` — Bool, `isStreaming` — Bool, `canEdit` — Bool, `displayText` — String, `hasAttachments` — Bool
+    /// - Output: Bool
+    /// - What: Панель кнопок под сообщением (копировать … сырой ответ).
+    /// - Dependencies: нет
     package static func shouldShowActions(
         hasToolCalls: Bool,
         isStreaming: Bool,

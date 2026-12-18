@@ -92,6 +92,10 @@ package enum TaskLedgerExtraction {
         "выбрали"
     ]
 
+    /// - Input: id сессии, проект, цель, сообщения, память.
+    /// - Output: построенный ledger.
+    /// - What: собирает факты хода и покрытие задач из сообщений и памяти.
+    /// - Dependencies: `Message`, `ProjectMemoryChunk`, `TaskLedger`.
     package static func build(sessionID: String,
                       projectPath: String,
                       goal: String?,
@@ -107,12 +111,20 @@ package enum TaskLedgerExtraction {
         var coverage: [String] = previous?.coverage ?? []
         var sourceIDs: [String] = previous?.sourceMessageIDs ?? []
 
+        /// - Input: значение и список.
+        /// - Output: нет.
+        /// - What: добавляет trimmed-значение, если оно непустое и не дубль.
+        /// - Dependencies: нет.
         func add(_ value: String, to list: inout [String]) {
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, !list.contains(trimmed) else { return }
             list.append(trimmed)
         }
 
+        /// - Input: `id`.
+        /// - Output: нет.
+        /// - What: добавляет id в покрытие.
+        /// - Dependencies: `add`, `coverage`.
         func markCovered(_ id: String) {
             add(id, to: &coverage)
         }
@@ -204,6 +216,10 @@ package enum TaskLedgerExtraction {
 
     /// A path mentioned by the user is an artifact, but only if it could be a
     /// project-relative file. `..` and absolute paths are not recorded.
+/// - Input: `path` — String
+/// - Output: Bool
+/// - What: A path mentioned by the user is an artifact, but only if it could be a project-relative file. `..` and absolute paths are not recorded.
+/// - Dependencies: нет
     private static func isConcreteArtifact(_ path: String) -> Bool {
         guard !path.isEmpty, !path.hasPrefix("/") else { return false }
         return !path.split(separator: "/").contains("..")
@@ -216,6 +232,10 @@ package enum TaskLedgerExtraction {
     /// - Purpose: record artifacts the model actually created or updated,
     ///   without treating every inline token (`todo_write`) as a file.
     /// - Depends on: `isConcreteArtifact`; pure and unit-testable.
+/// - Input: `text` — String
+/// - Output: [String]
+/// - What: Inline code spans in an assistant answer that name a concrete file.
+/// - Dependencies: нет
     private static func assistantArtifactPaths(in text: String) -> [String] {
         var paths: [String] = []
         var rest = text[...]
@@ -236,6 +256,10 @@ package enum TaskLedgerExtraction {
 
     /// True when the token has a filename shape: no spaces, not a URL, and a
     /// short alphanumeric extension (`.html`, `.swift`, `.md`, `.json`).
+/// - Input: `path` — String
+/// - Output: Bool
+/// - What: True when the token has a filename shape: no spaces, not a URL, and a short alphanumeric extension (`.html`, `.swift`, `.md`, `.json`).
+/// - Dependencies: нет
     private static func looksLikeFileName(_ path: String) -> Bool {
         guard !path.contains(where: { $0.isWhitespace }), !path.contains("://") else {
             return false
@@ -256,6 +280,10 @@ package enum TaskLedgerPolicy {
     /// the evidence is what the model receives instead of twenty messages.
     package static let minimumTurnsToReplace = 6
 
+    /// - Input: summary и число прошлых ходов.
+    /// - Output: true, если сводка непустая и ходов достаточно.
+    /// - What: решает, заменять ли сырую историю сводкой.
+    /// - Dependencies: `minimumTurnsToReplace`.
     package static func replacesRawHistory(summary: String?, priorTurnCount: Int) -> Bool {
         guard let summary, !summary.isEmpty else { return false }
         return priorTurnCount >= minimumTurnsToReplace

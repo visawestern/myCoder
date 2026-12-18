@@ -8,6 +8,10 @@ package final class ProjectDeletionCancellation: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: под lock ставит флаг отмены.
+    /// - Dependencies: `lock`, `cancelled`.
     package func cancel() {
         lock.lock()
         cancelled = true
@@ -40,6 +44,10 @@ package final class ProjectDeletionProgress: @unchecked Sendable {
     private var total = 0
     private var finished = false
 
+    /// - Input: выполнено и всего.
+    /// - Output: нет.
+    /// - What: под lock пишет прогресс.
+    /// - Dependencies: `lock`.
     package func update(completed: Int, total: Int) {
         lock.lock()
         self.completed = completed
@@ -47,6 +55,10 @@ package final class ProjectDeletionProgress: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: под lock ставит finished.
+    /// - Dependencies: `lock`, `finished`.
     package func finish() {
         lock.lock()
         finished = true
@@ -62,6 +74,10 @@ package final class ProjectDeletionProgress: @unchecked Sendable {
 
 package enum ProjectDeletionExecutor {
     @discardableResult
+    /// - Input: путь и fileManager.
+    /// - Output: true, если удаление завершилось.
+    /// - What: запускает execute и проверяет итог.
+    /// - Dependencies: `execute`.
     package static func deleteProjectData(
         projectPath: String,
         fileManager: FileManager = .default
@@ -72,6 +88,10 @@ package enum ProjectDeletionExecutor {
         return false
     }
 
+    /// - Input: путь, fileManager, проверка отмены, колбэк прогресса.
+    /// - Output: итог удаления.
+    /// - What: удаляет данные проекта с прогрессом и отменой.
+    /// - Dependencies: `removeContents`, `ProjectDeletionOutcomeLogic`.
     package static func execute(
         projectPath: String,
         fileManager: FileManager = .default,
@@ -110,6 +130,10 @@ package enum ProjectDeletionExecutor {
         )
     }
 
+    /// - Input: корень, fileManager, отмена, прогресс.
+    /// - Output: итог удаления содержимого.
+    /// - What: обходит и удаляет файлы, считая прогресс и проверяя отмену.
+    /// - Dependencies: `FileManager`, `ProjectDeletionOutcomeLogic`.
     private static func removeContents(
         of root: URL,
         fileManager: FileManager,

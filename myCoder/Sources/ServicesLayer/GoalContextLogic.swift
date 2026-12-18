@@ -42,6 +42,10 @@ package enum GoalContextLogic {
     /// (user directive 2026-11-13). Outside a chat (project-level view) a
     /// project goal stays reachable, and a fully unbound legacy goal is shown
     /// only when there is no context at all.
+    /// - Input: `goal` — UserGoal, `context` — GoalContext
+    /// - Output: Bool
+    /// - What: Whether the goal belongs to this chat/project.
+    /// - Dependencies: `UserGoal`, `GoalContext`
     package static func matches(_ goal: UserGoal, context: GoalContext) -> Bool {
         let chatID = normalized(context.chatID)
         let projectPath = normalized(context.projectPath)
@@ -56,6 +60,10 @@ package enum GoalContextLogic {
         return normalized(goal.chatID) == nil && normalized(goal.projectPath) == nil
     }
 
+    /// - Input: `goals`; `context` — фильтр контекста.
+    /// - Output: цели, подходящие контексту.
+    /// - What: фильтрует через `matches`.
+    /// - Dependencies: `matches`, `GoalContext`, `UserGoal`.
     package static func visibleGoals(_ goals: [UserGoal], context: GoalContext) -> [UserGoal] {
         goals.filter { matches($0, context: context) }
     }
@@ -63,6 +71,10 @@ package enum GoalContextLogic {
     /// The goal a command (/goal start/pause/…) acts on in this context.
     /// Falls back to `nil` when the context has a chat/project and no goal
     /// belongs to it — never silently picks another chat's goal.
+    /// - Input: `goals` — [UserGoal], `context` — GoalContext
+    /// - Output: UserGoal?
+    /// - What: The goal a command (/goal start/pause/…) acts on in this context. Falls back to `nil` when the context has a chat/project and no goal belongs to it — never silently picks another chat's goal.
+    /// - Dependencies: `UserGoal`, `GoalContext`
     package static func target(in goals: [UserGoal], context: GoalContext) -> UserGoal? {
         let visible = visibleGoals(goals, context: context)
         return visible.first
@@ -71,6 +83,10 @@ package enum GoalContextLogic {
     /// Build the goal scope from the app state values: the session's project
     /// wins over the selected workspace; a standalone chat has no project and
     /// therefore cannot inherit project goals.
+    /// - Input: `chatID` — String?, `sessionDirectory` — String?, `selectedWorkspacePath` — String?
+    /// - Output: GoalContext
+    /// - What: Build the goal scope from the app state values: the session's project wins over the selected workspace; a standalone chat has no project and therefore cannot inherit project goals.
+    /// - Dependencies: `GoalContext`, `ChatSession.standaloneProjectKey`
     package static func context(chatID: String?,
                         sessionDirectory: String?,
                         selectedWorkspacePath: String?) -> GoalContext {
@@ -87,6 +103,10 @@ package enum GoalContextLogic {
         return GoalContext(chatID: chat, projectPath: project)
     }
 
+    /// - Input: `value` — строка или nil.
+    /// - Output: trimmed-строка или nil, если пусто.
+    /// - What: нормализует необязательный текст.
+    /// - Dependencies: нет.
     private static func normalized(_ value: String?) -> String? {
         guard let value else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)

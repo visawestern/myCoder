@@ -3,6 +3,10 @@ import Foundation
 import MyCoderCore
 import MyCoderStorage
 package enum AppConfigurationBackupStore {
+    /// - Input: defaults, URL назначения, дата, записи реестра (или nil).
+    /// - Output: true, если бэкап записан.
+    /// - What: собирает реестр и настройки и сохраняет bundle на диск.
+    /// - Dependencies: `AppConfigurationBackupLogic`, `encodeRegistry`, `ProjectRegistryStore`.
     package static func export(
         defaults: UserDefaults,
         to destination: URL,
@@ -51,6 +55,10 @@ package enum AppConfigurationBackupStore {
         }
     }
 
+    /// - Input: записи реестра.
+    /// - Output: pretty JSON с ISO8601-датами и сортировкой ключей.
+    /// - What: кодирует документ проектов.
+    /// - Dependencies: `ProjectRegistryDocument`, `JSONEncoder`.
     private static func encodeRegistry(_ entries: [ProjectRegistryEntry]) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -58,6 +66,10 @@ package enum AppConfigurationBackupStore {
         return try encoder.encode(ProjectRegistryDocument(projects: entries))
     }
 
+    /// - Input: JSON-данные реестра.
+    /// - Output: записи проектов; бросает при неверном формате.
+    /// - What: декодирует ISO8601-даты и достаёт projects.
+    /// - Dependencies: `ProjectRegistryDocument`, `JSONDecoder`.
     private static func decodeRegistry(_ data: Data) throws -> [ProjectRegistryEntry] {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

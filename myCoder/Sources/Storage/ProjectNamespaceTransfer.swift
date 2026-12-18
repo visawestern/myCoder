@@ -61,6 +61,10 @@ package enum ProjectNamespaceTransfer {
     /// Выход: нет (dest создаётся/перезаписывается атомарно: временный файл
     /// переименовывается только после полной успешной копии — F-R5-5).
     /// Зависимости: `namespaceObjects`, SQLite.
+    /// - Input: `manager` — ProjectDatabaseManager, `destinationURL` — URL
+    /// - Output: нет
+    /// - What: Экспорт namespace проекта в отдельный SQLite-файл.
+    /// - Dependencies: `ProjectDatabaseManager`, `FileManager.default`, `ObjCBool`, `ProjectNamespaceTransfer`, `NSLocalizedDescriptionKey`, `Connection`
     package static func export(manager: ProjectDatabaseManager, to destinationURL: URL) throws {
         try FileManager.default.createDirectory(
             at: destinationURL.deletingLastPathComponent(),
@@ -116,6 +120,10 @@ package enum ProjectNamespaceTransfer {
     /// Перестраивает FTS5-индексы из контент-таблиц после копирования
     /// (F-R5-8): INSERT … SELECT * перенумеровывал rowid FTS независимо от
     /// messages, и поиск джойнил чужие строки.
+    /// - Input: `db` — Connection, `objects` — [(type: String, name: String, tblName: String, sql: String)]
+    /// - Output: нет
+    /// - What: Перестраивает FTS5-индексы из контент-таблиц после копирования (F-R5-8): INSERT … SELECT * перенумеровывал rowid FTS независимо от messages, и поиск джойнил чужие строки.
+    /// - Dependencies: `Connection`, `USING`, `INSERT`, `INTO`, `VALUES`
     private static func rebuildFTS(
         on db: Connection,
         objects: [(type: String, name: String, tblName: String, sql: String)]
@@ -217,6 +225,10 @@ package enum ProjectNamespaceTransfer {
     /// Вход: менеджер проекта.
     /// Выход: нет.
     /// Зависимости: `namespaceObjects`, SQLite.
+    /// - Input: `manager` — ProjectDatabaseManager
+    /// - Output: нет
+    /// - What: Удалить все таблицы/индексы/триггеры namespace проекта.
+    /// - Dependencies: `ProjectDatabaseManager`, `DROP`, `TRIGGER`, `IF`, `EXISTS`, `INDEX`
     package static func dropNamespace(_ manager: ProjectDatabaseManager) throws {
         let objects = try namespaceObjects(manager.db, prefix: manager.tablePrefix)
         // Сначала триггеры и индексы (чтобы DROP TABLE не спотыкался о
@@ -246,6 +258,10 @@ package enum ProjectNamespaceTransfer {
     /// Вход: менеджер проекта.
     /// Выход: размер в байтах (0 — данных нет).
     /// Зависимости: SQLite (dbstat), `namespaceObjects`.
+    /// - Input: `manager` — ProjectDatabaseManager
+    /// - Output: Int64
+    /// - What: Оценочный размер данных проекта в единой базе (байты).
+    /// - Dependencies: `ProjectDatabaseManager`, `SELECT`, `FROM`
     package static func estimatedSizeBytes(_ manager: ProjectDatabaseManager) throws -> Int64 {
         let prefix = manager.tablePrefix
         // 1. Попытка точного dbstat.
@@ -283,6 +299,10 @@ package enum ProjectNamespaceTransfer {
         "\"" + name.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 
+/// - Input: `db`; `prefix` — префикс имён.
+/// - Output: суммарный размер страниц по префиксу в байтах.
+/// - What: суммирует pgsize из dbstat по LIKE-шаблону.
+/// - Dependencies: SQLite (`dbstat`), `likePattern(forPrefix:)`.
     private static func dbstatSize(_ db: Connection, prefix: String) throws -> Int64 {
         let value = try db.scalar("""
             SELECT SUM(pgsize)

@@ -5,6 +5,10 @@ import SwiftUI
 package struct ChatRowFrameKey: PreferenceKey {
     package static var defaultValue: [String: CGRect] = [:]
 
+    /// - Input: `value`; `nextValue` — следующая порция якорей.
+    /// - Output: нет (мержит в value).
+    /// - What: объединяет словари, новые значения побеждают.
+    /// - Dependencies: нет.
     package static func reduce(value: inout [String: CGRect],
                        nextValue: () -> [String: CGRect]) {
         value.merge(nextValue(), uniquingKeysWith: { $1 })
@@ -14,6 +18,10 @@ package struct ChatRowFrameKey: PreferenceKey {
 package struct ChatViewportFrameKey: PreferenceKey {
     package static var defaultValue: CGRect = .zero
 
+    /// - Input: `value`; `nextValue`.
+    /// - Output: нет.
+    /// - What: заменяет прямоугольник новым значением.
+    /// - Dependencies: нет.
     package static func reduce(value: inout CGRect,
                        nextValue: () -> CGRect) {
         value = nextValue()
@@ -27,6 +35,10 @@ package struct ChatViewportFrameKey: PreferenceKey {
 package struct ChatBottomFrameKey: PreferenceKey {
     package static var defaultValue: CGRect = .zero
 
+    /// - Input: `value`; `nextValue`.
+    /// - Output: нет.
+    /// - What: заменяет прямоугольник новым значением.
+    /// - Dependencies: нет.
     package static func reduce(value: inout CGRect,
                        nextValue: () -> CGRect) {
         value = nextValue()

@@ -2,6 +2,10 @@ import SwiftUI
 import AppKit
 
 extension ChatPanelView {
+/// - Input: текст, файлы, изображения, режим, retry-параметры, id и глубина quality gate.
+/// - Output: нет.
+/// - What: готовит и запускает прямой ход отправки сообщения.
+/// - Dependencies: `AgentMode`, `SessionBusyRetryLogic.RetryPlan`, `ClipboardImage`, `FileInfo`.
     package func sendDirectly(
         text: String,
         files: [FileInfo],
@@ -151,6 +155,10 @@ extension ChatPanelView {
     /// них план не изменился: модель буксует). Лимит применяется только к
     /// ним; пока план движется (появляются done-шаги), счётчик сбрасывается
     /// и авто-цикл идёт до выполнения (директива 2026-11-09).
+    /// - Input: `sessionID` — String?, `noProgressCount` — Int
+    /// - Output: нет
+    /// - What: Post-turn ЦЕЛЬ auto-verification. After the assistant's answer is complete, an internal model acts as devil's advocate and checks whether the active goal's plan steps are REALLY done. When not complete, a continuation prompt («продолжай по плану, обнови прогресс») is injected and the turn auto-continues. When complete, the goal is marked done. Honest by construction: no active goal, an unfinished turn, or a missing internal model all skip quietly instead of inventing a verdict.
+    /// - Dependencies: `FileManager.default`, `DatabaseBridge.shared`, `GoalContextLogic.context`, `GoalContextLogic.visibleGoals`, `GoalStore.load`, `GoalCyclePolicy.chatMissingReason`
     package func runGoalVerification(sessionID: String?, noProgressCount: Int) async {
         let home = FileManager.default.homeDirectoryForCurrentUser
         // Чат, в котором работает цель, удалён (например, через API), но
@@ -405,6 +413,10 @@ extension ChatPanelView {
     /// безрезультатных попыток подряд — ошибочные/пустые ответы модели —
     /// исчерпан). `reason` позволяет закрывать и чат-удалённые цели;
     /// `announceInChat` выключается для удалённого чата (писать в него незачем).
+    /// - Input: `sessionID` — String?, `goals` — [UserGoal], `home` — URL, `reason` — String, `announceInChat` — Bool
+    /// - Output: нет
+    /// - What: Поставить активную цель на паузу с причиной стагнации (лимит 5 безрезультатных попыток подряд — ошибочные/пустые ответы модели — исчерпан). `reason` позволяет закрывать и чат-удалённые цели; `announceInChat` выключается для удалённого чата (писать в него незачем).
+    /// - Dependencies: `UserGoal`, `GoalCyclePolicy.stallReason`, `GoalStore.setState`, `GoalStore.setLastError`, `Message`
     package func pauseGoalForStall(sessionID: String?, goals: [UserGoal], home: URL,
                            reason: String = GoalCyclePolicy.stallReason,
                            announceInChat: Bool = true) async {
@@ -437,6 +449,10 @@ extension ChatPanelView {
     /// в пузыре сообщения, отмена родительского хода отменяет все узлы).
     /// Зависимости: `buildRoutedTurnSnapshot`, `RoutedTurnExecutor`,
     /// `AppState.recordRouteJournalEntry`, `ToolProtocolStripping`.
+    /// - Input: `assistantID` — String, `sendSessionID` — String?, `request` — String, `files` — [FileInfo], `images` — [ClipboardImage], `agentMode` — AgentMode
+    /// - Output: нет
+    /// - What: M1: executes the whole per-role route graph for one send and writes the honest outcome into the assistant message: final text per status, node journal, aggregated usage, per-node route chips and raw responses.
+    /// - Dependencies: `FileInfo`, `ClipboardImage`, `AgentMode`, `GenerationLogStore.shared`, `RoutedTurnExecutor.run`, `ToolProtocolStripping.visibleText`
     package func runRoutedTurn(
         assistantID: String,
         sendSessionID: String?,

@@ -55,6 +55,10 @@ package struct GitPanelView: View {
     // in `Task.detached` so a slow push/pull/checkout never freezes the
     // window (audit 2026-12-11, F33).
 
+    /// - Input: ветка.
+    /// - Output: нет.
+    /// - What: делает checkout в фоне и обновляет панель/ошибку.
+    /// - Dependencies: `appState.beginGitBusy`, `GitRepository`.
     private func checkoutBranch(_ branch: String) {
         guard let repoPath = appState.gitRepositoryPath else { return }
         appState.beginGitBusy()
@@ -75,10 +79,18 @@ package struct GitPanelView: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: открывает композер коммита.
+    /// - Dependencies: `appState.pendingGitAction`.
     private func commitChanges() {
         appState.pendingGitAction = .openCommitComposer
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: пушит в фоне и обновляет панель/ошибку.
+    /// - Dependencies: `appState.beginGitBusy`, `GitRepository`.
     private func pushChanges() {
         guard let repoPath = appState.gitRepositoryPath else { return }
         appState.beginGitBusy()
@@ -98,6 +110,10 @@ package struct GitPanelView: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: пуллит в фоне и обновляет панель/ошибку.
+    /// - Dependencies: `appState.beginGitBusy`, `GitRepository`.
     private func pullChanges() {
         guard let repoPath = appState.gitRepositoryPath else { return }
         appState.beginGitBusy()
@@ -119,6 +135,10 @@ package struct GitPanelView: View {
         }
     }
 
+    /// - Input: нет (читает newBranchName).
+    /// - Output: нет.
+    /// - What: создаёт ветку по trimmed-имени и очищает поле при ошибке.
+    /// - Dependencies: `GitRepository`, `appState`.
     private func createBranch() {
         let branchName = newBranchName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !branchName.isEmpty, let repoPath = appState.gitRepositoryPath else {
@@ -148,6 +168,10 @@ package struct GitPanelView: View {
         newBranchName = ""
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: в фоне читает изменения, ветку и список веток и обновляет состояние.
+    /// - Dependencies: `appState.gitRepositoryPath`, `GitRepository`, `Task.detached`.
     private func refreshGitChanges() {
         guard let repoPath = appState.gitRepositoryPath else { return }
         Task {

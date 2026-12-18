@@ -51,6 +51,10 @@ package enum LocalQueryPlanParser {
         "{", "}", "(", ")", ";", "=", "<", ">", "*", "`", "\\", "\"", "'"
     ]
 
+    /// - Input: сырой ответ модели.
+    /// - Output: разобранный план.
+    /// - What: берёт `.plan` из детального разбора.
+    /// - Dependencies: `parseDetailed`, `LocalQueryPlan`.
     package static func parse(_ raw: String) throws -> LocalQueryPlan {
         try parseDetailed(raw).plan
     }
@@ -116,6 +120,10 @@ package enum LocalQueryPlanParser {
 
     /// Id фрагментов архива из поля `fragments`. Отбрасывает всё, что не
     /// похоже на слаг архива; список режется до `maxFragments`.
+    /// - Input: `object` — [String: Any]
+    /// - Output: [String]
+    /// - What: Id фрагментов архива из поля `fragments`. Отбрасывает всё, что не похоже на слаг архива; список режется до `maxFragments`.
+    /// - Dependencies: `LocalQueryPlanError.wrongType`, `LocalQueryPlanError.tooManyItems`
     private static func fragments(_ object: [String: Any]) throws -> [String] {
         guard let raw = object["fragments"] else { return [] }
         let items: [Any]
@@ -148,6 +156,10 @@ package enum LocalQueryPlanParser {
     /// Keeps only entities that really exist in the bounded context. Unknown
     /// ones are recorded and logged — never an error, because a model naming a
     /// file it cannot see is a normal miss, not a broken turn.
+    /// - Input: `plan` — LocalQueryPlan, `context` — LocalPlannerContext
+    /// - Output: (plan: LocalQueryPlan, dropped: [String])
+    /// - What: Keeps only entities that really exist in the bounded context. Unknown ones are recorded and logged — never an error, because a model naming a file it cannot see is a normal miss, not a broken turn.
+    /// - Dependencies: `LocalQueryPlan`, `LocalPlannerContext`
     package static func resolve(_ plan: LocalQueryPlan,
                         context: LocalPlannerContext) -> (plan: LocalQueryPlan, dropped: [String]) {
         var dropped: [String] = []
@@ -211,6 +223,10 @@ package enum LocalQueryPlanParser {
 
     /// Models like to wrap JSON in a fenced block or add a sentence before it.
     /// The first `{` and the matching last `}` are the object to parse.
+    /// - Input: `raw` — String
+    /// - Output: String?
+    /// - What: Models like to wrap JSON in a fenced block or add a sentence before it. The first `{` and the matching last `}` are the object to parse.
+    /// - Dependencies: нет
     package static func extractJSONObject(from raw: String) -> String? {
         guard let start = raw.firstIndex(of: "{"),
               let end = raw.lastIndex(of: "}"),
@@ -218,6 +234,10 @@ package enum LocalQueryPlanParser {
         return String(raw[start...end])
     }
 
+    /// - Input: JSON-объект, возможные ключи, имя поля.
+    /// - Output: строки поля.
+    /// - What: берёт первый найденный ключ, одиночное значение принимает за массив, валидирует.
+    /// - Dependencies: `validate`.
     private static func strings(_ object: [String: Any],
                                 keys: [String],
                                 field: String) throws -> [String] {
@@ -252,6 +272,10 @@ package enum LocalQueryPlanParser {
         return result
     }
 
+    /// - Input: значение и поле.
+    /// - Output: нет; бросает при превышении лимита.
+    /// - What: проверяет длину по лимиту поля.
+    /// - Dependencies: `maxQuestionLength`, `maxInstructionLength`.
     private static func validate(_ value: String, field: String) throws {
         let limit: Int
         switch field {
@@ -284,6 +308,10 @@ package enum LocalQueryPlanParser {
         }
     }
 
+    /// - Input: строки.
+    /// - Output: без пустых и дублей, в исходном порядке.
+    /// - What: фильтр через Set.
+    /// - Dependencies: нет.
     private static func dedupe(_ values: [String]) -> [String] {
         var result: [String] = []
         var seen = Set<String>()
@@ -295,6 +323,10 @@ package enum LocalQueryPlanParser {
         return result
     }
 
+    /// - Input: `Any?`.
+    /// - Output: значение как String или nil.
+    /// - What: безопасный cast.
+    /// - Dependencies: нет.
     private static func string(_ value: Any?) -> String? {
         value as? String
     }

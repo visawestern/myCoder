@@ -65,10 +65,13 @@ package struct WebChatDriver {
     /// Production default: five minutes for the user to answer.
     package static let defaultApprovalWaitSeconds = 300
     /// Wait between retries after a TRANSIENT Kimi overload notice.
-    package static let overloadWaitSeconds = 20
 
     /// Harness-tax C3: effective iteration ceiling — the configured budget
     /// capped at the 40-turn hard limit (KDD 2026: cuts TIME/HANG tails).
+    /// - Input: `configured` — Int
+    /// - Output: Int
+    /// - What: Harness-tax C3: effective iteration ceiling — the configured budget capped at the 40-turn hard limit (KDD 2026: cuts TIME/HANG tails).
+    /// - Dependencies: `IdleLoopDetector.hardIterationCap`
     package static func effectiveMaxIterations(configured: Int) -> Int {
         min(configured, IdleLoopDetector.hardIterationCap)
     }
@@ -87,6 +90,10 @@ package struct WebChatDriver {
     /// Run one user turn: inject the message, then loop tool-calls until the
     /// model produces a final answer or hits the iteration limit. Emits events
     /// (streaming/toolCall/toolResult/captcha/final) via `emit`.
+    /// - Input: `userMessage` — String, `isFirstMessage` — Bool, `emit` — (WebChatEvent) -> Void, `skipSend` — Bool, `preSendFingerprint` — String?
+    /// - Output: нет
+    /// - What: Run one user turn: inject the message, then loop tool-calls until the model produces a final answer or hits the iteration limit. Emits events (streaming/toolCall/toolResult/captcha/final) via `emit`.
+    /// - Dependencies: `WebChatEvent`, `StreamDiagnostics.log`, `WebChatDriver`, `LimitStabilityBox`, `RestartCountBox`, `WebChatSurfaceLogic.isKimiAgentModel`
     package func runTurn(userMessage: String, isFirstMessage: Bool, emit: (WebChatEvent) -> Void, skipSend: Bool = false, preSendFingerprint: String? = nil) async {
        StreamDiagnostics.log("🔄 [WebChatDriver] runTurn started, skipSend=\(skipSend)", channel: .agent)
         // Stability box for vendor-limit detection (audit 2026-09-09): a
@@ -131,40 +138,9 @@ package struct WebChatDriver {
             // Check session state before touching any model/effort controls. A
             // logged-out or captcha page must produce its actionable interruption
             // event rather than a misleading injection failure.
-            // Check session state before touching any model/effort controls. A
-            // logged-out or captcha page must produce its actionable interruption
-            // event rather than a misleading injection failure.
             // Лимит и перегрузка Kimi не завершают ход (директива 16.12):
             // ждём с растущей паузой и проверяем снова до «Стоп».
-            var startWaits = 0
-            while true {
-                guard let interruption = try await checkInterruptions(
-                    emit: emit, limitStability: limitStability) else { break }
-                if case .captchaDetected = interruption {
-                    emit(interruption)
-                    try await waitForCaptchaResolution(emit: emit)
-                } else if case .kimiOverloaded = interruption {
-                    let pause = RequestRetryPolicy.jittered(
-                        RequestRetryPolicy.delayBeforeRetry(attempt: startWaits + 1),
-                        unit: Double.random(in: -1...1))
-                    startWaits += 1
-                    emit(.streaming("Kimi is overloaded — waiting \(Int(pause.rounded()))s before retrying…"))
-                    await dismissOverloadModal()
-                    await bridge.wait(ms: Int(pause * 1000))
-                    limitStability.consecutive = 0
-                } else if case .kimiQuotaExhausted = interruption {
-                    let pause = RequestRetryPolicy.jittered(
-                        RequestRetryPolicy.delayBeforeRetry(attempt: startWaits + 1),
-                        unit: Double.random(in: -1...1))
-                    startWaits += 1
-                    emit(.streaming("Kimi quota is exhausted — checking again in \(Int(pause.rounded()))s…"))
-                    await bridge.wait(ms: Int(pause * 1000))
-                    limitStability.consecutive = 0
-                } else {
-                    emit(interruption)
-                    StreamDiagnostics.log("🔄 [WebChatDriver] runTurn interrupted", channel: .agent)
-                    return
-                }
+            guard try await waitForStartInterruptions(emit: emit, limitStability: limitStability) else { return }
             }
 
             // Inject the selected model and effort before sending, so the web
@@ -257,20 +233,10 @@ package struct WebChatDriver {
                         emit(interruption)
                         try await waitForCaptchaResolution(emit: emit)
                     } else if case .kimiOverloaded = interruption {
-                        // Transient overload (audit 2026-09-11, user evidence:
-                        // the "Слишком много людей" fullscreen modal): the
-                        // vendor is BUSY, not quota-blocked — dismiss the
-                        // modal, WAIT, and retry the SAME session. Директива
-                        // 16.12 (книга, п. 1.2): пауза растёт до 5 минут,
-                        // ход прекращает только «Стоп».
-                        let pause = RequestRetryPolicy.jittered(
-                            RequestRetryPolicy.delayBeforeRetry(attempt: overloadWaits + 1),
-                            unit: Double.random(in: -1...1))
+                        // Перегрузка вендора временная: закрыть модалку, подождать
+                        // и повторить ту же сессию (директива 16.12, книга п. 1.2).
                         overloadWaits += 1
-                        emit(.streaming("Kimi is overloaded — dismissed the notice, waiting \(Int(pause.rounded()))s before retrying…"))
-                        await dismissOverloadModal()
-                        await bridge.wait(ms: Int(pause * 1000))
-                        AppLog.append("⏳ [WebChatDriver] kimiOverloaded: waited \(Int(pause))s, retrying")
+                        await waitForOverloadRetry(emit: emit, attempt: overloadWaits)
                         limitStability.consecutive = 0
                         continue
                     } else if case .kimiQuotaExhausted = interruption {
@@ -298,12 +264,8 @@ package struct WebChatDriver {
                         }
                         // Директива 16.12 (книга, п. 1.2): квота временная.
                         // Ждём и перепроверяем; ход прекращает только «Стоп».
-                        let pause = RequestRetryPolicy.jittered(
-                            RequestRetryPolicy.delayBeforeRetry(attempt: quotaWaits + 1),
-                            unit: Double.random(in: -1...1))
                         quotaWaits += 1
-                        emit(.streaming("Kimi quota is still exhausted — checking again in \(Int(pause.rounded()))s…"))
-                        await bridge.wait(ms: Int(pause * 1000))
+                        await waitForQuotaRetry(emit: emit, attempt: quotaWaits)
                         limitStability.consecutive = 0
                         continue
                     } else {

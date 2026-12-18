@@ -12,6 +12,10 @@ package enum SpecNodeExecutionLogic {
     /// Only pending nodes are eligible; failed/blocked/skipped nodes require an
     /// explicit retry or a manual status change first. A dependency counts as
     /// satisfied when it is done or deliberately skipped.
+/// - Input: `nodes` — [ProjectSpecNode], `edges` — [ProjectSpecEdge]
+/// - Output: ProjectSpecNode?
+/// - What: Strictly one task at a time: a running task hides every other task. Only pending nodes are eligible; failed/blocked/skipped nodes require an explicit retry or a manual status change first. A dependency counts as satisfied when it is done or deliberately skipped.
+/// - Dependencies: `ProjectSpecNode`, `ProjectSpecEdge`
     package static func nextRunnableNode(nodes: [ProjectSpecNode],
                                  edges: [ProjectSpecEdge]) -> ProjectSpecNode? {
         guard !nodes.contains(where: { $0.status == "running" }) else { return nil }
@@ -37,12 +41,20 @@ package enum SpecNodeExecutionLogic {
             .first
     }
 
+    /// - Input: id ноды, ноды, рёбра.
+    /// - Output: true, если нода следующая к запуску.
+    /// - What: сравнивает с `nextRunnableNode`.
+    /// - Dependencies: `nextRunnableNode`.
     package static func canStart(nodeID: String,
                          nodes: [ProjectSpecNode],
                          edges: [ProjectSpecEdge]) -> Bool {
         nextRunnableNode(nodes: nodes, edges: edges)?.id == nodeID
     }
 
+    /// - Input: нода, спецификация, корень проекта.
+    /// - Output: промпт для агента-кодера.
+    /// - What: вставляет критерии приёмки и контекст ноды.
+    /// - Dependencies: `acceptanceCriteria(of:)`, `ProjectSpecNode`.
     package static func codingPrompt(node: ProjectSpecNode,
                              specification: String,
                              projectPath: String) -> String {
@@ -76,6 +88,10 @@ package enum SpecNodeExecutionLogic {
         """
     }
 
+    /// - Input: `node` — нода спеки.
+    /// - Output: критерии приёмки; пусто, если JSON нет или он битый.
+    /// - What: декодирует JSON-массив строк.
+    /// - Dependencies: `JSONDecoder`, `ProjectSpecNode`.
     package static func acceptanceCriteria(of node: ProjectSpecNode) -> [String] {
         guard let raw = node.acceptanceCriteriaJSON,
               let data = raw.data(using: .utf8),

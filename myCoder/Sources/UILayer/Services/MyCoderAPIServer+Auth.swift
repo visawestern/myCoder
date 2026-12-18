@@ -29,6 +29,10 @@ package enum MyCoderAPIToken {
     }
 
     /// 32 случайных байта (SecRandomCopyBytes) в base64url без паддинга.
+    /// - Input: нет
+    /// - Output: String
+    /// - What: 32 случайных байта (SecRandomCopyBytes) в base64url без паддинга.
+    /// - Dependencies: `UInt8`, `SecRandomCopyBytes`, `SystemRandomNumberGenerator`, `UInt8.random`
     package static func generate() -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
@@ -52,6 +56,10 @@ package enum MyCoderAPIToken {
     /// Файл создаётся через `open(O_CREAT|O_EXCL, 0600)`, поэтому даже
     /// мгновение он не бывает читаем другими пользователями; гонка двух
     /// процессов разрешается в пользу уже созданного файла.
+    /// - Input: `homeDirectory` — URL, `environment` — [String: String]
+    /// - Output: String
+    /// - What: Возвращает токен: из окружения, из файла, либо создаёт новый файл.
+    /// - Dependencies: `FileManager.default`, `ProcessInfo.processInfo`, `O_WRONLY`, `O_CREAT`, `O_EXCL`, `EEXIST`
     package static func loadOrCreate(
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         environment: [String: String] = ProcessInfo.processInfo.environment
@@ -130,6 +138,10 @@ package enum APIRequestOriginCheck: Equatable, Sendable {
 
 extension MyCoderAPIServer {
     /// Значение заголовка (регистр имени не важен; первое совпадение).
+    /// - Input: `name` — String, `header` — String
+    /// - Output: String?
+    /// - What: Значение заголовка (регистр имени не важен; первое совпадение).
+    /// - Dependencies: нет
     package static func apiHeaderValue(_ name: String, in header: String) -> String? {
         let wanted = name.lowercased()
         for line in header.components(separatedBy: "\r\n").dropFirst() {
@@ -144,6 +156,10 @@ extension MyCoderAPIServer {
     /// Проверяет токен запроса: `X-MyCoder-Token` или `Authorization: Bearer`.
     /// Сравнение — постоянное по времени (`RemoteMyCoderSession.isValidToken`).
     /// Пустой или отсутствующий ожидаемый токен — всегда отказ (fail closed).
+    /// - Input: `header` — String, `expected` — String?
+    /// - Output: Bool
+    /// - What: Проверяет токен запроса: `X-MyCoder-Token` или `Authorization: Bearer`. Сравнение — постоянное по времени (`RemoteMyCoderSession.isValidToken`). Пустой или отсутствующий ожидаемый токен — всегда отказ (fail closed).
+    /// - Dependencies: `MyCoderAPIToken.headerName`, `Authorization`, `RemoteMyCoderSession.isValidToken`
     package static func isAuthorized(header: String, expected: String?) -> Bool {
         guard let expected, !expected.isEmpty else { return false }
         var candidates: [String] = []

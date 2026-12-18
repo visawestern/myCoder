@@ -86,6 +86,10 @@ package struct AttachedFilesStrip: View {
         .background(attachedFiles.isEmpty ? Color.clear : Color.mimo.surface.opacity(0.5))
     }
 
+    /// - Input: `file`.
+    /// - Output: SF Symbol имени файла по типу.
+    /// - What: маппит тип файла на иконку.
+    /// - Dependencies: `FileInfo`.
     private func fileIcon(for file: FileInfo) -> String {
         switch file.type {
         case .swift, .python, .javascript, .typescript, .dart: return "chevron.left.forwardslash.chevron.right"
@@ -100,6 +104,10 @@ package struct AttachedFilesStrip: View {
         }
     }
 
+    /// - Input: `path`.
+    /// - Output: нет.
+    /// - What: выделяет файл в Finder.
+    /// - Dependencies: `ChatFileOpenLogic.selectFile`.
     private func revealInFinder(_ path: String) {
         ChatFileOpenLogic.selectFile(path)
     }
@@ -341,6 +349,10 @@ package struct WorkspaceDropdown: View {
         .shadow(color: .black.opacity(0.3), radius: 8, x: 0, y: 4)
     }
     
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: открывает панель выбора каталога и применяет выбор.
+    /// - Dependencies: `NSOpenPanel`.
     private func openFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false

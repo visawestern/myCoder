@@ -5,6 +5,10 @@ import MyCoderCore
 extension DatabaseManager {
     // MARK: - Session Operations
     
+    /// - Input: id, проект, заголовок, каталог, ветка, режим, модель/провайдер, родитель, статус.
+    /// - Output: нет.
+    /// - What: вставляет запись сессии.
+    /// - Dependencies: `db`, `sessions`.
     package func insertSession(
         id: String,
         projectId: String,
@@ -41,6 +45,10 @@ extension DatabaseManager {
     }
 
     /// Persist a session's goal (plan Раздел 5 Блок 1 п.10). nil clears it.
+    /// - Input: `id` — String, `goal` — String?
+    /// - Output: нет
+    /// - What: Persist a session's goal (plan Раздел 5 Блок 1 п.10). nil clears it.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func setSessionGoal(sessionId id: String, goal: String?) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         try db.run(sessions.filter(sessionId == id).update(sessionGoal <- goal))
@@ -48,6 +56,10 @@ extension DatabaseManager {
 
     /// Persist the model and provider a standalone chat uses.
     @discardableResult
+    /// - Input: `id` — String, `modelId` — String?, `providerId` — String?
+    /// - Output: Int
+    /// - What: Persist the model and provider a standalone chat uses.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func updateSessionModel(sessionId id: String, modelId: String?, providerId: String?) throws -> Int {
         guard let db = db else { throw DatabaseError.notInitialized }
         return try db.run(sessions.filter(sessionId == id).update(
@@ -60,6 +72,10 @@ extension DatabaseManager {
     /// directory (standalone → project upgrade). Returns the number of rows
     /// updated so the caller can detect a stale id.
     @discardableResult
+    /// - Input: `id` — String, `projectId` — String, `directory` — String
+    /// - Output: Int
+    /// - What: Rebind a session to a project: change its owning project id and working directory (standalone → project upgrade). Returns the number of rows updated so the caller can detect a stale id.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func updateSessionProject(sessionId id: String, projectId: String, directory: String) throws -> Int {
         guard let db = db else { throw DatabaseError.notInitialized }
         return try db.run(sessions.filter(sessionId == id).update(
@@ -73,6 +89,10 @@ extension DatabaseManager {
     /// Rename a session. Returns the number of rows updated so the caller can
     /// detect a stale id instead of reporting success for a silent no-op.
     @discardableResult
+    /// - Input: `id` — String, `title` — String
+    /// - Output: Int
+    /// - What: Rename a session in the global (standalone) store. Rename a session. Returns the number of rows updated so the caller can detect a stale id instead of reporting success for a silent no-op.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func updateSessionTitle(sessionId id: String, title: String) throws -> Int {
         guard let db = db else { throw DatabaseError.notInitialized }
         return try db.run(sessions.filter(sessionId == id).update(
@@ -83,6 +103,10 @@ extension DatabaseManager {
 
     /// True when this store owns the given session id. Used to drop sidebar
     /// rows that survived after their chat was deleted.
+    /// - Input: `id` — String
+    /// - Output: Bool
+    /// - What: True when this store owns the given session id. Used to drop sidebar rows that survived after their chat was deleted.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func hasSession(id: String) throws -> Bool {
         guard let db = db else { throw DatabaseError.notInitialized }
         return try db.pluck(sessions.filter(sessionId == id)) != nil
@@ -90,6 +114,10 @@ extension DatabaseManager {
 
     /// Каталог сессии по её номеру — нужен откату, чтобы найти проектные
     /// undo-записи и снапшоты даже для чата, который сейчас не выбран.
+    /// - Input: `id` — String
+    /// - Output: String?
+    /// - What: Каталог сессии по её номеру — нужен откату, чтобы найти проектные undo-записи и снапшоты даже для чата, который сейчас не выбран.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func getSessionDirectory(sessionId id: String) throws -> String? {
         guard let db = db else { throw DatabaseError.notInitialized }
         guard let row = try db.pluck(sessions.filter(sessionId == id)) else { return nil }
@@ -97,6 +125,10 @@ extension DatabaseManager {
     }
 
     /// Read a session's persisted goal.
+    /// - Input: `id` — String
+    /// - Output: String?
+    /// - What: Read a session's persisted goal.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func getSessionGoal(sessionId id: String) throws -> String? {
         guard let db = db else { throw DatabaseError.notInitialized }
         guard let row = try db.pluck(sessions.filter(sessionId == id)) else { return nil }
@@ -128,12 +160,20 @@ extension DatabaseManager {
     /// а draft-insert воскрешал удалённые сессии ghost-строками с пустой
     /// привязкой и мог затереть настоящую строку в гонке создания.
     /// Отсутствующая строка — no-op (писатель повторит на следующем изменении).
+    /// - Input: `id` — String, `text` — String?
+    /// - Output: нет
+    /// - What: Persist a session's draft text. nil clears it. Update-only (F-R5-10): строка сессии создаётся при создании сессии, а draft-insert воскрешал удалённые сессии ghost-строками с пустой привязкой и мог затереть настоящую строку в гонке создания. Отсутствующая строка — no-op (писатель повторит на следующем изменении).
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func setSessionDraftText(sessionId id: String, text: String?) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         try db.run(sessions.filter(sessionId == id).update(sessionDraftText <- text))
     }
     
     /// Read a session's persisted draft text.
+    /// - Input: `id` — String
+    /// - Output: String?
+    /// - What: Read a session's persisted draft text.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func getSessionDraftText(sessionId id: String) throws -> String? {
         guard let db = db else { throw DatabaseError.notInitialized }
         guard let row = try db.pluck(sessions.filter(sessionId == id)) else { return nil }
@@ -165,6 +205,10 @@ extension DatabaseManager {
         return (row[sessionDraftText], row[sessionDraftAttachments])
     }
     
+    /// - Input: id проекта, флаг архивных.
+    /// - Output: записи сессий проекта.
+    /// - What: фильтрует по проекту и при необходимости исключает архивные.
+    /// - Dependencies: `db`, `sessions`.
     package func getSessionsByProject(projectId: String, includeArchived: Bool = false) throws -> [SessionRecord] {
         guard let db = db else { throw DatabaseError.notInitialized }
         
@@ -200,6 +244,10 @@ extension DatabaseManager {
     }
     
     /// Returns every session across every project, regardless of `project_id`.
+    /// - Input: нет
+    /// - Output: [SessionRecord]
+    /// - What: Returns every session across every project, regardless of `project_id`.
+    /// - Dependencies: `SessionRecord`, `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`, `TimeInterval`
     package func getAllSessionsAcrossProjects() throws -> [SessionRecord] {
         guard let db = db else { throw DatabaseError.notInitialized }
 
@@ -230,6 +278,10 @@ extension DatabaseManager {
 
     /// Sub-agent chats spawned by `parentId` inside the global store,
     /// ordered oldest-first so the panel reads like a transcript.
+    /// - Input: `parentId` — String
+    /// - Output: [SessionRecord]
+    /// - What: Sub-agent chats spawned by `parentId` inside the global store, ordered oldest-first so the panel reads like a transcript.
+    /// - Dependencies: `SessionRecord`, `DatabaseError.notInitialized`, `SQLiteSafeQuery.rows`, `TimeInterval`
     package func childSessions(parentId: String) throws -> [SessionRecord] {
         guard let db = db else { throw DatabaseError.notInitialized }
         return try SQLiteSafeQuery.rows(
@@ -262,6 +314,10 @@ extension DatabaseManager {
     /// Вход: `id` — чат; `stepsJSON` — снимок из
     /// `SessionStepsPersistenceLogic.encode`, nil очищает колонку.
     /// Выход: нет. Зависимости: колонка `sessions.metadata`.
+    /// - Input: `id` — String, `stepsJSON` — String?
+    /// - Output: нет
+    /// - What: Persist the chat's plan steps (JSON snapshot of `TaskStep`s).
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func setSessionSteps(sessionId id: String, stepsJSON: String?) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         try db.run(sessions.filter(sessionId == id).update(sessionMetadata <- stepsJSON))
@@ -271,17 +327,29 @@ extension DatabaseManager {
     ///
     /// Вход: `id` — чат. Выход: JSON-снимок или nil.
     /// Зависимости: колонка `sessions.metadata`.
+    /// - Input: `id` — String
+    /// - Output: String?
+    /// - What: Read the chat's persisted plan steps.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func getSessionSteps(sessionId id: String) throws -> String? {
         guard let db = db else { throw DatabaseError.notInitialized }
         return try db.pluck(sessions.filter(sessionId == id).select(sessionMetadata))?[sessionMetadata]
     }
 
     /// Persist a sub-agent lifecycle status ("running" | "done" | "failed").
+    /// - Input: `id` — String, `status` — String?
+    /// - Output: нет
+    /// - What: Persist a sub-agent lifecycle status ("running" | "done" | "failed").
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func setSubagentStatus(sessionId id: String, status: String?) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         try db.run(sessions.filter(sessionId == id).update(sessionSubagentStatus <- status))
     }
 
+    /// - Input: `id`.
+    /// - Output: нет.
+    /// - What: пишет текущее время в sessionUpdatedAt.
+    /// - Dependencies: `db`, `sessions`.
     package func updateSessionTimestamp(id: String) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         
@@ -290,6 +358,10 @@ extension DatabaseManager {
         try db.run(session.update(sessionUpdatedAt <- now))
     }
     
+    /// - Input: `id`.
+    /// - Output: нет.
+    /// - What: ставит sessionIsArchived = true.
+    /// - Dependencies: `db`, `sessions`.
     package func archiveSession(id: String) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         
@@ -301,6 +373,10 @@ extension DatabaseManager {
     
     /// Persist the "session id -> owning project path" mapping so the route
     /// survives app restarts (the in-memory map does not).
+    /// - Input: `sessionId` — String, `projectPath` — String
+    /// - Output: нет
+    /// - What: Persist the "session id -> owning project path" mapping so the route survives app restarts (the in-memory map does not).
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func setSessionRoute(sessionId: String, projectPath: String) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         let now = Int64(Date().timeIntervalSince1970)
@@ -313,6 +389,10 @@ extension DatabaseManager {
     
     /// Stored route for a session, or nil when the session was never routed
     /// to a project database.
+    /// - Input: `sessionId` — String
+    /// - Output: String?
+    /// - What: Stored route for a session, or nil when the session was never routed to a project database.
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func sessionRoute(sessionId: String) throws -> String? {
         guard let db = db else { throw DatabaseError.notInitialized }
         guard let row = try db.pluck(sessionRoutes.filter(sessionRouteSessionId == sessionId)) else {
@@ -324,6 +404,10 @@ extension DatabaseManager {
 
     /// Drop the stored route of a session (the session was deleted or moved
     /// to another project).
+    /// - Input: `sessionId` — String
+    /// - Output: нет
+    /// - What: Drop the stored route of a session (the session was deleted or moved to another project).
+    /// - Dependencies: `DatabaseError.notInitialized`
     package func deleteSessionRoute(sessionId: String) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
         try db.run(sessionRoutes.filter(sessionRouteSessionId == sessionId).delete())

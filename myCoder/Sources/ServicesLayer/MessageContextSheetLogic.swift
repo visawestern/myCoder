@@ -24,6 +24,10 @@ package enum MessageContextSheetLogic {
         }
     }
 
+    /// - Input: скомпилированный контекст и summary.
+    /// - Output: Content с текстом и fallback-суммарией.
+    /// - What: тримит оба поля; пустая суммария становится nil.
+    /// - Dependencies: `Content`.
     package static func content(compiledContextText: String?, summary: String?) -> Content {
         let text = compiledContextText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let trimmedSummary = summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -33,6 +37,10 @@ package enum MessageContextSheetLogic {
         )
     }
 
+    /// - Input: `message` — сообщение.
+    /// - Output: Content из скомпилированного контекста и summary.
+    /// - What: вытаскивает контекст из частей и делегирует перегрузке.
+    /// - Dependencies: `compiledContext(in:)`, `Message`.
     package static func content(for message: Message) -> Content {
         content(
             compiledContextText: compiledContext(in: message.parts),
@@ -42,6 +50,10 @@ package enum MessageContextSheetLogic {
 
     /// The first non-empty compiled-context part. Empty parts are treated as
     /// absent so an empty placeholder can never shadow a real pack.
+/// - Input: `parts` — [MessagePartContent]
+/// - Output: String?
+/// - What: The first non-empty compiled-context part. Empty parts are treated as absent so an empty placeholder can never shadow a real pack.
+/// - Dependencies: `MessagePartContent`
     package static func compiledContext(in parts: [MessagePartContent]) -> String? {
         for part in parts {
             if case .compiledContext(let text) = part {

@@ -65,6 +65,10 @@ package struct LSPServersSettingsView: View {
         .onAppear(perform: reload)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: перечитывает спеки, реестр и настройки и перестраивает строки.
+    /// - Dependencies: `LSPDiscovery`, `LSPRegistryManager.load`, `home`.
     private func reload() {
         let specs = LSPDiscovery.available()
         let specByID = Dictionary(uniqueKeysWithValues: specs.map { ($0.id, $0) })
@@ -107,6 +111,10 @@ package struct LSPServersSettingsView: View {
         rows = result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: валидирует id/команду/языки и добавляет кастомный LSP-сервер.
+    /// - Dependencies: `customID`, `customCommand`, `customLanguages`.
     private func addCustom() {
         let id = customID.trimmingCharacters(in: .whitespaces)
         let command = customCommand.trimmingCharacters(in: .whitespaces)
@@ -211,6 +219,10 @@ package struct LSPServerRowView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
+    /// - Input: нет.
+    /// - Output: нет; бросает при ошибке записи.
+    /// - What: гарантирует запись сервера в конфиге (upsert + atomic write).
+    /// - Dependencies: `LSPConfigMutationLogic.upsertServer`, `row`, `configURL`.
     private func ensureEntry() throws {
         var data = (try? Data(contentsOf: configURL)) ?? Data()
         data = try LSPConfigMutationLogic.upsertServer(
@@ -218,6 +230,10 @@ package struct LSPServerRowView: View {
         try data.write(to: configURL, options: .atomic)
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: переключает enabled сервера: upsert при включении, remove/disable при выключении.
+    /// - Dependencies: `ensureEntry`, `LSPConfigMutationLogic`, `mutationError`.
     private func toggle() {
         mutationError = nil
         let newEnabled = !row.isEnabled
@@ -242,6 +258,10 @@ package struct LSPServerRowView: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: удаляет запись сервера из конфига и обрабатывает ошибку.
+    /// - Dependencies: `LSPConfigMutationLogic.remove`, `configURL`, `row`.
     private func remove() {
         mutationError = nil
         do {

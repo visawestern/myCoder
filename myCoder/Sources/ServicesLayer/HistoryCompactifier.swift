@@ -17,6 +17,10 @@ package enum HistoryCompactifier {
 
     /// The compacted history section body. Empty when there is nothing to
     /// compact (no user/assistant turns).
+/// - Input: `turns` — [ChatHistoryBuilder.Turn]
+/// - Output: String
+/// - What: The compacted history section body. Empty when there is nothing to compact (no user/assistant turns).
+/// - Dependencies: `ChatHistoryBuilder`, `Turn`
     package static func compact(_ turns: [ChatHistoryBuilder.Turn]) -> String {
         let cleaned = turns.filter { $0.role == "user" || $0.role == "assistant" }
         guard !cleaned.isEmpty else { return "" }
@@ -59,6 +63,10 @@ package enum HistoryCompactifier {
         let cleaned = turns.filter { $0.role == "user" || $0.role == "assistant" }
         guard !cleaned.isEmpty else { return "" }
 
+        /// - Input: `text`.
+        /// - Output: trimmed-текст, обрезанный до `maxChars` с «…».
+        /// - What: нормализует и ограничивает длину.
+        /// - Dependencies: `maxChars`.
         func trimmed(_ text: String) -> String {
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
             return t.count > maxChars ? String(t.prefix(maxChars)) + "…" : t
@@ -106,6 +114,10 @@ package enum HistoryCompactifier {
         }
 
         /// One rendered thesis line: `[статус][ключевость] текст`.
+/// - Input: нет
+/// - Output: String
+/// - What: One rendered thesis line: `[статус][ключевость] текст`.
+/// - Dependencies: нет
         package func render() -> String {
             let keyTag = isKey ? "[ключ.] " : ""
             return "[\(status.rawValue)] \(keyTag)\(text)"
@@ -120,6 +132,10 @@ package enum HistoryCompactifier {
 
     /// Split a message into theses and classify each. A thesis is one
     /// sentence-ish segment.
+/// - Input: `text` — String, `role` — String
+/// - Output: [Thesis]
+/// - What: Split a message into theses and classify each. A thesis is one sentence-ish segment.
+/// - Dependencies: `Thesis`
     package static func theses(in text: String, role: String) -> [Thesis] {
         let segments = splitSentences(text)
         var result: [Thesis] = []
@@ -139,6 +155,10 @@ package enum HistoryCompactifier {
 
     /// Split into sentences on `.`, `!`, `?` followed by whitespace. Avoid
     /// splitting inside paths ("file.swift", "v1.2") and abbreviations.
+/// - Input: `text` — String
+/// - Output: [String]
+/// - What: Split into sentences on `.`, `!`, `?` followed by whitespace. Avoid splitting inside paths ("file.swift", "v1.2") and abbreviations.
+/// - Dependencies: нет
     package static func splitSentences(_ text: String) -> [String] {
         guard !text.isEmpty else { return [] }
         var result: [String] = []
@@ -228,6 +248,10 @@ package enum HistoryCompactifier {
         "v2", "вторая версия", "потом", "позже"
     ]
 
+    /// - Input: тезис и роль.
+    /// - Output: статус тезиса (открытый вопрос/решено/…).
+    /// - What: вопрос по `?`/префиксу считает открытым, иначе анализирует текст.
+    /// - Dependencies: `Status`.
     package static func classify(_ thesis: String, role: String) -> Status {
         let lower = thesis.lowercased()
         // A sentence that is itself a question is an open question.
@@ -258,6 +282,10 @@ package enum HistoryCompactifier {
     /// A thesis is key when it names a file, code identifier, tool, or a
     /// decision — things the next turn must not lose. Everything else
     /// (small talk, clarifications without decisions) is non-key.
+/// - Input: `thesis` — String
+/// - Output: Bool
+/// - What: A thesis is key when it names a file, code identifier, tool, or a decision — things the next turn must not lose. Everything else (small talk, clarifications without decisions) is non-key.
+/// - Dependencies: нет
     package static func isKeyThesis(_ thesis: String) -> Bool {
         let lower = thesis.lowercased()
         if containsPath(thesis) { return true }
@@ -276,6 +304,10 @@ package enum HistoryCompactifier {
         return false
     }
 
+    /// - Input: `text`.
+    /// - Output: true, если есть токен, похожий на путь.
+    /// - What: регулярка по `name.ext` и слэшам.
+    /// - Dependencies: `NSRegularExpression`.
     package static func containsPath(_ text: String) -> Bool {
         // A path-like token: letters/numbers/underscore followed by a dot and
         // extension, or containing "/" with a letter before it.
@@ -285,6 +317,10 @@ package enum HistoryCompactifier {
         return regex.firstMatch(in: text, options: [], range: NSRange(location: 0, length: ns.length)) != nil
     }
 
+    /// - Input: `text`.
+    /// - Output: true, если есть camelCase или `_identifier`.
+    /// - What: две regex-альтернативы.
+    /// - Dependencies: `NSRegularExpression`.
     package static func containsCodeIdentifier(_ text: String) -> Bool {
         // Contains an identifier with an uppercase letter after a lowercase one
         // (camelCase) or an underscore — typical of code names.
@@ -303,6 +339,10 @@ package enum HistoryCompactifier {
         "рад помочь", "рада помочь", "чем могу помочь", "как дела"
     ]
 
+    /// - Input: `text`.
+    /// - Output: true для коротких/служебных фраз.
+    /// - What: длина <= 4 или совпадение с `fillerMarkers`.
+    /// - Dependencies: `fillerMarkers`.
     package static func isFiller(_ text: String) -> Bool {
         let lower = text.lowercased().trimmingCharacters(in: .whitespaces)
         if lower.count <= 4 { return true }
@@ -312,6 +352,10 @@ package enum HistoryCompactifier {
         return false
     }
 
+    /// - Input: `n`.
+    /// - Output: окончание «», «а» или «ов».
+    /// - What: русское склонение по числу.
+    /// - Dependencies: нет.
     private static func plural(_ n: Int) -> String {
         if n % 10 == 1 && n % 100 != 11 { return "" }
         if n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) { return "а" }

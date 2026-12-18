@@ -76,6 +76,10 @@ package actor QuotaGate {
     /// candidate list), limits, token estimate, now (injectable for tests).
     /// Output: `QuotaDecision` — never mutates state (pure decision).
     /// Dependencies: `QuotaGateLogic`, `Policy`.
+    /// - Input: `providerID` — String, `model` — String, `primaryKey` — String?, `pool` — [String], `limits` — Limits, `tokenEstimate` — Int, `now` — Date
+    /// - Output: QuotaDecision
+    /// - What: Resolve the API key and the wait verdict for one request.
+    /// - Dependencies: `Limits`, `QuotaDecision`
     package func decide(providerID: String,
                 model: String,
                 primaryKey: String?,
@@ -128,6 +132,10 @@ package actor QuotaGate {
     /// Input: provider/model ids, chosen API key, limits, token estimate, now.
     /// Output: void; records usage in every applicable window on success.
     /// Dependencies: `QuotaGateLogic`.
+    /// - Input: `providerID` — String, `model` — String, `apiKey` — String?, `limits` — Limits, `tokenEstimate` — Int, `now` — Date
+    /// - Output: нет
+    /// - What: Reserve quota for one request. Throws `Error.blocked` when even after `maxWaitSeconds` the limits would still block (callers usually wait and retry, so this is the honest fail path).
+    /// - Dependencies: `Limits`, `QuotaGateLogic.acquiring`
     package func acquire(providerID: String,
                  model: String,
                  apiKey: String?,
@@ -164,6 +172,10 @@ package actor QuotaGate {
 
     /// Report real token usage after a response (the pre-flight estimate is
     /// replaced by the actual prompt+completion tokens).
+    /// - Input: `providerID` — String, `model` — String, `apiKey` — String?, `tokens` — Int, `now` — Date
+    /// - Output: нет
+    /// - What: Report real token usage after a response (the pre-flight estimate is replaced by the actual prompt+completion tokens).
+    /// - Dependencies: `QuotaGateLogic.isCurrent`, `QuotaGateLogic.recording`
     package func recordUsage(providerID: String, model: String, apiKey: String?,
                      tokens: Int, now: Date = Date()) {
         // F-LLM-8: заменяем зарезервированную оценку фактом; без сохранённой
@@ -185,10 +197,18 @@ package actor QuotaGate {
     }
 
     /// Live snapshot for the settings UI (online accounting).
+    /// - Input: `gate` — QuotaGate
+    /// - Output: [QuotaScopeStatus]
+    /// - What: Live snapshot for the settings UI (online accounting).
+    /// - Dependencies: `QuotaGate`, `QuotaScopeStatus`
     package static func snapshot(gate: QuotaGate = .shared) async -> [QuotaScopeStatus] {
         await gate.snapshot()
     }
 
+    /// - Input: нет.
+    /// - Output: статусы по провайдерам, моделям и ключам.
+    /// - What: собирает окна и остатки лимитов на текущий момент.
+    /// - Dependencies: `providerWindows`, `status`.
     package func snapshot() -> [QuotaScopeStatus] {
         let now = Date()
         var result: [QuotaScopeStatus] = []
@@ -204,12 +224,20 @@ package actor QuotaGate {
         return result
     }
 
+    /// - Input: id провайдера.
+    /// - Output: последний использованный ключ или nil.
+    /// - What: читает `lastKeys`.
+    /// - Dependencies: `lastKeys`.
     package func activeKey(for providerID: String) -> String? {
         lastKeys[providerID]
     }
 
     // MARK: - Private
 
+    /// - Input: ключ, хранилище окон, время.
+    /// - Output: текущее или новое окно.
+    /// - What: сбрасывает устаревшее окно на текущее.
+    /// - Dependencies: `QuotaGateLogic.isCurrent`, `currentWindow`.
     private func window(for key: String, in store: [String: QuotaGateLogic.Window],
                         now: Date) -> QuotaGateLogic.Window {
         guard let current = store[key], QuotaGateLogic.isCurrent(current, now: now) else {
@@ -218,6 +246,10 @@ package actor QuotaGate {
         return current
     }
 
+    /// - Input: политики и окна провайдера/модели/ключа, время, оценка токенов.
+    /// - Output: максимальное ожидание сброса в секундах.
+    /// - What: считает необходимое ожидание по каждому уровню и берёт максимум.
+    /// - Dependencies: `QuotaGateLogic`.
     private func maxWait(providerPolicy: QuotaGateLogic.Policy,
                          providerWindow: QuotaGateLogic.Window,
                          modelPolicy: QuotaGateLogic.Policy,
@@ -245,6 +277,10 @@ package actor QuotaGate {
         return seconds
     }
 
+    /// - Input: лимиты, окна, время, оценка токенов.
+    /// - Output: текст сообщения об ожидании.
+    /// - What: выбирает причину (ключи/лимит запросов/квота токенов) и форматирует её.
+    /// - Dependencies: `QuotaGateLogic.requestLimit`, `tokenQuota`, `allKeysExhausted`.
     private func message(for limits: Limits,
                          providerWindow: QuotaGateLogic.Window,
                          modelWindow: QuotaGateLogic.Window,
@@ -289,6 +325,10 @@ package actor QuotaGate {
         return "Rate limit reached — waiting"
     }
 
+    /// - Input: вид, ключ, окно, время.
+    /// - Output: статус с остатком секунд до сброса.
+    /// - What: считает reset и заполняет поля статуса.
+    /// - Dependencies: `QuotaGateLogic.windowSeconds`, `QuotaScopeStatus`.
     private func status(kind: QuotaScopeKind,
                         scopeKey: String,
                         window: QuotaGateLogic.Window,
@@ -316,6 +356,10 @@ package enum QuotaPreflight {
     /// One deterministic step: decide the pool key and reserve quota when the
     /// request is allowed right now; otherwise return the wait in seconds and
     /// its chat message without sleeping (pure decision, test-friendly).
+    /// - Input: `gate` — QuotaGate, `providerID` — String, `model` — String, `primaryKey` — String?, `pool` — [String], `limits` — QuotaGate.Limits, `tokenEstimate` — Int, `now` — Date
+    /// - Output: (apiKey: String?, waitSeconds: Int, message: String)
+    /// - What: One deterministic step: decide the pool key and reserve quota when the request is allowed right now; otherwise return the wait in seconds and its chat message without sleeping (pure decision, test-friendly).
+    /// - Dependencies: `QuotaGate`, `Limits`
     package static func attempt(gate: QuotaGate,
                         providerID: String,
                         model: String,
@@ -355,6 +399,10 @@ package enum QuotaPreflight {
     /// bytes, parameters (for max output tokens), max wait seconds, `onWait`.
     /// Output: the API key to use (pool-aware) — nil when no gate/limits apply.
     /// Dependencies: `QuotaGate`, `QuotaGateLogic`, `attempt`.
+    /// - Input: `gate` — QuotaGate?, `providerID` — String, `model` — String, `primaryKey` — String?, `pool` — [String], `limits` — QuotaGate.Limits, `contextBytes` — Int, `parameters` — ModelCallParameters, `maxWaitSeconds` — Int, `onWait` — ((String) -> Void)?, `onKeyNotice` — ((String) -> Void)?
+    /// - Output: String?
+    /// - What: Full pre-flight for any HTTP path (streaming and one-shot): resolves the provider limits + API-key pool, decides the key, waits when a limit is hit (calling `onWait` with the chat message), then reserves quota.
+    /// - Dependencies: `QuotaGate`, `Limits`, `ModelCallParameters`, `ProviderKeyHealthStore.eligible`, `API`, `QuotaGateLogic.estimatedTokens`
     package static func run(gate: QuotaGate?,
                     providerID: String,
                     model: String,
@@ -434,6 +482,10 @@ package enum QuotaPolicyResolver {
 
     }
 
+    /// - Input: база, модель, провайдеры, параметры моделей, defaults.
+    /// - Output: разрешённый провайдер/ключ/параметры.
+    /// - What: сопоставляет модель провайдеру и достаёт ключ и параметры.
+    /// - Dependencies: `CustomProvider`, `ModelCallParametersStore`, `Resolution`.
     package static func resolve(baseURL: String,
                         model: String,
                         providers: [CustomProvider],

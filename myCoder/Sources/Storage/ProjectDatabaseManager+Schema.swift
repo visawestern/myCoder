@@ -5,6 +5,10 @@ import MyCoderCore
 extension ProjectDatabaseManager {
     // MARK: - Schema
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: создаёт таблицы ProjectDatabaseManager, если их нет.
+    /// - Dependencies: `db`, определения таблиц.
     package func createSchema() throws {
         try db.run(sessions.create(ifNotExists: true) { t in
             t.column(sessionId, primaryKey: true)
@@ -142,6 +146,10 @@ extension ProjectDatabaseManager {
     /// No foreign keys here on purpose. Revisions, history and node sessions
     /// are an append-only audit trail; cascading deletes would silently erase
     /// exactly the data the wizard promises to preserve.
+    /// - Input: нет
+    /// - Output: нет
+    /// - What: Specification wizard storage. Every table lives in the project's namespace inside the single global database (`tableName(base:)`) and is additionally scoped by `project_id`: the wizard keeps immutable TZ revisions and node history forever, and an explicit scope keeps future exports/merges unambiguous.
+    /// - Dependencies: `Table`, `Expression`, `CREATE`, `INDEX`, `IF`, `NOT`
     package func createSpecSchema() throws {
         let settings = Table(tableName(base: "project_spec_settings"))
         try db.run(settings.create(ifNotExists: true) { t in
@@ -312,11 +320,19 @@ extension ProjectDatabaseManager {
             "target_path", "snapshot_id", "can_undo", "payload", "key", "value"
         ]
 
+        /// - Input: таблица и колонка.
+        /// - Output: true, если оба есть в разрешённой схеме.
+        /// - What: проверяет по `tables`/`columns`.
+        /// - Dependencies: `tables`, `columns`, `stripPrefix`.
         package static func validate(table: String, column: String) -> Bool {
             tables.contains(stripPrefix(table)) && columns.contains(column)
         }
 
         /// Снять префикс namespace `p_<hex16>_` с имени таблицы.
+        /// - Input: `name` — String
+        /// - Output: String
+        /// - What: Снять префикс namespace `p_<hex16>_` с имени таблицы.
+        /// - Dependencies: нет
         private static func stripPrefix(_ name: String) -> String {
             guard name.hasPrefix("p_") else { return name }
             let parts = name.split(separator: "_")
@@ -327,6 +343,10 @@ extension ProjectDatabaseManager {
         }
     }
 
+    /// - Input: таблица, колонка, SQL-определение.
+    /// - Output: нет; бросает для неразрешённых идентификаторов.
+    /// - What: проверяет схему и добавляет колонку через PRAGMA, если её нет.
+    /// - Dependencies: `SchemaIdentifier`, `SQLiteSafeQuery`, `db`.
     package func addColumnIfMissing(table: String, column: String, definition: String) throws {
         guard SchemaIdentifier.validate(table: table, column: column) else {
             throw DatabaseValidationError.unallowedIdentifier("ALTER TABLE \(table) ADD COLUMN \(column) was rejected: identifier is not part of the owned schema")
@@ -350,6 +370,10 @@ extension ProjectDatabaseManager {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: создаёт FTS5-таблицу messages_fts для таблицы сообщений.
+    /// - Dependencies: `tableName`, `db` (FTS5).
     package func createFTS5Index() throws {
         let messagesTable = tableName(base: "messages")
         let ftsTable = tableName(base: "messages_fts")

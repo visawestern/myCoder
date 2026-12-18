@@ -48,6 +48,10 @@ package enum SplashTimeline {
 
     /// Сплеш не показывается под тестами и при `MYCODER_NO_SPLASH=1`
     /// (живые прогоны снимают скриншот сразу после запуска).
+    /// - Input: `environment` — [String: String], `runningTests` — Bool
+    /// - Output: Bool
+    /// - What: Сплеш не показывается под тестами и при `MYCODER_NO_SPLASH=1` (живые прогоны снимают скриншот сразу после запуска).
+    /// - Dependencies: `ProcessInfo.processInfo`, `TestRunDetector.isRunningTests`, `MYCODER_NO_SPLASH`
     package static func isEnabled(environment: [String: String] = ProcessInfo.processInfo.environment,
                           runningTests: Bool = TestRunDetector.isRunningTests) -> Bool {
         !runningTests && environment["MYCODER_NO_SPLASH"] != "1"
@@ -65,6 +69,10 @@ package enum PCBMarkGeometry {
     /// Дорожки одним путём в порядке «пробега тока»: левая нога вверх,
     /// первая вершина, средняя нога вниз; вторая вершина, правая нога;
     /// ответвление-курсор.
+    /// - Input: нет
+    /// - Output: Path
+    /// - What: Дорожки одним путём в порядке «пробега тока»: левая нога вверх, первая вершина, средняя нога вниз; вторая вершина, правая нога; ответвление-курсор.
+    /// - Dependencies: `Path`, `CGPoint`
     package static func tracePath() -> Path {
         var path = Path()
         path.move(to: CGPoint(x: 300, y: 740))
@@ -84,6 +92,10 @@ package enum PCBMarkGeometry {
     }
 
     /// Масштаб и сдвиг, вписывающие `viewBox` в прямоугольник по центру.
+    /// - Input: `rect` — CGRect
+    /// - Output: CGAffineTransform
+    /// - What: Масштаб и сдвиг, вписывающие `viewBox` в прямоугольник по центру.
+    /// - Dependencies: `CGRect`, `CGAffineTransform`
     package static func transform(fitting rect: CGRect) -> CGAffineTransform {
         let scale = min(rect.width / viewBox.width, rect.height / viewBox.height)
         let dx = rect.midX - viewBox.midX * scale

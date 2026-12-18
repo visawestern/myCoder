@@ -12,6 +12,10 @@ extension MessageStore {
     /// Грузит ХВОСТ (новейшие `limit`) — oldest-first прятал бы все новые
     /// сообщения, как только сессия перерастает страницу.
     @MainActor
+    /// - Input: `sessionId` — String, `limit` — Int?
+    /// - Output: нет
+    /// - What: Загрузить сообщения сессии из локальной БД (вместо API). Грузит ХВОСТ (новейшие `limit`) — oldest-first прятал бы все новые сообщения, как только сессия перерастает страницу.
+    /// - Dependencies: `InterruptedTurnRepairLogic.changedIDs`, `InterruptedTurnRepairLogic.repaired`, `SessionFeed`, `UserMessageIndexLogic.merging`
     package func loadFromDatabase(sessionId: String, limit: Int? = nil) {
         // История читается из БД — сначала сбросим отложенные записи, иначе
         // БД может оказаться старше уже показанного в памяти ответа.
@@ -101,6 +105,10 @@ extension MessageStore {
     /// пропускаются — хвост мог сдвинуться живыми дописываниями.
     @MainActor
     @discardableResult
+    /// - Input: `sessionId` — String, `pageSize` — Int
+    /// - Output: Bool
+    /// - What: Догрузить одну страницу более старых сообщений из локальной БД (для сессий без серверной истории: local/auto-free). Дубликаты по id пропускаются — хвост мог сдвинуться живыми дописываниями.
+    /// - Dependencies: `SessionFeed`, `InterruptedTurnRepairLogic.repaired`
     package func loadOlderFromDatabase(sessionId: String, pageSize: Int = 20) -> Bool {
         var feed = feeds[sessionId] ?? SessionFeed()
         // A middle window has a real global start. A tail feed without one
@@ -136,6 +144,10 @@ extension MessageStore {
         return true
     }
 
+    /// - Input: ответ сервера.
+    /// - Output: локальное сообщение.
+    /// - What: маппит роли, части, reasoning и вложенные изображения.
+    /// - Dependencies: `MimoMessageResponse`, `Message`, `MessagePartContent`, `ClipboardImage`.
     package static func message(from serverMsg: MimoMessageResponse) -> Message {
         let role: MessageRole = serverMsg.info?.role == "user" ? .user : .assistant
         var content = ""
@@ -182,12 +194,6 @@ extension MessageStore {
             isFinished: true,
             attachedImages: attachedImages.isEmpty ? nil : attachedImages
         )
-    }
-
-    @MainActor
-    @discardableResult
-    package func mergeOlderMessages(from serverMessages: [MimoMessageResponse]) -> Bool {
-        mergeOlderMessages(converted: serverMessages.map { Self.message(from: $0) })
     }
 
     /// Вставить сверху уже сконвертированные сообщения сервера.
@@ -239,6 +245,10 @@ extension MessageStore {
     /// feed, so unchanged rows are not re-created (no screen flicker).
     @MainActor
     @discardableResult
+    /// - Input: `serverMessages` — [MimoMessageResponse]
+    /// - Output: Int
+    /// - What: Incremental refresh: keeps existing messages untouched, updates changed ones in place and appends only the genuinely new tail. Never clears the feed, so unchanged rows are not re-created (no screen flicker).
+    /// - Dependencies: `MimoMessageResponse`, `SessionFeed`, `UserMessageIndexLogic.merging`
     package func mergeLatestMessages(from serverMessages: [MimoMessageResponse]) -> Int {
         let incoming = serverMessages.map { Self.message(from: $0) }
         var appendedCount = 0
@@ -272,6 +282,10 @@ extension MessageStore {
         return appendedCount
     }
 
+    /// - Input: текущее и новое сообщение.
+    /// - Output: true, если отображаемые поля изменились.
+    /// - What: сравнивает content, reasoning и число частей.
+    /// - Dependencies: `Message`.
     package static func hasDisplayChanges(existing: Message, incoming: Message) -> Bool {
         existing.content != incoming.content
             || existing.reasoning != incoming.reasoning
@@ -369,6 +383,10 @@ extension MessageStore {
     ///   - sessionId: chat session id.
     ///   - extra: freshly loaded rows that may not be persisted yet.
     @MainActor
+    /// - Input: `sessionId` — String, `extra` — [Message]
+    /// - Output: нет
+    /// - What: Rebuild the in-memory navigator index from the database and the rows currently in memory. Called after a history load; never on every streamed chunk (live appends update the index incrementally).
+    /// - Dependencies: `Message`, `UserMessageIndexLogic.merging`
     package func refreshNavigatorIndex(sessionId: String, using extra: [Message] = []) {
         guard var feed = feeds[sessionId] else { return }
         let merged = UserMessageIndexLogic.merging(
@@ -394,6 +412,10 @@ extension MessageStore {
     /// - Returns: true when the message is now in the feed.
     @MainActor
     @discardableResult
+    /// - Input: `sessionId` — String, `messageID` — String, `context` — Int
+    /// - Output: Bool
+    /// - What: Replace the visible feed with a window around one message.
+    /// - Dependencies: `InterruptedTurnRepairLogic.repaired`, `SessionFeed`, `UserMessageIndexLogic.merging`
     package func jumpToMessage(
         sessionId: String,
         messageID: String,
@@ -469,6 +491,10 @@ extension MessageStore {
     /// - Returns: true when at least one newer message was appended.
     @MainActor
     @discardableResult
+    /// - Input: `sessionId` — String, `pageSize` — Int
+    /// - Output: Bool
+    /// - What: Append one page immediately below a middle window. Without this the chat would dead-end after a jump to old history.
+    /// - Dependencies: `InterruptedTurnRepairLogic.repaired`
     package func loadNewerFromDatabase(sessionId: String, pageSize: Int = 20) -> Bool {
         guard var feed = feeds[sessionId], feed.hasNewerMessages else { return false }
         let afterIndex = (feed.windowStart ?? 0) + feed.messages.count
@@ -502,6 +528,10 @@ extension MessageStore {
     ///   - sessionId: chat session id.
     ///   - limit: tail size; nil loads the whole history.
     @MainActor
+    /// - Input: `sessionId` — String, `limit` — Int?
+    /// - Output: нет
+    /// - What: Replace a middle window with the newest tail again (the scroll-to- bottom button after a jump).
+    /// - Dependencies: `InterruptedTurnRepairLogic.changedIDs`, `InterruptedTurnRepairLogic.repaired`, `SessionFeed`, `UserMessageIndexLogic.merging`
     package func resetToTail(sessionId: String, limit: Int? = nil) {
         streamingWriter.flushAll()
         guard currentSessionID == sessionId else { return }

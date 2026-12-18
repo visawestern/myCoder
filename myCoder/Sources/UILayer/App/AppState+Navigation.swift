@@ -8,6 +8,10 @@ extension AppState {
     /// e.g. during a storage reset) so the UI can't observe an out-of-bounds
     /// index into navigationHistory. Internal so extensions (AppState+Database)
     /// can call it.
+/// - Input: нет
+/// - Output: нет
+/// - What: Reset navigation to a safe state (used when the workspace is cleared, e.g. during a storage reset) so the UI can't observe an out-of-bounds index into navigationHistory. Internal so extensions (AppState+Database) can call it.
+/// - Dependencies: нет
     package func clearNavigationHistory() {
         navigationLock.lock()
         navigationHistory = []
@@ -15,6 +19,10 @@ extension AppState {
         navigationLock.unlock()
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: под lock откатывает историю навигации на шаг назад, если можно.
+    /// - Dependencies: `navigationLock`, `navigationIndex`, `navigationHistory`.
     package func navigateBack() {
         navigationLock.lock()
         guard navigationIndex > 0 else {
@@ -31,6 +39,10 @@ extension AppState {
         navigationLock.unlock()
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: под lock двигает историю навигации вперёд, если можно.
+    /// - Dependencies: `navigationLock`, `navigationIndex`, `navigationHistory`.
     package func navigateForward() {
         navigationLock.lock()
         guard navigationIndex < navigationHistory.count - 1 else {

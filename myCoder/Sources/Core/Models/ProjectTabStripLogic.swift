@@ -42,6 +42,10 @@ package enum ProjectTabStripLogic {
 
     /// Открытые вкладки по недавности: сначала те, что есть в недавних (в их
     /// порядке), затем остальные открытые в порядке открытия.
+    /// - Input: `openIDs` — [String], `recentIDs` — [String]
+    /// - Output: [String]
+    /// - What: Открытые вкладки по недавности: сначала те, что есть в недавних (в их порядке), затем остальные открытые в порядке открытия.
+    /// - Dependencies: нет
     package static func orderedOpenIDs(openIDs: [String], recentIDs: [String]) -> [String] {
         var seen = Set<String>()
         let ordered = recentIDs.filter { openIDs.contains($0) && seen.insert($0).inserted }
@@ -50,6 +54,10 @@ package enum ProjectTabStripLogic {
     }
 
     /// Перемещает проект в начало списка недавних.
+    /// - Input: `recentIDs` — [String], `id` — String
+    /// - Output: [String]
+    /// - What: Перемещает проект в начало списка недавних.
+    /// - Dependencies: нет
     package static func open(recentIDs: [String], id: String) -> [String] {
         ([id] + recentIDs.filter { $0 != id }).prefix(maxTabs).map { $0 }
     }
@@ -63,6 +71,10 @@ package enum ProjectTabStripLogic {
     ///   выпавшие из недавних, не теряются). Если закрыта выбранная —
     ///   следующей становится открытая вкладка по недавности; иначе выбранная
     ///   остаётся (если открыта). Последняя закрытая вкладка → `nil`.
+    /// - Input: `openIDs` — [String], `recentIDs` — [String], `selectedID` — String, `closingID` — String
+    /// - Output: (openIDs: [String], recentIDs: [String], nextSelected: String?)
+    /// - What: Закрывает вкладку и возвращает соседнюю для выбора.
+    /// - Dependencies: нет
     package static func close(openIDs: [String], recentIDs: [String], selectedID: String,
                       closingID: String) -> (openIDs: [String], recentIDs: [String], nextSelected: String?) {
         let open = openIDs.filter { $0 != closingID }
@@ -74,6 +86,10 @@ package enum ProjectTabStripLogic {
     }
 
     /// Настройки, которые наследует новый чат проекта.
+    /// - Input: `parent` — ChatSession
+    /// - Output: NewChatInheritance
+    /// - What: Настройки, которые наследует новый чат проекта.
+    /// - Dependencies: `ChatSession`, `NewChatInheritance`
     package static func inheritance(from parent: ChatSession) -> NewChatInheritance {
         NewChatInheritance(directory: parent.directory, branch: parent.branch,
                            providerID: parent.providerID, modelID: parent.modelID)

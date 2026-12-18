@@ -67,6 +67,10 @@ package struct ModelParametersButton: View {
         }
     }
 
+    /// - Input: подпись, биндинг, плейсхолдер.
+    /// - Output: поле с подписью.
+    /// - What: рисует label и TextField в стиле zcode.
+    /// - Dependencies: `zcodeTextFieldStyle`, `interfaceFont`.
     private func field(_ label: String, text: Binding<String>, placeholder: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).interfaceFont(size: 11).foregroundColor(Color.mimo.textMuted)
@@ -74,6 +78,10 @@ package struct ModelParametersButton: View {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: достаёт сохранённые параметры модели и раскладывает в текстовые поля.
+    /// - Dependencies: `ModelCallParametersStore`, `ModelSelectionPresentationLogic`.
     private func load() {
         validationMessage = nil
         params = ModelCallParametersStore.parameters(for: ModelSelectionPresentationLogic.parameterModelID(selectedModel: appState.selectedModel, effectiveModel: appState.effectiveSelectedModel()) ?? "")
@@ -86,6 +94,10 @@ package struct ModelParametersButton: View {
     }
 
     @discardableResult
+    /// - Input: нет.
+    /// - Output: true, если параметры валидны и сохранены.
+    /// - What: валидирует текстовые поля и пишет их в store.
+    /// - Dependencies: `ModelCallParametersValidationLogic.parse`, `ModelCallParametersStore`.
     private func save() -> Bool {
         guard let p = ModelCallParametersValidationLogic.parse(
             temperature: temperatureText,
@@ -108,6 +120,10 @@ package struct ModelParametersButton: View {
         return true
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: очищает поля и сбрасывает сохранённые параметры модели.
+    /// - Dependencies: `ModelSelectionPresentationLogic`, `ModelCallParametersStore`.
     private func resetAll() {
         temperatureText = ""; maxTokensText = ""; topPText = ""; systemText = ""
         requestLimitText = ""; tokenQuotaText = ""

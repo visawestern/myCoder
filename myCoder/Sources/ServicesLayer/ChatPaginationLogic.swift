@@ -17,6 +17,10 @@ package enum ChatPaginationLogic {
     package static let prefetchDistance: CGFloat = 600
 
     /// Пора ли тянуть следующую страницу истории.
+    /// - Input: `offsetY` — CGFloat, `viewportHeight` — CGFloat, `threshold` — CGFloat
+    /// - Output: Bool
+    /// - What: Пора ли тянуть следующую страницу истории.
+    /// - Dependencies: нет
     package static func shouldPrefetch(
         offsetY: CGFloat,
         viewportHeight: CGFloat,
@@ -35,6 +39,10 @@ package enum ChatPaginationLogic {
     /// Выход: true, когда до низа окна осталось меньше порога (включая
     /// короткое окно, которое целиком помещается на экране).
     /// Зависимости: нет (чистая функция).
+    /// - Input: `offsetY` — CGFloat, `viewportHeight` — CGFloat, `maxOffsetY` — CGFloat, `threshold` — CGFloat
+    /// - Output: Bool
+    /// - What: Пора ли догружать сообщения НИЖЕ окна (после прыжка в старую историю).
+    /// - Dependencies: нет
     package static func shouldPrefetchNewer(
         offsetY: CGFloat,
         viewportHeight: CGFloat,
@@ -48,6 +56,10 @@ package enum ChatPaginationLogic {
     /// Выбирает первую строку, пересекающую верх вьюпорта, для компенсации
     /// prepend. Вход: стабильные content-relative кадры и offset; выход: id
     /// ближайшей видимой строки. Без UI/БД, чтобы правило проверялось тестом.
+    /// - Input: `frames` — [String: CGRect], `offsetY` — CGFloat
+    /// - Output: String?
+    /// - What: Выбирает первую строку, пересекающую верх вьюпорта, для компенсации prepend. Вход: стабильные content-relative кадры и offset; выход: id ближайшей видимой строки. Без UI/БД, чтобы правило проверялось тестом.
+    /// - Dependencies: `CGRect`
     package static func visibleAnchor(frames: [String: CGRect], offsetY: CGFloat) -> String? {
         frames.filter { $0.value.maxY > offsetY }
             .min { $0.value.minY < $1.value.minY }?.key
@@ -56,6 +68,10 @@ package enum ChatPaginationLogic {
     /// Новое смещение, при котором вьюпорт остаётся визуально на месте после
     /// вставки контента над ним. `anchorShift` — на сколько точек вниз
     /// сдвинулась опорная строка (равно высоте вставленного блока).
+    /// - Input: `oldOffset` — CGFloat, `anchorShift` — CGFloat, `maxOffset` — CGFloat
+    /// - Output: CGFloat
+    /// - What: Новое смещение, при котором вьюпорт остаётся визуально на месте после вставки контента над ним. `anchorShift` — на сколько точек вниз сдвинулась опорная строка (равно высоте вставленного блока).
+    /// - Dependencies: нет
     package static func preservedOffset(
         oldOffset: CGFloat,
         anchorShift: CGFloat,

@@ -26,6 +26,10 @@ package struct TitlebarChatTabChip: View {
     private var isStandalone: Bool { tab.directory == ChatSession.standaloneProjectKey }
 
     /// Копирует строку в буфер обмена (меню «Копировать»).
+    /// - Input: `string` — String
+    /// - Output: нет
+    /// - What: Копирует строку в буфер обмена (меню «Копировать»).
+    /// - Dependencies: `NSPasteboard.general`
     private func copyToPasteboard(_ string: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()

@@ -16,6 +16,10 @@ package enum WebChatSurfaceLogic {
     package static let kimiAgentModels: [String] = ["K3", "K3 Swarm"]
 
     /// True when the selected model lives on Kimi Agent.
+/// - Input: `model` — String, `vendor` — WebChatVendor
+/// - Output: Bool
+/// - What: True when the selected model lives on Kimi Agent.
+/// - Dependencies: `WebChatVendor`
     package static func isKimiAgentModel(_ model: String, vendor: WebChatVendor) -> Bool {
         guard vendor == .kimi else { return false }
         let wanted = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -25,6 +29,10 @@ package enum WebChatSurfaceLogic {
     /// True when the URL is a page the send flow supports: the provider host
     /// and, for Kimi, the surface matching the selected model (chat surface
     /// for Fast, /agent for K3/K3 Swarm).
+/// - Input: `urlString` — String, `chatURL` — String, `vendor` — WebChatVendor, `selectedModel` — String
+/// - Output: Bool
+/// - What: True when the URL is a page the send flow supports: the provider host and, for Kimi, the surface matching the selected model (chat surface for Fast, /agent for K3/K3 Swarm).
+/// - Dependencies: `WebChatVendor`
     package static func isChatSurface(urlString: String,
                               chatURL: String,
                               vendor: WebChatVendor,
@@ -45,6 +53,10 @@ package enum WebChatSurfaceLogic {
     /// The surface URL a turn must start on for the selected model: the
     /// plain chat URL, except Kimi agent models (K3/K3 Swarm) which live on
     /// the /agent surface of the same host (live 2026-09-09).
+/// - Input: `chatURL` — String, `vendor` — WebChatVendor, `selectedModel` — String
+/// - Output: String
+/// - What: The surface URL a turn must start on for the selected model: the plain chat URL, except Kimi agent models (K3/K3 Swarm) which live on the /agent surface of the same host (live 2026-09-09).
+/// - Dependencies: `WebChatVendor`
     package static func targetSurfaceURL(chatURL: String,
                                  vendor: WebChatVendor,
                                  selectedModel: String = "") -> String {
@@ -62,6 +74,10 @@ package enum WebChatSurfaceLogic {
     /// narrowly: a host change is NOT a detour (region setups legitimately
     /// differ), and an empty or unparseable chatURL (custom vendors) never
     /// triggers a return trip.
+/// - Input: `afterURL` — String, `chatURL` — String, `vendor` — WebChatVendor, `selectedModel` — String
+/// - Output: Bool
+/// - What: True when a menu interaction kept the provider host but landed on a surface that does NOT match the selected model (live: Kimi model menu click "K3" kept www.kimi.ai but navigated to /agent*). Scoped narrowly: a host change is NOT a detour (region setups legitimately differ), and an empty or unparseable chatURL (custom vendors) never triggers a return trip.
+/// - Dependencies: `WebChatVendor`
     package static func isProductDetour(afterURL: String,
                                 chatURL: String,
                                 vendor: WebChatVendor,

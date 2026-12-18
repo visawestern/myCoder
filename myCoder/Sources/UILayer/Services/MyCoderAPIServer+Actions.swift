@@ -1,6 +1,10 @@
 import Foundation
 
 extension MyCoderAPIServer {
+    /// - Input: нет.
+    /// - Output: HTTP-ответ со списком экшенов.
+    /// - What: берёт статический каталог и сериализует его.
+    /// - Dependencies: `AppActionRouter.catalog`, `jsonResponse`.
     package func handleActions() async -> String {
         // Каталог — immutable `static let`, не трогает AppState. Лишний hop
         // на main actor под нагрузкой полного прогона блокировал ответ на 120с+.
@@ -12,11 +16,19 @@ extension MyCoderAPIServer {
     /// (NSCursor.current), the mouse position, and the view chain under the
     /// pointer for every visible window. Used to verify cursor behavior in the
     /// running app (e.g. I-beam over the composer) without guessing.
+/// - Input: нет
+/// - Output: String
+/// - What: Read-only diagnostic: reports the CURRENT mouse cursor identity (NSCursor.current), the mouse position, and the view chain under the pointer for every visible window. Used to verify cursor behavior in the running app (e.g. I-beam over the composer) without guessing.
+/// - Dependencies: `CursorDiagnostics.snapshot`
     package func handleCursorDebug() async -> String {
         let result = await Self.mainRead { CursorDiagnostics.snapshot() }
         return jsonResponse(result)
     }
 
+    /// - Input: нет.
+    /// - Output: HTTP-ответ с состоянием приложения.
+    /// - What: читает состояние на main и сериализует в JSON.
+    /// - Dependencies: `mainRead`, `currentAppState`, `jsonResponse`.
     package func handleState() async -> String {
         guard let appState = await Self.mainRead({ currentAppState() }) else {
             return jsonResponse(["error": "app not ready"])
@@ -27,6 +39,10 @@ extension MyCoderAPIServer {
         return jsonResponse(state)
     }
 
+    /// - Input: JSON-тело.
+    /// - Output: HTTP-ответ.
+    /// - What: находит действие и выполняет его на main с параметрами.
+    /// - Dependencies: `mainRead`, `jsonResponse`, `JSONSerialization`.
     package func handleAction(body: String) async -> String {
         guard let appState = await Self.mainRead({ currentAppState() }) else {
             return jsonResponse(["error": "app not ready"])
@@ -52,6 +68,10 @@ extension MyCoderAPIServer {
         }
     }
 
+    /// - Input: нет.
+    /// - Output: информация о провайдерах.
+    /// - What: одним mainRead берёт состояние и собирает данные, иначе ошибку.
+    /// - Dependencies: `mainRead`, `currentAppState`.
     package func providersInfo() async -> [String: Any] {
         // Один mainRead вместо отдельной проверки: под нагрузкой полного
         // прогона каждый лишний переход на main actor добавляет секунды.
@@ -76,6 +96,10 @@ extension MyCoderAPIServer {
         return ["providers": providers]
     }
     
+    /// - Input: нет.
+    /// - Output: информация о чатах.
+    /// - What: одним переходом на main собирает список чатов.
+    /// - Dependencies: `mainRead`, `currentAppState`.
     package func chatsInfo() async -> [String: Any] {
         // Один переход на main actor вместо двух: под нагрузкой полного
         // прогона каждый await mainRead может ждать секунды.
@@ -103,6 +127,10 @@ extension MyCoderAPIServer {
         }
     }
     
+    /// - Input: JSON-тело с message.
+    /// - Output: HTTP-ответ.
+    /// - What: валидирует тело и отправляет сообщение в чат.
+    /// - Dependencies: `jsonResponse`, `JSONSerialization`.
     package func handleSend(body: String) async -> String {
         guard let data = body.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -161,6 +189,10 @@ extension MyCoderAPIServer {
     /// and reads back the resulting state — all on the main actor. The returned
     /// triple is exactly what `/api/send` must echo to the client.
     @MainActor
+/// - Input: `appState` — AppState, `providerId` — String?, `modelId` — String?, `chatId` — String?, `message` — String
+/// - Output: ResolvedSendTarget
+/// - What: Applies provider/model selection, creates or selects the target session, and reads back the resulting state — all on the main actor. The returned triple is exactly what `/api/send` must echo to the client.
+/// - Dependencies: `AppState`, `ResolvedSendTarget`, `ChatSession`, `SendTargetPlanLogic.plan`, `API`, `Chat`
     package static func resolveSendTargets(appState: AppState,
                                    providerId: String?,
                                    modelId: String?,
@@ -223,6 +255,10 @@ extension MyCoderAPIServer {
         )
     }
     
+    /// - Input: нет.
+    /// - Output: информация о сообщениях.
+    /// - What: одним mainRead читает сообщения из БД состояния.
+    /// - Dependencies: `mainRead`, `currentAppState`.
     package func messagesInfo() async -> [String: Any] {
         // Один mainRead: под нагрузкой полного прогона второй переход на
         // перегруженный main actor добавлял секунды к ответу HTTP.
@@ -279,6 +315,10 @@ extension MyCoderAPIServer {
         return ["messages": result, "sessionId": sessionID]
     }
     
+    /// - Input: JSON-тело.
+    /// - Output: HTTP-ответ.
+    /// - What: разбирает тело и применяет выбор на main.
+    /// - Dependencies: `mainRead`, `jsonResponse`.
     package func handleSelect(body: String) async -> String {
         guard let data = body.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -305,6 +345,10 @@ extension MyCoderAPIServer {
         return jsonResponse(["status": "selected"])
     }
     
+    /// - Input: словарь.
+    /// - Output: HTTP-ответ с pretty JSON.
+    /// - What: сериализует или отдаёт 500.
+    /// - Dependencies: `JSONSerialization`.
     package func jsonResponse(_ dict: [String: Any]) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: dict, options: .prettyPrinted),
               let json = String(data: data, encoding: .utf8) else {
@@ -313,6 +357,10 @@ extension MyCoderAPIServer {
         return "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(json.utf8.count)\r\n\r\n\(json)"
     }
     
+    /// - Input: нет.
+    /// - Output: HTTP 404 с JSON-ошибкой.
+    /// - What: стандартный ответ на неизвестный маршрут.
+    /// - Dependencies: нет.
     package func notFound() -> String {
         return "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\n\r\n{\"error\":\"not found\"}"
     }

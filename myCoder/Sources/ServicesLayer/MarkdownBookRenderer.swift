@@ -12,6 +12,7 @@ package enum MarkdownBookRenderer {
 
     /// Input: Markdown text. Output: escaped HTML fragments.
     /// Dependencies: Foundation regular expressions only.
+    /// - What: построчно превращает markdown в HTML: заголовки, списки, код, параграфы.
     package static func render(_ markdown: String) -> String {
         let normalized = markdown.replacingOccurrences(of: "\r\n", with: "\n")
         let lines = normalized.components(separatedBy: "\n")
@@ -22,12 +23,20 @@ package enum MarkdownBookRenderer {
         var codeLines: [String] = []
         var listTag: String?
 
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: добавляет накопленный параграф как `<p>` с inline-разметкой и очищает буфер.
+        /// - Dependencies: `html`, `paragraph`, `inline`.
         func flushParagraph() {
             guard !paragraph.isEmpty else { return }
             html.append("<p>" + paragraph.map(inline).joined(separator: "<br>") + "</p>")
             paragraph.removeAll()
         }
 
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: закрывает текущий список и сбрасывает тег.
+        /// - Dependencies: `listTag`, `html`.
         func closeList() {
             if let tag = listTag {
                 html.append("</\(tag)>")
@@ -35,6 +44,10 @@ package enum MarkdownBookRenderer {
             }
         }
 
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: закрывает код-блок, если он открыт, с языковым классом.
+        /// - Dependencies: `inCode`, `codeLanguage`, `escape`.
         func flushCode() {
             guard inCode else { return }
             let language = codeLanguage.isEmpty
@@ -118,6 +131,10 @@ package enum MarkdownBookRenderer {
     }
 
     /// HTML-escape text for any element or attribute.
+/// - Input: `text` — String
+/// - Output: String
+/// - What: HTML-escape text for any element or attribute.
+/// - Dependencies: нет
     package static func escape(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
@@ -128,6 +145,10 @@ package enum MarkdownBookRenderer {
 
     // MARK: - Block helpers
 
+    /// - Input: строка.
+    /// - Output: уровень и текст заголовка или nil.
+    /// - What: считает ведущие `#`.
+    /// - Dependencies: нет.
     private static func heading(_ line: String) -> (level: Int, text: String)? {
         var level = 0
         for character in line {
@@ -139,6 +160,10 @@ package enum MarkdownBookRenderer {
         return (level, String(rest.dropFirst()).trimmingCharacters(in: .whitespaces))
     }
 
+    /// - Input: строка.
+    /// - Output: текст нумерованного пункта или nil.
+    /// - What: регулярка `N. текст`.
+    /// - Dependencies: `firstMatch`.
     private static func orderedItem(_ line: String) -> String? {
         guard let match = firstMatch(pattern: #"^\d+\.\s+(.+)$"#, in: line) else { return nil }
         return match[1]
@@ -146,6 +171,10 @@ package enum MarkdownBookRenderer {
 
     // MARK: - Inline helpers
 
+    /// - Input: сырой текст.
+    /// - Output: inline-HTML.
+    /// - What: экранирует, выносит код в токены и применяет остальные замены.
+    /// - Dependencies: `escape`, `replacing`.
     private static func inline(_ raw: String) -> String {
         var text = escape(raw)
         var codeTokens: [String] = []
@@ -171,6 +200,10 @@ package enum MarkdownBookRenderer {
         return text
     }
 
+    /// - Input: паттерн и текст.
+    /// - Output: группы первого совпадения или nil.
+    /// - What: компилирует regex и извлекает группы.
+    /// - Dependencies: `NSRegularExpression`.
     private static func firstMatch(pattern: String, in text: String) -> [String]? {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
         let ns = text as NSString
@@ -185,6 +218,10 @@ package enum MarkdownBookRenderer {
         return groups
     }
 
+    /// - Input: regex-паттерн, текст, преобразователь групп.
+    /// - Output: текст с заменёнными совпадениями.
+    /// - What: проходит все матчи и заменяет группы через transform.
+    /// - Dependencies: `NSRegularExpression`.
     private static func replacing(pattern: String, in text: String,
                                   transform: ([String]) -> String) -> String {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }

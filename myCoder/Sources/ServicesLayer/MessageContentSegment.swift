@@ -30,6 +30,10 @@ package enum MessageContentSegment: Identifiable {
 
     /// Рисует ли часть хоть что-то. Пустой текст и step-маркеры не рисуют
     /// ничего, поэтому не имеют права разрывать группу вызовов.
+    /// - Input: `part` — MessagePartContent
+    /// - Output: Bool
+    /// - What: Рисует ли часть хоть что-то. Пустой текст и step-маркеры не рисуют ничего, поэтому не имеют права разрывать группу вызовов.
+    /// - Dependencies: `MessagePartContent`, `MessageContentSanitizerLogic.sanitizedTextPart`
     private static func rendersNothing(_ part: MessagePartContent) -> Bool {
         switch part {
         case .stepStart, .stepFinish:
@@ -41,6 +45,10 @@ package enum MessageContentSegment: Identifiable {
         }
     }
 
+    /// - Input: части сообщения, approvals, метаданные результатов.
+    /// - Output: сегменты контента для отображения.
+    /// - What: группирует вызовы и reasoning, вставляя текстовые сегменты.
+    /// - Dependencies: `MessagePartContent`, `PendingToolApproval`, `ToolResultMeta`, `flushCalls`, `flushReasoning`.
     package static func build(
         from parts: [MessagePartContent],
         approvals: [PendingToolApproval] = [],
@@ -75,12 +83,20 @@ package enum MessageContentSegment: Identifiable {
         var remainingApprovals = approvals
         var reasoningGroupOrdinal = 0
 
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: добавляет накопленные toolCalls сегментом и очищает буфер.
+        /// - Dependencies: `calls`, `segments`.
         func flushCalls() {
             guard !calls.isEmpty else { return }
             segments.append(.toolCalls(calls))
             calls = []
         }
 
+        /// - Input: нет.
+        /// - Output: нет.
+        /// - What: добавляет группу reasoning с порядковым id и очищает буфер.
+        /// - Dependencies: `reasoning`, `reasoningGroupOrdinal`, `segments`.
         func flushReasoning() {
             guard !reasoning.isEmpty else { return }
             segments.append(.reasoning(id: "reasoning-\(reasoningGroupOrdinal)", blocks: reasoning))

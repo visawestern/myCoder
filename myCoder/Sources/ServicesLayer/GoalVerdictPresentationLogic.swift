@@ -26,6 +26,10 @@ package enum GoalVerdictPresentationLogic {
     /// Вердикт распознаётся только когда JSON — это ВСЁ сообщение
     /// (допускаются ```json-фенсы и пробелы). Иначе обычный ответ с
     /// упоминанием JSON не должен превращаться в чип.
+    /// - Input: `text` — String
+    /// - Output: Presentation?
+    /// - What: Вердикт распознаётся только когда JSON — это ВСЁ сообщение (допускаются ```json-фенсы и пробелы). Иначе обычный ответ с упоминанием JSON не должен превращаться в чип.
+    /// - Dependencies: `Presentation`, `GoalVerdictParser.parse`
     package static func presentation(in text: String) -> Presentation? {
         var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -37,6 +41,10 @@ package enum GoalVerdictPresentationLogic {
                             reason: verdict.reason)
     }
 
+    /// - Input: `text` — ответ модели.
+    /// - Output: текст без внешних ```-ограждений.
+    /// - What: срезает первую строку-ограждение и закрывающее ограждение.
+    /// - Dependencies: нет.
     private static func strippingFences(_ text: String) -> String {
         guard text.hasPrefix("```") else { return text }
         var body = text

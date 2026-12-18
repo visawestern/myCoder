@@ -17,6 +17,10 @@ package enum MarkdownMediaSegment: Equatable {
 /// как изображение (запрос 2026-11-13).
 package enum MarkdownMediaSegmentLogic {
 
+    /// - Input: `text` — markdown.
+    /// - Output: медиа-сегменты: код, изображения и проза.
+    /// - What: обходит сегменты кода и выделяет медиа и прозу.
+    /// - Dependencies: `MarkdownCodeSegmentLogic.segments`, `MarkdownMediaSegment`, `flush`.
     package static func segments(from text: String) -> [MarkdownMediaSegment] {
         var result: [MarkdownMediaSegment] = []
         for segment in MarkdownCodeSegmentLogic.segments(from: text) {
@@ -33,6 +37,10 @@ package enum MarkdownMediaSegmentLogic {
     /// Проза с вырезанными `![alt](src)` вхождениями. Хвостовая/ведущая
     /// пунктуация кусков обрезается: стыки идут в разные вью, и лишние
     /// пробелы ничего не соединяют.
+    /// - Input: `prose` — String
+    /// - Output: [MarkdownMediaSegment]
+    /// - What: Проза с вырезанными `![alt](src)` вхождениями. Хвостовая/ведущая пунктуация кусков обрезается: стыки идут в разные вью, и лишние пробелы ничего не соединяют.
+    /// - Dependencies: `MarkdownMediaSegment`, `NSRegularExpression`
     private static func splitImages(in prose: String) -> [MarkdownMediaSegment] {
         let pattern = #"!\[([^\]]*)\]\(([^()\s]+)\)"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else {
@@ -42,6 +50,10 @@ package enum MarkdownMediaSegmentLogic {
         var out: [MarkdownMediaSegment] = []
         var last = 0
 
+        /// - Input: границы фрагмента в строке.
+        /// - Output: нет.
+        /// - What: добавляет trimmed-прозу, если она непустая.
+        /// - Dependencies: `out`.
         func flush(from: Int, to: Int) {
             guard to > from else { return }
             let chunk = ns.substring(with: NSRange(location: from, length: to - from))
@@ -63,6 +75,10 @@ package enum MarkdownMediaSegmentLogic {
     /// Проза сообщения ровно в том виде, в каком её получает selectable
     /// markdown-рендерер (без картинок и фенсов). Преварм кеша должен
     /// использовать те же строки, что и вью.
+    /// - Input: `text` — String
+    /// - Output: [String]
+    /// - What: Проза сообщения ровно в том виде, в каком её получает selectable markdown-рендерер (без картинок и фенсов). Преварм кеша должен использовать те же строки, что и вью.
+    /// - Dependencies: нет
     package static func proseTexts(from text: String) -> [String] {
         segments(from: text).compactMap { segment in
             guard case .prose(let prose) = segment else { return nil }
@@ -70,6 +86,10 @@ package enum MarkdownMediaSegmentLogic {
         }
     }
 
+    /// - Input: тексты сообщений.
+    /// - Output: только prose-сегменты по каждому тексту.
+    /// - What: разворачивает и конкатенирует результаты перегрузки.
+    /// - Dependencies: `proseTexts(from:)`.
     package static func proseTexts(from texts: [String]) -> [String] {
         texts.flatMap { proseTexts(from: $0) }
     }

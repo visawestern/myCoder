@@ -57,6 +57,10 @@ extension TurnContextCompiler {
     /// Вход: сообщение пользователя, ходы чата, бюджет, лимиты, система.
     /// Выход: собранный пакет или nil.
     /// Зависимости: `historySection`, `render`.
+/// - Input: `message` — String, `turns` — [ChatHistoryBuilder.Turn], `budgetTokens` — Int, `maxTurns` — Int, `systemPrompt` — String?
+/// - Output: CompiledContextPack?
+/// - What: Context pack built ONLY from the chat history — for chats without a project, where previous messages are the only context that exists. Like `compile`, the user's current message is always included first (the request is never shortened or hidden).
+/// - Dependencies: `ChatHistoryBuilder`, `Turn`, `CompiledContextPack`, `ContextSection`, `ContextManifest`
     package static func compileChatHistory(message: String,
                                    turns: [ChatHistoryBuilder.Turn],
                                    budgetTokens: Int = defaultBudgetTokens,

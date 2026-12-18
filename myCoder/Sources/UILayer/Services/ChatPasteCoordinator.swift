@@ -33,6 +33,10 @@ package final class ChatPasteCoordinator {
         self.firstResponderProvider = firstResponderProvider
     }
 
+    /// - Input: нет.
+    /// - Output: нет.
+    /// - What: на main ставит локальный keyDown-монитор один раз.
+    /// - Dependencies: `NSEvent.addLocalMonitorForEvents`, `monitor`.
     package func start() {
         dispatchPrecondition(condition: .onQueue(.main))
         guard monitor == nil else { return }
@@ -44,6 +48,10 @@ package final class ChatPasteCoordinator {
         fputs("MiMoPaste [coordinator] keyboard monitor installed\n", stderr)
     }
 
+    /// - Input: store и колбэк вставки текста.
+    /// - Output: нет.
+    /// - What: на main запоминает store и обработчик.
+    /// - Dependencies: `MainActor.assumeIsolated`, `MessageAttachmentStore`.
     package func register(store: MessageAttachmentStore, onInsertText: @escaping (String) -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
         MainActor.assumeIsolated {
@@ -56,6 +64,10 @@ package final class ChatPasteCoordinator {
         fputs("MiMoPaste [coordinator] store registered\n", stderr)
     }
 
+    /// - Input: store.
+    /// - Output: нет.
+    /// - What: на main сбрасывает store, если он совпадает, и колбэк.
+    /// - Dependencies: `MainActor.assumeIsolated`.
     package func unregister(store: MessageAttachmentStore) {
         dispatchPrecondition(condition: .onQueue(.main))
         MainActor.assumeIsolated {
@@ -66,6 +78,10 @@ package final class ChatPasteCoordinator {
     }
 
     @discardableResult
+    /// - Input: нет.
+    /// - Output: true, если вставка перехвачена.
+    /// - What: находит окно, проверяет key-window и маршрут вставки.
+    /// - Dependencies: `windowProvider`, `shouldPassThrough`, `handlePasteAction`.
     package func performPaste() -> Bool {
         dispatchPrecondition(condition: .onQueue(.main))
         // Headless/CLI-контекст (SwiftPM-тесты): `NSApp` там nil — IUO уронил бы
@@ -79,6 +95,10 @@ package final class ChatPasteCoordinator {
         return handlePasteAction(source: "menu-paste", window: window)
     }
 
+    /// - Input: `event`.
+    /// - Output: событие или nil, если вставка перехвачена.
+    /// - What: перехватывает Cmd+V и отдаёт его обработке вставки.
+    /// - Dependencies: `performPaste`, `NSEvent`.
     package func handleKeyDown(_ event: NSEvent) -> NSEvent? {
         dispatchPrecondition(condition: .onQueue(.main))
         guard event.modifierFlags.contains(.command),
@@ -94,6 +114,10 @@ package final class ChatPasteCoordinator {
         return handlePasteAction(source: "keyDown", window: event.window) ? nil : event
     }
 
+    /// - Input: первый респондер.
+    /// - Output: true, если вставку отдать системе.
+    /// - What: классифицирует респондер и смотрит вложения в буфере.
+    /// - Dependencies: `PasteRoutingDecision`, `PasteboardAttachmentDetector`.
     private func shouldPassThrough(firstResponder: NSResponder?) -> Bool {
         PasteRoutingDecision.shouldPassThrough(
             responder: PasteRoutingDecision.kind(of: firstResponder),
@@ -102,6 +126,10 @@ package final class ChatPasteCoordinator {
     }
 
     @discardableResult
+    /// - Input: источник и окно.
+    /// - Output: true, если вставка обработана.
+    /// - What: резолвит окно, проверяет key-window и импортирует вложения.
+    /// - Dependencies: `windowProvider`, `keyWindowCheck`, `MessageAttachmentStore`.
     private func handlePasteAction(source: String, window: NSWindow?) -> Bool {
         dispatchPrecondition(condition: .onQueue(.main))
         let resolvedWindow = window ?? windowProvider?() ?? NSApp?.keyWindow
@@ -158,12 +186,20 @@ package final class ChatPasteCoordinator {
         }
     }
 
+    /// - Input: источник, сообщение, store.
+    /// - Output: нет.
+    /// - What: делегирует `PasteDebugTrace.log`.
+    /// - Dependencies: `PasteDebugTrace`.
     private func log(_ source: String, _ message: String, store: MessageAttachmentStore?) {
         PasteDebugTrace.log(source, message, store: store)
     }
 }
 
 package final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// - Input: `notification`.
+    /// - Output: нет.
+    /// - What: запускает общий координатор вставки.
+    /// - Dependencies: `ChatPasteCoordinator.shared`.
     package func applicationDidFinishLaunching(_ notification: Notification) {
         ChatPasteCoordinator.shared.start()
     }

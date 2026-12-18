@@ -70,6 +70,10 @@ package struct InputCommandDropdownView: View {
         }
     }
 
+    /// - Input: `trigger` — контекст триггера.
+    /// - Output: нет.
+    /// - What: вставляет подсвеченный пункт, если индекс валиден.
+    /// - Dependencies: `DropdownKeyboardLogic.commitIndex`, `insert`.
     private func commitHighlighted(trigger: TriggerContext) {
         guard let idx = DropdownKeyboardLogic.commitIndex(highlight: highlighted, count: flatItems.count) else { return }
         insert(flatItems[idx], trigger: trigger)
@@ -77,10 +81,18 @@ package struct InputCommandDropdownView: View {
 
     private var flatItems: [CommandDropdownItem] { Array(items.prefix(30)) }
 
+    /// - Input: `item`.
+    /// - Output: индекс в плоском списке или -1.
+    /// - What: ищет по id.
+    /// - Dependencies: `flatItems`.
     private func flatIndex(of item: CommandDropdownItem) -> Int {
         flatItems.firstIndex(where: { $0.id == item.id }) ?? -1
     }
 
+    /// - Input: пункт, триггер, подсветка.
+    /// - Output: строка дропдауна.
+    /// - What: кнопка с иконкой и текстом, вставляет пункт по нажатию.
+    /// - Dependencies: `insert`, `CommandDropdownItem`.
     private func dropdownRow(_ item: CommandDropdownItem, trigger: TriggerContext, isHighlighted: Bool) -> some View {
         Button(action: { insert(item, trigger: trigger) }) {
             HStack(spacing: 8) {
@@ -110,6 +122,10 @@ package struct InputCommandDropdownView: View {
         .accessibilityLabel("\(item.title). \(item.subtitle)")
     }
 
+    /// - Input: пункт и триггер.
+    /// - Output: нет.
+    /// - What: применяет выбор к тексту и пишет usage для команд.
+    /// - Dependencies: `InputDropdownDataSource.applySelection`, `SlashCommandRegistry.recordUsage`.
     private func insert(_ item: CommandDropdownItem, trigger: TriggerContext) {
         let result = InputDropdownDataSource.applySelection(item, trigger: trigger, text: messageText)
         messageText = result.text

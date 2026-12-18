@@ -13,6 +13,7 @@ package enum DestructiveCommandApprovalLogic {
     /// Вход: вызов модели и корень проекта.
     /// Выход: approval с флагом `isDestructive` или nil.
     /// Зависимости: `WebToolAccessGate`, `WebToolApprovalDetails`.
+/// - What: собирает approval-запрос с `isDestructive` для деструктивного вызова, иначе nil.
     package static func approval(call: WebToolCall, projectRoot: String) -> PendingToolApproval? {
         guard WebToolAccessGate.destructiveReason(for: call) != nil else { return nil }
         let details = WebToolApprovalDetails(call: call, projectRoot: projectRoot)

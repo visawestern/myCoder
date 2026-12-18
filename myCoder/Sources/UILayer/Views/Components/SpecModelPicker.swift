@@ -168,6 +168,10 @@ package struct SpecModelPicker: View {
         }
     }
 
+    /// - Input: группа моделей.
+    /// - Output: секция провайдера с раскрытием.
+    /// - What: заголовок-кнопка и строки моделей, если не свернуто.
+    /// - Dependencies: `modelRow`, `collapsedProviders`, `SpecModelGroup`.
     private func providerSection(_ group: SpecModelGroup) -> some View {
         let isCollapsed = collapsedProviders.contains(group.id)
         return VStack(alignment: .leading, spacing: 1) {
@@ -219,6 +223,10 @@ package struct SpecModelPicker: View {
         }
     }
 
+    /// - Input: опция модели.
+    /// - Output: строка выбора модели.
+    /// - What: подсвечивает выбранную/наведённую и обновляет выбор по нажатию.
+    /// - Dependencies: `SpecModelOption`, `metadataCard`.
     private func modelRow(_ option: SpecModelOption) -> some View {
         let isSelected = option.providerID == providerID && option.modelID == modelID
         let isHovered = hoveredOption?.id == option.id
@@ -294,6 +302,10 @@ package struct SpecModelPicker: View {
         .background(Color.mimo.backgroundAlt.opacity(0.25))
     }
 
+    /// - Input: опция.
+    /// - Output: карточка метаданных модели.
+    /// - What: контекст, цены, возможности.
+    /// - Dependencies: `infoRow`, `capabilityRow`, `contextValue`, `outputValue`, `costValue`.
     private func metadataCard(_ option: SpecModelOption) -> some View {
         let metadata = option.metadata
         return VStack(alignment: .leading, spacing: 10) {
@@ -364,6 +376,10 @@ package struct SpecModelPicker: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
+    /// - Input: подпись и значение.
+    /// - Output: строка «подпись: значение».
+    /// - What: выравнивает по базовой линии.
+    /// - Dependencies: `interfaceFont`, `Color.mimo`.
     private func infoRow(_ label: String, value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
@@ -378,6 +394,10 @@ package struct SpecModelPicker: View {
         }
     }
 
+    /// - Input: подпись, иконка, значение.
+    /// - Output: строка возможности с цветом.
+    /// - What: рисует иконку и текст, цвет по значению.
+    /// - Dependencies: `capabilityValue`, `capabilityColor`.
     private func capabilityRow(_ label: String, systemImage: String, value: Bool?) -> some View {
         HStack(spacing: 6) {
             Image(systemName: systemImage)
@@ -394,6 +414,10 @@ package struct SpecModelPicker: View {
         }
     }
 
+    /// - Input: Bool?.
+    /// - Output: «Yes»/«No»/«Not reported».
+    /// - What: локализует три состояния.
+    /// - Dependencies: `L.t`.
     private func capabilityValue(_ value: Bool?) -> String {
         switch value {
         case .some(true): return L.t("Yes")
@@ -402,6 +426,10 @@ package struct SpecModelPicker: View {
         }
     }
 
+    /// - Input: Bool?.
+    /// - Output: цвет индикатора.
+    /// - What: success для true, muted иначе.
+    /// - Dependencies: `Color.mimo`.
     private func capabilityColor(_ value: Bool?) -> Color {
         switch value {
         case .some(true): return Color.mimo.success
@@ -410,6 +438,10 @@ package struct SpecModelPicker: View {
         }
     }
 
+    /// - Input: метаданные.
+    /// - Output: подпись контекстного окна или «Not reported».
+    /// - What: форматирует окно и помечает оценку.
+    /// - Dependencies: `ModelCapabilityLogic.contextLabel`, `L.t`.
     private func contextValue(_ metadata: SpecModelMetadata) -> String {
         guard metadata.effectiveContextWindow > 0 else { return L.t("Not reported") }
         let label = ModelCapabilityLogic.contextLabel(for: metadata.effectiveContextWindow)
@@ -418,6 +450,10 @@ package struct SpecModelPicker: View {
             : "\(label) \(L.t("tokens")) · \(L.t("estimated"))"
     }
 
+    /// - Input: метаданные.
+    /// - Output: подпись лимита вывода или «Not reported».
+    /// - What: форматирует лимит и помечает «estimated».
+    /// - Dependencies: `ModelCapabilityLogic.contextLabel`, `L.t`.
     private func outputValue(_ metadata: SpecModelMetadata) -> String {
         guard metadata.effectiveOutputLimit > 0 else { return L.t("Not reported") }
         let label = ModelCapabilityLogic.contextLabel(for: metadata.effectiveOutputLimit)
@@ -426,6 +462,10 @@ package struct SpecModelPicker: View {
             : "\(label) \(L.t("tokens"))"
     }
 
+    /// - Input: метаданные модели.
+    /// - Output: подпись стоимости (Free или цена вход/выход).
+    /// - What: форматирует цену в зависимости от пары input/output.
+    /// - Dependencies: `formatCost`, `L.t`.
     private func costValue(_ metadata: SpecModelMetadata) -> String {
         if metadata.isFree { return L.t("Free") }
         let input = metadata.costInput
@@ -442,6 +482,10 @@ package struct SpecModelPicker: View {
         }
     }
 
+    /// - Input: число.
+    /// - Output: целое без дробной части или строка с двумя знаками.
+    /// - What: округление для отображения цены.
+    /// - Dependencies: нет.
     private func formatCost(_ value: Double) -> String {
         if value == value.rounded() { return String(Int(value)) }
         return String(format: "%.2f", value)

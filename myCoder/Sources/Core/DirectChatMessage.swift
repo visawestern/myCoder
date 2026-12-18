@@ -43,6 +43,10 @@ package struct DirectChatMessage: Equatable {
     /// What the body's `content` field should be: the parts array when the
     /// message carries attachments, otherwise the plain text string (keeps
     /// backward compatibility for text-only conversations).
+    /// - Input: нет
+    /// - Output: Any
+    /// - What: message carries attachments, otherwise the plain text string (keeps backward compatibility for text-only conversations).
+    /// - Dependencies: нет
     package func serializedContent() -> Any {
         if let parts, !parts.isEmpty {
             return parts
@@ -52,6 +56,10 @@ package struct DirectChatMessage: Equatable {
 
     /// Build the OpenAI-compatible image parts for a clipboard image
     /// (reuses the data-URL convention; same contract as the ACP path).
+/// - Input: `image` — ClipboardImage
+/// - Output: [[String: Any]]
+/// - What: Build the OpenAI-compatible image parts for a clipboard image (reuses the data-URL convention; same contract as the ACP path).
+/// - Dependencies: `ClipboardImage`, `MessagePartsBuilder.dataURL`
     package static func imageParts(for image: ClipboardImage) -> [[String: Any]] {
         guard !image.base64.isEmpty else { return [] }
         return [
