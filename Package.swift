@@ -50,7 +50,8 @@ let package = Package(
             ],
             path: "myCoder/Sources/ServicesLogging",
             // Книга улучшений, п. 4.1: строгая проверка конкурентности
-            // включается по модулям, начиная с самого маленького.
+            // включается по модулям, начиная с самого маленького (Swift 6
+            // language mode недоступен при manifest 5.9).
             swiftSettings: [.unsafeFlags(["-strict-concurrency=complete"])]
         ),
         // Фоновые задачи, concurrency-примитивы, защита shell-команд и

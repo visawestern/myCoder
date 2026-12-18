@@ -10,7 +10,7 @@ import MyCoderTestSupport
 struct TryQuestionRatchetTests {
 
     /// Текущее число `try?` в myCoder/Sources. Только вниз.
-    static let ceiling = 1022
+    static let ceiling = 1014
 
     @Test("Число try? в исходниках не растёт")
     func noGrowth() throws {

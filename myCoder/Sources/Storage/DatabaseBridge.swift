@@ -97,21 +97,37 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
 
     /// Lifecycle status update for a sub-agent chat.
     package func setSubagentStatus(sessionID: String, status: String?) {
-        try? db.setSubagentStatus(sessionId: sessionID, status: status)
+        do {
+            try db.setSubagentStatus(sessionId: sessionID, status: status)
+        } catch {
+            AppLog.append("❌ Failed to persist subagent status: \(error)")
+        }
     }
 
     // MARK: - Expected tasks (orchestrator intake)
 
     package func insertExpectedTask(_ task: ExpectedTask) {
-        try? db.insertExpectedTask(task)
+        do {
+            try db.insertExpectedTask(task)
+        } catch {
+            AppLog.append("❌ Failed to persist expected task: \(error)")
+        }
     }
 
     package func updateExpectedTask(_ task: ExpectedTask) {
-        try? db.updateExpectedTask(task)
+        do {
+            try db.updateExpectedTask(task)
+        } catch {
+            AppLog.append("❌ Failed to update expected task: \(error)")
+        }
     }
 
     package func deleteExpectedTask(id: UUID) {
-        try? db.deleteExpectedTask(id: id)
+        do {
+            try db.deleteExpectedTask(id: id)
+        } catch {
+            AppLog.append("❌ Failed to delete expected task: \(error)")
+        }
     }
 
     package func expectedTasks(sessionId: String) -> [ExpectedTask] {
@@ -123,7 +139,11 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     }
 
     package func markInFlightExpectedTasksInterrupted() {
-        try? db.markInFlightExpectedTasksInterrupted()
+        do {
+            try db.markInFlightExpectedTasksInterrupted()
+        } catch {
+            AppLog.append("❌ Failed to mark interrupted expected tasks: \(error)")
+        }
     }
 
     /// Sub-agent chats of `parentID` from the program database.
@@ -195,8 +215,12 @@ package class DatabaseBridge: ObservableObject, @unchecked Sendable {
             // passed. `createSession` is called again when a remote session is
             // mirrored locally, so duplicate must stay a no-op instead of an
             // error.
-            _ = try? db.updateSessionTitle(sessionId: id, title: title)
-            _ = try? db.updateSessionModel(sessionId: id, modelId: modelId, providerId: providerId)
+            do {
+                try db.updateSessionTitle(sessionId: id, title: title)
+                try db.updateSessionModel(sessionId: id, modelId: modelId, providerId: providerId)
+            } catch {
+                AppLog.append("❌ Failed to refresh mirrored session metadata: \(error)")
+            }
         } catch {
            AppLog.append("❌ Failed to create session: \(error)")
         }
