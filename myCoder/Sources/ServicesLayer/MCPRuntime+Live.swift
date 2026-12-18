@@ -5,7 +5,7 @@ import MyCoderCore
 import MyCoderStorage
 
 /// Живая сессия одного MCP-сервера (stdio-процесс или HTTP-конец).
-private protocol MCPSession: AnyObject, Sendable {
+package protocol MCPSession: AnyObject, Sendable {
     var serverID: String { get }
     /// - Input: `listTools` — нет входов.
     /// - Output: дескрипторы тулов сервера.
@@ -28,19 +28,26 @@ private protocol MCPSession: AnyObject, Sendable {
 /// Читатель в отдельном хендлере раскладывает ответы по `id`; одна
 /// outstanding-запросная пара за раз (сериализация локом) — серверы
 /// однопоточны по протоколу на практике, а порядок не теряется.
-private final class StdioMCPSession: MCPSession, @unchecked Sendable {
-    let serverID: String
+///
+/// Книга, п. 4.2 — одно из трёх оставшихся исключений `@unchecked Sendable`.
+/// Вызов синхронный и блокирует поток до ответа сервера или таймаута; для
+/// этого нужно ожидание с сигналом (`NSCondition.wait(until:)`), которого у
+/// `Mutex` нет. Поэтому `pending` живёт под `condition`, а `nextID` и порядок
+/// запрос/ответ — под `requestLock`; буфер stdout переведён на `Mutex`.
+/// `Process`/`FileHandle` не `Sendable`, но после `init` только читаются.
+/// Тест: `ServicesTests/StdioMCPSessionConcurrencyTests`.
+package final class StdioMCPSession: MCPSession, @unchecked Sendable {
+    package let serverID: String
     private let process = Process()
     private let inputHandle: FileHandle
     private let requestLock = NSLock()
-    private let bufferLock = NSLock()
     private let condition = NSCondition()
     private var pending: [Int: String] = [:]
-    private var buffer = Data()
+    private let buffer = Mutex(Data())
     private var nextID = 1
     private let timeout: TimeInterval
 
-    init(server: MCPServerEntry, timeout: TimeInterval) throws {
+    package init(server: MCPServerEntry, timeout: TimeInterval) throws {
         self.serverID = server.id
         self.timeout = timeout
         let command = server.command ?? ""
@@ -79,20 +86,21 @@ private final class StdioMCPSession: MCPSession, @unchecked Sendable {
     /// - Input: `ingest` — прочитанные данные stdout.
     /// - Output: нет.
     /// - What: накапливает буфер, режет по строкам и раскладывает ответы по id.
-    /// - Dependencies: нет.
+    /// - Dependencies: `Mutex` буфера, `condition`.
     private func ingest(_ data: Data) {
         guard !data.isEmpty else { return }
-        bufferLock.lock()
-        buffer.append(data)
-        var lines: [String] = []
-        while let newline = buffer.firstIndex(of: 0x0A) {
-            let slice = buffer[..<newline]
-            buffer = buffer[(newline + 1)...]
-            if let text = String(data: slice, encoding: .utf8), !text.isEmpty {
-                lines.append(text)
+        let lines: [String] = buffer.withLock { buffer in
+            buffer.append(data)
+            var lines: [String] = []
+            while let newline = buffer.firstIndex(of: 0x0A) {
+                let slice = buffer[..<newline]
+                buffer = buffer[(newline + 1)...]
+                if let text = String(data: slice, encoding: .utf8), !text.isEmpty {
+                    lines.append(text)
+                }
             }
+            return lines
         }
-        bufferLock.unlock()
         for line in lines {
             guard let parsed = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                   let id = (parsed["id"] as? NSNumber)?.intValue else { continue }
@@ -167,7 +175,7 @@ private final class StdioMCPSession: MCPSession, @unchecked Sendable {
     /// - Output: дескрипторы тулов сервера.
     /// - What: initialize + notifications/initialized + tools/list; HTTP — с сессионным id.
     /// - Dependencies: транспорт сессии.
-    func listTools() throws -> [MCPToolDescriptor] {
+    package func listTools() throws -> [MCPToolDescriptor] {
         try handshake()
         let response = try request(method: "tools/list", params: [:])
         return try MCPJSONRPC.tools(serverID: serverID, fromJSON: response)
@@ -177,7 +185,7 @@ private final class StdioMCPSession: MCPSession, @unchecked Sendable {
     /// - Output: текст результата.
     /// - What: tools/call по stdio, ответ через MCPJSONRPC.callText.
     /// - Dependencies: request.
-    func callTool(name: String, arguments: [String: Any]) throws -> String {
+    package func callTool(name: String, arguments: [String: Any]) throws -> String {
         let response = try request(method: "tools/call", params: [
             "name": name,
             "arguments": arguments
@@ -189,7 +197,7 @@ private final class StdioMCPSession: MCPSession, @unchecked Sendable {
     /// - Output: нет.
     /// - What: завершает процесс сервера (stdio) / ничего (HTTP).
     /// - Dependencies: нет.
-    func terminate() {
+    package func terminate() {
         if process.isRunning { process.terminate() }
     }
 }

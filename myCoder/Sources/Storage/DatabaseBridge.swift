@@ -11,15 +11,19 @@ import SQLite
 /// сабагентов, HTTP-хендлеры API-сервера). Конformance помечен `@unchecked`,
 /// чтобы мост можно было передавать за пределы главного актора без
 /// изменения этого, уже существующего, поведения.
+///
+/// Книга, п. 4.2 — одно из трёх оставшихся исключений `@unchecked Sendable`.
+/// Своего изменяемого состояния у моста нет: все поля `let`. Причина
+/// исключения — `DatabaseManager`: его SQLite-связь (`Connection` из
+/// SQLite.swift) не `Sendable`, а доступ к ней сериализует собственная
+/// очередь менеджера и транзакции. Перевод менеджера на `Sendable` — отдельная
+/// работа по хранилищу, не правка моста.
+/// Тест: `StorageTests/DatabaseBridgeConcurrencyTests`.
 package class DatabaseBridge: ObservableObject, @unchecked Sendable {
     package static let shared = DatabaseBridge()
     
     package let db: DatabaseManager
     private let apiKeyStore = ProviderAPIKeyStore.shared
-
-    /// Production uses the process-wide store; tests can inject an independent
-    /// in-memory manager without resetting global state.
-    private var cancellables = Set<AnyCancellable>()
 
     /// DI-шов: изолированный home для тестов per-project БД. Дефолт — реальный
     /// home (прод-поведение не меняется). `let`, а не `var`: у общего

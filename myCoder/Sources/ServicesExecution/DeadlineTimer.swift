@@ -14,6 +14,13 @@ import MyCoderStorage
 /// One dedicated thread owns every deadline: it waits for the earliest due
 /// date and fires the callbacks itself. The timing then depends on nothing
 /// but the clock, never on how busy the process is.
+///
+/// Книга, п. 4.2 — одно из трёх оставшихся исключений `@unchecked Sendable`.
+/// Поток таймера спит до ближайшего срока и просыпается от нового, более
+/// раннего: нужно ожидание с таймаутом и сигналом (`NSCondition`), которого
+/// у `Mutex` нет. Всё изменяемое (`entries`, `threadStarted`) читается и
+/// пишется только под `condition`; колбэки вызываются вне него.
+/// Тест: `ServicesExecutionTests/DeadlineTimerConcurrencyTests`.
 package final class DeadlineTimer: @unchecked Sendable {
 
     /// Shared instance: one timer thread for the whole process.
