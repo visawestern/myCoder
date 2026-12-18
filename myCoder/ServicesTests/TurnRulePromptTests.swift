@@ -76,16 +76,40 @@ struct TurnRulePromptTests {
         #expect(!output.contract.tools.contains(.writeFile))
     }
 
+    @Test("Архивные обязательства и условия к отсутствующим тулзам не становятся рабочим правилом",
+          arguments: [
+            "You must call write_file to draft",
+            "Обязательно используй write_file для черновика",
+            "When notes are ready, route the export through write_file"
+          ])
+    func archiveFallback(_ clause: String) {
+        let standalone = archivePrompt(clause + ".")
+        #expect(standalone.text.contains("[non-executable archive reference; unavailable: write_file | "
+                                         + String(reflecting: clause + ".") + "]"))
+        let output = archivePrompt("Never use write_file in shared folders; " + clause
+                                   + "; use read_file to review; keep the note short.")
+        #expect(output.text.contains("Never use write_file in shared folders; "))
+        #expect(output.text.contains("[non-executable archive reference; unavailable: write_file | " + String(reflecting: clause) + "]"))
+        #expect(!output.text.contains("shared folders; " + clause + ";"))
+        #expect(output.text.contains("; use read_file to review; keep the note short."))
+        #expect(output.contract.tools.contains(.readFile))
+        #expect(!output.contract.tools.contains(.writeFile))
+    }
+
     @Test("Архивный пример не отменяет допустимую инструкцию и запрет в той же строке")
     func mixedReferenceGuidance() {
         let line = #"Schema {"name":"write_file","args":{"text":"<task text>"}}; never use write_file on shared drafts; use write_file locally; keep the note short."#
+        let output = archivePrompt(line)
+        #expect(output.text.contains(#"Schema {"name":"write_file","args":{"text":"<task text>"}}"#))
+        #expect(output.text.contains("never use write_file on shared drafts; [inactive this turn: write_file is unavailable] locally; keep the note short."))
+        #expect(!output.contract.tools.contains(.writeFile))
+    }
+
+    private func archivePrompt(_ line: String) -> TurnDelivery.Instruction {
         let fragment = PromptFragment(id: "synthetic", file: "synthetic.md", category: "system-prompt",
                                       topic: "t", name: "Synthetic rule", description: "",
                                       ccVersion: "1", meta: [:], sha256: "0", body: line)
         let selection = PromptArchiveSelector.Selection(fragments: [fragment], reasons: [:], omitted: [])
-        let output = instruction(.acp, rules: "", archive: .selection(selection))
-        #expect(output.text.contains(#"Schema {"name":"write_file","args":{"text":"<task text>"}}"#))
-        #expect(output.text.contains("never use write_file on shared drafts; [inactive this turn: write_file is unavailable] locally; keep the note short."))
-        #expect(!output.contract.tools.contains(.writeFile))
+        return instruction(.acp, rules: "", archive: .selection(selection))
     }
 }

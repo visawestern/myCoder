@@ -27,12 +27,36 @@ enum TurnRulePrompt {
         | "(?:\\.|[^"\\])*" | [`]+[^`]*[`]+ | <[^>]*>
         """#)
 
-    /// - Input: копия текста и имена из неизменяемого контракта хода.
+    // Цитаты, inline-код и угловые заполнители не являются границами фразы.
+    private static let archiveSeparators = try! NSRegularExpression(pattern: #"""
+        (?ix)
+        "(?:\\.|[^"\\])*" | [`]+[^`]*[`]+ | <[^<>]*>
+        | (?<separator>[.;!?]\h+|,\h+(?=(?:and|but|then|и|но|затем)\h+))
+        """#)
+    private static let archiveProhibition = try! NSRegularExpression(pattern: #"""
+        (?ix)
+        ^\h*(?:(?:[-*+]|\d+[.)])\h+)?(?:(?:and|but|then|и|но|затем)\h+)?
+        (?:(?:you\h+)?(?:never|(?:must|should|do)\h+not|don['’]t)|(?:никогда\h+)?не)\h+
+        (?:use|call|invoke|используй(?:те)?|вызови(?:те)?|примени(?:те)?)\h+(?:the\h+)?
+        (?<quote>[`"]?)[a-z][a-z0-9_]*\k<quote>(?![\p{L}\p{N}_/:`"-]|\.[\p{L}\p{N}_])
+        """#)
+    private static let inactiveNote = #"\[inactive this turn: [a-z0-9_]+ is unavailable\]"#
+
+    /// - Input: копия текста владельца и имена контракта.
+    /// - Output: правила с локальными пометками, без изменения сохранённого текста.
+    /// - What: проекция только явных требований; архивный фильтр к владельцу не применяется.
+    /// - Dependencies: scoped(_:allowed:archiveTools:).
+    static func scoped(_ text: String, allowed names: [String]) -> String {
+        scoped(text, allowed: names, archiveTools: nil)
+    }
+
+    /// - Input: копия текста, имена контракта и, для архива, доступные штатные тулы.
     /// - Output: все строки текста с ограничением области и локальными пометками.
     /// - What: маркирует явные требования отсутствующих известных тулов,
     ///   не меняя правила в профиле, запреты, условия, JSON и Markdown-примеры.
-    /// - Dependencies: WebEmulatedTool, annotate, fenceRun.
-    static func scoped(_ text: String, allowed names: [String]) -> String {
+    /// - Dependencies: WebEmulatedTool, annotate, fenceRun, restrictArchive.
+    static func scoped(_ text: String, allowed names: [String],
+                       archiveTools: [WebEmulatedTool]?) -> String {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return text }
         let allowed = Set(names)
         var fence: (marker: Character, width: Int)?
@@ -50,7 +74,9 @@ enum TurnRulePrompt {
                 fence = run
                 return line
             }
-            return annotate(line, allowed: allowed)
+            let annotated = annotate(line, allowed: allowed)
+            guard let archiveTools else { return annotated }
+            return restrictArchive(annotated, tools: archiveTools)
         }
         return scope + "\n\n" + lines.joined(separator: "\n")
     }
@@ -72,6 +98,51 @@ enum TurnRulePrompt {
             result.replaceCharacters(in: action, with: "[inactive this turn: \(name) is unavailable]")
         }
         return result as String
+    }
+
+    /// - Input: архивная строка после точных пометок и её доступные инструменты.
+    /// - Output: разделители и безопасные фразы сохраняются; сомнительные отмечены отдельно.
+    /// - What: не ослабляет прежний архивный фильтр ссылок на отсутствующие инструменты.
+    ///   Только для архива: свободный текст владельца не проходит через этот детектор.
+    /// - Dependencies: archiveSeparators, restrictArchiveClause.
+    private static func restrictArchive(_ line: String, tools: [WebEmulatedTool]) -> String {
+        let end = NSRange(line.startIndex..., in: line).length
+        let view = line as NSString
+        let separators = archiveSeparators.matches(in: line, range: NSRange(location: 0, length: end))
+        var start = 0
+        var result = ""
+        for separator in separators.map({ $0.range(withName: "separator") }) where separator.location != NSNotFound {
+            result += restrictArchiveClause(view.substring(with: NSRange(location: start,
+                                  length: separator.location - start)), tools: tools)
+            result += view.substring(with: separator)
+            start = NSMaxRange(separator)
+        }
+        return result + restrictArchiveClause(view.substring(from: start), tools: tools)
+    }
+
+    /// - Input: одна архивная фраза и доступные инструменты.
+    /// - Output: оригинальная фраза либо явно неисполняемая справка с причиной.
+    /// - What: проверяет широким детектором лишь часть вне точного запрета,
+    ///   пометки недоступности и самостоятельного JSON-примера. Не угадывает
+    ///   модальность или исполнение сложного условия.
+    /// - Dependencies: HarnessDecisionLogic.missingTools, JSONSerialization, archiveProhibition.
+    private static func restrictArchiveClause(_ clause: String, tools: [WebEmulatedTool]) -> String {
+        let inspection = clause.replacingOccurrences(of: inactiveNote, with: "", options: .regularExpression)
+        var payload = inspection.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let prefix = payload.range(of: #"^schema\b\s*:?\s*"#, options: [.regularExpression, .caseInsensitive]) {
+            payload.removeSubrange(prefix)
+        }
+        if payload.hasPrefix("{"),
+           (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) != nil { return clause }
+
+        let prohibition = archiveProhibition.firstMatch(in: inspection,
+                                                       range: NSRange(inspection.startIndex..., in: inspection))
+        let candidate = prohibition.map { (inspection as NSString).substring(from: NSMaxRange($0.range)) }
+            ?? inspection
+        let missing = HarnessDecisionLogic.missingTools(requiredBy: [candidate], tools: tools)
+        guard !missing.isEmpty else { return clause }
+        let names = missing.map(\.rawValue).joined(separator: ", ")
+        return "[non-executable archive reference; unavailable: \(names) | \(String(reflecting: clause))]"
     }
 
     /// - Input: начало строки после горизонтального отступа.

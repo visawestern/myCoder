@@ -143,7 +143,7 @@ extension TurnToolContract {
             case "Rules", "Safety", "Tool preamble", "Tool guide", "Native tool contract", "Catalog":
                 return block
             case "Reference guidance":
-                return .init(title: block.title, text: TurnRulePrompt.scoped(block.text, allowed: names))
+                return .init(title: block.title, text: TurnRulePrompt.scoped(block.text, allowed: names, archiveTools: tools))
             default: break
             }
             let lines = block.text.components(separatedBy: "\n").compactMap { line -> String? in
