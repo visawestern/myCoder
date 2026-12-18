@@ -37,6 +37,7 @@
 - Книга 4.2: NoStopOrderStore, QualityGateRoundStore, кэш WebProviderConfig, circuit breaker FallbackRouter (без nonisolated(unsafe)) и ChatDraftWriter переведены на Mutex
 - Книга 4.2: отметка в книге — 3 исключения @unchecked Sendable с тестами, NSLock 56 → 14
 - Влита ветка зачистки линтера (function-contract 3 650 → 196), исправлены 9 ошибок сборки из неё; прогресс 1.2, 1.3, 9.3 в книге
+- Исправлена ещё одна ошибка сборки из ветки зачистки: approvalCard перенесён в MessageRowView+Parts как private, а вызывается из MessageRowView
 
 #### Книга улучшений (2026-12-17)
 

@@ -196,7 +196,7 @@ extension MessageRow {
     /// - Output: карточка одобрения инструмента.
     /// - What: собирает WebToolApprovalCardView с уведомлением и флагом destructive.
     /// - Dependencies: `WebToolApprovalCardView`, `PendingToolApproval`.
-    private func approvalCard(_ approval: PendingToolApproval) -> some View {
+    func approvalCard(_ approval: PendingToolApproval) -> some View {
         WebToolApprovalCardView(
             approvalID: approval.id,
             tool: approval.tool,
