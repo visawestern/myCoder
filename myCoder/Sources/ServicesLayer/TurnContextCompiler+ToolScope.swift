@@ -23,10 +23,11 @@ extension TurnContextCompiler {
     static func scopedToTurnTools(_ section: ContextSection, toolNames: [String]?) -> ContextSection {
         guard let toolNames else { return section }
         let tools = toolNames.compactMap(WebEmulatedTool.init(rawValue:))
-        guard !HarnessDecisionLogic.missingTools(requiredBy: [section.body], tools: tools).isEmpty else {
-            return section
-        }
-        return ContextSection(title: section.title,
-                              body: TurnRulePrompt.scoped(section.body, allowed: toolNames))
+        let missingBuiltins = HarnessDecisionLogic.missingTools(requiredBy: [section.body], tools: tools)
+        // Даже полный штатный каталог не гарантирует доступность динамических
+        // MCP-схем. Разбор явных команд сверяет имя с контрактом целиком.
+        let body = TurnRulePrompt.scoped(section.body, allowed: toolNames, archiveTools: nil,
+                                         onlyIfChanged: missingBuiltins.isEmpty)
+        return ContextSection(title: section.title, body: body)
     }
 }

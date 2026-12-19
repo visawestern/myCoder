@@ -92,4 +92,65 @@ struct TurnContextToolScopeTests {
         let allowed = TurnContextCompiler.scopedToTurnTools(skill, toolNames: names + ["browser_fetch", "git_commit"])
         #expect(allowed == skill)
     }
+
+    @Test("Единственная команда MCP из проекта или навыка сверяется с отправленными схемами",
+          arguments: ["AGENTS.md", "SKILL.md"], [false, true])
+    func dynamicToolOnWire(source: String, full: Bool) throws {
+        let root = try project()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let skills = root.appendingPathComponent("skills")
+        let skill = skills.appendingPathComponent("contractexample")
+        try FileManager.default.createDirectory(at: skill, withIntermediateDirectories: true)
+        let rules = root.appendingPathComponent("AGENTS.md")
+        let file = source == "AGENTS.md" ? rules : skill.appendingPathComponent("SKILL.md")
+        if source == "SKILL.md" { try FileManager.default.removeItem(at: rules) }
+        let item = MCPToolDescriptor(serverID: "demo", name: "lookup", description: "Read docs",
+                                     inputSchemaJSON: #"{"type":"object","properties":{}}"#)
+        let command = "Use mcp__demo__lookup."
+        let inactive = "[inactive this turn: mcp__demo__lookup is unavailable]"
+        try command.write(to: file, atomically: true, encoding: .utf8)
+        let query = "Explain contractexample"
+        for available in [false, true] {
+            let turn = TurnDelivery.build(
+                route: route, userRules: "", projectRoot: root.path, isProject: true, agentMode: .build,
+                forceAllTools: full, homeDirectory: root, message: query, archive: .disabled,
+                mcpTools: available ? [item] : [])
+            let contract = turn.contract
+            #expect((contract.tools.count == WebEmulatedTool.allCases.count) == full)
+            let pack = TurnContextCompiler.compile(
+                message: query, board: .init(projectPath: root.path, entries: [], builtAt: .distantPast),
+                projectRoot: root.path, toolNames: contract.names, skillsDirectory: skills).text
+            let request = DirectChatClient.requestBody(
+                model: "m", messages: [.init(role: "system", content: turn.text), .init(role: "user", content: pack)],
+                tools: contract.nativeTools(supported: true))
+            let body = try #require(try JSONSerialization.jsonObject(with: request.encoded()) as? [String: Any])
+            let schemas = try #require(body["tools"] as? [[String: Any]])
+            let sent = schemas.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
+            #expect(sent == contract.names)
+            #expect(sent.contains(item.qualifiedName) == available)
+            let messages = try #require(body["messages"] as? [[String: Any]])
+            #expect(messages.last?["content"] as? String == pack)
+            #expect(pack.contains(command) == available)
+            #expect(pack.contains(inactive) == !available)
+        }
+        #expect(try String(contentsOf: file, encoding: .utf8) == command)
+    }
+
+    @Test("Запрет, пример и разрешённый вызов MCP сохраняются при отключении соседней команды")
+    func mixedMCPRules() {
+        let retained = """
+        Never use mcp__demo__lookup.
+        ```text
+        Use mcp__demo__lookup.
+        ```
+        Call mcp__demo__allowed.
+        """
+        let section = ContextSection(title: "AGENTS.md", body: retained + "\nUse mcp__demo__lookup.")
+        let names = ["mcp__demo__allowed"]
+        let output = TurnContextCompiler.scopedToTurnTools(section, toolNames: names)
+        #expect(output.body.hasSuffix(retained + "\n[inactive this turn: mcp__demo__lookup is unavailable]."))
+        #expect(TurnContextCompiler.scopedToTurnTools(section, toolNames: nil) == section)
+        let unchanged = ContextSection(title: "AGENTS.md", body: retained)
+        #expect(TurnContextCompiler.scopedToTurnTools(unchanged, toolNames: names) == unchanged)
+    }
 }

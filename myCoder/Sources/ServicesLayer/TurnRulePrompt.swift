@@ -57,13 +57,14 @@ enum TurnRulePrompt {
         scoped(text, allowed: names, archiveTools: nil)
     }
 
-    /// - Input: копия текста, имена контракта и, для архива, доступные штатные тулы.
+    /// - Input: копия текста, имена контракта, для архива — доступные штатные инструменты.
+    ///   В секциях контекста без конфликтов можно опустить вводное ограничение.
     /// - Output: все строки текста с ограничением области и локальными пометками.
     /// - What: маркирует явные требования отсутствующих известных тулов,
     ///   не меняя правила в профиле, запреты, условия, JSON и Markdown-примеры.
     /// - Dependencies: WebEmulatedTool, annotate, fenceRun, restrictArchive.
     static func scoped(_ text: String, allowed names: [String],
-                       archiveTools: [WebEmulatedTool]?) -> String {
+                       archiveTools: [WebEmulatedTool]?, onlyIfChanged: Bool = false) -> String {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return text }
         let allowed = Set(names)
         var fence: (marker: Character, width: Int)?
@@ -85,7 +86,9 @@ enum TurnRulePrompt {
             guard let archiveTools else { return annotated }
             return restrictArchive(annotated, tools: archiveTools)
         }
-        return scope + "\n\n" + lines.joined(separator: "\n")
+        let projected = lines.joined(separator: "\n")
+        if onlyIfChanged && projected == text { return text }
+        return scope + "\n\n" + projected
     }
 
     /// - Input: строка вне Markdown-блока, разрешённые имена.
