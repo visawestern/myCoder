@@ -26,7 +26,10 @@ package struct StreamingToolProgress: Sendable {
                                  cut: Bool = false, now: Date = Date()) -> [String] {
         var next: [Int: StreamingToolCard] = [:]
         var lines: [String] = []
-        let blocks = StreamingToolCallCardLogic.toolFences(in: text)
+        // The final transport drops sparse slots without a name. Once a
+        // named native call arrives, a text fence is no longer a tool call.
+        let hasNativeCall = calls.contains(where: \.isComplete)
+        let blocks = hasNativeCall ? [] : StreamingToolCallCardLogic.toolFences(in: text)
         // У нативных вызовов индексы неотрицательные. Отрицательные
         // номера различают соседние текстовые записи даже в одном чанке.
         let closed = blocks.count - (blocks.last?.closed == false ? 1 : 0)
@@ -47,7 +50,7 @@ package struct StreamingToolProgress: Sendable {
             }
         }
         completedBlocks = closed
-        for (index, call) in calls.enumerated() where !call.name.isEmpty {
+        for (index, call) in calls.enumerated() where call.isComplete {
             next[index] = StreamingToolCallCardLogic.card(
                 name: call.name, arguments: call.arguments, startedAt: starts[index],
                 now: now, truncatedByLimit: cut)
