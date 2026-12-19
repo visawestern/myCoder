@@ -84,16 +84,20 @@ package enum StreamingToolCallCardLogic {
     /// - Input: один внешний блок tool до закрывающего маркера и часы.
     /// - Output: карточка этого вызова или nil.
     /// - What: обрабатывает также последний фрагмент, закрывающий блок.
-    /// - Dependencies: toolName, card(name:arguments:startedAt:now:truncatedByLimit:).
+    /// - Dependencies: StreamingJSONFields, card(name:arguments:fields:startedAt:now:truncatedByLimit:).
     static func card(block source: Substring, startedAt: Date?, now: Date,
                      truncatedByLimit: Bool) -> StreamingToolCard? {
         let block = String(source.dropFirst("```tool".count)
             .drop(while: \.isWhitespace))
-        let firstLine = block.split(maxSplits: 1, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-            .first.map(String.init) ?? ""
-        let name = toolName(in: firstLine, block: block)
-        guard !name.isEmpty else { return nil }
-        return card(name: name, arguments: block, startedAt: startedAt,
+        let call: (name: String, arguments: [String: String])
+        let prefix = block.prefix(while: { !$0.isWhitespace && $0 != "{" })
+        if WebToolProtocolEmulator.canonicalToolName(String(prefix)) != nil {
+            call = (String(prefix), StreamingJSONFields.strings(in: String(block.dropFirst(prefix.count))))
+        } else {
+            guard let decoded = StreamingJSONFields.call(in: block) else { return nil }
+            call = decoded
+        }
+        return card(name: call.name, arguments: block, fields: call.arguments, startedAt: startedAt,
                     now: now, truncatedByLimit: truncatedByLimit)
     }
 
@@ -103,10 +107,19 @@ package enum StreamingToolCallCardLogic {
     /// - Dependencies: WebToolProtocolEmulator, StreamingJSONFields, SecretRedactor.
     package static func card(name: String, arguments: String, startedAt: Date?, now: Date,
                              truncatedByLimit: Bool) -> StreamingToolCard? {
+        return card(name: name, arguments: arguments, fields: StreamingJSONFields.strings(in: arguments),
+                    startedAt: startedAt, now: now, truncatedByLimit: truncatedByLimit)
+    }
+
+    /// - Input: имя, исходный срез, строки выбранного объекта аргументов и часы.
+    /// - Output: живая карточка для известного инструмента.
+    /// - What: канонизирует аргументы, показывает размер UTF-8 и маскирует хвост.
+    /// - Dependencies: WebToolProtocolEmulator, SecretRedactor, previewText.
+    private static func card(name: String, arguments: String, fields parsed: [String: String],
+                             startedAt: Date?, now: Date, truncatedByLimit: Bool) -> StreamingToolCard? {
         guard let canonical = WebToolProtocolEmulator.canonicalToolName(name),
               let tool = WebEmulatedTool(rawValue: canonical) else { return nil }
-        let fields = WebToolProtocolEmulator.normalizedArguments(
-            for: tool, from: StreamingJSONFields.strings(in: arguments))
+        let fields = WebToolProtocolEmulator.normalizedArguments(for: tool, from: parsed)
         let target = ["path", "command", "query", "pattern", "url", "branch", "message"]
             .compactMap { fields[$0] }.first
         let content: String
@@ -193,22 +206,6 @@ package enum StreamingToolCallCardLogic {
         byte == 0x20 || byte == 0x09
     }
 
-    /// - Input: первая строка блока и весь блок.
-    /// - Output: имя известного инструмента или пустая строка.
-    /// - What: понимает JSON (`"name": "write_file"`) и сокращённую запись.
-    /// - Dependencies: `WebEmulatedTool.allCases`, `match`.
-    private static func toolName(in firstLine: String, block: String) -> String {
-        if let jsonName = match(#""name"\s*:\s*"([A-Za-z0-9_\-]+)""#, in: block) {
-            return jsonName
-        }
-        let trimmed = firstLine.trimmingCharacters(in: .whitespaces)
-        if let first = trimmed.split(whereSeparator: \.isWhitespace).first {
-            let candidate = String(first).trimmingCharacters(in: CharacterSet(charactersIn: "{\"',"))
-            return candidate
-        }
-        return ""
-    }
-
     /// - Input: содержимое без секретов.
     /// - Output: последние три непустые строки, до 240 символов.
     /// - What: ограничивает объём данных, остающийся в карточке.
@@ -221,17 +218,5 @@ package enum StreamingToolCallCardLogic {
         let limit = 240
         if tail.count <= limit { return tail }
         return "…" + String(tail.suffix(limit))
-    }
-
-    /// - Input: шаблон и текст.
-    /// - Output: первая захваченная группа.
-    /// - What: читает имя вызова в ещё не закрытом объекте.
-    /// - Dependencies: NSRegularExpression.
-    private static func match(_ pattern: String, in text: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
-              match.numberOfRanges > 1,
-              let range = Range(match.range(at: 1), in: text) else { return nil }
-        return String(text[range])
     }
 }
