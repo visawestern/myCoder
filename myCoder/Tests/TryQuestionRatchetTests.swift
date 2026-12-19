@@ -10,7 +10,7 @@ import MyCoderTestSupport
 struct TryQuestionRatchetTests {
 
     /// Текущее число `try?` в myCoder/Sources. Только вниз.
-    static let ceiling = 894
+    static let ceiling = 893
 
     /// Потолок `try?` в Storage: каждое оставшееся — осознанный best-effort.
     static let storageCeiling = 14

@@ -304,7 +304,7 @@ private actor SubagentPromptTransport: ChatTransport {
     /// - What: делает раунд `callModel`, сохраняет ответ модели в дочернюю
     ///   сессию, уведомляет UI и отдаёт текст + разобранные вызовы.
     /// - Dependencies: `SubagentRunner.callModel`, `DatabaseBridge`,
-    ///   `WebToolProtocolEmulator`.
+    ///   `WebToolProtocolEmulator`, `TransportToolCalls`.
     func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
         var names: [String: String] = [:]
         for message in request.messages {
@@ -327,12 +327,10 @@ private actor SubagentPromptTransport: ChatTransport {
         )
         NotificationCenter.default.post(name: .subagentSessionChanged, object: nil)
         var events: [TransportEvent] = [.text(response)]
+        // Одно правило разбора для всех транспортов (книга, п. 2.1, 2.2).
         if !WebToolProtocolEmulator.isFinalResponse(response) {
-            for call in WebToolProtocolEmulator.parseToolCalls(from: response) {
-                let args = (try? JSONSerialization.data(withJSONObject: call.arguments))
-                    .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-                events.append(.toolCall(NativeToolCall(
-                    id: UUID().uuidString, name: call.name, arguments: args)))
+            for call in TransportToolCalls.resolve(native: [], content: response, finishReason: "stop") {
+                events.append(.toolCall(call))
             }
         }
         events.append(.finish(reason: "stop"))

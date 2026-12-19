@@ -180,7 +180,7 @@ private actor RolePromptTransport: ChatTransport {
     /// - Output: поток событий транспорта.
     /// - What: делает один текстовый запрос send, копит usage/сырые ответы,
     ///   нормализует tool-блоки в нативные вызовы (кроме последнего раунда).
-    /// - Dependencies: `send`, `render`, `WebToolProtocolEmulator`.
+    /// - Dependencies: `send`, `render`, `WebToolProtocolEmulator`, `TransportToolCalls`.
     func stream(_ request: TurnRequest) async throws -> AsyncThrowingStream<TransportEvent, Error> {
         rounds += 1
         let round = rounds
@@ -196,12 +196,10 @@ private actor RolePromptTransport: ChatTransport {
         if let reasoning = result.reasoning, !reasoning.isEmpty {
             events.append(.reasoning(reasoning))
         }
+        // Одно правило разбора для всех транспортов (книга, п. 2.1, 2.2).
         if round <= maxRounds, !WebToolProtocolEmulator.isFinalResponse(result.text) {
-            for call in WebToolProtocolEmulator.parseToolCalls(from: result.text) {
-                let args = (try? JSONSerialization.data(withJSONObject: call.arguments))
-                    .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-                events.append(.toolCall(NativeToolCall(
-                    id: UUID().uuidString, name: call.name, arguments: args)))
+            for call in TransportToolCalls.resolve(native: [], content: result.text, finishReason: "stop") {
+                events.append(.toolCall(call))
             }
         }
         events.append(.finish(reason: round <= maxRounds ? "tool_calls" : "stop"))
