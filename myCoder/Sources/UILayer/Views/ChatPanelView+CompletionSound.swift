@@ -21,7 +21,7 @@ extension ChatPanelView {
             awaitingUserInput: awaitingUserInput
         )
         if verdict == .play {
-            CompletionSoundPlayer.shared.playIfNeeded()
+            appState.environment.completionSound.playIfNeeded()
         }
     }
 }

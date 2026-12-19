@@ -20,7 +20,8 @@ extension ChatPanelView {
         ToolCallRepairService(
             roleTarget: { self.toolCallRoleTarget() },
             journal: { entry in self.appState.recordRouteJournalEntry(entry) },
-            context: ToolCallRepairContext(sessionID: sessionID, model: model, turnID: turnID))
+            context: ToolCallRepairContext(sessionID: sessionID, model: model, turnID: turnID,
+                                           stats: appState.environment.toolCallRepairStats))
     }
 
     /// - Input: нет.

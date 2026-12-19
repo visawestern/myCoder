@@ -208,7 +208,7 @@ package enum ProviderSettingsLogic {
         // bundled metadata catalog knows them (e.g. mercury-3 → low/medium/
         // high). Without this fallback the effort selector in the composer
         // never appears for such models (user directive 2026-10-30).
-        if let meta = ModelMetadataCatalog.shared.lookup(modelID: modelID),
+        if let meta = ModelMetadataCatalog.bundled.lookup(modelID: modelID),
            let variants = meta.variants, !variants.isEmpty {
             return variants.keys.sorted()
         }

@@ -31,15 +31,22 @@ package enum ChatImagePathLogic {
     /// Output: unique resolved absolute paths of existing image files.
     /// Dependencies: `ChatImagePathExtractionCache` (memoization),
     /// `ChatFileOpenLogic.resolveFilePath`, `imageExtensions`.
-    /// - Input: `text` — String, `projectRoot` — String?, `limit` — Int, `cache` — ChatImagePathExtractionCache
+    /// - Input: `text` — String, `projectRoot` — String?, `limit` — Int,
+    ///   `cache` — кэш окна (nil — разбор без памяти: фоновая сборка строк,
+    ///   результат которой и так ложится в кэш строк).
     /// - Output: [String]
     /// - What: Extract image paths from free text.
-    /// - Dependencies: `ChatImagePathExtractionCache`
+    /// - Dependencies: `ChatImagePathExtractionCache`, `ChatFileOpenLogic.resolveFilePath`
     package static func extractImagePaths(from text: String,
                                   projectRoot: String?,
                                   limit: Int = maxInlineImages,
-                                  cache: ChatImagePathExtractionCache = .shared) -> [String] {
-        cache.extractedPaths(from: text, projectRoot: projectRoot, limit: limit)
+                                  cache: ChatImagePathExtractionCache? = nil) -> [String] {
+        if let cache {
+            return cache.extractedPaths(from: text, projectRoot: projectRoot, limit: limit)
+        }
+        return resolvedPaths(in: text, projectRoot: projectRoot, limit: limit) {
+            ChatFileOpenLogic.resolveFilePath($0, projectRoot: projectRoot)
+        }
     }
 
     /// Pure resolution core (no caching): maps tokens to existing image paths.

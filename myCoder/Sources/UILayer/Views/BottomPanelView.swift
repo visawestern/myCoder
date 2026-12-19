@@ -9,10 +9,12 @@ package struct BottomPanelView: View {
         VStack(spacing: 0) {
             BottomTabBar(selectedTab: $selectedTab, onClose: { appState.showTerminal = false })
                 .environmentObject(appState)
+                .environment(appState.environment)
             
             if selectedTab == 0 {
                 TerminalView()
                     .environmentObject(appState)
+                    .environment(appState.environment)
             } else {
                 GitPanelView()
             }

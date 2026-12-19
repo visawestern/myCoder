@@ -217,7 +217,7 @@ extension ChatPanelView {
                 }
                 _ = ExpectedTaskStatusLogic.transition(&stored, to: .runningParallel)
             }
-            let outcome = await WorktreeWorkerCoordinator.shared.run(
+            let outcome = await appState.environment.worktreeWorkers.run(
                 task: task,
                 repoRoot: URL(fileURLWithPath: repoRoot),
                 context: context,

@@ -21,6 +21,9 @@ package struct MessageRow: View {
     /// every visible row re-evaluate its palette (and its cards) instead of
     /// keeping the old black surface or white text.
     @Environment(\.colorScheme) private var colorScheme
+    /// Кэши отрисовки окна (книга, п. 3.4); без них (строка вне окна
+    /// приложения) строка разбирается без кэша.
+    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
     @State private var copied = false
     @State private var showRawText = false
     /// Internal: используется расширением частей в отдельном файле
@@ -43,14 +46,7 @@ package struct MessageRow: View {
         // это и был главный расход главного потока при открытии чата.
         if let key = renderedKey {
             return MainActor.assumeIsolated {
-                RenderedMessageStore.shared.row(
-                    sessionID: key.sessionID,
-                    pairIndex: key.pairIndex,
-                    messageID: message.id,
-                    contentHash: renderedContentHash
-                ) {
-                    RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot)
-                }.displayTexts
+                cachedRow(key).displayTexts
             }
         }
         let partTexts = message.parts.compactMap { part -> String? in
@@ -147,17 +143,11 @@ package struct MessageRow: View {
         guard let key = renderedKey else {
             return ChatImagePathLogic.extractImagePaths(
                 from: messageText,
-                projectRoot: projectRoot.isEmpty ? nil : projectRoot
+                projectRoot: projectRoot.isEmpty ? nil : projectRoot,
+                cache: environment?.imagePaths
             )
         }
-        return RenderedMessageStore.shared.row(
-            sessionID: key.sessionID,
-            pairIndex: key.pairIndex,
-            messageID: message.id,
-            contentHash: renderedContentHash
-        ) {
-            RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot)
-        }.inlineImagePaths
+        return cachedRow(key).inlineImagePaths
     }
 
     package var body: some View {
@@ -505,14 +495,7 @@ package struct MessageRow: View {
     @MainActor
     private var contentSegments: [MessageContentSegment] {
         guard let key = renderedKey else { return computedContentSegments }
-        return RenderedMessageStore.shared.row(
-            sessionID: key.sessionID,
-            pairIndex: key.pairIndex,
-            messageID: message.id,
-            contentHash: renderedContentHash
-        ) {
-            RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot)
-        }.contentSegments
+        return cachedRow(key).contentSegments
     }
 
     /// Fallback без кэша (строка вне чата): прямой разбор, как раньше.
@@ -536,6 +519,22 @@ package struct MessageRow: View {
     /// markdown строки (до трёх раз за проход; owner 2026-12-12).
     private var renderedContentHash: Int {
         RenderedPairBuilder.contentHash(message: message, projectRoot: projectRoot)
+    }
+
+    /// - Input: ключ пары.
+    /// - Output: данные рендера строки из кэша окна (на промах — собранные).
+    /// - What: одна точка доступа к кэшу строк для текста, картинок и сегментов.
+    /// - Dependencies: `AppEnvironment.renderedRows`, `RenderedPairBuilder`.
+    @MainActor
+    private func cachedRow(_ key: RenderedMessageKey) -> RenderedRowData {
+        guard let environment else {
+            return RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot)
+        }
+        return environment.renderedRows.row(sessionID: key.sessionID, pairIndex: key.pairIndex,
+                                            messageID: message.id, contentHash: renderedContentHash) {
+            RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot,
+                                         imagePaths: environment.imagePaths)
+        }
     }
 
     /// Ключ кэша пары, когда известны сессия и номер пары.
@@ -572,14 +571,7 @@ package struct MessageRow: View {
         // при отсутствии кэша — прямой разбор.
         let segments: [MarkdownMediaSegment]
         if let key = renderedKey {
-            segments = RenderedMessageStore.shared.row(
-                sessionID: key.sessionID,
-                pairIndex: key.pairIndex,
-                messageID: message.id,
-                contentHash: renderedContentHash
-            ) {
-                RenderedPairBuilder.buildRow(message: message, projectRoot: projectRoot)
-            }.segmentsByText[text] ?? MessageRowMarkdownLogic.segments(from: text)
+            segments = cachedRow(key).segmentsByText[text] ?? MessageRowMarkdownLogic.segments(from: text)
         } else {
             segments = MessageRowMarkdownLogic.segments(from: text)
         }

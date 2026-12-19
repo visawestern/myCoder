@@ -8,7 +8,6 @@ import MyCoderStorage
 /// is testable without git or a model.
 @MainActor
 package final class WorktreeWorkerCoordinator {
-    package static let shared = WorktreeWorkerCoordinator()
 
     package struct Dependencies {
         package var createWorktree: (_ repoRoot: URL, _ name: String) throws -> URL

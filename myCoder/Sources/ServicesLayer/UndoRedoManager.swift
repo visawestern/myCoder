@@ -4,14 +4,17 @@ import MyCoderCore
 import MyCoderStorage
 /// Менеджер снимков файлов для системы отката (Undo/Rollback)
 /// Сохраняет копии файлов ДО каждого изменения, позволяет откатить
+///
+/// Своего состояния, кроме каталога снимков, нет (книга, п. 3.4): каждый
+/// экземпляр с одним каталогом видит одни и те же снимки, поэтому общий
+/// синглтон не нужен — код создаёт менеджер там, где он нужен.
 package class FileSnapshotManager {
-    package static let shared = FileSnapshotManager()
-    
+
     private let fileManager = FileManager.default
     private let snapshotsBasePath: String
 
     /// `snapshotsBasePath` injectable for tests; production uses
-    /// `~/.mycoder/snapshots` (the shared instance keeps the default).
+    /// `~/.mycoder/snapshots` (the default).
     package init(snapshotsBasePath: String? = nil) {
         if let snapshotsBasePath {
             self.snapshotsBasePath = snapshotsBasePath
@@ -167,16 +170,18 @@ package class FileSnapshotManager {
 }
 
 /// Система Undo/Redo для операций с файлами
+///
+/// Состояние — в базе и каталоге снимков, у самого объекта его нет (книга,
+/// п. 3.4), поэтому экземпляр создаётся по месту, без синглтона.
 package class UndoRedoManager {
-    package static let shared = UndoRedoManager()
 
     private let db: DatabaseManager
     private let snapshotManager: FileSnapshotManager
 
-    /// Инъецируемый инициализатор: прод использует синглтоны (дефолты),
+    /// Инъецируемый инициализатор: прод использует общую базу и каталог по умолчанию,
     /// тесты — in-memory БД и scratch-каталог снимков (без ~/.mycoder).
     package init(db: DatabaseManager = .shared,
-         snapshotManager: FileSnapshotManager = .shared) {
+         snapshotManager: FileSnapshotManager = FileSnapshotManager()) {
         self.db = db
         self.snapshotManager = snapshotManager
     }

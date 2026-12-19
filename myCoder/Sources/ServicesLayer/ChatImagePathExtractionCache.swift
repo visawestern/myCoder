@@ -23,7 +23,6 @@ package struct ChatImagePathExtractionStats {
 /// dictionary hit for a short TTL.
 /// Dependencies: injectable `resolve` (production: `ChatFileOpenLogic.resolveFilePath`).
 package final class ChatImagePathExtractionCache {
-    package static let shared = ChatImagePathExtractionCache()
 
     package struct Key: Hashable {
         package let text: String
@@ -59,7 +58,7 @@ package final class ChatImagePathExtractionCache {
     private var order: [Key] = []
     private let lock = NSLock()
 
-    /// Internal so tests can create isolated instances; production uses `shared`.
+    /// Свой экземпляр у каждого `AppEnvironment` и у каждого теста.
     package init() {}
 
     /// Extracted image paths for `text`, cached by (text, project root, limit).

@@ -14,6 +14,7 @@ struct MyCoderApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(appState)
+                .environment(appState.environment)
                 .onAppear {
                     __myCoderAppState = appState
                     StuckCursorFix.install()

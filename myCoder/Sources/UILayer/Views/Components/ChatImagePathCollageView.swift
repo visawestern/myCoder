@@ -48,6 +48,8 @@ private struct ThumbnailCell: View {
     package let side: CGFloat
     package let onPreview: (String) -> Void
 
+    /// Сервисы окна; без них (вью вне окна приложения) — кэш на один показ.
+    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
     @State private var image: NSImage?
     @State private var failed = false
 
@@ -64,7 +66,7 @@ private struct ThumbnailCell: View {
         }
         .task(id: path) {
             guard image == nil, !failed else { return }
-            let loaded = await ChatThumbnailCache.shared.thumbnail(for: path, side: side)
+            let loaded = await (environment?.thumbnails ?? ChatThumbnailCache()).thumbnail(for: path, side: side)
             if let loaded {
                 image = loaded
             } else {

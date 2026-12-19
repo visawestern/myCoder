@@ -51,7 +51,6 @@ package struct RenderedPairRecord: Sendable {
 /// Зависимости: `RenderedMessageCacheLogic`, `RenderedPairRecord`.
 @MainActor
 package final class RenderedMessageStore {
-    package static let shared = RenderedMessageStore()
 
     package struct Stats: Equatable {
         package var hits = 0

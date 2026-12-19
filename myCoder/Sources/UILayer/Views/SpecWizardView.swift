@@ -20,6 +20,7 @@ package struct SpecWizardView: View {
             if let session {
                 SpecWizardContent(session: session)
                     .environmentObject(appState)
+                    .environment(appState.environment)
             } else if let initError {
                 VStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle")

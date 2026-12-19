@@ -48,7 +48,10 @@ package struct ModelMetadataCatalog: Sendable {
         models = document?.models ?? [:]
     }
 
-    package static let shared: ModelMetadataCatalog = {
+    /// Справочник из ресурсов приложения. Неизменяемая таблица, а не
+    /// сервис с состоянием (книга, п. 3.4): читается один раз, делить её
+    /// между чатами и тестами безопасно.
+    package static let bundled: ModelMetadataCatalog = {
         // The catalog ships as a SwiftPM target resource (module bundle), but a
         // hand-assembled app bundle can also place it in Contents/Resources.
         // Try both so a packaging change cannot silently empty the catalog.
@@ -273,7 +276,7 @@ package enum ModelMetadataResolver {
         modelID: String,
         providerID: String,
         serverModel: MimoProviderModel?,
-        catalog: ModelMetadataCatalog = .shared,
+        catalog: ModelMetadataCatalog = .bundled,
         override: ModelMetadataOverride? = nil
     ) -> MimoProviderModel? {
         let base = serverModel ?? catalog.lookup(modelID: modelID)

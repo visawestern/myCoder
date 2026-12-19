@@ -77,6 +77,7 @@ package struct ProvidersSettingsView: View {
                     keys: $newProviderKeysPool
                 )
                 .environmentObject(appState)
+                .environment(appState.environment)
             }
         }
     }

@@ -194,10 +194,10 @@ struct TCTests {
         #expect(ToolCallPresentationLogic.argumentSections(from:"{\"a\":\"1\"}").count==1)
         #expect(ToolCallPresentationLogic.argumentSections(from:"plain").count==1)
     }
-    @Test("78-79. Snapshots") func t78() { _=FileSnapshotManager.shared.listSnapshots() }
+    @Test("78-79. Snapshots") func t78() { _=FileSnapshotManager().listSnapshots() }
     @Test("80-82. Git") func t80() throws { #expect(try GitRepository.run(["version"],in:"/tmp").contains("git version")) }
     @Test("83-87. TerminalLine") func t83() { _=TerminalLine(text:"t",type:.command) }
-    @Test("88-92. Undo cleanup") func t88() { UndoRedoManager.shared.cleanUp() }
+    @Test("88-92. Undo cleanup") func t88() { UndoRedoManager().cleanUp() }
 }
 
 // MARK: - PART 5 (Items 93-107): Провайдеры

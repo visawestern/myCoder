@@ -16,18 +16,22 @@ package struct ContentViewPresentations: ViewModifier {
             .sheet(isPresented: $appState.showSearch) {
                 SearchPaletteView()
                     .environmentObject(appState)
+                    .environment(appState.environment)
             }
             .sheet(isPresented: $appState.showRemoteConnection) {
                 RemoteConnectionSheet()
                     .environmentObject(appState)
+                    .environment(appState.environment)
             }
             .sheet(isPresented: $appState.showMyCoderRemote) {
                 RemoteMyCoderPanel()
                     .environmentObject(appState)
+                    .environment(appState.environment)
             }
             .sheet(isPresented: $appState.showProjectCreation) {
                 NewProjectSheet()
                     .environmentObject(appState)
+                    .environment(appState.environment)
             }
             // E08 (Раздел 5 п.13/15/16): slash commands open the real git dialogs
             // through a single app-state-driven sheet (works even when the right
@@ -35,6 +39,7 @@ package struct ContentViewPresentations: ViewModifier {
             .sheet(item: $appState.pendingGitAction) { action in
                 GitActionSheet(action: action)
                     .environmentObject(appState)
+                    .environment(appState.environment)
             }
             // E04 (Раздел 8 п.48): a corrupted project DB detected at open time
             // offers to restore the latest auto-backup.

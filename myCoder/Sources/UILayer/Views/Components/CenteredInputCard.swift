@@ -194,7 +194,9 @@ package struct CenteredInputCard: View {
             }
             .buttonStyle(HandCursorButtonStyle())
             .popover(isPresented: $showWorkspaceDropdown) {
-                WorkspaceDropdown(isPresented: $showWorkspaceDropdown).environmentObject(appState)
+                WorkspaceDropdown(isPresented: $showWorkspaceDropdown)
+                    .environmentObject(appState)
+                    .environment(appState.environment)
             }
             Spacer(minLength: 0)
         }

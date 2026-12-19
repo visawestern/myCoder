@@ -84,6 +84,11 @@ package class MessageStore: ObservableObject {
     /// in the background. Set by the chat panel (it knows the workspace).
     package var markdownPrewarmProjectRoot: String? = nil
 
+    /// Кэш строк ленты окна (книга, п. 3.4: раньше — общий синглтон).
+    /// Ставит панель чата вместе с профилем прогрева; до этого засев
+    /// готовых строк пропускается — строка соберётся сама при показе.
+    package var renderedRows: RenderedMessageStore?
+
     /// Render profile used for prewarming. It must match the profile the chat
     /// rows actually pass to `SelectableMarkdownTextView` (scaled font, theme,
     /// code settings), otherwise every prewarmed entry is a cache miss.

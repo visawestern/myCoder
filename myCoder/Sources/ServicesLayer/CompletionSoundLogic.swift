@@ -82,7 +82,6 @@ package enum CompletionSoundLogic {
 /// `minInterval`: одно завершение хода может прийти из нескольких точек
 /// (стриминг + статусное событие), но звук должен прозвучать один раз.
 package final class CompletionSoundPlayer {
-    package static let shared = CompletionSoundPlayer()
 
     /// Момент последнего звука под `Mutex` (книга, п. 4.2).
     private let lastPlayedAt = Mutex<Date?>(nil)

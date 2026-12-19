@@ -47,7 +47,7 @@ extension AppState {
         let aggregate = ProjectStorageStatsLogic.aggregate(
             global: globalSnapshot,
             projects: projectSnapshots,
-            snapshotSize: FileSnapshotManager.shared.snapshotsSizeBytes()
+            snapshotSize: FileSnapshotManager().snapshotsSizeBytes()
         )
         return StorageStats(
             databaseSize: aggregate.databaseSize,

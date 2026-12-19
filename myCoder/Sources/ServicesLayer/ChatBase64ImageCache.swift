@@ -21,7 +21,6 @@ package struct ChatBase64ImageStats {
 /// re-materialized. Identical payloads are decoded once and reused.
 /// Dependencies: injectable `decode` (production uses `Data`/`NSImage`).
 package final class ChatBase64ImageCache {
-    package static let shared = ChatBase64ImageCache()
 
     /// Maximum cached images before LRU eviction.
     package var maxEntries = 96

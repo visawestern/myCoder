@@ -173,6 +173,10 @@ package class AppState: ObservableObject {
     // Database integration. Production defaults to the shared bridge; tests
     // and embedders can provide isolated storage per AppState instance.
     package let databaseBridge: DatabaseBridge
+    /// Сервисы приложения (книга, п. 3.4): создаются здесь один раз и
+    /// передаются вниз — вью получают их из окружения SwiftUI, ход и
+    /// инструменты — параметрами.
+    package let environment: AppEnvironment
 
     /// Audit 2026-09-13 (user DB pollution): the XCTest check missed
     /// swift-testing runs entirely — `swift test` does NOT link XCTest into
@@ -190,8 +194,10 @@ package class AppState: ObservableObject {
     package init(host: String = "127.0.0.1",
          port: Int = 4096,
          defaults: UserDefaults = .standard,
-         databaseBridge: DatabaseBridge = .shared) {
+         databaseBridge: DatabaseBridge = .shared,
+         environment: AppEnvironment? = nil) {
         self.databaseBridge = databaseBridge
+        self.environment = environment ?? AppEnvironment()
         self.registryHomeDirectory = Self.isRunningTests
             ? FileManager.default.temporaryDirectory
                 .appendingPathComponent("mycoder-test-home-\(UUID().uuidString)", isDirectory: true)

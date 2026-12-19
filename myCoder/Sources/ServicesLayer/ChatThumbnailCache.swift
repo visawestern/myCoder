@@ -113,7 +113,6 @@ package struct AppImageSendableBox: Sendable {
 /// reuses the result while the row reappears.
 /// Dependencies: `ChatImageFileIdentityLogic` (file identity), `ChatThumbnailScaler`.
 package final class ChatThumbnailCache {
-    package static let shared = ChatThumbnailCache()
 
     package struct Key: Hashable {
         package let path: String

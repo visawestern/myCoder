@@ -11,11 +11,13 @@ package struct TappableChatImage: View {
     /// его целиком (`scaledToFill` + `clipped`), а не вписывается по максимуму.
     package var fixedSize: CGSize? = nil
 
+    /// Сервисы окна; без них (вью вне окна приложения) — кэш на один показ.
+    @Environment(AppEnvironment.self) private var environment: AppEnvironment?
     @State private var previewImage: ClipboardImage?
 
     package var body: some View {
         Group {
-            if let nsImage = ChatBase64ImageCache.shared.image(forBase64: image.base64) {
+            if let nsImage = (environment?.base64Images ?? ChatBase64ImageCache()).image(forBase64: image.base64) {
                 Button {
                     previewImage = image
                 } label: {

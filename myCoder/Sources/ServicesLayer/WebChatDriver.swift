@@ -62,6 +62,9 @@ package struct WebChatDriver {
     package var providerStoreDefaults: UserDefaults? = nil
     /// Chat whose console gets the tool-call repair lines (book item 2.4); nil — AppLog only.
     package var consoleSessionID: String? = nil
+    /// Счётчик ходов с ремонтом вызовов: панель ставит счётчик приложения
+    /// (`AppEnvironment`), иначе счёт ведётся только в пределах драйвера.
+    package var repairStats = ToolCallRepairStats()
     /// Vendor-retry pauses: clock, Retry-now button and status line (book item 1.2).
     package var retry = WebRetryControls()
     /// Production default: five minutes for the user to answer.

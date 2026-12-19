@@ -121,6 +121,7 @@ package struct NotificationsSheet: View {
                         ForEach(appState.notificationService.sortedNotifications) { notification in
                             NotificationRow(notification: notification)
                                 .environmentObject(appState)
+                                .environment(appState.environment)
                         }
                     }
                     .padding(.vertical, 4)

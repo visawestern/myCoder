@@ -124,7 +124,9 @@ package struct WorkspacesSectionHeader: View {
         .buttonStyle(HandCursorButtonStyle())
         .help(L.t(AppLocalizationKey.locArchivedProjects))
         .popover(isPresented: $appState.showArchivePopover) {
-            ArchivedProjectsPopover().environmentObject(appState)
+            ArchivedProjectsPopover()
+                .environmentObject(appState)
+                .environment(appState.environment)
         }
     }
 

@@ -146,7 +146,7 @@ extension MessageStore {
     package func seedRenderedRows(_ rows: [String: RenderedRowData],
                           feedMessages: [Message],
                           sessionId: String) {
-        guard !rows.isEmpty, sessionId == currentSessionID else { return }
+        guard !rows.isEmpty, sessionId == currentSessionID, let renderedRows else { return }
         let displayed = MessageDisplayLogic.messagesForDisplay(feedMessages)
         let keys = ChatPairIndexLogic.pairKeys(for: displayed)
         // Строка ленты хэширует себя с корнем проекта-строкой (`MessageRow`).
@@ -156,7 +156,7 @@ extension MessageStore {
                   RenderedMessageCacheLogic.shouldCache(isStreaming: message.isStreaming) else { continue }
             let hash = RenderedPairBuilder.contentHash(message: message, projectRoot: root)
             guard hash == data.contentHash else { continue }
-            RenderedMessageStore.shared.row(
+            renderedRows.row(
                 sessionID: sessionId,
                 pairIndex: key,
                 messageID: message.id,

@@ -169,7 +169,8 @@ extension WebChatDriver {
             let response = try await awaitUsableResponse(loop: loop, emit: emit)
             let repair = await WebToolCallRepairLogic.tracedRepair(
                 responseText: response, finishReason: nil, context: .webDriver(
-                    sessionID: consoleSessionID, model: config.selectedModel, turnID: loop.repairTurnID))
+                    sessionID: consoleSessionID, model: config.selectedModel, turnID: loop.repairTurnID,
+                    stats: repairStats))
             let hasCalls = !repair.calls.isEmpty || !WebToolProtocolEmulator.isFinalResponse(response)
             guard hasCalls else {
                 // Ремонт не успел, а битого блока нет: модель просят повторить

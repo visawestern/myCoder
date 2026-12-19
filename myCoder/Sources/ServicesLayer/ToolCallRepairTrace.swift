@@ -94,7 +94,7 @@ package struct ToolCallRepairContext {
                  model: String,
                  turnID: String,
                  language: AppLanguage? = nil,
-                 stats: ToolCallRepairStats = .shared,
+                 stats: ToolCallRepairStats,
                  now: @escaping () -> Date = { Date() },
                  log: ((String) async -> Void)? = nil) {
         self.sessionID = sessionID
@@ -110,13 +110,15 @@ package struct ToolCallRepairContext {
         }
     }
 
-    /// - Input: чат (nil — без консоли), модель веб-провайдера, ход.
+    /// - Input: чат (nil — без консоли), модель веб-провайдера, ход, счётчик
+    ///   ремонтов.
     /// - Output: окружение ремонта для `WebChatDriver`.
     /// - What: строки идут и в AppLog (у веб-хода может не быть чата), и в
     ///   консоль чата.
     /// - Dependencies: `AppLog`, `ChatConsoleLog`.
-    package static func webDriver(sessionID: String?, model: String, turnID: String) -> ToolCallRepairContext {
-        ToolCallRepairContext(sessionID: sessionID, model: model, turnID: turnID, log: { line in
+    package static func webDriver(sessionID: String?, model: String, turnID: String,
+                                  stats: ToolCallRepairStats) -> ToolCallRepairContext {
+        ToolCallRepairContext(sessionID: sessionID, model: model, turnID: turnID, stats: stats, log: { line in
             AppLog.append("[WebChatDriver] " + line)
             await ChatConsoleLog.record(sessionID, line)
         })
@@ -126,8 +128,6 @@ package struct ToolCallRepairContext {
 /// Сколько ходов каждой модели понадобился ремонт вызовов (за запуск
 /// приложения). Актор: ремонты идут из параллельных ходов.
 package actor ToolCallRepairStats {
-    package static let shared = ToolCallRepairStats()
-
     private var turnsByModel: [String: Set<String>] = [:]
 
     package init() {}

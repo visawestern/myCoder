@@ -64,11 +64,13 @@ package enum RenderedPairBuilder {
     /// Зависимости: `MessageContentSanitizerLogic`, `MarkdownMediaSegmentLogic`,
     /// `MessageContentSegment`, `MessageRowPartsLogic`, `MessageDisplayLogic`,
     /// `ChatImagePathLogic`.
-    /// - Input: `message` — Message, `projectRoot` — String?
+    /// - Input: `message` — Message, `projectRoot` — String?, `imagePaths` —
+    ///   кэш путей окна (nil — разбор без памяти, для фоновой сборки).
     /// - Output: RenderedRowData
     /// - What: Собрать данные рендера строки.
     /// - Dependencies: `Message`, `RenderedRowData`, `MessageContentSanitizerLogic.displayTexts`, `MarkdownMediaSegment`, `MarkdownMediaSegmentLogic.segments`, `MessageContentSegment.build`
-    package static func buildRow(message: Message, projectRoot: String?) -> RenderedRowData {
+    package static func buildRow(message: Message, projectRoot: String?,
+                                 imagePaths: ChatImagePathExtractionCache? = nil) -> RenderedRowData {
         let partTexts = message.parts.compactMap { part -> String? in
             if case .text(let text) = part { return text }
             return nil
@@ -99,7 +101,8 @@ package enum RenderedPairBuilder {
         let joinedText = displayTexts.joined(separator: "\n\n")
         let inlineImagePaths = ChatImagePathLogic.extractImagePaths(
             from: joinedText,
-            projectRoot: (projectRoot?.isEmpty == false) ? projectRoot : nil
+            projectRoot: (projectRoot?.isEmpty == false) ? projectRoot : nil,
+            cache: imagePaths
         )
 
         return RenderedRowData(

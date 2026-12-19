@@ -158,6 +158,7 @@ package struct ContentView: View {
 
                 SettingsView()
                     .environmentObject(appState)
+                    .environment(appState.environment)
                     .frame(maxWidth: 960, maxHeight: 720)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(

@@ -35,6 +35,7 @@ package struct ModelSettingsView: View {
                 keys: $newProviderKeysPool
             )
             .environmentObject(appState)
+            .environment(appState.environment)
         }
     }
 

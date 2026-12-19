@@ -24,7 +24,7 @@ package struct RollbackSnapshotRestorer: RollbackSnapshotRestoring {
            let manager = try? ProjectSnapshotManager(projectPath: projectPath) {
             try manager.restoreFromSnapshot(snapshotId: snapshotId)
         } else {
-            try FileSnapshotManager.shared.restoreFromSnapshot(snapshotId: snapshotId)
+            try FileSnapshotManager().restoreFromSnapshot(snapshotId: snapshotId)
         }
     }
 }
@@ -97,7 +97,7 @@ package enum RollbackUndoLoader {
             return records.compactMap { Self.ref(from: $0) }
         }
         // Глобальная БД: список снапшотов сессии.
-        return UndoRedoManager.shared.history(sessionId: sessionID)
+        return UndoRedoManager().history(sessionId: sessionID)
             .compactMap { Self.ref(globalRow: $0, sessionID: sessionID) }
     }
 
