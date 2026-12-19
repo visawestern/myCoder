@@ -121,8 +121,15 @@ package struct ModelRotationSection: View {
 
     private var rotation: [ModelAssignment] { appState.modelRoutingConfiguration.rotation }
 
+    private var capturedPrimary: ModelAssignment? {
+        let environment = appState.environment
+        return environment.directRotationPresentation.primary(for: appState.selectedSession?.id,
+                                                             phases: environment.turnPhases)
+    }
+
     package var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let primary = capturedPrimary
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(L.t("Model rotation"))
                     .interfaceFont(size: 10, weight: .semibold)
@@ -136,8 +143,11 @@ package struct ModelRotationSection: View {
                 .fixedSize(horizontal: false, vertical: true)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .leading, spacing: 6) {
+                    if let fixedPrimary = ModelRoutingSwitchesLogic.standalonePrimary(primary, backups: rotation) {
+                        primaryRow(fixedPrimary, now: context.date)
+                    }
                     ForEach(Array(rotation.enumerated()), id: \.offset) { index, assignment in
-                        row(index: index, assignment: assignment, now: context.date)
+                        row(index: index, assignment: assignment, primary: primary, now: context.date)
                     }
                 }
             }
@@ -181,21 +191,42 @@ package struct ModelRotationSection: View {
         .fixedSize()
     }
 
-    /// - Input: позиция, модель и текущее время.
+    /// - Input: captured primary and timeline time.
+    /// - Output: a status row with no reorder or remove controls.
+    /// - What: the model actually tried first may not be in the editable backup list.
+    /// - Dependencies: ModelRoutingPanelLogic, status.
+    private func primaryRow(_ assignment: ModelAssignment, now: Date) -> some View {
+        let key = "\(assignment.providerID)::\(assignment.modelID)"
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Image(systemName: "pin")
+                    .interfaceFont(size: 9)
+                    .foregroundColor(Color.mimo.textMuted)
+                    .frame(width: 16, height: 16)
+                modelLabel(assignment)
+                Text(L.t("Primary for this turn"))
+                    .interfaceFont(size: 9)
+                    .foregroundColor(Color.mimo.success)
+            }
+            status(key: key, supported: true, now: now)
+        }
+    }
+
+    /// - Input: позиция, модель, основной маршрут хода и текущее время.
     /// - Output: строка очереди: номер, имя, статус и кнопки.
     /// - What: строку можно перетащить на другую позицию (порядок задаёт
     ///   пользователь), «выше» и «×» остаются для клавиатуры/точности; статус
-    ///   живой: «текущая», «ответила последней», «в лимите — проверка через
+    ///   живой: «основная для этого хода», «ответила последней», «в лимите — проверка через
     ///   m:ss», «пауза кончилась — проверит следующий запрос» (п. 1.8: срок
     ///   паузы ещё не подтверждение), «работает», а для транспорта без
     ///   ротации — честная пометка.
     /// - Dependencies: `ModelRoutingSwitchesLogic`, `ModelCooldownStore`,
     ///   `ModelRotationLogic`, `ModelRoutingPanelLogic.assignmentLabel`.
-    private func row(index: Int, assignment: ModelAssignment, now: Date) -> some View {
+    private func row(index: Int, assignment: ModelAssignment, primary: ModelAssignment?, now: Date) -> some View {
         let key = "\(assignment.providerID)::\(assignment.modelID)"
-        let availability = appState.environment.modelCooldowns.availability(for: key, now: now)
         let answeredLast = appState.environment.modelCooldowns.lastServedKey() == key
-        let isCurrent = assignment.providerID == appState.selectedProviderID
+        let isPrimary = primary.map { ModelRoutingSwitchesLogic.sameModel($0, assignment) } ?? false
+        let isSelected = assignment.providerID == appState.selectedProviderID
             && assignment.modelID == appState.selectedModel
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
@@ -208,17 +239,17 @@ package struct ModelRotationSection: View {
                 Text("\(index + 1).")
                     .interfaceFont(size: 10)
                     .foregroundColor(Color.mimo.textMuted)
-                Text(ModelRoutingPanelLogic.assignmentLabel(assignment, names: names))
-                    .interfaceFont(size: 10)
-                    .foregroundColor(Color.mimo.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                if isCurrent {
-                    Text(L.t("current"))
+                modelLabel(assignment)
+                if isPrimary {
+                    Text(L.t("Primary for this turn"))
                         .interfaceFont(size: 9)
                         .foregroundColor(Color.mimo.success)
+                } else if isSelected {
+                    Text(L.t("Selected model"))
+                        .interfaceFont(size: 9)
+                        .foregroundColor(Color.mimo.textMuted)
                 }
-                if answeredLast && !isCurrent {
+                if answeredLast && !isPrimary {
                     Text(L.t("answered last"))
                         .interfaceFont(size: 9)
                         .foregroundColor(Color.mimo.textMuted)
@@ -236,33 +267,7 @@ package struct ModelRotationSection: View {
                     .buttonStyle(HandCursorButtonStyle())
                     .help(L.t("Remove"))
             }
-            HStack(spacing: 8) {
-                if rotationSupported[key] == false {
-                    Text(L.t("Rotation does not work for this transport yet"))
-                        .foregroundColor(Color.mimo.warning)
-                } else {
-                    switch availability {
-                    case .resting(let until, let claimed):
-                        let reason = appState.environment.modelCooldowns.cooldownReason(for: key)
-                        Text(L.t(Self.countdownFormat(reason),
-                                 ModelRotationLogic.humanDuration(until.timeIntervalSince(now))))
-                            .foregroundColor(Color.mimo.warning)
-                        if let claimed, claimed > now {
-                            Text(L.t("provider: reset in %@ (not used)",
-                                      ModelRotationLogic.humanDuration(claimed.timeIntervalSince(now))))
-                                .foregroundColor(Color.mimo.textMuted)
-                        }
-                    case .checkDue:
-                        Text(L.t("Ready to check on the next request"))
-                            .foregroundColor(Color.mimo.warning)
-                    case .working:
-                        Text(L.t("Working"))
-                            .foregroundColor(Color.mimo.success)
-                    }
-                }
-            }
-            .interfaceFont(size: 9)
-            .padding(.leading, 18)
+            status(key: key, supported: rotationSupported[key] != false, now: now)
         }
         .contentShape(Rectangle())
         .background(destination == index ? Color.mimo.brand.opacity(0.18) : Color.clear)
@@ -282,6 +287,52 @@ package struct ModelRotationSection: View {
                 apply(ModelRoutingSwitchesLogic.movingInRotation(
                     appState.modelRoutingConfiguration, from: from, to: to))
             })
+    }
+
+    /// - Input: provider/model display assignment.
+    /// - Output: one shared label for primary and backup rows.
+    /// - What: truncates only the name, leaving room for the status badges.
+    /// - Dependencies: ModelRoutingPanelLogic.
+    private func modelLabel(_ assignment: ModelAssignment) -> some View {
+        Text(ModelRoutingPanelLogic.assignmentLabel(assignment, names: names))
+            .interfaceFont(size: 10)
+            .foregroundColor(Color.mimo.textPrimary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+    }
+
+    /// - Input: cooldown key, whether the route can rotate, timeline time.
+    /// - Output: the live status and optional provider-reported reset.
+    /// - What: renders the same countdown for the primary and backups.
+    /// - Dependencies: ModelCooldownStore, ModelRotationLogic.
+    private func status(key: String, supported: Bool, now: Date) -> some View {
+        let cooldowns = appState.environment.modelCooldowns
+        return HStack(spacing: 8) {
+            if !supported {
+                Text(L.t("Rotation does not work for this transport yet"))
+                    .foregroundColor(Color.mimo.warning)
+            } else {
+                switch cooldowns.availability(for: key, now: now) {
+                case .resting(let until, let claimed):
+                    Text(L.t(Self.countdownFormat(cooldowns.cooldownReason(for: key)),
+                             ModelRotationLogic.humanDuration(until.timeIntervalSince(now))))
+                        .foregroundColor(Color.mimo.warning)
+                    if let claimed, claimed > now {
+                        Text(L.t("provider: reset in %@ (not used)",
+                                  ModelRotationLogic.humanDuration(claimed.timeIntervalSince(now))))
+                            .foregroundColor(Color.mimo.textMuted)
+                    }
+                case .checkDue:
+                    Text(L.t("Ready to check on the next request"))
+                        .foregroundColor(Color.mimo.warning)
+                case .working:
+                    Text(L.t("Working"))
+                        .foregroundColor(Color.mimo.success)
+                }
+            }
+        }
+        .interfaceFont(size: 9)
+        .padding(.leading, 18)
     }
 
     /// - Input: AppState. - Output: нет (каталог моделей и имена провайдеров).

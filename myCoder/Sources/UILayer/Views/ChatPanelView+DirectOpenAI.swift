@@ -29,7 +29,11 @@ extension ChatPanelView {
         let baseURL = primary.baseURL
         let apiKey = primary.apiKey
         let model = primary.model
-        guard appState.environment.turnPhases.isActive(turn), !Task.isCancelled else { return }
+        let phases = appState.environment.turnPhases
+        guard phases.isActive(turn), !Task.isCancelled else { return }
+        let rotationPresentation = appState.environment.directRotationPresentation
+        rotationPresentation.capture(providerID: primary.providerID, modelID: primary.model, turn: turn, phases: phases)
+        defer { rotationPresentation.release(turn: turn) }
         defer {
             if Task.isCancelled, appState.endGeneration(turn, phase: .cancelled) {
                 messageStore.setFinished(id: assistantID)

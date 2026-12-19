@@ -46,6 +46,8 @@ package final class AppEnvironment: Observable {
     nonisolated package let approvals: ToolApprovalCenter
     /// Фаза хода по чату для индикатора «Генерация…».
     nonisolated package let turnPhases: TurnPhaseCenter
+    /// Captured API primary for the routing panel, independent of the live chooser.
+    nonisolated package let directRotationPresentation = DirectRotationPresentation()
 
     /// Квоты запросов к провайдерам: общие для всех чатов приложения.
     nonisolated package let quotaGate: QuotaGate

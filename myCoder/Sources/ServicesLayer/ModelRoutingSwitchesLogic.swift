@@ -14,6 +14,16 @@ package enum ModelRoutingSwitchesLogic {
         (0..<count).first { frames[$0]?.insetBy(dx: 0, dy: -3).contains(point) == true }
     }
 
+    /// - Input: captured active primary, configured backups.
+    /// - Output: a fixed display row if none of the editable rows is the primary.
+    /// - What: shows the otherwise absent first model without changing backup ranks.
+    /// - Dependencies: sameModel.
+    package static func standalonePrimary(_ primary: ModelAssignment?,
+                                          backups: [ModelAssignment]) -> ModelAssignment? {
+        guard let primary, !backups.contains(where: { sameModel($0, primary) }) else { return nil }
+        return primary
+    }
+
     /// Roles the panel lets the owner switch: every role a Build chain can
     /// run (correction follows review, so it has no switch of its own).
     package static let switchableRoles: [ModelRole] = [.dispatch, .planning, .research, .execution, .review, .finalResponse]

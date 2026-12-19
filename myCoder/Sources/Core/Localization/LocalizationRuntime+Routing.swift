@@ -126,6 +126,8 @@ extension LocalizationRuntime {
         "provider: reset in %@ (not used)": "провайдер: сброс через %@ (не используется)",
         "Working": "Работает",
         "current": "текущая",
+        "Primary for this turn": "Основная для этого хода",
+        "Selected model": "Выбрана в панели ввода",
         "answered last": "ответила последней",
         "Drag to reorder": "Перетащите, чтобы изменить порядок",
         "Rotation does not work for this transport yet": "Для этого транспорта ротация пока не работает"
