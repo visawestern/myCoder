@@ -65,7 +65,7 @@ extension ChatPanelView {
         case .text(let text):
             state.finalText = text
             if let sessionID {
-                GenerationLogStore.shared.setStatus(sessionID: sessionID, nil)
+                appState.environment.console.store.setStatus(sessionID: sessionID, nil)
             }
             ProviderHealthStore.shared.record(.ok, providerID: appState.selectedProviderID)
             messageStore.update(id: assistantID) { msg in
@@ -131,8 +131,8 @@ extension ChatPanelView {
             // статусе рядом с «Генерация…» и ОДНОЙ заметкой в таймлайне:
             // повторный текст заменяет прошлую, а не плодит части.
             if let sessionID {
-                GenerationLogStore.shared.log(sessionID: sessionID, text)
-                GenerationLogStore.shared.setStatus(sessionID: sessionID, text)
+                appState.environment.console.store.log(sessionID: sessionID, text)
+                appState.environment.console.store.setStatus(sessionID: sessionID, text)
             }
             guard state.lastNotice != text else { break }
             state.lastNotice = text
@@ -147,7 +147,7 @@ extension ChatPanelView {
             }
         case .console(let line):
             // Диагностика стрима: только консоль, без заметки в сообщении.
-            if let sessionID { GenerationLogStore.shared.log(sessionID: sessionID, line) }
+            if let sessionID { appState.environment.console.store.log(sessionID: sessionID, line) }
         case .rawEvents(let events):
             state.allRawEvents.append(contentsOf: events)
         case .outputLimitWarning:

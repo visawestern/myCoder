@@ -223,7 +223,8 @@ extension ChatPanelView {
                 // Подпись из единого состояния хода (книга, п. 4.3).
                 GenerationPhaseText(sessionID: messageStore.currentSessionID)
                 // Ошибка запроса / повтор / ожидание одобрения — временно рядом.
-                GenerationStatusText(sessionID: messageStore.currentSessionID, retrySignal: retryNowSignal)
+                GenerationStatusText(sessionID: messageStore.currentSessionID, retrySignal: retryNowSignal,
+                                     store: appState.environment.console.store)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)

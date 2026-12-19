@@ -1,6 +1,7 @@
 import Foundation
 
 import MyCoderCore
+import MyCoderServicesLogging
 import MyCoderStorage
 
 /// Контейнер сервисов приложения (книга улучшений, п. 3.4).
@@ -11,8 +12,8 @@ import MyCoderStorage
 /// один раз, контейнер создаёт `AppState` (точка сборки — `MyCoderApp`) и
 /// передаёт его вниз: вью получают его из окружения SwiftUI
 /// (`@Environment(AppEnvironment.self)`), движок, исполнитель инструментов
-/// и транспорты — параметрами. Тест создаёт свой `AppEnvironment()` и ничего
-/// не делит с соседними тестами.
+/// и транспорты — параметрами. Тест получает собственные экземпляры
+/// этих сервисов; не перенесённые сюда ресурсы могут оставаться общими.
 ///
 /// Сервисы, безопасные для любых потоков (акторы, `Sendable`-классы и
 /// классы главного актора), объявлены `nonisolated`: их можно взять из
@@ -36,6 +37,9 @@ package final class AppEnvironment: Observable {
 
     // MARK: Ход и инструменты
 
+    /// Живой журнал и история принадлежат этому окружению, а не процессу.
+    nonisolated package let console: ChatConsole
+
     /// Шина событий для внешнего API (long-poll).
     nonisolated package let events: AppEventBus
     /// Очередь подтверждений вызовов инструментов.
@@ -54,13 +58,12 @@ package final class AppEnvironment: Observable {
     /// Звук завершения хода.
     package let completionSound: CompletionSoundPlayer
 
-    /// - Input: сервисы, которые тест хочет подменить; остальные создаются
-    ///   новыми.
-    /// - Output: контейнер со своими экземплярами всех сервисов.
-    /// - What: каждый вызов — отдельный набор состояния: два контейнера ни
-    ///   в чём не пересекаются.
+    /// - Input: необязательные зависимости, переданные точкой сборки.
+    /// - Output: контейнер со своими экземплярами сервисов.
+    /// - What: без явной инъекции журнал нового окружения живёт в памяти.
     /// - Dependencies: конструкторы сервисов.
-    package init(completionSound: CompletionSoundPlayer? = nil) {
+    package init(completionSound: CompletionSoundPlayer? = nil, console: ChatConsole? = nil) {
+        self.console = console ?? ChatConsole(store: GenerationLogStore())
         let events = AppEventBus()
         self.events = events
         approvals = ToolApprovalCenter(events: events)
@@ -74,5 +77,13 @@ package final class AppEnvironment: Observable {
         toolCallRepairStats = ToolCallRepairStats()
         worktreeWorkers = WorktreeWorkerCoordinator()
         self.completionSound = completionSound ?? CompletionSoundPlayer()
+    }
+
+    /// - Input: файловый приёмник в отдельном каталоге окружения.
+    /// - Output: окружение со своей памятью и файловым журналом.
+    /// - What: чтение и запись делят один приёмник, не создают второй актор.
+    /// - Dependencies: ChatConsole.
+    package convenience init(consoleFileSink: ChatConsoleFileSink) {
+        self.init(console: ChatConsole(store: GenerationLogStore(), fileSink: consoleFileSink))
     }
 }

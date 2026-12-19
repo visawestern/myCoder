@@ -26,17 +26,17 @@ extension ProjectWebToolExecutor {
                             call: WebToolCall, result: String, screenshot: Bool) async {
         if tool == .todoWrite || tool == .taskCreate || tool == .taskUpdate {
             if result.contains("NOT completed") || result.contains("no evidence") {
-                await ChatConsoleLog.record(sessionId, result)
+                await recordConsole(result)
             }
             for line in result.split(separator: "\n") where line.hasPrefix(Self.completedEvidencePrefix) {
-                await ChatConsoleLog.record(sessionId, String(line))
+                await recordConsole(String(line))
             }
             return
         }
         guard !Task.isCancelled, !windows.isEmpty,
               let work = PlanWorkMatch(tool: tool, arguments: call.arguments, result: result, screenshot: screenshot),
               let window = work.uniqueTarget(in: windows) else { return }
-        await ChatConsoleLog.record(sessionId, "todo \(window.itemID) · \(tool.rawValue) · ok")
+        await recordConsole("todo \(window.itemID) · \(tool.rawValue) · ok")
         let ledger = PlanEvidenceLedger.shared
         let key = ledger.windows(sessionID: planEvidenceKey).contains(window) ? planEvidenceKey : evidenceKey
         ledger.record(sessionID: key, window: window, tool: tool.rawValue, hasScreenshot: screenshot)

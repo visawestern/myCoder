@@ -28,7 +28,7 @@ extension ChatPanelView {
                 "\(serverID) (\(discovered.failures[serverID] ?? ""))"
             }
             if !discovered.tools.isEmpty || !unavailable.isEmpty {
-                await ChatConsoleLog.record(
+                await appState.environment.console.record(
                     sessionID,
                     "MCP: \(discovered.tools.count) tools; unavailable: \(unavailable.joined(separator: "; "))"
                 )

@@ -79,6 +79,6 @@ extension ChatPanelView {
             }
             messageStore.append(TurnNoticeBuilder.warningNotice(notice), to: id)
         }
-        for line in contract.consoleLines { await ChatConsoleLog.record(id, line) }
+        for line in contract.consoleLines { await appState.environment.console.record(id, line) }
     }
 }

@@ -11,9 +11,9 @@ extension ChatPanelView {
         let message = notice.text
         // В постоянный лог — только строку повтора, не каждые 5 с отсчёта.
         if !notice.isCountdown {
-            GenerationLogStore.shared.log(sessionID: sessionID, message)
+            appState.environment.console.store.log(sessionID: sessionID, message)
         }
-        GenerationLogStore.shared.setStatus(sessionID: sessionID, message)
+        appState.environment.console.store.setStatus(sessionID: sessionID, message)
     }
 
     /// - Input: сессия, чей статус повтора нужно снять.
@@ -24,7 +24,7 @@ extension ChatPanelView {
     @MainActor
     package func clearProviderRetry(sessionID: String?) {
         guard let sessionID else { return }
-        GenerationLogStore.shared.setStatus(sessionID: sessionID, nil)
+        appState.environment.console.store.setStatus(sessionID: sessionID, nil)
     }
 
 }

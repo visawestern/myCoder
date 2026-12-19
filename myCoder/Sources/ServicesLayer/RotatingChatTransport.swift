@@ -16,6 +16,7 @@ package final class RotatingChatTransport: ChatTransport {
     private let retryNow: RetryNowSignal?
     /// Часы тишины стрима (книга, п. 1.3): порог карточки и её действия.
     private let consoleSessionID: String?
+    private let console: ChatConsole?
     private let silenceMinutes: Int
     private let reconnectSignal: StreamReconnectSignal?
     private let onSilence: (@MainActor (String?) -> Void)?
@@ -43,6 +44,7 @@ package final class RotatingChatTransport: ChatTransport {
                  session: URLSession? = nil,
                  retryNow: RetryNowSignal? = nil,
                  consoleSessionID: String? = nil,
+                 console: ChatConsole? = nil,
                  silenceMinutes: Int = 10,
                  reconnectSignal: StreamReconnectSignal? = nil,
                  onSilence: (@MainActor (String?) -> Void)? = nil,
@@ -57,6 +59,7 @@ package final class RotatingChatTransport: ChatTransport {
         self.session = session
         self.retryNow = retryNow
         self.consoleSessionID = consoleSessionID
+        self.console = console
         self.silenceMinutes = silenceMinutes
         self.reconnectSignal = reconnectSignal
         self.onSilence = onSilence
@@ -164,10 +167,16 @@ package final class RotatingChatTransport: ChatTransport {
                 onNotice: { notice in continuation.yield(.notice(notice)) },
                 onSilence: onSilence,
                 onSilenceCard: onSilenceCard,
-                onConsole: { [consoleSessionID] line in
+                onConsole: { [consoleSessionID, console] line in
                     // При «Стоп» поток событий уже может быть закрыт.
                     if let consoleSessionID {
-                        Task { await ChatConsoleLog.record(consoleSessionID, line) }
+                        Task {
+                            if let console {
+                                await console.record(consoleSessionID, line)
+                            } else {
+                                await ChatConsoleLog.record(consoleSessionID, line)
+                            }
+                        }
                     } else {
                         continuation.yield(.console(line))
                     }

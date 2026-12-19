@@ -1,6 +1,7 @@
 import Foundation
 
 import MyCoderCore
+import MyCoderServicesLogging
 
 /// Shared facts of one router tool turn.
 package struct RoutedToolTurnInput {
@@ -111,15 +112,18 @@ package struct RoutedToolTurnRunner {
     let input: RoutedToolTurnInput
     let snapshot: RoutedTurnSnapshot
     let presenter: any RoutedTurnPresenter
+    let console: ChatConsole?
 
-    /// - Input: ход, снимок маршрута и показ.
+    /// - Input: ход, снимок маршрута, показ и журнал окружения.
     /// - Output: исполнитель хода.
     /// - What: связывает граф ролей с чатом.
     /// - Dependencies: нет.
-    package init(input: RoutedToolTurnInput, snapshot: RoutedTurnSnapshot, presenter: any RoutedTurnPresenter) {
+    package init(input: RoutedToolTurnInput, snapshot: RoutedTurnSnapshot,
+                 presenter: any RoutedTurnPresenter, console: ChatConsole? = nil) {
         self.input = input
         self.snapshot = snapshot
         self.presenter = presenter
+        self.console = console
     }
 
     /// - Input: нет.
@@ -152,7 +156,8 @@ package struct RoutedToolTurnRunner {
                           text: ModelRoutingError.visionUnavailable.localizedDescription)
         }
         let execute = RoleToolExecutorFactory.make(
-            projectRoot: presenter.toolWorkingDirectory(sessionID: input.sendSessionID), sessionID: input.sendSessionID)
+            projectRoot: presenter.toolWorkingDirectory(sessionID: input.sendSessionID),
+            sessionID: input.sendSessionID, console: console)
         let hasWriter = graph.initialRoles.contains { RoleToolAccess.writes($0) }
         var state = RoutedToolTurnState(assistantID: input.assistantID)
 

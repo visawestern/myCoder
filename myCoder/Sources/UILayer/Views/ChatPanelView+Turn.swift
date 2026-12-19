@@ -452,7 +452,7 @@ extension ChatPanelView {
     /// - Input: `assistantID` — String, `sendSessionID` — String?, `request` — String, `files` — [FileInfo], `images` — [ClipboardImage], `agentMode` — AgentMode
     /// - Output: нет
     /// - What: M1: executes the whole per-role route graph for one send and writes the honest outcome into the assistant message: final text per status, node journal, aggregated usage, per-node route chips and raw responses.
-    /// - Dependencies: `FileInfo`, `ClipboardImage`, `AgentMode`, `GenerationLogStore.shared`, `RoutedTurnExecutor.run`, `ToolProtocolStripping.visibleText`
+    /// - Dependencies: `FileInfo`, `ClipboardImage`, `AgentMode`, `AppEnvironment.console`, `RoutedTurnExecutor.run`, `ToolProtocolStripping.visibleText`
     package func runRoutedTurn(
         assistantID: String,
         sendSessionID: String?,
@@ -462,7 +462,7 @@ extension ChatPanelView {
         agentMode: AgentMode
     ) async {
         if let sid = sendSessionID ?? messageStore.currentSessionID {
-            GenerationLogStore.shared.log(sessionID: sid, "routed turn start")
+            appState.environment.console.store.log(sessionID: sid, "routed turn start")
         }
         let snapshot = await MainActor.run {
             buildRoutedTurnSnapshot(
@@ -482,7 +482,7 @@ extension ChatPanelView {
                 let line = "⚙️ \(role.displayName) → \(assignment.providerID)/\(assignment.modelID)…"
                 if let sid = self.messageStore.sessionID(owningMessageID: assistantID)
                     ?? self.messageStore.currentSessionID {
-                    GenerationLogStore.shared.log(sessionID: sid, "node \(line)")
+                    appState.environment.console.store.log(sessionID: sid, "node \(line)")
                 }
                 self.streamingText = line
                 self.messageStore.update(id: assistantID) { msg in
@@ -499,7 +499,7 @@ extension ChatPanelView {
                 case .cancelled: statusText = "cancelled"
                 case .failed(let m): statusText = "failed: \(m.prefix(80))"
                 }
-                GenerationLogStore.shared.log(sessionID: sid, "routed turn finish \(statusText)")
+                appState.environment.console.store.log(sessionID: sid, "routed turn finish \(statusText)")
             }
             // The journal records EVERY node that ran — including failed and
             // cancelled ones — before the message shows the final state.

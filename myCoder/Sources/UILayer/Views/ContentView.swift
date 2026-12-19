@@ -51,7 +51,7 @@ package struct ContentView: View {
                 // (живой отчёт 17.12 «долго открывается и всё плывёт»).
                 .overlay(alignment: .trailing) {
                     if appState.consoleVisible, appState.consolePlacement == .rightSidebar,
-                       appState.selectedSession != nil {
+                       let sessionID = appState.selectedSession?.id {
                         HStack(spacing: 0) {
                             // Ширина меняется перетаскиванием ручки слева от
                             // консоли (двойной щелчок — по умолчанию).
@@ -61,7 +61,7 @@ package struct ContentView: View {
                                                 defaultWidth: SidebarResizeLogic.consoleDefaultWidth,
                                                 trailingPanel: true)
                                 .accessibilityIdentifier("chatConsoleResizeHandle")
-                            ChatConsolePanel()
+                            ChatConsolePanel(console: appState.environment.console, sessionID: sessionID)
                                 .frame(width: consoleWidth)
                         }
                     }
@@ -70,11 +70,11 @@ package struct ContentView: View {
                 // Консоль внизу, вместе с терминалом (владелец 17.12):
                 // положение выбирается кнопкой в шапке консоли.
                 if appState.consoleVisible, appState.consolePlacement == .bottomPanel,
-                   appState.selectedSession != nil {
+                   let sessionID = appState.selectedSession?.id {
                     Rectangle()
                         .fill(Color.mimo.border)
                         .frame(height: 1)
-                    ChatConsolePanel()
+                    ChatConsolePanel(console: appState.environment.console, sessionID: sessionID)
                         .frame(height: 220)
                 }
                 

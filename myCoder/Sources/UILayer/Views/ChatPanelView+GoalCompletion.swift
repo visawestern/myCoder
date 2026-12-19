@@ -52,7 +52,7 @@ extension ChatPanelView {
                 error: GoalCompletionReportLogic.assessmentUnavailableText(),
                 homeDirectory: home)
             let note = GoalCompletionReportLogic.assessmentPausedNote()
-            if let sessionID { GenerationLogStore.shared.log(sessionID: sessionID, note) }
+            if let sessionID { appState.environment.console.store.log(sessionID: sessionID, note) }
             await postCompletionReport(note, sessionID: sessionID)
             GoalService.notifyChanged()
             projectGoalPlanToChat(goalID: fresh.id, home: home)

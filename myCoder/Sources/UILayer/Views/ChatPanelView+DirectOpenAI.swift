@@ -74,7 +74,8 @@ extension ChatPanelView {
             messageId: assistantID,
             isProjectless: isProjectlessTurn,
             tabKey: browserToolTabKey,
-            planWorkspaceRedirect: agentMode == .plan
+            planWorkspaceRedirect: agentMode == .plan,
+            console: appState.environment.console
         )
         executor.projectlessWritePrompt = { suggested in
             await self.promptCreateProjectForFileWrite(
@@ -114,6 +115,7 @@ extension ChatPanelView {
             },
             retryNow: retryNowSignal,
             consoleSessionID: sendSessionID,
+            console: appState.environment.console,
             silenceMinutes: appState.settings.streamSilenceMinutes,
             reconnectSignal: streamReconnectSignal,
             onSilence: { text in
@@ -123,7 +125,7 @@ extension ChatPanelView {
                 if text == nil { self.silenceReconnectMessage = nil }
                 guard let sid = self.messageStore.sessionID(owningMessageID: assistantID)
                     ?? self.messageStore.currentSessionID else { return }
-                GenerationLogStore.shared.setStatus(sessionID: sid, text.map { "⏳ " + $0 })
+                appState.environment.console.store.setStatus(sessionID: sid, text.map { "⏳ " + $0 })
             },
             onSilenceCard: { message in self.silenceReconnectMessage = message },
             advisor: appState.effectiveContextMode == .orchestrator

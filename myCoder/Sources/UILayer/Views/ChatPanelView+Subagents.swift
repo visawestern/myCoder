@@ -54,7 +54,8 @@ extension ChatPanelView {
             allowedTools: allowedTools,
             workingRoot: workingRoot,
             approvalRequest: approvalRequest,
-            quotaGate: appState.environment.quotaGate
+            quotaGate: appState.environment.quotaGate,
+            console: appState.environment.console
         )
         return { description, prompt in
             await SubagentRunner.launch(description: description, prompt: prompt, context: context)

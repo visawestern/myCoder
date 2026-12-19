@@ -77,6 +77,34 @@ struct ChatConsolePanelTests {
         #expect(body.contains("GenerationStatusText("))
     }
 
+    @Test("Две консоли и индикаторы читают только журнал своего окружения")
+    func independentViewsReadTheirLiveConsole() async {
+        let a = AppEnvironment()
+        let b = AppEnvironment()
+        let session = "same-chat"
+        let panelA = ChatConsolePanel(console: a.console, sessionID: session)
+        let panelB = ChatConsolePanel(console: b.console, sessionID: session)
+        let statusA = GenerationStatusText(sessionID: session, retrySignal: RetryNowSignal(), store: a.console.store)
+        let statusB = GenerationStatusText(sessionID: session, retrySignal: RetryNowSignal(), store: b.console.store)
+        #expect(panelA.allEntries.isEmpty && panelB.allEntries.isEmpty)
+        #expect(statusA.currentStatus == nil && statusB.currentStatus == nil)
+
+        await a.console.record(session, "A line")
+        a.console.store.setStatus(sessionID: session, "A retry")
+        #expect(panelA.allEntries.map(\.text) == ["A line"])
+        #expect(statusA.currentStatus == "A retry")
+        #expect(panelB.allEntries.isEmpty)
+        #expect(statusB.currentStatus == nil)
+
+        await b.console.record(session, "B line")
+        b.console.store.setStatus(sessionID: session, "B retry")
+        a.console.store.setStatus(sessionID: session, nil)
+        #expect(panelA.allEntries.map(\.text) == ["A line"])
+        #expect(statusA.currentStatus == nil)
+        #expect(panelB.allEntries.map(\.text) == ["B line"])
+        #expect(statusB.currentStatus == "B retry")
+    }
+
     @Test("статус повтора: ставится, тот же текст не дублируется, снимается nil")
     func statusLifecycle() {
         let store = GenerationLogStore()

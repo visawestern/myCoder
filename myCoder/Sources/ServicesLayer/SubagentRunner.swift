@@ -71,8 +71,9 @@ package enum SubagentRunner {
         package var approvalRequest: ((WebToolCall) async -> Bool)?
         /// Гейт квот приложения (книга, п. 3.4); nil — без учёта квот.
         package var quotaGate: QuotaGate?
+        package var console: ChatConsole?
 
-        package init(parentSessionID: String, projectKey: String, directory: String, projectRoot: String, transport: Transport, directives: [String] = [], allowedTools: Set<String> = SubagentRunner.readOnlyTools, workingRoot: String? = nil, approvalRequest: ((WebToolCall) async -> Bool)? = nil, quotaGate: QuotaGate? = nil) {
+        package init(parentSessionID: String, projectKey: String, directory: String, projectRoot: String, transport: Transport, directives: [String] = [], allowedTools: Set<String> = SubagentRunner.readOnlyTools, workingRoot: String? = nil, approvalRequest: ((WebToolCall) async -> Bool)? = nil, quotaGate: QuotaGate? = nil, console: ChatConsole? = nil) {
             self.parentSessionID = parentSessionID
             self.projectKey = projectKey
             self.directory = directory
@@ -83,6 +84,7 @@ package enum SubagentRunner {
             self.workingRoot = workingRoot
             self.approvalRequest = approvalRequest
             self.quotaGate = quotaGate
+            self.console = console
         }
 
     }
@@ -149,7 +151,13 @@ package enum SubagentRunner {
         \(ToolInstructionGuide.build(tools: toolList, agentMode: .build))
         """
         // Контракт подагента виден в консоли его чата, как у обычного хода (п. 2.3).
-        for line in contractLines(toolList) { await ChatConsoleLog.record(child.id, line) }
+        for line in contractLines(toolList) {
+            if let console = context.console {
+                await console.record(child.id, line)
+            } else {
+                await ChatConsoleLog.record(child.id, line)
+            }
+        }
         let systemPrompt = (context.directives.isEmpty
             ? basePrompt
             : basePrompt + "\n\n" + context.directives.joined(separator: "\n")) + toolContract
@@ -161,7 +169,8 @@ package enum SubagentRunner {
         var executor = ProjectWebToolExecutor(
             projectRoot: boundaryRoot,
             sessionId: child.id,
-            accessLevel: .fullAccess
+            accessLevel: .fullAccess,
+            console: context.console
         )
         executor.automaticDiagnostics = true
         // A worker in an isolated worktree may only touch that worktree.

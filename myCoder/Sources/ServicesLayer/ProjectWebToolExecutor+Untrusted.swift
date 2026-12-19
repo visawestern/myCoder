@@ -25,7 +25,7 @@ extension ProjectWebToolExecutor {
             return result
         }
         if UntrustedToolOutput.taintsTurn(call), untrustedSources.record(source) {
-            await ChatConsoleLog.record(sessionId, UntrustedToolOutput.consoleWarning(source: source))
+            await recordConsole(UntrustedToolOutput.consoleWarning(source: source))
         }
         return UntrustedToolOutput.wrap(result, source: source)
     }

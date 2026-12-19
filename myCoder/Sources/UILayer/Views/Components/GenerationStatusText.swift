@@ -6,18 +6,23 @@ import SwiftUI
 /// Кнопка «Повторить сейчас» (книга, п. 1.2) прерывает паузу перед следующей
 /// попыткой и не ждёт её конца.
 package struct GenerationStatusText: View {
-    @ObservedObject private var store = GenerationLogStore.shared
+    @ObservedObject private var store: GenerationLogStore
     package let sessionID: String?
 
     package let retrySignal: RetryNowSignal
 
-    package init(sessionID: String?, retrySignal: RetryNowSignal) {
+    package init(sessionID: String?, retrySignal: RetryNowSignal, store: GenerationLogStore) {
+        self._store = ObservedObject(wrappedValue: store)
         self.retrySignal = retrySignal
         self.sessionID = sessionID
     }
 
+    package var currentStatus: String? {
+        sessionID.flatMap { store.status(sessionID: $0) }
+    }
+
     package var body: some View {
-        if let sessionID, let status = store.status(sessionID: sessionID) {
+        if let status = currentStatus {
             HStack(spacing: 6) {
                 Text(status)
                     .interfaceFont(size: 12)

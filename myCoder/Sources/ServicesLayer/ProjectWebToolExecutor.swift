@@ -1,6 +1,7 @@
 import Foundation
 
 import MyCoderCore
+import MyCoderServicesLogging
 import MyCoderStorage
 /// Real WebToolExecutor that runs the emulated tools against the current
 /// project directory (plan Раздел 12 Блок 2 п.16). Used when a web model asks
@@ -19,6 +20,21 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
     package let fileManager: FileManager
     package let undoManager: ProjectUndoManager?
     package let sessionId: String?
+    /// Журнал окружения; у отдельного вызова без чата может отсутствовать.
+    package let console: ChatConsole?
+
+    /// - Input: строка диагностики этого исполнителя.
+    /// - Output: нет.
+    /// - What: Direct передаёт журнал окружения; прежние callers сохраняют
+    ///   старый путь записи без изменения настроек или прав.
+    /// - Dependencies: ChatConsole, ChatConsoleLog.
+    func recordConsole(_ line: String) async {
+        if let console {
+            await console.record(sessionId, line)
+        } else {
+            await ChatConsoleLog.record(sessionId, line)
+        }
+    }
     /// Номер сообщения модели, во время которого выполняется инструмент:
     /// правки файлов привязываются к нему для точного отката диалога.
     package let messageId: String?
@@ -82,11 +98,13 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
          accessLevel: AccessLevel = .askBeforeChanges,
          isProjectless: Bool = false,
          projectlessWritePrompt: (@MainActor (String) async -> String?)? = nil,
-         homeDirectory: URL? = nil) {
+         homeDirectory: URL? = nil,
+         console: ChatConsole? = nil) {
         self.projectRoot = projectRoot
         self.fileManager = fileManager
         self.undoManager = undoManager
         self.sessionId = sessionId
+        self.console = console
         self.messageId = messageId
         self.accessLevel = accessLevel
         self.isProjectless = isProjectless
@@ -117,14 +135,16 @@ package struct ProjectWebToolExecutor: WebToolExecutor {
                         messageId: String? = nil,
                         isProjectless: Bool = false,
                         tabKey: String = "tools",
-                        planWorkspaceRedirect: Bool = false) -> ProjectWebToolExecutor {
+                        planWorkspaceRedirect: Bool = false,
+                        console: ChatConsole? = nil) -> ProjectWebToolExecutor {
         var executor = ProjectWebToolExecutor(
             projectRoot: projectRoot,
             undoManager: (try? ProjectUndoManager(projectPath: projectRoot)),
             sessionId: sessionId,
             messageId: messageId,
             accessLevel: accessLevel,
-            isProjectless: isProjectless
+            isProjectless: isProjectless,
+            console: console
         )
         executor.bridge = AntiBrowserTabManager.shared.bridge(tabKey: tabKey)
         executor.automaticDiagnostics = true

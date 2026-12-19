@@ -7,7 +7,12 @@ import Darwin
 
 @main
 struct MyCoderApp: App {
-    @StateObject private var appState = AppState()
+    // На этом снимке приложения старые маршруты ещё пишут в прежнюю
+    // консоль. Единственное окружение приложения читает те же память и
+    // файловый приёмник; второй актор на тот же каталог не создаём.
+    @StateObject private var appState = AppState(environment: AppEnvironment(
+        console: ChatConsole(store: .shared, fileSink: .shared)
+    ))
     @NSApplicationDelegateAdaptor(MyCoderAppDelegate.self) private var appDelegate
 
     var body: some Scene {

@@ -17,11 +17,13 @@ extension ChatPanelView {
     /// - Dependencies: `ToolCallRepairService`, `toolCallRoleTarget`,
     ///   `AppState.recordRouteJournalEntry`.
     package func toolCallRepairService(sessionID: String?, model: String, turnID: String) -> ToolCallRepairService {
-        ToolCallRepairService(
+        let console = appState.environment.console
+        return ToolCallRepairService(
             roleTarget: { self.toolCallRoleTarget() },
             journal: { entry in self.appState.recordRouteJournalEntry(entry) },
             context: ToolCallRepairContext(sessionID: sessionID, model: model, turnID: turnID,
-                                           stats: appState.environment.toolCallRepairStats))
+                                           stats: appState.environment.toolCallRepairStats,
+                                           log: { line in await console.record(sessionID, line) }))
     }
 
     /// - Input: нет.

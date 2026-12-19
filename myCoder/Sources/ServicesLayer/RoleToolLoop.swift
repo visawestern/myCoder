@@ -260,17 +260,18 @@ private actor RolePromptTransport: ChatTransport {
 /// executor, fenced to the project folder (a role runs without a user card,
 /// so it may never reach a path the chat would have to ask about).
 package enum RoleToolExecutorFactory {
-    /// - Input: корень проекта, id чата.
+    /// - Input: корень проекта, id чата и журнал его окружения.
     /// - Output: замыкание «вызов → результат» для `RoleToolLoop`.
     /// - What: чтение внутри проекта; путь вне проекта — отказ текстом.
     /// - Dependencies: `ProjectWebToolExecutor`, `WebToolAccessGate.outOfProjectPath`.
-    package static func make(projectRoot: String, sessionID: String?) -> RoleToolLoop.Execute {
-        let executor = ProjectWebToolExecutor(projectRoot: projectRoot, sessionId: sessionID, accessLevel: .fullAccess)
+    package static func make(projectRoot: String, sessionID: String?, console: ChatConsole? = nil) -> RoleToolLoop.Execute {
+        let executor = ProjectWebToolExecutor(
+            projectRoot: projectRoot, sessionId: sessionID, accessLevel: .fullAccess, console: console)
         return { call in
             if let sessionID {
                 await MainActor.run {
-                    GenerationLogStore.shared.log(
-                        sessionID: sessionID, "routed tool \(call.name) start")
+                    let store = console?.store ?? GenerationLogStore.shared
+                    store.log(sessionID: sessionID, "routed tool \(call.name) start")
                 }
             }
             if let outside = WebToolAccessGate.outOfProjectPath(for: call, projectRoot: projectRoot) {
@@ -279,9 +280,8 @@ package enum RoleToolExecutorFactory {
             let result = await executor.execute(call, userApproved: true)
             if let sessionID {
                 await MainActor.run {
-                    GenerationLogStore.shared.log(
-                        sessionID: sessionID,
-                        "routed tool \(call.name) result \(result.count) chars")
+                    let store = console?.store ?? GenerationLogStore.shared
+                    store.log(sessionID: sessionID, "routed tool \(call.name) result \(result.count) chars")
                 }
             }
             return result

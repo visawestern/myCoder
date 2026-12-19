@@ -19,7 +19,7 @@ extension ChatPanelView {
     /// `RoutedToolTurnRunner`.
     package func runPerRoleTurn(_ input: RoutedToolTurnInput) async {
         if let sid = input.sendSessionID ?? messageStore.currentSessionID {
-            GenerationLogStore.shared.log(
+            appState.environment.console.store.log(
                 sessionID: sid, "routed turn start (per-role tools)")
         }
         let snapshot = await MainActor.run {
@@ -52,7 +52,8 @@ extension ChatPanelView {
             return
         }
         await RoutedToolTurnRunner(input: input, snapshot: snapshot,
-                                   presenter: ChatRoutedTurnPresenter(view: self)).run()
+                                   presenter: ChatRoutedTurnPresenter(view: self),
+                                   console: appState.environment.console).run()
     }
 }
 
@@ -70,7 +71,7 @@ package struct ChatRoutedTurnPresenter: RoutedTurnPresenter {
         let sessionID = messageID.flatMap { view.messageStore.sessionID(owningMessageID: $0) }
             ?? view.messageStore.currentSessionID
         if let sessionID {
-            GenerationLogStore.shared.log(
+            view.appState.environment.console.store.log(
                 sessionID: sessionID, "role \(role.displayName) → \(assignment.providerID)/\(assignment.modelID)")
         }
         view.appState.isLoading = true
@@ -138,7 +139,7 @@ package struct ChatRoutedTurnPresenter: RoutedTurnPresenter {
     package func finish(_ input: RoutedToolTurnInput, messageID: String, entries: [TurnRouteJournalEntry],
                         text: String?, writerAnswered: Bool) {
         if let sid = input.sendSessionID ?? view.messageStore.currentSessionID {
-            GenerationLogStore.shared.log(
+            view.appState.environment.console.store.log(
                 sessionID: sid, "routed tool turn finish entries=\(entries.count) text=\(text?.count ?? 0) chars")
         }
         for entry in entries { view.appState.recordRouteJournalEntry(entry) }

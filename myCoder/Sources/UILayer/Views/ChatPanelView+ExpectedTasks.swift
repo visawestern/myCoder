@@ -45,7 +45,8 @@ extension ChatPanelView {
                 "You are a parallel worker of the orchestrator. Stay read-only: never modify files.",
                 "Report concisely: what you checked, what you found, which files are involved.",
             ],
-            quotaGate: appState.environment.quotaGate
+            quotaGate: appState.environment.quotaGate,
+            console: appState.environment.console
         )
     }
 
@@ -111,7 +112,7 @@ extension ChatPanelView {
                         board: ContextBoardBuilder.build(projectPath: projectRoot, records: records),
                         query: directive)
                 }.value
-                GenerationLogStore.shared.log(
+                appState.environment.console.store.log(
                     sessionID: task.sessionID,
                     "intake context before verdict: \(pointContextSummary == nil ? "no index match" : "ranked files")")
             }

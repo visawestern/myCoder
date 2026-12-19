@@ -177,7 +177,9 @@ extension ChatPanelView {
                     request = ""
                 }
                 DispatchQueue.main.async {
-                    if let sendSessionID { GenerationLogStore.shared.log(sessionID: sendSessionID, "ctx stage: \(line)") }
+                    if let sendSessionID {
+                        appState.environment.console.store.log(sessionID: sendSessionID, "ctx stage: \(line)")
+                    }
                     appState.setContextStage(line, sessionID: sendSessionID)
                     appState.startContextAction(
                         key: stage.rawValue,

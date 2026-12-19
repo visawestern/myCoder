@@ -18,7 +18,7 @@ extension ChatPanelView {
     /// - Dependencies: GenerationLogStore.
     package func clearReviewStatus(sessionID: String?) {
         guard let sessionID, !appState.isStreaming else { return }
-        GenerationLogStore.shared.setStatus(sessionID: sessionID, nil)
+        appState.environment.console.store.setStatus(sessionID: sessionID, nil)
     }
 
     /// The post-turn devil's-advocate review. Honest by construction: an
@@ -113,7 +113,7 @@ extension ChatPanelView {
         if outcome.localModelUnavailable {
             await MainActor.run {
                 let note = AnswerQualityGate.localModelUnavailableNote()
-                GenerationLogStore.shared.log(sessionID: sessionID, note)
+                appState.environment.console.store.log(sessionID: sessionID, note)
                 messageStore.append(
                     Message(id: UUID().uuidString, role: .system,
                             content: note,

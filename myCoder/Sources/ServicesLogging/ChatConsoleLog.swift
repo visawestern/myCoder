@@ -62,10 +62,16 @@ package enum ChatConsoleLog {
 /// Актор сериализует записи: события приходят из параллельных задач, а
 /// изменяемого состояния вне изоляции актора нет (книга, п. 4.2).
 package actor ChatConsoleFileSink {
-    package static let shared = ChatConsoleFileSink(
-        directory: MyCoderPaths.appDir(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
-            .appendingPathComponent("logs/chats", isDirectory: true)
-    )
+    package static let shared = appLogs(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
+
+    /// - Input: домашний каталог для журнала (в тесте — синтетический).
+    /// - Output: файловый приёмник с прежним путём и бюджетом.
+    /// - What: стандартный путь задаётся в одном месте.
+    /// - Dependencies: MyCoderPaths.logsDir.
+    package static func appLogs(homeDirectory: URL) -> ChatConsoleFileSink {
+        ChatConsoleFileSink(directory: MyCoderPaths.logsDir(homeDirectory: homeDirectory)
+            .appendingPathComponent("chats", isDirectory: true))
+    }
 
     /// Папка логов чата. Неизменяемая и Sendable, поэтому доступна без
     /// изоляции актора (тесты читают путь напрямую).

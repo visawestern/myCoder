@@ -35,7 +35,9 @@ package enum ChatConsoleLineKind: Hashable {
 /// Палитра фиксированная (не следует теме) — это и есть стиль консоли.
 package struct ChatConsolePanel: View {
     @EnvironmentObject package var appState: AppState
-    @ObservedObject private var store = GenerationLogStore.shared
+    @ObservedObject private var store: GenerationLogStore
+    private let console: ChatConsole
+    private let sessionID: String
     /// Единое состояние хода (книга, п. 4.3): фаза рядом со статусом.
     /// Фазы хода приложения (`@Observable`: смена фазы перерисует панель).
     private var phases: TurnPhaseCenter { appState.environment.turnPhases }
@@ -45,7 +47,11 @@ package struct ChatConsolePanel: View {
     @State private var kindFilter: Set<ChatConsoleLineKind> = []
     @State private var cursorOn = true
 
-    package init() {}
+    package init(console: ChatConsole, sessionID: String) {
+        self.console = console
+        self.sessionID = sessionID
+        self._store = ObservedObject(wrappedValue: console.store)
+    }
 
     private static let background = Color(red: 0.02, green: 0.04, blue: 0.02)
     private static let green = Color(red: 0.22, green: 1.0, blue: 0.42)
@@ -53,8 +59,6 @@ package struct ChatConsolePanel: View {
     private static let amber = Color(red: 1.0, green: 0.69, blue: 0.0)
     private static let red = Color(red: 1.0, green: 0.33, blue: 0.33)
     private static let cyan = Color(red: 0.35, green: 0.95, blue: 0.95)
-
-    private var sessionID: String { appState.selectedSession?.id ?? "" }
 
     /// - Input: тон статуса.
     /// - Output: цвет консоли.
@@ -69,7 +73,7 @@ package struct ChatConsolePanel: View {
     }
     /// Подпись фазы хода (nil у терминальных фаз и без данных).
     private var phaseLabel: String? { phases.label(for: sessionID) }
-    private var allEntries: [GenerationLogEntry] { store.entries(sessionID: sessionID) }
+    package var allEntries: [GenerationLogEntry] { store.entries(sessionID: sessionID) }
     private var visibleEntries: [GenerationLogEntry] {
         ChatConsoleViewLogic.filtered(allEntries, query: filterText, kinds: kindFilter)
     }
@@ -86,8 +90,8 @@ package struct ChatConsolePanel: View {
         }
         .background(Self.background)
         .accessibilityIdentifier("chatConsolePanel")
-        .onChange(of: appState.selectedSession?.id) { _, _ in filterText = "" }
-        .task(id: sessionID) { [sessionID] in await ChatConsoleHistory.loadPreviousRun(sessionID: sessionID) }
+        .onChange(of: sessionID) { _, _ in filterText = "" }
+        .task(id: sessionID) { [sessionID] in await console.loadPreviousRun(sessionID: sessionID) }
     }
 
     private var header: some View {
@@ -299,9 +303,9 @@ package struct ChatConsolePanel: View {
     /// - Input: none. - Output: none.
     /// - What: открывает файл лога чата в приложении по умолчанию; файла ещё
     ///   нет или открыть не удалось — системный сигнал.
-    /// - Dependencies: `ChatConsoleFileSink.logURL`, AppKit `NSWorkspace`, `NSSound`.
+    /// - Dependencies: `ChatConsole.logURL`, AppKit `NSWorkspace`, `NSSound`.
     private func openLogFile() {
-        if let url = ChatConsoleFileSink.shared.logURL(sessionID: sessionID),
+        if let url = console.logURL(sessionID: sessionID),
            FileManager.default.fileExists(atPath: url.path),
            NSWorkspace.shared.open(url) {
             return

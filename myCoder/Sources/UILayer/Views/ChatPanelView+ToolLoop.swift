@@ -63,9 +63,9 @@ extension ChatPanelView {
         )
         let consoleSession = messageStore.sessionID(owningMessageID: assistantID)
         let names = approvals.map(\.tool).joined(separator: ", ")
-        Task { await ChatConsoleLog.record(consoleSession, "⏸ approval requested: \(names)") }
+        Task { await appState.environment.console.record(consoleSession, "⏸ approval requested: \(names)") }
         if let consoleSession {
-            GenerationLogStore.shared.setStatus(sessionID: consoleSession, "⏸ " + L.t("Waiting for your approval: %@", names))
+            appState.environment.console.store.setStatus(sessionID: consoleSession, "⏸ " + L.t("Waiting for your approval: %@", names))
         }
         if needsUserAttention { playLocalApprovalSound() }
     }
@@ -110,7 +110,7 @@ extension ChatPanelView {
     /// - Input: `approval` — PendingToolApproval, `assistantID` — String
     /// - Output: Bool
     /// - What: Ждёт вердикт пользователя по одному approval.
-    /// - Dependencies: `PendingToolApproval`, `ToolApprovalCenter.shared`, `MyCoderAPIServer.appendLog`, `GenerationLogStore.shared`, `ChatConsoleLog.record`
+    /// - Dependencies: `PendingToolApproval`, `ToolApprovalCenter.shared`, `MyCoderAPIServer.appendLog`, `AppEnvironment.console`, `ChatConsole.record`
     package func awaitLocalToolApproval(
         _ approval: PendingToolApproval,
         assistantID: String
@@ -125,8 +125,8 @@ extension ChatPanelView {
             "⏸ local tool approval resolved: \(approval.tool) approved=\(approved) id=\(approval.id)"
         )
         let consoleSession = messageStore.sessionID(owningMessageID: assistantID)
-        if let consoleSession { GenerationLogStore.shared.setStatus(sessionID: consoleSession, nil) }
-        Task { await ChatConsoleLog.record(consoleSession, "⏵ approval \(approved ? "granted" : "denied"): \(approval.tool)") }
+        if let consoleSession { appState.environment.console.store.setStatus(sessionID: consoleSession, nil) }
+        Task { await appState.environment.console.record(consoleSession, "⏵ approval \(approved ? "granted" : "denied"): \(approval.tool)") }
         return approved
     }
 
