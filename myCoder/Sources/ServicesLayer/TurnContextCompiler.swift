@@ -143,7 +143,7 @@ package enum TurnContextCompiler {
         if let localPlan {
             sections.append(ContextSection(
                 title: "План запроса",
-                body: planTraceText(localPlan)
+                body: livePlanTraceText(localPlan) { fileExists(resolved($0)) }
             ))
         }
         // The chat itself is context: prior turns are part of what the model
@@ -161,7 +161,8 @@ package enum TurnContextCompiler {
 
         // Task state comes before evidence: the model must know what is being
         // built and what was already decided before reading code.
-        let ledgerSummary = ledger?.summaryText
+        // Сводка без путей к файлам, которых уже нет на диске (п. 1.6).
+        let ledgerSummary = ledger.map { liveLedgerSummary($0) { fileExists(resolved($0)) } }
         if let ledgerSummary, !ledgerSummary.isEmpty {
             sections.append(ContextSection(title: "Состояние задачи", body: ledgerSummary))
         }
