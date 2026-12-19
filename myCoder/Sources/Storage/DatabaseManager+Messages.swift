@@ -219,12 +219,14 @@ extension DatabaseManager {
     /// a message is moved into the owning project database.
     /// - Input: `id` — String
     /// - Output: нет
-    /// - What: Delete one message row and its parts from the global store. Used when a message is moved into the owning project database.
-    /// - Dependencies: `DatabaseError.notInitialized`
+    /// - What: deletes one message and its parts in a single transaction.
+    /// - Dependencies: `DatabaseError.notInitialized`, SQLite.
     package func deleteMessage(id: String) throws {
         guard let db = db else { throw DatabaseError.notInitialized }
-        try db.run(messageParts.filter(partMessageId == id).delete())
-        try db.run(messages.filter(messageId == id).delete())
+        try db.transaction {
+            try db.run(messageParts.filter(partMessageId == id).delete())
+            try db.run(messages.filter(messageId == id).delete())
+        }
     }
 
     /// - Input: id сообщения.

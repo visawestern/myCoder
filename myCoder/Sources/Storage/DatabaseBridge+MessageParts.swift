@@ -92,12 +92,12 @@ extension DatabaseBridge {
     /// - Input: `id` — String
     /// - Output: нет
     /// - What: Delete one message (with its parts) from the program database. Used to roll back a compaction summary: the summary is a real message, so the rollback has to remove it from the store as well.
-    /// - Dependencies: `AppLog.append`, `Failed`
+    /// - Dependencies: `DatabaseManager.deleteMessage`, `AppLog.reportFailure`.
     package func deleteMessage(id: String) {
         do {
             try db.deleteMessage(id: id)
         } catch {
-            AppLog.append("❌ Failed to delete message \(id): \(error)")
+            AppLog.reportFailure("Delete message from chat history", error: error)
         }
     }
 
