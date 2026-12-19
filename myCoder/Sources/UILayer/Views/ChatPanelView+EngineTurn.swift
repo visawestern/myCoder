@@ -96,7 +96,16 @@ extension ChatPanelView {
             }
         case .toolProgress(let cards):
             messageStore.update(id: assistantID) { msg in
-                msg.toolProgress = StreamingToolProgress(displaying: cards)
+                let previousPartCount = state.timelineParts.count
+                let liveCards = DirectWriteInterruptionDisplay.retainNotes(from: cards, in: &state.timelineParts)
+                msg.toolProgress = StreamingToolProgress(displaying: liveCards)
+                if state.timelineParts.count != previousPartCount {
+                    // The next iteration clears transient cards. Keep the cut note in
+                    // this message's timeline so clearing/finishing can't erase it.
+                    let parts = AssistantTurnPartsLogic.directStreamingParts(
+                        timeline: state.timelineParts, reasoning: reasoningText(state), answer: state.finalText)
+                    msg.parts = mergedDisplayParts(existing: msg.parts, into: parts)
+                }
             }
         case .reasoning(let chunk):
             state.reasoningChunks.append(chunk)
