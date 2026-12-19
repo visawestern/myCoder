@@ -1,9 +1,9 @@
 import AppKit
 import CoreGraphics
 import Foundation
-import PDFKit
 import SwiftUI
 import Testing
+import Vision
 import MyCoderCore
 import MyCoderServices
 import MyCoderServicesLogging
@@ -41,8 +41,9 @@ struct NativeDirectConsoleAcceptanceTests {
         let panelA = ChatConsolePanel(console: a.environment.console, sessionID: sessionID)
         let panelB = ChatConsolePanel(console: b.environment.console, sessionID: sessionID)
         #expect(panelA.allEntries.isEmpty && panelB.allEntries.isEmpty)
-        let aWindow = mount(panelA, state: a)
-        let bWindow = mount(panelB, state: b)
+        _ = NSApplication.shared.setActivationPolicy(.prohibited)
+        let aWindow = mount(panelA, state: a, offscreenX: -19000)
+        let bWindow = mount(panelB, state: b, offscreenX: -20000)
         defer {
             for window in [aWindow, bWindow] {
                 window.contentView = nil
@@ -76,16 +77,16 @@ struct NativeDirectConsoleAcceptanceTests {
         let bFile = try #require(b.environment.console.logURL(sessionID: sessionID))
         expectText(try String(contentsOf: aFile, encoding: .utf8), includes: ["ALPHAOLDMARKER", "ALPHAPROVIDER"], excludes: ["BETA"])
         expectText(try String(contentsOf: bFile, encoding: .utf8), includes: ["BETAOLDMARKER", "BETAPROVIDER"], excludes: ["ALPHA"])
-        let aBefore = try renderText(panelA, state: a)
-        let bBefore = try renderText(panelB, state: b)
+        let aBefore = try await renderText(aWindow)
+        let bBefore = try await renderText(bWindow)
         expectText(aBefore, includes: ["ALPHAOLDMARKER", "ALPHAPROVIDER", "ALPHARETRYMARKER"], excludes: ["BETA"])
         expectText(bBefore, includes: ["BETAOLDMARKER", "BETAPROVIDER", "BETARETRYMARKER"], excludes: ["ALPHA"])
 
         // Exercise the scoped retry-state mutation that the Stop/retry
         // path uses, not the Stop network abort itself.
         a.environment.console.store.setStatus(sessionID: sessionID, nil)
-        let aAfter = try renderText(panelA, state: a)
-        let bAfter = try renderText(panelB, state: b)
+        let aAfter = try await renderText(aWindow)
+        let bAfter = try await renderText(bWindow)
         expectText(aAfter, includes: ["ALPHAOLDMARKER", "ALPHAPROVIDER"], excludes: ["ALPHARETRYMARKER", "BETA"])
         expectText(bAfter, includes: ["BETAOLDMARKER", "BETAPROVIDER", "BETARETRYMARKER"], excludes: ["ALPHA"])
     }
@@ -153,13 +154,15 @@ struct NativeDirectConsoleAcceptanceTests {
             .frame(width: 880, height: 380)
     }
 
-    private func mount(_ panel: ChatConsolePanel, state: AppState) -> NSWindow {
+    private func mount(_ panel: ChatConsolePanel, state: AppState, offscreenX: CGFloat) -> NSWindow {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 880, height: 380),
             styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let host = NSHostingView(rootView: content(panel, state: state))
         window.contentView = host
+        window.setFrameOrigin(NSPoint(x: offscreenX, y: -19000))
+        window.orderBack(nil)
         host.layoutSubtreeIfNeeded()
         _ = host.fittingSize
         _ = host.intrinsicContentSize
@@ -174,20 +177,26 @@ struct NativeDirectConsoleAcceptanceTests {
         return predicate()
     }
 
-    private func renderText(_ panel: ChatConsolePanel, state: AppState) throws -> String {
-        let renderer = ImageRenderer(content: content(panel, state: state))
-        let data = NSMutableData()
-        let consumer = try #require(CGDataConsumer(data: data))
-        var box = CGRect(x: 0, y: 0, width: 880, height: 380)
-        let pdf = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
-        renderer.render { _, draw in
-            pdf.beginPDFPage(nil)
-            draw(pdf)
-            pdf.endPDFPage()
+    // Capture the existing off-screen NSHostingView. ImageRenderer creates
+    // a detached view, so it cannot materialize the rows of a native ScrollView.
+    private func renderText(_ window: NSWindow) async throws -> String {
+        let host = try #require(window.contentView)
+        for _ in 0..<9 {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            try await Task.sleep(for: .milliseconds(12))
         }
-        pdf.closePDF()
-        let doc = try #require(PDFDocument(data: data as Data))
-        return try #require(doc.page(at: 0)?.string)
+        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let image = try #require(bitmap.cgImage)
+        let recognition = VNRecognizeTextRequest()
+        recognition.recognitionLevel = .accurate
+        recognition.recognitionLanguages = ["en-US"]
+        recognition.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: image).perform([recognition])
+        let lines = try #require(recognition.results)
+        return lines.compactMap { $0.topCandidates(1).first?.string }
+            .map { $0.filter { !$0.isWhitespace } }.joined(separator: "\n")
     }
 
     private func expectText(_ text: String, includes: [String], excludes: [String]) {
