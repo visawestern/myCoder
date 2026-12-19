@@ -19,10 +19,10 @@ struct PlanQuestionLogicEdgeTests {
 
     @Test("parseOpenCodeToolPart: type=tool с state")
     func openCodeToolPart() {
-        let part: [String: Any] = [
+        let part: [String: JSONValue] = [
             "type": "tool", "tool": "ask_user", "callID": "c1",
             "state": ["status": "completed", "input": ["questions": [["question": "Q?", "options": ["a", "b"]]]],
-                      "output": "done"] as [String: Any]
+                      "output": "done"]
         ]
         let result = PlanQuestionLogic.parseOpenCodeToolPart(part)
         #expect(result?.toolName == "ask_user")
@@ -34,7 +34,7 @@ struct PlanQuestionLogicEdgeTests {
 
     @Test("parseOpenCodeToolPart: type=tool без tool/callID — дефолты")
     func openCodeToolPartDefaults() {
-        let part: [String: Any] = ["type": "tool", "state": ["status": "running"] as [String: Any]]
+        let part: [String: JSONValue] = ["type": "tool", "state": ["status": "running"]]
         let result = PlanQuestionLogic.parseOpenCodeToolPart(part)
         #expect(result?.toolName == "tool")
         #expect(result?.callID == nil)
@@ -43,7 +43,7 @@ struct PlanQuestionLogicEdgeTests {
 
     @Test("parseOpenCodeToolPart: tool-invocation с name и args")
     func toolInvocationPart() {
-        let part: [String: Any] = [
+        let part: [String: JSONValue] = [
             "type": "tool-invocation", "name": "ask_user", "id": "i1",
             "args": "{\"questions\":[{\"question\":\"Q?\",\"options\":[\"a\"]}]}",
             "result": "answer"
@@ -57,9 +57,9 @@ struct PlanQuestionLogicEdgeTests {
 
     @Test("parseOpenCodeToolPart: tool-call с input как массив словарей")
     func toolCallArrayInput() {
-        let part: [String: Any] = [
+        let part: [String: JSONValue] = [
             "type": "tool-call", "toolName": "ask_user",
-            "input": [["question": "Q?", "options": ["a"]]] as [[String: Any]]
+            "input": [["question": "Q?", "options": ["a"]]]
         ]
         let result = PlanQuestionLogic.parseOpenCodeToolPart(part)
         #expect(result?.questions.count == 1)
@@ -84,11 +84,11 @@ struct PlanQuestionLogicEdgeTests {
 
     @Test("parseQuestionsArray: options как массив словарей с label/title/description")
     func optionsFromDictionaries() {
-        let raw: [[String: Any]] = [[
+        let raw: [JSONValue] = [[
             "question": "Q?",
             "options": [["label": "A", "description": "desc"],
                         ["title": "B"],
-                        ["description": "no label"]] as [[String: Any]]
+                        ["description": "no label"]]
         ]]
         let questions = PlanQuestionLogic.parseQuestionsArray(raw)
         #expect(questions.count == 1)

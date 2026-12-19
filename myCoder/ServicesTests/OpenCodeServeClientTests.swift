@@ -24,12 +24,8 @@ struct OpenCodeServeClientTests {
     @Test("messageBody: словарь с model и parts")
     func messageBodyCases() {
         let body = OpenCodeServeClient.messageBody(modelID: "model-x", text: "hi", providerID: "oc")
-        let model = body["model"] as? [String: String]
-        #expect(model?["providerID"] == "oc")
-        #expect(model?["modelID"] == "model-x")
-        let parts = body["parts"] as? [[String: String]]
-        #expect(parts?.first?["type"] == "text")
-        #expect(parts?.first?["text"] == "hi")
+        #expect(body["model"] == ["providerID": "oc", "modelID": "model-x"])
+        #expect(body["parts"] == [["type": "text", "text": "hi"]])
     }
 
     @Test("extractSessionID: id из JSON")

@@ -136,9 +136,9 @@ extension ChatPanelView {
     /// - Output: нет.
     /// - What: маршрутизирует SSE-события в состояние своего чата.
     /// - Dependencies: `appState`, `messageStore`.
-    package func handleSSEEvent(type: String, payload: [String: Any]) {
-        guard let props = payload["properties"] as? [String: Any] else { return }
-        let sessionID = props["sessionID"] as? String ?? ""
+    package func handleSSEEvent(type: String, payload: [String: JSONValue]) {
+        guard let props = payload["properties"]?.objectValue else { return }
+        let sessionID = props["sessionID"]?.stringValue ?? ""
         
         // Events belong to the chat that started the turn, which may not be the
         // chat on screen while it streams in the background. Accept events for
@@ -177,8 +177,8 @@ extension ChatPanelView {
             }
 
         case "message.part.delta":
-            let delta = props["delta"] as? String ?? ""
-            let field = props["field"] as? String ?? ""
+            let delta = props["delta"]?.stringValue ?? ""
+            let field = props["field"]?.stringValue ?? ""
             
             if field == "text" && !delta.isEmpty {
                 genLog("SSE delta text +\(delta.count) chars", "sse-delta")
@@ -190,8 +190,8 @@ extension ChatPanelView {
             }
 
         case "message.part.updated":
-            guard let part = props["part"] as? [String: Any],
-                  let partType = part["type"] as? String else { break }
+            guard let part = props["part"]?.objectValue,
+                  let partType = part["type"]?.stringValue else { break }
 
             messageStore.update(id: currentAssistantMessageID ?? "") { msg in
                 if let parsed = PlanQuestionLogic.parseOpenCodeToolPart(part) {
@@ -214,7 +214,7 @@ extension ChatPanelView {
 
                 switch partType {
                 case "text":
-                    if let text = part["text"] as? String, !text.isEmpty {
+                    if let text = part["text"]?.stringValue, !text.isEmpty {
                         genLog("part text \(text.count) chars", "part-text")
                         streamingText = text
                         msg.content = text
@@ -222,20 +222,20 @@ extension ChatPanelView {
                         MessageResponseMergeLogic.upsertTextPart(&msg.parts, text: text)
                     }
                 case "reasoning":
-                    if let text = part["text"] as? String, !text.isEmpty {
+                    if let text = part["text"]?.stringValue, !text.isEmpty {
                         msg.reasoning = text
                         MessageResponseMergeLogic.upsertReasoningPart(&msg.parts, text: text)
                     }
                 case "tool-invocation", "tool-call":
-                    let toolName = part["toolName"] as? String ?? part["name"] as? String ?? "tool"
-                    let input = part["input"] as? String ?? part["args"] as? String ?? part["arguments"] as? String ?? "{}"
-                    let result = part["result"] as? String
+                    let toolName = part["toolName"]?.stringValue ?? part["name"]?.stringValue ?? "tool"
+                    let input = part["input"]?.stringValue ?? part["args"]?.stringValue ?? part["arguments"]?.stringValue ?? "{}"
+                    let result = part["result"]?.stringValue
                     let progressCalls = result == nil ? [NativeToolCall(name: toolName, arguments: input)] : []
                     for line in msg.toolProgress.update(text: "", calls: progressCalls) { genLog(line, nil) }
                     genLog("tool \(toolName) "
                         + (result.map { "result \($0.count) chars" } ?? "pending")
-                        + " callID=\(part["callID"] as? String ?? part["id"] as? String ?? "-")", nil)
-                    PlanQuestionLogic.upsertToolCall(&msg.parts, name: toolName, args: input, result: result, callID: part["callID"] as? String ?? part["id"] as? String)
+                        + " callID=\(part["callID"]?.stringValue ?? part["id"]?.stringValue ?? "-")", nil)
+                    PlanQuestionLogic.upsertToolCall(&msg.parts, name: toolName, args: input, result: result, callID: part["callID"]?.stringValue ?? part["id"]?.stringValue)
                     if PlanQuestionLogic.isQuestionTool(toolName), result == nil {
                         msg.setStreaming(false)
                         msg.isFinished = false
@@ -264,8 +264,7 @@ extension ChatPanelView {
             }
             
         case "session.status":
-            if let status = props["status"] as? [String: String],
-               status["type"] == "idle" {
+            if props["status"]?["type"] == "idle" {
                 finishStreaming()
             }
             
@@ -273,10 +272,10 @@ extension ChatPanelView {
             finishStreaming()
             
             case "message.updated":
-                if let info = props["info"] as? [String: Any],
-                   let role = info["role"] as? String,
+                if let info = props["info"]?.objectValue,
+                   let role = info["role"]?.stringValue,
                    role == "assistant",
-                   let messageID = info["id"] as? String {
+                   let messageID = info["id"]?.stringValue {
                     let updateID = SessionSendLogic.assistantUpdateID(
                         localID: currentAssistantMessageID,
                         serverID: messageID
@@ -292,7 +291,7 @@ extension ChatPanelView {
                         }
                     }
                     currentAssistantMessageID = updateID
-                    if let finish = info["finish"] as? String, finish == "stop" {
+                    if let finish = info["finish"]?.stringValue, finish == "stop" {
                         genLog("message.updated finish=stop", nil)
                         messageStore.setFinished(id: updateID)
                     }

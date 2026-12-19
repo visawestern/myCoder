@@ -97,7 +97,7 @@ extension OpenCodeServeClient {
     /// - Output: завершённый ответ именно на этот запрос либо ошибка для повтора.
     /// - What: старый ответ, незавершённый текст и промежуточный вызов инструмента
     ///   не завершают ход. Потеря HTTP-ответа требует сверки с историей сервера.
-    /// - Dependencies: messageListURL, DirectChatTransport.
+    /// - Dependencies: messageListURL, DirectChatTransport, `JSONValue`, `text(of:)`.
     private static func recoveredReply(
         baseURL: String, headers: [String: String], sessionID: String, messageID: String,
         delivery: inout Delivery, transport: DirectChatTransport
@@ -110,23 +110,22 @@ extension OpenCodeServeClient {
         guard (200..<300).contains(status) else {
             throw OpenCodeServeError.http(status: status, body: String(decoding: data, as: UTF8.self))
         }
-        guard let entries = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+        guard let entries = try JSONValue.decode(data).arrayValue else {
             throw OpenCodeServeError.decode
         }
         for entry in entries.reversed() {
-            guard let info = entry["info"] as? [String: Any] else { continue }
-            if info["id"] as? String == messageID { delivery = .accepted }
-            guard info["role"] as? String == "assistant", info["parentID"] as? String == messageID else { continue }
+            guard let info = entry["info"]?.objectValue else { continue }
+            if info["id"]?.stringValue == messageID { delivery = .accepted }
+            guard info["role"] == "assistant", info["parentID"]?.stringValue == messageID else { continue }
             delivery = .accepted
-            if info["error"] is [String: Any] {
+            if info["error"]?.objectValue != nil {
                 delivery = .ready
                 throw OpenCodeServeError.emptyResponse
             }
-            let time = info["time"] as? [String: Any]
-            let finish = info["finish"] as? String
+            let finish = info["finish"]?.stringValue
             guard finish != "tool-calls", finish != "unknown",
-                  finish == "stop" || time?["completed"] is NSNumber,
-                  let text = extractText(from: try JSONSerialization.data(withJSONObject: entry)),
+                  finish == "stop" || info["time"]?["completed"]?.doubleValue != nil,
+                  let text = text(of: entry),
                   ProviderResponseValidationLogic.hasVisibleContent(text) else {
                 throw OpenCodeServeError.emptyResponse
             }

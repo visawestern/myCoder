@@ -16,7 +16,7 @@ struct QuestionOptionsUnicodeTests {
     @Test("\\U-эскейпы в опциях декодируются в символы")
     func decodesEscapesInOptions() {
         let escaped = #"\U041a\U0430\U043a\U043e\U0439 \U0441\U0442\U0438\U043b\U044c?"#
-        let options = PlanQuestionLogic.parseOptions([escaped, "вода"])
+        let options = PlanQuestionLogic.parseOptions([.string(escaped), "вода"])
         #expect(options.count == 2)
         #expect(options[0].label == "Какой стиль?")
     }
@@ -52,7 +52,7 @@ struct QuestionOptionsUnicodeTests {
     func promptAndHeaderDecoded() {
         let escapedPrompt = #"\U041a\U0430\U043a\U043e\U0439 \U0441\U0442\U0438\U043b\U044c \U0430\U043a\U0432\U0430\U0440\U0438\U0443\U043c\U0430?"#
         let questions = PlanQuestionLogic.parseQuestionsArray([
-            ["question": escapedPrompt,
+            ["question": .string(escapedPrompt),
              "options": ["вода"]]
         ])
         let q = questions.first
@@ -63,7 +63,7 @@ struct QuestionOptionsUnicodeTests {
     @Test("Опции-объекты [{label}] декодируются")
     func objectOptionsDecoded() {
         let escaped = #"\U0412\U044b\U0441\U043e\U043a\U0438\U0439"#
-        let options = PlanQuestionLogic.parseOptions([["label": escaped, "description": #"\U043e\U043f\U0438\U0441"#]])
+        let options = PlanQuestionLogic.parseOptions([["label": .string(escaped), "description": #"\U043e\U043f\U0438\U0441"#]])
         #expect(options.count == 1)
         #expect(options[0].label == "Высокий")
         #expect(options[0].description == "опис")

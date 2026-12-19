@@ -406,12 +406,10 @@ public enum MimoMessagePart: Decodable, Equatable, Sendable {
             let toolName = try container.decodeIfPresent(String.self, forKey: .tool) ?? "tool"
             let callID = try container.decodeIfPresent(String.self, forKey: .callID)
                 ?? container.decodeIfPresent(String.self, forKey: .id)
-            if let stateValue = try? container.decode(JSONValue.self, forKey: .state),
-               case .object(let stateObject) = stateValue {
-                let stateMap = stateObject.mapValues { $0.foundationValue }
-                let status = stateMap["status"] as? String
-                let inputJSON = Self.inputJSON(from: stateMap["input"]) ?? "{}"
-                let output = OpenCodeToolStatusLogic.extractOutput(from: stateMap)
+            if let stateObject = try container.decodeIfPresent(JSONValue.self, forKey: .state)?.objectValue {
+                let status = stateObject["status"]?.stringValue
+                let inputJSON = Self.inputJSON(from: stateObject["input"]) ?? "{}"
+                let output = OpenCodeToolStatusLogic.extractOutput(from: stateObject)
                 let pending = OpenCodeToolStatusLogic.isPending(status: status, output: output)
                 self = .toolInvocation(
                     toolName: toolName,
@@ -451,57 +449,15 @@ public enum MimoMessagePart: Decodable, Equatable, Sendable {
         case type, text, toolName, name, tool, input, arguments, mediaType, mime, data, url, state, callID, id, result
     }
 
-    /// - Input: `value` — произвольный аргумент.
-    /// - Output: JSON-строка или исходная строка; nil для nil.
-    /// - What: сериализует объект, если он валиден, иначе отдаёт строку как есть.
-    /// - Dependencies: `JSONSerialization`.
-    private static func inputJSON(from value: Any?) -> String? {
-        guard let value else { return nil }
-        if let string = value as? String { return string }
-        if JSONSerialization.isValidJSONObject(value),
-           let data = try? JSONSerialization.data(withJSONObject: value),
-           let json = String(data: data, encoding: .utf8) {
-            return json
-        }
-        return nil
-    }
-
-    private enum JSONValue: Decodable {
-        case string(String)
-        case number(Double)
-        case bool(Bool)
-        case object([String: JSONValue])
-        case array([JSONValue])
-        case null
-
-        public var foundationValue: Any {
-            switch self {
-            case .string(let value): return value
-            case .number(let value): return value
-            case .bool(let value): return value
-            case .object(let value): return value.mapValues { $0.foundationValue }
-            case .array(let value): return value.map(\.foundationValue)
-            case .null: return NSNull()
-            }
-        }
-
-        public init(from decoder: Decoder) throws {
-            let container = try decoder.singleValueContainer()
-            if container.decodeNil() {
-                self = .null
-            } else if let value = try? container.decode(Bool.self) {
-                self = .bool(value)
-            } else if let value = try? container.decode(Double.self) {
-                self = .number(value)
-            } else if let value = try? container.decode(String.self) {
-                self = .string(value)
-            } else if let value = try? container.decode([String: JSONValue].self) {
-                self = .object(value)
-            } else if let value = try? container.decode([JSONValue].self) {
-                self = .array(value)
-            } else {
-                self = .null
-            }
+    /// - Input: `value` — аргумент вызова из состояния тула.
+    /// - Output: JSON-строка для объекта и массива, исходная строка; nil для прочего.
+    /// - What: аргументы приходят то строкой, то объектом.
+    /// - Dependencies: `JSONValue.jsonText`.
+    private static func inputJSON(from value: JSONValue?) -> String? {
+        switch value {
+        case .string(let text)?: return text
+        case .object?, .array?: return value?.jsonText
+        default: return nil
         }
     }
 }

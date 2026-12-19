@@ -100,24 +100,24 @@ package enum OpenCodeServeClient {
     /// - Input: модель, текст, провайдер.
     /// - Output: JSON-тело сообщения.
     /// - What: собирает model и parts с текстовой частью.
-    /// - Dependencies: нет.
-    package static func messageBody(modelID: String, text: String, providerID: String = "opencode") -> [String: Any] {
+    /// - Dependencies: `JSONValue`, `MessageContentPart`.
+    package static func messageBody(modelID: String, text: String, providerID: String = "opencode") -> JSONValue {
         [
-            "model": ["providerID": providerID, "modelID": modelID],
-            "parts": [["type": "text", "text": text]],
+            "model": ["providerID": .string(providerID), "modelID": .string(modelID)],
+            "parts": [MessageContentPart.text(text).json],
         ]
     }
 
     /// - Input: JSON-ответ.
     /// - Output: id сессии или nil.
     /// - What: читает поле `id`, отбрасывая пустое.
-    /// - Dependencies: `JSONSerialization`.
+    /// - Dependencies: `JSONValue.decode`.
     package static func extractSessionID(from data: Data) -> String? {
         guard let json = AppLog.attempt(
             "Parse serve session reply: \(String(decoding: data.prefix(300), as: UTF8.self))",
-            { try JSONSerialization.jsonObject(with: data) }
-        ) as? [String: Any],
-              let id = json["id"] as? String, !id.isEmpty else { return nil }
+            { try JSONValue.decode(data) }
+        ),
+              let id = json["id"]?.stringValue, !id.isEmpty else { return nil }
         return id
     }
 
@@ -126,16 +126,23 @@ package enum OpenCodeServeClient {
     /// - Input: `data` — Data
     /// - Output: String?
     /// - What: Join all text parts; tool/step parts are skipped (same contract as the chat UI: only vendor-produced content completes a turn).
-    /// - Dependencies: `JSONSerialization.jsonObject`
+    /// - Dependencies: `JSONValue.decode`, `text(of:)`
     package static func extractText(from data: Data) -> String? {
-        guard let json = AppLog.attempt(
+        AppLog.attempt(
             "Parse serve message reply: \(String(decoding: data.prefix(300), as: UTF8.self))",
-            { try JSONSerialization.jsonObject(with: data) }
-        ) as? [String: Any],
-              let parts = json["parts"] as? [[String: Any]] else { return nil }
+            { try JSONValue.decode(data) }
+        ).flatMap(text(of:))
+    }
+
+    /// - Input: сообщение `opencode serve` (`{info, parts}`).
+    /// - Output: склеенные текстовые части или nil, если текста нет.
+    /// - What: части инструментов и шагов пропускаются.
+    /// - Dependencies: `JSONValue`.
+    package static func text(of message: JSONValue) -> String? {
+        guard let parts = message["parts"]?.arrayValue else { return nil }
         let text = parts.compactMap { part -> String? in
-            guard part["type"] as? String == "text" else { return nil }
-            return part["text"] as? String
+            guard part["type"] == "text" else { return nil }
+            return part["text"]?.stringValue
         }.joined()
         return text.isEmpty ? nil : text
     }
@@ -147,7 +154,7 @@ package enum OpenCodeServeClient {
     static func resolveSession(baseURL: String, headers: [String: String], sessionID: String?,
                                text: String, transport: DirectChatTransport) async throws -> String {
         if let sessionID, !sessionID.isEmpty { return sessionID }
-        let body = try JSONSerialization.data(withJSONObject: ["title": String(text.prefix(60))])
+        let body = try JSONValue.object(["title": .string(String(text.prefix(60)))]).encoded()
         guard let (status, data) = await transport.post(url: sessionURL(baseURL: baseURL), headers: headers, body: body) else {
             throw OpenCodeServeError.transport("No response from \(baseURL)")
         }
@@ -163,7 +170,7 @@ package enum OpenCodeServeClient {
     /// - Input: `baseURL` — String, `headers` — [String: String], `modelID` — String, `text` — String, `providerID` — String, `sessionID` — String?, `messageID` — String?, `transport` — DirectChatTransport
     /// - Output: SendResult
     /// - What: Send one turn: create a session unless `sessionID` is given, post the message, return the model text + the session to reuse.
-    /// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `SendResult`, `Content`, `Type`, `JSONSerialization.data`
+    /// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `SendResult`, `Content`, `Type`, `JSONValue.encoded`
     package static func send(baseURL: String,
                      headers: [String: String],
                      modelID: String,
@@ -178,9 +185,8 @@ package enum OpenCodeServeClient {
         let sid = try await resolveSession(baseURL: baseURL, headers: jsonHeaders,
                                            sessionID: sessionID, text: text, transport: transport)
         try Task.checkCancellation()
-        var message = messageBody(modelID: modelID, text: text, providerID: providerID)
-        message["messageID"] = messageID
-        let msgBody = try JSONSerialization.data(withJSONObject: message)
+        let msgBody = try messageBody(modelID: modelID, text: text, providerID: providerID)
+            .setting("messageID", to: .string(messageID)).encoded()
         guard let (status, data) = await transport.post(url: messageURL(baseURL: baseURL, sessionID: sid), headers: jsonHeaders, body: msgBody) else {
             throw OpenCodeServeError.transport("No response from \(baseURL)")
         }
@@ -230,7 +236,7 @@ package enum OpenCodeServeClient {
     /// - Input: `baseURL` — String, `headers` — [String: String], `sessionID` — String, `transport` — DirectChatTransport
     /// - Output: String?
     /// - What: Best-effort recovery when the SSE stream dies after prompt_async was accepted: re-sending would duplicate the user message, so read back the latest assistant text instead. Returns nil when unavailable — the caller then falls back to the blocking send.
-    /// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `JSONSerialization.jsonObject`
+    /// - Dependencies: `DirectChatTransport`, `URLSessionDirectChatTransport`, `JSONValue.decode`, `text(of:)`
     package static func fetchLastAssistantText(baseURL: String,
                                        headers: [String: String],
                                        sessionID: String,
@@ -239,19 +245,12 @@ package enum OpenCodeServeClient {
               (200..<300).contains(status),
               let list = AppLog.attempt(
                   "Parse serve message list: \(String(decoding: data.prefix(300), as: UTF8.self))",
-                  { try JSONSerialization.jsonObject(with: data) }
-              ) as? [[String: Any]] else {
+                  { try JSONValue.decode(data) }
+              )?.arrayValue else {
             return nil
         }
-        for entry in list.reversed() {
-            guard let info = entry["info"] as? [String: Any],
-                  info["role"] as? String == "assistant",
-                  let parts = entry["parts"] as? [[String: Any]] else { continue }
-            let text = parts.compactMap { part -> String? in
-                guard part["type"] as? String == "text" else { return nil }
-                return part["text"] as? String
-            }.joined()
-            if !text.isEmpty { return text }
+        for entry in list.reversed() where entry["info"]?["role"] == "assistant" {
+            if let text = text(of: entry) { return text }
         }
         return nil
     }
@@ -261,38 +260,37 @@ package enum OpenCodeServeClient {
     /// - Input: `line` — String
     /// - Output: OpenCodeStreamEvent?
     /// - What: Parse one SSE line from the serve `/event` stream. Returns nil for comments, heartbeats, and unrelated event types.
-    /// - Dependencies: `OpenCodeStreamEvent`, `JSONSerialization.jsonObject`, `toolEvent`
+    /// - Dependencies: `OpenCodeStreamEvent`, `JSONValue.decode`, `toolEvent`
     package static func parseStreamEvent(_ line: String) -> OpenCodeStreamEvent? {
         guard line.hasPrefix("data:") else { return nil }
         let json = String(line.dropFirst("data:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !json.isEmpty, // пустой data-кадр — не ошибка разбора
-              let data = json.data(using: .utf8),
               let obj = AppLog.attempt("Parse serve event: \(json.prefix(300))", {
-                  try JSONSerialization.jsonObject(with: data)
-              }) as? [String: Any],
-              let type = obj["type"] as? String,
-              let props = obj["properties"] as? [String: Any] else { return nil }
-        let outerID = props["sessionID"] as? String
+                  try JSONValue.decode(Data(json.utf8))
+              }),
+              let type = obj["type"]?.stringValue,
+              let props = obj["properties"]?.objectValue else { return nil }
+        let outerID = props["sessionID"]?.stringValue
         if type == "message.part.updated" {
-            guard let part = props["part"] as? [String: Any],
-                  let sid = part["sessionID"] as? String ?? outerID,
+            guard let part = props["part"]?.objectValue,
+                  let sid = part["sessionID"]?.stringValue ?? outerID,
                   outerID == nil || outerID == sid else { return nil }
             return toolEvent(part, sessionID: sid)
         }
         if type == "message.updated" {
-            guard let info = props["info"] as? [String: Any],
-                  info["role"] as? String == "assistant",
-                  info["finish"] as? String == "length",
-                  let sid = info["sessionID"] as? String ?? outerID,
+            guard let info = props["info"]?.objectValue,
+                  info["role"] == "assistant",
+                  info["finish"] == "length",
+                  let sid = info["sessionID"]?.stringValue ?? outerID,
                   outerID == nil || outerID == sid else { return nil }
             return .outputLimit(sessionID: sid)
         }
         guard let sessionID = outerID else { return nil }
         switch type {
         case "message.part.delta":
-            guard let messageID = props["messageID"] as? String,
-                  props["field"] as? String == "text",
-                  let delta = props["delta"] as? String else { return nil }
+            guard let messageID = props["messageID"]?.stringValue,
+                  props["field"] == "text",
+                  let delta = props["delta"]?.stringValue else { return nil }
             return .delta(sessionID: sessionID, messageID: messageID, text: delta)
         case "session.idle":
             return .idle(sessionID: sessionID)
@@ -305,12 +303,11 @@ package enum OpenCodeServeClient {
     /// - Output: снимок аргументов вызова или сигнал закрытия карточки по его идентификатору.
     /// - What: пока input ещё пуст, показывает незавершённый JSON из state.raw.
     /// - Dependencies: PlanQuestionLogic.parseOpenCodeToolPart, NativeToolCall.
-    private static func toolEvent(_ part: [String: Any], sessionID: String) -> OpenCodeStreamEvent? {
+    private static func toolEvent(_ part: [String: JSONValue], sessionID: String) -> OpenCodeStreamEvent? {
         guard let parsed = PlanQuestionLogic.parseOpenCodeToolPart(part),
               let id = parsed.callID, !id.isEmpty else { return nil }
         guard parsed.isPending else { return .tool(sessionID: sessionID, id: id, call: nil) }
-        let state = part["state"] as? [String: Any]
-        let raw = state?["raw"] as? String ?? ""
+        let raw = part["state"]?["raw"]?.stringValue ?? ""
         let arguments = parsed.argsJSON == "{}" && !raw.isEmpty ? raw : parsed.argsJSON
         let call = NativeToolCall(id: id, name: parsed.toolName, arguments: arguments)
         return .tool(sessionID: sessionID, id: id, call: call)
@@ -339,9 +336,8 @@ package enum OpenCodeServeClient {
         let sid = try await resolveSession(baseURL: baseURL, headers: jsonHeaders,
                                            sessionID: sessionID, text: text, transport: transport)
         try Task.checkCancellation()
-        var message = messageBody(modelID: modelID, text: text, providerID: providerID)
-        message["messageID"] = messageID
-        let msgBody = try JSONSerialization.data(withJSONObject: message)
+        let msgBody = try messageBody(modelID: modelID, text: text, providerID: providerID)
+            .setting("messageID", to: .string(messageID)).encoded()
         guard let (status, data) = await transport.post(url: promptAsyncURL(baseURL: baseURL, sessionID: sid), headers: jsonHeaders, body: msgBody) else {
             throw OpenCodeServeError.transport("No response from \(baseURL)")
         }

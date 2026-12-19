@@ -18,7 +18,7 @@ package class SSEClient {
         return URLSession(configuration: config)
     }()
     
-    package var onEvent: ((String, [String: Any]) -> Void)?
+    package var onEvent: ((String, [String: JSONValue]) -> Void)?
     package var isConnected: Bool { streamTask != nil }
     
     /// - Input: кусок SSE-потока.
@@ -111,15 +111,14 @@ package class SSEClient {
     /// - Input: JSON-payload строки.
     /// - Output: нет.
     /// - What: разбирает JSON и диспатчит событие по type.
-    /// - Dependencies: `JSONSerialization`.
+    /// - Dependencies: `JSONValue.decode`.
     private func processDataPayload(_ jsonStr: String) {
         guard !jsonStr.isEmpty, // пустой data-кадр — не ошибка разбора
-              let data = jsonStr.data(using: .utf8),
               let json = AppLog.attempt("Parse server event: \(jsonStr.prefix(300))", {
-                  try JSONSerialization.jsonObject(with: data)
-              }) as? [String: Any],
-              let payload = json["payload"] as? [String: Any],
-              let type = payload["type"] as? String else {
+                  try JSONValue.decode(Data(jsonStr.utf8))
+              }),
+              let payload = json["payload"]?.objectValue,
+              let type = payload["type"]?.stringValue else {
             return
         }
         onEvent?(type, payload)

@@ -172,56 +172,42 @@ package enum OpenCodeToolStatusLogic {
 
     /// - Input: состояние тула.
     /// - Output: текст вывода или nil.
-    /// - What: пробует стандартные ключи (output/result/…).
-    /// - Dependencies: `jsonString`.
-    package static func extractOutput(from state: [String: Any]?) -> String? {
+    /// - What: пробует стандартные ключи (output/result/…); первый найденный
+    ///   `output` или `result` решает, даже если он пуст.
+    /// - Dependencies: `displayText`.
+    package static func extractOutput(from state: [String: JSONValue]?) -> String? {
         guard let state else { return nil }
         // Standard keys
-        if let value = state["output"] as? String, !value.isEmpty { return value }
-        if let value = state["result"] as? String, !value.isEmpty { return value }
-        if let value = state["output"] { return jsonString(from: value) }
-        if let value = state["result"] { return jsonString(from: value) }
-        if let metadata = state["metadata"] as? [String: Any] { return jsonString(from: metadata) }
-        
+        if let value = state["output"]?.stringValue, !value.isEmpty { return value }
+        if let value = state["result"]?.stringValue, !value.isEmpty { return value }
+        if let value = state["output"] { return displayText(value) }
+        if let value = state["result"] { return displayText(value) }
+        if let metadata = state["metadata"], metadata.objectValue != nil { return displayText(metadata) }
+
         // agentRouter/OmniRouter format: result может быть в content/message/data/text
-        if let value = state["content"] as? String, !value.isEmpty { return value }
-        if let value = state["message"] as? String, !value.isEmpty { return value }
-        if let value = state["data"] as? String, !value.isEmpty { return value }
-        if let value = state["text"] as? String, !value.isEmpty { return value }
-        if let value = state["response"] as? String, !value.isEmpty { return value }
-        
-        // agentRouter format: вложенный объект result { content, ... }
-        if let nestedResult = state["result"] as? [String: Any] {
-            if let value = nestedResult["content"] as? String, !value.isEmpty { return value }
-            if let value = nestedResult["message"] as? String, !value.isEmpty { return value }
-            if let value = nestedResult["text"] as? String, !value.isEmpty { return value }
-            if let value = nestedResult["output"] as? String, !value.isEmpty { return value }
-            if !nestedResult.isEmpty { return jsonString(from: nestedResult) }
+        for key in ["content", "message", "data", "text", "response"] {
+            if let value = state[key]?.stringValue, !value.isEmpty { return value }
         }
-        
+
         // OpenAI tool call format: function { arguments, name, output }
-        if let function = state["function"] as? [String: Any] {
-            if let value = function["output"] as? String, !value.isEmpty { return value }
-            if let value = function["arguments"] as? String, !value.isEmpty {
-                // arguments — это входные данные, но для agentRouter может быть ответом
-                return value
-            }
+        if let function = state["function"]?.objectValue {
+            if let value = function["output"]?.stringValue, !value.isEmpty { return value }
+            // arguments — это входные данные, но для agentRouter может быть ответом
+            if let value = function["arguments"]?.stringValue, !value.isEmpty { return value }
         }
-        
+
         return nil
     }
 
-    /// - Input: произвольное значение.
-    /// - Output: JSON-строка или nil.
-    /// - What: сериализует валидный объект, иначе отдаёт непустую строку.
-    /// - Dependencies: `JSONSerialization`.
-    private static func jsonString(from value: Any) -> String? {
-        guard JSONSerialization.isValidJSONObject(value),
-              let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted]),
-              let json = String(data: data, encoding: .utf8) else {
-            if let string = value as? String, !string.isEmpty { return string }
-            return nil
+    /// - Input: значение вывода.
+    /// - Output: JSON с отступами для объекта и массива, непустая строка как есть, иначе nil.
+    /// - What: показывает структурный вывод читаемо.
+    /// - Dependencies: `JSONValue.prettyJSONText`.
+    private static func displayText(_ value: JSONValue) -> String? {
+        switch value {
+        case .object, .array: return value.prettyJSONText
+        case .string(let text): return text.isEmpty ? nil : text
+        default: return nil
         }
-        return json
     }
 }

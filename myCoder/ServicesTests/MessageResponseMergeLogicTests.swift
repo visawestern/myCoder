@@ -112,7 +112,7 @@ struct PlanQuestionLogicTests {
 
     @Test("Parses OpenCode question.asked event properties")
     func parsesQuestionAskedEvent() {
-        let props: [String: Any] = [
+        let props: [String: JSONValue] = [
             "requestID": "req_abc",
             "sessionID": "ses_123",
             "questions": [
@@ -137,7 +137,7 @@ struct PlanQuestionLogicTests {
 
     @Test("Parses OpenCode tool part with nested state input")
     func parsesOpenCodeToolPart() {
-        let part: [String: Any] = [
+        let part: [String: JSONValue] = [
             "type": "tool",
             "tool": "question",
             "callID": "call_1",

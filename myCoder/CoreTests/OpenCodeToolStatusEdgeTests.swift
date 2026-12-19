@@ -37,13 +37,13 @@ struct OpenCodeToolStatusEdgeTests {
     @Test("extractOutput: структурированные output/result/metadata")
     func extractStructured() {
         let out = OpenCodeToolStatusLogic.extractOutput(
-            from: ["output": ["line": "x"] as [String: Any]])
+            from: ["output": ["line": "x"]])
         #expect(out?.contains("line") == true)
         let res = OpenCodeToolStatusLogic.extractOutput(
-            from: ["result": ["ok": true] as [String: Any]])
+            from: ["result": ["ok": true]])
         #expect(res?.contains("ok") == true)
         let meta = OpenCodeToolStatusLogic.extractOutput(
-            from: ["metadata": ["k": "v"] as [String: Any]])
+            from: ["metadata": ["k": "v"]])
         #expect(meta?.contains("k") == true)
     }
 
@@ -61,22 +61,22 @@ struct OpenCodeToolStatusEdgeTests {
         // сериализует словарь в JSON; ветвь разбора nestedResult["content"] и т.д.
         // потому недостижима. Фиксируем ЧЕСТНОЕ поведение, а не воображаемое.
         for key in ["content", "message", "text", "output"] {
-            let nested = [key: "nested-\(key)"] as [String: Any]
+            let nested: JSONValue = [key: "nested-\(key)"]
             let out = OpenCodeToolStatusLogic.extractOutput(from: ["result": nested])
             #expect(out?.contains("nested-\(key)") == true, "ключ \(key)")
         }
         let fallback = OpenCodeToolStatusLogic.extractOutput(
-            from: ["result": ["other": 1] as [String: Any]])
+            from: ["result": ["other": 1]])
         #expect(fallback?.contains("other") == true)
     }
 
     @Test("extractOutput: OpenAI function.output / function.arguments")
     func extractFunctionFields() {
         let out = OpenCodeToolStatusLogic.extractOutput(
-            from: ["function": ["output": "fn-out"] as [String: Any]])
+            from: ["function": ["output": "fn-out"]])
         #expect(out == "fn-out")
         let args = OpenCodeToolStatusLogic.extractOutput(
-            from: ["function": ["arguments": "{\"a\":1}"] as [String: Any]])
+            from: ["function": ["arguments": "{\"a\":1}"]])
         #expect(args == "{\"a\":1}")
     }
 }

@@ -116,6 +116,49 @@ extension JSONValue {
     }
 }
 
+// MARK: - Property list
+
+extension JSONValue {
+    /// - Input: значение property list (`PropertyListSerialization`).
+    /// - Output: то же значение как JSON или nil для данных и дат.
+    /// - What: граница со старым форматом OpenStep, в котором модели иногда
+    ///   присылают аргументы (`{a = b;}`, `("x", "y")`): строки, числа,
+    ///   массивы и словари.
+    /// - Dependencies: нет.
+    package init?(propertyList value: Any) {
+        switch value {
+        case let text as String:
+            self = .string(text)
+        case let number as NSNumber:
+            self = .number(number.doubleValue)
+        case let array as [Any]:
+            let items = array.compactMap(JSONValue.init(propertyList:))
+            guard items.count == array.count else { return nil }
+            self = .array(items)
+        case let dictionary as [String: Any]:
+            var object: [String: JSONValue] = [:]
+            for (key, item) in dictionary {
+                guard let converted = JSONValue(propertyList: item) else { return nil }
+                object[key] = converted
+            }
+            self = .object(object)
+        default:
+            return nil
+        }
+    }
+
+    /// Текст JSON с отступами (вывод инструмента для чтения человеком).
+    package var prettyJSONText: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        do {
+            return String(decoding: try encoder.encode(self), as: UTF8.self)
+        } catch {
+            return jsonText
+        }
+    }
+}
+
 // MARK: - Access
 
 extension JSONValue {
@@ -206,7 +249,7 @@ extension JSONValue {
 
 // MARK: - Literals
 
-extension JSONValue: ExpressibleByStringLiteral, ExpressibleByIntegerLiteral,
+extension JSONValue: ExpressibleByStringLiteral, ExpressibleByStringInterpolation, ExpressibleByIntegerLiteral,
                      ExpressibleByFloatLiteral, ExpressibleByBooleanLiteral,
                      ExpressibleByArrayLiteral, ExpressibleByDictionaryLiteral {
     package init(stringLiteral value: String) { self = .string(value) }

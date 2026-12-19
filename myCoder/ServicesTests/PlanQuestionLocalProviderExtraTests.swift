@@ -25,7 +25,7 @@ struct PlanQuestionLocalProviderExtraTests {
 
     @Test("parseOpenCodeToolPart: тип tool — состояние, вход и вопросы")
     func parseOpenCodeToolPartToolState() throws {
-        let part: [String: Any] = [
+        let part: [String: JSONValue] = [
             "type": "tool",
             "tool": "question",
             "callID": "call-1",
@@ -50,7 +50,7 @@ struct PlanQuestionLocalProviderExtraTests {
 
     @Test("parseOpenCodeToolPart: тип tool — завершённое состояние с output")
     func parseOpenCodeToolPartCompleted() throws {
-        let part: [String: Any] = [
+        let part: [String: JSONValue] = [
             "type": "tool",
             "tool": "read",
             "state": ["status": "completed", "output": "file body"]
@@ -66,7 +66,7 @@ struct PlanQuestionLocalProviderExtraTests {
 
     @Test("parseOpenCodeToolPart: tool без state — вход из part")
     func parseOpenCodeToolPartInputFallback() throws {
-        let part: [String: Any] = [
+        let part: [String: JSONValue] = [
             "type": "tool",
             "tool": "edit",
             "id": "call-2",
@@ -81,7 +81,7 @@ struct PlanQuestionLocalProviderExtraTests {
 
     @Test("parseOpenCodeToolPart: tool-invocation и tool-call")
     func parseOpenCodeToolPartInvocation() throws {
-        let invocation: [String: Any] = [
+        let invocation: [String: JSONValue] = [
             "type": "tool-invocation",
             "toolName": "bash",
             "callID": "call-3",
@@ -95,7 +95,7 @@ struct PlanQuestionLocalProviderExtraTests {
         #expect(parsed.result == "ok")
 
         // tool-call: имя из name, вход из arguments, без result — pending.
-        let call: [String: Any] = [
+        let call: [String: JSONValue] = [
             "type": "tool-call",
             "name": "grep",
             "id": "call-4",
@@ -108,7 +108,7 @@ struct PlanQuestionLocalProviderExtraTests {
         #expect(parsedCall.isPending)
 
         // Вопросы внутри аргументов tool-invocation.
-        let question: [String: Any] = [
+        let question: [String: JSONValue] = [
             "type": "tool-invocation",
             "toolName": "question",
             "input": #"{"questions":[{"prompt":"Which db?","options":["SQLite"],"header":"DB"}]}"#
@@ -122,7 +122,7 @@ struct PlanQuestionLocalProviderExtraTests {
     @Test("parseOpenCodeToolPart: input как строка и варианты-словари")
     func parseOpenCodeToolPartStringInput() throws {
         // Вход — JSON-строка: stringInput используется как argsJSON.
-        let part: [String: Any] = [
+        let part: [String: JSONValue] = [
             "type": "tool-invocation",
             "toolName": "question",
             "input": #"{"questions":[{"prompt":"Какая БД?","options":"SQLite, Postgres"}]}"#
@@ -137,7 +137,7 @@ struct PlanQuestionLocalProviderExtraTests {
 
         // Вопросы с вариантами-словарями (label/description) — путь
         // parseOptions(Any?) для словарей.
-        let rich: [String: Any] = [
+        let rich: [String: JSONValue] = [
             "type": "tool",
             "tool": "question",
             "state": ["input": ["questions": [[
@@ -157,7 +157,7 @@ struct PlanQuestionLocalProviderExtraTests {
 
         // Массив вместо словаря не приводится к входам — аргументы пустые
         // (поведение зафиксировано: tool-ветка читает только [String: Any]).
-        let arrayInput: [String: Any] = [
+        let arrayInput: [String: JSONValue] = [
             "type": "tool",
             "tool": "question",
             "state": ["input": [["prompt": "Первый", "options": ["x"]],

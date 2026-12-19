@@ -55,7 +55,7 @@ struct PlanQuestionLogicExtendedTests {
 
     @Test("parseQuestionAskedEvent returns request when properties are valid")
     func parseValidEvent() {
-        let properties: [String: Any] = [
+        let properties: [String: JSONValue] = [
             "requestID": "req-1",
             "sessionID": "ses-123",
             "questions": [
@@ -71,7 +71,7 @@ struct PlanQuestionLogicExtendedTests {
 
     @Test("parseQuestionAskedEvent returns nil when requestID is missing")
     func parseEventMissingRequestID() {
-        let properties: [String: Any] = [
+        let properties: [String: JSONValue] = [
             "sessionID": "ses-123",
             "questions": [["question": "What?"]]
         ]
@@ -81,7 +81,7 @@ struct PlanQuestionLogicExtendedTests {
 
     @Test("parseQuestionAskedEvent returns nil when requestID is empty")
     func parseEventEmptyRequestID() {
-        let properties: [String: Any] = [
+        let properties: [String: JSONValue] = [
             "requestID": "",
             "questions": [["question": "What?"]]
         ]
@@ -91,7 +91,7 @@ struct PlanQuestionLogicExtendedTests {
 
     @Test("parseQuestionAskedEvent returns nil when questions array is empty")
     func parseEventEmptyQuestions() {
-        let properties: [String: Any] = [
+        let properties: [String: JSONValue] = [
             "requestID": "req-1",
             "questions": []
         ]
@@ -101,7 +101,7 @@ struct PlanQuestionLogicExtendedTests {
 
     @Test("parseQuestionAskedEvent returns nil when questions are missing")
     func parseEventMissingQuestions() {
-        let properties: [String: Any] = [
+        let properties: [String: JSONValue] = [
             "requestID": "req-1"
         ]
         let result = PlanQuestionLogic.parseQuestionAskedEvent(properties: properties)
@@ -110,7 +110,7 @@ struct PlanQuestionLogicExtendedTests {
 
     @Test("parseQuestionAskedEvent defaults sessionID to empty string")
     func parseEventDefaultSessionID() {
-        let properties: [String: Any] = [
+        let properties: [String: JSONValue] = [
             "requestID": "req-1",
             "questions": [["question": "What?"]]
         ]
@@ -120,7 +120,7 @@ struct PlanQuestionLogicExtendedTests {
 
     @Test("parseQuestionAskedEvent parses multiple questions")
     func parseEventMultipleQuestions() {
-        let properties: [String: Any] = [
+        let properties: [String: JSONValue] = [
             "requestID": "req-1",
             "questions": [
                 ["question": "First", "multiple": true],
@@ -286,7 +286,7 @@ struct PlanQuestionLogicExtendedTests {
 
     @Test("parseOpenCodeToolPart parses tool type with input dict")
     func parseOpenCodeToolPartToolType() {
-        let part: [String: Any] = [
+        let part: [String: JSONValue] = [
             "type": "tool",
             "tool": "read",
             "callID": "c1",
@@ -306,7 +306,7 @@ struct PlanQuestionLogicExtendedTests {
 
     @Test("parseOpenCodeToolPart parses tool-invocation type")
     func parseOpenCodeToolPartInvocationType() {
-        let part: [String: Any] = [
+        let part: [String: JSONValue] = [
             "type": "tool-invocation",
             "toolName": "write",
             "callID": "c2",
@@ -323,21 +323,21 @@ struct PlanQuestionLogicExtendedTests {
 
     @Test("parseOpenCodeToolPart returns nil for unknown type")
     func parseOpenCodeToolPartUnknownType() {
-        let part: [String: Any] = ["type": "unknown"]
+        let part: [String: JSONValue] = ["type": "unknown"]
         let result = PlanQuestionLogic.parseOpenCodeToolPart(part)
         #expect(result == nil)
     }
 
     @Test("parseOpenCodeToolPart returns nil when type is missing")
     func parseOpenCodeToolPartMissingType() {
-        let part: [String: Any] = ["tool": "read"]
+        let part: [String: JSONValue] = ["tool": "read"]
         let result = PlanQuestionLogic.parseOpenCodeToolPart(part)
         #expect(result == nil)
     }
 
     @Test("parseOpenCodeToolPart marks pending when status is running")
     func parseOpenCodeToolPartPending() {
-        let part: [String: Any] = [
+        let part: [String: JSONValue] = [
             "type": "tool",
             "tool": "search",
             "state": ["status": "running"]

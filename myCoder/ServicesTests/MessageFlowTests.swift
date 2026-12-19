@@ -20,7 +20,7 @@ struct SSEClientTests {
     func processSSEData() throws {
         let client = SSEClient()
         var receivedType = ""
-        var receivedPayload: [String: Any] = [:]
+        var receivedPayload: [String: JSONValue] = [:]
 
         client.onEvent = { type, payload in
             receivedType = type
@@ -43,9 +43,9 @@ struct SSEClientTests {
         client.processSSEData(sseData)
 
         #expect(receivedType == "message.part.delta")
-        let props = receivedPayload["properties"] as? [String: Any]
-        #expect(props?["sessionID"] as? String == "ses_123")
-        #expect(props?["delta"] as? String == "Hello")
+        let props = receivedPayload["properties"]
+        #expect(props?["sessionID"] == "ses_123")
+        #expect(props?["delta"] == "Hello")
     }
 
     @Test("SSEClient ignores non-data lines")

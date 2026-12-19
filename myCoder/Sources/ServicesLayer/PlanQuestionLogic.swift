@@ -109,14 +109,13 @@ package enum PlanQuestionLogic {
     /// - Output: запрос вопроса или nil.
     /// - What: требует непустой requestID и разбирает вопросы.
     /// - Dependencies: `parseQuestions`, `PendingQuestionRequest`.
-    package static func parseQuestionAskedEvent(properties: [String: Any]) -> PendingQuestionRequest? {
-        guard let requestID = properties["requestID"] as? String,
+    package static func parseQuestionAskedEvent(properties: [String: JSONValue]) -> PendingQuestionRequest? {
+        guard let requestID = properties["requestID"]?.stringValue,
               !requestID.isEmpty else {
             return nil
         }
-        let sessionID = properties["sessionID"] as? String ?? ""
-        let rawQuestions = properties["questions"] as? [[String: Any]] ?? []
-        let questions = parseQuestionsArray(rawQuestions)
+        let sessionID = properties["sessionID"]?.stringValue ?? ""
+        let questions = parseQuestionsArray(properties["questions"]?.arrayValue ?? [])
         guard !questions.isEmpty else { return nil }
         return PendingQuestionRequest(requestID: requestID, sessionID: sessionID, questions: questions)
     }
@@ -125,16 +124,16 @@ package enum PlanQuestionLogic {
     /// - Output: разобранный результат или nil.
     /// - What: для type == "tool" разбирает имя и аргументы.
     /// - Dependencies: `OpenCodeToolPartParseResult`.
-    package static func parseOpenCodeToolPart(_ part: [String: Any]) -> OpenCodeToolPartParseResult? {
-        guard let partType = part["type"] as? String else { return nil }
+    package static func parseOpenCodeToolPart(_ part: [String: JSONValue]) -> OpenCodeToolPartParseResult? {
+        guard let partType = part["type"]?.stringValue else { return nil }
 
         if partType == "tool" {
-            let toolName = part["tool"] as? String ?? "tool"
-            let callID = part["callID"] as? String ?? part["id"] as? String
-            let state = part["state"] as? [String: Any]
-            let status = state?["status"] as? String
-            let input = state?["input"] as? [String: Any] ?? part["input"] as? [String: Any] ?? [:]
-            let argsJSON = jsonString(from: input) ?? "{}"
+            let toolName = part["tool"]?.stringValue ?? "tool"
+            let callID = part["callID"]?.stringValue ?? part["id"]?.stringValue
+            let state = part["state"]?.objectValue
+            let status = state?["status"]?.stringValue
+            let input = state?["input"]?.objectValue ?? part["input"]?.objectValue ?? [:]
+            let argsJSON = JSONValue.object(input).jsonText
             let questions = parseQuestions(from: argsJSON)
             let output = OpenCodeToolStatusLogic.extractOutput(from: state)
             let isPending = OpenCodeToolStatusLogic.isPending(status: status, output: output)
@@ -150,13 +149,13 @@ package enum PlanQuestionLogic {
         }
 
         if partType == "tool-invocation" || partType == "tool-call" {
-            let toolName = part["toolName"] as? String ?? part["name"] as? String ?? "tool"
-            let callID = part["callID"] as? String ?? part["id"] as? String
+            let toolName = part["toolName"]?.stringValue ?? part["name"]?.stringValue ?? "tool"
+            let callID = part["callID"]?.stringValue ?? part["id"]?.stringValue
             let input = stringInput(from: part["input"])
                 ?? stringInput(from: part["args"])
                 ?? stringInput(from: part["arguments"])
                 ?? "{}"
-            let result = part["result"] as? String
+            let result = part["result"]?.stringValue
             let questions = parseQuestions(from: input)
             return OpenCodeToolPartParseResult(
                 toolName: toolName,
@@ -174,23 +173,20 @@ package enum PlanQuestionLogic {
     /// - Input: JSON-строка аргументов.
     /// - Output: вопросы или [].
     /// - What: декодирует escape-ы и JSON и разбирает массив.
-    /// - Dependencies: `decodeEscapes`, `JSONSerialization`, `parseQuestionsArray`.
+    /// - Dependencies: `decodeEscapes`, `JSONValue.decode`, `parseQuestionsArray`.
     package static func parseQuestions(from argsJSON: String) -> [PlanQuestion] {
-        let decoded = decodeEscapes(argsJSON)
-        guard let data = decoded.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) else {
-            return []
+        let root: JSONValue
+        do {
+            root = try JSONValue.decode(Data(decodeEscapes(argsJSON).utf8))
+        } catch {
+            return [] // аргументы ещё не дописаны или это не JSON — вопросов нет
         }
-
-        if let dict = root as? [String: Any],
-           let rawQuestions = dict["questions"] as? [[String: Any]] {
+        if let rawQuestions = root["questions"]?.arrayValue, rawQuestions.allSatisfy({ $0.objectValue != nil }) {
             return parseQuestionsArray(rawQuestions)
         }
-
-        if let rawQuestions = root as? [[String: Any]] {
+        if let rawQuestions = root.arrayValue, rawQuestions.allSatisfy({ $0.objectValue != nil }) {
             return parseQuestionsArray(rawQuestions)
         }
-
         return []
     }
 
@@ -238,18 +234,17 @@ package enum PlanQuestionLogic {
     /// - Input: `raw` — String
     /// - Output: [PlanQuestionOption]
     /// - What: Разобрать options из JSON-строки массива (`["a","b"]`) или из строки, разделённой запятыми.
-    /// - Dependencies: `PlanQuestionOption`, `JSONSerialization.jsonObject`, `ToolArgumentNormalizer.openStepObject`, `PlanQuestion`, `Question`, `Answers`
+    /// - Dependencies: `PlanQuestionOption`, `JSONValue`, `ToolArgumentNormalizer.openStepObject`, `PlanQuestion`, `Question`, `Answers`
     package static func parseOptions(_ raw: String) -> [PlanQuestionOption] {
         let trimmed = decodeEscapes(raw)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if let data = trimmed.data(using: .utf8),
-           let list = try? JSONSerialization.jsonObject(with: data) as? [String] {
-            return list.enumerated().map { index, label in
+        if let labels = stringList(trimmed) {
+            return labels.enumerated().map { index, label in
                 PlanQuestionOption(id: "o-\(index)", label: label, description: "")
             }
         }
         if trimmed.hasPrefix("(") || trimmed.hasPrefix("{"),
-           let plist = ToolArgumentNormalizer.openStepObject(trimmed) {
+           let plist = ToolArgumentNormalizer.openStepObject(trimmed).flatMap(JSONValue.init(propertyList:)) {
             return parseOptions(plist)
         }
         return trimmed.split(separator: ",").map(String.init)
@@ -268,14 +263,14 @@ package enum PlanQuestionLogic {
     /// - Output: вопросы.
     /// - What: маппит каждый элемент, отбрасывая пустые prompt.
     /// - Dependencies: `decodeEscapes`, `PlanQuestion`.
-    package static func parseQuestionsArray(_ rawQuestions: [[String: Any]]) -> [PlanQuestion] {
+    package static func parseQuestionsArray(_ rawQuestions: [JSONValue]) -> [PlanQuestion] {
         rawQuestions.enumerated().compactMap { index, item in
-            let prompt = decodeEscapes((item["question"] as? String) ?? (item["prompt"] as? String) ?? "")
+            let prompt = decodeEscapes(item["question"]?.stringValue ?? item["prompt"]?.stringValue ?? "")
             guard !prompt.isEmpty else { return nil }
 
-            let header = decodeEscapes((item["header"] as? String) ?? "Question \(index + 1)")
-            let allowsMultiple = (item["multiple"] as? Bool)
-                ?? (item["multiSelect"] as? Bool)
+            let header = decodeEscapes(item["header"]?.stringValue ?? "Question \(index + 1)")
+            let allowsMultiple = item["multiple"]?.boolValue
+                ?? item["multiSelect"]?.boolValue
                 ?? false
             let options = parseOptions(item["options"])
 
@@ -383,54 +378,58 @@ package enum PlanQuestionLogic {
     /// Вход: JSON-значение `options` (массив словарей или массив строк).
     /// Выход: опции (пусто, если форма не распознана).
     /// Зависимости: нет.
-    /// - Input: `raw` — Any?
+    /// - Input: `raw` — значение `options`
     /// - Output: [PlanQuestionOption]
     /// - What: Разобрать опции из любого JSON-значения: либо массив объектов `[{"label": ...}]`, либо простой массив строк `["A", "B"]`.
-    /// - Dependencies: `PlanQuestionOption`
-    package static func parseOptions(_ raw: Any?) -> [PlanQuestionOption] {
-        if let options = raw as? [[String: Any]] {
-            return options.enumerated().compactMap { index, option in
-                let label = decodeEscapes((option["label"] as? String) ?? (option["title"] as? String) ?? "")
+    /// - Dependencies: `PlanQuestionOption`, `JSONValue`
+    package static func parseOptions(_ raw: JSONValue?) -> [PlanQuestionOption] {
+        guard let items = raw?.arrayValue else { return [] }
+        if !items.isEmpty, items.allSatisfy({ $0.objectValue != nil }) {
+            return items.enumerated().compactMap { index, option in
+                let label = decodeEscapes(option["label"]?.stringValue ?? option["title"]?.stringValue ?? "")
                 guard !label.isEmpty else { return nil }
-                let description = decodeEscapes((option["description"] as? String) ?? "")
+                let description = decodeEscapes(option["description"]?.stringValue ?? "")
                 return PlanQuestionOption(id: "opt-\(index)", label: label, description: description)
             }
         }
-        if let labels = raw as? [String] {
-            return labels.enumerated().map { index, label in
-                PlanQuestionOption(id: "opt-\(index)", label: decodeEscapes(label), description: "")
-            }
+        let labels = items.compactMap(\.stringValue)
+        guard labels.count == items.count else { return [] }
+        return labels.enumerated().map { index, label in
+            PlanQuestionOption(id: "opt-\(index)", label: decodeEscapes(label), description: "")
         }
-        return []
     }
 
-    /// - Input: произвольное значение.
+    /// - Input: текст.
+    /// - Output: строки, если текст — JSON-массив строк; иначе nil.
+    /// - What: отличает `["a","b"]` от CSV и OpenStep.
+    /// - Dependencies: `JSONValue.decode`.
+    private static func stringList(_ text: String) -> [String]? {
+        let items: [JSONValue]
+        do {
+            guard let array = try JSONValue.decode(Data(text.utf8)).arrayValue else { return nil }
+            items = array
+        } catch {
+            return nil
+        }
+        let labels = items.compactMap(\.stringValue)
+        return labels.count == items.count ? labels : nil
+    }
+
+    /// - Input: значение аргументов вызова.
     /// - Output: строка или nil.
-    /// - What: строку отдаёт как есть, словарь кодирует в JSON.
-    /// - Dependencies: `jsonString`.
-    private static func stringInput(from value: Any?) -> String? {
+    /// - What: строку отдаёт как есть, объект кодирует в JSON, массив
+    ///   объектов оборачивает в `{"questions": [...]}`.
+    /// - Dependencies: `JSONValue.jsonText`.
+    private static func stringInput(from value: JSONValue?) -> String? {
         switch value {
-        case let string as String:
-            return string
-        case let dict as [String: Any]:
-            return jsonString(from: dict)
-        case let array as [[String: Any]]:
-            return jsonString(from: ["questions": array])
+        case .string(let text)?:
+            return text
+        case .object?:
+            return value?.jsonText
+        case .array(let items)? where items.allSatisfy({ $0.objectValue != nil }):
+            return JSONValue.object(["questions": .array(items)]).jsonText
         default:
             return nil
         }
-    }
-
-    /// - Input: значение.
-    /// - Output: JSON-строка или nil.
-    /// - What: проверяет валидность и сериализует.
-    /// - Dependencies: `JSONSerialization`.
-    private static func jsonString(from value: Any) -> String? {
-        guard JSONSerialization.isValidJSONObject(value),
-              let data = try? JSONSerialization.data(withJSONObject: value),
-              let json = String(data: data, encoding: .utf8) else {
-            return nil
-        }
-        return json
     }
 }
