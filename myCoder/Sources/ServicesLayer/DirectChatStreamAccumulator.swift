@@ -63,39 +63,35 @@ package struct DirectChatStreamAccumulator: Sendable {
             return snapshot(changed: true)
         }
         guard !payload.isEmpty, // пустой data-кадр — не ошибка разбора
-              let data = payload.data(using: .utf8),
-              let json = AppLog.attempt("Parse stream event: \(payload.prefix(300))", {
-                  try JSONSerialization.jsonObject(with: data)
-              }) as? [String: Any] else {
+              let chunk = AppLog.attempt("Parse stream event: \(payload.prefix(300))", {
+                  try ChatCompletionChunk.decode(Data(payload.utf8))
+              }) else {
             return nil
         }
 
         var changed = false
-        if let message = Self.errorMessage(in: json) {
-            streamError = message
+        if let error = chunk.error {
+            streamError = error.message
         }
-        if let choice = (json["choices"] as? [[String: Any]])?.first {
-            if let reason = choice["finish_reason"] as? String, !reason.isEmpty {
+        if let choice = chunk.choices.first {
+            if let reason = choice.finishReason, !reason.isEmpty {
                 finishReason = reason
             }
-            if let delta = choice["delta"] as? [String: Any] {
+            if let delta = choice.delta {
                 if apply(delta) { changed = true }
-                if let rawCalls = delta["tool_calls"] as? [[String: Any]],
-                   nativeToolCalls.ingest(rawCalls) { changed = true }
+                if nativeToolCalls.ingest(delta.toolCalls) { changed = true }
             }
             // A provider may resend the whole message instead of a delta.
-            if let message = choice["message"] as? [String: Any] {
+            if let message = choice.message {
                 if applyFullMessage(message) { changed = true }
-                if let rawCalls = message["tool_calls"] as? [[String: Any]],
-                   ingestFullToolCalls(rawCalls) { changed = true }
+                if ingestFullToolCalls(message.toolCalls) { changed = true }
             }
         }
         // Ollama-native shape, in case the endpoint proxies /api/chat.
-        if let message = json["message"] as? [String: Any],
-           applyFullMessage(message) {
+        if let message = chunk.message, applyFullMessage(message) {
             changed = true
         }
-        if let parsedUsage = DirectChatClient.usage(from: json, contextBytes: contextBytes) {
+        if let parsedUsage = DirectChatClient.usage(from: chunk, contextBytes: contextBytes) {
             usage = parsedUsage
             changed = true
         }
@@ -128,10 +124,10 @@ package struct DirectChatStreamAccumulator: Sendable {
     /// - Output: true, если что-то принято.
     /// - What: приводит полную форму к потоковой и склеивает тем же кодом.
     /// - Dependencies: `NativeToolCallAccumulator.ingest`.
-    private mutating func ingestFullToolCalls(_ rawCalls: [[String: Any]]) -> Bool {
-        let indexed = rawCalls.enumerated().map { index, raw -> [String: Any] in
-            var copy = raw
-            copy["index"] = index
+    private mutating func ingestFullToolCalls(_ calls: [ToolCallDelta]) -> Bool {
+        let indexed = calls.enumerated().map { position, call -> ToolCallDelta in
+            var copy = call
+            copy.index = position
             return copy
         }
         return nativeToolCalls.ingest(indexed)
@@ -139,14 +135,10 @@ package struct DirectChatStreamAccumulator: Sendable {
 
     /// - Input: one decoded SSE payload.
     /// - Output: the provider's error text, or nil when the chunk is not an error.
-    /// - What: reads `error.message`, a plain `error` string or `detail`.
-    /// - Dependencies: none.
-    package static func errorMessage(in json: [String: Any]) -> String? {
-        if let error = json["error"] as? [String: Any] {
-            return (error["message"] as? String) ?? (error["code"] as? String) ?? "provider error"
-        }
-        if let error = json["error"] as? String, !error.isEmpty { return error }
-        return nil
+    /// - What: reads `error.message`, `error.code` or a plain `error` string.
+    /// - Dependencies: `ChatCompletionChunk`.
+    package static func errorMessage(in chunk: ChatCompletionChunk) -> String? {
+        chunk.error?.message
     }
 
     /// Result of a response body that was not SSE at all.
@@ -162,17 +154,17 @@ package struct DirectChatStreamAccumulator: Sendable {
 
     // MARK: - Private
 
-    /// - Input: канал delta с content/reasoning.
+    /// - Input: дельта с content/reasoning.
     /// - Output: true, если видимый текст изменился.
     /// - What: дописывает дельты к накопленному ответу.
-    /// - Dependencies: `textValue`, `DirectChatClient.reasoningText`.
-    private mutating func apply(_ channel: [String: Any]) -> Bool {
+    /// - Dependencies: `ChatCompletionMessage`.
+    private mutating func apply(_ delta: ChatCompletionMessage) -> Bool {
         var changed = false
-        if let text = Self.textValue(channel["content"]) {
+        if let text = delta.text {
             content += text
             changed = true
         }
-        if let thinking = DirectChatClient.reasoningText(in: channel) {
+        if let thinking = delta.reasoning {
             reasoning += thinking
             changed = true
         }
@@ -184,14 +176,14 @@ package struct DirectChatStreamAccumulator: Sendable {
     /// - Input: полное message с content/reasoning.
     /// - Output: true, если текст изменился.
     /// - What: заменяет накопленное на присланное целиком.
-    /// - Dependencies: `textValue`, `DirectChatClient.reasoningText`.
-    private mutating func applyFullMessage(_ message: [String: Any]) -> Bool {
+    /// - Dependencies: `ChatCompletionMessage`.
+    private mutating func applyFullMessage(_ message: ChatCompletionMessage) -> Bool {
         var changed = false
-        if let text = Self.textValue(message["content"]), text != content {
+        if let text = message.text, text != content {
             content = text
             changed = true
         }
-        if let thinking = DirectChatClient.reasoningText(in: message), thinking != reasoning {
+        if let thinking = message.reasoning, thinking != reasoning {
             reasoning = thinking
             changed = true
         }
@@ -200,21 +192,12 @@ package struct DirectChatStreamAccumulator: Sendable {
 
     /// `content` may be a plain string or an array of `{type: "text", text: …}`
     /// blocks (some gateways stream the multimodal form).
-    /// - Input: сырое значение content.
+    /// - Input: значение content.
     /// - Output: склеенный текст или nil.
     /// - What: понимает строку и массив текстовых блоков.
-    /// - Dependencies: нет.
-    package static func textValue(_ raw: Any?) -> String? {
-        if let text = raw as? String { return text }
-        if let blocks = raw as? [[String: Any]] {
-            let joined = blocks.compactMap { block -> String? in
-                if let text = block["text"] as? String { return text }
-                if let text = block["content"] as? String { return text }
-                return nil
-            }.joined()
-            return joined.isEmpty ? nil : joined
-        }
-        return nil
+    /// - Dependencies: `ProviderText.value`.
+    package static func textValue(_ raw: JSONValue?) -> String? {
+        ProviderText.value(raw)
     }
 
     /// - Input: изменилось ли что-то на этой строке.

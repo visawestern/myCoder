@@ -60,7 +60,8 @@ package enum ModelRotationLogic {
     /// - Output: лимит (с временем сброса, если известно), временный сбой или поломка.
     /// - What: 429/402 и тексты про квоту/кредиты — лимит; слишком большой
     ///   запрос (max_tokens, контекст) — запрос надо исправить; 408/5xx/сеть/
-    ///   пустой ответ/ошибка внутри SSE — временный сбой; прочие 4xx — модель
+    ///   пустой ответ/ошибка внутри SSE или тела 2xx — временный сбой (лимит и
+    ///   большой запрос в тексте ошибки распознаются); прочие 4xx — модель
     ///   не работает (проверка через 5 минут).
     /// - Dependencies: `DirectChatError`, `resetDate`, `isOversizedRequest`.
     package static func classify(_ error: Error, now: Date = Date()) -> ModelFailureKind {
@@ -76,6 +77,10 @@ package enum ModelRotationLogic {
                 if [401, 403, 404].contains(status) { return .broken }
                 if status == 408 || status >= 500 || retryHint(body) == true { return .transient }
                 return .broken
+            case .provider(let text):
+                if isOversizedRequest(text) { return .oversizedRequest }
+                if mentionsLimit(text) { return .limit(resetAt: resetDate(from: text, now: now)) }
+                return .transient
             case .transport, .emptyResponse, .decode:
                 return .transient
             }

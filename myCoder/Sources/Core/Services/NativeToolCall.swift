@@ -20,27 +20,16 @@ package struct NativeToolCall: Equatable, Sendable {
     /// - Output: аргументы как словарь строк (общий путь исполнения).
     /// - What: разбирает накопленный JSON; значения-не строки приводятся к
     ///   тексту, битый JSON даёт пустой словарь.
-    /// - Dependencies: `JSONSerialization`.
+    /// - Dependencies: `JSONValue.decode`, `JSONValue.argumentText`.
     package func emulatedArguments() -> [String: String] {
-        guard let data = arguments.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        let object: [String: JSONValue]
+        do {
+            guard let parsed = try JSONValue.decode(Data(arguments.utf8)).objectValue else { return [:] }
+            object = parsed
+        } catch {
             return [:]
         }
-        var result: [String: String] = [:]
-        for (key, value) in object {
-            switch value {
-            case let text as String: result[key] = text
-            case let bool as Bool: result[key] = bool ? "true" : "false"
-            case let number as NSNumber: result[key] = number.stringValue
-            case is NSNull: break
-            default:
-                if let data = try? JSONSerialization.data(withJSONObject: value),
-                   let text = String(data: data, encoding: .utf8) {
-                    result[key] = text
-                }
-            }
-        }
-        return result
+        return object.compactMapValues(\.argumentText)
     }
 
     /// - Input: аргументы инструмента.
@@ -69,29 +58,27 @@ package struct NativeToolCallAccumulator: Equatable, Sendable {
 
     package init() {}
 
-    /// - Input: массив `delta.tool_calls` из одного SSE-чанка.
+    /// - Input: куски вызовов `delta.tool_calls` из одного SSE-чанка.
     /// - Output: true, если что-то принято.
     /// - What: растягивает список до index, дописывает id/имя/аргументы.
-    /// - Dependencies: нет.
+    /// - Dependencies: `ToolCallDelta`.
     @discardableResult
-    package mutating func ingest(_ rawCalls: [[String: Any]]) -> Bool {
+    package mutating func ingest(_ deltas: [ToolCallDelta]) -> Bool {
         var changed = false
-        for raw in rawCalls {
-            let index = (raw["index"] as? NSNumber)?.intValue ?? 0
+        for delta in deltas {
+            let index = delta.index ?? 0
             guard index >= 0 else { continue }
             while calls.count <= index {
                 calls.append(NativeToolCall())
             }
-            if let id = raw["id"] as? String, !id.isEmpty {
+            if let id = delta.id, !id.isEmpty {
                 calls[index].id = id
             }
-            if let function = raw["function"] as? [String: Any] {
-                if let name = function["name"] as? String, !name.isEmpty {
-                    calls[index].name = name
-                }
-                if let chunk = function["arguments"] as? String, !chunk.isEmpty {
-                    calls[index].arguments += chunk
-                }
+            if let name = delta.name, !name.isEmpty {
+                calls[index].name = name
+            }
+            if let chunk = delta.arguments, !chunk.isEmpty {
+                calls[index].arguments += chunk
             }
             changed = true
         }

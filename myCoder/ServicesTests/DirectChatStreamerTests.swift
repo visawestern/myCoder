@@ -87,12 +87,12 @@ struct DirectChatStreamerTests {
         #expect(DirectChatStreamAccumulator.textValue(nil) == nil)
         #expect(DirectChatStreamAccumulator.textValue(42) == nil)
         #expect(DirectChatStreamAccumulator.textValue([["type": "image"]]) == nil)
-        #expect(DirectChatStreamAccumulator.textValue([[String: Any]]()) == nil)
+        #expect(DirectChatStreamAccumulator.textValue(JSONValue.array([])) == nil)
     }
 
     @Test("textValue: block с content вместо text —_value")
     func textValueContentBlock() {
-        let raw: [[String: Any]] = [["type": "text", "content": "через content"]]
+        let raw: JSONValue = [["type": "text", "content": "через content"]]
         #expect(DirectChatStreamAccumulator.textValue(raw) == "через content")
     }
 

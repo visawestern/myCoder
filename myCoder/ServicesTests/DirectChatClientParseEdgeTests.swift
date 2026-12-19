@@ -13,7 +13,7 @@ struct DirectChatClientParseEdgeTests {
     @Test("usage: cost_usd как Int → doubleValue(Int)")
     func costAsInt() {
         let usage = DirectChatClient.usage(from: [
-            "usage": ["prompt_tokens": 10, "completion_tokens": 5, "cost_usd": 7] as [String: Any]
+            "usage": ["prompt_tokens": 10, "completion_tokens": 5, "cost_usd": 7]
         ])
         #expect(usage?.costUSD == 7.0)
     }
@@ -21,7 +21,7 @@ struct DirectChatClientParseEdgeTests {
     @Test("usage: cost как строка → doubleValue(String)")
     func costAsString() {
         let usage = DirectChatClient.usage(from: [
-            "usage": ["prompt_tokens": 10, "completion_tokens": 5, "cost": "0.25"] as [String: Any]
+            "usage": ["prompt_tokens": 10, "completion_tokens": 5, "cost": "0.25"]
         ])
         #expect(usage?.costUSD == 0.25)
     }
@@ -29,7 +29,7 @@ struct DirectChatClientParseEdgeTests {
     @Test("usage: нечисловая строка cost → nil cost")
     func costInvalidString() {
         let usage = DirectChatClient.usage(from: [
-            "usage": ["prompt_tokens": 10, "completion_tokens": 5, "cost_usd": "bad"] as [String: Any]
+            "usage": ["prompt_tokens": 10, "completion_tokens": 5, "cost_usd": "bad"]
         ])
         #expect(usage?.costUSD == nil)
     }

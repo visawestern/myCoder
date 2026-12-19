@@ -5,12 +5,20 @@ import Foundation
 @Suite("Нативные tool_calls (книга, п. 2.1)")
 struct NativeToolCallTests {
 
+    /// - Input: массив `tool_calls` как JSON.
+    /// - Output: типизированные куски вызовов.
+    /// - What: тесты пишут куски так, как их шлёт провайдер.
+    /// - Dependencies: `ToolCallDelta`.
+    private func deltas(_ json: JSONValue) -> [ToolCallDelta] {
+        (json.arrayValue ?? []).compactMap(ToolCallDelta.init(json:))
+    }
+
     @Test("Аргументы, пришедшие кусками, склеиваются в один вызов")
     func chunksAreConcatenated() {
         var acc = NativeToolCallAccumulator()
-        acc.ingest([["index": 0, "id": "call_1", "type": "function",
-                     "function": ["name": "write_file", "arguments": "{\"path\":\"a.t"]]])
-        acc.ingest([["index": 0, "function": ["arguments": "xt\",\"content\":\"hi\"}"]]])
+        acc.ingest(deltas([["index": 0, "id": "call_1", "type": "function",
+                     "function": ["name": "write_file", "arguments": "{\"path\":\"a.t"]]]))
+        acc.ingest(deltas([["index": 0, "function": ["arguments": "xt\",\"content\":\"hi\"}"]]]))
         let calls = acc.completeCalls()
         #expect(calls.count == 1)
         #expect(calls[0].id == "call_1")
@@ -22,14 +30,14 @@ struct NativeToolCallTests {
     @Test("Два параллельных вызова с разными index не смешиваются")
     func parallelCallsStaySeparate() {
         var acc = NativeToolCallAccumulator()
-        acc.ingest([
+        acc.ingest(deltas([
             ["index": 0, "id": "c0", "function": ["name": "read_file", "arguments": "{\"path\":"]],
             ["index": 1, "id": "c1", "function": ["name": "list_dir", "arguments": "{\"path\":"]],
-        ])
-        acc.ingest([
+        ]))
+        acc.ingest(deltas([
             ["index": 1, "function": ["arguments": "\".\"}"]],
             ["index": 0, "function": ["arguments": "\"a.swift\"}"]],
-        ])
+        ]))
         let calls = acc.completeCalls()
         #expect(calls.map(\.id) == ["c0", "c1"])
         #expect(calls.map(\.name) == ["read_file", "list_dir"])
@@ -40,7 +48,7 @@ struct NativeToolCallTests {
     @Test("Пустые слоты index и вызовы без имени отбрасываются")
     func incompleteCallsDropped() {
         var acc = NativeToolCallAccumulator()
-        acc.ingest([["index": 2, "id": "c2", "function": ["arguments": "{}"]]])
+        acc.ingest(deltas([["index": 2, "id": "c2", "function": ["arguments": "{}"]]]))
         #expect(acc.completeCalls().isEmpty)
     }
 

@@ -50,6 +50,12 @@ package enum ProviderHealthLogic {
                                 claimedReset: ModelRotationLogic.resetDate(from: text, now: now))
             case .transport(let message):
                 return .unavailable(reason: message)
+            case .provider(let text):
+                if ModelRotationLogic.mentionsLimit(text) {
+                    return .limited(until: now.addingTimeInterval(recheckInterval),
+                                    claimedReset: ModelRotationLogic.resetDate(from: text, now: now))
+                }
+                return .unavailable(reason: String(text.prefix(80)))
             case .decode, .emptyResponse:
                 return .unavailable(reason: ChatConsoleLog.shortError(chat))
             }

@@ -90,35 +90,23 @@ package enum ToolCallRoleClient {
     }
 
     /// - Input: ответ сервера. - Output: один вызов или nil.
-    /// - What: первый `tool_calls[0].function`; аргументы приводятся к строкам;
-    ///   неизвестный инструмент отбрасывается.
-    /// - Dependencies: `WebEmulatedTool`, `JSONSerialization`, `AppLog.attempt`.
+    /// - What: первый `tool_calls[0]`; аргументы приводятся к строкам;
+    ///   неизвестный инструмент и оборванные аргументы отбрасываются.
+    /// - Dependencies: `ChatCompletionChunk`, `JSONValue`, `WebEmulatedTool`, `AppLog.attempt`.
     package static func parseCall(from data: Data) -> WebToolCall? {
-        guard let root = AppLog.attempt(
+        guard let chunk = AppLog.attempt(
             "Parse role response (\(data.count) bytes): \(String(decoding: data.prefix(300), as: UTF8.self))",
-            { try JSONSerialization.jsonObject(with: data) }
-        ) as? [String: Any],
-              let choices = root["choices"] as? [[String: Any]],
-              let message = choices.first?["message"] as? [String: Any],
-              let calls = message["tool_calls"] as? [[String: Any]],
-              let function = calls.first?["function"] as? [String: Any],
-              let name = function["name"] as? String,
-              WebEmulatedTool(rawValue: name) != nil else { return nil }
-        guard let raw = function["arguments"] as? String,
+            { try ChatCompletionChunk.decode(data) }
+        ),
+              let call = chunk.choices.first?.message?.toolCalls.first,
+              let name = call.name,
+              WebEmulatedTool(rawValue: name) != nil,
+              let raw = call.arguments,
               let object = AppLog.attempt("Parse \(name) tool-call arguments: \(raw.prefix(300))", {
-                  try JSONSerialization.jsonObject(with: Data(raw.utf8))
-              }) as? [String: Any],
+                  try JSONValue.decode(Data(raw.utf8))
+              })?.objectValue,
               object["__mycoder_truncated"] == nil else { return nil }
-        var arguments: [String: String] = [:]
-        for (key, value) in object {
-            if let text = value as? String { arguments[key] = text }
-            else if let number = value as? NSNumber { arguments[key] = number.stringValue }
-            else if let nested = AppLog.attempt("Encode \(name) argument \(key)", {
-                try JSONSerialization.data(withJSONObject: value)
-            }),
-                    let text = String(data: nested, encoding: .utf8) { arguments[key] = text }
-        }
-        return WebToolCall(name: name, arguments: arguments)
+        return WebToolCall(name: name, arguments: object.compactMapValues(\.argumentText))
     }
 
     /// Тайм-аут одного запроса роли (строка консоли «repair timeout 60 s»).

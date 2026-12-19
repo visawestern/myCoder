@@ -255,7 +255,7 @@ struct DirectChatClientPureTests {
             "reasoning_content": ["first", "second", "first"]
         ]) == "first\n\nsecond")
         #expect(DirectChatClient.reasoningText(in: [
-            "thinking": ["", NSNull(), ["text": "nested"]]
+            "thinking": ["", .null, ["text": "nested"]]
         ]) == "nested")
         #expect(DirectChatClient.reasoningText(in: ["reasoning": ["", ""]]) == nil)
         #expect(DirectChatClient.reasoningText(in: [:]) == nil)
@@ -345,7 +345,7 @@ struct DirectChatClientPureTests {
 
     @Test("usage: int64 tokens")
     func usageInt64Tokens() {
-        let u = DirectChatClient.usage(from: ["usage": ["prompt_tokens": Int64(42), "completion_tokens": Int64(7)]])
+        let u = DirectChatClient.usage(from: ["usage": ["prompt_tokens": .number(42), "completion_tokens": .number(7)]])
         #expect(u?.promptTokens == 42)
         #expect(u?.completionTokens == 7)
     }

@@ -121,41 +121,35 @@ package enum DirectChatClient {
     /// the caller already sent; it rides along on the capture for aggregation.
     /// - Input: `data` — Data, `contextBytes` — Int
     /// - Output: DirectChatResult?
-    /// - What: Parse a full OpenAI/Ollama response into text + optional usage. Usage is extracted from the top-level `usage` block (OpenAI) when present. `contextBytes` (harness-tax C1) is the outgoing initial-context size the caller already sent; it rides along on the capture for aggregation.
-    /// - Dependencies: `DirectChatResult`, `JSONSerialization.jsonObject`, `ProviderResponseValidationLogic.hasVisibleContent`
+    /// - What: разбирает тело в `ChatCompletionChunk`: текст из `choices[0].message`,
+    ///   иначе из `message` (Ollama); размышления из сообщения или верхнего уровня.
+    /// - Dependencies: `ChatCompletionChunk`, `ProviderResponseValidationLogic.hasVisibleContent`
     package static func parseResponse(_ data: Data, contextBytes: Int = 0) -> DirectChatResult? {
         // Не-JSON тело (HTML-страница ошибки шлюза и т. п.) раньше исчезало молча.
-        guard let json = AppLog.attempt(
+        guard let chunk = AppLog.attempt(
             "Parse provider response (\(data.count) bytes): \(String(decoding: data.prefix(300), as: UTF8.self))",
-            { try JSONSerialization.jsonObject(with: data) }
-        ) as? [String: Any] else { return nil }
+            { try ChatCompletionChunk.decode(data) }
+        ) else { return nil }
 
-        var content: String?
-        var reasoning: String?
-        let finishReason = ((json["choices"] as? [[String: Any]])?.first?["finish_reason"] as? String)
-            ?? (json["done_reason"] as? String)
-        // OpenAI: choices[0].message.content
-        if let choices = json["choices"] as? [[String: Any]],
-           let message = choices.first?["message"] as? [String: Any] {
-            content = message["content"] as? String
-            reasoning = reasoningText(in: message)
-        }
+        let choiceMessage = chunk.choices.first?.message
+        let finishReason = chunk.choices.first?.finishReason ?? chunk.doneReason
+        var content = choiceMessage?.plainContent
+        var reasoning = choiceMessage?.reasoning
         // Ollama /api/chat style: message.content (thinking arrives as
         // `message.thinking` on reasoning models).
-        if content == nil, let message = json["message"] as? [String: Any] {
-            content = message["content"] as? String
-            if reasoning == nil { reasoning = reasoningText(in: message) }
+        if content == nil, let message = chunk.message {
+            content = message.plainContent
+            if reasoning == nil { reasoning = message.reasoning }
         }
         // A few gateways put the thinking channel at the top level.
-        if reasoning == nil { reasoning = reasoningText(in: json) }
+        if reasoning == nil { reasoning = chunk.reasoning }
         guard let content,
               ProviderResponseValidationLogic.hasVisibleContent(content) else { return nil }
 
-        let usage = Self.extractUsage(from: json, contextBytes: contextBytes)
         return DirectChatResult(
             content: content,
             reasoning: normalizedReasoning(reasoning),
-            usage: usage,
+            usage: usage(from: chunk, contextBytes: contextBytes),
             finishReason: finishReason
         )
     }
@@ -163,45 +157,12 @@ package enum DirectChatClient {
     /// Providers spell the thinking channel differently and some wrap it in an
     /// array of `{type, text}` blocks. Read every known spelling; unknown
     /// shapes are ignored rather than crashing the whole response.
-    /// - Input: `container` — [String: Any]
+    /// - Input: `container` — объект сообщения или ответа.
     /// - Output: String?
-    /// - What: Providers spell the thinking channel differently and some wrap it in an array of `{type, text}` blocks. Read every known spelling; unknown shapes are ignored rather than crashing the whole response.
-    /// - Dependencies: нет
-    package static func reasoningText(in container: [String: Any]) -> String? {
-        for key in ["reasoning_content", "reasoning", "thinking"] {
-            if let text = reasoningValue(container[key]), !text.isEmpty { return text }
-        }
-        return nil
-    }
-
-    /// Some providers send the thinking channel as a list of detail records
-    /// (OpenAI Responses-style `reasoning_details`, e.g. mercury-3's
-    /// `[{type: "reasoning.encrypted", data: "mrt1_v1_…", format: "mercury-v1", …}]`).
-    /// The `data` field is an opaque per-turn reference/token, not the text —
-    /// there is nothing readable to show. Per user directive (2026-10-31):
-    /// reasoning is displayed ONLY when it is real plain text; otherwise it is
-    /// hidden entirely (no placeholder summary).
-    /// - Input: `raw` — Any?
-    /// - Output: String?
-    /// - What: Some providers send the thinking channel as a list of detail records (OpenAI Responses-style `reasoning_details`, e.g. mercury-3's `[{type: "reasoning.encrypted", data: "mrt1_v1_…", format: "mercury-v1", …}]`). The `data` field is an opaque per-turn reference/token, not the text — there is nothing readable to show. Per user directive (2026-10-31): reasoning is displayed ONLY when it is real plain text; otherwise it is hidden entirely (no placeholder summary).
-    /// - Dependencies: нет
-    private static func reasoningValue(_ raw: Any?) -> String? {
-        if let text = raw as? String { return text }
-        if let dict = raw as? [String: Any] {
-            for key in ["text", "content", "summary"] {
-                if let text = dict[key] as? String, !text.isEmpty { return text }
-            }
-            return nil
-        }
-        if let array = raw as? [Any] {
-            var chunks: [String] = []
-            for item in array {
-                guard let text = reasoningValue(item), !text.isEmpty else { continue }
-                if !chunks.contains(text) { chunks.append(text) }
-            }
-            return chunks.isEmpty ? nil : chunks.joined(separator: "\n\n")
-        }
-        return nil
+    /// - What: первый непустой текст из `reasoning_content`, `reasoning`, `thinking`.
+    /// - Dependencies: `ProviderReasoning.text`
+    package static func reasoningText(in container: [String: JSONValue]) -> String? {
+        ProviderReasoning.text(in: container)
     }
 
     /// - Input: reasoning или nil.
@@ -231,84 +192,46 @@ package enum DirectChatClient {
         return merged.isEmpty ? nil : merged.joined(separator: "\n\n")
     }
 
-    /// Read the top-level `usage` block. Tolerant of missing/partial fields and
-    /// string-encoded numbers some gateways emit.
-    /// - Input: `data` — Data
-    /// - Output: Bool
-    /// - What: Read the top-level `usage` block. Tolerant of missing/partial fields and string-encoded numbers some gateways emit.
-    /// - Dependencies: `JSONSerialization.jsonObject`, `ProviderResponseValidationLogic.hasVisibleContent`
-    private static func responseContainsBlankAssistantContent(_ data: Data) -> Bool {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false } // best-effort: probe after parseResponse, which already logged a parse error
-        if let choices = json["choices"] as? [[String: Any]],
-           let message = choices.first?["message"] as? [String: Any],
-           let content = message["content"] as? String {
-            return !ProviderResponseValidationLogic.hasVisibleContent(content)
-        }
-        if let message = json["message"] as? [String: Any],
-           let content = message["content"] as? String {
-            return !ProviderResponseValidationLogic.hasVisibleContent(content)
-        }
-        return false
-    }
-
-    /// Usage block from a response or a stream chunk. Internal so the
-    /// streaming client can read the final `usage` event of an SSE stream.
-    /// - Input: `json` — [String: Any], `contextBytes` — Int
+    /// - Input: `json` — разобранный ответ или чанк, `contextBytes` — Int
     /// - Output: UsageCapture?
-    /// - What: Usage block from a response or a stream chunk. Internal so the streaming client can read the final `usage` event of an SSE stream.
-    /// - Dependencies: `UsageCapture`
-    package static func usage(from json: [String: Any], contextBytes: Int = 0) -> UsageCapture? {
-        extractUsage(from: json, contextBytes: contextBytes)
+    /// - What: то же, что `usage(from:)` для модели; не-объект — nil.
+    /// - Dependencies: `ChatCompletionChunk`
+    package static func usage(from json: JSONValue, contextBytes: Int = 0) -> UsageCapture? {
+        ChatCompletionChunk(json: json).flatMap { usage(from: $0, contextBytes: contextBytes) }
     }
 
-    /// - Input: JSON ответа и размер контекста.
-    /// - Output: usage или nil.
-    /// - What: читает токены и стоимость из `usage`.
-    /// - Dependencies: `intValue`, `doubleValue`, `UsageCapture`.
-    private static func extractUsage(from json: [String: Any], contextBytes: Int = 0) -> UsageCapture? {
-        guard let usage = json["usage"] as? [String: Any] else { return nil }
-        let prompt = intValue(usage["prompt_tokens"])
-        let completion = intValue(usage["completion_tokens"])
-        let cost = doubleValue(usage["cost_usd"]) ?? doubleValue(usage["cost"])
-        let model = stringValue(json["model"])
-        let provider = stringValue(usage["provider_id"])
-        // Skip a usage block that carried no token accounting at all.
-        guard prompt > 0 || completion > 0 else { return nil }
-        return UsageCapture(promptTokens: prompt, completionTokens: completion,
-                            costUSD: cost, modelID: model, providerID: provider.isEmpty ? "direct" : provider,
+    /// - Input: `data` — тело ответа с HTTP 2xx, которое `parseResponse` не принял.
+    /// - Output: ошибка для вызывающего.
+    /// - What: ошибка провайдера в теле — `.provider`; содержимое из одних
+    ///   пробелов — `.emptyResponse`; иначе тело не разобрано — `.decode`.
+    /// - Dependencies: `ChatCompletionChunk`, `ProviderResponseValidationLogic.hasVisibleContent`
+    package static func failure(forUnparsedBody data: Data) -> DirectChatError {
+        let chunk: ChatCompletionChunk
+        do {
+            chunk = try ChatCompletionChunk.decode(data)
+        } catch {
+            return .decode // parseResponse уже записал ошибку разбора в лог
+        }
+        if let error = chunk.error { return .provider(error.message) }
+        let content = chunk.choices.first?.message?.plainContent ?? chunk.message?.plainContent
+        if let content, !ProviderResponseValidationLogic.hasVisibleContent(content) { return .emptyResponse }
+        return .decode
+    }
+
+    /// Usage block from a response or a stream chunk. Tolerant of missing or
+    /// partial fields and of string-encoded numbers some gateways emit.
+    /// - Input: `chunk` — ответ или чанк, `contextBytes` — Int
+    /// - Output: UsageCapture?
+    /// - What: учёт без единого токена пропускается.
+    /// - Dependencies: `ChatCompletionChunk`, `UsageCapture`
+    package static func usage(from chunk: ChatCompletionChunk, contextBytes: Int = 0) -> UsageCapture? {
+        guard let usage = chunk.usage,
+              usage.promptTokens > 0 || usage.completionTokens > 0 else { return nil }
+        let provider = usage.providerID ?? ""
+        return UsageCapture(promptTokens: usage.promptTokens, completionTokens: usage.completionTokens,
+                            costUSD: usage.costUSD, modelID: chunk.model ?? "",
+                            providerID: provider.isEmpty ? "direct" : provider,
                             contextBytes: contextBytes)
-    }
-
-    /// - Input: произвольное значение.
-    /// - Output: Int (0, если не распознано).
-    /// - What: приводит Int/Int64/Double/строку.
-    /// - Dependencies: нет.
-    private static func intValue(_ raw: Any?) -> Int {
-        if let n = raw as? Int { return n }
-        if let n = raw as? Int64 { return Int(n) }
-        if let n = raw as? Double { return Int(n) }
-        if let s = raw as? String, let n = Int(s) { return n }
-        return 0
-    }
-
-    /// - Input: произвольное значение.
-    /// - Output: Double или nil.
-    /// - What: приводит Double/Int/строку.
-    /// - Dependencies: нет.
-    private static func doubleValue(_ raw: Any?) -> Double? {
-        if let n = raw as? Double { return n }
-        if let n = raw as? Int { return Double(n) }
-        if let s = raw as? String, let n = Double(s) { return n }
-        return nil
-    }
-
-    /// - Input: произвольное значение.
-    /// - Output: строка или пустая.
-    /// - What: оставляет только String.
-    /// - Dependencies: нет.
-    private static func stringValue(_ raw: Any?) -> String {
-        if let s = raw as? String { return s }
-        return ""
     }
 
     /// Compose the full message list including an optional system prompt.
@@ -391,10 +314,7 @@ package enum DirectChatClient {
         // Harness-tax C1: initial-context size actually sent (text only).
         let contextBytes = messages.reduce(0) { $0 + $1.content.utf8.count }
         guard let result = parseResponse(respData, contextBytes: contextBytes) else {
-            if Self.responseContainsBlankAssistantContent(respData) {
-                throw DirectChatError.emptyResponse
-            }
-            throw DirectChatError.decode
+            throw failure(forUnparsedBody: respData)
         }
         // Record real token usage (prompt + completion) into the gate.
         if let gate = quotaGate, let usage = result.usage {
@@ -418,6 +338,8 @@ package enum DirectChatError: Error, Equatable, LocalizedError {
     case http(status: Int, body: String)
     case decode
     case emptyResponse
+    /// Провайдер ответил HTTP 2xx, но в теле ошибка (`{"error": …}`).
+    case provider(String)
     /// All configured quotas are exhausted and the wait exceeded the caller's
     /// patience; `message` is the human-readable text for the chat.
     case quotaBlocked(String)
@@ -435,6 +357,8 @@ package enum DirectChatError: Error, Equatable, LocalizedError {
             return "The provider's response could not be parsed (unexpected format)."
         case .emptyResponse:
             return "The provider returned an empty response. Check the selected model and retry."
+        case .provider(let message):
+            return "The provider returned an error: \(message.prefix(200))"
         case .quotaBlocked(let message):
             return message
         }
