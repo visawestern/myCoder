@@ -182,16 +182,16 @@ extension DatabaseManager {
 
     /// - Input: `id` — сессия; `text` — текст черновика (nil очищает);
     ///   `attachmentsJSON` — JSON вложений от `ChatDraftPayload` (nil очищает).
-    /// - Output: нет — обе колонки обновляются одним UPDATE (атомарно).
-    /// - What: как `setSessionDraftText`, но текст и вложения пишутся вместе,
-    ///   поэтому авария между двумя записями не оставит рассогласованный
-    ///   черновик. Update-only (F-R5-10): отсутствующая строка — no-op.
+    /// - Output: true, если обе колонки существующей строки обновлены (атомарно).
+    /// - What: Update-only (F-R5-10): отсутствующая строка не создаётся; false
+    ///   позволяет писателю отличить этот случай от подтверждённой записи.
     /// - Dependencies: колонки `draft_text` (v3) и `draft_attachments` (v8).
-    package func setSessionDraft(sessionId id: String, text: String?, attachmentsJSON: String?) throws {
+    @discardableResult
+    package func setSessionDraft(sessionId id: String, text: String?, attachmentsJSON: String?) throws -> Bool {
         guard let db = db else { throw DatabaseError.notInitialized }
-        try db.run(sessions.filter(sessionId == id).update(
+        return try db.run(sessions.filter(sessionId == id).update(
             sessionDraftText <- text,
-            sessionDraftAttachments <- attachmentsJSON))
+            sessionDraftAttachments <- attachmentsJSON)) == 1
     }
 
     /// - Input: `id` — сессия.

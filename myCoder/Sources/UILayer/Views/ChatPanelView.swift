@@ -95,6 +95,9 @@ package struct ChatPanelView: View {
     /// текста/вложений не считаются пользовательским вводом и не пишутся
     /// обратно (иначе черновик прошлого чата уехал бы в новый).
     @State package var isRestoringDraft = false
+    @State package var draftComposerSessionID: String?
+    @State package var hydratedDraft: ChatDraftWriter.Snapshot?
+    @State package var draftWriteFailedSessionID: String?
     /// Токен подписки `composerInputRequested` (см. ChatPanelView+Draft).
     @State package var composerInputObserverToken: NSObjectProtocol?
     @State package var isCompacting = false
@@ -153,7 +156,9 @@ package struct ChatPanelView: View {
                 chatColumn(feed: feed)
             }
         }
-        let framed = chatPanelChrome(column)
+        let framed = chatPanelChrome(column.safeAreaInset(edge: .bottom, spacing: 0) {
+            draftSavingWarning
+        })
         let presented = chatPresentations(framed)
         let observed = chatNotificationObserversB(
             chatNotificationObserversA(

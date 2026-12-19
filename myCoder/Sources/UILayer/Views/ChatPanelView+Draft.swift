@@ -4,37 +4,83 @@ import AppKit
 extension ChatPanelView {
 // MARK: - Draft persistence
 
-    /// - Input: `sessionID` — чат, чей черновик восстанавливается.
-    /// - Output: нет — текст и вложения ставятся в композер, если сессия ещё
-    ///   актуальна к моменту чтения из БД.
-    /// - What: читает черновик (`ChatDraftWriter.load`) в фоне, затем на
-    ///   главном потоке восстанавливает текст и вложения одним проходом;
-    ///   `isRestoringDraft` глушит хук вложений, а кэш writer'а праймится
-    ///   восстановленным снапшотом, чтобы onChange не переписал то же самое.
-    /// - Dependencies: `ChatDraftWriter`, `ChatDraftPayload`, `MessageAttachmentStore`.
+    /// - Input: chat whose draft is being restored.
+    /// - Output: none; restores text and attachments only to that chat.
+    /// - What: loads off the UI actor; pending edits take priority over the disk snapshot,
+    ///   and a read failure never overwrites the composer with empty values.
+    /// - Dependencies: `ChatDraftWriter`, `ChatDraftPayload`, the current session.
     package func loadDraft(for sessionID: String?) {
         parkQueuedEditIfLeaving(for: sessionID)
-        guard let sessionID = sessionID, !sessionID.isEmpty else {
-            messageText = ""
-            return
-        }
+        assignDraftComposer(to: sessionID)
+        guard let sessionID, !sessionID.isEmpty else { return }
+        let writer = ChatDraftWriter.shared
+        refreshDraftWriteStatus(sessionID: sessionID)
+        let startingText = messageText
         Task {
-            let persisted = ChatDraftWriter.shared.load(sessionID: sessionID)
-            await MainActor.run {
-                guard messageStore.currentSessionID == sessionID else { return }
-                let decoded = ChatDraftPayload.decode(persisted.attachmentsJSON)
-                isRestoringDraft = true
-                messageText = persisted.text ?? ""
-                attachmentStore.replaceImages(decoded.images)
-                attachmentStore.replaceFiles(decoded.files)
-                ChatDraftWriter.shared.prime(
-                    sessionID: sessionID,
-                    snapshot: ChatDraftWriter.Snapshot(
-                        text: persisted.text,
-                        attachmentsJSON: persisted.attachmentsJSON))
-                isRestoringDraft = false
-            }
+            let loaded = await Task.detached(priority: .utility) { writer.load(sessionID: sessionID) }.value
+            guard messageStore.currentSessionID == sessionID, draftComposerSessionID == sessionID else { return }
+            refreshDraftWriteStatus(sessionID: sessionID)
+            guard messageText == startingText else { return }
+            guard let snapshot = writer.snapshotToRestore(sessionID: sessionID, loaded: loaded) else { return }
+            let decoded = ChatDraftPayload.decode(snapshot.attachmentsJSON)
+            isRestoringDraft = true
+            hydratedDraft = ChatDraftWriter.makeSnapshot(
+                text: snapshot.text ?? "", images: decoded.images, files: decoded.files)
+            messageText = snapshot.text ?? ""
+            attachmentStore.replaceImages(decoded.images)
+            attachmentStore.replaceFiles(decoded.files)
+            isRestoringDraft = false
         }
+    }
+
+    /// - Input: the newly selected chat.
+    /// - Output: none; detaches the previous chat's text and attachments from the visible editor.
+    /// - What: a pending or failed read for a new chat must not leave the other chat's draft
+    ///   in an editor that could submit it under the new chat ID.
+    /// - Dependencies: the composers' draft owner, text and attachments.
+    private func assignDraftComposer(to sessionID: String?) {
+        guard draftComposerSessionID != sessionID else { return }
+        isRestoringDraft = true
+        draftComposerSessionID = sessionID
+        hydratedDraft = ChatDraftWriter.Snapshot()
+        messageText = ""
+        attachmentStore.replaceImages([])
+        attachmentStore.replaceFiles([])
+        isRestoringDraft = false
+    }
+
+    /// - Input: none; reads the selected chat's draft failure status.
+    /// - Output: one shared inline notice for centered and regular composers.
+    /// - What: explicitly retries only SQLite, not the model request or the send flow.
+    /// - Dependencies: `ChatDraftWriter.retryFailedWrite`, localized UI.
+    @ViewBuilder package var draftSavingWarning: some View {
+        if let sessionID = draftWriteFailedSessionID, messageStore.currentSessionID == sessionID {
+            HStack {
+                Label(L.t("Draft not saved. Copy important text before quitting."),
+                      systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Color.mimo.warning)
+                Spacer(minLength: 8)
+                Button(L.t("Retry draft save")) {
+                    ChatDraftWriter.shared.retryFailedWrite(
+                        sessionID: sessionID, onStatusChange: { @MainActor @Sendable in
+                            refreshDraftWriteStatus(sessionID: sessionID)
+                        })
+                }
+            }
+            .interfaceFont(size: 12)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("chatDraftSaveWarning")
+        }
+    }
+
+    /// - Input: chat that started an operation.
+    /// - Output: none; update the warning if this chat is still selected.
+    /// - What: a completed background write may only change the visible notice for its own chat.
+    /// - Dependencies: `ChatDraftWriter.hasFailedWrite`, the current session.
+    private func refreshDraftWriteStatus(sessionID: String) {
+        guard messageStore.currentSessionID == sessionID else { return }
+        draftWriteFailedSessionID = ChatDraftWriter.shared.hasFailedWrite(sessionID: sessionID) ? sessionID : nil
     }
 
     /// - Input: чат, который сейчас открывается (nil — ни один).
@@ -66,7 +112,8 @@ extension ChatPanelView {
             sessionID: editSession,
             text: draft?.text ?? "",
             images: draft?.images ?? [],
-            files: draft?.files ?? [])
+            files: draft?.files ?? [],
+            onStatusChange: { @MainActor @Sendable in refreshDraftWriteStatus(sessionID: editSession) })
         stashedComposerDraft = nil
         restoreStashedDraftAfterSend = false
         composerHoldsQueuedMessage = false
@@ -76,17 +123,19 @@ extension ChatPanelView {
     /// - Input: нет — читает `messageText`, вложения и текущую сессию.
     /// - Output: нет — изменившийся снапшот уходит в `ChatDraftWriter`.
     /// - What: вызывается на каждое изменение текста и каждое изменение
-    ///   вложений (хук стора), без дебаунса: написанное должно пережить
-    ///   даже жёсткое завершение приложения.
+    ///   вложений, без дебаунса. Восстановление снимка не является новым вводом.
     /// - Dependencies: `ChatDraftWriter`, `isRestoringDraft`.
     package func saveDraftImmediately() {
         guard !isRestoringDraft,
-              let sessionID = messageStore.currentSessionID, !sessionID.isEmpty else { return }
+              let sessionID = messageStore.currentSessionID, !sessionID.isEmpty,
+              draftComposerSessionID == sessionID else { return }
+        let snapshot = ChatDraftWriter.makeSnapshot(
+            text: messageText, images: attachmentStore.attachedImages, files: attachmentStore.attachedFiles)
+        if hydratedDraft == snapshot { return }
+        hydratedDraft = nil
         ChatDraftWriter.shared.save(
-            sessionID: sessionID,
-            text: messageText,
-            images: attachmentStore.attachedImages,
-            files: attachmentStore.attachedFiles)
+            sessionID: sessionID, snapshot: snapshot,
+            onStatusChange: { @MainActor @Sendable in refreshDraftWriteStatus(sessionID: sessionID) })
     }
 
     /// - Input: уведомление `composerInputRequested` от API-действия
@@ -103,6 +152,7 @@ extension ChatPanelView {
             "composer.input received session=\(info["sessionId"] as? String ?? "nil") current=\(messageStore.currentSessionID ?? "nil") textLen=\((info["text"] as? String)?.count ?? 0)")
         if let sessionID = info["sessionId"] as? String, !sessionID.isEmpty,
            sessionID != messageStore.currentSessionID { return }
+        assignDraftComposer(to: messageStore.currentSessionID)
         if let text = info["text"] as? String {
             if (info["mode"] as? String) == "replace" {
                 messageText = text
@@ -169,6 +219,9 @@ extension ChatPanelView {
     /// - Dependencies: `ChatDraftWriter.clear`.
     package func clearDraft() {
         guard let sessionID = messageStore.currentSessionID, !sessionID.isEmpty else { return }
-        ChatDraftWriter.shared.clear(sessionID: sessionID)
+        hydratedDraft = nil
+        ChatDraftWriter.shared.clear(
+            sessionID: sessionID,
+            onStatusChange: { @MainActor @Sendable in refreshDraftWriteStatus(sessionID: sessionID) })
     }
 }

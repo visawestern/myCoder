@@ -15,6 +15,9 @@ extension LocalizationRuntime {
         "Other": "Прочее",
         "Open log file": "Открыть файл лога",
         "Console history could not be read: %@": "Не удалось прочитать историю консоли: %@",
+        "Draft not saved. Copy important text before quitting.":
+            "Черновик не сохранён. Скопируйте важный текст перед выходом.",
+        "Retry draft save": "Сохранить черновик ещё раз",
         "Some message changes were not saved. Copy important text before closing the chat.":
             "Не удалось сохранить некоторые изменения сообщений. Скопируйте важный текст перед закрытием чата."
     ]
