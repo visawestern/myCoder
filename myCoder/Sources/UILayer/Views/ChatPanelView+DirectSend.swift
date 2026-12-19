@@ -160,7 +160,7 @@ extension ChatPanelView {
             priorTurns: priorTurnsForContext,
             isPlanMode: agentMode == .plan,
             systemPrompt: sysPrompt,
-            hasTaskInstructions: true,
+            hasTaskInstructions: true, toolNames: instruction.contract.names,
             skillsDirectory: skillsDirectory,
             impact: impactReport,
             runningBackgroundTasks: await BackgroundCommandCenter.shared.snapshot(sessionID: sendSessionID).filter { !$0.isCompleted },

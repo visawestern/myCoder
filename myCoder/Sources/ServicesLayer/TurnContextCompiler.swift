@@ -21,7 +21,8 @@ package enum TurnContextCompiler {
 
     /// - Input: запрос, доска кандидатов, корень проекта и опциональные
     ///   источники (память, леджер, история, план, скиллы, impact, LSP, фокус,
-    ///   проверки файла/размера, стадия журнала).
+    ///   проверки файла/размера, стадия журнала); `toolNames` — инструменты
+    ///   контракта хода для правил проекта и навыков (nil — без проекции).
     /// - Output: собранный пакет контекста с секциями, цитатами и манифестом.
     /// - What: ранжирует кандидатов, отбрасывает устаревшие записи индекса,
     ///   материализует блоки кода, укладывает в бюджет и честно перечисляет
@@ -39,6 +40,7 @@ package enum TurnContextCompiler {
                         localPlan: LocalQueryPlanResult? = nil,
                         systemPrompt: String? = nil,
                         hasTaskInstructions: Bool = false,
+                        toolNames: [String]? = nil,
                         skillsDirectory: URL? = nil,
                         records: [FileIndexRecord]? = nil,
                         impact: ImpactReport? = nil,
@@ -202,14 +204,16 @@ package enum TurnContextCompiler {
         // skill or a missing AGENTS.md adds nothing.
         onStage?(.skills)
         let evidenceQuery = boundedQuery.searchText
-        if let rules = TurnEvidence.projectInstructions(projectPath: projectRoot) { sections.append(rules) }
+        if let rules = TurnEvidence.projectInstructions(projectPath: projectRoot) {
+            sections.append(scopedToTurnTools(rules, toolNames: toolNames))
+        }
         let skillSections: [ContextSection]
         if let selected = localPlan?.plan?.skills {
             skillSections = TurnEvidence.selectedSkills(ids: selected, directory: skillsDirectory)
         } else {
             skillSections = TurnEvidence.matchingSkills(query: evidenceQuery, skillsDirectory: skillsDirectory)
         }
-        sections.append(contentsOf: skillSections)
+        sections.append(contentsOf: skillSections.map { scopedToTurnTools($0, toolNames: toolNames) })
         if let criteria = localPlan?.plan?.acceptance, !criteria.isEmpty {
             sections.append(ContextSection(title: acceptanceSectionTitle, body:
                 criteria.map { "- " + $0 }.joined(separator: "\n")))

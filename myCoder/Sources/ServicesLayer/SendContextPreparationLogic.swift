@@ -50,7 +50,8 @@ package struct SendContextPreparation: Equatable, Sendable {
 
 package enum SendContextPreparationLogic {
 
-    /// - Input: сообщение, записи индекса, корень, флаг включённости, память, ledger.
+    /// - Input: сообщение, записи индекса, корень, флаг включённости, память, ledger;
+    ///   `toolNames` — имена инструментов контракта хода для правил проекта и навыков.
     /// - Output: подготовка контекста отправки.
     /// - What: собирает контекст и предупреждения в зависимости от настроек.
     /// - Dependencies: `SendContextPreparation`, `FileIndexRecord`, `ProjectMemoryChunk`, `TaskLedger`.
@@ -67,6 +68,7 @@ package enum SendContextPreparationLogic {
                         isPlanMode: Bool = false,
                         systemPrompt: String? = nil,
                         hasTaskInstructions: Bool = false,
+                        toolNames: [String]? = nil,
                         skillsDirectory: URL? = nil,
                         impact: ImpactReport? = nil,
                         runningBackgroundTasks: [BackgroundCommandTask] = [],
@@ -145,6 +147,7 @@ package enum SendContextPreparationLogic {
             localPlan: localPlan,
             systemPrompt: systemPrompt,
             hasTaskInstructions: hasTaskInstructions,
+            toolNames: toolNames,
             skillsDirectory: skillsDirectory,
             records: records,
             impact: impact,
@@ -239,6 +242,7 @@ package enum SendContextPreparationLogic {
                             isPlanMode: Bool = false,
                             systemPrompt: String? = nil,
                             hasTaskInstructions: Bool = false,
+                            toolNames: [String]? = nil,
                             skillsDirectory: URL? = nil,
                             impact: ImpactReport? = nil,
                             runningBackgroundTasks: [BackgroundCommandTask] = [],
@@ -264,6 +268,7 @@ package enum SendContextPreparationLogic {
                 isPlanMode: isPlanMode,
                 systemPrompt: systemPrompt,
                 hasTaskInstructions: hasTaskInstructions,
+                toolNames: toolNames,
                 skillsDirectory: skillsDirectory,
                 impact: impact,
                 runningBackgroundTasks: runningBackgroundTasks,
