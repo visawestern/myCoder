@@ -1,4 +1,5 @@
 import SwiftUI
+import MyCoderServices
 
 /// Debug-спойлер «Сырой ответ»: показывает сырые ответы сервера (SSE
 /// payload'ы / JSON-тела) в порядке их прихода. Никогда не виден, пока
@@ -15,7 +16,7 @@ package struct RawResponseSpoilerView: View {
     }
 
     package init(rawEvents: [String]) {
-        let rawEvents = rawEvents.map { SecretRedactor.redact($0) }
+        let rawEvents = rawEvents.map(RawDiagnosticRedaction.redact)
         self.rawEvents = rawEvents
         let key = "raw-\(rawEvents.first?.prefix(64).hashValue ?? 0)"
         _isExpanded = State(initialValue: ChatSpoilerStore.shared.isExpanded(

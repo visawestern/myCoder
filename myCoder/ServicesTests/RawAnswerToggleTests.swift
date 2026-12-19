@@ -18,6 +18,35 @@ struct RawAnswerToggleTests {
         #expect(raw == "{\"delta\":1}\n\n[DONE]")
     }
 
+    @Test("Кнопка маскирует JSON внутри строки события и резервный текст")
+    func rawDisplayMasksNestedWireEventsAndFallback() throws {
+        let secret = "SYNTHETIC-81/TURN\"\\\n雪-fixture"
+        SecretRedactor.register(secret)
+        let ordinary = "обычный Unicode 見本"
+        let inner = try JSONSerialization.data(withJSONObject: ["sample": secret, "label": ordinary])
+        let outer = try JSONSerialization.data(withJSONObject: [
+            "choices": [["delta": ["content": "ordinary reply"]]],
+            "delta": String(decoding: inner, as: UTF8.self)
+        ])
+        let wire = String(decoding: outer, as: UTF8.self)
+        var accumulator = DirectChatStreamAccumulator()
+        _ = accumulator.ingest("data: " + wire)
+        _ = accumulator.ingest("data: [DONE]")
+        #expect(accumulator.content == "ordinary reply")
+        let eventsUnchanged = accumulator.rawEvents == [wire, "[DONE]"]
+        #expect(eventsUnchanged)
+
+        let rendered = TurnPresentation.rawText(events: accumulator.rawEvents, fallback: "not used")
+        #expect(rendered.hasSuffix("\n\n[DONE]"))
+        let event = rendered.dropLast("\n\n[DONE]".count)
+        let decoded = try #require(JSONSerialization.jsonObject(with: Data(event.utf8)) as? [String: Any])
+        let encodedDelta = try #require(decoded["delta"] as? String)
+        let delta = try #require(JSONSerialization.jsonObject(with: Data(encodedDelta.utf8)) as? [String: String])
+        #expect(delta["sample"] == SecretRedactor.mask(secret))
+        #expect(delta["label"] == ordinary)
+        #expect(TurnPresentation.rawText(events: nil, fallback: secret) == SecretRedactor.mask(secret))
+    }
+
     @Test("Без событий провода показывается текст сообщения")
     func fallsBackToMessageText() {
         #expect(TurnPresentation.rawText(events: nil, fallback: "answer") == "answer")

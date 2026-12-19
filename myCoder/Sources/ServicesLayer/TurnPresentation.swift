@@ -6,11 +6,11 @@ import MyCoderStorage
 package enum TurnPresentation {
     /// - Input: массив событий или nil; fallback.
     /// - Output: события через пустую строку или fallback.
-    /// - What: склеивает непустой список событий.
-    /// - Dependencies: нет.
+    /// - What: маскирует диагностический текст перед показом и копированием.
+    /// - Dependencies: RawDiagnosticRedaction.
     package static func rawText(events: [String]?, fallback: String) -> String {
-        guard let events, !events.isEmpty else { return fallback }
-        return events.joined(separator: "\n\n")
+        guard let events, !events.isEmpty else { return RawDiagnosticRedaction.redact(fallback) }
+        return events.map(RawDiagnosticRedaction.redact).joined(separator: "\n\n")
     }
 
     /// - Input: system, context, request.
