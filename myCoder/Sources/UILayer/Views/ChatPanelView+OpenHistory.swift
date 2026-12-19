@@ -80,8 +80,11 @@ extension ChatPanelView {
             finishOpeningHistory(sessionID: sessionID)
             return
         }
-        let initialIDs = messageStore.messages.map(\.id)
+        let original = messageStore.messages
         let cachedWindowStart = messageStore.windowStart
+        let originalSteps = appState.currentSteps
+        let originalSelections = historySelections
+        let canRestoreSelections = canRestoreHistorySelections
         let remote = try? await client.getMessages(sessionID: sessionID, limit: ChatWindowLogic.initialTail)
         guard ownsOpeningHistory(openingID, sessionID: sessionID) else { return }
         defer { finishOpeningHistory(sessionID: sessionID) }
@@ -90,13 +93,39 @@ extension ChatPanelView {
               messageStore.windowStart == cachedWindowStart, !messageStore.hasNewerMessages else { return }
 
         let received = ChatWindowLogic.openingTail(remote ?? [])
-        if initialIDs.isEmpty {
-            guard messageStore.messages.isEmpty else { return }
-            if received.isEmpty { applyLocalHistory(sessionID: sessionID) }
-            else { applyOpeningServerPage(received) }
-        } else if !appState.isLoading && !appState.isStreaming {
-            appendUnambiguousServerTail(received, initialIDs: initialIDs)
+        guard !received.isEmpty else {
+            if original.isEmpty, messageStore.messages.isEmpty { applyLocalHistory(sessionID: sessionID) }
+            return
         }
+        if original.isEmpty {
+            guard messageStore.messages.isEmpty else { return }
+            applyOpeningServerPage(received)
+        } else {
+            guard !appState.isLoading, !appState.isStreaming,
+                  messageStore.refreshCachedOpeningHistory(from: received, original: original, sessionID: sessionID)
+            else { return }
+        }
+        // A freshly rendered cache can already be edited while GET is in
+        // flight. Preserve a local plan or any current composer/route choice.
+        if originalSteps.elementsEqual(appState.currentSteps, by: {
+            $0.id == $1.id && $0.title == $1.title && $0.status == $1.status
+        }) {
+            appState.applySessionPlan(from: received)
+        }
+        if canRestoreSelections, canRestoreHistorySelections, originalSelections == historySelections,
+           let selections = SessionSendLogic.restoreSelections(from: received) {
+            appState.applySendSelections(selections)
+        }
+    }
+
+    private var historySelections: SessionSendSelections {
+        SessionSendSelections(agentMode: appState.agentMode, providerID: appState.selectedProviderID,
+                              modelID: appState.selectedModel, variant: appState.selectedVariant)
+    }
+
+    private var canRestoreHistorySelections: Bool {
+        !appState.isLoading && !appState.isStreaming && queuedEditSessionID == nil && messageText.isEmpty
+            && attachmentStore.attachedFiles.isEmpty && attachmentStore.attachedImages.isEmpty
     }
 
     /// - Input: id сессии.
@@ -112,34 +141,14 @@ extension ChatPanelView {
     }
 
     /// - Input: первая серверная страница для чата без локального хвоста.
-    /// - Output: серверная история, настройки и состояние окна.
+    /// - Output: серверная история и состояние окна.
     /// - What: прежний авторитетный путь при пустом кеше.
-    /// - Dependencies: SessionSendLogic, mergeLatestMessages, MessageHistoryPaginationLogic.
+    /// - Dependencies: mergeLatestMessages, MessageHistoryPaginationLogic.
     private func applyOpeningServerPage(_ received: [MimoMessageResponse]) {
-        appState.applySessionPlan(from: received)
-        if let selections = SessionSendLogic.restoreSelections(from: received) {
-            appState.applySendSelections(selections)
-        }
         messageStore.mergeLatestMessages(from: received)
         messageStore.currentHistoryLimit = max(messageStore.messages.count, ChatWindowLogic.initialTail)
         messageStore.hasMoreMessages = MessageHistoryPaginationLogic.hasMore(
             receivedCount: received.count, requestedLimit: ChatWindowLogic.initialTail)
-    }
-
-    /// - Input: серверный хвост и порядок снимка на старте запроса.
-    /// - Output: только однозначно более новые строки после общей границы.
-    /// - What: не передаёт в существующий merge строки уже открытого кеша;
-    ///   не перезаписывает сохранённые части, план или выбор провайдера.
-    /// - Dependencies: CachedOpeningHistorySync, mergeLatestMessages.
-    private func appendUnambiguousServerTail(_ received: [MimoMessageResponse], initialIDs: [String]) {
-        let stableIDs = received.compactMap { $0.info?.id }
-        guard stableIDs.count == received.count,
-              let overlap = CachedOpeningHistorySync.overlappingPrefixCount(
-                original: initialIDs, current: messageStore.messages.map(\.id), remote: stableIDs) else { return }
-        let hasOlder = messageStore.hasMoreMessages || received.count == ChatWindowLogic.initialTail
-        messageStore.mergeLatestMessages(from: Array(received.dropFirst(overlap)))
-        messageStore.currentHistoryLimit = max(messageStore.messages.count, ChatWindowLogic.initialTail)
-        messageStore.hasMoreMessages = hasOlder
     }
 
     /// - Input: id всё ещё открытой сессии.
