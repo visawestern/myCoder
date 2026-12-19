@@ -113,9 +113,10 @@ package actor TurnEngine {
     private let executor: TurnToolExecuting
     private let approvals: TurnApprovalGate
     private let repairer: TurnToolCallRepairing?
+    private let clock: @Sendable () -> Date
 
-    /// - Input: транспорт, исполнитель, одобрения и необязательный ремонт
-    ///   текстовых вызовов.
+    /// - Input: транспорт, исполнитель, одобрения, необязательный ремонт
+    ///   текстовых вызовов и часы (в тестах — виртуальные).
     /// - Output: движок хода.
     /// - What: хранит зависимости; без ремонта битый текстовый блок получает
     ///   только просьбу переписать вызов.
@@ -123,11 +124,13 @@ package actor TurnEngine {
     package init(transport: ChatTransport,
                  executor: TurnToolExecuting,
                  approvals: TurnApprovalGate,
-                 repairer: TurnToolCallRepairing? = nil) {
+                 repairer: TurnToolCallRepairing? = nil,
+                 now: @escaping @Sendable () -> Date = { Date() }) {
         self.transport = transport
         self.executor = executor
         self.approvals = approvals
         self.repairer = repairer
+        self.clock = now
     }
 
     /// Провести один ход до финального ответа.
@@ -146,6 +149,38 @@ package actor TurnEngine {
                      maxIterations: Int = 8,
                      beforeIteration: (@Sendable () async -> [DirectChatMessage])? = nil,
                      onEvent: @escaping @Sendable (TurnEvent) async -> Void) async throws {
+        // Время хода по этапам (п. 2.4): строка на каждый этап и итог, в
+        // том числе когда ход прерван ошибкой или «Стоп».
+        // Итог идёт прямо перед `.finished`, чтобы конец хода оставался
+        // последним событием для подписчика.
+        let timeline = TurnTimeline(now: clock)
+        let relay: @Sendable (TurnEvent) async -> Void = { event in
+            if case .finished = event {
+                await onEvent(.console(timeline.summary(outcome: "завершён")))
+            }
+            await onEvent(event)
+        }
+        do {
+            try await runLoop(request, maxIterations: maxIterations, beforeIteration: beforeIteration,
+                              timeline: timeline, onEvent: relay)
+        } catch {
+            await onEvent(.console(timeline.summary(outcome: "прерван")))
+            throw error
+        }
+    }
+
+    /// Цикл хода; `run` оборачивает его итоговой строкой времени.
+    ///
+    /// - Input: как у `run`, плюс таймлайн хода.
+    /// - Output: нет; события идут в `onEvent`, ошибка пробрасывается.
+    /// - What: этапы фона, модели, ремонта, одобрения и инструментов
+    ///   отмечаются строками консоли с длительностью.
+    /// - Dependencies: `ChatTransport`, `TurnToolExecuting`, `TurnApprovalGate`, `TurnTimeline`.
+    private func runLoop(_ request: TurnRequest,
+                         maxIterations: Int,
+                         beforeIteration: (@Sendable () async -> [DirectChatMessage])?,
+                         timeline: TurnTimeline,
+                         onEvent: @escaping @Sendable (TurnEvent) async -> Void) async throws {
         var conversation = request.messages
         var iterations = 0
         // Первый внешний источник хода (книга, п. 8.2).
@@ -165,11 +200,14 @@ package actor TurnEngine {
             // Асинхронный возврат в чат: фоновая задача, завершившаяся между
             // итерациями, приходит модели сообщением (owner 2026-12-08).
             if iterations > 1, let beforeIteration {
+                let begin = timeline.begin(.background)
                 conversation.append(contentsOf: await beforeIteration())
+                await onEvent(.console(timeline.finish(.background, since: begin, step: iterations)))
             }
             // Флаг «прошлый ответ был битым» живёт ровно один раунд.
             let hadMalformedFeedbackLastRound = previousWasMalformedFeedback
             previousWasMalformedFeedback = false
+            let modelBegin = timeline.begin(.model)
             let stream = try await transport.stream(TurnRequest(
                 messages: conversation,
                 model: request.model,
@@ -209,6 +247,7 @@ package actor TurnEngine {
                     await onEvent(.rawEvents(events))
                 }
             }
+            await onEvent(.console(timeline.finish(.model, since: modelBegin, step: iterations)))
             if hasLiveCards && !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
                 await onEvent(.toolProgress([]))
                 hasLiveCards = false
@@ -238,11 +277,13 @@ package actor TurnEngine {
             // считается. Ответ, оборванный лимитом, не ремонтируется (п. 2.4).
             if calls.isEmpty, request.tools == nil, let repairer,
                !StreamContinuationLogic.isCutByOutputLimit(finishReason: finishReason) {
+                let begin = timeline.begin(.repair)
                 calls = await repairer.repair(response: text, finishReason: finishReason,
                                               conversation: conversation).map { call in
                     NativeToolCall(id: UUID().uuidString, name: call.name,
                                    arguments: NativeToolCall.jsonArguments(call.arguments))
                 }
+                await onEvent(.console(timeline.finish(.repair, since: begin, step: iterations)))
             }
             if calls.isEmpty {
                 // Обрыв лимитом без вызова: просим продолжить, ход не кончается
@@ -328,6 +369,7 @@ package actor TurnEngine {
             // независимые read-only вызовы одного ответа идут параллельно.
             var decisions: [(call: NativeToolCall, callID: String,
                              toolCall: WebToolCall, verdict: TurnApprovalVerdict)] = []
+            let approvalBegin = timeline.begin(.approval)
             for call in calls {
                 let arguments = call.emulatedArguments()
                 let callID = call.id.isEmpty ? UUID().uuidString : call.id
@@ -342,6 +384,8 @@ package actor TurnEngine {
                 }
                 decisions.append((call, callID, toolCall, verdict))
             }
+            await onEvent(.console(timeline.finish(.approval, since: approvalBegin, step: iterations)))
+            let toolsBegin = timeline.begin(.tools)
             for item in decisions where item.verdict == .allow {
                 await onEvent(.toolStarted(
                     tool: item.call.name, arguments: item.toolCall.arguments, callID: item.callID))
@@ -380,6 +424,9 @@ package actor TurnEngine {
                 }
                 await onEvent(.toolFinished(tool: item.call.name, callID: item.callID, result: result))
             }
+            // Параллельные чтения и последовательные вызовы — один интервал:
+            // этапы не пересекаются, двойного учёта нет.
+            await onEvent(.console(timeline.finish(.tools, since: toolsBegin, step: iterations)))
             // История для модели: нативный протокол или текстовый блок
             // результатов (провайдеры без поддержки tools).
             switch request.toolMessageStyle {
