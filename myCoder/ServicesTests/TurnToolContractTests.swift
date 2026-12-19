@@ -173,7 +173,11 @@ struct TurnToolContractTests {
                                             isProject: false, agentMode: mode,
                                             message: "Объясни код", archive: .disabled, mcpTools: [item])
             let entries = try #require(result.contract.nativeTools(supported: true))
-            let names = entries.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
+            let names = try entries.map { schema in
+                let wireName = try #require(schema.json["function"]?["name"]?.stringValue)
+                #expect(wireName == schema.name)
+                return wireName
+            }
             #expect(names == result.contract.names)
             #expect(names.contains(item.qualifiedName) == (mode == .build))
             #expect(result.text.contains("### " + item.qualifiedName) == (mode == .build))
