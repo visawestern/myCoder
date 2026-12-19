@@ -91,58 +91,15 @@ extension ChatPanelView {
     /// AND failure, so the panel shows what really ran.
     ///
     /// Вход: id чата (для журнала). Выход: `ConversationSummarizer.Transport`.
-    /// Зависимости: `ModelRouteResolver`, `RoleRequestExecutor`,
-    /// `AppState.recordRouteJournalEntry`.
+    /// Зависимости: `RoleJournaledRequest`, `routeJournal`.
     @MainActor
     package func routedCompactionTransport(sessionID: String?) -> ConversationSummarizer.Transport {
-        let configuration = appState.modelRoutingConfiguration
-        let primary = appState.primaryModelAssignment()
-        let context = appState.roleTransportContext()
-        let availableModels = RoleTransportResolver.availableModels(context: context)
-        let state = appState
-        let capturedSessionID = sessionID
-        return { prompt in
-            let resolver = ModelRouteResolver(configuration: configuration, primary: primary)
-            let assignment = try resolver.validatedAssignment(for: .compaction, availableModels: availableModels)
-            let startedAt = Date()
-            do {
-                let result = try await RoleRequestExecutor(context: context)
-                    .send(role: .compaction, assignment: assignment, input: prompt)
-                await MainActor.run {
-                    state.recordRouteJournalEntry(TurnRouteJournalEntry(
-                        id: UUID().uuidString,
-                        sessionID: capturedSessionID,
-                        role: .compaction,
-                        assignment: assignment,
-                        startedAt: startedAt,
-                        finishedAt: Date(),
-                        inputArtifacts: ["conversation-summary"],
-                        result: result.text,
-                        usage: result.usage,
-                        rawResponses: result.rawResponses,
-                        error: nil
-                    ))
-                }
-                return result.text
-            } catch {
-                await MainActor.run {
-                    state.recordRouteJournalEntry(TurnRouteJournalEntry(
-                        id: UUID().uuidString,
-                        sessionID: capturedSessionID,
-                        role: .compaction,
-                        assignment: assignment,
-                        startedAt: startedAt,
-                        finishedAt: nil,
-                        inputArtifacts: ["conversation-summary"],
-                        result: nil,
-                        usage: nil,
-                        rawResponses: nil,
-                        error: error.localizedDescription
-                    ))
-                }
-                throw error
-            }
-        }
+        let request = RoleJournaledRequest(
+            role: .compaction, configuration: appState.modelRoutingConfiguration,
+            primary: appState.primaryModelAssignment(), context: appState.roleTransportContext(),
+            sessionID: sessionID, inputArtifact: "conversation-summary",
+            journal: routeJournal())
+        return { prompt in try await request.send(prompt) }
     }
 
     /// Planning completion closure for per-role mode: the internal context
@@ -152,69 +109,37 @@ extension ChatPanelView {
     /// silently planning on another model (M1 no-hidden-fallback contract).
     ///
     /// Вход: режим агента, id чата. Выход: closure или nil (single-режим).
-    /// Зависимости: `ModelRouteResolver`, `RoleRequestExecutor`,
-    /// `AppState.recordRouteJournalEntry`.
+    /// Зависимости: `RoleJournaledRequest`, `routeJournal`.
     @MainActor
     /// - Input: `agentMode` — AgentMode, `sessionID` — String?
     /// - Output: (@Sendable ([DirectChatMessage]) async throws -> String)?
     /// - What: Planning completion closure for per-role mode: the internal context planner runs on the model assigned to the .planning role. Returned for EVERY per-role send — an unusable assignment must throw inside the planner and surface as its visible `.fallback` degradation instead of silently planning on another model (M1 no-hidden-fallback contract).
-    /// - Dependencies: `AgentMode`, `DirectChatMessage`, `RoleTransportResolver.availableModels`, `ModelRouteResolver`, `RoleRequestExecutor`, `TurnRouteJournalEntry`
+    /// - Dependencies: `AgentMode`, `DirectChatMessage`, `RoleJournaledRequest`, `routeJournal`
     package func routedPlanningComplete(
         agentMode: AgentMode,
         sessionID: String?
     ) -> (@Sendable ([DirectChatMessage]) async throws -> String)? {
         guard appState.modelRoutingConfiguration.mode == .perRole else { return nil }
-        let configuration = appState.modelRoutingConfiguration
-        let primary = appState.primaryModelAssignment()
-        let context = appState.roleTransportContext(agentMode: agentMode)
-        let availableModels = RoleTransportResolver.availableModels(context: context)
-        let state = appState
-        let capturedSessionID = sessionID
+        let request = RoleJournaledRequest(
+            role: .planning, configuration: appState.modelRoutingConfiguration,
+            primary: appState.primaryModelAssignment(), context: appState.roleTransportContext(agentMode: agentMode),
+            sessionID: sessionID, inputArtifact: "context-planner",
+            journal: routeJournal())
         return { messages in
-            let resolver = ModelRouteResolver(configuration: configuration, primary: primary)
-            let assignment = try resolver.validatedAssignment(for: .planning, availableModels: availableModels)
-            let prompt = messages
+            try await request.send(messages
                 .map { "\($0.role.uppercased()): \($0.content)" }
-                .joined(separator: "\n\n")
-            let startedAt = Date()
-            do {
-                let result = try await RoleRequestExecutor(context: context)
-                    .send(role: .planning, assignment: assignment, input: prompt)
-                await MainActor.run {
-                    state.recordRouteJournalEntry(TurnRouteJournalEntry(
-                        id: UUID().uuidString,
-                        sessionID: capturedSessionID,
-                        role: .planning,
-                        assignment: assignment,
-                        startedAt: startedAt,
-                        finishedAt: Date(),
-                        inputArtifacts: ["context-planner"],
-                        result: result.text,
-                        usage: result.usage,
-                        rawResponses: result.rawResponses,
-                        error: nil
-                    ))
-                }
-                return result.text
-            } catch {
-                await MainActor.run {
-                    state.recordRouteJournalEntry(TurnRouteJournalEntry(
-                        id: UUID().uuidString,
-                        sessionID: capturedSessionID,
-                        role: .planning,
-                        assignment: assignment,
-                        startedAt: startedAt,
-                        finishedAt: nil,
-                        inputArtifacts: ["context-planner"],
-                        result: nil,
-                        usage: nil,
-                        rawResponses: nil,
-                        error: error.localizedDescription
-                    ))
-                }
-                throw error
-            }
+                .joined(separator: "\n\n"))
         }
+    }
+
+    /// - Input: нет.
+    /// - Output: запись узла роли в журнал маршрута приложения.
+    /// - What: замыкание для запросов ролей из Services (книга, п. 3.1).
+    /// - Dependencies: `AppState.recordRouteJournalEntry`.
+    @MainActor
+    package func routeJournal() -> @MainActor @Sendable (TurnRouteJournalEntry) -> Void {
+        let state = appState
+        return { entry in state.recordRouteJournalEntry(entry) }
     }
 
     /// Sub-agent transport: single mode inherits the caller's transport;
