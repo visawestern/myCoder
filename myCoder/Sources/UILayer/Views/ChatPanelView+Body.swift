@@ -256,6 +256,7 @@ extension ChatPanelView {
                 handleUserRowFrames(value, latestID: feed.lastMessageID)
             }
             .onChange(of: ChatScrollLogic.revision(messages: feed.messages)) { _, _ in
+                positionFirstHistoryAtTail(proxy: proxy)
                 followTailOnContentGrowth()
                 updateCurrentVisibleUserMessage()
             }
@@ -266,6 +267,7 @@ extension ChatPanelView {
                 applyPendingMessageFocus(proxy: proxy)
             }
             .onChange(of: messageStore.loadedSessionID) { _, _ in
+                positionFirstHistoryAtTail(proxy: proxy)
                 applyPendingMessageFocus(proxy: proxy)
             }
             .onChange(of: messageText) { _, _ in
@@ -315,6 +317,8 @@ extension ChatPanelView {
                 attachmentStore.onChange = nil
                 removeComposerInputObserver()
                 removeScrollWheelMonitor()
+                scrollTracking.pendingOpeningTail = nil
+                scrollTracking.pendingTailJump = nil
                 ChatScrollBridge.shared.onScroll = nil
                 ChatScrollBridge.shared.onGeometryChange = nil
                 removeWindowHooks()

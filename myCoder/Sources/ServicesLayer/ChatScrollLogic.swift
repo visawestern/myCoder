@@ -233,19 +233,35 @@ package enum ChatScrollLogic {
         !isBottomVisible && messageCount > 0
     }
 
+    /// - Input: offset, максимальный offset, масштаб backing окна.
+    /// - Output: true, когда начало клипа совпадает с нижней границей в пределах
+    ///   ошибки меньше одного физического пикселя.
+    /// - What: ровно один физический пиксель вне низа уже считается уходом.
+    /// - Dependencies: backingPixel.
+    package static func isAtPhysicalBottom(offsetY: CGFloat, maxOffsetY: CGFloat, backingScale: CGFloat) -> Bool {
+        abs(offsetY - maxOffsetY) < backingPixel(backingScale)
+    }
+
+    /// - Input: масштаб окна (физические пиксели на одну точку AppKit).
+    /// - Output: размер одного физического пикселя в точках.
+    /// - What: безопасный масштаб 1 при отсутствующем замере.
+    /// - Dependencies: CGFloat.
+    private static func backingPixel(_ scale: CGFloat) -> CGFloat {
+        scale.isFinite && scale > 0 ? 1 / scale : 1
+    }
+
     /// Автопрокрутка по правилу владельца: включена, пока не видна кнопка
     /// «вниз»; выключается от любого сдвига вверх (колесо или ползунок,
     /// хоть на миллиметр), включается обратно при возврате в самый низ.
     /// Рост контента сам по себе follow не выключает — иначе кнопка
     /// мигала бы посреди стрима.
     ///
-    /// - Input: предыдущий и текущий offsetY, признак «у самого низа», прошлый follow,
+    /// - Input: предыдущий/текущий offsetY, факт достижения реального низа, прошлый follow,
     ///   якорь у низа (кумулятивный уход вверх мелкими шагами).
     /// - Output: новый follow.
-    /// - What: у низа → true; сдвиг вверх >0.5pt от прошлого снапшота или от якоря → false; иначе прежнее значение.
-    ///   Проверка низа идёт первой (F-MV-1): у низа offset может уменьшиться
-    ///   сам (переключение в короткий чат, свёрнутый спойлер, prune-кламп) —
-    ///   это не пользовательский скролл вверх.
+    /// - What: следование отключает реальный уход вверх; у низа сохраняется
+    ///   включённое следование. Выключенное возвращает только жест в сторону
+    ///   низа: кламп раскладки не считается новым намерением читателя.
     /// - Dependencies: none.
     ///
     /// `isUserScrolling` (C1, 2026-12-12): сдвиг вверх выключает follow,
@@ -268,18 +284,25 @@ package enum ChatScrollLogic {
                               isUserScrolling: Bool = true,
                               previousMaxOffsetY: CGFloat? = nil,
                               currentMaxOffsetY: CGFloat? = nil,
-                              anchorOffsetY: CGFloat? = nil) -> Bool {
-        if isAtBottom { return true }
-        // Шаг между соседними снапшотами может быть мельче порога 0.5pt
-        // (трекпад шлёт много мелких дельт) — суммарный уход вверх от
-        // якоря у низа ловит cumulative-проверка (owner: «хоть чуть-чуть
-        // проскролил вверх» — следование выключено).
-        let stepUp = currentOffsetY < previousOffsetY - 0.5
-        let cumulativeUp = anchorOffsetY.map { currentOffsetY < $0 - 0.5 } ?? false
+                              anchorOffsetY: CGFloat? = nil,
+                              backingScale: CGFloat = 1) -> Bool {
+        let pixel = backingPixel(backingScale)
+        if isAtBottom {
+            if wasFollowing { return true }
+            guard isUserScrolling, currentOffsetY > previousOffsetY else { return false }
+            if let previousMaxOffsetY, let currentMaxOffsetY {
+                return abs(currentMaxOffsetY - previousMaxOffsetY) < pixel
+            }
+            return true
+        }
+        // Сумма мелких дельт трекпада тоже считается от последнего настоящего
+        // низа. Один физический пиксель включительно, а не допуск в пунктах.
+        let stepUp = previousOffsetY - currentOffsetY >= pixel
+        let cumulativeUp = anchorOffsetY.map { $0 - currentOffsetY >= pixel } ?? false
         let movedUp = stepUp || cumulativeUp
         if isUserScrolling, movedUp { return false }
         if movedUp, let previousMaxOffsetY, let currentMaxOffsetY,
-           currentMaxOffsetY >= previousMaxOffsetY - 0.5 {
+           previousMaxOffsetY - currentMaxOffsetY < pixel {
             return false
         }
         return wasFollowing
@@ -316,9 +339,10 @@ package enum ChatScrollLogic {
     ///   (читатель наверху истории или уже у низа).
     /// - What: автопрокрутка стрима работает ровно пока нет кнопки «вниз»;
     ///   как только пользователь ушёл вверх (latch выключен), лента не тянется.
-    /// - Dependencies: `ChatScrollMath.isAtBottom`.
-    package static func shouldPinToBottom(isFollowing: Bool, offsetY: CGFloat, maxOffsetY: CGFloat) -> Bool {
-        isFollowing && ChatScrollMath.needsPin(offset: offsetY, maxOffset: maxOffsetY)
+    /// - Dependencies: `isAtPhysicalBottom`.
+    package static func shouldPinToBottom(isFollowing: Bool, offsetY: CGFloat, maxOffsetY: CGFloat,
+                                         backingScale: CGFloat = 1) -> Bool {
+        isFollowing && !isAtPhysicalBottom(offsetY: offsetY, maxOffsetY: maxOffsetY, backingScale: backingScale)
     }
 }
 
@@ -347,12 +371,22 @@ package final class ChatScrollTracking {
     /// если запоздавший снапшот ещё видит старый низ.
     package var followSuppressedUntil: Date?
 
-    /// S1c: до этого момента идёт программный прыжок к низу (кнопка
-    /// «вниз», открытие чата). Settle-уменьшение offset после
-    /// `scrollTo` последней строки (max → reading-позиция) не должно
-    /// гасить latch по правилу S11 — живой репро 2026-12-13: кнопка
-    /// возвращалась через 2 с после клика при видимом хвосте.
-    package var tailJumpUntil: Date?
+    /// Явное открытие/клик «вниз» до последнего шага раскладки или отмены.
+    package var pendingTailJump: UUID?
+    /// Открытие ещё ждёт первую опубликованную историю именно этого чата.
+    package var pendingOpeningTail: UUID?
+    /// Живой клип уже ушёл от нижней точки, а SwiftUI ещё не принял уведомление.
+    package var releasedByLiveOffset = false
+
+    /// - Input: нет.
+    /// - Output: метка текущего явного перехода.
+    /// - What: новый переход отменяет отложенные шаги предыдущего.
+    /// - Dependencies: `pendingTailJump`.
+    package func beginTailJump() -> UUID {
+        let ticket = UUID()
+        pendingTailJump = ticket
+        return ticket
+    }
 
     /// - Input: момент проверки.
     /// - Output: true, пока идёт программный уход от низа.
@@ -363,13 +397,54 @@ package final class ChatScrollTracking {
         return now < until
     }
 
-    /// - Input: момент проверки.
-    /// - Output: true, пока активно окно программного прыжка к низу.
-    /// - What: сравнивает с `tailJumpUntil`; сброс (nil) снимает окно сразу.
-    /// - Dependencies: нет.
-    package func isTailJumpActive(now: Date = Date()) -> Bool {
-        guard let until = tailJumpUntil else { return false }
-        return now < until
+    /// - Input: живой снимок, состояние следования, масштаб и действие прижатия.
+    /// - Output: нет; безопасное действие выполняется не более одного раза.
+    /// - What: все автоматические прижатия проверяются по позиции до роста.
+    /// - Dependencies: `ChatScrollLogic`, `rememberLiveTail`.
+    package func followLiveTailIfAllowed(
+        _ snapshot: ChatScrollBridge.Snapshot, wasFollowing: Bool, backingScale: CGFloat,
+        pin: () -> ChatScrollBridge.Snapshot
+    ) {
+        guard !releasedByLiveOffset, ChatScrollLogic.shouldPinToBottom(
+            isFollowing: wasFollowing, offsetY: snapshot.offsetY,
+            maxOffsetY: snapshot.maxOffsetY, backingScale: backingScale
+        ) else { return }
+        // Правило владельца: один физический пиксель вверх отключает
+        // автопрокрутку во время стрима. Новый чанк тянет дальше только
+        // клип, стоявший у реального низа ДО роста документа. Снимок
+        // проверяется до отложенного уведомления AppKit, в масштабе окна
+        // (включая Retina). Явное открытие/клик «вниз» обслуживаются отдельно.
+        guard ChatScrollLogic.followingTail(
+            previousOffsetY: lastOffsetY, currentOffsetY: snapshot.offsetY,
+            isAtBottom: false, wasFollowing: wasFollowing, isUserScrolling: false,
+            previousMaxOffsetY: lastMaxOffsetY, currentMaxOffsetY: snapshot.maxOffsetY,
+            anchorOffsetY: followAnchorOffsetY, backingScale: backingScale
+        ) else {
+            releasedByLiveOffset = true
+            return
+        }
+        rememberLiveTail(pin(), backingScale: backingScale)
+    }
+
+    /// - Input: живой снимок после прижатия и масштаб окна.
+    /// - Output: нет; подтверждённый низ записан до следующего уведомления.
+    /// - What: следующий чанк не сравнивает клип с низом позапрошлого чанка.
+    /// - Dependencies: `ChatScrollLogic.isAtPhysicalBottom`.
+    package func rememberLiveTail(_ landed: ChatScrollBridge.Snapshot, backingScale: CGFloat) {
+        guard landed.viewportHeight > 0, ChatScrollLogic.isAtPhysicalBottom(
+            offsetY: landed.offsetY, maxOffsetY: landed.maxOffsetY, backingScale: backingScale
+        ) else { return }
+        lastOffsetY = landed.offsetY
+        lastMaxOffsetY = landed.maxOffsetY
+        followAnchorOffsetY = landed.offsetY
+    }
+
+    /// - Input: метка выполненного перехода.
+    /// - Output: нет.
+    /// - What: завершает только свой переход, не отменяя более новый.
+    /// - Dependencies: `pendingTailJump`.
+    package func finishTailJump(_ ticket: UUID) {
+        if pendingTailJump == ticket { pendingTailJump = nil }
     }
 
     /// - Input: момент проверки.

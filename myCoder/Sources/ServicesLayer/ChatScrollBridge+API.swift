@@ -71,11 +71,13 @@ extension ChatScrollBridge {
         let before = snapshot(for: scrollView)
         // Команда API — намеренная прокрутка, как жест пользователя: сдвиг
         // вверх выключает следование за низом (C1).
-        noteUserScrollIntent()
+        noteUserScrollIntent(towardTail: offset > before.offsetY)
+        let inputVersion = userScrollInputVersion
         let clip = scrollView.contentView
         clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: offset))
         scrollView.reflectScrolledClipView(clip)
         let after = snapshot(for: scrollView)
+        confirmBottomCommand(inputVersion, requestedOffset: offset, before: before, after: after, in: scrollView)
         let report: [String: Any] = [
             "ok": true,
             "source": source,

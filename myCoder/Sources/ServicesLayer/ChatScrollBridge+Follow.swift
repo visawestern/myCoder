@@ -54,7 +54,96 @@ extension ChatScrollBridge {
     /// - What: отмечает намеренную прокрутку (команда API или жест).
     /// - Dependencies: `lastUserScrollAt`.
     package func noteUserScrollIntent() {
-        lastUserScrollAt = Date()
+        captureUserScrollIntent(towardTail: nil)
+    }
+
+    /// - Input: направление явного движения, полученное до сдвига клипа.
+    /// - Output: нет; геометрия жеста и его направление запомнены.
+    /// - What: даёт отличить движение вниз от пассивной переразметки строк.
+    /// - Dependencies: `captureUserScrollIntent`.
+    package func noteUserScrollIntent(towardTail: Bool) {
+        captureUserScrollIntent(towardTail: towardTail)
+    }
+
+    /// - Input: известное направление или общий сигнал фазы AppKit.
+    /// - Output: нет; общий сигнал фазы не затирает начало текущего жеста.
+    /// - What: хранит снимок до движения, даже если фаза SwiftUI придёт следом.
+    /// - Dependencies: `userScrollOrigin`, `userScrollWindow`.
+    private func captureUserScrollIntent(towardTail: Bool?) {
+        let now = Date()
+        let recent = lastUserScrollAt.map { now.timeIntervalSince($0) < Self.userScrollWindow } ?? false
+        if towardTail != nil || !recent {
+            userScrollInputVersion &+= 1
+            userScrollOrigin = scrollView.map { snapshot(for: $0) }
+            userScrollTowardTail = towardTail
+            userScrollGeometryChanged = false
+            userScrollArrivalVersion = nil
+            if towardTail == true, let origin = userScrollOrigin, isAtInputTail(origin) {
+                let version = userScrollInputVersion
+                userScrollArrivalVersion = version
+                Task { @MainActor [weak self] in
+                    guard let self, self.userScrollInputVersion == version,
+                          self.userScrollArrivalVersion == version, let view = self.scrollView else { return }
+                    let live = self.snapshot(for: view)
+                    if self.isAtInputTail(live) { self.onScroll?(live) }
+                }
+            }
+        }
+        lastUserScrollAt = now
+    }
+
+    /// - Input: снимок клипа, привязанного к текущему окну.
+    /// - Output: true, если видимая позиция у реального физического низа.
+    /// - What: использует тот же порог, что и автоматическая прокрутка.
+    /// - Dependencies: `ChatScrollLogic.isAtPhysicalBottom`.
+    private func isAtInputTail(_ snapshot: Snapshot) -> Bool {
+        snapshot.viewportHeight > 0 && ChatScrollLogic.isAtPhysicalBottom(
+            offsetY: snapshot.offsetY, maxOffsetY: snapshot.maxOffsetY, backingScale: scrollBackingScale)
+    }
+
+    /// - Input: синхронное уведомление о движении клипа.
+    /// - Output: нет; зарезервировано первое допустимое возвращение жеста.
+    /// - What: отделяет движение нативного клипа при той же раскладке от её клампа.
+    /// - Dependencies: `userScrollOrigin`, `userScrollInputVersion`.
+    package func captureNativeTailArrival() {
+        guard isUserScrolling(), !userScrollGeometryChanged,
+              userScrollTowardTail != false, let origin = userScrollOrigin, let scrollView else { return }
+        let current = snapshot(for: scrollView)
+        guard current.offsetY > origin.offsetY, current.viewportHeight == origin.viewportHeight,
+              current.documentHeight == origin.documentHeight, isAtInputTail(current) else { return }
+        userScrollArrivalVersion = userScrollInputVersion
+    }
+
+    /// - Input: версия, запрошенный offset и два снимка той же команды.
+    /// - Output: нет; зафиксировано явное достижение нового реального низа.
+    /// - What: сама команда уже дошла до низа, даже если LazyVStack уточнил высоту.
+    /// - Dependencies: `userScrollArrivalVersion`, `ChatScrollLogic.isAtPhysicalBottom`.
+    package func confirmBottomCommand(
+        _ version: UInt64, requestedOffset: CGFloat, before: Snapshot, after: Snapshot,
+        in view: NSScrollView
+    ) {
+        guard self.scrollView === view, userScrollInputVersion == version,
+              userScrollTowardTail == true, before.viewportHeight == after.viewportHeight,
+              !isAtInputTail(before), ChatScrollLogic.isAtPhysicalBottom(
+                offsetY: requestedOffset, maxOffsetY: before.maxOffsetY, backingScale: scrollBackingScale
+              ), isAtInputTail(after) else { return }
+        userScrollOrigin = before
+        userScrollArrivalVersion = version
+    }
+
+    /// - Input: текущий снимок у физической нижней границы.
+    /// - Output: одноразовый подтверждённый снимок до намеренного движения вниз.
+    /// - What: использует подтверждение текущего жеста, а не совпадение геометрии.
+    /// - Dependencies: `userScrollOrigin`, `userScrollArrivalVersion`.
+    package func consumeUserScrollOrigin(at snapshot: Snapshot) -> Snapshot? {
+        guard let origin = userScrollOrigin else { return nil }
+        defer {
+            userScrollOrigin = nil
+            userScrollArrivalVersion = nil
+        }
+        guard isUserScrolling(), userScrollArrivalVersion == userScrollInputVersion,
+              origin.viewportHeight == snapshot.viewportHeight, isAtInputTail(snapshot) else { return nil }
+        return origin
     }
 
     /// - Input: событие колеса из локального монитора приложения.
@@ -66,7 +155,11 @@ extension ChatScrollBridge {
     package func noteWheelEvent(_ event: NSEvent) {
         noteWheelEvent()
         if isEventOverChat(event) {
-            noteUserScrollIntent()
+            if event.type == .scrollWheel, let direction = ChatScrollLogic.wheelDirection(scrollingDeltaY: event.scrollingDeltaY) {
+                noteUserScrollIntent(towardTail: direction == .down)
+            } else {
+                noteUserScrollIntent()
+            }
         }
     }
 
@@ -81,7 +174,9 @@ extension ChatScrollBridge {
     /// - Dependencies: `scrollKeyCodes`, `isFocusInChat`, `noteUserScrollIntent`.
     package func noteKeyEvent(_ event: NSEvent) {
         guard Self.scrollKeyCodes.contains(event.keyCode), isFocusInChat(event) else { return }
-        noteUserScrollIntent()
+        let towardTail = [0x7D, 0x79, 0x77].contains(event.keyCode)
+            || (event.keyCode == 0x31 && !event.modifierFlags.contains(.shift))
+        noteUserScrollIntent(towardTail: towardTail)
     }
 
     /// - Input: событие клавиатуры.
@@ -154,6 +249,11 @@ extension ChatScrollBridge {
         notificationSink = nil
         observedDocumentView = nil
         isLiveScrolling = false
+        userScrollOrigin = nil
+        userScrollTowardTail = nil
+        userScrollInputVersion &+= 1
+        userScrollArrivalVersion = nil
+        userScrollGeometryChanged = false
     }
 
     /// - Input: имя уведомления AppKit.
@@ -167,8 +267,15 @@ extension ChatScrollBridge {
             noteUserScrollIntent()
         } else if name == NSScrollView.didEndLiveScrollNotification {
             isLiveScrolling = false
-            noteUserScrollIntent()
+            lastUserScrollAt = Date()
         } else {
+            if let origin = userScrollOrigin, let scrollView {
+                let current = snapshot(for: scrollView)
+                if origin.viewportHeight != current.viewportHeight
+                    || origin.documentHeight != current.documentHeight {
+                    userScrollGeometryChanged = true
+                }
+            }
             if compensatePrependIfNeeded(name) { return }
             onGeometryChange?()
         }

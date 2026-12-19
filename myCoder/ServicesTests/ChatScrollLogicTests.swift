@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import MyCoderCore
@@ -220,30 +221,145 @@ struct ChatScrollLogicTests {
         #expect(!ChatScrollLogic.followingTail(
             previousOffsetY: 999.7, currentOffsetY: 999.4, isAtBottom: false,
             wasFollowing: true, isUserScrolling: true,
-            anchorOffsetY: 1000))
+            anchorOffsetY: 1000, backingScale: 2))
         #expect(!ChatScrollLogic.followingTail(
             previousOffsetY: 998, currentOffsetY: 997, isAtBottom: false,
             wasFollowing: true, isUserScrolling: true,
-            anchorOffsetY: 1000))
+            anchorOffsetY: 1000, backingScale: 2))
         // Тот же кумулятивный уход без жеста пользователя, но документ не
         // сжался (S11): тоже уход от низа — follow выключен.
         #expect(!ChatScrollLogic.followingTail(
             previousOffsetY: 999.7, currentOffsetY: 999.4, isAtBottom: false,
             wasFollowing: true, isUserScrolling: false,
             previousMaxOffsetY: 1000, currentMaxOffsetY: 1000,
-            anchorOffsetY: 1000))
+            anchorOffsetY: 1000, backingScale: 2))
         // Кумулятивный уход при сжавшемся документе без жеста — кламп
         // раскладки, latch не трогаем (S11/C1).
         #expect(ChatScrollLogic.followingTail(
             previousOffsetY: 999.7, currentOffsetY: 999.4, isAtBottom: false,
             wasFollowing: true, isUserScrolling: false,
             previousMaxOffsetY: 1000, currentMaxOffsetY: 800,
-            anchorOffsetY: 1000))
+            anchorOffsetY: 1000, backingScale: 2))
         // У самого якоря (offset не ушёл) — follow остаётся включён.
         #expect(ChatScrollLogic.followingTail(
             previousOffsetY: 1000, currentOffsetY: 1000, isAtBottom: false,
             wasFollowing: true, isUserScrolling: true,
-            anchorOffsetY: 1000))
+            anchorOffsetY: 1000, backingScale: 2))
+    }
+
+    @Test("Один физический пиксель вверх отключает follow при scale 1 и Retina")
+    func oneBackingPixelReleasesFollow() {
+        for scale: CGFloat in [1, 2] {
+            let pixel = 1 / scale
+            let before: CGFloat = 1000
+            let reading = before - pixel
+            let noise = before - pixel / 2
+            #expect(ChatScrollLogic.isAtPhysicalBottom(offsetY: noise, maxOffsetY: before, backingScale: scale))
+            #expect(!ChatScrollLogic.isAtPhysicalBottom(offsetY: reading, maxOffsetY: before, backingScale: scale))
+            #expect(!ChatScrollLogic.followingTail(
+                previousOffsetY: before, currentOffsetY: reading, isAtBottom: false,
+                wasFollowing: true, isUserScrolling: false, previousMaxOffsetY: before,
+                currentMaxOffsetY: before + 80, anchorOffsetY: before, backingScale: scale))
+            #expect(ChatScrollLogic.followingTail(
+                previousOffsetY: before, currentOffsetY: noise, isAtBottom: true,
+                wasFollowing: true, isUserScrolling: false, previousMaxOffsetY: before,
+                currentMaxOffsetY: before, anchorOffsetY: before, backingScale: scale))
+            #expect(!ChatScrollLogic.followingTail(
+                previousOffsetY: before - 40, currentOffsetY: reading, isAtBottom: false,
+                wasFollowing: false, isUserScrolling: true, previousMaxOffsetY: before,
+                currentMaxOffsetY: before, backingScale: scale))
+        }
+    }
+
+    @Test("AppKit: заметный шаг вверх до следующей переразметки отнимает право прижать ленту")
+    func nativeOnePixelReadingPositionSurvivesChunkAndClamp() throws {
+        _ = NSApplication.shared
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: 300))
+        let document = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 1300))
+        scroll.documentView = document
+        let clip = scroll.contentView
+        let bridge = ChatScrollBridge.shared  // snapshot(for:) reads only the supplied fixture
+        clip.scroll(to: NSPoint(x: 0, y: 1000))
+        let bottom = bridge.snapshot(for: scroll)
+        #expect(bottom.offsetY == bottom.maxOffsetY)
+
+        clip.scroll(to: NSPoint(x: 0, y: bottom.offsetY - 1))
+        let reading = bridge.snapshot(for: scroll)
+        #expect(bottom.offsetY - reading.offsetY == 1)
+        // Между двумя снапшотами кадр документа вырос, как при отрисовке
+        // следующего SSE-чанка. Поздний bounds callback пока не нужен.
+        document.setFrameSize(NSSize(width: 520, height: 1380))
+        let grown = bridge.snapshot(for: scroll)
+        let follows = ChatScrollLogic.followingTail(
+            previousOffsetY: bottom.offsetY, currentOffsetY: grown.offsetY,
+            isAtBottom: ChatScrollLogic.isAtPhysicalBottom(
+                offsetY: grown.offsetY, maxOffsetY: grown.maxOffsetY, backingScale: 1),
+            wasFollowing: true, isUserScrolling: false, previousMaxOffsetY: bottom.maxOffsetY,
+            currentMaxOffsetY: grown.maxOffsetY, anchorOffsetY: bottom.offsetY, backingScale: 1)
+        #expect(!follows)
+        #expect(!ChatScrollLogic.shouldPinToBottom(
+            isFollowing: follows, offsetY: grown.offsetY, maxOffsetY: grown.maxOffsetY, backingScale: 1))
+        #expect(grown.offsetY == reading.offsetY)
+
+        document.setFrameSize(NSSize(width: 520, height: 1280))
+        let layoutMaximum = bridge.snapshot(for: scroll).maxOffsetY
+        clip.scroll(to: NSPoint(x: 0, y: min(reading.offsetY, layoutMaximum)))
+        let clamped = bridge.snapshot(for: scroll)
+        #expect(clamped.offsetY == clamped.maxOffsetY)
+        #expect(!ChatScrollLogic.followingTail(
+            previousOffsetY: reading.offsetY, currentOffsetY: clamped.offsetY, isAtBottom: true,
+            wasFollowing: false, isUserScrolling: false, previousMaxOffsetY: grown.maxOffsetY,
+            currentMaxOffsetY: clamped.maxOffsetY, backingScale: 1))
+    }
+
+    @Test("AppKit: чанк → прижатие → пиксель вверх → чанк до уведомления")
+    func backToBackGrowthDoesNotIgnoreOnePhysicalPixel() {
+        _ = NSApplication.shared
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: 300))
+        let document = NSView(frame: NSRect(x: 0, y: 0, width: 520, height: 1300))
+        scroll.documentView = document
+        let clip = scroll.contentView
+        let bridge = ChatScrollBridge.shared
+        let tracking = ChatScrollTracking()
+        clip.scroll(to: NSPoint(x: 0, y: 1000))
+        tracking.rememberLiveTail(bridge.snapshot(for: scroll), backingScale: 1)
+
+        var pinCount = 0
+        let pin: () -> ChatScrollBridge.Snapshot = {
+            pinCount += 1
+            clip.scroll(to: NSPoint(x: 0, y: bridge.snapshot(for: scroll).maxOffsetY))
+            return bridge.snapshot(for: scroll)
+        }
+        document.setFrameSize(NSSize(width: 520, height: 1380))
+        tracking.followLiveTailIfAllowed(bridge.snapshot(for: scroll), wasFollowing: true, backingScale: 1, pin: pin)
+        let newBottom = bridge.snapshot(for: scroll)
+        #expect(pinCount == 1)
+        #expect(newBottom.offsetY == newBottom.maxOffsetY)
+        #expect(tracking.followAnchorOffsetY == newBottom.offsetY)
+
+        clip.scroll(to: NSPoint(x: 0, y: newBottom.offsetY - 1))
+        let reading = bridge.snapshot(for: scroll)
+        document.setFrameSize(NSSize(width: 520, height: 1460))
+        // Наблюдателя SwiftUI нет: видимый latch ещё true, но клип уже выше.
+        tracking.followLiveTailIfAllowed(bridge.snapshot(for: scroll), wasFollowing: true, backingScale: 1, pin: pin)
+        #expect(pinCount == 1)
+        #expect(bridge.snapshot(for: scroll).offsetY == reading.offsetY)
+        #expect(tracking.releasedByLiveOffset)
+    }
+
+    @Test("Поток и переразметка проходят через предохранитель перед прижатием")
+    func nativePinCallSitesUseLivePositionGate() throws {
+        let source = try RepoRoot.sourceText("myCoder/Sources/UILayer/Views/ChatPanelView+Scroll.swift")
+        let gate = try #require(source.range(of: "package func followTailOnContentGrowth()"))
+        let next = try #require(source.range(of: "package func handleUserRowFrames"))
+        let automaticPin = source[gate.lowerBound..<next.lowerBound]
+        let check = try #require(automaticPin.range(of: "scrollTracking.followLiveTailIfAllowed("))
+        let pin = try #require(automaticPin.range(of: "pinToBottom()"))
+        #expect(check.lowerBound < pin.lowerBound)
+        #expect(automaticPin.contains("bridge.currentSnapshot()"))
+        #expect(automaticPin.contains("backingScale: bridge.scrollBackingScale"))
+        let drift = try #require(source.range(of: "if ChatScrollLogic.shouldRepinAfterLayoutDrift("))
+        #expect(source[drift.lowerBound...].prefix(600).contains("followTailOnContentGrowth()"))
     }
 
     @Test("Автоприжатие к низу: только при включённом latch и не у самого низа (owner 2026-12-12)")
@@ -252,7 +368,8 @@ struct ChatScrollLogicTests {
         #expect(ChatScrollLogic.shouldPinToBottom(isFollowing: true, offsetY: 800, maxOffsetY: 1000))
         // Уже у низа — дёргать нечего.
         #expect(!ChatScrollLogic.shouldPinToBottom(isFollowing: true, offsetY: 1000, maxOffsetY: 1000))
-        #expect(!ChatScrollLogic.shouldPinToBottom(isFollowing: true, offsetY: 999, maxOffsetY: 1000))
+        #expect(ChatScrollLogic.shouldPinToBottom(isFollowing: true, offsetY: 999, maxOffsetY: 1000))
+        #expect(!ChatScrollLogic.shouldPinToBottom(isFollowing: true, offsetY: 999.6, maxOffsetY: 1000))
         // Перелёт за низ (scrollTo по оценке + сжавшийся документ) — это
         // пустой экран, а не «уже внизу»: прижимать обязательно (S1).
         #expect(ChatScrollLogic.shouldPinToBottom(isFollowing: true, offsetY: 1200, maxOffsetY: 1000))
@@ -345,8 +462,8 @@ struct ChatScrollLogicTests {
             #expect(!source.contains(forbidden), "запрещённый авто-хелпер: \(forbidden)")
         }
         #expect(source.contains("func followTailOnContentGrowth()"))
-        #expect(source.contains("ChatScrollLogic.shouldPinToBottom("))
-        #expect(source.contains("ChatScrollBridge.shared.pinToBottom()"))
+        #expect(source.contains("scrollTracking.followLiveTailIfAllowed("))
+        #expect(source.contains("bridge.pinToBottom()"))
         // F-MV-1: смена сессии сбрасывает latch прошлого чата.
         #expect(source.contains("scrollTracking.lastOffsetY = 0"))
         #expect(source.contains("isChatBottomVisible = true"))
@@ -400,11 +517,22 @@ struct ChatScrollLogicTests {
             previousOffsetY: 1000, currentOffsetY: 700, isAtBottom: false,
             wasFollowing: true, isUserScrolling: false,
             previousMaxOffsetY: 1000, currentMaxOffsetY: 700))
-        // У самого низа — включено всегда.
-        #expect(ChatScrollLogic.followingTail(
-            previousOffsetY: 1000, currentOffsetY: 900, isAtBottom: true,
+        // Сжатие документа может принести низ к читаемой строке.
+        // Это не возвращает автопрокрутку, даже во время инерции вверх.
+        for gesture in [false, true] {
+            #expect(!ChatScrollLogic.followingTail(
+                previousOffsetY: 1000, currentOffsetY: 900, isAtBottom: true,
+                wasFollowing: false, isUserScrolling: gesture,
+                previousMaxOffsetY: 1000, currentMaxOffsetY: 900))
+        }
+        #expect(!ChatScrollLogic.followingTail(
+            previousOffsetY: 700, currentOffsetY: 900, isAtBottom: true,
             wasFollowing: false, isUserScrolling: false,
-            previousMaxOffsetY: 1000, currentMaxOffsetY: 900))
+            previousMaxOffsetY: 900, currentMaxOffsetY: 900))
+        #expect(ChatScrollLogic.followingTail(
+            previousOffsetY: 700, currentOffsetY: 900, isAtBottom: true,
+            wasFollowing: false, isUserScrolling: true,
+            previousMaxOffsetY: 900, currentMaxOffsetY: 900))
     }
 
     /// - Input: трекер прокрутки с окном подавления.
@@ -422,23 +550,15 @@ struct ChatScrollLogicTests {
         #expect(!tracking.isFollowSuppressed(now: now.addingTimeInterval(1)))
     }
 
-    /// - Input: трекер прокрутки с окном прыжка к низу.
-    /// - Output: окно активно до срока, после — нет; сброс снимает сразу.
-    /// - What: S1c — settle-уменьшение offset после scrollTo последней
-    ///   строки не должно гасить latch кнопки «вниз» (живой репро:
-    ///   offset max → max−156 после клика, кнопка возвращалась).
-    /// - Dependencies: `ChatScrollTracking.isTailJumpActive`.
-    @Test("Окно прыжка к низу держит latch на время settle (S1c)")
-    func tailJumpWindow() {
+    @Test("Устаревший шаг открытия не завершает новый явный переход к низу")
+    func explicitTailJumpOwnership() {
         let tracking = ChatScrollTracking()
-        let now = Date()
-        #expect(!tracking.isTailJumpActive(now: now))
-        tracking.tailJumpUntil = now.addingTimeInterval(0.9)
-        #expect(tracking.isTailJumpActive(now: now))
-        #expect(!tracking.isTailJumpActive(now: now.addingTimeInterval(1)))
-        tracking.tailJumpUntil = now.addingTimeInterval(0.9)
-        tracking.tailJumpUntil = nil
-        #expect(!tracking.isTailJumpActive(now: now))
+        let first = tracking.beginTailJump()
+        let newer = tracking.beginTailJump()
+        tracking.finishTailJump(first)
+        #expect(tracking.pendingTailJump == newer)
+        tracking.finishTailJump(newer)
+        #expect(tracking.pendingTailJump == nil)
     }
 
     /// - Input: исходники прокрутки чата.
@@ -455,17 +575,18 @@ struct ChatScrollLogicTests {
             return
         }
         let jump = String(source[start.lowerBound..<end.lowerBound])
-        #expect(jump.contains("tailJumpUntil"))
-        #expect(jump.contains("isTailJumpActive"))
+        #expect(jump.contains("scrollTracking.beginTailJump()"))
+        #expect(jump.contains("scrollTracking.pendingTailJump == jump"))
+        #expect(jump.contains("scrollTracking.finishTailJump(jump)"))
         #expect(jump.contains("isFollowSuppressed"))
-        #expect(source.contains("isTailJumpActive"))
+        #expect(jump.contains("bridge.lastUserScrollAt == nil"))
         guard let releaseStart = source.range(of: "func releaseTailFollow"),
               let releaseEnd = source.range(of: "func followTailOnContentGrowth") else {
             Issue.record("releaseTailFollow/followTailOnContentGrowth не найдены")
             return
         }
         let release = String(source[releaseStart.lowerBound..<releaseEnd.lowerBound])
-        #expect(release.contains("tailJumpUntil = nil"))
+        #expect(release.contains("pendingTailJump = nil"))
     }
 
     /// - Input: исходники навигатора и прокрутки.

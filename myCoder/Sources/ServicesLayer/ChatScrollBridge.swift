@@ -69,6 +69,11 @@ package final class ChatScrollBridge {
     package var prependRowAnchor: ChatPrependRowAnchor?
     /// Компенсация по высоте уже применена — можно сверять строку.
     package var prependCompensated = false
+    package var userScrollOrigin: Snapshot?
+    package var userScrollTowardTail: Bool?
+    package var userScrollInputVersion: UInt64 = 0
+    package var userScrollArrivalVersion: UInt64?
+    package var userScrollGeometryChanged = false
 
     /// - Input: нет.
     /// - Output: нет.
@@ -180,6 +185,7 @@ package final class ChatScrollBridge {
             object: scrollView.contentView,
             queue: .main
         ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.captureNativeTailArrival() }
             Task { @MainActor in self?.recordSample() }
         }
         observeFollowSignals(of: scrollView)
@@ -283,6 +289,12 @@ package final class ChatScrollBridge {
         return snapshot(for: scrollView)
     }
 
+    /// Реальный масштаб окна чата, даже когда проба ленты ещё не привязалась.
+    package var scrollBackingScale: CGFloat {
+        if let scale = scrollView?.window?.backingScaleFactor { return scale }
+        return resolvedScrollView()?.window?.backingScaleFactor ?? 1
+    }
+
     /// Текущая позиция скролла (для расчёта видимой строки и компенсации
     /// высоты при подгрузке истории).
     /// - Input: нет.
@@ -336,11 +348,12 @@ package final class ChatScrollBridge {
             return
         }
         let snap = snapshot(for: scrollView)
-        guard let target = ChatScrollMath.pinTarget(offset: snap.offsetY, maxOffset: snap.maxOffsetY) else {
-            return
-        }
+        guard !ChatScrollLogic.isAtPhysicalBottom(
+            offsetY: snap.offsetY, maxOffsetY: snap.maxOffsetY,
+            backingScale: scrollView.window?.backingScaleFactor ?? 1
+        ) else { return }
         let clip = scrollView.contentView
-        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: target))
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: snap.maxOffsetY))
         scrollView.reflectScrolledClipView(clip)
     }
 

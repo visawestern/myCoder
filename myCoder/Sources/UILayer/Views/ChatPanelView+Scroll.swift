@@ -41,6 +41,9 @@ extension ChatPanelView {
         // гасят (C1, 2026-12-12).
         let bridge = ChatScrollBridge.shared
         let userScrolling = bridge.isUserScrolling()
+        let backingScale = bridge.scrollBackingScale
+        let atPhysicalBottom = ChatScrollLogic.isAtPhysicalBottom(
+            offsetY: snapshot.offsetY, maxOffsetY: snapshot.maxOffsetY, backingScale: backingScale)
         // S11: сразу после программного ухода от низа (навигатор, фокус)
         // запоздавший снапшот ещё видит старый низ — latch не включаем.
         let suppressed = scrollTracking.isFollowSuppressed()
@@ -49,31 +52,39 @@ extension ChatPanelView {
         if snapshot.maxOffsetY < scrollTracking.followAnchorOffsetY {
             scrollTracking.followAnchorOffsetY = snapshot.maxOffsetY
         }
-        let followingByRule = ChatScrollLogic.followingTail(
+        let wasFollowing = isChatBottomVisible && !scrollTracking.releasedByLiveOffset
+        let userReturn = atPhysicalBottom && !wasFollowing
+            ? bridge.consumeUserScrollOrigin(at: snapshot) : nil
+        if userReturn != nil { scrollTracking.releasedByLiveOffset = false }
+        let followingByRule = userReturn != nil || ChatScrollLogic.followingTail(
             previousOffsetY: scrollTracking.lastOffsetY,
             currentOffsetY: snapshot.offsetY,
-            isAtBottom: snapshot.isAtBottom,
-            wasFollowing: isChatBottomVisible,
-            isUserScrolling: userScrolling,
+            isAtBottom: atPhysicalBottom,
+            wasFollowing: wasFollowing,
+            isUserScrolling: !atPhysicalBottom && userScrolling,
             previousMaxOffsetY: scrollTracking.lastMaxOffsetY,
             currentMaxOffsetY: snapshot.maxOffsetY,
-            anchorOffsetY: scrollTracking.followAnchorOffsetY)
+            anchorOffsetY: scrollTracking.followAnchorOffsetY,
+            backingScale: backingScale)
         // S1c: программный прыжок к низу ещё не устоялся — его собственное
         // settle-уменьшение offset (scrollTo садится на reading-позицию
         // ниже max) не гасит latch; гасит только жест пользователя вверх,
         // который заодно отменяет окно прыжка и отложенные прижатия.
-        let jumpActive = scrollTracking.isTailJumpActive()
-        if jumpActive, userScrolling, !followingByRule {
-            scrollTracking.tailJumpUntil = nil
+        let jumpActive = scrollTracking.pendingTailJump != nil
+        let gestureSinceJump = bridge.lastUserScrollAt != nil || userScrolling
+            || scrollTracking.releasedByLiveOffset
+        if gestureSinceJump {
+            if jumpActive { scrollTracking.pendingTailJump = nil }
+            scrollTracking.pendingOpeningTail = nil
         }
         let following = !suppressed
-            && (jumpActive && !userScrolling ? true : followingByRule)
+            && (jumpActive && !gestureSinceJump ? true : followingByRule)
         let previousMaxOffsetY = scrollTracking.lastMaxOffsetY
         scrollTracking.lastOffsetY = snapshot.offsetY
         scrollTracking.lastMaxOffsetY = snapshot.maxOffsetY
         // Якорь обновляется только у самого низа: кумулятивный уход вверх
         // от него ловит мелкие шаги трекпада/колеса (owner 15.12).
-        if snapshot.isAtBottom {
+        if following, atPhysicalBottom {
             scrollTracking.followAnchorOffsetY = snapshot.offsetY
         }
         if isChatBottomVisible != following {
@@ -87,10 +98,10 @@ extension ChatPanelView {
         if ChatScrollLogic.shouldRepinAfterLayoutDrift(
             isFollowing: following,
             isUserScrolling: userScrolling,
-            isAtBottom: snapshot.isAtBottom,
+            isAtBottom: atPhysicalBottom,
             previousMaxOffsetY: previousMaxOffsetY,
             currentMaxOffsetY: snapshot.maxOffsetY) {
-            bridge.pinToBottom()
+            followTailOnContentGrowth()
         }
         updateCurrentVisibleUserMessage(snapshot: snapshot)
         // W1 (owner 2026-12-12): лента — окно, старые страницы подгружаются
@@ -145,11 +156,17 @@ extension ChatPanelView {
         let snapshot = ChatScrollBridge.shared.currentSnapshot()
         scrollTracking.lastOffsetY = snapshot.offsetY
         scrollTracking.lastMaxOffsetY = snapshot.maxOffsetY
+        scrollTracking.followAnchorOffsetY = ChatScrollLogic.isAtPhysicalBottom(
+            offsetY: snapshot.offsetY, maxOffsetY: snapshot.maxOffsetY,
+            backingScale: ChatScrollBridge.shared.scrollBackingScale
+        ) ? snapshot.offsetY : 0
         scrollTracking.currentMessageFrozenUntil = nil
         scrollTracking.followSuppressedUntil = nil
+        scrollTracking.releasedByLiveOffset = false
         // Жест пользователя, начатый до нажатия, больше не считается:
         // иначе инерция трекпада сразу погасила бы только что включённый latch.
         ChatScrollBridge.shared.lastUserScrollAt = nil
+        ChatScrollBridge.shared.userScrollOrigin = nil
         // A3: якорь недавней подгрузки не должен тянуть ленту обратно.
         ChatScrollBridge.shared.disarmPrependAnchors()
         let lastUserID = messageStore.navigatorIndex.last?.id
@@ -174,7 +191,7 @@ extension ChatPanelView {
         // S1c: окно прыжка до последнего отложенного прижатия включительно.
         // Пока оно активно, settle-уменьшение offset после scrollTo не
         // гасит latch (см. applyScrollSnapshot).
-        scrollTracking.tailJumpUntil = Date().addingTimeInterval(0.9)
+        let jump = scrollTracking.beginTailJump()
         let sessionID = messageStore.currentSessionID
         // Фаза 1 — к ПОСЛЕДНЕЙ СТРОКЕ, а не к сентинелу-якорю: по оценкам
         // LazyVStack сентинел уезжал в пустоту за материализованными
@@ -206,20 +223,35 @@ extension ChatPanelView {
         // гасило latch (кнопка возвращалась при видимом хвосте).
         for delay in [0.12, 0.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                guard (isChatBottomVisible || scrollTracking.isTailJumpActive()),
-                      messageStore.currentSessionID == sessionID,
-                      !scrollTracking.isFollowSuppressed(),
-                      !ChatScrollBridge.shared.isUserScrolling() else { return }
+                guard canSettleExplicitTailJump(jump, sessionID: sessionID) else {
+                    if delay == 0.5 { scrollTracking.finishTailJump(jump) }
+                    return
+                }
                 scrollToTail()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                    guard (isChatBottomVisible || scrollTracking.isTailJumpActive()),
-                          messageStore.currentSessionID == sessionID,
-                          !scrollTracking.isFollowSuppressed(),
-                          !ChatScrollBridge.shared.isUserScrolling() else { return }
-                    ChatScrollBridge.shared.pinToBottom()
+                    defer { if delay == 0.5 { scrollTracking.finishTailJump(jump) } }
+                    guard canSettleExplicitTailJump(jump, sessionID: sessionID) else { return }
+                    let bridge = ChatScrollBridge.shared
+                    bridge.pinToBottom()
+                    scrollTracking.rememberLiveTail(bridge.currentSnapshot(), backingScale: bridge.scrollBackingScale)
                 }
             }
         }
+    }
+
+    /// - Input: метка явного перехода к хвосту и его чат.
+    /// - Output: true, пока этот переход ещё можно домерить.
+    /// - What: любой следующий жест отменяет отложенное прижатие этого
+    ///   открытия/клика, даже если окно распознавания жеста уже истекло.
+    /// - Dependencies: ChatScrollTracking, ChatScrollBridge.
+    private func canSettleExplicitTailJump(_ jump: UUID, sessionID: String?) -> Bool {
+        let bridge = ChatScrollBridge.shared
+        return scrollTracking.pendingTailJump == jump
+            && messageStore.currentSessionID == sessionID
+            && !scrollTracking.isFollowSuppressed()
+            && !scrollTracking.releasedByLiveOffset
+            && bridge.lastUserScrollAt == nil
+            && !bridge.isUserScrolling()
     }
 
     /// Программный уход от низа (навигатор, фокус из уведомления, якорь API).
@@ -236,7 +268,8 @@ extension ChatPanelView {
         scrollTracking.followSuppressedUntil = Date().addingTimeInterval(0.8)
         // S1c: уход от низа отменяет и окно прыжка — отложенные прижатия
         // фазы 2 не должны вернуть ленту вниз после навигатора/фокуса.
-        scrollTracking.tailJumpUntil = nil
+        scrollTracking.pendingTailJump = nil
+        scrollTracking.pendingOpeningTail = nil
         // A3: переход владеет вьюпортом — якорь подгрузки, взведённый до
         // него, больше не возвращает ленту к прежней строке.
         ChatScrollBridge.shared.disarmPrependAnchors()
@@ -256,17 +289,15 @@ extension ChatPanelView {
     /// - What: пока кнопки «вниз» нет, вьюпорт следует за новым контентом.
     /// - Dependencies: `ChatScrollLogic.shouldPinToBottom`, `ChatScrollBridge.pinToBottom`.
     package func followTailOnContentGrowth() {
-        // Пока пользователь крутит ленту сам, её не тянут: его жест ещё не
-        // дошёл до latch (снапшот приходит асинхронно).
-        guard !ChatScrollBridge.shared.isUserScrolling(),
-              !scrollTracking.isFollowSuppressed() else { return }
-        let snapshot = ChatScrollBridge.shared.currentSnapshot()
-        guard ChatScrollLogic.shouldPinToBottom(
-            isFollowing: isChatBottomVisible,
-            offsetY: snapshot.offsetY,
-            maxOffsetY: snapshot.maxOffsetY
-        ) else { return }
-        ChatScrollBridge.shared.pinToBottom()
+        let bridge = ChatScrollBridge.shared
+        guard scrollTracking.pendingOpeningTail == nil, scrollTracking.pendingTailJump == nil,
+              !bridge.isUserScrolling(), !scrollTracking.isFollowSuppressed() else { return }
+        scrollTracking.followLiveTailIfAllowed(
+            bridge.currentSnapshot(), wasFollowing: isChatBottomVisible, backingScale: bridge.scrollBackingScale
+        ) {
+            bridge.pinToBottom()
+            return bridge.currentSnapshot()
+        }
     }
 
     /// Кадры пользовательских строк в content-пространстве. Меняются только
@@ -389,12 +420,14 @@ extension ChatPanelView {
         // Scroll-latch прошлого чата (F-MV-1): новый чат открывается у низа,
         // а прошлый offset принадлежал чужой геометрии.
         scrollTracking.lastOffsetY = 0
+        scrollTracking.lastMaxOffsetY = 0
+        scrollTracking.followAnchorOffsetY = 0
+        scrollTracking.pendingTailJump = nil
+        scrollTracking.releasedByLiveOffset = false
         scrollTracking.currentMessageFrozenUntil = nil
         isChatBottomVisible = true
         currentUserMessageID = nil
-        DispatchQueue.main.async {
-            jumpToTail(proxy: proxy, animated: false)
-        }
+        stageInitialTailPlacement(proxy: proxy)
         loadDraft(for: newID)
     }
 
@@ -408,7 +441,35 @@ extension ChatPanelView {
             newSessionID: messageStore.currentSessionID
         ) else { return }
         scrolledSessionID = messageStore.currentSessionID
+        stageInitialTailPlacement(proxy: proxy)
+    }
+
+    /// - Input: прокси открытой ленты.
+    /// - Output: нет; у первой истории есть одна отменяемая попытка встать внизу.
+    /// - What: не относит жест и замеры из закрытого чата к новому открытию.
+    /// - Dependencies: `scrollTracking`, `positionFirstHistoryAtTail`.
+    private func stageInitialTailPlacement(proxy: ScrollViewProxy) {
+        scrollTracking.pendingOpeningTail = UUID()
+        ChatScrollBridge.shared.lastUserScrollAt = nil
+        ChatScrollBridge.shared.userScrollOrigin = nil
+        positionFirstHistoryAtTail(proxy: proxy)
+    }
+
+    /// - Input: прокси ленты открытого чата.
+    /// - Output: нет; одна постановка внизу после появления первых строк.
+    /// - What: допускает первый локальный хвост без ожидания фоновой сети.
+    /// - Dependencies: `scrollTracking`, `messageStore`, `jumpToTail`.
+    package func positionFirstHistoryAtTail(proxy: ScrollViewProxy) {
+        guard let ticket = scrollTracking.pendingOpeningTail,
+              let sessionID = messageStore.currentSessionID, scrolledSessionID == sessionID,
+              !messageStore.messages.isEmpty || messageStore.loadedSessionID == sessionID else { return }
         DispatchQueue.main.async {
+            guard scrollTracking.pendingOpeningTail == ticket else { return }
+            scrollTracking.pendingOpeningTail = nil
+            let bridge = ChatScrollBridge.shared
+            guard messageStore.currentSessionID == sessionID, scrolledSessionID == sessionID,
+                  !scrollTracking.isFollowSuppressed(), !scrollTracking.releasedByLiveOffset,
+                  bridge.lastUserScrollAt == nil, !bridge.isUserScrolling() else { return }
             jumpToTail(proxy: proxy, animated: false)
         }
     }
