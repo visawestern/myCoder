@@ -209,3 +209,26 @@ let package = Package(
         )
     ]
 )
+// Optional, isolated graph for scripts/test-module.sh. Keep the package name
+// stable so Bundle.module paths and test discovery identities do not change.
+if let scope = Context.environment["MYCODER_SCOPED_TEST_TARGET"] {
+    let targets = Dictionary(uniqueKeysWithValues: package.targets.map { ($0.name, $0) })
+    guard scope != "myCoderManualTests", targets[scope]?.type == .test else {
+        fatalError("Not an automatic test target: \(scope)")
+    }
+    var reachable = Set<String>()
+    var pending = [scope]
+    while let name = pending.popLast() {
+        guard let target = targets[name], reachable.insert(name).inserted else { continue }
+        for dependency in target.dependencies {
+            switch dependency {
+            case let .targetItem(name, _), let .byNameItem(name, _):
+                pending.append(name)
+            default:
+                break // SwiftPM resolves external package products.
+            }
+        }
+    }
+    package.targets.removeAll { !reachable.contains($0.name) }
+    package.products = []
+}

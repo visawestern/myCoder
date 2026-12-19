@@ -1,0 +1,105 @@
+"""Check that local build wrappers preserve SwiftPM's cache and option boundaries."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+
+class DevBuildTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name, "project with spaces")
+        scripts = self.root / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("build-dev.sh", "test-module.sh"):
+            shutil.copy2(Path(__file__).with_name(name), scripts / name)
+        binaries = self.root / "bin"
+        binaries.mkdir()
+        tool = binaries / "swift"
+        tool.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, os, sys\n"
+            "print(json.dumps([os.getcwd(), os.getenv('MYCODER_SCOPED_TEST_TARGET'), sys.argv[1:]]))\n"
+        )
+        tool.chmod(0o755)
+        self.env = dict(os.environ, PATH=f"{binaries}:{os.environ['PATH']}")
+        self.env.pop("MYCODER_DISABLE_SPM_SANDBOX", None)
+        self.env.pop("MYCODER_SCOPED_TEST_TARGET", None)
+
+    def invoke(self, name, *args, env=None):
+        return subprocess.run(
+            [str(self.root / "scripts" / name), *args], cwd="/",
+            env=dict(self.env, **(env or {})), capture_output=True, text=True, check=False,
+        )
+
+    def assert_command(self, result, scope, arguments):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cwd, actual_scope, actual_arguments = json.loads(result.stdout)
+        self.assertEqual(Path(cwd).resolve(), self.root.resolve())
+        self.assertEqual(actual_scope, scope)
+        self.assertEqual(actual_arguments, arguments)
+
+    def test_dev_defaults_to_app_in_private_cache_without_scope(self):
+        result = self.invoke("build-dev.sh", env={"MYCODER_SCOPED_TEST_TARGET": "MyCoderCoreTests"})
+        self.assert_command(result, None, ["build", "--product", "myCoder", "--scratch-path", ".build/dev-app"])
+
+    def test_explicit_target_and_other_swiftpm_flags_are_forwarded(self):
+        result = self.invoke("build-dev.sh", "--target", "MyCoderUI", "--jobs", "1", "--verbose")
+        self.assert_command(result, None, [
+            "build", "--target", "MyCoderUI", "--scratch-path", ".build/dev-targets/MyCoderUI",
+            "--jobs", "1", "--verbose",
+        ])
+
+    def test_sandbox_opt_out_is_explicit(self):
+        result = self.invoke("build-dev.sh", env={"MYCODER_DISABLE_SPM_SANDBOX": "1"})
+        self.assert_command(result, None, [
+            "build", "--product", "myCoder", "--scratch-path", ".build/dev-app", "--disable-sandbox",
+        ])
+
+    def test_scope_uses_stable_target_private_scratch_and_keeps_filter(self):
+        result = self.invoke("test-module.sh", "MyCoderCoreTests", "--filter", "one pattern")
+        self.assert_command(result, "MyCoderCoreTests", [
+            "test", "--scratch-path", ".build/module-tests/MyCoderCoreTests", "--filter", "one pattern",
+        ])
+
+    def test_scope_rejects_conflicting_or_stale_options_before_running_swift(self):
+        for args in (
+            ("myCoderManualTests",),
+            ("../../outside",),
+            ("MyCoderCoreTests", "--skip-build"),
+            ("MyCoderCoreTests", "--scratch-path=.build"),
+            ("MyCoderCoreTests", "--package-path", "/"),
+            ("MyCoderCoreTests", "--package-path=/"),
+            ("MyCoderCoreTests", "-C/"),
+        ):
+            with self.subTest(args=args):
+                result = self.invoke("test-module.sh", *args)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertFalse(result.stdout)
+
+    def test_dev_rejects_an_override_of_the_selected_graph_or_scratch(self):
+        for args in (
+            ("--target", "../../outside"),
+            ("--target", "MyCoderUI", "--product=myCoder"),
+            ("--jobs", "1", "--scratch-path", ".build"),
+            ("--package-path=/",),
+            ("--build-tests",),
+        ):
+            with self.subTest(args=args):
+                result = self.invoke("build-dev.sh", *args)
+                self.assertEqual(result.returncode, 2)
+                self.assertFalse(result.stdout)
+
+    def test_missing_target_fails_without_calling_swift(self):
+        result = self.invoke("build-dev.sh", "--target")
+        self.assertEqual(result.returncode, 2)
+        self.assertFalse(result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

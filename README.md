@@ -54,7 +54,7 @@ macOS for the final runtime regression; a Linux-only sandbox cannot compile Swif
 Automatic tests are deterministic and hermetic; they run separately from the app build:
 
 ```bash
-./scripts/run-tests-only.sh          # target myCoderTests only
+./scripts/run-tests-only.sh          # full automatic suite
 ./scripts/run-manual-tests.sh        # opt-in system/live tests (myCoderManualTests)
 ```
 
@@ -71,6 +71,33 @@ Build the application bundle with:
 ```
 
 `--skip-tests` remains accepted as a backward-compatible no-op.
+
+For local development without packaging or running tests:
+
+```bash
+./scripts/build-dev.sh                                   # incremental app product, debug
+./scripts/build-dev.sh --target MyCoderUI                 # UI and its dependencies
+./scripts/build-dev.sh --target MyCoderServices --verbose  # show SwiftPM's actual build jobs
+./scripts/test-module.sh MyCoderServicesTests --filter TurnToolContractTests
+```
+
+SwiftPM decides what is stale, including after commits, moves, manifest edits and
+compiler flag changes. Stay in the same profile for a warm build: the app uses
+`.build/dev-app`, and each explicit target uses `.build/dev-targets/<target>`.
+Switching graph modes in one SwiftPM cache can re-plan and recompile seemingly
+unrelated code. These separate caches have separate first-build costs, and a
+public interface change may legitimately recompile dependents. Neither dev
+cache replaces the release/architecture caches or signed app from `build-app.sh`.
+
+With ordinary `swift test --filter`, filtering selects which tests run, not
+which targets compile. `test-module.sh` scopes the graph to one automatic test
+target and its dependencies. Its isolated `.build/module-tests/<target>` cache
+cannot substitute for the full-suite runner. Filtering does not reduce files
+within the selected test target. This path rejects `--skip-build`.
+
+Validation covers incremental compilation of `MyCoderLint` and scoped test
+discovery in a small offline fixture. This is not a full-app speed benchmark
+or a verification of release packaging or the complete test suite.
 
 ## Project Layout
 

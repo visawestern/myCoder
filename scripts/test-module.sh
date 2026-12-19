@@ -1,0 +1,39 @@
+#!/bin/bash
+# Build/run one automatic SwiftPM test target in its private incremental cache.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+usage() {
+    cat <<'EOF'
+Usage: ./scripts/test-module.sh TEST_TARGET [SwiftPM test options]
+Examples:
+  ./scripts/test-module.sh MyCoderCoreTests
+  ./scripts/test-module.sh MyCoderServicesTests --filter TurnToolContractTests
+Only one automatic test target and its dependencies are built. Its cache is
+separate from full-suite tests, and --skip-build is not accepted on this path.
+Use ./scripts/run-tests-only.sh for the unchanged full automatic test workflow.
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    ""|*[!a-zA-Z0-9_]*|myCoderManualTests) usage >&2; exit 2 ;;
+esac
+target="$1"
+shift
+for arg in "$@"; do
+    case "$arg" in
+        --skip-build|--skip-build=*|--scratch-path|--scratch-path=*|--package-path|--package-path=*|-C*)
+            echo "The scoped test command does not accept $arg." >&2
+            exit 2
+            ;;
+    esac
+done
+
+unset MYCODER_INCREMENTAL_RELEASE
+export MYCODER_SCOPED_TEST_TARGET="$target"
+command=(swift test --scratch-path ".build/module-tests/$target")
+if [[ "${MYCODER_DISABLE_SPM_SANDBOX:-0}" == 1 ]]; then
+    command+=(--disable-sandbox)
+fi
+exec "${command[@]}" "$@"
