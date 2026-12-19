@@ -44,7 +44,8 @@ extension ChatPanelView {
             directives: [
                 "You are a parallel worker of the orchestrator. Stay read-only: never modify files.",
                 "Report concisely: what you checked, what you found, which files are involved.",
-            ]
+            ],
+            quotaGate: appState.environment.quotaGate
         )
     }
 

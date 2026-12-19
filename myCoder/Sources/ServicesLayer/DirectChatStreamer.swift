@@ -129,7 +129,7 @@ package enum DirectChatStreamer {
         reconnectSignal: StreamReconnectSignal? = nil,
         retryNow: RetryNowSignal? = nil,
         retrySleep: @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep,
-        quotaGate: QuotaGate? = QuotaGate.shared,
+        quotaGate: QuotaGate?,
         quotaProviders: [CustomProvider] = CustomProviderCatalogStore.load(),
         onQuotaWait: ((String) -> Void)? = nil,
         maxWaitSeconds: Int = 60,

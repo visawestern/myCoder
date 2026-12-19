@@ -252,7 +252,8 @@ extension AppActionRouter {
             projectKey: appState.selectedWorkspace?.id ?? ChatSession.standaloneProjectKey,
             directory: appState.selectedWorkspace?.path ?? ChatSession.standaloneProjectKey,
             projectRoot: (params["path"] as? String) ?? appState.selectedWorkspace?.path ?? "",
-            transport: transport)
+            transport: transport,
+            quotaGate: appState.environment.quotaGate)
     }
 
     /// - Input: `params` действия `subagent.spawn`; `appState`.

@@ -15,6 +15,8 @@ package struct RoleTransportContext: Sendable {
     /// Port of the local MiMo Serve used for ephemeral role sessions.
     package let serverPort: Int
     package let agentMode: AgentMode
+    /// Гейт квот приложения (книга, п. 3.4); nil — без учёта квот.
+    package let quotaGate: QuotaGate?
 
     package init(
         customProviders: [CustomProvider],
@@ -23,7 +25,8 @@ package struct RoleTransportContext: Sendable {
         serverConnected: Bool,
         webProviderIDs: [String],
         serverPort: Int,
-        agentMode: AgentMode
+        agentMode: AgentMode,
+        quotaGate: QuotaGate? = nil
     ) {
         self.customProviders = customProviders
         self.localProviders = localProviders
@@ -32,6 +35,7 @@ package struct RoleTransportContext: Sendable {
         self.webProviderIDs = webProviderIDs
         self.serverPort = serverPort
         self.agentMode = agentMode
+        self.quotaGate = quotaGate
     }
 }
 
@@ -321,7 +325,8 @@ package struct RoleRequestExecutor {
             model: model,
             messages: [message],
             parameters: assignment.parameters,
-            transport: directTransport
+            transport: directTransport,
+            quotaGate: context.quotaGate
         )
         return ModelRoleResult(
             text: result.content,

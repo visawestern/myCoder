@@ -226,7 +226,7 @@ extension ModelSettingsProviderColumns {
                 commitCustomProviderDraft(custom.id)
             }
 
-            QuotaStatusView(providerID: custom.id)
+            QuotaStatusView(providerID: custom.id, gate: appState.environment.quotaGate)
         }
     }
 

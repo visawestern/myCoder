@@ -49,7 +49,7 @@ struct LiveImageSendVerificationTests {
         let result = try await DirectChatClient.send(
             baseURL: "http://127.0.0.1:11434/v1", apiKey: nil,
             model: "speakeasy-gemma4-e2b-cpu:latest", messages: msgs,
-            transport: URLSessionDirectChatTransport(timeout: 590))
+            transport: URLSessionDirectChatTransport(timeout: 590), quotaGate: nil)
         print("LIVE-IMAGE answer: \(result.content.prefix(200))")
         let lower = result.content.lowercased()
         #expect(lower.contains("m") && (lower.contains("dot") || lower.contains("blue") || lower.contains("circle") || lower.contains("dark")))

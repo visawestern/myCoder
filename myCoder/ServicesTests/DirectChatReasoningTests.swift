@@ -75,7 +75,8 @@ struct DirectChatReasoningTests {
         let result = try await DirectChatClient.send(
             baseURL: "http://x/", apiKey: nil, model: "m",
             messages: [DirectChatMessage(role: "user", content: "hi")],
-            transport: transport
+            transport: transport,
+            quotaGate: nil
         )
         #expect(result.reasoning == "план")
     }

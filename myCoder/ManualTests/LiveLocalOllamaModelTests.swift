@@ -36,7 +36,8 @@ struct LiveLocalOllamaModelTests {
             baseURL: baseURL,
             apiKey: nil,
             model: model,
-            messages: [DirectChatMessage(role: "user", content: "Ответь одним словом: тест")]
+            messages: [DirectChatMessage(role: "user", content: "Ответь одним словом: тест")],
+            quotaGate: nil
         )
         #expect(!result.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         #expect(result.usage != nil)
@@ -52,7 +53,8 @@ struct LiveLocalOllamaModelTests {
             baseURL: baseURL,
             apiKey: nil,
             model: model,
-            messages: [DirectChatMessage(role: "user", content: "Посчитай от 1 до 3")]
+            messages: [DirectChatMessage(role: "user", content: "Посчитай от 1 до 3")],
+            quotaGate: nil
         ) { update in
             if !update.content.isEmpty { updates += 1 }
         }

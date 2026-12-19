@@ -180,8 +180,8 @@ package struct ModelRotationSection: View {
     ///   `ModelRotationLogic`, `ModelRoutingPanelLogic.assignmentLabel`.
     private func row(index: Int, assignment: ModelAssignment, now: Date) -> some View {
         let key = "\(assignment.providerID)::\(assignment.modelID)"
-        let availability = ModelCooldownStore.shared.availability(for: key, now: now)
-        let answeredLast = ModelCooldownStore.shared.lastServedKey() == key
+        let availability = appState.environment.modelCooldowns.availability(for: key, now: now)
+        let answeredLast = appState.environment.modelCooldowns.lastServedKey() == key
         let isCurrent = assignment.providerID == appState.selectedProviderID
             && assignment.modelID == appState.selectedModel
         return VStack(alignment: .leading, spacing: 2) {

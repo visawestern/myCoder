@@ -26,6 +26,10 @@ package final class RotatingChatTransport: ChatTransport {
     private let onSwitch: ((RotationTarget, RotationTarget, RotationSwitchReason) -> Void)?
     /// Транспорт одноразового completion для SSE-отката (в тестах подменяется).
     private let fallbackTransport: DirectChatTransport
+    /// Гейт квот приложения (nil — без учёта квот).
+    private let quotaGate: QuotaGate?
+    /// Паузы моделей приложения: переживают ход.
+    private let cooldowns: ModelCooldownStore
     /// Исправления слишком большого запроса внутри хода (max_tokens).
     /// Экземпляр принадлежит одному ходу: движок вызывает `stream`
     /// последовательно, поэтому гонки нет (strict concurrency модуля выключен).
@@ -45,7 +49,9 @@ package final class RotatingChatTransport: ChatTransport {
                  onSilenceCard: (@MainActor (String) -> Void)? = nil,
                  advisor: ((RotationTarget, String) async -> RotationAdvice?)? = nil,
                  onSwitch: ((RotationTarget, RotationTarget, RotationSwitchReason) -> Void)? = nil,
-                 fallbackTransport: DirectChatTransport = URLSessionDirectChatTransport()) {
+                 fallbackTransport: DirectChatTransport = URLSessionDirectChatTransport(),
+                 quotaGate: QuotaGate? = nil,
+                 cooldowns: ModelCooldownStore = ModelCooldownStore()) {
         self.targets = targets
         self.currentTargets = currentTargets
         self.session = session
@@ -58,6 +64,8 @@ package final class RotatingChatTransport: ChatTransport {
         self.advisor = advisor
         self.onSwitch = onSwitch
         self.fallbackTransport = fallbackTransport
+        self.quotaGate = quotaGate
+        self.cooldowns = cooldowns
     }
 
     /// - Input: запрос шага.
@@ -108,7 +116,7 @@ package final class RotatingChatTransport: ChatTransport {
                 }
             }
         }
-        var runner = ModelRotationRunner(targets: targets)
+        var runner = ModelRotationRunner(targets: targets, store: cooldowns)
         runner.retryNow = retryNow
         runner.reduceRequest = { [fixes] target in fixes.reduce(model: target.model) }
         runner.advisor = advisor
@@ -149,6 +157,7 @@ package final class RotatingChatTransport: ChatTransport {
                 tools: request.tools,
                 reconnectSignal: reconnectSignal,
                 retryNow: retryNow,
+                quotaGate: quotaGate,
                 onQuotaWait: { message in continuation.yield(.notice(message)) },
                 session: session,
                 onNotice: { notice in continuation.yield(.notice(notice)) },
@@ -194,6 +203,7 @@ package final class RotatingChatTransport: ChatTransport {
                 messages: request.messages,
                 parameters: parameters,
                 transport: fallbackTransport,
+                quotaGate: quotaGate,
                 onQuotaWait: { message in continuation.yield(.notice(message)) })
             continuation.yield(.text(fallback.content))
             // Откат обязан отдать и вызовы, иначе блок ```tool остаётся прозой

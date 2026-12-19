@@ -225,9 +225,9 @@ struct SettingsComponentsSmokeTests {
     @Test("QuotaStatusView рендерится для провайдера")
     func quotaStatus() {
         let state = ViewSmokeHarness.makeState("quota")
-        ViewSmokeHarness.render(QuotaStatusView(providerID: "p1"),
+        ViewSmokeHarness.render(QuotaStatusView(providerID: "p1", gate: state.environment.quotaGate),
                                 state: state, sizes: [CGSize(width: 320, height: 120)])
-        ViewSmokeHarness.render(QuotaStatusView(providerID: ""),
+        ViewSmokeHarness.render(QuotaStatusView(providerID: "", gate: state.environment.quotaGate),
                                 state: state, sizes: [CGSize(width: 320, height: 80)])
     }
 

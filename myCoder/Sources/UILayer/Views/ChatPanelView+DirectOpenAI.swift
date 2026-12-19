@@ -138,7 +138,9 @@ extension ChatPanelView {
                     startedAt: Date(), finishedAt: Date(), inputArtifacts: [],
                     result: (reason == .recovered || reason == .priority) ? note : nil, usage: nil, rawResponses: nil,
                     error: (reason == .recovered || reason == .priority) ? nil : reason == .limit ? "limit: \(note)" : note))
-            })
+            },
+            quotaGate: appState.environment.quotaGate,
+            cooldowns: appState.environment.modelCooldowns)
         // Решение и исполнение вызовов — в Services (книга, п. 3.1); вью
         // только показывает карточки и вопросы.
         let tools = LocalTurnToolRuntime(

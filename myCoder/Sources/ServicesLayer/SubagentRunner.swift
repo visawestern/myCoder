@@ -69,8 +69,10 @@ package enum SubagentRunner {
         /// в родительском чате с пометкой субагента. nil — вызовы исполняются
         /// без карточки (read-only набор, прежнее поведение).
         package var approvalRequest: ((WebToolCall) async -> Bool)?
+        /// Гейт квот приложения (книга, п. 3.4); nil — без учёта квот.
+        package var quotaGate: QuotaGate?
 
-        package init(parentSessionID: String, projectKey: String, directory: String, projectRoot: String, transport: Transport, directives: [String] = [], allowedTools: Set<String> = SubagentRunner.readOnlyTools, workingRoot: String? = nil, approvalRequest: ((WebToolCall) async -> Bool)? = nil) {
+        package init(parentSessionID: String, projectKey: String, directory: String, projectRoot: String, transport: Transport, directives: [String] = [], allowedTools: Set<String> = SubagentRunner.readOnlyTools, workingRoot: String? = nil, approvalRequest: ((WebToolCall) async -> Bool)? = nil, quotaGate: QuotaGate? = nil) {
             self.parentSessionID = parentSessionID
             self.projectKey = projectKey
             self.directory = directory
@@ -80,6 +82,7 @@ package enum SubagentRunner {
             self.allowedTools = allowedTools
             self.workingRoot = workingRoot
             self.approvalRequest = approvalRequest
+            self.quotaGate = quotaGate
         }
 
     }
@@ -235,7 +238,8 @@ package enum SubagentRunner {
                 messages: conversation.map { message in
                     DirectChatMessage(role: SubagentRunner.roleName(message.role), content: message.content)
                 },
-                parameters: ModelCallParameters()
+                parameters: ModelCallParameters(),
+                quotaGate: context.quotaGate
             )
             return result.content
         case .unsupported(let reason):

@@ -266,14 +266,15 @@ package enum DirectChatClient {
     /// - Input: `baseURL` — String, `apiKey` — String?, `model` — String, `messages` — [DirectChatMessage], `parameters` — ModelCallParameters, `transport` — DirectChatTransport, `quotaGate` — QuotaGate?, `quotaProviders` — [CustomProvider], `quotaDefaults` — UserDefaults, `onQuotaWait` — ((String) -> Void)?, `maxWaitSeconds` — Int
     /// - Output: DirectChatResult
     /// - What: Send a chat completion and return the assistant text plus any usage the provider reported, or throws.
-    /// - Dependencies: `DirectChatMessage`, `ModelCallParameters`, `DirectChatTransport`, `URLSessionDirectChatTransport`, `QuotaGate`, `QuotaGate.shared`
+    ///   (`quotaGate` — гейт приложения, nil — без учёта квот: тесты).
+    /// - Dependencies: `DirectChatMessage`, `ModelCallParameters`, `DirectChatTransport`, `URLSessionDirectChatTransport`, `QuotaGate`
     package static func send(baseURL: String,
                     apiKey: String?,
                     model: String,
                     messages: [DirectChatMessage],
                     parameters: ModelCallParameters = ModelCallParameters(),
                     transport: DirectChatTransport = URLSessionDirectChatTransport(),
-                    quotaGate: QuotaGate? = QuotaGate.shared,
+                    quotaGate: QuotaGate?,
                     quotaProviders: [CustomProvider] = CustomProviderCatalogStore.load(),
                     quotaDefaults: UserDefaults = .standard,
                     onQuotaWait: ((String) -> Void)? = nil,

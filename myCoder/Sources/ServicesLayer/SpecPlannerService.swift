@@ -69,14 +69,19 @@ package struct LiveSpecCompletionProvider: SpecCompletionProviding {
     /// показывай размышления в спойлере»). nil — прежний запрос без стрима.
     package let onStream: (@MainActor (DirectChatStreamUpdate) -> Void)?
 
+    /// Гейт квот приложения (книга, п. 3.4); nil — без учёта квот.
+    package let quotaGate: QuotaGate?
+
     package init(timeout: TimeInterval = ChatNetworkTimeouts.plannerTimeout,
          idleTimeout: TimeInterval = ChatNetworkTimeouts.plannerIdleTimeout,
          transport: (any DirectChatTransport)? = nil,
-         onStream: (@MainActor (DirectChatStreamUpdate) -> Void)? = nil) {
+         onStream: (@MainActor (DirectChatStreamUpdate) -> Void)? = nil,
+         quotaGate: QuotaGate? = nil) {
         self.timeout = timeout
         self.idleTimeout = idleTimeout
         self.transport = transport
         self.onStream = onStream
+        self.quotaGate = quotaGate
     }
 
     /// - Input: request.
@@ -104,6 +109,7 @@ package struct LiveSpecCompletionProvider: SpecCompletionProviding {
                     apiKey: apiKey,
                     model: model,
                     messages: request.messages,
+                    quotaGate: quotaGate,
                     session: session,
                     onUpdate: onStream
                 )
@@ -116,7 +122,8 @@ package struct LiveSpecCompletionProvider: SpecCompletionProviding {
                 messages: request.messages,
                 transport: transport ?? URLSessionDirectChatTransport(
                     requestTimeout: idleTimeout,
-                    resourceTimeout: timeout)
+                    resourceTimeout: timeout),
+                quotaGate: quotaGate
             )
             return (result.content, result.reasoning)
 

@@ -5,7 +5,7 @@ import MyCoderStorage
 
 /// Контейнер сервисов приложения (книга улучшений, п. 3.4).
 ///
-/// Раньше каждый сервис жил в `static let shared`: тесты делили одно
+/// Раньше каждый сервис был общим статическим экземпляром: тесты делили одно
 /// состояние, а два движка в одном процессе не могли иметь разные
 /// журналы, очереди подтверждений и квоты. Теперь сервисы создаются здесь
 /// один раз, контейнер создаёт `AppState` (точка сборки — `MyCoderApp`) и
@@ -36,6 +36,10 @@ package final class AppEnvironment: Observable {
 
     // MARK: Ход и инструменты
 
+    /// Квоты запросов к провайдерам: общие для всех чатов приложения.
+    nonisolated package let quotaGate: QuotaGate
+    /// Паузы моделей после лимита или сбоя: переживают ход.
+    nonisolated package let modelCooldowns: ModelCooldownStore
     /// Счётчик ходов, которым понадобился ремонт вызова инструмента.
     nonisolated package let toolCallRepairStats: ToolCallRepairStats
     /// Задачи в отдельных рабочих копиях git.
@@ -54,6 +58,8 @@ package final class AppEnvironment: Observable {
         imagePaths = ChatImagePathExtractionCache()
         base64Images = ChatBase64ImageCache()
         thumbnails = ChatThumbnailCache()
+        quotaGate = QuotaGate()
+        modelCooldowns = ModelCooldownStore()
         toolCallRepairStats = ToolCallRepairStats()
         worktreeWorkers = WorktreeWorkerCoordinator()
         self.completionSound = completionSound ?? CompletionSoundPlayer()

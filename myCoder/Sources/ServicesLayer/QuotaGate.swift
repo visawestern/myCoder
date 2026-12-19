@@ -20,8 +20,8 @@ import MyCoderStorage
 /// Dependencies: `QuotaGateLogic` (pure math), `QuotaPolicyResolver`.
 package actor QuotaGate {
 
-    package static let shared = QuotaGate()
-
+    /// Один гейт на `AppEnvironment` (книга, п. 3.4): лимиты общие для всех
+    /// чатов приложения, но тест или второй движок создают свой гейт.
     package init() {}
 
     /// All configured limits for one request, resolved from app settings.
@@ -201,7 +201,7 @@ package actor QuotaGate {
     /// - Output: [QuotaScopeStatus]
     /// - What: Live snapshot for the settings UI (online accounting).
     /// - Dependencies: `QuotaGate`, `QuotaScopeStatus`
-    package static func snapshot(gate: QuotaGate = .shared) async -> [QuotaScopeStatus] {
+    package static func snapshot(gate: QuotaGate) async -> [QuotaScopeStatus] {
         await gate.snapshot()
     }
 

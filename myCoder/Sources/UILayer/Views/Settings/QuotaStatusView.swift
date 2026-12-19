@@ -5,6 +5,8 @@ import SwiftUI
 /// Reads `QuotaGate` state; refreshes when the view appears / provider changes.
 package struct QuotaStatusView: View {
     package let providerID: String
+    /// Гейт квот приложения (книга, п. 3.4).
+    package let gate: QuotaGate
     @State private var activeKey: String?
     @State private var statuses: [QuotaScopeStatus] = []
 
@@ -34,7 +36,6 @@ package struct QuotaStatusView: View {
     /// - Dependencies: `QuotaGate`, `MainActor.run`.
     private func refresh() {
         Task {
-            let gate = QuotaGate.shared
             let snapshot = await gate.snapshot()
             let key = await gate.activeKey(for: providerID)
             await MainActor.run {

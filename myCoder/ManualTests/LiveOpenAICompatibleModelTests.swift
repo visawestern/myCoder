@@ -36,7 +36,8 @@ struct LiveOpenAICompatibleModelTests {
             baseURL: baseURL,
             apiKey: apiKey,
             model: model,
-            messages: [DirectChatMessage(role: "user", content: "Ответь одним словом: тест")]
+            messages: [DirectChatMessage(role: "user", content: "Ответь одним словом: тест")],
+            quotaGate: nil
         )
         let text = result.content.trimmingCharacters(in: .whitespacesAndNewlines)
         #expect(!text.isEmpty, "модель \(model) вернула пустой ответ")
@@ -50,7 +51,8 @@ struct LiveOpenAICompatibleModelTests {
             baseURL: baseURL,
             apiKey: apiKey,
             model: model,
-            messages: [DirectChatMessage(role: "user", content: "Посчитай от 1 до 3")]
+            messages: [DirectChatMessage(role: "user", content: "Посчитай от 1 до 3")],
+            quotaGate: nil
         ) { update in
             if !update.content.isEmpty { received += 1 }
         }

@@ -73,7 +73,7 @@ struct UsageHarnessProfileTests {
                     DirectChatMessage(role: "user", content: "hello world")]
         let result = try await DirectChatClient.send(
             baseURL: "http://x/", apiKey: nil, model: "m",
-            messages: msgs, transport: transport)
+            messages: msgs, transport: transport, quotaGate: nil)
         let usage = try #require(result.usage)
         #expect(usage.contextBytes == ("sys-preamble" + "hello world").utf8.count)
         #expect(usage.profile == .unknown)

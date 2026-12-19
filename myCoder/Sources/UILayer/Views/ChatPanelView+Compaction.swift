@@ -75,7 +75,8 @@ extension ChatPanelView {
         }
         switch route {
         case .openAICompatible(let baseURL, let apiKey, let model):
-            return ConversationSummarizer.openAICompatibleTransport(baseURL: baseURL, apiKey: apiKey, model: model)
+            return ConversationSummarizer.openAICompatibleTransport(baseURL: baseURL, apiKey: apiKey, model: model,
+                                                                    quotaGate: appState.environment.quotaGate)
         default:
             return { _ in throw ConversationSummarizerError.nothingToCompact }
         }

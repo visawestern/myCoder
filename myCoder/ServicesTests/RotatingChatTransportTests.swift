@@ -225,16 +225,17 @@ struct RotatingChatTransportTests {
         FakeProvider.register(host: first, responses: [(429, Data("rate limit".utf8)), (200, sse("first is back"))])
         FakeProvider.register(host: second, responses: [(200, sse("second answer"))])
         let primary = RotationTarget(providerID: first, baseURL: "http://\(first)/v1", apiKey: nil, model: "model-one")
+        let cooldowns = ModelCooldownStore()
         let transport = RotatingChatTransport(targets: [
             primary,
             RotationTarget(providerID: second, baseURL: "http://\(second)/v1", apiKey: nil, model: "model-two"),
-        ], session: session())
+        ], session: session(), cooldowns: cooldowns)
         let request = TurnRequest(messages: [DirectChatMessage(role: "user", content: "hi")], model: "model-one")
         let firstEvents = try await collect(transport.stream(request))
         #expect(firstEvents.contains(.text("second answer")))
         // Пауза приоритетной модели кончилась: это ещё не смена, а проверка.
-        ModelCooldownStore.shared.setCooldown(primary.key, until: Date())
-        #expect(ModelCooldownStore.shared.availability(for: primary.key, now: Date()) != .working)
+        cooldowns.setCooldown(primary.key, until: Date())
+        #expect(cooldowns.availability(for: primary.key, now: Date()) != .working)
         let notices = try await collect(transport.stream(request)).compactMap { event -> String? in
             if case .notice(let text) = event { return text }
             return nil
@@ -245,7 +246,7 @@ struct RotatingChatTransportTests {
         if let checking, let returned {
             #expect(checking < returned, "возврат объявлен только после ответа приоритетной модели")
         }
-        #expect(ModelCooldownStore.shared.availability(for: primary.key, now: Date()) == .working)
+        #expect(cooldowns.availability(for: primary.key, now: Date()) == .working)
         #expect(FakeProvider.count(host: second) == 1, "второй запрос не ушёл на резервную")
     }
 

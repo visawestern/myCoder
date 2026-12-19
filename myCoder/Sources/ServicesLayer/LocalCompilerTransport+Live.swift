@@ -6,8 +6,11 @@ import MyCoderStorage
 /// with the same client the chat path uses — no streaming, no tools, one turn.
 package struct LiveLocalCompilerTransport: LocalCompilerTransporting {
     package let timeout: TimeInterval
+    /// Гейт квот приложения (книга, п. 3.4); nil — без учёта квот.
+    package let quotaGate: QuotaGate?
 
-    package init(timeout: TimeInterval = ChatNetworkTimeouts.noTimeout) {
+    package init(quotaGate: QuotaGate?, timeout: TimeInterval = ChatNetworkTimeouts.noTimeout) {
+        self.quotaGate = quotaGate
         self.timeout = timeout
     }
 
@@ -26,7 +29,8 @@ package struct LiveLocalCompilerTransport: LocalCompilerTransporting {
             apiKey: candidate.apiKey,
             model: candidate.model,
             messages: messages,
-            transport: URLSessionDirectChatTransport(timeout: timeout)
+            transport: URLSessionDirectChatTransport(timeout: timeout),
+            quotaGate: quotaGate
         )
         return result.content
     }

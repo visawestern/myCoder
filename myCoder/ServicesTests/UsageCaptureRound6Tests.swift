@@ -29,7 +29,7 @@ struct DirectChatRound6Tests {
         let result = try await DirectChatClient.send(
             baseURL: "http://x/", apiKey: nil, model: "gpt-4o",
             messages: [DirectChatMessage(role: "user", content: "hi")],
-            transport: transport)
+            transport: transport, quotaGate: nil)
         #expect(result.content == "hello")
         let usage = try #require(result.usage)
         #expect(usage.promptTokens == 200)
@@ -47,7 +47,7 @@ struct DirectChatRound6Tests {
         let result = try await DirectChatClient.send(
             baseURL: "http://x/", apiKey: nil, model: "qwen",
             messages: [DirectChatMessage(role: "user", content: "hi")],
-            transport: transport)
+            transport: transport, quotaGate: nil)
         #expect(result.content == "hi")
         #expect(result.usage == nil)
     }
@@ -62,7 +62,7 @@ struct DirectChatRound6Tests {
         let result = try await DirectChatClient.send(
             baseURL: "http://x/", apiKey: nil, model: "m",
             messages: [DirectChatMessage(role: "user", content: "hi")],
-            transport: transport)
+            transport: transport, quotaGate: nil)
         let usage = try #require(result.usage)
         #expect(usage.promptTokens == 150)
         #expect(usage.completionTokens == 50)
@@ -77,7 +77,7 @@ struct DirectChatRound6Tests {
         let result = try await DirectChatClient.send(
             baseURL: "http://x/", apiKey: nil, model: "llama",
             messages: [DirectChatMessage(role: "user", content: "hi")],
-            transport: transport)
+            transport: transport, quotaGate: nil)
         #expect(result.content == "yo")
         // Ollama exposes no usage block → usage nil (content still parsed).
         #expect(result.usage == nil)

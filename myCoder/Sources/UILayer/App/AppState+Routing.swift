@@ -25,7 +25,8 @@ extension AppState {
             serverConnected: serverConnected,
             webProviderIDs: webProviderIDs,
             serverPort: serverPort,
-            agentMode: agentMode ?? self.agentMode
+            agentMode: agentMode ?? self.agentMode,
+            quotaGate: environment.quotaGate
         )
     }
 

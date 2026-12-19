@@ -134,7 +134,7 @@ struct DirectChatStreamerTransportTests {
                                  body: Data("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n".utf8))
         let result = try await DirectChatStreamer.stream(
             baseURL: "https://\(host)/v1/", apiKey: nil, model: "m",
-            messages: [message("hi")], session: fakeSession(),
+            messages: [message("hi")], quotaGate: nil, session: fakeSession(),
             onUpdate: { _ in })
         #expect(result.content == "ok")
     }

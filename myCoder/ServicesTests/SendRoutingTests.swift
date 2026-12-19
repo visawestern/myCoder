@@ -204,7 +204,8 @@ struct SendRoutingTests {
         let t = ScriptedTransport(status: 200, body: Data(#"{"choices":[{"message":{"content":"answer"}}]}"#.utf8))
         let result = try await DirectChatClient.send(
             baseURL: "http://localhost:11434/v1", apiKey: nil, model: "m",
-            messages: [DirectChatMessage(role: "user", content: "q")], transport: t
+            messages: [DirectChatMessage(role: "user", content: "q")], transport: t,
+            quotaGate: nil
         )
         #expect(result.content == "answer")
         #expect(result.usage == nil)
@@ -215,7 +216,8 @@ struct SendRoutingTests {
         await #expect(throws: DirectChatError.self) {
             try await DirectChatClient.send(
                 baseURL: "http://x/v1", apiKey: nil, model: "m",
-                messages: [], transport: t
+                messages: [], transport: t,
+                quotaGate: nil
             )
         }
     }

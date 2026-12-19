@@ -29,8 +29,9 @@ package final class ModelCooldownStore: Sendable {
         var lastServed: String?
     }
 
+    /// Одно хранилище пауз на `AppEnvironment` (книга, п. 3.4): паузы
+    /// переживают ход, но не делятся между движками и тестами.
     package init() {}
-    package static let shared = ModelCooldownStore()
     private let state = Mutex(State())
 
     /// - Input: ключ модели, время. - Output: до какого времени модель отдыхает, nil — свободна.
@@ -140,7 +141,7 @@ package enum RotationEvent: Equatable {
 /// Only cancellation («Stop», quitting the app) ends the loop.
 package struct ModelRotationRunner {
     package let targets: [RotationTarget]
-    package var store: ModelCooldownStore = .shared
+    package var store: ModelCooldownStore
     package var now: @Sendable () -> Date = { Date() }
     package var sleep: @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep
     /// Кнопка «Повторить сейчас» прерывает ожидание следующей проверки (п. 1.2).
@@ -155,7 +156,7 @@ package struct ModelRotationRunner {
     /// считается смена, так что возврат на приоритетную виден и между запросами.
     package var previous: RotationTarget?
 
-    package init(targets: [RotationTarget], store: ModelCooldownStore = .shared, now: @escaping @Sendable () -> Date = { Date() }, sleep: @escaping @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep, jitter: @escaping @Sendable () -> Double = RequestRetryPolicy.defaultJitter, advisor: ((RotationTarget, String) async -> RotationAdvice?)? = nil) {
+    package init(targets: [RotationTarget], store: ModelCooldownStore, now: @escaping @Sendable () -> Date = { Date() }, sleep: @escaping @Sendable (TimeInterval) async throws -> Void = RequestRetryPolicy.defaultSleep, jitter: @escaping @Sendable () -> Double = RequestRetryPolicy.defaultJitter, advisor: ((RotationTarget, String) async -> RotationAdvice?)? = nil) {
         self.targets = targets
         self.store = store
         self.now = now
