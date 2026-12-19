@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Observation
 
@@ -14,7 +15,18 @@ import MyCoderStorage
 @Observable
 package final class GenerationState {
     package var isStreaming: Bool = false
-    package var isLoading: Bool = false
+    @ObservationIgnored private let loadingSubject = PassthroughSubject<Bool, Never>()
+
+    package var isLoading: Bool = false {
+        didSet {
+            if oldValue != isLoading { loadingSubject.send(isLoading) }
+        }
+    }
+
+    /// Actual changes, without replaying the initial value. The bus seeds its own diff.
+    package var loadingChanges: AnyPublisher<Bool, Never> {
+        loadingSubject.eraseToAnyPublisher()
+    }
     /// Sessions with a live model turn (streaming or waiting for a plan
     /// question); the sidebar shows an activity indicator on those rows.
     package var streamingSessionIDs: Set<String> = []

@@ -13,27 +13,41 @@ extension AppEventBus {
     /// - Dependencies: Combine, `GoalStore`, NotificationCenter.
     @MainActor
     package func install(appState: AppState) {
+        install(generation: appState.generation,
+                initialQuestion: appState.pendingQuestionRequest,
+                questions: appState.$pendingQuestionRequest.eraseToAnyPublisher())
+    }
+
+    /// - Input: владельцы генерации и вопросов, источник уведомлений.
+    /// - Output: нет — шина удерживает подписки.
+    /// - What: задаёт начальную точку без события и слушает оба источника.
+    /// - Dependencies: Combine, NotificationCenter.
+    @MainActor
+    func install(generation: GenerationState,
+                 initialQuestion: PendingQuestionRequest?,
+                 questions: AnyPublisher<PendingQuestionRequest?, Never>,
+                 notifications: NotificationCenter = .default) {
         guard !isInstalled else { return }
-        seedWatch(question: appState.pendingQuestionRequest, loading: appState.isLoading)
+        seedWatch(question: initialQuestion, loading: generation.isLoading)
 
         var subscriptions: [AnyCancellable] = []
-        appState.$pendingQuestionRequest
+        questions
             .receive(on: DispatchQueue.main)
             .sink { [weak self] request in self?.questionChanged(request) }
             .store(in: &subscriptions)
-        appState.$isLoading
+        generation.loadingChanges
             .receive(on: DispatchQueue.main)
             .sink { [weak self] loading in self?.loadingChanged(loading) }
             .store(in: &subscriptions)
 
-        let observer = NotificationCenter.default.addObserver(
+        let observer = notifications.addObserver(
             forName: Notification.Name("myCoderGoalStoreChanged"), object: nil, queue: nil
         ) { [weak self] _ in
             self?.publishGoalChanged()
         }
         if !adoptSubscriptions(subscriptions, goalObserver: observer) {
             subscriptions.forEach { $0.cancel() }
-            NotificationCenter.default.removeObserver(observer)
+            notifications.removeObserver(observer)
         }
     }
 }
