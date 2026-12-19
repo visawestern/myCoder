@@ -87,14 +87,18 @@ struct SessionLoopTransportTests {
     @Test("Отмена задачи останавливает ход сессии")
     func cancellationStopsTurn() async {
         let server = SessionServer([readBlock])
+        let executor = CountingExecutor()
         let engine = TurnEngine(
             transport: SessionLoopTransport(firstResponse: readBlock, send: server.send),
-            executor: CountingExecutor(), approvals: AllowAll())
+            executor: executor, approvals: AllowAll())
         let task = Task {
+            // Отмена до старта хода: без гонки с запуском задачи.
+            withUnsafeCurrentTask { $0?.cancel() }
             try await engine.run(TurnRequest(messages: [], model: "mimo", toolMessageStyle: .text)) { _ in }
         }
-        task.cancel()
         let result = await task.result
         #expect((try? result.get()) == nil)
+        #expect(executor.calls.withLock { $0.isEmpty })
+        #expect(server.sent.withLock { $0.isEmpty })
     }
 }

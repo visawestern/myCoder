@@ -7,7 +7,7 @@ extension ChatPanelView {
     /// - Input: `route` — SendRoute, `localProviders` — [LocalProviderConfig], `assistantID` — String, `modelText` — String, `files` — [FileInfo], `images` — [ClipboardImage], `agentModeOverride` — AgentMode?, `text` — String
     /// - Output: Bool
     /// - What: One non-streaming ACP turn. Returns `true` when an ACP client handled the request, `false` when the turn must continue down the serve path.
-    /// - Dependencies: `SendRoute`, `LocalProviderConfig`, `FileInfo`, `ClipboardImage`, `AgentMode`, `ACPClient`
+    /// - Dependencies: `SendRoute`, `LocalProviderConfig`, `FileInfo`, `ClipboardImage`, `AgentMode`, `ACPClient`, `runExternalAgentTurn`
     package func runACPDirectTurn(
         route: SendRoute,
         localProviders: [LocalProviderConfig],
@@ -39,35 +39,39 @@ extension ChatPanelView {
             // Non-streaming send via ACP client (E06: parameters must
             // actually reach the ACP model, they used to be dropped).
             // Empty responses are transient: retry before surfacing.
+            // Ход идёт через общий движок (книга, п. 2.2): здесь только
+            // протокол ACP — запрос и перевод ответа в `ExternalAgentReply`.
             let retrySessionID = messageStore.currentSessionID
-            let response = try await ACPClient.retryingCompletion(
-                retryNow: retryNowSignal,
-                onStatus: { notice in
-                    self.publishProviderRetry(notice, sessionID: retrySessionID)
-                },
-                onCountdown: { notice in
-                    self.publishProviderRetry(notice, sessionID: retrySessionID)
-                }
+            let providerID = appState.selectedProviderID.isEmpty ? "acp" : appState.selectedProviderID
+            let (reply, engineState) = try await runExternalAgentTurn(
+                assistantID: assistantID, sessionID: retrySessionID
             ) {
-                try await acpClient.sendChatCompletion(
-                    messages: acpMessages,
-                    model: appState.selectedModel,
-                    agent: acpAgent,
-                    variant: acpVariant,
-                    parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel()),
-                    stream: false
-                )
-            }
-
-            // Convert ACP response to message text and reject a blank completion.
-            let responseText = response.choices.first?.message.content ?? ""
-            guard ProviderResponseValidationLogic.hasVisibleContent(responseText) else {
-                throw ACPError.emptyResponse
-            }
-            let reasoningText = response.choices.first?.message.reasoning
-            let acpUsage = response.usage.map {
-                UsageCapture(acpUsage: $0, modelID: response.model,
-                             providerID: appState.selectedProviderID.isEmpty ? "acp" : appState.selectedProviderID)
+                let response = try await ACPClient.retryingCompletion(
+                    retryNow: retryNowSignal,
+                    onStatus: { notice in
+                        self.publishProviderRetry(notice, sessionID: retrySessionID)
+                    },
+                    onCountdown: { notice in
+                        self.publishProviderRetry(notice, sessionID: retrySessionID)
+                    }
+                ) {
+                    try await acpClient.sendChatCompletion(
+                        messages: acpMessages,
+                        model: appState.selectedModel,
+                        agent: acpAgent,
+                        variant: acpVariant,
+                        parameters: ModelParameterResolver.parameters(for: appState.effectiveSelectedModel()),
+                        stream: false
+                    )
+                }
+                // Пустой ответ сюда не доходит: `retryingCompletion` повторяет
+                // его и в конце бросает `ACPError.emptyResponse`.
+                return ExternalAgentReply(
+                    text: response.choices.first?.message.content ?? "",
+                    reasoning: response.choices.first?.message.reasoning,
+                    usage: response.usage.map {
+                        UsageCapture(acpUsage: $0, modelID: response.model, providerID: providerID)
+                    })
             }
 
             await MainActor.run {
@@ -76,9 +80,12 @@ extension ChatPanelView {
                 self.clearProviderRetry(sessionID: retrySessionID)
                 self.streamingText = ""
                 self.messageStore.update(id: assistantID) { msg in
-                    msg.content = responseText
-                    msg.reasoning = reasoningText ?? ""
-                    msg.usage = acpUsage
+                    msg.content = reply.text
+                    // Итоговые части без reasoning: он хранится отдельным полем.
+                    msg.parts = self.mergedDisplayParts(existing: msg.parts, into: AssistantTurnPartsLogic.directTimelineParts(
+                        timeline: engineState.timelineParts, answer: reply.text))
+                    msg.reasoning = reply.reasoning ?? ""
+                    msg.usage = reply.usage
                     msg.isFinished = true
                     msg.setStreaming(false)
                 }
